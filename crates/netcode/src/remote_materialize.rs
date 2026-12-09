@@ -271,12 +271,15 @@ pub(super) fn materialize_armed_remote_projectile(
     facts: Option<postretro_net::wire::WireProjectilePresentation>,
 ) -> bool {
     let entity_class = decode_replicated_descriptor_class(&remote.entity_class).canonical_name();
-    // stat-seam: descriptor-keyed, by the weapon's own projectile class.
+    // stat-seam: descriptor-keyed, by the projectile class, which names the
+    // mode when the projectile is that mode's own.
+    let (weapon_name, mode) =
+        postretro_foundation::split_projectile_presentation_name(entity_class);
     let Some(projectile) = descriptors
         .iter()
-        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(entity_class))
+        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(weapon_name))
         .and_then(|descriptor| descriptor.weapon.as_ref())
-        .and_then(|weapon| weapon.projectile.as_ref())
+        .and_then(|weapon| weapon.projectile_for_mode(mode))
     else {
         return false;
     };
@@ -718,6 +721,80 @@ mod tests {
             ComponentKind::PlayerMovement,
         ] {
             assert_eq!(reg.has_component_kind(id, kind), Ok(false));
+        }
+    }
+
+    // N5: a connected observer presents a projectile fired in a mode with its own
+    // projectile in that mode's body, by the mode-naming class, even on a hitscan
+    // weapon with no projectile of its own; a mode the weapon no longer lists
+    // presents nothing rather than the weapon's projectile.
+    #[test]
+    fn remote_projectile_presents_its_modes_projectile() {
+        let mut descriptor = projectile_weapon_descriptor("launcher");
+        let weapon = descriptor.weapon.as_mut().unwrap();
+        let mut grenade = weapon.projectile.take().unwrap();
+        weapon.resolution = ResolutionMode::Hitscan;
+        let ProjectileBodyVisual::Sprite { sprite, .. } = &mut grenade.visual.body else {
+            panic!("fixture projectile uses a sprite body");
+        };
+        *sprite = "sprites/projectiles/grenade.png".to_string();
+        let mut mode: postretro_foundation::AttackModeDescriptor =
+            serde_json::from_value(serde_json::json!({ "name": "grenade" })).unwrap();
+        mode.projectile = Some(grenade);
+        weapon.modes = vec![
+            serde_json::from_value(serde_json::json!({ "name": "semi" })).unwrap(),
+            mode,
+        ];
+        let descriptors = vec![descriptor];
+        let materialize = |class: &str| {
+            let mut reg = EntityRegistry::new();
+            let id = spawn_transform_only(&mut reg);
+            let request = RemoteEntityMaterialize {
+                network_id: postretro_net::wire::NetworkId(12),
+                entity_id: id,
+                entity_class: class.to_string(),
+                initial_animation_state: None,
+                active_weapon_archetype: None,
+                weapon_attachment_changed: false,
+            };
+            let made =
+                materialize_armed_remote_projectile(&request, &descriptors, &mut reg, 42, None);
+            (made, reg, id)
+        };
+
+        let (made, reg, id) = materialize("projectile:launcher#grenade");
+        assert!(made);
+        assert_eq!(
+            reg.get_component::<postretro_entities::components::sprite_visual::SpriteVisual>(id)
+                .unwrap()
+                .collection,
+            derive_collection_id(
+                "sprites/projectiles/grenade.png",
+                None,
+                None,
+                0.0,
+                None,
+                None
+            ),
+            "the mode's own body"
+        );
+        assert_eq!(
+            reg.get_component::<DescriptorProvenance>(id)
+                .unwrap()
+                .canonical_name,
+            "launcher#grenade"
+        );
+        for class in [
+            "projectile:launcher",
+            "projectile:launcher#semi",
+            "projectile:launcher#gone",
+        ] {
+            let (made, reg, id) = materialize(class);
+            assert!(!made, "{class} names no projectile");
+            assert_eq!(
+                reg.has_component_kind(id, postretro_entities::ComponentKind::SpriteVisual),
+                Ok(false)
+            );
         }
     }
 

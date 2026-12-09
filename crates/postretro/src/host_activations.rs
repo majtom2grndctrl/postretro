@@ -301,29 +301,37 @@ fn start_aim(
 ) -> Option<sim::RemoteStartAim> {
     let token = command.command.activation.initiation?;
     let weapon = command.weapon?;
-    if action_charges(registry, weapon, token.lane) {
+    if action_charges(
+        registry,
+        weapon,
+        token.lane,
+        command.command.attack_mode_press,
+    ) {
         return None;
     }
     queues.start_aim_in_registry(command.owner_client_id, token, command.pawn, registry)
 }
 
-/// Whether `weapon`'s action on `lane` charges: its shot fires at the release.
-/// Judged in the mode the lane's work runs in: a live execution's captured
-/// mode, else the applied mode a start takes.
+/// Whether a start's action on `lane` of `weapon` charges: its shot fires at
+/// the release. Judged in the mode the start takes, the applied mode once any
+/// selection press this command delivers has applied, as the weapon stage
+/// applies it before the start decision (research O25).
 fn action_charges(
     registry: &EntityRegistry,
     weapon: EntityId,
     lane: postretro_foundation::ActivationLane,
+    press: Option<postretro_sim::weapon::mode_selection::AttackModePress>,
 ) -> bool {
     registry
         .get_component::<WeaponComponent>(weapon)
         .is_ok_and(|component| {
-            postretro_sim::weapon::execution::action_descriptor(
-                component,
-                component.firing_mode(),
-                lane,
-            )
-            .is_some_and(|action| action.charge.is_some())
+            let mode = press
+                .and_then(|press| {
+                    postretro_sim::weapon::mode_selection::listed_attack_mode(component, press.mode)
+                })
+                .or(component.applied_mode);
+            postretro_sim::weapon::execution::action_descriptor(component, mode, lane)
+                .is_some_and(|action| action.charge.is_some())
         })
 }
 
@@ -602,6 +610,56 @@ mod tests {
 
     fn ammo(magazine: u32) -> Value {
         json!({ "kind": "ammo", "type": "rounds", "magazine": magazine, "reserve": 0 })
+    }
+
+    // O25: a selection press this command delivers applies before the start
+    // decision, so whether a start charges is judged in the pressed mode, not
+    // the mode applied before it; a number the weapon does not list leaves the
+    // applied mode deciding.
+    #[test]
+    fn host_start_aim_follows_the_modes_charge() {
+        let mut descriptor: WeaponDescriptor = serde_json::from_value(json!({
+            "damage": 10, "range": 100, "resolution": "hitscan", "primary": action(1),
+            "modes": [
+                { "name": "semi" },
+                { "name": "charged", "primary": {
+                    "trigger": "press", "recoveryMs": 300,
+                    "charge": { "minMs": 100, "fullMs": 500 },
+                    "steps": [{ "kind": "shot" }],
+                } },
+            ],
+        }))
+        .unwrap();
+        let mut numbers = postretro_foundation::AttackModeNumbers::default();
+        numbers.intern("charged");
+        numbers.stamp(&mut descriptor);
+        let weapon = WeaponComponent::from_descriptor_with_canonical(
+            &descriptor.validate().unwrap(),
+            Some("modal"),
+        );
+        let charged = weapon.attack_modes[1].number;
+        let mut registry = EntityRegistry::new();
+        let id = registry.spawn(Transform::default());
+        registry.set_component(id, weapon).unwrap();
+        let press =
+            |mode| Some(postretro_sim::weapon::mode_selection::AttackModePress { tick: 1, mode });
+
+        assert!(!action_charges(
+            &registry,
+            id,
+            ActivationLane::Primary,
+            None
+        ));
+        assert!(action_charges(
+            &registry,
+            id,
+            ActivationLane::Primary,
+            press(charged)
+        ));
+        assert!(
+            !action_charges(&registry, id, ActivationLane::Primary, press(charged + 40)),
+            "an unlisted number leaves the applied mode deciding"
+        );
     }
 
     impl ExecutionFixture {
@@ -1112,6 +1170,7 @@ mod tests {
                 initiation: start.map(wire_token),
                 release: None,
                 cancel: None,
+                attack_mode_press: 0,
             },
         }
     }

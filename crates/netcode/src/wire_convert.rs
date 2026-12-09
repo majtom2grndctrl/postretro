@@ -24,7 +24,13 @@ pub(crate) fn sim_command_to_input(cmd: &SimCommand, client_tick: u32) -> InputC
             pressed: cmd.secondary_button.pressed,
             active: cmd.secondary_button.active,
         },
-        activation: activation_input_to_wire(cmd.activation),
+        activation: postretro_net::wire::WireActivationInput {
+            // The press rides the tick it was pressed on; nothing else stamps it.
+            attack_mode_press: cmd
+                .attack_mode_press
+                .map_or(postretro_foundation::NO_ATTACK_MODE, |press| press.mode),
+            ..activation_input_to_wire(cmd.activation)
+        },
         client_tick,
         movement: WireMovementInput {
             wish_dir: [cmd.movement.wish_dir.x, cmd.movement.wish_dir.y],
@@ -59,6 +65,9 @@ pub(crate) fn sim_command_to_input(cmd: &SimCommand, client_tick: u32) -> InputC
 pub(crate) fn input_command_to_sim(input: &InputCommand) -> SimCommand {
     SimCommand {
         attack_mode_selector: Default::default(),
+        // Only the host's press lane delivers a selection, once, in order; a
+        // command's own copy never reaches the weapon.
+        attack_mode_press: None,
         input_tick: input.client_tick,
         secondary_button: FireButtonState {
             pressed: input.secondary_button.pressed,
@@ -175,6 +184,7 @@ mod tests {
     pub(super) fn sample_sim_command() -> SimCommand {
         SimCommand {
             attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: crate::weapon::FireButtonState {
@@ -345,6 +355,7 @@ fn activation_input_to_wire(
                 release_tick: r.release_tick,
             }),
         cancel: input.cancel.map(token_to_wire),
+        attack_mode_press: postretro_foundation::NO_ATTACK_MODE,
     }
 }
 pub(crate) fn activation_input_from_wire(

@@ -1,4 +1,4 @@
-import { activation, attackMode, defineAttack, defineAttackMode, defineDamageType, defineEntity } from "postretro";
+import { activation, attackMode, becomes, defineAttack, defineAttackMode, defineDamageType, defineEntity, players, type BoolRef } from "postretro";
 
 const shock = defineDamageType({ health: 1 });
 const shot = activation.shot();
@@ -41,4 +41,10 @@ const contactMode = defineAttack({ damage: 8, maxRange: 2, cooldownMs: 400, mode
 // @ts-expect-error `attackMode.select` takes a handle
 attackMode.select("burst");
 
-void [spray, named, namedMode, contactMode];
+// `attackMode.is` tests the applied mode: a Bool condition for player events.
+const inBurst: BoolRef = attackMode.is(burst);
+const onBurst = players().on(becomes(inBurst), ["burstReady"]);
+// @ts-expect-error `attackMode.is` takes a handle
+attackMode.is("burst");
+
+void [spray, named, namedMode, contactMode, onBurst];

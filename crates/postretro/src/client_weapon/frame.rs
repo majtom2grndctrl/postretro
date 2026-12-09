@@ -36,12 +36,16 @@ pub(crate) struct ClientWeaponFrame {
     pub due: Vec<QueuedShot>,
     pub records: ActivationRecords,
     pub suppressed: Option<(EntityId, ActivationToken)>,
+    /// The owner's applied selections this frame, each `(pawn, weapon)`, for
+    /// one positioned cue at the press.
+    pub mode_selects: Vec<(EntityId, EntityId)>,
 }
 impl ClientWeaponFrame {
     pub fn clear(&mut self) {
         self.due.clear();
         self.records.clear();
         self.suppressed = None;
+        self.mode_selects.clear();
     }
     pub fn suspend(&mut self, registry: &EntityRegistry) {
         if let Some((_, id)) = crate::local_active_wieldable(registry)
@@ -146,6 +150,11 @@ impl ClientWeaponFrame {
             pawn,
             postretro_foundation::Capability::Reload,
         );
+        let may_select = postretro_sim::sim::player_life::permits(
+            registry,
+            pawn,
+            postretro_foundation::Capability::Fire,
+        );
         let ComponentValue::Weapon(component) = registry
             .get_component_value_mut(id, ComponentKind::Weapon)
             .ok()?
@@ -161,6 +170,34 @@ impl ClientWeaponFrame {
         {
             self.records.local_terminal(cursor.token);
             component.cancel_activation();
+        }
+        // A selection applies on its press, before the vault's press hold and
+        // the start decision, as on the host; the command then sends the mode
+        // it reached for the host to converge on.
+        let mut selection = weapon::execution::ActivationCommand {
+            tick,
+            pawn: pawn_network,
+            real_command: true,
+            input: command.activation,
+            controller_starts: true,
+            primary: command.fire_button,
+            secondary: command.secondary_button,
+        };
+        let selected = postretro_sim::weapon::mode_selection::apply_attack_mode_selection(
+            component,
+            &mut selection,
+            command.attack_mode_selector,
+            may_select,
+            dt_ms / 1000.0,
+        );
+        command.activation = selection.input;
+        command.fire_button = selection.primary;
+        command.secondary_button = selection.secondary;
+        command.attack_mode_press = selected.and_then(|_| {
+            postretro_sim::weapon::mode_selection::attack_mode_press(component, tick)
+        });
+        if command.attack_mode_press.is_some() {
+            self.mode_selects.push((pawn, id));
         }
         postretro_sim::weapon::pawn_gate::hold_presses_over_gate(
             component,

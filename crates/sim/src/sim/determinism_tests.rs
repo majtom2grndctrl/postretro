@@ -138,6 +138,7 @@ impl RecordedCommand {
     fn to_sim_command(self) -> SimCommand {
         SimCommand {
             attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: crate::weapon::FireButtonState {
@@ -2083,6 +2084,7 @@ pub(super) fn run_driven_agent_sim_tick(
 ) {
     let command = SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4595,6 +4597,7 @@ fn simulate_tick_uses_sim_command_fire_button_with_callback_aim() {
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4680,6 +4683,7 @@ fn simulate_tick_normalizes_callback_aim_direction_before_weapon_fire() {
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4771,6 +4775,7 @@ fn simulate_tick_noops_weapon_fire_for_invalid_callback_aim_direction() {
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4867,6 +4872,7 @@ fn simulate_tick_noops_weapon_fire_for_non_finite_callback_aim_origin() {
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {

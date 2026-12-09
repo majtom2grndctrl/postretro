@@ -333,6 +333,7 @@ pub(crate) fn net_slot_provenance() -> DescriptorProvenance {
 pub(crate) fn forward_command(dash_pressed: bool) -> SimCommand {
     SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -366,6 +367,7 @@ pub(crate) fn forward_command(dash_pressed: bool) -> SimCommand {
 pub(crate) fn idle_command() -> SimCommand {
     SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {

@@ -180,6 +180,7 @@ pub fn spawn_projectile(
         impact_light,
         splash: launch.splash,
         source_weapon: source.weapon,
+        source_mode: launch.mode,
         activation: source.activation,
     };
     let _ = registry.set_component(projectile_id, component);
@@ -448,6 +449,7 @@ mod projectile_spawn_tests {
                 visual,
             },
             splash: None,
+            mode: None,
             damage_type: None,
         }
     }

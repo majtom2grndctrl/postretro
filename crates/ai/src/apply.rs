@@ -608,7 +608,7 @@ where
             end_held_hold(registry, outcome.id, &fire.attack_name);
             projectile_spawns.push(EnemyProjectilePresentationSpawn {
                 projectile: fire.projectile,
-                descriptor_class: fire.canonical_weapon,
+                descriptor_class: fire.projectile_class,
             });
             events.push(AiEmission {
                 sounds: Some(fire.sounds),

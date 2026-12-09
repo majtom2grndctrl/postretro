@@ -12,6 +12,7 @@ type StanceOptions = import("postretro").StanceOptions;
 type AttackMode = import("postretro").AttackMode;
 type AttackModeDeclaration = import("postretro").AttackModeDeclaration;
 type AttackModeRoutes = import("postretro").AttackModeRoutes;
+import { boolRef } from "../util/expression_refs";
 
 const ATTACK_NAME_DIAGNOSTIC = "defineAttack without an explicit name is binding-name sugar: it needs a direct top-level `const` binding and an object-literal argument, or pass the name explicitly as defineAttack(\"name\", { ... })";
 const ATTACK_MODE_NAME_DIAGNOSTIC = "defineAttackMode without an explicit name is binding-name sugar: it needs a direct top-level `const` binding and an object-literal argument, or pass the name explicitly as defineAttackMode(\"name\", { ... })";
@@ -50,8 +51,16 @@ export function defineAttackMode(
   return Object.freeze({ ...(declaration ?? {}), kind: "attackMode", name: nameOrDeclaration }) as unknown as AttackMode;
 }
 
-/** Alt-fire routes: a weapon's or mode's `secondary` may take one in place of an activation. A route acts only on a weapon listing two or more modes. */
+const ATTACK_MODE_IS_DIAGNOSTIC = "attackMode.is takes an attack-mode handle from defineAttackMode";
+
+/** Alt-fire routes: a weapon's or mode's `secondary` may take one in place of an activation. A route acts only on a weapon listing two or more modes. `is(mode)` tests the player's applied mode. */
 export const attackMode: AttackModeRoutes = Object.freeze({
   cycle: () => Object.freeze({ kind: "attackModeRoute", route: "cycle" }),
   select: (mode: AttackMode) => Object.freeze({ kind: "attackModeRoute", route: "select", mode }),
+  is: (mode: AttackMode) => {
+    if (mode === null || typeof mode !== "object" || (mode as { kind?: unknown }).kind !== "attackMode") {
+      throw new TypeError(ATTACK_MODE_IS_DIAGNOSTIC);
+    }
+    return boolRef({ op: "input", name: `player.inAttackMode:${mode.name}` });
+  },
 }) as unknown as AttackModeRoutes;

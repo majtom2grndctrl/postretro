@@ -99,8 +99,7 @@ fn mode_names(entities: &[EntityTypeDescriptor], weapon: &str) -> Vec<String> {
         .collect()
 }
 
-// The brief's example, less the `attackMode.is` condition and the command
-// configuration. `modalRifle` lists `burst` too, so one shared mode merges
+// The brief's example, less the command configuration. `modalRifle` lists `burst` too, so one shared mode merges
 // across two weapons.
 const DAMAGE_TYPES_TS: &str = r#"
 import { defineDamageType } from "postretro";
@@ -109,7 +108,7 @@ export const corrosive = defineDamageType({ health: 1 });
 "#;
 
 const SURFACE_TS: &str = r#"
-import { activation, attackMode, defineAttack, defineAttackMode, defineEntity, defineMod } from "postretro";
+import { activation, attackMode, becomes, defineAttack, defineAttackMode, defineEntity, defineMod, players } from "postretro";
 import { corrosive, shock } from "./damage-types";
 
 const shot = activation.shot();
@@ -178,9 +177,12 @@ export const modalRifle = defineEntity({
 
 const spray = defineAttack({ weapon: modalRifle, mode: burst, standoffDistance: 6 });
 
+export const onBurst = players().on(becomes(attackMode.is(burst)), ["burstReady"]);
+
 export default defineMod({
   name: "Acme Elements", id: "acme.elements", version: "1.0.0",
   damageTypes: [shock, corrosive],
+  playerEvents: [onBurst],
   entities: [
     elementalRifle, selectorRifle, modalRifle,
     { canonicalName: "rifle_squad", components: { behavior: {
@@ -269,9 +271,12 @@ local modalRifle = defineEntity({
 
 local spray = defineAttack("spray", { weapon = modalRifle, mode = burst, standoffDistance = 6 })
 
+local onBurst = Postretro.players():on(Postretro.becomes(Postretro.attackMode.is(burst)), { "burstReady" })
+
 return defineMod({
   name = "Acme Elements", id = "acme.elements", version = "1.0.0",
   damageTypes = { shock, corrosive },
+  playerEvents = { onBurst },
   entities = {
     elementalRifle, selectorRifle, modalRifle,
     { canonicalName = "rifle_squad", components = { behavior = {
@@ -304,6 +309,21 @@ fn attack_mode_surface_example_lowers_identically_in_both_runtimes() {
         ],
     );
     assert_eq!(ts.entities, luau.entities);
+    // `attackMode.is` lowers to the mode-named leaf bind interns.
+    assert_eq!(ts.player_events, luau.player_events);
+    let [event] = ts.player_events.as_slice() else {
+        panic!("one player event: {:?}", ts.player_events)
+    };
+    let crate::data_descriptors::PlayerEventTrigger::Edge { condition, .. } = &event.trigger else {
+        panic!("an edge event: {event:?}")
+    };
+    assert_eq!(
+        *condition,
+        postretro_foundation::IrNode::Input {
+            name: "player.inAttackMode:burst".to_owned(),
+            owner: None,
+        }
+    );
 
     let entities = &ts.entities;
     assert_eq!(
@@ -788,5 +808,28 @@ local semi = defineAttackMode("semi", { damageType = acid })"#,
             r#"modes = { semi },"#,
         ),
         &["`entities[0].components.weapon.modes[0].damageType`"],
+    );
+}
+
+// `attackMode.is` takes a handle: a bare name fails load in both runtimes.
+#[test]
+fn attack_mode_is_rejects_a_bare_name() {
+    assert_both_reject(
+        "is_bare_name",
+        r#"
+import { attackMode, becomes, defineMod, players } from "postretro";
+export default defineMod({
+  name: "Bad", id: "bad.is", version: "1",
+  playerEvents: [players().on(becomes(attackMode.is("burst" as never)), ["x"])],
+});
+"#,
+        r#"
+local Postretro = require("postretro")
+return defineMod({
+  name = "Bad", id = "bad.is", version = "1",
+  playerEvents = { Postretro.players():on(Postretro.becomes(Postretro.attackMode.is("burst")), { "x" }) },
+})
+"#,
+        &["attackMode.is takes an attack-mode handle"],
     );
 }

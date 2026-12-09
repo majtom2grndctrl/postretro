@@ -70,6 +70,7 @@ fn mandated_link() -> LinkConfig {
 fn neutral() -> sim::SimCommand {
     sim::SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         movement: crate::movement::MovementInput {
@@ -738,6 +739,7 @@ impl Fixture {
                         release_tick: release.release_tick,
                     }),
                 cancel: command.activation.cancel.map(wire_token),
+                attack_mode_press: 0,
             },
         };
         if let Some(receive) = self.receive.as_mut().filter(|_| !self.weapon_only_input) {

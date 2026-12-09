@@ -536,6 +536,7 @@ mod tests {
                 source_shot: None,
                 activation: None,
                 source_weapon: None,
+                source_mode: None,
                 knockback_impulse: [0.0; 3],
                 direction: [0.0, 0.0, -1.0],
                 speed: 20.0,

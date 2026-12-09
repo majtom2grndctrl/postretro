@@ -10,10 +10,15 @@
 
 local AttacksSdk = {}
 
+-- Captured at load: the bridge global is cleared once the SDK prelude returns.
+-- A standalone load (a test) has none and builds no `attackMode.is` refs.
+local expressionRefs = rawget(_G, "__postretroExpressionRefs")
+
 local ATTACK_NAME_DIAGNOSTIC =
   "defineAttack needs its name: Luau passes it explicitly, as defineAttack(name, { ... })"
 local ATTACK_MODE_NAME_DIAGNOSTIC =
   "defineAttackMode needs its name: Luau passes it explicitly, as defineAttackMode(name, { ... })"
+local ATTACK_MODE_IS_DIAGNOSTIC = "attackMode.is takes an attack-mode handle from defineAttackMode"
 local STANCE_NAME_DIAGNOSTIC =
   "defineStance needs its name: Luau passes it explicitly, as defineStance(name, { ... })"
 
@@ -67,12 +72,19 @@ end
 
 --- Alt-fire routes: a weapon's or mode's `secondary` may take one in place of
 --- an activation. A route acts only on a weapon listing two or more modes.
+--- `is(mode)` tests the player's applied mode.
 AttacksSdk.attackMode = table.freeze({
   cycle = function(): any
     return table.freeze({ kind = "attackModeRoute", route = "cycle" })
   end,
   select = function(mode: any): any
     return table.freeze({ kind = "attackModeRoute", route = "select", mode = mode })
+  end,
+  is = function(mode: any): any
+    if type(mode) ~= "table" or mode.kind ~= "attackMode" then
+      error(ATTACK_MODE_IS_DIAGNOSTIC, 2)
+    end
+    return expressionRefs.boolRef({ op = "input", name = "player.inAttackMode:" .. mode.name })
   end,
 })
 

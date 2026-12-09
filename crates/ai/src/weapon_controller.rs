@@ -79,7 +79,9 @@ pub(crate) struct CommittedWeaponFire {
     pub action: Arc<WeaponActivationDescriptor>,
     pub shot_id: ShotId,
     pub projectile: EntityId,
-    pub canonical_weapon: String,
+    /// The class observers present the projectile under: the weapon's name,
+    /// naming the mode when the projectile is that mode's own.
+    pub projectile_class: String,
     pub attack_name: String,
     pub recovery_ms: f32,
 }
@@ -437,6 +439,14 @@ impl AiWeaponControllers {
                         continue;
                     }
                 };
+                let projectile_mode = weapon
+                    .component
+                    .projectile_mode_name(shot.activation.mode)
+                    .map(str::to_string);
+                let projectile_class = postretro_foundation::projectile_presentation_name(
+                    canonical,
+                    projectile_mode.as_deref(),
+                );
                 let projectile_launch = ProjectileLaunch {
                     sounds: Some(shot.sounds.clone()),
                     origin: shot_aim.origin,
@@ -460,6 +470,7 @@ impl AiWeaponControllers {
                     action: Some(Arc::clone(shot.action())),
                     shot_id: Some(shot.activation.shot_id),
                     model_scale: shot.projectile_model_scale,
+                    mode: projectile_mode,
                 };
                 let source = ProjectileSource {
                     weapon: Some(canonical.clone()),
@@ -474,7 +485,7 @@ impl AiWeaponControllers {
                         action: Arc::clone(shot.action()),
                         shot_id: shot.activation.shot_id,
                         projectile,
-                        canonical_weapon: canonical.clone(),
+                        projectile_class,
                         attack_name,
                         recovery_ms: shot.activation.recovery_ms,
                     });

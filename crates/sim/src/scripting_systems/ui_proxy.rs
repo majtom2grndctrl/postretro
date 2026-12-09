@@ -440,6 +440,7 @@ impl PlayerHudStatePublisher {
         let registry = self.ctx.registry.clone();
         self.publish_defense_layers(&registry.borrow());
         self.publish_swim_values();
+        self.publish_attack_mode();
         self.publish_assist_progress();
 
         match (sampled_weapon, ammo) {
@@ -587,6 +588,22 @@ impl PlayerHudStatePublisher {
             if let Some(value) = value {
                 self.write_hud_slot(slot.name(), value);
             }
+        }
+    }
+
+    /// The owner-private `player.attackMode` number for the local pawn, through
+    /// the shared per-pawn lookup. A missing pawn or inventory leaves the prior
+    /// value unchanged.
+    fn publish_attack_mode(&mut self) {
+        let value = {
+            let registry = self.ctx.registry.borrow();
+            let Some(pawn) = registry.local_player_movement_pawn() else {
+                return;
+            };
+            player_slot_value(&registry, PlayerSlot::AttackMode, pawn)
+        };
+        if let Some(value) = value {
+            self.write_hud_slot(PlayerSlot::AttackMode.name(), value);
         }
     }
 

@@ -46,14 +46,14 @@ impl GhostOptIns {
             if descriptor.ghost {
                 self.descriptors.insert(name.to_string());
             }
-            // stat-seam: descriptor-keyed, by the weapon's own projectile class.
-            let projectile_ghost = descriptor
-                .weapon
-                .as_ref()
-                .and_then(|weapon| weapon.projectile.as_ref())
-                .is_some_and(|projectile| projectile.ghost);
-            if projectile_ghost {
-                self.projectile_weapons.insert(name.to_string());
+            // stat-seam: descriptor-keyed, by each projectile class the
+            // weapon and its modes fly.
+            if let Some(weapon) = descriptor.weapon.as_ref() {
+                for (class, projectile) in weapon.presentation_projectiles(name) {
+                    if projectile.ghost {
+                        self.projectile_weapons.insert(class);
+                    }
+                }
             }
         }
     }
@@ -63,7 +63,8 @@ impl GhostOptIns {
         self.descriptors.contains(name)
     }
 
-    /// Whether weapon descriptor `name` sets `projectile.ghost`.
+    /// Whether the projectile presented as `weapon` (a weapon's canonical name,
+    /// or `<weapon>#<mode>` for a mode's own) sets `ghost`.
     pub(crate) fn projectile(&self, weapon: &str) -> bool {
         self.projectile_weapons.contains(weapon)
     }

@@ -1,8 +1,10 @@
 //! Stable activation identities and input facts; no execution policy or VM types.
 mod compiled;
+mod mode_numbers;
 mod modes;
 mod scaled;
 pub use compiled::*;
+pub use mode_numbers::*;
 pub use modes::*;
 pub use scaled::*;
 

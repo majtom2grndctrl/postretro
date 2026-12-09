@@ -1685,6 +1685,7 @@ mod tests {
                 "player.ammoReserve",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
                 "player.cell",
                 "player.cellCapacity",
                 "player.health",
@@ -1725,6 +1726,7 @@ mod tests {
                 "player.ammoReserve",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
                 "player.cell",
                 "player.cellCapacity",
                 "player.health",
@@ -2196,6 +2198,7 @@ mod tests {
                     mode_switch_hold_until: None,
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,
+                    host_instance: None,
                     secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(
@@ -2288,6 +2291,7 @@ mod tests {
                     mode_switch_hold_until: None,
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,
+                    host_instance: None,
                     secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(

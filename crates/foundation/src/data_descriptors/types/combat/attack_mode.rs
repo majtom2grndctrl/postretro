@@ -79,6 +79,10 @@ pub struct AttackModeDescriptor {
     /// Splash for this mode's projectile shots; replaces the weapon's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splash: Option<SplashDescriptor>,
+    /// The game-wide interned number of `name`, stamped when the descriptor
+    /// installs (`AttackModeNumbers`); 0 until then. Never authored or persisted.
+    #[serde(skip)]
+    pub number: u32,
 }
 
 impl AttackModeDescriptor {

@@ -302,7 +302,9 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
         let can_start = command.real_command
             && allow_start
             && weapon.cooldown_remaining_ms <= 0.0
-            && !weapon.mode_switch_holds(command.tick)
+            // The hold counts client ticks; a start carries its own, which
+            // locally is this command's tick and on the host the owner's.
+            && !weapon.mode_switch_holds(token.start_tick)
             && (weapon.state.allows_fire() || shell)
             && program.is_some();
         if can_start {

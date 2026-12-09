@@ -156,6 +156,11 @@ pub struct SimCommand {
     /// Attack-mode selector commands pressed for this tick, resolved against
     /// the weapon this tick's fire input reaches.
     pub attack_mode_selector: crate::weapon::mode_selection::AttackModeSelectorInput,
+    /// A remote owner's selection press, delivered by the host's press lane in
+    /// client-tick order: the mode its press left the weapon it held in. A
+    /// connected client's prediction stamps the one it applied; `None` on
+    /// every other command.
+    pub attack_mode_press: Option<crate::weapon::mode_selection::AttackModePress>,
     pub activation: postretro_foundation::ActivationInput,
     /// Slot the local client declares as the source of fire. The host resolves it
     /// from pawn inventory by possession rather than from its active pointer.
@@ -1081,6 +1086,7 @@ mod tests {
     pub(super) fn sim_command(fire: bool, reload: bool) -> SimCommand {
         SimCommand {
             attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: crate::weapon::FireButtonState {

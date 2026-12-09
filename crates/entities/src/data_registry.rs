@@ -760,6 +760,9 @@ pub struct DataRegistry {
     pub entities: Vec<EntityTypeDescriptor>,
     /// Sorted engine-global name table, retained across level unload.
     pub life_state_names: Vec<String>,
+    /// Game-wide, append-only attack-mode numbers, retained across level
+    /// unload and hot reload (`attack_mode_numbers`).
+    pub(crate) attack_mode_numbers: postretro_foundation::AttackModeNumbers,
     pub default_npc_life_states: Option<crate::LifeStatesDescriptor>,
     pub corpse_budget: Option<u32>,
     /// Mod-wide subscriptions survive level unload.
@@ -977,7 +980,11 @@ impl DataRegistry {
     /// are always appended — they have no addressable name to dedup against.
     /// Survives level unload — only invoke from the mod-init path (after
     /// mod manifest commits), not during per-level data-script execution.
-    pub fn upsert_entity_type(&mut self, descriptor: EntityTypeDescriptor) {
+    pub fn upsert_entity_type(&mut self, mut descriptor: EntityTypeDescriptor) {
+        crate::attack_mode_numbers::stamp_descriptors(
+            &mut self.attack_mode_numbers,
+            std::slice::from_mut(&mut descriptor),
+        );
         let descriptor_name = descriptor.canonical_name.clone();
         if let Some(name) = descriptor_name.as_deref()
             && let Some(existing) = self
@@ -1042,6 +1049,10 @@ impl DataRegistry {
     /// Callers must validate the final snapshot's life-state name union first.
     pub fn replace_entity_types(&mut self, descriptors: Vec<EntityTypeDescriptor>) {
         self.entities = Self::dedup_entity_type_snapshot(descriptors);
+        crate::attack_mode_numbers::stamp_descriptors(
+            &mut self.attack_mode_numbers,
+            &mut self.entities,
+        );
         self.rebuild_life_state_table();
         self.entity_types_generation = self.entity_types_generation.wrapping_add(1);
     }

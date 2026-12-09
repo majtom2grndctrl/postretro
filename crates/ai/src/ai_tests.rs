@@ -2550,6 +2550,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
                 impact_light: None,
                 splash: None,
                 source_weapon: Some("enemy.rifle".to_string()),
+                source_mode: None,
                 source_action: None,
                 source_shot: None,
                 activation: None,
@@ -2566,6 +2567,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
     let mut touch_system = TouchSystem::default();
     let command = SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: postretro_sim::weapon::FireButtonState {
@@ -2796,6 +2798,7 @@ impl FactionSentimentHarness {
             &[],
             &SimCommand {
                 attack_mode_selector: Default::default(),
+                attack_mode_press: None,
                 assist_held: false,
                 input_tick: 0,
                 secondary_button: postretro_sim::weapon::FireButtonState {
@@ -2890,6 +2893,7 @@ impl FactionSentimentHarness {
                     impact_light: None,
                     splash: None,
                     source_weapon: None,
+                    source_mode: None,
                     source_action: None,
                     source_shot: None,
                     activation: None,
@@ -3210,6 +3214,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
         &[],
         &SimCommand {
             attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: postretro_sim::weapon::FireButtonState {

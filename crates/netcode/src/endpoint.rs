@@ -354,6 +354,8 @@ pub struct ClientTimeSync {
     /// Switch outcomes from this frame's Input drain, resolved against the
     /// pending declaration chain in arrival order before activation outcomes.
     switch_outcomes: VecDeque<SwitchOutcome>,
+    /// The owner's unacknowledged selection presses and the host's answers.
+    pub attack_mode_selections: crate::ClientAttackModeSelections,
     pub(crate) clock: EngineClock,
     sender: TimeSyncSender,
     pub(crate) estimator: ClockEstimator,
@@ -384,6 +386,7 @@ impl ClientTimeSync {
             activation_outcomes: std::collections::VecDeque::new(),
             weapon_cues: VecDeque::new(),
             switch_outcomes: VecDeque::new(),
+            attack_mode_selections: Default::default(),
             sender: TimeSyncSender::new(),
             // The engine sim runs at 60 Hz; the estimator converts microseconds to
             // ticks at the same rate so its offset is in sim ticks.
@@ -445,6 +448,7 @@ impl ClientTimeSync {
     fn clear_retired_input_facts(&mut self) {
         self.weapon_cues.clear();
         self.switch_outcomes.clear();
+        self.attack_mode_selections.clear();
     }
 
     /// Emit a 5 Hz probe if the cadence is due, recording the issued `sample_id`

@@ -38,6 +38,10 @@ pub struct InstalledAttackMode {
     pub overrides_splash: bool,
     #[serde(default)]
     pub splash: Option<SplashDescriptor>,
+    /// The mode's game-wide interned number, from its stamped descriptor; 0 when
+    /// unstamped. Never persisted.
+    #[serde(skip)]
+    pub number: u32,
 }
 
 fn unit_scale() -> f32 {
@@ -62,6 +66,7 @@ impl InstalledAttackMode {
             projectile: mode.projectile.clone(),
             overrides_splash: mode.overrides_splash(),
             splash: mode.splash.clone(),
+            number: mode.number,
         }
     }
 

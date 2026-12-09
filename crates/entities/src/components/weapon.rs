@@ -126,6 +126,11 @@ pub struct WeaponComponent {
     pub primary_held_past_selection: bool,
     #[serde(default)]
     pub secondary_held_past_selection: bool,
+    /// On a connected client, the host instance (its tuning row's `instance`)
+    /// this local instance last took its mode from; a row naming another
+    /// instance hands it the host's mode. `None` elsewhere. Never persisted.
+    #[serde(skip)]
+    pub host_instance: Option<u32>,
     pub damage: f32,
     #[serde(default)]
     pub knockback: Option<KnockbackDescriptor>,
@@ -259,6 +264,7 @@ impl WeaponComponent {
             mode_switch_hold_until: None,
             primary_held_past_selection: false,
             secondary_held_past_selection: false,
+            host_instance: None,
             descriptor_identity: canonical_name.unwrap_or("weapon.unknown").into(),
             activation_clock: 0,
             last_activation_tick: None,

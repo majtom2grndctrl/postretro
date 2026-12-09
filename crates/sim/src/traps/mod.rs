@@ -81,6 +81,8 @@ struct DueShot {
     trap: EntityId,
     canonical_weapon: String,
     shot: crate::weapon::ResolvedWeaponShot,
+    /// The mode whose own projectile the shot flies, for its presentation.
+    projectile_mode: Option<String>,
     /// Restored if the projectile cannot materialize.
     checkpoint: WeaponActivationCheckpoint,
 }
@@ -176,10 +178,15 @@ fn advance_trap_weapon(
     };
     let attempt =
         advance_weapon_activation(&mut runtime.weapon, command, dt_ms, false, true).shot?;
+    let projectile_mode = runtime
+        .weapon
+        .projectile_mode_name(attempt.mode)
+        .map(str::to_owned);
     Some(DueShot {
         trap,
         canonical_weapon: runtime.canonical_weapon.clone(),
         shot: freeze_weapon_shot(&runtime.weapon, attempt),
+        projectile_mode,
         checkpoint,
     })
 }
@@ -191,12 +198,19 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
         trap,
         canonical_weapon,
         shot,
+        projectile_mode,
         checkpoint,
     } = due;
     let pose = registry
         .get_component::<Transform>(trap)
         .copied()
         .unwrap_or_default();
+    // Observers present the projectile under the mode's class when it is that
+    // mode's own.
+    let projectile_class = postretro_foundation::projectile_presentation_name(
+        &canonical_weapon,
+        projectile_mode.as_deref(),
+    );
     let spawned = shot.projectile.as_ref().and_then(|projectile| {
         let direction = (pose.rotation * Vec3::NEG_Z).normalize_or(Vec3::NEG_Z);
         let launch = ProjectileLaunch {
@@ -218,6 +232,7 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
             action: Some(Arc::clone(shot.action())),
             shot_id: Some(shot.activation.shot_id),
             model_scale: shot.projectile_model_scale,
+            mode: projectile_mode,
         };
         let source = ProjectileSource {
             weapon: Some(canonical_weapon.clone()),
@@ -241,7 +256,7 @@ fn launch_trap_shot(registry: &mut EntityRegistry, due: DueShot, output: &mut Tr
         .projectile_spawns
         .push(EnemyProjectilePresentationSpawn {
             projectile: spawned,
-            descriptor_class: canonical_weapon.clone(),
+            descriptor_class: projectile_class,
         });
     output.emissions.push(WeaponEmission {
         sounds: Some(shot.sounds.clone()),

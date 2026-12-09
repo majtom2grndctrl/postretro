@@ -48,6 +48,7 @@ impl PrototypeCommand {
     fn to_sim_command(self) -> SimCommand {
         SimCommand {
             attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: crate::weapon::FireButtonState {

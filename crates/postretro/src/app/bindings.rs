@@ -67,9 +67,15 @@ pub(crate) fn tuning_facts(tuning: &TuningPayload) -> RelevanceFacts {
         .iter()
         .flatten()
         .fold(movement, |facts, wieldable| {
+            // stat-seam: tuning row read; the host's modes and route decide
+            // alt-fire and the selector commands as local content's would.
+            let weapon = wieldable.weapon_descriptor();
             facts.union(RelevanceFacts {
                 magazine: matches!(wieldable.resource, Some(WeaponResource::Ammo(_))),
-                secondary: wieldable.secondary.is_some(),
+                secondary: wieldable.secondary.is_some()
+                    || wieldable.modes.iter().any(|mode| mode.secondary.is_some())
+                    || weapon.alt_fire_route_can_act(),
+                attack_modes: u8::try_from(wieldable.modes.len()).unwrap_or(u8::MAX),
                 ..RelevanceFacts::default()
             })
         })

@@ -25,6 +25,61 @@ impl AttackModeSelectorInput {
     }
 }
 
+/// One owner selection press: the client tick it was pressed on and the
+/// game-wide interned number of the mode it left the owner's weapon in. The
+/// owner sends its result, not its step, so the host converges on the owner's
+/// choice even where its own mode differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttackModePress {
+    pub tick: u32,
+    pub mode: u32,
+}
+
+/// Apply an owner's selection press on the host, to the instance the owner
+/// wielded at the press's client tick, whatever the holder's life state by
+/// now. A mode that instance no longer lists, or already applies, changes
+/// nothing. A change holds new starts for `mode_switch_ms` counted from the
+/// press's client tick, the clock the owner's starts carry. Returns the
+/// applied index on a change.
+pub fn apply_remote_attack_mode_press(
+    weapon: &mut WeaponComponent,
+    press: AttackModePress,
+    tick_dt: f32,
+) -> Option<u8> {
+    let index = listed_attack_mode(weapon, press.mode)?;
+    if !weapon.apply_attack_mode(index) {
+        return None;
+    }
+    if weapon.mode_switch_ms > 0 {
+        let ticks = crate::sim::wieldable_equip_ticks(weapon.mode_switch_ms, tick_dt);
+        weapon.mode_switch_hold_until = Some(press.tick.wrapping_add(ticks));
+    }
+    Some(index)
+}
+
+/// Index of the mode `weapon` lists under the interned `number`; `None` for no
+/// mode or one it does not list.
+pub fn listed_attack_mode(weapon: &WeaponComponent, number: u32) -> Option<u8> {
+    if number == postretro_foundation::NO_ATTACK_MODE {
+        return None;
+    }
+    weapon
+        .attack_modes
+        .iter()
+        .position(|mode| mode.number == number)
+        .and_then(|index| u8::try_from(index).ok())
+}
+
+/// The press an applied selection sends: the client tick and the applied
+/// mode's interned number on `weapon`.
+pub fn attack_mode_press(weapon: &WeaponComponent, tick: u32) -> Option<AttackModePress> {
+    let (_, mode) = weapon.attack_mode(weapon.applied_mode)?;
+    Some(AttackModePress {
+        tick,
+        mode: mode.number,
+    })
+}
+
 /// The selection route alt-fire takes on `weapon` in `mode`, in place of a
 /// secondary activation.
 pub fn alt_fire_route(weapon: &WeaponComponent, mode: Option<u8>) -> Option<&AttackModeRoute> {
@@ -137,3 +192,7 @@ fn keep_held_selectors_inert(weapon: &mut WeaponComponent, activation: &mut Acti
         }
     }
 }
+
+#[cfg(test)]
+#[path = "mode_selection_remote_tests.rs"]
+mod remote_tests;

@@ -532,9 +532,14 @@ fn committed_sdk_types_contain_the_attack_mode_surface() {
             "postretro.d.luau lacks `{needle}`"
         );
     }
+    // The mode condition landed with its interning.
     assert!(
-        !committed_ts.contains("attackMode.is") && !committed_luau.contains("attackMode.is"),
-        "the mode condition lands with its interning, not with the authoring surface"
+        committed_ts.contains("is(mode: AttackMode): BoolRef;"),
+        "postretro.d.ts lacks `attackMode.is`"
+    );
+    assert!(
+        committed_luau.contains("is: (mode: AttackMode) -> BoolRef,"),
+        "postretro.d.luau lacks `attackMode.is`"
     );
 }
 

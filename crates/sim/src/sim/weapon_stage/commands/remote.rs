@@ -84,6 +84,16 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                 .extend(refuse_start(weapon, weapon_component.cooldown_remaining_ms));
             continue;
         }
+        // A delivered owner selection applies to the instance the owner held
+        // at its client tick, before this tick's start decision. It refuses
+        // nothing for the pawn's life state: the owner already judged it.
+        if let Some(press) = remote.command.attack_mode_press {
+            weapon::mode_selection::apply_remote_attack_mode_press(
+                &mut weapon_component,
+                press,
+                tick_dt,
+            );
+        }
         // Gates judge the mode this tick's work runs in: a live execution's
         // captured mode, else the applied mode a start takes.
         let firing_mode = weapon_component.firing_mode();
@@ -136,8 +146,15 @@ pub(in crate::sim) fn run_remote_weapon_commands(
             .clone()
             .map(|attempt| weapon::freeze_weapon_shot(&weapon_component, attempt));
         let shot_id = machine.activation.attempted;
+        // Judged in the mode the attempt ran in, so a projectile mode's shot on
+        // a hitscan weapon gets the projectile correction (research O26).
+        let attempt_mode = machine
+            .activation
+            .shot
+            .as_ref()
+            .map_or_else(|| weapon_component.firing_mode(), |shot| shot.mode);
         let projectile_fire_intended = machine.activation.attempted.is_some()
-            && firing_resolution == ResolutionMode::Projectile;
+            && weapon_component.effective_in(attempt_mode).resolution == ResolutionMode::Projectile;
         activation_progress.push(super::super::super::RemoteActivationProgress {
             pawn: remote.pawn,
             owner_client_id: remote.owner_client_id,
@@ -182,6 +199,11 @@ pub(in crate::sim) fn run_remote_weapon_commands(
             .map_or(fallback.resolution, |shot| shot.resolution);
         let projectile = frozen.as_ref().and_then(|shot| shot.projectile.clone());
         let splash = frozen.as_ref().and_then(|shot| shot.splash.clone());
+        // A mode's own projectile presents under a class naming the mode.
+        let projectile_mode = frozen
+            .as_ref()
+            .and_then(|shot| weapon_component.projectile_mode_name(shot.activation.mode))
+            .map(str::to_owned);
         // Projectile fire origins deliberately read the live host component,
         // which is the host-spawned source for authored muzzle content.
         let muzzle_offset = weapon_component.muzzle_offset;
@@ -272,7 +294,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                     });
                     continue;
                 };
-                let descriptor_class = registry
+                let canonical_name = registry
                     .get_component::<DescriptorProvenance>(weapon)
                     .ok()
                     .map(|provenance| provenance.canonical_name.clone())
@@ -280,7 +302,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                 let authored_placement = descriptors
                     .iter()
                     .find(|descriptor| {
-                        descriptor.canonical_name.as_deref() == Some(descriptor_class.as_str())
+                        descriptor.canonical_name.as_deref() == Some(canonical_name.as_str())
                     })
                     .and_then(|descriptor| descriptor.weapon.as_ref())
                     .and_then(|weapon| weapon.placement.as_ref());
@@ -315,8 +337,14 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                     anim_time,
                     range,
                 );
+                let descriptor_class = (!canonical_name.is_empty()).then(|| {
+                    postretro_foundation::projectile_presentation_name(
+                        &canonical_name,
+                        projectile_mode.as_deref(),
+                    )
+                });
                 let projectile_presentation =
-                    (!descriptor_class.is_empty()).then_some(RemoteProjectilePresentationLaunch {
+                    descriptor_class.map(|descriptor_class| RemoteProjectilePresentationLaunch {
                         action: frozen.as_ref().map(|shot| shot.action().clone()),
                         model_scale: frozen
                             .as_ref()

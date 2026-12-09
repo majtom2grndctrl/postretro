@@ -892,6 +892,19 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         network: ReplicationScope::OwnerPrivatePlayer,
     },
     EngineStateCatalogEntry {
+        wire_name: "player.attackMode",
+        sdk_path: &["player", "attackMode"],
+        value_type: EngineStateValueType::Number,
+        default: EngineStateDefault::Number(0.0),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // The active weapon's applied mode as its game-wide interned number;
+        // 0 for an empty hand or a modeless weapon. Opaque: compare through
+        // `attackMode.is(mode)`.
+        network: ReplicationScope::OwnerPrivatePlayer,
+    },
+    EngineStateCatalogEntry {
         wire_name: "player.lifeState",
         sdk_path: &["player", "lifeState"],
         value_type: EngineStateValueType::String,
@@ -1824,6 +1837,7 @@ mod tests {
                 "player.ammoReserve",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
                 "player.cell",
                 "player.cellCapacity",
                 "player.health",
@@ -2255,6 +2269,7 @@ mod tests {
             "player.immersion",
             "player.assistProgress",
             "player.assistReceivedProgress",
+            "player.attackMode",
         ] {
             let entry = entries
                 .iter()
@@ -2310,6 +2325,7 @@ mod tests {
                 "player.lifeStateMs",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
             ]
             .contains(&entry.wire_name)
             {

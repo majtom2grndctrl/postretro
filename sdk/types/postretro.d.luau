@@ -2033,6 +2033,7 @@ export type GameStateRefs = {
     ammoReserve: PlayerComputedRef<number>,
     assistProgress: PlayerComputedRef<number>,
     assistReceivedProgress: PlayerComputedRef<number>,
+    attackMode: PlayerComputedRef<number>,
     cell: PlayerComputedRef<number>,
     cellCapacity: PlayerComputedRef<number>,
     health: PlayerComputedRef<number>,
@@ -3748,13 +3749,17 @@ export type AttackModeRoute =
   | { kind: "attackModeRoute", route: "select", mode: AttackMode }
 --- The alt-fire routes a weapon's or mode's `secondary` takes: `cycle()`
 --- applies the next listed mode, wrapping; `select(mode)` applies `mode`,
---- which the weapon must list.
+--- which the weapon must list. `is(mode)` tests whether the player's active
+--- weapon is in `mode`: the evaluated player in a player-event condition, this
+--- machine's player in a local read. False with an empty hand or a weapon
+--- listing no modes; a mode no weapon lists fails install.
 export type AttackModeRoutes = {
   cycle: () -> AttackModeRoute,
   select: (mode: AttackMode) -> AttackModeRoute,
+  is: (mode: AttackMode) -> BoolRef,
 }
 --- Alt-fire routes: `secondary = attackMode.cycle()` or
---- `secondary = attackMode.select(mode)`.
+--- `secondary = attackMode.select(mode)`; `attackMode.is(mode)` in a condition.
 declare attackMode: AttackModeRoutes
 --- Declare an attack mode. Luau passes the name explicitly: nonempty ASCII of
 --- at most 64 bytes in `[A-Za-z0-9_.:-]`. A weapon that lists the handle in

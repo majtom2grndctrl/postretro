@@ -367,56 +367,60 @@ pub fn projectile_presentation_assets(
     let mut sprites = Vec::new();
 
     for (descriptor_index, descriptor) in descriptors.iter().enumerate() {
-        // stat-seam: descriptor-keyed enrolment of the weapon's own projectile.
-        let Some(projectile) = descriptor
-            .weapon
-            .as_ref()
-            .and_then(|weapon| weapon.projectile.as_ref())
-        else {
+        let Some(weapon) = descriptor.weapon.as_ref() else {
             continue;
         };
-
-        let descriptor_name = descriptor
+        let canonical_name = descriptor
             .canonical_name
             .as_deref()
             .map(str::to_owned)
             .unwrap_or_else(|| format!("descriptor[{descriptor_index}]"));
+        // stat-seam: descriptor-keyed enrolment of every projectile the weapon
+        // and its modes fly; a mode's sources name the mode.
+        for (presentation_name, projectile) in weapon.presentation_projectiles(&canonical_name) {
+            let descriptor_name = match postretro_foundation::split_projectile_presentation_name(
+                &presentation_name,
+            ) {
+                (weapon_name, Some(mode)) => format!("{weapon_name}.modes.{mode}"),
+                (weapon_name, None) => weapon_name.to_string(),
+            };
 
-        if let Some(trail) = projectile.visual.trail.as_ref()
-            && !trail.sprite.is_empty()
-        {
-            sprites.push(ProjectileSpriteCollection {
-                collection: trail.sprite.clone(),
-                lifetime: Some(trail.lifetime),
-                emissive: 0.0,
-                frame_duration_ms: None,
-                source: format!("{descriptor_name}.projectile.visual.trail"),
-            });
-        }
-
-        match &projectile.visual.body {
-            ProjectileBodyVisual::Sprite {
-                sprite,
-                emissive,
-                frame_duration_ms,
-                ..
-            } if !sprite.is_empty() => {
+            if let Some(trail) = projectile.visual.trail.as_ref()
+                && !trail.sprite.is_empty()
+            {
                 sprites.push(ProjectileSpriteCollection {
-                    collection: sprite.clone(),
-                    // No-cadence bodies pack age 0.0, so another valid consumer
-                    // may choose the collection loop period without changing them.
-                    lifetime: None,
-                    emissive: *emissive,
-                    frame_duration_ms: *frame_duration_ms,
-                    source: format!("{descriptor_name}.projectile.visual.body"),
+                    collection: trail.sprite.clone(),
+                    lifetime: Some(trail.lifetime),
+                    emissive: 0.0,
+                    frame_duration_ms: None,
+                    source: format!("{descriptor_name}.projectile.visual.trail"),
                 });
             }
-            ProjectileBodyVisual::Model { model }
-                if !model.is_empty() && seen_models.insert(model.clone()) =>
-            {
-                models.push(model.clone());
+
+            match &projectile.visual.body {
+                ProjectileBodyVisual::Sprite {
+                    sprite,
+                    emissive,
+                    frame_duration_ms,
+                    ..
+                } if !sprite.is_empty() => {
+                    sprites.push(ProjectileSpriteCollection {
+                        collection: sprite.clone(),
+                        // No-cadence bodies pack age 0.0, so another valid consumer
+                        // may choose the collection loop period without changing them.
+                        lifetime: None,
+                        emissive: *emissive,
+                        frame_duration_ms: *frame_duration_ms,
+                        source: format!("{descriptor_name}.projectile.visual.body"),
+                    });
+                }
+                ProjectileBodyVisual::Model { model }
+                    if !model.is_empty() && seen_models.insert(model.clone()) =>
+                {
+                    models.push(model.clone());
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 

@@ -482,7 +482,64 @@ fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
+/// Separates a weapon's canonical name from the mode whose own projectile a
+/// presentation shows (`<weapon>#<mode>`). Outside both the canonical-name and
+/// the mode-name alphabets, so the split is unambiguous.
+pub const PROJECTILE_MODE_SEPARATOR: char = '#';
+
+/// The descriptor name a projectile's presentation resolves: the weapon's
+/// canonical name, naming the mode when the projectile is that mode's own.
+pub fn projectile_presentation_name(weapon: &str, mode: Option<&str>) -> String {
+    match mode {
+        Some(mode) => format!("{weapon}{PROJECTILE_MODE_SEPARATOR}{mode}"),
+        None => weapon.to_string(),
+    }
+}
+
+/// Inverse of [`projectile_presentation_name`]: the weapon's canonical name
+/// and the mode, if one is named.
+pub fn split_projectile_presentation_name(name: &str) -> (&str, Option<&str>) {
+    match name.split_once(PROJECTILE_MODE_SEPARATOR) {
+        Some((weapon, mode)) => (weapon, Some(mode)),
+        None => (name, None),
+    }
+}
+
 impl WeaponDescriptor {
+    /// The projectile a presentation naming `mode` shows: that listed mode's
+    /// own, else the weapon's. A mode this weapon no longer lists, or one that
+    /// sets no projectile, shows none rather than the weapon's.
+    pub fn projectile_for_mode(&self, mode: Option<&str>) -> Option<&ProjectileDescriptor> {
+        match mode {
+            Some(name) => self
+                .modes
+                .iter()
+                .find(|listed| listed.name == name)?
+                .projectile
+                .as_ref(),
+            None => self.projectile.as_ref(),
+        }
+    }
+
+    /// Every projectile this weapon or one of its modes can fly, with the
+    /// presentation name each resolves under.
+    pub fn presentation_projectiles<'a>(
+        &'a self,
+        weapon: &'a str,
+    ) -> impl Iterator<Item = (String, &'a ProjectileDescriptor)> + 'a {
+        self.projectile
+            .iter()
+            .map(move |projectile| (weapon.to_string(), projectile))
+            .chain(self.modes.iter().filter_map(move |mode| {
+                mode.projectile.as_ref().map(|projectile| {
+                    (
+                        projectile_presentation_name(weapon, Some(&mode.name)),
+                        projectile,
+                    )
+                })
+            }))
+    }
+
     /// Index of the mode a fresh instance starts in, or `None` without modes.
     pub fn default_mode_index(&self) -> Option<u8> {
         if self.modes.is_empty() {
@@ -1540,5 +1597,48 @@ mod tests {
             .expect_err("non-positive and non-finite touch radii must reject");
             assert!(error.to_string().contains("components.touchable.radius"));
         }
+    }
+    // N5: a mode's own projectile presents under `<weapon>#<mode>`, the
+    // weapon's under its bare name, and a name a weapon no longer lists shows
+    // nothing rather than the weapon's projectile.
+    #[test]
+    fn mode_projectiles_present_under_the_weapon_and_mode_name() {
+        let mut weapon = weapon_descriptor(None);
+        weapon.projectile = Some(projectile_descriptor());
+        let mut rocket: crate::AttackModeDescriptor =
+            serde_json::from_value(serde_json::json!({ "name": "rocket" })).unwrap();
+        let mut grenade = projectile_descriptor();
+        grenade.speed *= 0.5;
+        rocket.projectile = Some(grenade.clone());
+        let semi: crate::AttackModeDescriptor =
+            serde_json::from_value(serde_json::json!({ "name": "semi" })).unwrap();
+        weapon.modes = vec![semi, rocket];
+
+        assert_eq!(projectile_presentation_name("launcher", None), "launcher");
+        let class = projectile_presentation_name("launcher", Some("rocket"));
+        assert_eq!(class, "launcher#rocket");
+        assert_eq!(
+            split_projectile_presentation_name(&class),
+            ("launcher", Some("rocket"))
+        );
+        assert_eq!(
+            split_projectile_presentation_name("launcher"),
+            ("launcher", None)
+        );
+
+        assert_eq!(weapon.projectile_for_mode(None), weapon.projectile.as_ref());
+        assert_eq!(weapon.projectile_for_mode(Some("rocket")), Some(&grenade));
+        assert_eq!(
+            weapon.projectile_for_mode(Some("semi")),
+            None,
+            "a listed mode without its own projectile names no mode class"
+        );
+        assert_eq!(weapon.projectile_for_mode(Some("gone")), None);
+
+        let classes: Vec<_> = weapon
+            .presentation_projectiles("launcher")
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(classes, ["launcher", "launcher#rocket"]);
     }
 }

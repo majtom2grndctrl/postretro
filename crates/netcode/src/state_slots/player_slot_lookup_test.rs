@@ -91,6 +91,22 @@ fn weapon(resource: serde_json::Value) -> WeaponComponent {
     WeaponComponent::from_descriptor(&descriptor)
 }
 
+/// An ammo weapon listing `semi` then `burst`, interned as 1 and 2, in `mode`.
+fn modal_weapon(mode: u8) -> WeaponComponent {
+    let mut descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
+        "damage": 10.0,
+        "range": 64.0,
+        "primary": { "trigger": "hold", "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
+        "resolution": "hitscan",
+        "modes": [{ "name": "semi" }, { "name": "burst" }],
+    }))
+    .unwrap();
+    postretro_foundation::AttackModeNumbers::default().stamp(&mut descriptor);
+    let mut component = WeaponComponent::from_descriptor(&descriptor);
+    component.applied_mode = Some(mode);
+    component
+}
+
 fn ammo_weapon(magazine: u32) -> WeaponComponent {
     let mut component = weapon(serde_json::json!({
         "kind": "ammo", "type": "rounds", "magazine": 8, "reserve": 0, "reloadMs": 800
@@ -210,6 +226,10 @@ fn differing_states(slot: PlayerSlot) -> [PawnState; 2] {
                 assist: Some((0.5, 0.0)),
                 ..PawnState::healthy(100.0, 100.0)
             },
+        ],
+        PlayerSlot::AttackMode => [
+            PawnState::wielding(modal_weapon(0)),
+            PawnState::wielding(modal_weapon(1)),
         ],
         PlayerSlot::AssistReceivedProgress => [
             PawnState {

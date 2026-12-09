@@ -107,6 +107,14 @@ impl WeaponComponent {
             .map(|mode| (index, mode))
     }
 
+    /// The mode whose own projectile a shot started in `mode` flies: its name
+    /// when that mode sets one, `None` when the shot flies the weapon's.
+    pub fn projectile_mode_name(&self, mode: Option<u8>) -> Option<&str> {
+        self.attack_mode(mode)
+            .filter(|(_, mode)| mode.projectile.is_some())
+            .map(|(_, mode)| &*mode.name)
+    }
+
     /// The mode work on this weapon runs in now: a live execution's captured
     /// mode, else the applied mode a start would take.
     pub fn firing_mode(&self) -> Option<u8> {

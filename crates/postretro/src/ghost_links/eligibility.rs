@@ -102,8 +102,12 @@ fn classify_local(
         // Every gameplay projectile records the weapon descriptor it was fired
         // from, an enemy's included; its `owner_weapon` may be a provenance id.
         let weapon = projectile.source_weapon.as_deref()?;
+        let class = postretro_foundation::projectile_presentation_name(
+            weapon,
+            projectile.source_mode.as_deref(),
+        );
         return opt_ins
-            .projectile(weapon)
+            .projectile(&class)
             .then_some(GhostCategory::Projectiles);
     }
     let provenance = registry

@@ -29,6 +29,7 @@ fn program(charge: bool) -> ActivationProgram {
 fn command(tick: u32, activation: ActivationInput) -> wire::InputCommand {
     let command = SimCommand {
         attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         movement: crate::movement::MovementInput {

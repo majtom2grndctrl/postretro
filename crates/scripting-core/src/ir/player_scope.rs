@@ -17,6 +17,7 @@ use std::cell::RefCell;
 
 use postretro_foundation::Seat;
 
+use crate::attack_mode_inputs::ATTACK_MODE_INPUT_PREFIX;
 use crate::ctx::ScriptCtx;
 use crate::ir::scope::{BindingScope, ResolvedInput, ResolvedOutput};
 use crate::ir::{IrType, IrValue};
@@ -39,6 +40,9 @@ pub enum PlayerConditionHandle {
 enum PlayerInput {
     Engine(PlayerSlot),
     LifeState(u8),
+    /// `attackMode.is(mode)`: whether the player's `player.attackMode` holds
+    /// this interned number.
+    AttackMode(u32),
     Owned {
         name: String,
         ir_type: IrType,
@@ -55,7 +59,7 @@ impl PlayerInput {
     fn ir_type(&self) -> IrType {
         match self {
             PlayerInput::Engine(slot) => slot.ir_type(),
-            PlayerInput::LifeState(_) => IrType::Bool,
+            PlayerInput::LifeState(_) | PlayerInput::AttackMode(_) => IrType::Bool,
             PlayerInput::Owned { ir_type, .. } => *ir_type,
             PlayerInput::Defense { .. } => IrType::Number,
         }
@@ -119,6 +123,14 @@ impl PlayerConditionScope {
                     .get_component::<postretro_foundation::PlayerMovementComponent>(pawn)
                     .ok()
                     .map(|movement| IrValue::Bool(movement.life_state == *state)),
+                PlayerInput::AttackMode(number) => {
+                    match player_slot_value(registry, PlayerSlot::AttackMode, pawn)? {
+                        SlotValue::Number(current) => {
+                            Some(IrValue::Bool(current == *number as f32))
+                        }
+                        _ => None,
+                    }
+                }
                 PlayerInput::Owned { name, ir_type } => {
                     let seat = seat?;
                     let record = slot_table.get(name)?;
@@ -176,6 +188,14 @@ impl BindingScope for PlayerConditionScope {
     type OutputHandle = ();
 
     fn resolve_input(&self, name: &str) -> Option<ResolvedInput<Self::InputHandle>> {
+        if let Some(mode) = name.strip_prefix(ATTACK_MODE_INPUT_PREFIX) {
+            let number = self.store.attack_mode_number(mode)?;
+            let index = self.bind_player_input(PlayerInput::AttackMode(number));
+            return Some(ResolvedInput {
+                handle: PlayerConditionHandle::Player(index),
+                ir_type: IrType::Bool,
+            });
+        }
         if let Some(state) = name.strip_prefix(LIFE_STATE_INPUT_PREFIX) {
             let state = self.store.life_state_id(state)?;
             let index = self.bind_player_input(PlayerInput::LifeState(state));

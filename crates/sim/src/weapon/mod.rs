@@ -394,6 +394,8 @@ pub struct ProjectileLaunch {
     /// Impact-composed radial damage snapshot, independent from projectile
     /// travel tuning and retained by the spawned projectile.
     pub splash: Option<SplashDescriptor>,
+    /// The attack mode whose own projectile this is; `None` for the weapon's.
+    pub mode: Option<String>,
 }
 
 impl ProjectileLaunch {
@@ -431,6 +433,7 @@ impl ProjectileLaunch {
             damage_type: None,
             descriptor,
             splash,
+            mode: None,
         }
     }
 }
@@ -796,11 +799,15 @@ pub fn resolve_activation_shot_owned(
         anim_time,
         WeaponFireAuthorization::Accepted,
     );
+    let projectile_mode = snapshot
+        .projectile_mode_name(shot.activation.mode)
+        .map(str::to_owned);
     for launch in &mut events.projectile_launches {
         launch.sounds = Some(shot.sounds.clone());
         launch.action = Some(shot.activation.action.clone());
         launch.shot_id = Some(shot.activation.shot_id);
         launch.model_scale = shot.projectile_model_scale;
+        launch.mode = projectile_mode.clone();
     }
     events.resolved_shot = Some(shot);
     events
@@ -960,6 +967,7 @@ fn fire_hitscan(
                 damage_type,
                 descriptor: projectile.clone(),
                 splash: splash.cloned(),
+                mode: None,
             });
         }
     }
@@ -3733,6 +3741,7 @@ pub(crate) mod tests {
                         impact_light: None,
                         splash: None,
                         source_weapon: None,
+                        source_mode: None,
                         activation: None,
                         damage_type: None,
                     },
@@ -3862,6 +3871,7 @@ pub(crate) mod tests {
                         impact_light: None,
                         splash: None,
                         source_weapon: None,
+                        source_mode: None,
                         activation: None,
                         damage_type: None,
                     },

@@ -573,6 +573,13 @@ impl ScriptRuntime {
             // the registry replace observe the same deduped snapshot.
             let mut next_descriptors =
                 crate::data_registry::DataRegistry::dedup_entity_type_snapshot(next_descriptors);
+            // Intern before the refresh plan diffs the snapshot, so an
+            // unchanged modal weapon compares equal and a refreshed one installs
+            // its modes' numbers. Numbers only append, so a rejected reload
+            // leaves at most an unused number.
+            ctx.data_registry
+                .borrow_mut()
+                .stamp_attack_mode_numbers(&mut next_descriptors);
             let old_descriptors = ctx.data_registry.borrow().entities.clone();
             if let Err(reason) = validate_live_brain_faction_seed_compatibility(
                 &old_descriptors,

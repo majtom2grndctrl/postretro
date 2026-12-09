@@ -290,3 +290,53 @@ fn npc_start_plays_no_cue_and_skips_the_hold() {
     assert!(tick < 25, "{tick}");
     assert_eq!(world.rifle_mut().mode_switch_hold_until, None);
 }
+
+// N5: an attack in a mode with its own projectile launches that projectile
+// with its mode, and surfaces it to the host mirror under the mode's class, so
+// observers resolve that mode's projectile, not the weapon's.
+#[test]
+fn npc_mode_projectile_presents_under_its_modes_class() {
+    let mut world = ModalWorld::new(modal_graph(Some("lob"), None), 1.0);
+    let weapon = world.descriptors[0].weapon.as_mut().unwrap();
+    let mut lob: postretro_foundation::AttackModeDescriptor =
+        serde_json::from_value(serde_json::json!({ "name": "lob" })).unwrap();
+    let mut projectile = weapon.projectile.clone().unwrap();
+    projectile.speed *= 0.5;
+    lob.projectile = Some(projectile);
+    weapon.modes.push(lob);
+
+    let spawn = (0..40)
+        .find_map(|_| {
+            tick_persistent_enemy_weapon(
+                &mut world.registry,
+                &mut world.runtime,
+                &world.descriptors,
+                1,
+            )
+            .projectile_spawns
+            .pop()
+        })
+        .expect("the lob attack fires");
+    assert_eq!(spawn.descriptor_class, format!("{RIFLE}#lob"));
+    assert_eq!(
+        world.projectile(spawn.projectile).source_mode.as_deref(),
+        Some("lob")
+    );
+
+    // The default mode flies the weapon's own projectile, under its own name.
+    let mut world = ModalWorld::new(modal_graph(None, None), 1.0);
+    let spawn = (0..40)
+        .find_map(|_| {
+            tick_persistent_enemy_weapon(
+                &mut world.registry,
+                &mut world.runtime,
+                &world.descriptors,
+                1,
+            )
+            .projectile_spawns
+            .pop()
+        })
+        .expect("the default attack fires");
+    assert_eq!(spawn.descriptor_class, RIFLE);
+    assert_eq!(world.projectile(spawn.projectile).source_mode, None);
+}

@@ -4,9 +4,9 @@
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::{
-    KnockbackDescriptor, LifeStateProfile, PlayerMovementDescriptor, ProjectileDescriptor,
-    ResolutionMode, SplashDescriptor, WeaponActivationDescriptor, WeaponDescriptor,
-    WeaponPlacementDescriptor, WeaponResource,
+    AttackModeDescriptor, AttackModeRoute, KnockbackDescriptor, LifeStateProfile,
+    PlayerMovementDescriptor, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
+    WeaponActivationDescriptor, WeaponDescriptor, WeaponPlacementDescriptor, WeaponResource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -116,8 +116,12 @@ pub fn restore_carried_layers(
 /// reader rejects the unknown profile key. 18: the environment gains
 /// `statusNames`, the host's status kinds in declaration order, which name the
 /// bits of each entity's status presence. 19: the life-state name table
-/// carries explicit ids so the payload can omit host-only NPC names.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 19;
+/// carries explicit ids so the payload can omit host-only NPC names. 20: a
+/// wieldable row gains its attack modes with the host's interned numbers, the
+/// default mode, the alt-fire route, `mode_switch_ms`, and the host instance
+/// and the mode it applies; an epoch-19 client would predict every weapon in
+/// its own primary and send numbers the host never interned.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 20;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -152,6 +156,23 @@ pub struct WieldableTuningPayload {
     pub lower_ms: u32,
     pub raise_ms: u32,
     pub block_during_reload: Option<bool>,
+    /// The alt-fire selection route in place of `secondary`.
+    pub secondary_route: Option<AttackModeRoute>,
+    /// The listed attack modes, in list order, as the host resolved them. Hits
+    /// are the host's, so no mode names a damage type here.
+    pub modes: Vec<AttackModeDescriptor>,
+    /// Each listed mode's host-interned number, parallel to `modes`: the number
+    /// a client's selection press sends and the host's conditions compare.
+    pub mode_numbers: Vec<u32>,
+    pub default_mode: Option<String>,
+    pub mode_switch_ms: u32,
+    /// The host instance in this slot (its raw entity id) and the number of
+    /// the mode it applies, 0 for none. Not gameplay tuning: a client adopts the
+    /// mode only for an instance it has not seen, as on a pickup or a join, and
+    /// otherwise keeps its own prediction, which the host's acknowledgement
+    /// settles.
+    pub instance: u32,
+    pub applied_mode: u32,
 }
 
 impl WieldableTuningPayload {
@@ -173,10 +194,52 @@ impl WieldableTuningPayload {
             weapon.cell.map(|cell| WeaponResource::Cell(cell.tuning))
         }
     }
+    /// The modes `weapon` lists, in list order, with their interned numbers.
+    /// Hits are the host's, so each mode's damage type stays behind.
+    pub fn modes_from_weapon(
+        weapon: &postretro_entities::components::weapon::WeaponComponent,
+    ) -> (Vec<AttackModeDescriptor>, Vec<u32>) {
+        weapon
+            .attack_modes
+            .iter()
+            .map(|mode| {
+                (
+                    AttackModeDescriptor {
+                        name: mode.name.to_string(),
+                        label: (mode.label != mode.name).then(|| mode.label.to_string()),
+                        primary: mode.primary.as_deref().cloned(),
+                        secondary: mode.secondary.as_deref().cloned(),
+                        secondary_route: mode.secondary_route.clone(),
+                        range_scale: (mode.range_scale != 1.0).then_some(mode.range_scale),
+                        damage_type: None,
+                        projectile: mode.projectile.clone(),
+                        splash: mode.splash.clone(),
+                        number: mode.number,
+                    },
+                    mode.number,
+                )
+            })
+            .unzip()
+    }
+
     /// Project host-owned gameplay bases and expressions into a validated descriptor.
     pub fn weapon_descriptor(&self) -> WeaponDescriptor {
+        let modes = self
+            .modes
+            .iter()
+            .zip(
+                self.mode_numbers
+                    .iter()
+                    .copied()
+                    .chain(std::iter::repeat(0)),
+            )
+            .map(|(mode, number)| AttackModeDescriptor {
+                number,
+                ..mode.clone()
+            })
+            .collect();
         WeaponDescriptor {
-            secondary_route: None,
+            secondary_route: self.secondary_route.clone(),
             damage: self.damage,
             knockback: self.knockback,
             range: self.range,
@@ -203,9 +266,9 @@ impl WieldableTuningPayload {
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,
             damage_type: None,
-            modes: Vec::new(),
-            default_mode: None,
-            mode_switch_ms: 0,
+            modes,
+            default_mode: self.default_mode.clone(),
+            mode_switch_ms: self.mode_switch_ms,
         }
     }
 
@@ -220,6 +283,17 @@ impl WieldableTuningPayload {
         }
         if let Some(projectile) = &mut self.projectile {
             projectile.ghost = false;
+        }
+        for mode in &mut self.modes {
+            for action in [&mut mode.primary, &mut mode.secondary]
+                .into_iter()
+                .flatten()
+            {
+                action.sounds = None;
+            }
+            if let Some(projectile) = &mut mode.projectile {
+                projectile.ghost = false;
+            }
         }
     }
 

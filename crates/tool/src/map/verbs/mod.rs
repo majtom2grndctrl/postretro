@@ -231,6 +231,25 @@ impl Refusal {
         self
     }
 
+    /// The refusal as one of a run's problems, its candidates after it;
+    /// `None` for bad input or arguments, which fail the run alone with
+    /// exit status 2.
+    pub(crate) fn as_problem(&self) -> Option<String> {
+        let Failure::Refused(message) = &self.failure else {
+            return None;
+        };
+        let mut problem = message.clone();
+        if !self.candidates.is_empty() {
+            let names: Vec<String> = self
+                .candidates
+                .iter()
+                .map(|(_, descriptor)| shell_word(descriptor).into_owned())
+                .collect();
+            let _ = write!(problem, ": {}", names.join(", "));
+        }
+        Some(problem)
+    }
+
     pub(crate) fn output(self, json: bool) -> Output {
         let mut output = Output::failure(self.file.as_deref(), &self.failure, false);
         for (file, descriptor) in &self.candidates {

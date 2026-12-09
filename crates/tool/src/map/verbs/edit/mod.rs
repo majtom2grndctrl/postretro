@@ -130,17 +130,18 @@ pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
     })
 }
 
-/// The objects `terms` select: one, or any number with `--all`.
+/// The objects `terms` select: one, or any number with `--all`. `all` is
+/// `None` for an option's value, which `--all` does not reach.
 pub(super) fn select(
     input: &Input,
     index: &Index<'_>,
     terms: &[String],
-    all: bool,
+    all: Option<bool>,
 ) -> Result<Vec<ObjectId>, Refusal> {
     let indices = std::slice::from_ref(index);
     let words = read_words(input, indices, terms)?;
     let found = find_all(input, indices, &words)?;
-    exactly_one(input, indices, &found, terms, Some(all))?;
+    exactly_one(input, indices, &found, terms, all)?;
     Ok(found
         .objects
         .into_iter()

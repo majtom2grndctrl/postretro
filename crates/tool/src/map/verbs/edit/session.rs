@@ -65,7 +65,30 @@ impl<'a> Session<'a> {
 
     /// The objects `terms` select as read: one, or any number with `--all`.
     pub(super) fn select(&self, terms: &[String], all: bool) -> Result<Vec<ObjectId>, Refusal> {
-        select(&self.opening.input, &self.index, terms, all)
+        select(&self.opening.input, &self.index, terms, Some(all))
+    }
+
+    /// The one object an option's value selects as read (`--resolve`,
+    /// `--into`); `--all` does not reach it. A selection that names nothing
+    /// or several joins the run's problems, so it is reported with every
+    /// other refusal; `None` then. A word the grammar cannot read still
+    /// fails the run at once, exit status 2.
+    pub(super) fn select_option(
+        &mut self,
+        option: &str,
+        typed: &str,
+    ) -> Result<Option<ObjectId>, Refusal> {
+        let terms = [typed.to_string()];
+        match select(&self.opening.input, &self.index, &terms, None) {
+            Ok(objects) => Ok(objects.first().copied()),
+            Err(refusal) => match refusal.as_problem() {
+                Some(problem) => {
+                    self.problems.push(format!("{option}: {problem}"));
+                    Ok(None)
+                }
+                None => Err(refusal),
+            },
+        }
     }
 
     /// `object`'s descriptor as read, quoted for a shell.
@@ -147,10 +170,12 @@ impl<'a> Session<'a> {
 
     /// `--resolve <note>`: one `map_note`, removed in the same write, once
     /// even when the run removes it already. A note inside a linked instance
-    /// goes from every instance, as `remove` takes it.
+    /// goes from every instance, as `remove` takes it. A note the run also
+    /// changes refuses: removing it would drop that change unseen.
     fn resolve_note(&mut self, typed: &str) -> Result<(), Refusal> {
-        let objects = self.select(&[typed.to_string()], false)?;
-        let object = objects[0];
+        let Some(object) = self.select_option("--resolve", typed)? else {
+            return Ok(());
+        };
         let is_note = matches!(object, ObjectId::Entity(entity)
             if self.index.view.entity(entity).classname() == NOTE_CLASS);
         if !is_note {
@@ -171,7 +196,26 @@ impl<'a> Session<'a> {
                 return Ok(());
             }
         };
-        for object in std::iter::once(object).chain(copies.into_iter().map(|(copy, _)| copy)) {
+        let notes: Vec<ObjectId> = std::iter::once(object)
+            .chain(copies.into_iter().map(|(copy, _)| copy))
+            .collect();
+        let changed = notes.iter().copied().find(|&note| {
+            let id = entity_node(&self.index, note).expect("a note's copy is an entity");
+            let read = self.run.before.entities.iter().find(|held| held.id == id);
+            match (read, self.run.entity(id)) {
+                (Some(read), Some(working)) => read.properties != working.properties,
+                _ => false,
+            }
+        });
+        if let Some(note) = changed {
+            self.problems.push(format!(
+                "--resolve removes {}, which this run also changes; resolve it in a run \
+                 of its own",
+                self.describe(note)
+            ));
+            return Ok(());
+        }
+        for object in notes {
             let id = entity_node(&self.index, object).expect("a note's copy is an entity");
             if self.run.entity(id).is_some() {
                 self.lock(object);
@@ -334,6 +378,17 @@ fn conclude(
         },
     );
 
+    // The front end puts the lost-write warning first on stderr; `--json`
+    // lists it first too. Read before this write replaces the record.
+    let lost = match &seams.cache {
+        Some(root) if common.json => {
+            let read = &input.maps[0].document;
+            lost_write::lost(root, Path::new(file), read, &opening.opened.text)
+                .map(|loss| loss.messages())
+                .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
     let mut warnings = notes.warnings;
     let changed = finished.text != opening.opened.text;
     let write = changed && !common.dry_run;
@@ -379,7 +434,8 @@ fn conclude(
         }
         let strings = |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
         fields.push("notes", strings(&notes.notes));
-        fields.push("warnings", strings(&warnings));
+        let listed: Vec<String> = lost.into_iter().chain(warnings.iter().cloned()).collect();
+        fields.push("warnings", strings(&listed));
         return Ok(Output {
             code: 0,
             stdout: fields.build().to_json(),
@@ -426,7 +482,11 @@ pub(crate) fn record_write(root: &Path, map: &Path, before: &Document, after: &D
 }
 
 /// What the lost-write record keeps of a write: each changed, added or
-/// removed object's content. Objects only readdressed changed nothing.
+/// removed object's content. Objects only readdressed changed nothing. A
+/// changed entity is recorded by its keys alone, its brushes standing as
+/// their own entries; one whose keys did not change is left out, or a save
+/// that dropped the whole write would still find it and not read as a
+/// revert.
 fn written_objects(before: &Index<'_>, after: &Index<'_>, entries: &[Entry]) -> Vec<WrittenObject> {
     use crate::map::query::diff::report::Report;
     entries
@@ -434,6 +494,7 @@ fn written_objects(before: &Index<'_>, after: &Index<'_>, entries: &[Entry]) -> 
         .filter(|entry| !matches!(entry.reports.as_slice(), [Report::Readdressed]))
         .filter_map(|entry| {
             let (change, index, object) = match (entry.old, entry.new) {
+                (Some(old), Some(new)) if same_keys(before, old, after, new) => return None,
                 (Some(_), Some(new)) => (Change::Changed, after, new),
                 (None, Some(new)) => (Change::Added, after, new),
                 (Some(old), None) => (Change::Removed, before, old),
@@ -447,6 +508,28 @@ fn written_objects(before: &Index<'_>, after: &Index<'_>, entries: &[Entry]) -> 
             })
         })
         .collect()
+}
+
+/// Whether `old` and `new` are entities holding the same keys, in any
+/// order: the lost-write comparison reads keys as a set.
+fn same_keys(before: &Index<'_>, old: ObjectId, after: &Index<'_>, new: ObjectId) -> bool {
+    matches!((sorted_keys(before, old), sorted_keys(after, new)), (Some(a), Some(b)) if a == b)
+}
+
+/// The keys of the entity `object` stands for, sorted; `None` for a brush,
+/// a face, a region or the default layer.
+fn sorted_keys(index: &Index<'_>, object: ObjectId) -> Option<Vec<(String, String)>> {
+    let view = &index.view;
+    let position = match object {
+        ObjectId::Worldspawn => view.worldspawn?,
+        ObjectId::Entity(entity) => view.entities[entity].source,
+        ObjectId::Group(group) => view.groups[group].source,
+        ObjectId::Layer(layer) => view.layers[layer].source?,
+        ObjectId::Brush(_) | ObjectId::Face(_) | ObjectId::Region(_) => return None,
+    };
+    let mut keys = view.document.entities[position].properties.clone();
+    keys.sort_unstable();
+    Some(keys)
 }
 
 fn object_text(index: &Index<'_>, object: ObjectId, keys_only: bool) -> Option<ObjectText> {

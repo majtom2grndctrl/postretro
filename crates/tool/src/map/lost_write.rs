@@ -253,35 +253,40 @@ impl Loss {
     /// Lines for stderr, each under the tool's prefix and the path as
     /// typed. Information, not an error.
     pub(crate) fn warning(&self, file: &str) -> String {
-        let prefix = format!("postretro map: {file}: ");
         let mut out = String::new();
-        let headline = if self.reverted {
+        for message in self.messages() {
+            let _ = writeln!(out, "postretro map: {file}: {message}");
+        }
+        out
+    }
+
+    /// The warning as `--json` lists it: the headline with one indented
+    /// line per lost object, then the note; no prefix.
+    pub(crate) fn messages(&self) -> Vec<String> {
+        let mut warning = String::from(if self.reverted {
             "warning: the last write by postretro map is missing or reverted; \
              the file looks saved or checked out from before it. Lost changes:"
         } else {
             "warning: part of the last write by postretro map is missing or reverted; \
              an editor save of an older copy drops it. Lost changes:"
-        };
-        let _ = writeln!(out, "{prefix}{headline}");
+        });
         for object in &self.objects {
             let _ = write!(
-                out,
-                "  {}: {}",
+                warning,
+                "\n  {}: {}",
                 object.change.word(),
                 shell_word(&object.descriptor)
             );
             if let Some(owner) = &object.owner_classname {
-                let _ = write!(out, " in {owner}");
+                let _ = write!(warning, " in {owner}");
             }
-            out.push('\n');
         }
-        let _ = writeln!(
-            out,
-            "{prefix}note: this is information, not an error. Redo any change \
-             still wanted; this warning repeats on each run until the next \
-             postretro map write."
-        );
-        out
+        vec![
+            warning,
+            "note: this is information, not an error. Redo any change still wanted; \
+             this warning repeats on each run until the next postretro map write."
+                .to_string(),
+        ]
     }
 }
 

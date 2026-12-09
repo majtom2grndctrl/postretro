@@ -4,12 +4,15 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::fmt::Write as _;
 
 use super::document::{Document, Entity};
+use super::editor;
+use super::lost_write;
 use super::output::{Failure, Output};
 use super::save;
 use super::scope::{Scope, Selection};
+use super::verbs::edit::{Seams, record_write};
 
 mod args;
 #[cfg(test)]
@@ -31,12 +34,15 @@ use report::Report;
 use rule::Shape;
 
 pub(super) fn execute(args: Vec<OsString>) -> Output {
-    execute_with(args, super::lost_write::cache_root().as_deref())
+    execute_with(args, &Seams::system())
 }
 
-/// [`execute`] with the lost-write cache root given: a write replaces the
-/// map's record there, as an edit verb's does (research O17).
-pub(crate) fn execute_with(args: Vec<OsString>, cache: Option<&Path>) -> Output {
+/// [`execute`] with the run's reach outside the map given. A write replaces
+/// the map's lost-write record, as an edit verb's does: the old record would
+/// read the brushes this merge removed as lost to an editor save. Like an
+/// edit verb, a run warns first about a lost earlier write, and a write
+/// warns when TrenchBroom may hold the map open.
+pub(crate) fn execute_with(args: Vec<OsString>, seams: &Seams<'_>) -> Output {
     // A caller that asked for JSON gets JSON whatever happens, bad
     // arguments included.
     let json = args.iter().any(|arg| arg == "--json");
@@ -48,22 +54,30 @@ pub(crate) fn execute_with(args: Vec<OsString>, cache: Option<&Path>) -> Output 
     // The path as typed: what the user will recognise, and what an agent
     // passed in.
     let file = args.map.display().to_string();
-    match merge_file(&args, &file, cache) {
-        Ok((code, stdout)) => Output {
-            code,
-            stdout,
-            stderr: String::new(),
-        },
+    // Read before the run, so a refusal carries it and the write cannot
+    // hide it.
+    let loss = seams
+        .cache
+        .as_deref()
+        .and_then(|root| lost_write::lost_on_disk(root, &args.map));
+    let mut output = match merge_file(&args, &file, seams, loss.as_ref()) {
+        Ok(output) => output,
         Err(failure) => Output::failure(Some(&file), &failure, json),
+    };
+    if let Some(loss) = &loss {
+        output.stderr.insert_str(0, &loss.warning(&file));
     }
+    output
 }
 
-/// Run the merge on the file; the exit status and what to print on success.
+/// Run the merge on the file: the exit status, what to print, and the
+/// warnings a write raised, already on stderr.
 fn merge_file(
     args: &MergeArgs,
     file: &str,
-    cache: Option<&Path>,
-) -> Result<(i32, String), Failure> {
+    seams: &Seams<'_>,
+    loss: Option<&lost_write::Loss>,
+) -> Result<Output, Failure> {
     let opened = save::open(&args.map).map_err(Failure::Input)?;
     let document =
         Document::parse(opened.text.clone()).map_err(|error| Failure::Input(error.to_string()))?;
@@ -72,20 +86,30 @@ fn merge_file(
 
     let changed = merged.text != document.source();
     let write = changed && !args.check;
+    let mut warnings = Vec::new();
     if write {
         opened
             .replace_with(&merged.text)
             .map_err(Failure::Refused)?;
+        if let Some(notice) = editor::write_notice(seams.detector.detect()) {
+            warnings.push(notice);
+        }
         // The record must describe this write, or the next run would read
-        // the merged-away brushes as an editor's lost write.
-        if let Some(root) = cache
-            && let Ok(written) = Document::parse(merged.text.clone())
-        {
-            crate::map::verbs::edit::record_write(root, &args.map, &document, &written);
+        // the merged-away brushes as an editor's lost write. The edited tree
+        // keeps the file's node ids, so each object pairs with itself.
+        if let Some(root) = &seams.cache {
+            record_write(root, &args.map, &document, &merged.edited);
         }
     }
-    let mut out = if args.json {
-        merged.report.json(file, write)
+    let mut stderr = String::new();
+    for warning in &warnings {
+        let _ = writeln!(stderr, "postretro map: {file}: {warning}");
+    }
+    let mut stdout = if args.json {
+        // The lost-write lines lead, as on stderr.
+        let mut all: Vec<String> = loss.map(lost_write::Loss::messages).unwrap_or_default();
+        all.extend(warnings);
+        merged.report.json(file, write, &all)
     } else {
         merged.report.text(file, args.check)
     };
@@ -93,19 +117,27 @@ fn merge_file(
         if write {
             // TrenchBroom does not reload a map changed on disk; its next
             // save would put the old brushes back.
-            out.push_str(&format!(
-                "Wrote {file}. Reopen it in TrenchBroom before saving there.\n"
-            ));
+            let _ = writeln!(
+                stdout,
+                "Wrote {file}. Reopen it in TrenchBroom before saving there."
+            );
         } else if !changed {
-            out.push_str(&format!("Nothing to merge; {file} is unchanged.\n"));
+            let _ = writeln!(stdout, "Nothing to merge; {file} is unchanged.");
         }
     }
-    Ok((if args.check && changed { 1 } else { 0 }, out))
+    Ok(Output {
+        code: if args.check && changed { 1 } else { 0 },
+        stdout,
+        stderr,
+    })
 }
 
 #[derive(Debug)]
 pub(crate) struct Merged {
     pub(crate) text: String,
+    /// The tree `text` prints: the document as read with the merge carried
+    /// out, every surviving node keeping its id.
+    pub(crate) edited: Document,
     pub(crate) report: Report,
 }
 
@@ -129,10 +161,15 @@ pub(crate) fn merge(document: &Document, linked_groups: bool) -> Result<Merged, 
 
 fn merge_unobserved(document: &Document, linked_groups: bool) -> Result<Merged, String> {
     let plan = Plan::of(document, linked_groups);
-    let text = plan.apply(document)?;
+    let edited = plan.apply(document);
+    let text = edited.print();
     let mut report = plan.report.clone();
     report.brushes_after = verify::verify(document, &plan, &text)?;
-    Ok(Merged { text, report })
+    Ok(Merged {
+        text,
+        edited,
+        report,
+    })
 }
 
 /// What a merge will do to a document, decided before any text changes.
@@ -245,15 +282,16 @@ impl<'a> Plan<'a> {
         }
     }
 
-    /// The document's text with the plan carried out.
-    fn apply(&self, document: &Document) -> Result<String, String> {
+    /// The document with the plan carried out. Nodes keep their ids, so
+    /// the result pairs object for object with the document as read.
+    fn apply(&self, document: &Document) -> Document {
         let mut edited = document.clone();
         for (entity, entity_fates) in edited.entities.iter_mut().zip(&self.fates) {
             if let Some(entity_fates) = entity_fates {
                 rewrite::rewrite(entity, entity_fates);
             }
         }
-        Ok(edited.print())
+        edited
     }
 }
 

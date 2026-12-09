@@ -62,6 +62,19 @@ fn transaction_refuses_when_postcondition_breaks() {
 }
 
 #[test]
+fn transaction_removal_replaces_earlier_requirements_on_the_node() {
+    let before = parse(LIGHTS);
+    let light = before.entities[1].id;
+    let mut run = Transaction::new(&before);
+    run.set_key(light, "light", "300").expect("set");
+    run.remove_entity(light).expect("remove");
+    // The key's requirement went with the light; it is no contradiction.
+    let done = run.finish().expect("the run checks");
+    assert!(!done.text.contains("\"light\""), "{}", done.text);
+    assert_eq!(done.doc.entities.len(), 1);
+}
+
+#[test]
 fn removing_and_adding_entities_renumber_an_exact_entity_sequence_only() {
     let before = parse(LIGHTS);
     let mut run = Transaction::new(&before);

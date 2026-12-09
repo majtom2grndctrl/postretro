@@ -60,14 +60,22 @@ impl<'a> Transaction<'a> {
         }
     }
 
-    /// Record what the result must hold. A key's later requirement
-    /// replaces an earlier one on the same entity and key: the last
-    /// operation on it decides.
+    /// Record what the result must hold. The last operation on a node
+    /// decides: a key's requirement replaces an earlier one on the same
+    /// entity and key; a node's absence replaces every earlier requirement
+    /// on it, keys included; its presence replaces an earlier absence.
     pub(crate) fn require(&mut self, post: Post) {
-        if let Post::Key { entity, key, .. } = &post {
-            self.posts.retain(|held| {
+        match &post {
+            Post::Key { entity, key, .. } => self.posts.retain(|held| {
                 !matches!(held, Post::Key { entity: e, key: k, .. } if e == entity && k == key)
-            });
+            }),
+            Post::Absent(id) => self.posts.retain(|held| match held {
+                Post::Key { entity, .. } => entity != id,
+                Post::Absent(node) | Post::Present(node) => node != id,
+            }),
+            Post::Present(id) => self
+                .posts
+                .retain(|held| !matches!(held, Post::Absent(gone) if gone == id)),
         }
         self.posts.push(post);
     }
@@ -191,15 +199,27 @@ fn structure_fault(doc: &Document, reparsed: &Document) -> Option<String> {
     None
 }
 
-/// Whether `post` holds in `reparsed`, whose nodes stand where `doc`'s do.
+/// Whether `post` holds in `reparsed`. The re-parse numbers its nodes
+/// afresh, so a node is found by its place in `doc`, which
+/// [`structure_fault`] has matched to `reparsed` entity for entity and
+/// brush for brush. A key and a present node are read in `reparsed` at that
+/// place; an absent node has no place, so its absence is read in `doc` and
+/// carries over through that match.
 fn holds(post: &Post, doc: &Document, reparsed: &Document) -> bool {
     match post {
         Post::Key { entity, key, value } => doc
             .entity_position(*entity)
-            .is_some_and(|position| reparsed.entities[position].property(key) == value.as_deref()),
+            .and_then(|position| reparsed.entities.get(position))
+            .is_some_and(|entity| entity.property(key) == value.as_deref()),
         Post::Absent(id) => doc.entity_position(*id).is_none() && doc.brush_position(*id).is_none(),
-        Post::Present(id) => {
-            doc.entity_position(*id).is_some() || doc.brush_position(*id).is_some()
-        }
+        Post::Present(id) => match doc.entity_position(*id) {
+            Some(position) => reparsed.entities.get(position).is_some(),
+            None => doc.brush_position(*id).is_some_and(|(entity, held)| {
+                reparsed
+                    .entities
+                    .get(entity)
+                    .is_some_and(|entity| held < entity.brushes.len())
+            }),
+        },
     }
 }

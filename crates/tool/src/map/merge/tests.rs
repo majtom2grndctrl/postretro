@@ -1052,10 +1052,11 @@ fn the_report_reads_the_same_for_people_and_agents() {
          linked groups: skipped 4 brushes under 1 link id; --linked-groups would merge away 2\n"
     );
     assert_eq!(
-        report.json("a \"b\".map", false),
+        report.json("a \"b\".map", false, &["warning: \"x\"".to_string()]),
         "{\"file\":\"a \\\"b\\\".map\",\"written\":false,\"brushes_before\":7,\"brushes_after\":5,\
          \"merged\":{\"worldspawn\":2},\"linked_groups\":{\"requested\":false,\"link_ids\":1,\
-         \"brushes\":4,\"mergeable\":2,\"irregular_brushes\":0},\"not_solid\":0}\n"
+         \"brushes\":4,\"mergeable\":2,\"irregular_brushes\":0},\"not_solid\":0,\
+         \"warnings\":[\"warning: \\\"x\\\"\"]}\n"
     );
 
     let report = merged(&text, true).report;

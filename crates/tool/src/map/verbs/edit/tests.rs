@@ -62,11 +62,16 @@ impl Bench {
     }
 
     /// Run `postretro map merge-brushes <this map> <rest>…` with this
-    /// bench's lost-write cache.
+    /// bench's lost-write cache and editor detection.
     pub(crate) fn merge_brushes(&self, rest: &[&str]) -> Output {
         let mut args: Vec<OsString> = vec![OsString::from(&self.path)];
         args.extend(rest.iter().map(OsString::from));
-        crate::map::merge::execute_with(args, Some(self.cache.path()))
+        let detector = Fixed(self.detection);
+        let seams = Seams {
+            cache: Some(self.cache.path().to_path_buf()),
+            detector: &detector,
+        };
+        crate::map::merge::execute_with(args, &seams)
     }
 
     #[allow(dead_code)]
@@ -494,6 +499,296 @@ fn merge_brushes_replaces_lost_write_record() {
     let shown = bench.run("show", &["brush[0,0,64..128,64,128]"]);
     assert_eq!(shown.code, 0, "{shown:?}");
     assert_eq!(shown.stderr, "", "no lost-write warning after the merge");
+}
+
+fn note(number: usize, label: &str, origin: &str) -> String {
+    entity(
+        number,
+        &[
+            ("classname", "map_note"),
+            ("origin", origin),
+            ("label", label),
+            ("text", "fix this"),
+        ],
+        &[],
+    )
+}
+
+fn warnings(report: &serde_json::Value) -> Vec<String> {
+    report["warnings"]
+        .as_array()
+        .expect("a warnings list")
+        .iter()
+        .map(|warning| warning.as_str().expect("a string").to_string())
+        .collect()
+}
+
+/// A merge that drops a brush ahead of other objects records each object
+/// against itself, not against whatever took its place in a fresh parse: a
+/// later editor save that changes only the light warns of nothing, and a
+/// save from before the merge reads as a revert of all of it.
+#[test]
+fn merge_brushes_records_each_object_against_itself() {
+    let bench = Bench::new(&map(&[
+        worldspawn(&[
+            plain([0.0; 3], [64.0; 3]),
+            plain([64.0, 0.0, 0.0], [128.0, 64.0, 64.0]),
+            plain([0.0, 0.0, 128.0], [64.0, 64.0, 192.0]),
+        ]),
+        light(1, "0 0 256", &[("light", "100")]),
+    ]));
+    let set = bench.run("set", &["light@0,0,256", "light=120"]);
+    assert_eq!(set.code, 0, "{set:?}");
+    let unmerged = bench.text();
+    let merged = bench.merge_brushes(&[]);
+    assert_eq!(merged.code, 0, "{merged:?}");
+    assert_eq!(merged.stderr, "", "{merged:?}");
+    let written = bench.text();
+    assert_eq!(written.matches('{').count(), 4, "one merge: {written}");
+
+    bench.replace(&written.replace("\"light\" \"120\"", "\"light\" \"150\""));
+    let output = bench.run("ls", &[]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert_eq!(output.stderr, "", "the merge is all there");
+
+    bench.replace(&unmerged);
+    let output = bench.run("ls", &[]);
+    assert!(
+        output.stderr.contains("the file looks saved or checked out"),
+        "{}",
+        output.stderr
+    );
+    assert!(
+        !output.stderr.contains("part of the last write"),
+        "{}",
+        output.stderr
+    );
+}
+
+/// A brush entity moved keeps its keys: the record holds its brush alone,
+/// so a checkout from before the move reads as a revert of the whole write.
+#[test]
+fn lost_write_record_leaves_out_an_entity_whose_keys_did_not_change() {
+    let before = map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[("classname", "kinematic_mover"), ("label", "lift")],
+            &[plain([0.0; 3], [64.0; 3])],
+        ),
+    ]);
+    let bench = Bench::new(&before);
+    let moved = bench.run("move", &["label:lift", "0,0,16"]);
+    assert_eq!(moved.code, 0, "{moved:?}");
+    bench.replace(&before);
+    let output = bench.run("ls", &[]);
+    assert!(
+        output.stderr.contains("the file looks saved or checked out"),
+        "{}",
+        output.stderr
+    );
+    assert!(
+        !output.stderr.contains("part of the last write"),
+        "{}",
+        output.stderr
+    );
+}
+
+#[test]
+fn merge_brushes_warns_of_a_lost_write_and_a_running_editor() {
+    let start = map(&[
+        worldspawn(&[
+            plain([0.0; 3], [64.0; 3]),
+            plain([64.0, 0.0, 0.0], [128.0, 64.0, 64.0]),
+        ]),
+        light(1, "0 0 128", &[("light", "100")]),
+    ]);
+    let mut bench = Bench::new(&start);
+    let set = bench.run("set", &["light@0,0,128", "light=200"]);
+    assert_eq!(set.code, 0, "{set:?}");
+    // A save from before the edit drops it.
+    bench.replace(&start);
+
+    let check = bench.merge_brushes(&["--check"]);
+    assert_eq!(check.code, 1, "{check:?}");
+    assert!(
+        check
+            .stderr
+            .starts_with(&format!("postretro map: {}: warning: ", bench.path)),
+        "{}",
+        check.stderr
+    );
+    assert!(
+        check.stderr.contains("missing or reverted"),
+        "{}",
+        check.stderr
+    );
+
+    let check = bench.merge_brushes(&["--check", "--json"]);
+    assert_eq!(check.code, 1, "{check:?}");
+    assert!(
+        check.stderr.contains("missing or reverted"),
+        "{}",
+        check.stderr
+    );
+    let listed = warnings(&json(&check));
+    assert_eq!(listed.len(), 2, "the warning and its note: {listed:?}");
+    assert!(
+        listed[0].starts_with("warning: the last write by postretro map is missing or reverted"),
+        "{listed:?}"
+    );
+    assert!(listed[0].contains("light@0,0,128"), "{listed:?}");
+
+    bench.detection = Detection::Running;
+    let merged = bench.merge_brushes(&["--json"]);
+    assert_eq!(merged.code, 0, "{merged:?}");
+    assert!(
+        merged.stderr.contains("missing or reverted"),
+        "{}",
+        merged.stderr
+    );
+    assert!(
+        merged.stderr.contains("TrenchBroom is running"),
+        "{}",
+        merged.stderr
+    );
+    let report = json(&merged);
+    assert_eq!(report["written"], true);
+    let listed = warnings(&report);
+    assert!(listed[0].contains("missing or reverted"), "{listed:?}");
+    assert!(
+        listed
+            .last()
+            .is_some_and(|warning| warning.contains("TrenchBroom is running")),
+        "{listed:?}"
+    );
+
+    // Text mode: the notice on stderr, the write on stdout.
+    let mut bench = Bench::new(&start);
+    bench.detection = Detection::Running;
+    let merged = bench.merge_brushes(&[]);
+    assert_eq!(merged.code, 0, "{merged:?}");
+    assert!(
+        merged.stderr.contains(&format!(
+            "postretro map: {}: warning: TrenchBroom is running",
+            bench.path
+        )),
+        "{}",
+        merged.stderr
+    );
+    assert!(merged.stdout.contains("Wrote"), "{}", merged.stdout);
+}
+
+#[test]
+fn edit_json_lists_a_lost_write_among_its_warnings() {
+    let start = lights(&[("0 0 64", &[("light", "100")])]);
+    let bench = Bench::new(&start);
+    let set = bench.run("set", &["light@0,0,64", "light=200"]);
+    assert_eq!(set.code, 0, "{set:?}");
+    bench.replace(&start);
+
+    let output = bench.run("set", &["light@0,0,64", "light=300", "--json"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert!(
+        output.stderr.contains("missing or reverted"),
+        "{}",
+        output.stderr
+    );
+    let listed = warnings(&json(&output));
+    assert!(
+        listed[0].starts_with("warning: the last write by postretro map is missing or reverted"),
+        "{listed:?}"
+    );
+    assert!(
+        listed[0].contains("\n  changed: light@0,0,64"),
+        "{listed:?}"
+    );
+    assert!(
+        listed[1].starts_with("note: this is information, not an error"),
+        "{listed:?}"
+    );
+}
+
+#[test]
+fn resolve_refuses_a_note_the_run_also_changes() {
+    let before = map(&[worldspawn(&[]), note(1, "fix_me", "0 0 96")]);
+    let bench = Bench::new(&before);
+    for (verb, args) in [
+        (
+            "move",
+            &["label:fix_me", "0,0,8", "--resolve", "label:fix_me"][..],
+        ),
+        (
+            "set",
+            &[
+                "label:fix_me",
+                "text=done",
+                "--undeclared",
+                "--resolve",
+                "label:fix_me",
+            ][..],
+        ),
+    ] {
+        let output = bench.run(verb, args);
+        assert_refused_unchanged(
+            &bench,
+            &before,
+            &output,
+            &["--resolve removes label:fix_me", "also changes"],
+        );
+        assert!(
+            !output.stderr.contains("internal error"),
+            "{verb}: {}",
+            output.stderr
+        );
+    }
+}
+
+#[test]
+fn an_option_selection_refusal_joins_the_runs_other_problems() {
+    let before = lights(&[("0 0 64", &[])]);
+    let bench = Bench::new(&before);
+    let output = bench.run(
+        "set",
+        &[
+            "light@0,0,64",
+            "_falloff_rnage=256",
+            "--resolve",
+            "label:nothing",
+        ],
+    );
+    assert_refused_unchanged(
+        &bench,
+        &before,
+        &output,
+        &["--undeclared", "--resolve: nothing matches `label:nothing`"],
+    );
+}
+
+#[test]
+fn an_option_matching_several_objects_asks_for_one_without_offering_all() {
+    let before = map(&[
+        worldspawn(&[]),
+        light(1, "0 0 64", &[]),
+        note(2, "first", "0 0 96"),
+        note(3, "second", "0 0 128"),
+    ]);
+    let bench = Bench::new(&before);
+    let output = bench.run(
+        "set",
+        &["light@0,0,64", "light=200", "--resolve", "class:map_note"],
+    );
+    assert_refused_unchanged(
+        &bench,
+        &before,
+        &output,
+        &[
+            "--resolve: `class:map_note` matches 2 objects; name one",
+            "label:first",
+            "label:second",
+        ],
+    );
+    assert!(!output.stderr.contains("--all"), "{}", output.stderr);
 }
 
 #[test]

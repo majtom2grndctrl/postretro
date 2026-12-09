@@ -1,4 +1,4 @@
-//! `--help` for each read verb.
+//! `--help` for each read and edit verb.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -35,8 +35,145 @@ EXIT STATUS:
      several regions; render --marks would draw more than 64 marks
   2  bad arguments, a malformed term, or a map that cannot be read";
 
+const EDIT_OPTIONS: &str = "\
+OPTIONS:
+  --all      edit every object the selection matches, each once
+  --dry-run  print the report and write nothing
+  --resolve <note>
+             remove that map_note in the same write, once, even when the
+             run also removes or changes it; a note inside a linked
+             instance goes from every instance. Anything but a map_note
+             refuses. A --resolve or --into that names nothing or several
+             objects refuses along with the run's other refusals
+  --force-lock
+             edit objects inside a locked region, flagging each; a locked
+             region's own entities, brushes and name stay out of reach.
+             Pass it only when the author asks for it
+  --with-refs
+             rewrite a rename's map references. A removal that would
+             leave one always refuses
+  --json     print one JSON object on stdout: the report, or the failure;
+             ignored beside --help, which prints text
+  -h, --help print this help";
+
+const EDIT_EXIT: &str = "\
+EXIT STATUS:
+  0  done, or nothing to change
+  1  refused, and nothing written: nothing matches; the selection names
+     more than one object without --all; a key, value or object the edit
+     cannot take, for any object; a locked region; a map reference a
+     rename or removal would leave; a light the compiler would refuse; a
+     linked group that cannot be edited alike; the file changed on disk or
+     is read-only
+  2  bad arguments, a malformed term, or a map that cannot be read";
+
+const EDIT_AFTER: &str = "\
+The report lists every object the edit changed with its old and new
+descriptor, and every untouched object whose ~N descriptor the write shifted
+(readdressed). The file is replaced atomically; untouched objects stay byte
+for byte, and a changed one prints as TrenchBroom prints it. An entity's
+// brush N comments renumber, and // entity N comments too when the file's
+were TrenchBroom's exact 0..n sequence (a remove or add shifts them).
+TrenchBroom does not reload a map changed on disk: reopen
+it there before saving, or that save undoes the edit. The next run warns if
+a later save dropped the edit. An edit inside a TrenchBroom linked group
+lands in every instance of its link, each in its own frame.";
+
+/// The help text for one edit verb, or `None` for a read verb.
+fn edit_verb(name: &str) -> Option<String> {
+    let (usage, about, extra) = match name {
+        "set" => (
+            "postretro map set <map> <term>… <key>=<value>… [--all] [--undeclared]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Set keys on one entity, or on every match with --all. Each assignment\n\
+             is one shell word: key=value writes the value as typed; key*=n and\n\
+             key+=n scale or add to the number, or to each number of a\n\
+             space-separated value such as _color. One n applies to every number;\n\
+             several apply one per number. Results compute exactly from the digits\n\
+             written (_light_size*=1.1 on 8 writes 8.8); in a key the FGD types\n\
+             integer or color255 they round to whole numbers, halves away from\n\
+             zero, and the report notes it. Assignments apply in order, each\n\
+             seeing the last. A relative assignment on an entity that lacks the\n\
+             key refuses, naming the FGD default; the tool never writes a default.\n\
+             \n\
+             Keys are checked against the engine FGD: on a class it declares, an\n\
+             undeclared key refuses with close matches, and a value outside its\n\
+             type's plain form refuses: an integer key takes digits with an\n\
+             optional leading minus within 32 bits, a float key any finite\n\
+             number, a color255 key three integers 0-255; other types are not\n\
+             checked. A value outside a choices list warns and is written. A\n\
+             class the FGD does not declare warns and is written. A value that\n\
+             holds a double quote or a line break, or ends in a backslash, is a\n\
+             bad argument (exit 2). classname, origin (use move), locked and\n\
+             _tb_* keys refuse.",
+            "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
+             \x20               it only when the author asks for it",
+        ),
+        "unset" => (
+            "postretro map unset <map> <term>… <key> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Remove one key from one entity, or from every match with --all. An\n\
+             entity that lacks the key refuses the run, with close matches.\n\
+             classname, origin, locked and _tb_* keys refuse.",
+            "",
+        ),
+        "add" => (
+            "postretro map add <map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]\n      \
+             [--into <group or layer>] [--all] [--undeclared]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Add an entity. A point class takes --origin; a brush class takes the\n\
+             brushes the selection names (--all for several), which leave their\n\
+             owner with their lines unchanged. Taking a brush entity's last brush\n\
+             refuses. Keys are checked against the engine FGD as set checks them.\n\
+             A class name or value that holds a double quote or a line break, or\n\
+             ends in a backslash, is a bad argument (exit 2). The entity goes\n\
+             into the default layer, or --into a group or layer, after its last\n\
+             child.",
+            "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
+             \x20               it only when the author asks for it",
+        ),
+        "remove" => (
+            "postretro map remove <map> <term>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Remove entities, brushes, notes and groups; a group goes with its\n\
+             members at any depth; region:<name> removes every entity of the\n\
+             region. An object inside a selected group or brush\n\
+             entity goes with it, once. Worldspawn, layers, faces and a brush\n\
+             entity's last brush refuse.",
+            "",
+        ),
+        "move" => (
+            "postretro map move <map> <term>… <x,y,z> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Move entities, brushes and groups by the vector x,y,z, the last word.\n\
+             A point entity's origin changes in place; a brush entity moves its\n\
+             brushes; a group moves its members at any depth, and its\n\
+             _tb_transformation and every nested group's compose the move. Texture\n\
+             lock is always on: each moved face keeps its texture where it was in\n\
+             the world, as TrenchBroom moves it. An object inside a selected group\n\
+             or brush entity moves with it, once. Worldspawn, layers and faces\n\
+             refuse. region:<name> moves every entity of the region. A move\n\
+             into or out of a locked region refuses.",
+            "",
+        ),
+        _ => return None,
+    };
+    let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
+    text.push_str(EDIT_OPTIONS);
+    if !extra.is_empty() {
+        text.push('\n');
+        text.push_str(extra);
+    }
+    text.push_str("\n\n");
+    text.push_str(EDIT_EXIT);
+    Some(text)
+}
+
 /// The help text for one verb.
 pub(crate) fn verb(name: &str) -> String {
+    if let Some(text) = edit_verb(name) {
+        return text;
+    }
     let (usage, about, takes_selection) = match name {
         "ls" => (
             "postretro map ls <map or directory> [--json]",

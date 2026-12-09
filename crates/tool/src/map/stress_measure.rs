@@ -1,7 +1,8 @@
 //! Cold `find` and `show` time on a stress fixture of about 67,000
 //! brushes, tiled from `stress-env-volumes.map` into a temp folder and never
-//! committed. Reported, not gated: it decides whether a persisted index is
-//! next.
+//! committed; then cold `set` on one entity, `set --all` on a thousand, and
+//! `merge-brushes`, each on a fresh copy, against that read baseline.
+//! Reported, not gated: it decides whether a persisted index is next.
 //!
 //! Run from the workspace root:
 //!
@@ -13,7 +14,8 @@
 //!
 //! Each figure is the median of five fresh processes. A child process of
 //! this test binary splits one run into parse, index and query; the built
-//! `postretro` binary beside it, when present, gives the end-to-end time.
+//! `postretro` binary beside it, when present, gives the end-to-end time;
+//! the edits are timed only end to end, and need it.
 //!
 //! See: context/lib/testing_guide.md
 
@@ -285,23 +287,18 @@ fn child_run(map: &Path, verb: &str, term: &str) -> [f64; 4] {
     [values[0], values[1], values[2], values[3]]
 }
 
-/// `target/<profile>/postretro`, beside this test binary's `deps/`. A
-/// stale one fails its run, which asserts exit status 0.
+/// `target/<profile>/postretro`, the nearest folder above this test binary
+/// that holds one: cargo puts test binaries in `deps/` or, with a build
+/// folder of its own, deeper under `build/`. A stale one fails its run,
+/// which asserts exit status 0.
 fn built_binary() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let binary = exe
-        .parent()
-        .and_then(Path::parent)
-        .map(|dir| dir.join("postretro"))
-        .ok_or("no target folder")?;
-    if binary.is_file() {
-        Ok(binary)
-    } else {
-        Err(format!(
-            "no built binary at {}; build it first",
-            binary.display()
-        ))
-    }
+    let name = format!("postretro{}", std::env::consts::EXE_SUFFIX);
+    exe.ancestors()
+        .skip(1)
+        .map(|folder| folder.join(&name))
+        .find(|binary| binary.is_file())
+        .ok_or_else(|| format!("no built binary above {}; build it first", exe.display()))
 }
 
 fn binary_run(binary: &Path, map: &Path, verb: &str, term: &str) -> f64 {
@@ -374,6 +371,7 @@ fn stress_measurement_cold_find_and_show() {
         .last()
         .expect("a unique entity");
     drop(index);
+    let edits = edit_runs(&document);
 
     println!(
         "M1 stress fixture: {tiles} tiles of {SOURCE}: {brushes} brushes, {entities} entities, {} MB",
@@ -415,4 +413,117 @@ fn stress_measurement_cold_find_and_show() {
             );
         }
     }
+    let Ok(binary) = &binary else {
+        println!("edits: not measured: no built binary");
+        return;
+    };
+    for (what, args) in edits {
+        let runs: Vec<(f64, String)> = (0..RUNS).map(|_| edit_run(binary, &map, &args)).collect();
+        let wall = median(runs.iter().map(|(ms, _)| *ms).collect());
+        let report: serde_json::Value = serde_json::from_str(&runs[0].1).expect("one JSON report");
+        // `merge-brushes` reports brush counts; the edit verbs, objects.
+        let effect = match report["brushes_before"].as_u64() {
+            Some(before) => format!("{before} brushes to {}", report["brushes_after"]),
+            None => format!(
+                "{} objects changed",
+                report["changed"].as_array().map_or(0, Vec::len)
+            ),
+        };
+        println!(
+            "{what}: {wall:.0} ms wall, {effect} (`postretro map {} ... --json`, median of {RUNS} fresh copies)",
+            args[0]
+        );
+    }
+}
+
+/// Spot lights the bulk edit scales: a thousand, by `x` order.
+const BULK: usize = 1000;
+
+/// The edits to time, as a name and the words after `postretro map`, the
+/// map left out. One `set` on the last spot light in file order with a
+/// unique descriptor; one `set --all` on the first [`BULK`] spot lights by
+/// `x`, through a `bounds:` box whose far side is the last one's `x`; one
+/// `merge-brushes`.
+fn edit_runs(document: &Document) -> Vec<(String, Vec<String>)> {
+    let index = Index::build(document);
+    let spots: Vec<ObjectId> = index
+        .objects()
+        .filter(|&object| match object {
+            ObjectId::Entity(held) => {
+                document.entities[index.view.entities[held].source].property("classname")
+                    == Some("light_spot")
+            }
+            _ => false,
+        })
+        .collect();
+    let one = spots
+        .iter()
+        .map(|&object| index.descriptor(object).to_string())
+        .rfind(|descriptor| !descriptor.contains('~'))
+        .expect("a unique spot light");
+    let mut xs: Vec<f64> = spots
+        .iter()
+        .filter_map(|&object| match object {
+            ObjectId::Entity(held) => document.entities[index.view.entities[held].source]
+                .property("origin")?
+                .split_whitespace()
+                .next()?
+                .parse()
+                .ok(),
+            _ => None,
+        })
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    assert!(xs.len() >= BULK, "{} spot lights", xs.len());
+    let far = xs[BULK - 1];
+    let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect();
+    vec![
+        (
+            format!("set {one}"),
+            words(&["set", &one, "light*=1.5", "--json"]),
+        ),
+        (
+            format!("set --all on {BULK} spot lights"),
+            words(&[
+                "set",
+                "class:light_spot",
+                &format!("bounds:-1000000,-1000000,-1000000..{far},1000000,1000000"),
+                "--all",
+                "light*=1.5",
+                "--json",
+            ]),
+        ),
+        (
+            "merge-brushes".to_string(),
+            words(&["merge-brushes", "--json"]),
+        ),
+    ]
+}
+
+/// One cold edit on a fresh copy of `map`, with a lost-write cache of its
+/// own; the copy and the record go with the folder. Wall ms and stdout.
+fn edit_run(binary: &Path, map: &Path, args: &[String]) -> (f64, String) {
+    let folder = tempfile::tempdir().expect("a temp dir");
+    let copy = folder.path().join("stress-copy.map");
+    std::fs::copy(map, &copy).expect("the map copies");
+    let start = Instant::now();
+    let output = Command::new(binary)
+        .args(["map", &args[0]])
+        .arg(&copy)
+        .args(&args[1..])
+        .env("RAYON_NUM_THREADS", "1")
+        .env("POSTRETRO_MAP_CACHE_DIR", folder.path().join("cache"))
+        .output()
+        .expect("postretro runs");
+    let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (
+        elapsed,
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
 }

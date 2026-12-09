@@ -1364,7 +1364,7 @@ Wrote content/mymod/maps/arena.map. Reopen it in TrenchBroom before saving there
 |------|--------------|
 | `--check` | Change nothing. Report what would merge, and exit with status 1 if anything would. |
 | `--linked-groups` | Also merge inside linked groups. See below. |
-| `--json` | Print one JSON object, for scripts: the report, or the error when the command fails. A failing command still prints its message as usual. |
+| `--json` | Print one JSON object, for scripts: the report, or the error when the command fails. The report's `warnings` list holds the warnings described under [Working alongside TrenchBroom](#working-alongside-trenchbroom). A failing command still prints its message as usual. |
 
 The command exits with status 0 when it is done, 1 when it refuses or `--check` finds something to merge, and 2 for bad arguments or a file it cannot read as a map. It refuses a read-only file.
 
@@ -1378,6 +1378,13 @@ TrenchBroom does not notice when a map changes on disk. If the map is open while
 4. Review the diff, then reopen the map.
 
 Running the command again on a merged map changes nothing.
+
+The command warns you when this goes wrong, and still runs:
+
+- **TrenchBroom is running.** A write warns that TrenchBroom does not reload the map, so a save from it would undo the merge. Where the command cannot tell whether TrenchBroom is running, it prints a note saying so instead.
+- **A save lost an earlier write.** When a TrenchBroom save has put back part of the last `postretro map` write, such as brushes an earlier merge removed, the command warns first and names each object lost. The warning repeats on every `postretro map` command until the map is written again. Redo any change you still want.
+
+With `--json`, both appear in the report's `warnings` list as well as in the command's messages.
 
 ### Linked groups
 

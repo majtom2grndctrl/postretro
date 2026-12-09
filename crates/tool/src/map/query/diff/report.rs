@@ -8,7 +8,7 @@
 use glam::DVec3;
 
 use super::content;
-use super::lock::{Alignment, locked, same_in_place};
+use super::lock::{Alignment, locked_by_moves, same_in_place};
 use super::pair::Pairs;
 use super::textures::{TextureSizes, common};
 use crate::map::index::{Index, number};
@@ -126,11 +126,26 @@ fn is_zero(offset: DVec3) -> bool {
     number::point(offset) == "0,0,0"
 }
 
-/// Everything that differs between two versions of a map.
-pub(crate) fn diff(a: &Index<'_>, b: &Index<'_>, pairs: &Pairs, sizes: &Sizes<'_>) -> Vec<Entry> {
+/// Everything that differs between two versions of a map. With `ties`, a
+/// pair whose descriptor changed only in its `~N` suffix reports as
+/// readdressed too: an edit's report names every address it shifted.
+pub(crate) fn diff(
+    a: &Index<'_>,
+    b: &Index<'_>,
+    pairs: &Pairs,
+    sizes: &Sizes<'_>,
+    ties: bool,
+) -> Vec<Entry> {
     let mut entries = Vec::new();
+    let differs = |old: &str, new: &str| {
+        if ties {
+            old != new
+        } else {
+            untied(old) != untied(new)
+        }
+    };
     let mut pair = |old: ObjectId, new: ObjectId, mut reports: Vec<Report>| {
-        if reports.is_empty() && untied(a.descriptor(old)) != untied(b.descriptor(new)) {
+        if reports.is_empty() && differs(a.descriptor(old), b.descriptor(new)) {
             reports.push(Report::Readdressed);
         }
         if !reports.is_empty() {
@@ -375,14 +390,18 @@ fn brush_reports(
                 Alignment::of(old_surface, old_normal),
                 Alignment::of(surface, *normal),
             ) {
-                (Some(before), Some(after)) if is_zero(shift) => !same_in_place(&before, &after),
+                (Some(before), Some(after)) if is_zero(shift) => {
+                    !same_in_place(&before, &after, old_normal)
+                }
                 (Some(before), Some(after)) => {
                     let size = common(
                         sizes.old.size(&old_surface.texture),
                         sizes.new.size(&surface.texture),
                     );
                     let centre = face_centre(a, old.faces.start + partner);
-                    !locked(&before, &after, shift, centre, size)
+                    // A Valve face moved by TrenchBroom, or by `move`, also
+                    // turns its rotation field, once per move.
+                    !locked_by_moves(&before, &after, shift, centre, size, old_normal)
                 }
                 _ => content::alignment_text(old_surface) != content::alignment_text(surface),
             }

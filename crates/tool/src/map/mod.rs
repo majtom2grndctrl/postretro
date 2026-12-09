@@ -51,6 +51,8 @@ pub(crate) const HELP: &str = r"Read a TrenchBroom .map file, or edit one in pla
 
 USAGE:
   postretro map <command> <file.map or directory> [<term>…] [--json]
+  postretro map set <file.map> <term>… <key>=<value>… [--all] [--dry-run] [--json]
+  postretro map unset <file.map> <term>… <key> [--all] [--dry-run] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map --agent-guide     print the guide for agents and scripts
 
@@ -72,7 +74,10 @@ folders):
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
-EDIT COMMANDS:
+EDIT COMMANDS (one map each; a selection names one object, or any
+number with --all; --dry-run prints the report and writes nothing):
+  set       set keys: key=value, key*=n, key+=n
+  unset     remove one key
   merge-brushes  Merge adjacent brushes whose union is one convex brush and
                  whose faces draw the same afterwards. Fewer brushes compile
                  to fewer cells, portals and faces. Only worldspawn and
@@ -114,7 +119,7 @@ fn execute(args: Vec<OsString>) -> Output {
     let usage = |message: String| Output::failure(None, &Failure::Usage(message), false);
     match verb.as_ref().and_then(|verb| verb.to_str()) {
         Some("merge-brushes") => merge::execute(args.collect()),
-        Some(verb) if verbs::VERBS.contains(&verb) => {
+        Some(verb) if verbs::VERBS.contains(&verb) || verbs::edit::EDIT_VERBS.contains(&verb) => {
             let verb = verb.to_string();
             verbs::execute(&verb, args.collect())
         }

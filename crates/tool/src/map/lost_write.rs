@@ -29,7 +29,11 @@ const VERSION: u32 = 1;
 /// The tool's cache root: `POSTRETRO_MAP_CACHE_DIR` when set, else
 /// `postretro/` in the user cache directory. `BaseDirs`, never the engine's
 /// `ProjectDirs`: that identity is the game's (`startup/app_dirs.rs`).
+/// Under test, never the user's cache: a test names its own root.
 pub(crate) fn cache_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    return None;
+    #[cfg(not(test))]
     cache_root_from(std::env::var_os(CACHE_ENV))
 }
 
@@ -228,6 +232,19 @@ pub(crate) fn lost(
     }
     let reverted = objects.len() == record.objects.len();
     Some(Loss { objects, reverted })
+}
+
+/// [`lost`] for the map as it is on disk now, read and parsed only when a
+/// record for it exists and the text differs from what the write left.
+pub(crate) fn lost_on_disk(root: &Path, map: &Path) -> Option<Loss> {
+    let canonical = fs::canonicalize(map).ok()?;
+    let record = read(root, &canonical)?;
+    let text = fs::read_to_string(map).ok()?;
+    if hash(&text) == record.written {
+        return None;
+    }
+    let current = Document::parse(text.clone()).ok()?;
+    lost(root, map, &current, &text)
 }
 
 impl Loss {

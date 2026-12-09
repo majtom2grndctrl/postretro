@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::map::document::{Document, NodeId};
+use crate::map::document::NodeId;
 use crate::map::index::Index;
 use crate::map::query::diff::pair::{Matches, Pairs};
 use crate::map::query::diff::report::{self, Entry, Sizes};
@@ -73,9 +73,4 @@ fn pairs(before: &Index<'_>, after: &Index<'_>) -> Pairs {
 /// ones whose descriptor shifted, a `~N` alone included.
 pub(crate) fn entries(before: &Index<'_>, after: &Index<'_>, sizes: &Sizes<'_>) -> Vec<Entry> {
     report::diff(before, after, &pairs(before, after), sizes, true)
-}
-
-/// The document an index reads, for callers holding only the index.
-pub(crate) fn document<'d>(index: &Index<'d>) -> &'d Document {
-    index.view.document
 }

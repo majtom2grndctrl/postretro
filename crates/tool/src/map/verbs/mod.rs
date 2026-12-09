@@ -7,6 +7,7 @@
 pub(crate) mod args;
 #[cfg(test)]
 mod changes_tests;
+pub(crate) mod edit;
 #[cfg(test)]
 mod guide_tests;
 pub(crate) mod help;
@@ -33,7 +34,8 @@ use crate::map::output::{Failure, Output};
 use crate::map::select::{self, Suggestion, Word};
 use crate::map::view::ObjectId;
 
-/// Every read verb, for dispatch and help.
+/// Every read verb, for dispatch and help. Edit verbs are in
+/// [`edit::EDIT_VERBS`].
 pub(crate) const VERBS: &[&str] = &[
     "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
     "changes", "render",
@@ -95,8 +97,13 @@ pub(crate) fn load(
     })
 }
 
-/// Run one read verb.
+/// Run one read or edit verb.
 pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
+    execute_with(verb, args, &edit::Seams::system())
+}
+
+/// [`execute`] with the run's reach outside the map given.
+pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<'_>) -> Output {
     let json = args.iter().any(|arg| arg == "--json");
     let spec = spec(verb);
     let args = match args::parse(verb, args, &spec) {
@@ -110,7 +117,11 @@ pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
             stderr: String::new(),
         };
     }
+    // A lost write is reported before the run reads anything, so a refusal
+    // carries it too, and a write cannot hide it.
+    let lost = lost_writes(verb, &args, seams);
     let result = match verb {
+        verb if edit::EDIT_VERBS.contains(&verb) => edit::execute(verb, &args, seams),
         "ls" => read::ls(&args),
         "find" => read::find(&args),
         "show" => read::show(&args),
@@ -128,10 +139,38 @@ pub(crate) fn execute(verb: &str, args: Vec<OsString>) -> Output {
             Failure::Usage(format!("unknown map command `{verb}`")),
         )),
     };
-    match result {
+    let mut output = match result {
         Ok(output) => output,
         Err(refusal) => refusal.output(args.json),
+    };
+    output.stderr.insert_str(0, &lost);
+    output
+}
+
+/// The lost-write warning for each map the run names, as stderr lines.
+fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
+    let Some(root) = &seams.cache else {
+        return String::new();
+    };
+    let paths = match verb {
+        "diff" => &args.positionals[..args.positionals.len().min(2)],
+        _ => &args.positionals[..args.positionals.len().min(1)],
+    };
+    let mut out = String::new();
+    for typed in paths {
+        let path = Path::new(typed);
+        let maps: Vec<PathBuf> = if path.is_dir() {
+            walk::maps_under(path).unwrap_or_default()
+        } else {
+            vec![path.to_path_buf()]
+        };
+        for map in maps {
+            if let Some(loss) = crate::map::lost_write::lost_on_disk(root, &map) {
+                out.push_str(&loss.warning(&map.display().to_string()));
+            }
+        }
     }
+    out
 }
 
 fn spec(verb: &str) -> Spec {
@@ -151,6 +190,11 @@ fn spec(verb: &str) -> Spec {
         "render" => Spec {
             valued: &["--plan", "--section", "--elevation", "-o"],
             switches: &["--marks"],
+            ..Spec::default()
+        },
+        verb if edit::EDIT_VERBS.contains(&verb) => Spec {
+            all: true,
+            switches: edit::switches(verb),
             ..Spec::default()
         },
         _ => Spec::default(),

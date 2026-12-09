@@ -5,6 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+pub(crate) mod decimal;
 pub(crate) mod ops;
 pub(crate) mod report;
 #[cfg(test)]
@@ -56,7 +57,15 @@ impl<'a> Transaction<'a> {
         }
     }
 
+    /// Record what the result must hold. A key's later requirement
+    /// replaces an earlier one on the same entity and key: the last
+    /// operation on it decides.
     pub(crate) fn require(&mut self, post: Post) {
+        if let Post::Key { entity, key, .. } = &post {
+            self.posts.retain(|held| {
+                !matches!(held, Post::Key { entity: e, key: k, .. } if e == entity && k == key)
+            });
+        }
         self.posts.push(post);
     }
 

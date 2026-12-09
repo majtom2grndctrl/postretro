@@ -1,7 +1,7 @@
 # E26--map-cli-entity-edits — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: b162312f
 
 Source under `crates/` and `sdk/` is unchanged since the brief's `read at` (18ad41150); every symbol the Decisions and Path cite was re-read at b162312f.

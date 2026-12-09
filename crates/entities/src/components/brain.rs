@@ -958,6 +958,16 @@ impl BrainComponent {
         }
     }
 
+    /// Count a shot at every active depth but the leaf: a burst shot of an
+    /// attack the leaf does not fire, which must not close the leaf's own
+    /// first-fire latch.
+    pub fn record_attack_fire_above_leaf(&mut self) {
+        let above_leaf = self.active_depth().saturating_sub(1);
+        for count in self.attacks_fired_in_activity[..above_leaf].iter_mut() {
+            *count = count.saturating_add(1);
+        }
+    }
+
     /// Seat the root initial activity and every nested initial descent. Shared
     /// by construction, gate-close, graph reseat, and transition entry.
     pub fn reseat_to_initial(&mut self) -> bool {

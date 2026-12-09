@@ -784,6 +784,82 @@ mod tests {
     }
 
     #[test]
+    fn npc_attack_resolution_matches_instance_resolution() {
+        let bolt = |speed: f32| {
+            serde_json::json!({
+                "speed": speed, "radius": 0.1, "lifetimeMs": 1000.0,
+                "visual": {"body": {"kind": "sprite", "sprite": "fx/bolt.png", "size": 0.2}},
+            })
+        };
+        let mut launcher = weapon_descriptor("enemy-launcher", 24.0, 13.0, 350.0);
+        launcher.weapon.as_mut().unwrap().modes = serde_json::from_value(serde_json::json!([
+            {"name": "plain"},
+            {"name": "long", "rangeScale": 1.5,
+             "primary": {"trigger": "press", "recoveryMs": 600.0, "steps": [{"kind": "shot"}]}},
+            {"name": "swap", "projectile": bolt(40.0)},
+        ]))
+        .unwrap();
+        // A hitscan weapon resolves for an attack only in its projectile mode.
+        let mut rifle = weapon_descriptor("enemy-hitscan", 30.0, 9.0, 200.0);
+        let weapon = rifle.weapon.as_mut().unwrap();
+        weapon.resolution = ResolutionMode::Hitscan;
+        weapon.projectile = None;
+        weapon.modes = serde_json::from_value(serde_json::json!([
+            {"name": "semi"},
+            {"name": "bolt", "rangeScale": 0.5, "projectile": bolt(25.0)},
+        ]))
+        .unwrap();
+        let attack = |weapon: &str, mode: Option<&str>| {
+            let mut attack = weapon_attack(weapon);
+            attack.mode = mode.map(str::to_string);
+            attack
+        };
+        let attacks = [
+            ("plain", "enemy-launcher", None, Some(0)),
+            ("long", "enemy-launcher", Some("long"), Some(1)),
+            ("swap", "enemy-launcher", Some("swap"), Some(2)),
+            ("bolt", "enemy-hitscan", Some("bolt"), Some(1)),
+            ("semi", "enemy-hitscan", None, None),
+        ];
+        let graph = graph_with_attacks(
+            attacks
+                .iter()
+                .map(|(name, weapon, mode, _)| (name.to_string(), attack(weapon, *mode)))
+                .collect(),
+        );
+        let (registry, enemy) = registry_with_brain(&graph);
+        let descriptors = [launcher, rifle];
+        let mut programs = BrainPrograms::new();
+        let mut warned = HashSet::new();
+        programs.sync(&registry, &descriptors, 1, &mut warned);
+        let entry = programs.get(enemy).unwrap();
+        for (name, weapon, _, mode) in attacks {
+            let resolved = entry.resolved_projectile_attack(name);
+            let Some(mode) = mode else {
+                assert!(
+                    resolved.is_none(),
+                    "`{name}` fires hitscan, which an NPC cannot"
+                );
+                continue;
+            };
+            let resolved = resolved.unwrap_or_else(|| panic!("`{name}` resolves"));
+            let descriptor = descriptors
+                .iter()
+                .find(|d| d.canonical_name.as_deref() == Some(weapon))
+                .and_then(|d| d.weapon.as_ref())
+                .unwrap();
+            let instance = postretro_entities::components::weapon::WeaponComponent::from_descriptor(
+                descriptor,
+            );
+            let stats = instance.effective_in(Some(mode));
+            assert_eq!(resolved.mode(), Some(mode), "`{name}`");
+            assert_float_eq(resolved.range(), stats.range);
+            assert_float_eq(resolved.cooldown_ms(), stats.primary.recovery_ms);
+            assert_float_eq(resolved.projectile().speed, stats.projectile.unwrap().speed);
+        }
+    }
+
+    #[test]
     fn sync_resolves_projectile_weapon_attack_stats_once() {
         let graph = graph_with_attacks(BTreeMap::from([(
             "shoot".to_string(),

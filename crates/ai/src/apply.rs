@@ -32,19 +32,31 @@ use postretro_foundation::DamagePayload;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
+/// Commit a fired attack's cooldown and fire counts. A burst shot of an
+/// attack the active path no longer fires counts for the attack that started
+/// it: it restarts that attack's cooldown but leaves the active leaf's fire
+/// count, so the leaf's own attack still fires (E16, research O8).
 fn commit_attack_fire(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
     attack_name: String,
     cooldown_ms: f32,
+    path_attack: Option<u16>,
 ) -> bool {
     let Ok(mut brain) = registry.get_component::<BrainComponent>(actor).cloned() else {
         return false;
     };
+    let the_paths_attack = path_attack.is_none_or(|attack| {
+        attack_turns::attack_name(&brain.graph, attack) == Some(attack_name.as_str())
+    });
     brain
         .attack_cooldown_remaining_ms
         .insert(attack_name, cooldown_ms);
-    brain.record_successful_attack_fire();
+    if the_paths_attack {
+        brain.record_successful_attack_fire();
+    } else {
+        brain.record_attack_fire_above_leaf();
+    }
     registry.set_component(actor, brain).is_ok()
 }
 
@@ -416,11 +428,13 @@ where
                     damage_type,
                 } => {
                     let damage_type = registry.damage_type_index(damage_type.as_deref());
+                    // A contact strike is the path's own attack.
                     if commit_attack_fire(
                         registry,
                         outcome.id,
                         pending.attack_name,
                         pending.cooldown_ms,
+                        None,
                     ) {
                         host.apply_damage(
                             registry,
@@ -587,6 +601,7 @@ where
                 outcome.id,
                 fire.attack_name.clone(),
                 fire.recovery_ms,
+                outcome.path_attack,
             )
         {
             // Only the held attack's own launched shot ends its hold.

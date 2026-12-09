@@ -459,6 +459,7 @@ fn engaged_outcome(
         graph_reseated: false,
         state_changed: false,
         attack: None,
+        path_attack: None,
         weapon_aim: None,
         entered: None,
         queued_attack: None,

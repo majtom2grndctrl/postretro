@@ -165,3 +165,112 @@ fn attack_mode_example_bindings_resolve_as_commented() {
         );
     }
 }
+
+// B2: selector presses on frames that run no fixed tick change no simulation
+// state. The frame loop's own gate hands a frame's presses to the weapon only
+// on its first real tick; until then they wait in the latch and the weapon
+// keeps its mode and holds no switch delay. A frame the UI captures drops
+// them. Mirrors the frame loop as `conditioned_tests/zero_tick_cancel.rs` does.
+#[test]
+fn render_only_frames_advance_no_selection() {
+    use super::{Action, ActionSnapshot, ButtonState, GameplayInputLatch};
+    use postretro_entities::components::weapon::WeaponComponent;
+    use postretro_foundation::WeaponDescriptor;
+    use postretro_sim::weapon::FireButtonState;
+    use postretro_sim::weapon::execution::ActivationCommand;
+    use postretro_sim::weapon::mode_selection::apply_attack_mode_selection;
+    use serde_json::json;
+
+    let shot = json!({"trigger":"press","recoveryMs":100.0,"steps":[{"kind":"shot"}]});
+    let descriptor: WeaponDescriptor = serde_json::from_value(json!({
+        "damage": 10.0, "range": 20.0, "resolution": "hitscan", "primary": shot,
+        "modeSwitchMs": 250,
+        "modes": [{"name":"semi"}, {"name":"burst"}, {"name":"auto"}],
+    }))
+    .unwrap();
+    let mut weapon = WeaponComponent::from_descriptor_with_canonical(
+        &descriptor.validate().unwrap(),
+        Some("selector"),
+    );
+    let mut latch = GameplayInputLatch::new();
+    let mut next_tick = 500u32;
+    let released = FireButtonState {
+        pressed: false,
+        active: false,
+    };
+    // One render frame: the frame loop's gate, then each fixed tick it runs,
+    // with the selection taken on the first. Returns the applied changes.
+    let mut frame = |weapon: &mut WeaponComponent,
+                     latch: &mut GameplayInputLatch,
+                     actions: &[Action],
+                     ticks: u32,
+                     ui_captures: bool| {
+        let mut buttons = ActionSnapshot::neutral();
+        for action in actions {
+            buttons.button_states.insert(*action, ButtonState::Pressed);
+        }
+        let mut applied = Vec::new();
+        if crate::gameplay_snapshot_for_capture_state(latch, &buttons, ticks, ui_captures).is_none()
+        {
+            assert_eq!(ticks, 0, "only a render-only frame skips the tick body");
+            return applied;
+        }
+        for tick_index in 0..ticks {
+            let input = if tick_index == 0 {
+                latch.take_attack_mode_selection()
+            } else {
+                Default::default()
+            };
+            let mut command = ActivationCommand {
+                tick: next_tick,
+                pawn: 1,
+                real_command: true,
+                input: Default::default(),
+                controller_starts: true,
+                primary: released,
+                secondary: released,
+            };
+            next_tick += 1;
+            if let Some(mode) =
+                apply_attack_mode_selection(weapon, &mut command, input, true, 1.0 / 60.0)
+            {
+                applied.push(mode);
+            }
+        }
+        applied
+    };
+
+    // Three render-only frames of presses: nothing reaches the weapon.
+    for actions in [
+        &[Action::CycleAttackModeNext][..],
+        &[Action::CycleAttackModeNext],
+        &[Action::SelectAttackMode1, Action::CycleAttackModePrevious],
+    ] {
+        assert!(frame(&mut weapon, &mut latch, actions, 0, false).is_empty());
+        assert_eq!(weapon.applied_mode, Some(0));
+        assert_eq!(weapon.mode_switch_hold_until, None);
+    }
+    // The next ticked frame applies them once, on its first tick: index 1
+    // (semi), two next, one previous: burst.
+    assert_eq!(frame(&mut weapon, &mut latch, &[], 2, false), vec![1]);
+    assert_eq!(weapon.applied_mode, Some(1));
+    let hold = weapon.mode_switch_hold_until;
+    assert!(hold.is_some());
+    assert!(frame(&mut weapon, &mut latch, &[], 1, false).is_empty());
+    assert_eq!(weapon.mode_switch_hold_until, hold);
+
+    // A press the UI captures before any tick never applies.
+    assert!(
+        frame(
+            &mut weapon,
+            &mut latch,
+            &[Action::CycleAttackModeNext],
+            0,
+            false
+        )
+        .is_empty()
+    );
+    assert!(frame(&mut weapon, &mut latch, &[], 0, true).is_empty());
+    assert!(frame(&mut weapon, &mut latch, &[], 1, false).is_empty());
+    assert_eq!(weapon.applied_mode, Some(1));
+}

@@ -346,3 +346,85 @@ fn restored_weapon_never_resumes_execution() {
         "the next start runs the restored mode"
     );
 }
+
+/// The longest program a lane may hold: every shot the ceiling allows, the
+/// steps left over spread as waits between them.
+fn ceiling_program() -> Value {
+    use postretro_foundation::{MAX_ACTIVATION_SHOTS, MAX_ACTIVATION_STEPS};
+    let gaps = MAX_ACTIVATION_SHOTS - 1;
+    let mut waits = MAX_ACTIVATION_STEPS - MAX_ACTIVATION_SHOTS;
+    let mut steps = vec![json!({"kind":"shot"})];
+    for gap in 0..gaps {
+        let here = waits / (gaps - gap);
+        waits -= here;
+        steps.extend((0..here).map(|_| json!({"kind":"wait","durationMs":32.0})));
+        steps.push(json!({"kind":"shot"}));
+    }
+    assert_eq!(steps.len(), MAX_ACTIVATION_STEPS);
+    json!({"trigger":"press","recoveryMs":100.0,"steps":steps})
+}
+
+// B2: the largest list a weapon may carry, every mode named at the name bound
+// with both lanes at the activation ceilings, installs, selects each mode by
+// index, wraps a saturated cycle count into the list, and runs any mode's
+// program to its end in bounded ticks.
+#[test]
+fn attack_mode_boundary_fixtures() {
+    use super::mode_selection::{AttackModeSelectorInput, resolve_attack_mode_selection};
+    use postretro_foundation::{MAX_ACTIVATION_SHOTS, MAX_ATTACK_MODES};
+    let names: Vec<String> = (0..MAX_ATTACK_MODES)
+        .map(|index| format!("{index}{}", "m".repeat(63)))
+        .collect();
+    assert!(names.iter().all(|name| name.len() == 64));
+    let modes: Vec<Value> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            json!({
+                "name": name,
+                "primary": ceiling_program(),
+                "secondary": ceiling_program(),
+                "rangeScale": 1.0 + index as f32,
+            })
+        })
+        .collect();
+    let last = MAX_ATTACK_MODES - 1;
+    let mut weapon = modal_weapon(json!({"modes": modes, "defaultMode": names[last]}));
+    assert_eq!(weapon.attack_mode_count(), MAX_ATTACK_MODES);
+    assert_eq!(weapon.applied_mode, Some(last as u8));
+
+    for index in 0..MAX_ATTACK_MODES {
+        let input = AttackModeSelectorInput {
+            index: Some(index as u8),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_attack_mode_selection(&weapon, input, false),
+            (index != last).then_some(index as u8),
+            "select_attack_mode_{} reaches its mode",
+            index + 1
+        );
+    }
+    // The render-rate carry saturates its counts; any count lands in the list.
+    let saturated = AttackModeSelectorInput {
+        index: None,
+        next: u8::MAX,
+        previous: u8::MAX - 1,
+    };
+    let expected = (last + usize::from(u8::MAX) - usize::from(u8::MAX - 1)) % MAX_ATTACK_MODES;
+    assert_eq!(
+        resolve_attack_mode_selection(&weapon, saturated, false),
+        (expected != last).then_some(expected as u8)
+    );
+
+    for (first_tick, mode) in [(0, 0usize), (1000, last)] {
+        weapon.apply_attack_mode(mode as u8);
+        weapon.cooldown_remaining_ms = 0.0;
+        let ranges = run_execution(&mut weapon, first_tick, |_| {});
+        assert_eq!(
+            ranges,
+            vec![100.0 * (1.0 + mode as f32); MAX_ACTIVATION_SHOTS],
+            "mode {mode} fires every shot of its ceiling program at its reach"
+        );
+    }
+}

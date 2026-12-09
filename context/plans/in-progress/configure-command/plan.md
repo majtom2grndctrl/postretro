@@ -49,8 +49,8 @@ read at: c4232506
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Resolver reads a list; Luau classifier reads gapped tables as lists with holes; list cap in both drains; parity snapshot on non-alphabetical order | integrating executor | — | |
-| 2 | Author layer: last-wins replace-in-place, findings as values, first-copies trace at info | integrating executor | 1 | |
-| 3 | SDK: `configureCommand` in TS and Luau, registry types, templates, regenerated types, type tests | integrating executor | 1 | |
-| 4 | Migrate dev content, docs, tests; context `input.md` touch-ups | integrating executor | 2, 3 | |
+| 1 | Resolver reads a list; Luau classifier reads gapped tables as lists with holes; list cap in both drains; parity snapshot on non-alphabetical order | integrating executor | — | done: `cargo test -p postretro-scripting-core --lib -- input_block configure_command luau_require luau_prelude` 36 passed |
+| 2 | Author layer: last-wins replace-in-place, findings as values, first-copies trace at info | integrating executor | 1 | done: `author_layer_tests` 34 passed (both runtimes drained per scenario); `input::` + `controls_panel` 444 passed |
+| 3 | SDK: `configureCommand` in TS and Luau, registry types, templates, regenerated types, type tests | integrating executor | 1 | done: sim `typedef` 62 passed; `tsc` on `sdk/type-tests` clean for `input-block.ts` (4 pre-existing `e10-typed-attacks.ts` errors, also on `main`) |
+| 4 | Migrate dev content, docs, tests; context `input.md` touch-ups | integrating executor | 2, 3 | done: dev `input.ts`, `docs/scripting-reference.md`; context edits at landing |
 | 5 | Preflight, review panel, fixes | integrating executor | 4 | |

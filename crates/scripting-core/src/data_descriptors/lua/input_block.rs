@@ -3,12 +3,12 @@
 // See: context/lib/scripting.md §1 · context/lib/input.md §2
 
 use super::super::input_block::{
-    AuthoredValue, MAX_INPUT_CONTAINER_DEPTH, resolve_authored_input_block,
+    AuthoredValue, MAX_AUTHORED_LIST_LEN, MAX_INPUT_CONTAINER_DEPTH, resolve_authored_input_block,
 };
 use super::super::*;
 
-/// Luau twin of [`drain_input_block_js`]. Luau tables carry no key order, so
-/// keyed entries (and therefore commands) come out sorted by key.
+/// Luau twin of [`drain_input_block_js`]. `input.commands` is a sequence, so
+/// its entries keep authored order as they do in QuickJS.
 pub fn drain_input_block_lua(
     table: &Table,
     scope: &str,
@@ -41,8 +41,10 @@ pub(crate) fn authored_value_lua(
 }
 
 /// Classify a table: no keys is [`AuthoredValue::EmptyTable`], all string keys
-/// an object sorted by key, a dense `1..=n` sequence an array, and anything
-/// else (mixed or sparse) [`AuthoredValue::Other`].
+/// an object sorted by key (Luau tables carry no key order), and all positive
+/// integer keys a list counted from 1, where a key missing below the largest is
+/// a hole. Mixed keys, any other key, or an index past
+/// [`MAX_AUTHORED_LIST_LEN`] is [`AuthoredValue::Other`].
 fn authored_table_lua(table: Table, depth: usize) -> Result<AuthoredValue, DescriptorError> {
     let mut keyed = Vec::new();
     let mut indexed = Vec::new();
@@ -55,8 +57,10 @@ fn authored_table_lua(table: Table, depth: usize) -> Result<AuthoredValue, Descr
                 };
                 keyed.push((key.to_string(), authored_value_lua(value, depth + 1)?));
             }
-            LuaValue::Integer(index) if index >= 1 => {
-                indexed.push((index, authored_value_lua(value, depth + 1)?));
+            // Checked before the value is classified, so a huge index costs
+            // nothing and the list below is never sized past the cap.
+            LuaValue::Integer(index) if (1..=MAX_AUTHORED_LIST_LEN as i64).contains(&index) => {
+                indexed.push((index as usize, authored_value_lua(value, depth + 1)?));
             }
             _ => return Ok(AuthoredValue::Other),
         }
@@ -68,16 +72,12 @@ fn authored_table_lua(table: Table, depth: usize) -> Result<AuthoredValue, Descr
             AuthoredValue::Object(keyed)
         }
         (true, false) => {
-            indexed.sort_by_key(|(index, _)| *index);
-            let dense = indexed
-                .iter()
-                .enumerate()
-                .all(|(position, (index, _))| *index == position as i64 + 1);
-            if dense {
-                AuthoredValue::Array(indexed.into_iter().map(|(_, item)| item).collect())
-            } else {
-                AuthoredValue::Other
+            let len = indexed.iter().map(|(index, _)| *index).max().unwrap_or(0);
+            let mut items = vec![AuthoredValue::Absent; len];
+            for (index, item) in indexed {
+                items[index - 1] = item;
             }
+            AuthoredValue::Array(items)
         }
         (false, false) => AuthoredValue::Other,
     })

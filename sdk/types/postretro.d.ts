@@ -1637,8 +1637,8 @@ declare module "postretro" {
     threshold?: number;
   };
 
-  /** Author settings for one command. Every field is optional. */
-  export type ModInputCommand = {
+  /** Author settings for one command, as `configureCommand` takes them. Every field is optional. */
+  export type ModInputCommandSettings = {
     /** Name shown in the controls panel. Optional. */
     label?: string;
     /** Controls-panel group heading. Optional. */
@@ -1653,8 +1653,8 @@ declare module "postretro" {
     gamepad?: ReadonlyArray<ModInputBinding>;
   };
 
-  /** Command settings keyed by command ID. Commands left out keep their engine defaults. */
-  export type ModInputCommands = Partial<Record<CommandId, ModInputCommand>>;
+  /** One entry of `input.commands`: a command's settings and the command they configure. Build it with `configureCommand`, or write the object directly. */
+  export type ModInputCommand = ModInputCommandSettings & { command: CommandId };
 
   /** Glyph art directory per device family. A glyph's asset is `<dir>/<input>`, for example `ui/glyphs/xbox/south`. Missing art draws the input's label (`east` draws "EAST", `KeyW` draws "W"). */
   export type ModInputGlyphs = {
@@ -1670,8 +1670,8 @@ declare module "postretro" {
 
   /** The game's commands, default bindings, and glyph art. Each command and device class is validated on its own: an unknown command ID, unknown input, refused activator, or a default leaving `nav_confirm`, `nav_cancel`, or `nav_menu` unbound is diagnosed, and that command and device class fall back to the engine default. */
   export type ModInput = {
-    /** Command settings keyed by command ID. Optional; omission leaves every command on its engine defaults. */
-    commands?: ModInputCommands;
+    /** Command entries, usually built by `configureCommand`. List order is manifest order: of two conflicting entries the later is unbound, and controls-panel rows with equal `order` list in list order. A command listed again replaces its earlier entry in that entry's place, logged at info. A non-list applies no author commands; a malformed entry or a hole is skipped with a warning. Optional; omission leaves every command on its engine defaults. */
+    commands?: ReadonlyArray<ModInputCommand>;
     /** Glyph art per device family. Optional. */
     glyphs?: ModInputGlyphs;
   };
@@ -3254,6 +3254,8 @@ declare module "postretro" {
   export function defineFaction(name: string): FactionDescriptor;
   /** Build one directed relationship for `ModManifest.sentiment`; negative sentiment is hostile, zero neutral, and positive allied. Optional non-negative `decay` overrides the global return-to-baseline rate; zero holds the pair. */
   export function sentiment(fromFaction: string, toFaction: string, values: Pick<FactionSentimentDescriptor, "sentiment" | "tolerance" | "decay">): FactionSentimentDescriptor;
+  /** Configure one engine command for `ModInput.commands`: its default bindings on each device class, and its label, category, order and visibility in the controls panel. Pure: returns one entry and registers nothing, so a result that is never listed configures nothing. List order is manifest order; a command listed again replaces its earlier entry in that entry's place. */
+  export function configureCommand(command: CommandId, settings?: ModInputCommandSettings & { command?: never }): ModInputCommand;
   /** Pure identity builder for a fluid declaration in `ModManifest.fluids`. A map's `fluid_volume` names it through its `fluid` key; declaration order assigns its index. A field out of range, or a repeated name, is rejected with a warning naming the field, and the first declaration stands. `status`, a status handle, is the exception: one naming a status `defineMod` does not register fails the load. */
   export function defineFluid(desc: FluidDescriptor): FluidDescriptor;
   /** Pure identity builder for a ghost style in `ModManifest.ghostStyles`. A map's `ghost_link` names it through its `ghost_style` key. Every field but `name` is optional and takes the floor style's value when omitted. A malformed field drops the whole style with a warning naming it, a repeated name is dropped and the first declaration stands, and a link naming no declared style uses the floor style. */

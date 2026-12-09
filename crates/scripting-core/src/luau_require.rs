@@ -453,6 +453,7 @@ mod tests {
                 "defineMod",
                 "defineFaction",
                 "sentiment",
+                "configureCommand",
                 "defineFluid",
                 "defineGhostStyle",
                 "defineMapCatalog",

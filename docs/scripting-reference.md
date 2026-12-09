@@ -5424,7 +5424,7 @@ wants a label in the controls panel adds an entry with `label` and `category`
 and no bindings, and inherits the default:
 
 ```typescript
-input: { commands: { assist: { label: "Revive teammate", category: "COMBAT", order: 45 } } },
+input: { commands: [configureCommand("assist", { label: "Revive teammate", category: "COMBAT", order: 45 })] },
 ```
 
 **Sources and slots.**
@@ -6078,57 +6078,86 @@ add commands. Every command has engine default bindings for keyboard and mouse
 and for gamepad, and the player can rebind any of them in the engine's
 controls panel (see *The controls panel* below).
 
-A mod adjusts commands through the optional `input` block of its manifest:
+A mod adjusts commands through the optional `input` block of its manifest.
+`configureCommand(command, settings)` builds one entry: the command it
+configures, and that command's default bindings and controls-panel
+presentation. The command already exists; the call only configures it. Call
+it from any file, beside the content that needs the setting, and list the
+results in `input.commands`:
 
 ```typescript
+// weapons/attack-modes.ts — beside the content that needs it
+import { configureCommand } from "postretro";
+export const altFireHidden = configureCommand("alt_fire", { show: false }); // force-hide a derived-relevant command
+
+// input.ts
+import { configureCommand } from "postretro";
+export const dash = configureCommand("dash", {
+  label: "Dash", category: "MOVEMENT", order: 31,
+  keyboardMouse: [{ input: "ShiftLeft", activator: "tap", threshold: 0.2 }],
+  gamepad: [{ input: "left_stick_press", activator: "tap", threshold: 0.2 }],
+});
+export const jump = configureCommand("jump", { label: "Jump", category: "MOVEMENT", order: 20 });
+
+// start-script.ts
+import { defineMod } from "postretro";
+import { dash, jump } from "./input";
+import { altFireHidden } from "./weapons/attack-modes";
 export default defineMod({
-  id: "acme.neon",
+  name: "Neon", id: "acme.neon", version: "1.0.0",
   input: {
-    commands: {
-      dash: {
-        label: "Dash", category: "Movement", order: 30,
-        keyboardMouse: [{ input: "ShiftLeft", activator: "tap", threshold: 0.2 }],
-        gamepad: [{ input: "left_stick_press" }],          // activator defaults to "press"
-      },
-      sprint: { keyboardMouse: [{ input: "ShiftLeft", activator: "hold" }], gamepad: [] },
-      alt_fire: { show: false },                              // force-hide a derived-relevant command
-    },
+    commands: [jump, dash, altFireHidden],
     glyphs: { keyboardMouse: "ui/glyphs/kbm", xbox: "ui/glyphs/xbox",
               playstation: "ui/glyphs/ps", nintendo: "ui/glyphs/nx" },  // asset = <dir>/<input>
   },
-  // ...
 });
 ```
 
 ```lua
-return defineMod({
-  id = "acme.neon",
+local Postretro = require("postretro")
+local altFireHidden = Postretro.configureCommand("alt_fire", { show = false })
+local dash = Postretro.configureCommand("dash", {
+  label = "Dash", category = "MOVEMENT", order = 31,
+  keyboardMouse = { { input = "ShiftLeft", activator = "tap", threshold = 0.2 } },
+  gamepad = { { input = "left_stick_press", activator = "tap", threshold = 0.2 } },
+})
+local jump = Postretro.configureCommand("jump", { label = "Jump", category = "MOVEMENT", order = 20 })
+
+return Postretro.defineMod({
+  name = "Neon", id = "acme.neon", version = "1.0.0",
   input = {
-    commands = {
-      dash = {
-        label = "Dash", category = "Movement", order = 30,
-        keyboardMouse = { { input = "ShiftLeft", activator = "tap", threshold = 0.2 } },
-        gamepad = { { input = "left_stick_press" } },
-      },
-      sprint = { keyboardMouse = { { input = "ShiftLeft", activator = "hold" } }, gamepad = {} },
-      alt_fire = { show = false },
-    },
+    commands = { jump, dash, altFireHidden },
     glyphs = { keyboardMouse = "ui/glyphs/kbm", xbox = "ui/glyphs/xbox",
                playstation = "ui/glyphs/ps", nintendo = "ui/glyphs/nx" },
   },
 })
 ```
 
-The `commands` field is itself optional. In TypeScript its keys are typed
-`CommandId`, so a misspelled command is a compile error. Luau types the keys as
-plain strings, so Luau checks command IDs at load, not at type-check.
+The `commands` field is itself optional. Both SDKs type `configureCommand`'s
+first argument as `CommandId`, so a misspelled command is a type error in an
+editor that reads the SDK types, in TypeScript and in Luau. The call is pure:
+it returns the entry and registers nothing, so a result you never list
+configures nothing. An entry is a plain object, `{ command, ...settings }`, so
+you can also write one directly.
 
-**Per command**, every field is optional:
+**List order is manifest order**, in both languages. Of two entries that
+conflict, the later one loses the input (see *Validation*), and controls-panel
+rows with equal `order` list in list order.
+
+**Listing a command again overrides it.** The later entry replaces the earlier
+one whole, in the earlier one's place in the list, so a base list can be
+extended with overrides (`[...baseCommands, configureCommand("dash", { … })]`).
+Settings only the earlier entry carried do not survive: a device class the
+later entry leaves out keeps the engine default. The engine logs each override
+at info level, not as a warning. A defect in a replaced entry stays visible:
+its own problems, and any conflict or other cross-command problem the list had
+before its overrides, log at info level naming the replaced entry.
+
+**Per command**, every setting is optional:
 
 - `label`, `category`, `order` — how the controls panel lists the command.
-  Rows group by category and sort by `order`, then by the order the block
-  names them (a Luau block has no key order, so it orders by command ID).
-  Without a label the panel shows the command ID in words.
+  Rows group by category and sort by `order`, then by list order. Without a
+  label the panel shows the command ID in words.
 - `keyboardMouse`, `gamepad` — the default bindings for that device class. A
   list replaces the engine default; an empty list leaves the command unbound
   there; leaving the field out keeps the engine default.
@@ -6171,9 +6200,14 @@ declares an `assistable` life state, and in co-op while the installed host
 tuning declares one; its engine default is `hold` on `KeyE`
 and gamepad `west` (see *Assisting a teammate*).
 
-**Validation.** Each command and device class is checked on its own. A
-command ID written twice follows the language: the last one wins, as in any
-object or table. A binding that is not an object
+**Validation.** Each command and device class is checked on its own.
+`commands` must be a list: anything else, the retired object keyed by command
+ID included, is reported and no author commands apply. A list longer than 4096
+entries is refused the same way. An entry that is not an object, or has no
+`command` string, is reported naming its position in the list (`entry 2`) and
+skipped; so is a hole (a JS `undefined` or a Luau `nil`), once for each run of
+holes. A trailing `nil` in a Luau list is invisible to the engine, so only a
+trailing `undefined` is reported. A binding that is not an object
 with an `input` string, an unknown command ID, an unknown input name, an
 activator the command refuses, a `threshold` that is not a positive finite
 number, an activator other than `press` on a wheel notch, a `tap` whose
@@ -6181,8 +6215,8 @@ number, an activator other than `press` on a wheel notch, a `tap` whose
 two of the block's bindings that conflict, or defaults that would leave
 `nav_confirm`, `nav_cancel` or `nav_menu` unbound are each reported at load.
 In every case but a conflict, that command's class falls back to the engine
-default. For a conflict, the later entry in block order (in Luau, command-ID
-order) is unbound on that input and the earlier one keeps it. A binding that
+default. For a conflict, the later entry in list order is unbound on that
+input and the earlier one keeps it. A binding that
 takes the default input `nav_confirm`, `nav_cancel` or `nav_menu` needs is
 unbound on that input too: `use` on `start` would leave the pause menu with no
 gamepad button, so `use` loses `start` and the menu keeps it. This holds with

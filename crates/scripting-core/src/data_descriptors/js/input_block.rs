@@ -3,7 +3,7 @@
 // See: context/lib/scripting.md §1 · context/lib/input.md §2
 
 use super::super::input_block::{
-    AuthoredValue, MAX_INPUT_CONTAINER_DEPTH, resolve_authored_input_block,
+    AuthoredValue, MAX_AUTHORED_LIST_LEN, MAX_INPUT_CONTAINER_DEPTH, resolve_authored_input_block,
 };
 use super::super::*;
 
@@ -50,8 +50,15 @@ pub(crate) fn authored_value_js(
         return Ok(AuthoredValue::Other);
     }
     if let Some(array) = value.as_array() {
-        let mut items = Vec::with_capacity(array.len());
-        for index in 0..array.len() {
+        // `length` is read as a number rather than through `Array::len`, which
+        // panics past an int32, and checked before anything is allocated.
+        let length: f64 = array.as_object().get("length").map_err(js_err)?;
+        if !(0.0..=MAX_AUTHORED_LIST_LEN as f64).contains(&length) {
+            return Ok(AuthoredValue::Other);
+        }
+        let length = length as usize;
+        let mut items = Vec::with_capacity(length);
+        for index in 0..length {
             let item: JsValue = array.get(index).map_err(js_err)?;
             items.push(authored_value_js(item, depth + 1)?);
         }

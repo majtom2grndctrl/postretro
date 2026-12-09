@@ -932,6 +932,29 @@ function DataScriptSdk.sentiment(
   }
 end
 
+--- Configure one engine command for `input.commands` in the returned mod
+--- manifest: its default bindings on each device class, and its label,
+--- category, order and visibility in the controls panel. The command already
+--- exists; this sets how the mod presents it. Pure: returns one entry and
+--- registers nothing, so a result that is never listed configures nothing.
+--- List order is manifest order: of two conflicting entries the later is
+--- unbound, and equal `order` values list in list order. A command listed
+--- again replaces its earlier entry in that entry's place.
+function DataScriptSdk.configureCommand(
+  command: CommandId,
+  settings: ModInputCommandSettings?
+): ModInputCommand
+  local entry = {}
+  if settings ~= nil then
+    for key, value in settings do
+      entry[key] = value
+    end
+  end
+  -- The first argument names the command, whatever `settings` carries.
+  entry.command = command
+  return entry :: any
+end
+
 --- Identity builder for a fluid declaration in `fluids` on the returned mod
 --- manifest. A map's `fluid_volume` names it through its `fluid` key;
 --- declaration order assigns its index. `viscosity` is drag while swimming

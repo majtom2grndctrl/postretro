@@ -1299,6 +1299,13 @@ declare function defineFaction(name: string): FactionDescriptor
 --- Optional non-negative `decay` overrides the global return rate; zero holds
 --- this pair after a runtime change.
 declare function sentiment(fromFaction: string, toFaction: string, values: { sentiment: number, tolerance: number, decay: number? }): FactionSentimentDescriptor
+--- Configure one engine command for `input.commands` in the returned mod
+--- manifest: its default bindings on each device class, and its label,
+--- category, order and visibility in the controls panel. Pure: returns one
+--- entry and registers nothing, so a result that is never listed configures
+--- nothing. List order is manifest order; a command listed again replaces its
+--- earlier entry in that entry's place.
+declare function configureCommand(command: CommandId, settings: ModInputCommandSettings?): ModInputCommand
 --- Pure identity builder for a fluid declaration in `fluids` on the returned
 --- mod manifest. A map's `fluid_volume` names it through its `fluid` key;
 --- declaration order assigns its index. A field out of range, or a repeated

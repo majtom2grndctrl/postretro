@@ -43,9 +43,17 @@ fn command(
     }
 }
 
+/// A block of `commands` at list positions 1, 2, 3, …
 fn block(commands: Vec<ModInputCommand>) -> ModInputBlock {
     ModInputBlock {
-        commands,
+        commands: commands
+            .into_iter()
+            .enumerate()
+            .map(|(index, command)| ModInputCommand {
+                position: index + 1,
+                ..command
+            })
+            .collect(),
         ..ModInputBlock::default()
     }
 }
@@ -340,8 +348,8 @@ fn an_unknown_input_falls_back_for_that_entry_alone_and_unknown_commands_are_ign
         Level::Warn,
         "`dash` on keyboardMouse: `KeyNope` is not a known input",
     );
-    capture.assert_logged_once(Level::Warn, "unknown command `grapple`");
-    capture.assert_logged_once(Level::Warn, "unknown command `postretro.dev.dash`");
+    capture.assert_logged_once(Level::Warn, "`grapple` is an unknown command");
+    capture.assert_logged_once(Level::Warn, "`postretro.dev.dash` is an unknown command");
     assert_eq!(table.inputs(Command::Dash, KBM), vec![key(KeyCode::KeyF)]);
     assert_eq!(
         table.inputs(Command::Dash, PAD),
@@ -573,20 +581,6 @@ fn a_threshold_out_of_range_clamps_to_a_twentieth_of_a_second_to_five_seconds() 
 }
 
 #[test]
-fn a_command_authored_twice_keeps_its_first_entry() {
-    let capture = LogCapture::start();
-    let table = table_for(&block(vec![
-        command("dash", Some(vec![bind("KeyV")]), None),
-        command("dash", Some(vec![bind("KeyB")]), None),
-    ]));
-    capture.assert_logged_once(
-        Level::Warn,
-        "`dash` appears more than once; keeping the first",
-    );
-    assert_eq!(table.inputs(Command::Dash, KBM), vec![key(KeyCode::KeyV)]);
-}
-
-#[test]
 fn a_binding_that_is_not_an_object_is_named_as_such() {
     let capture = LogCapture::start();
     let table = table_for(&block(vec![command("dash", Some(vec![bind("")]), None)]));
@@ -595,4 +589,613 @@ fn a_binding_that_is_not_an_object_is_named_as_such() {
         "`dash` on keyboardMouse: a binding must be an object with an `input` string",
     );
     assert_eq!(table.inputs(Command::Dash, KBM), vec![key(KeyCode::KeyF)]);
+}
+
+// --- The list form, drained from both runtimes ---
+
+/// The Luau spelling of a JS `commands` literal in the subset these tests
+/// write: arrays, objects with `key: value` pairs, single-quoted strings,
+/// numbers, booleans, and `undefined` holes.
+fn luau_of(js: &str) -> String {
+    js.replace('[', "{")
+        .replace(']', "}")
+        .replace("undefined", "nil")
+        .replace(": ", " = ")
+}
+
+/// Drain a `commands` list from QuickJS and from its Luau spelling, check the
+/// two agree, and return each runtime's block for the author layer.
+fn drained(js_commands: &str) -> [(&'static str, ModInputBlock); 2] {
+    use postretro_scripting_core::data_descriptors::{drain_input_block_js, drain_input_block_lua};
+
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    let js = context.with(|ctx| {
+        let manifest: rquickjs::Object = ctx
+            .eval(format!("({{ input: {{ commands: {js_commands} }} }})"))
+            .expect("the QuickJS fixture evaluates");
+        drain_input_block_js(&manifest, "test manifest").expect("an input block never rejects")
+    });
+    let lua = mlua::Lua::new();
+    let manifest: mlua::Table = lua
+        .load(format!(
+            "return {{ input = {{ commands = {} }} }}",
+            luau_of(js_commands)
+        ))
+        .eval()
+        .expect("the Luau fixture evaluates");
+    let luau =
+        drain_input_block_lua(&manifest, "test manifest").expect("an input block never rejects");
+    assert_eq!(js, luau, "both runtimes drain `{js_commands}` alike");
+    let block = js.expect("the fixture carries an input block");
+    [("QuickJS", block.clone()), ("Luau", block)]
+}
+
+fn warnings(capture: &LogCapture) -> Vec<String> {
+    capture
+        .records()
+        .into_iter()
+        .filter(|record| record.level == Level::Warn)
+        .map(|record| record.message)
+        .collect()
+}
+
+fn infos(capture: &LogCapture) -> Vec<String> {
+    capture
+        .records()
+        .into_iter()
+        .filter(|record| record.level == Level::Info)
+        .map(|record| record.message)
+        .collect()
+}
+
+fn assert_no_warnings(capture: &LogCapture, runtime: &str) {
+    let warnings = warnings(capture);
+    assert!(
+        warnings.is_empty(),
+        "{runtime}: expected no warnings, got {warnings:?}"
+    );
+}
+
+/// A replaced copy's trail never states a consequence: nothing it set applies.
+fn assert_traces_state_no_consequence(capture: &LogCapture, runtime: &str) {
+    for line in infos(capture) {
+        assert!(
+            !line.contains("unbound") && !line.contains("engine default"),
+            "{runtime}: an info line states a consequence: {line}"
+        );
+    }
+}
+
+fn panel_order(block: &ModInputBlock, category: &str) -> Vec<Command> {
+    let author = author_layer_from_block(Some(block));
+    let table = EffectiveTable::build(&author, &PlayerLayer::default(), all_facts(), false);
+    crate::app::controls_panel::controls_rows(&table, &author)
+        .into_iter()
+        .filter(|row| row.category == category)
+        .map(|row| row.command)
+        .collect()
+}
+
+#[test]
+fn of_two_conflicting_entries_the_later_in_the_list_is_unbound_in_both_runtimes() {
+    // By command ID `reload` sorts first; listed second, it loses.
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'use', keyboardMouse: [{ input: 'KeyV' }] }, { command: 'reload', keyboardMouse: [{ input: 'KeyV' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Use, KBM),
+            vec![key(KeyCode::KeyV)],
+            "{runtime}"
+        );
+        assert!(table.inputs(Command::Reload, KBM).is_empty(), "{runtime}");
+        capture.assert_logged_once(
+            Level::Warn,
+            "`reload` on `KeyV` conflicts with `use`; `reload` is unbound there",
+        );
+    }
+}
+
+#[test]
+fn controls_panel_rows_with_equal_order_list_in_list_order_in_both_runtimes() {
+    // By command ID `reload` sorts first; listed second, it lists second.
+    for (runtime, block) in drained(
+        "[{ command: 'use', category: 'TIE', order: 1 }, { command: 'reload', category: 'TIE', order: 1 }]",
+    ) {
+        assert_eq!(
+            panel_order(&block, "TIE"),
+            vec![Command::Use, Command::Reload],
+            "{runtime}"
+        );
+    }
+}
+
+#[test]
+fn a_command_listed_twice_takes_the_later_entry_whole_with_one_info_line() {
+    // The earlier entry's visibility, label and keyboard bindings do not
+    // survive: the later entry leaves keyboard unset, which keeps the engine
+    // default there.
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'dash', label: 'Old', show: false, keyboardMouse: [{ input: 'KeyV' }] }, { command: 'dash', gamepad: [{ input: 'left_stick_press' }] }]",
+    ) {
+        capture.clear();
+        let layer = author_layer_from_block(Some(&block));
+        assert_eq!(
+            infos(&capture),
+            vec![
+                "[Input] input block: `dash` is listed 2 times (entries 1, 2); entry 2 applies \
+                 in entry 1's place"
+                    .to_string()
+            ],
+            "{runtime}"
+        );
+        assert_no_warnings(&capture, runtime);
+        assert_eq!(layer.manifest_order, vec![Command::Dash], "{runtime}");
+        assert_eq!(layer.show.get(&Command::Dash), None, "{runtime}");
+        assert_eq!(layer.presentation[&Command::Dash].label, None, "{runtime}");
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Dash, KBM),
+            vec![key(KeyCode::KeyF)],
+            "{runtime}"
+        );
+        assert_eq!(
+            table.inputs(Command::Dash, PAD),
+            vec![pad(gilrs::Button::LeftThumb)],
+            "{runtime}"
+        );
+    }
+}
+
+#[test]
+fn an_invalid_entry_then_a_valid_override_applies_the_override_and_traces_the_copy() {
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyNope' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyV' }], gamepad: [{ input: 'west' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Dash, KBM),
+            vec![key(KeyCode::KeyV)],
+            "{runtime}"
+        );
+        assert_eq!(
+            table.inputs(Command::Dash, PAD),
+            vec![pad(gilrs::Button::West)],
+            "{runtime}"
+        );
+        capture.assert_logged(
+            Level::Info,
+            "`dash` (entry 1, replaced by entry 2) on keyboardMouse: `KeyNope` is not a known input",
+        );
+        assert_no_warnings(&capture, runtime);
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+}
+
+#[test]
+fn a_replaced_copy_with_a_bad_order_and_threshold_logs_both_at_info() {
+    let capture = LogCapture::start();
+    let blocks = drained(
+        "[{ command: 'dash', order: '3', keyboardMouse: [{ input: 'KeyV', activator: 'tap', threshold: 9 }] }, { command: 'dash' }]",
+    );
+    // The drain traces the `order`, once per runtime; nothing warns.
+    assert_eq!(
+        infos(&capture)
+            .iter()
+            .filter(|line| line.contains(
+                "`order` must be a number in `input.commands` entry 1 (`dash`, replaced by entry 2)"
+            ))
+            .count(),
+        2
+    );
+    assert_no_warnings(&capture, "drains");
+    for (runtime, block) in blocks {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Dash, KBM),
+            vec![key(KeyCode::KeyF)],
+            "{runtime}"
+        );
+        capture.assert_logged(
+            Level::Info,
+            "`dash` (entry 1, replaced by entry 2) on keyboardMouse: `threshold` 9.0s is outside 0.05s..=5s",
+        );
+        assert_no_warnings(&capture, runtime);
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+}
+
+#[test]
+fn a_conflict_only_the_first_copies_have_traces_at_info_and_unbinds_nothing() {
+    // P2: `dash` on `KeyC` beside `crouch` on `KeyC`, then `dash` moves away.
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyB' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Crouch, KBM),
+            vec![key(KeyCode::KeyC)],
+            "{runtime}"
+        );
+        assert_eq!(
+            table.inputs(Command::Dash, KBM),
+            vec![key(KeyCode::KeyB)],
+            "{runtime}"
+        );
+        capture.assert_logged_once(
+            Level::Info,
+            "before its overrides: `crouch` on `KeyC` conflicts with `dash` (entry 1, replaced by entry 3)",
+        );
+        assert_no_warnings(&capture, runtime);
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+
+    // The surviving copy's own conflict warns and unbinds as usual.
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyV' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyC' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert!(table.inputs(Command::Crouch, KBM).is_empty(), "{runtime}");
+        assert_eq!(
+            table.inputs(Command::Dash, KBM),
+            vec![key(KeyCode::KeyC)],
+            "{runtime}"
+        );
+        capture.assert_logged_once(
+            Level::Warn,
+            "`crouch` on `KeyC` conflicts with `dash`; `crouch` is unbound there",
+        );
+        capture.assert_not_logged(Level::Info, "before its overrides");
+    }
+}
+
+#[test]
+fn overrides_trace_only_conflicts_the_first_copies_have_and_the_final_layer_lacks() {
+    let capture = LogCapture::start();
+    // P4: only the override creates the conflict. It warns; nothing traces.
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyB' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyC' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert!(table.inputs(Command::Crouch, KBM).is_empty(), "{runtime}");
+        capture.assert_logged_once(Level::Warn, "`crouch` on `KeyC` conflicts with `dash`");
+        capture.assert_not_logged(Level::Info, "before its overrides");
+        capture.assert_logged_once(Level::Info, "`crouch` is listed 2 times");
+    }
+    // P5: both base copies conflict and both are overridden apart.
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyB' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyN' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Crouch, KBM),
+            vec![key(KeyCode::KeyN)],
+            "{runtime}"
+        );
+        capture.assert_logged_once(
+            Level::Info,
+            "before its overrides: `crouch` (entry 2, replaced by entry 4) on `KeyC` conflicts \
+             with `dash` (entry 1, replaced by entry 3)",
+        );
+        assert_no_warnings(&capture, runtime);
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+    // P7: neither layer conflicts, though the replaced `dash` and the final
+    // `crouch` share `KeyC`. No conflict logs at any level; the overrides'
+    // own lines still do.
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyB' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyN' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyC' }] }]",
+    ) {
+        capture.clear();
+        let _ = table_for(&block);
+        assert!(
+            capture
+                .records()
+                .iter()
+                .all(|record| !record.message.contains("conflicts")),
+            "{runtime}: {:?}",
+            capture.records()
+        );
+        capture.assert_logged_once(Level::Info, "`dash` is listed 2 times");
+        capture.assert_logged_once(Level::Info, "`crouch` is listed 2 times");
+        assert_no_warnings(&capture, runtime);
+    }
+}
+
+#[test]
+fn a_finding_both_layers_share_warns_once_and_is_not_traced() {
+    let capture = LogCapture::start();
+    // `use` and `reload` conflict in both layers; only `dash` is overridden.
+    for (runtime, block) in drained(
+        "[{ command: 'reload', keyboardMouse: [{ input: 'KeyV' }] }, { command: 'use', keyboardMouse: [{ input: 'KeyV' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyB' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyN' }] }]",
+    ) {
+        capture.clear();
+        let _ = table_for(&block);
+        capture.assert_logged_once(Level::Warn, "`use` on `KeyV` conflicts with `reload`");
+        assert_eq!(warnings(&capture).len(), 1, "{runtime}");
+        capture.assert_not_logged(Level::Info, "before its overrides");
+    }
+    // A command listed once with an out-of-range threshold warns once, and
+    // nothing reports a repeat.
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyV', activator: 'tap', threshold: 9 }] }]",
+    ) {
+        capture.clear();
+        let _ = table_for(&block);
+        capture.assert_logged_once(
+            Level::Warn,
+            "`dash` on keyboardMouse: `threshold` 9.0s is outside 0.05s..=5s; using 5s",
+        );
+        assert_eq!(warnings(&capture).len(), 1, "{runtime}");
+        assert!(
+            infos(&capture).is_empty(),
+            "{runtime}: {:?}",
+            infos(&capture)
+        );
+    }
+}
+
+#[test]
+fn a_replaced_copys_hold_that_would_fail_another_tap_traces_and_changes_nothing() {
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyV', activator: 'hold', threshold: 0.3 }] }, { command: 'reload', keyboardMouse: [{ input: 'KeyV', activator: 'tap', threshold: 0.5 }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyB' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Reload, KBM),
+            vec![key(KeyCode::KeyV)],
+            "{runtime}"
+        );
+        capture.assert_logged_once(
+            Level::Info,
+            "before its overrides: `reload` on keyboardMouse taps `KeyV` for up to 0.5s, past \
+             the 0.3s hold `dash` (entry 1, replaced by entry 3) sets on it",
+        );
+        assert_no_warnings(&capture, runtime);
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+}
+
+#[test]
+fn three_commands_on_one_key_then_an_override_warn_what_applies_and_trace_the_rest() {
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'crouch', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'jump', keyboardMouse: [{ input: 'KeyC' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyB' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Crouch, KBM),
+            vec![key(KeyCode::KeyC)],
+            "{runtime}"
+        );
+        assert!(table.inputs(Command::Jump, KBM).is_empty(), "{runtime}");
+        capture.assert_logged_once(
+            Level::Warn,
+            "`jump` on `KeyC` conflicts with `crouch`; `jump` is unbound there",
+        );
+        assert_eq!(warnings(&capture).len(), 1, "{runtime}");
+        for traced in ["crouch", "jump"] {
+            capture.assert_logged_once(
+                Level::Info,
+                &format!(
+                    "before its overrides: `{traced}` on `KeyC` conflicts with `dash` (entry 1, replaced by entry 4)"
+                ),
+            );
+        }
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+
+    // A base finding with no replaced copy as a party: in the first copies,
+    // `dash`'s hold makes `reload`'s tap fall back to `KeyR`, which collides
+    // with `jump`. The override removes the hold, so neither applies.
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyV', activator: 'hold', threshold: 0.3 }] }, { command: 'reload', keyboardMouse: [{ input: 'KeyV', activator: 'tap', threshold: 0.5 }] }, { command: 'jump', keyboardMouse: [{ input: 'KeyR' }] }, { command: 'dash', keyboardMouse: [{ input: 'KeyB' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Reload, KBM),
+            vec![key(KeyCode::KeyV)],
+            "{runtime}"
+        );
+        assert_eq!(
+            table.inputs(Command::Jump, KBM),
+            vec![key(KeyCode::KeyR)],
+            "{runtime}"
+        );
+        capture.assert_logged_once(
+            Level::Info,
+            "before its overrides: `reload` on `KeyR` conflicts with `jump`",
+        );
+        assert_no_warnings(&capture, runtime);
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+}
+
+#[test]
+fn an_override_leaving_a_class_unset_matches_listing_only_the_override() {
+    // The override leaves keyboard unset, so `dash` takes its engine default
+    // `KeyF`, which collides with `jump`'s author binding there.
+    let capture = LogCapture::start();
+    let [(_, only_override), _] = drained(
+        "[{ command: 'dash', gamepad: [{ input: 'west' }] }, { command: 'jump', keyboardMouse: [{ input: 'KeyF' }] }]",
+    );
+    capture.clear();
+    let expected_table = table_for(&only_override);
+    let expected_warnings = warnings(&capture);
+    for (runtime, block) in drained(
+        "[{ command: 'dash', keyboardMouse: [{ input: 'KeyNope' }] }, { command: 'jump', keyboardMouse: [{ input: 'KeyF' }] }, { command: 'dash', gamepad: [{ input: 'west' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(table.entries(), expected_table.entries(), "{runtime}");
+        assert_eq!(warnings(&capture), expected_warnings, "{runtime}");
+        assert_traces_state_no_consequence(&capture, runtime);
+    }
+}
+
+#[test]
+fn a_command_listed_three_times_applies_its_last_copy_at_its_first_position() {
+    // P1.
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'dash', show: false, keyboardMouse: [{ input: 'KeyV' }] }, { command: 'crouch' }, { command: 'dash', gamepad: [{ input: 'north' }] }, { command: 'dash', label: 'Dash' }]",
+    ) {
+        capture.clear();
+        let layer = author_layer_from_block(Some(&block));
+        assert_eq!(
+            layer.manifest_order,
+            vec![Command::Dash, Command::Crouch],
+            "{runtime}"
+        );
+        assert_eq!(
+            layer.presentation[&Command::Dash].label.as_deref(),
+            Some("Dash"),
+            "{runtime}"
+        );
+        assert_eq!(layer.show.get(&Command::Dash), None, "{runtime}");
+        assert!(
+            !layer.defaults.contains_key(&(Command::Dash, KBM)),
+            "{runtime}"
+        );
+        assert!(
+            !layer.defaults.contains_key(&(Command::Dash, PAD)),
+            "{runtime}"
+        );
+        capture.assert_logged_once(
+            Level::Info,
+            "`dash` is listed 3 times (entries 1, 3, 4); entry 4 applies in entry 1's place",
+        );
+        assert_no_warnings(&capture, runtime);
+    }
+}
+
+#[test]
+fn an_override_keeps_its_first_place_ahead_of_an_earlier_sorting_command() {
+    // `crouch` sorts before `dash` by ID and sits between the copies. The
+    // override, in the first copy's place, wins the conflict and the tie.
+    let capture = LogCapture::start();
+    for (runtime, block) in drained(
+        "[{ command: 'dash' }, { command: 'crouch', category: 'TIE', order: 1, keyboardMouse: [{ input: 'KeyV' }] }, { command: 'dash', category: 'TIE', order: 1, keyboardMouse: [{ input: 'KeyV' }] }]",
+    ) {
+        capture.clear();
+        let table = table_for(&block);
+        assert_eq!(
+            table.inputs(Command::Dash, KBM),
+            vec![key(KeyCode::KeyV)],
+            "{runtime}"
+        );
+        assert!(table.inputs(Command::Crouch, KBM).is_empty(), "{runtime}");
+        capture.assert_logged_once(Level::Warn, "`crouch` on `KeyV` conflicts with `dash`");
+        assert_eq!(
+            panel_order(&block, "TIE"),
+            vec![Command::Dash, Command::Crouch],
+            "{runtime}"
+        );
+    }
+}
+
+#[test]
+fn a_luau_device_list_with_a_gap_falls_back_to_the_engine_default_on_that_class() {
+    use postretro_scripting_core::data_descriptors::drain_input_block_lua;
+
+    let capture = LogCapture::start();
+    let lua = mlua::Lua::new();
+    let manifest: mlua::Table = lua
+        .load(
+            "return { input = { commands = { { command = 'jump', keyboardMouse = { [1] = { input = 'KeyJ' }, [3] = { input = 'KeyK' } }, gamepad = { { input = 'north' } } } } } }",
+        )
+        .eval()
+        .unwrap();
+    let block = drain_input_block_lua(&manifest, "test manifest")
+        .unwrap()
+        .expect("the block drains");
+    let table = table_for(&block);
+    assert_eq!(table.inputs(Command::Jump, KBM), vec![key(KeyCode::Space)]);
+    assert_eq!(
+        table.inputs(Command::Jump, PAD),
+        vec![pad(gilrs::Button::North)]
+    );
+    capture.assert_logged_once(
+        Level::Warn,
+        "`jump` on keyboardMouse: a binding must be an object with an `input` string; using the engine default there",
+    );
+}
+
+/// The dev mod's `input` block as the retired map form drained it: entries in
+/// the map's key order, which QuickJS kept.
+const DEV_INPUT_BEFORE_MIGRATION: &str = "[
+    { command: 'move_forward', label: 'Forward', category: 'MOVEMENT', order: 10 },
+    { command: 'move_back', label: 'Back', category: 'MOVEMENT', order: 11 },
+    { command: 'move_left', label: 'Strafe left', category: 'MOVEMENT', order: 12 },
+    { command: 'move_right', label: 'Strafe right', category: 'MOVEMENT', order: 13 },
+    { command: 'look_x', label: 'Look left / right', category: 'MOVEMENT', order: 14 },
+    { command: 'look_y', label: 'Look up / down', category: 'MOVEMENT', order: 15 },
+    { command: 'jump', label: 'Jump', category: 'MOVEMENT', order: 20 },
+    { command: 'crouch', label: 'Crouch', category: 'MOVEMENT', order: 21 },
+    { command: 'sprint', label: 'Sprint', category: 'MOVEMENT', order: 30,
+      keyboardMouse: [{ input: 'ShiftLeft', activator: 'hold' }],
+      gamepad: [{ input: 'left_stick_press', activator: 'hold' }] },
+    { command: 'dash', label: 'Dash', category: 'MOVEMENT', order: 31,
+      keyboardMouse: [{ input: 'ShiftLeft', activator: 'tap', threshold: 0.2 }],
+      gamepad: [{ input: 'left_stick_press', activator: 'tap', threshold: 0.2 }] },
+    { command: 'shoot', label: 'Fire', category: 'COMBAT', order: 40 },
+    { command: 'alt_fire', label: 'Alt fire', category: 'COMBAT', order: 41 },
+    { command: 'reload', label: 'Reload', category: 'COMBAT', order: 42 },
+    { command: 'use', label: 'Use', category: 'COMBAT', order: 43 },
+    { command: 'drop', label: 'Drop weapon', category: 'COMBAT', order: 44 },
+    { command: 'assist', label: 'Revive teammate', category: 'COMBAT', order: 45 },
+    { command: 'cycle_wieldable_next', label: 'Next weapon', category: 'WEAPONS', order: 50 },
+    { command: 'cycle_wieldable_previous', label: 'Previous weapon', category: 'WEAPONS', order: 51 },
+    { command: 'toggle_last_wieldable', label: 'Last weapon', category: 'WEAPONS', order: 52 },
+    { command: 'nav_confirm', label: 'Select', category: 'MENUS', order: 60 },
+    { command: 'nav_cancel', label: 'Back', category: 'MENUS', order: 61 },
+    { command: 'nav_menu', label: 'Pause', category: 'MENUS', order: 62 },
+]";
+
+#[test]
+fn dev_mod_input_block_resolves_to_the_layer_its_pre_migration_map_did() {
+    use postretro_scripting_core::staged_manifest::{
+        StagedManifestBuildConfig, StagedManifestBuildStatus, build_staged_manifest,
+    };
+
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let entry = workspace.join("content/dev/start-script.ts");
+    let bundled = postretro_script_compiler::bundle_entry(&entry).expect("the dev mod bundles");
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("start-script.js"), bundled).unwrap();
+    let result = build_staged_manifest(root.path(), 1, &StagedManifestBuildConfig::default());
+    let StagedManifestBuildStatus::Built(manifest) = result.status else {
+        panic!("dev manifest did not build: {:?}", result.diagnostics);
+    };
+    let migrated = manifest.input.expect("the dev mod declares an input block");
+
+    let [(_, before), _] = drained(DEV_INPUT_BEFORE_MIGRATION);
+    let before = ModInputBlock {
+        glyphs: migrated.glyphs.clone(),
+        ..before
+    };
+    assert_eq!(
+        author_layer_from_block(Some(&migrated)),
+        author_layer_from_block(Some(&before))
+    );
+    assert!(
+        migrated.glyphs.keyboard_mouse.is_some(),
+        "glyph art still resolves"
+    );
 }

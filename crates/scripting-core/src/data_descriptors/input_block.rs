@@ -118,6 +118,9 @@ impl AuthoredValue {
     }
 }
 
+/// An object's keyed entries, as [`AuthoredValue::into_entries`] yields them.
+type Fields = Vec<(String, AuthoredValue)>;
+
 /// Remove and return `key`'s value from `entries`, or `Absent`.
 fn take(entries: &mut Vec<(String, AuthoredValue)>, key: &str) -> AuthoredValue {
     match entries.iter().position(|(name, _)| name == key) {
@@ -209,7 +212,7 @@ fn resolve_commands(scope: &str, raw: AuthoredValue) -> Vec<ModInputCommand> {
     // Entries in list order, each with its 1-based position. Holes and
     // malformed entries warn here, in position order, and are skipped.
     let len = items.len();
-    let mut entries: Vec<(usize, String, Vec<(String, AuthoredValue)>)> = Vec::with_capacity(len);
+    let mut entries: Vec<(usize, String, Fields)> = Vec::with_capacity(len);
     let mut hole_run_start: Option<usize> = None;
     for (index, item) in items.into_iter().enumerate() {
         let position = index + 1;

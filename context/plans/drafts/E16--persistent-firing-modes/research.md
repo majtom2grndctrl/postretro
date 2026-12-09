@@ -1,6 +1,6 @@
 # Persistent firing modes — grounding
 
-Read at `ecc6adc` (main), after weapon activations, activation start-lane/cadence, and switch-lane work landed. Re-read at 822965ec9: §Re-read at 822965ec9 lists what changed; rows below are corrected where they differ. Mode selection in `index.md` is proposed work.
+Read at `ecc6adc` (main), after weapon activations, activation start-lane/cadence, and switch-lane work landed. Re-read at 822965ec9 and 56d149ae: those sections list what changed; rows below are corrected where they differ. Mode selection in `index.md` is proposed work.
 
 ## Existing seams
 
@@ -82,6 +82,16 @@ Consequences for a modal enemy rifle:
 | `arm_cannon` | 14 | 20 | press | 1 shot | 1500 |
 
 `enemy_rifle` (10, 12 m) is the traps' single shot; no attack names it. No NPC weapon declares `secondary`. Call sites: `limitator.ts`, `rifle-squads.ts` (by spread), `arm-cannon.ts`, `mounts-surface.ts` / `.luau`, `start-script.ts`; tests in `clip_timed_shipped_tests.rs`, `npc_muzzle_tests.rs`, `weapon_mount_content_tests.rs`, `data_descriptors/tests/mounts.rs`, `surface_example_tests.rs`.
+
+## Re-read at 56d149ae
+
+Between 822965ec9 and 56d149ae only `done/configure-command` touched a seam this brief reads; every other source file named here is unchanged. configure-command landed first, so this brief's example moved to `configureCommand`, discharging the 2026-12-08 ruling below.
+
+| Seam | Observed at HEAD |
+|---|---|
+| Manifest input | `input.commands` is a list of entries built by `configureCommand(command, settings)` or written raw; the map form is retired and warns as a non-list (`input.md` §2 Author validation). List order is manifest order in both runtimes; a command listed again replaces its earlier entry. An empty device-class list leaves that command unbound there (`docs/scripting-reference.md`, `player_options.md` §6). |
+| Command IDs | `configureCommand` types its first argument as `CommandId`, registered from `COMMAND_IDS` (`sim/src/scripting/primitives/manifest.rs`); a drift guard beside `Command::ALL` (`postretro/src/input/commands.rs`) fails when the two differ. |
+| List bound | `MAX_AUTHORED_LIST_LEN` 4096 (`data_descriptors/input_block.rs`); twelve new commands stay far below it. |
 
 ## Owner rulings, 2026-12-07
 - One brief. The player case was the brief's reason; players must not fall behind NPCs, and "NPC" covers enemies, friendlies and companions.

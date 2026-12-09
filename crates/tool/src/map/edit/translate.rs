@@ -194,14 +194,14 @@ fn centres(brush: &Brush) -> Vec<DVec3> {
 /// TrenchBroom's face order: by boundary normal, x then y then z, then by
 /// plane distance.
 fn face_order(a: &Face, b: &Face) -> Ordering {
+    // TrenchBroom compares values, so `-0` equals `0`; `total_cmp` alone
+    // would put a `-0` component first and skip the components after it.
+    let by = |a: f64, b: f64| (a + 0.0).total_cmp(&(b + 0.0));
     match (Plane::from_points(&a.points), Plane::from_points(&b.points)) {
-        (Some(a), Some(b)) => a
-            .normal
-            .x
-            .total_cmp(&b.normal.x)
-            .then(a.normal.y.total_cmp(&b.normal.y))
-            .then(a.normal.z.total_cmp(&b.normal.z))
-            .then(a.distance.total_cmp(&b.distance)),
+        (Some(a), Some(b)) => by(a.normal.x, b.normal.x)
+            .then(by(a.normal.y, b.normal.y))
+            .then(by(a.normal.z, b.normal.z))
+            .then(by(a.distance, b.distance)),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
@@ -238,6 +238,36 @@ mod tests {
         assert_eq!(turned, 270.0);
         let turned = lock_rotation(0.0, [DVec3::X, DVec3::Y], DVec3::Z);
         assert_eq!(turned, 90.0);
+    }
+
+    fn face(points: [DVec3; 3]) -> Face {
+        Face {
+            points,
+            surface: crate::map::document::Surface {
+                texture: "wall".to_string(),
+                fields: Vec::new(),
+            },
+            source: crate::map::document::Node {
+                lead: String::new(),
+                text: None,
+            },
+        }
+    }
+
+    #[test]
+    fn face_order_reads_negative_zero_as_zero() {
+        // Normal (-0, 1, 0): the cross product leaves x at -0.
+        let up = face([DVec3::ZERO, DVec3::new(0.0, 0.0, -1.0), DVec3::X]);
+        let normal = Plane::from_points(&up.points).expect("a plane").normal;
+        assert!(normal.x == 0.0 && normal.x.is_sign_negative(), "{normal:?}");
+        assert_eq!(normal.y, 1.0);
+        // Normal (0, -1, 0).
+        let down = face([DVec3::ZERO, DVec3::Z, DVec3::X]);
+        let normal = Plane::from_points(&down.points).expect("a plane").normal;
+        assert!(normal.x == 0.0 && normal.x.is_sign_positive(), "{normal:?}");
+        // x ties, so y decides: -1 before 1.
+        assert_eq!(face_order(&down, &up), Ordering::Less);
+        assert_eq!(face_order(&up, &down), Ordering::Greater);
     }
 
     #[test]

@@ -107,6 +107,31 @@ fn a_brush_comment_counts_only_directly_above_the_brace() {
 }
 
 #[test]
+fn a_label_written_with_leading_zeros_prints_back_as_read() {
+    let text = "// entity 000\n{\n\"classname\" \"worldspawn\"\n// brush 007\n{\n}\n}\n";
+    let document = parse(text);
+    let entity = &document.entities[0];
+    assert_eq!(entity.label.as_ref().map(|label| label.number), Some(0));
+    let label = entity.brushes[0].label.as_ref().expect("a brush number");
+    assert_eq!(label.number, 7);
+    assert_eq!(label.before, "// brush 00");
+    assert_eq!(document.print(), text);
+}
+
+#[test]
+fn new_text_takes_the_line_ending_most_lines_take() {
+    let lf = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    assert_eq!(parse(&lf).newline, "\n");
+    assert_eq!(parse(&lf.replace('\n', "\r\n")).newline, "\r\n");
+    // One CRLF line among LF lines does not decide.
+    let stray = lf.replacen('\n', "\r\n", 1);
+    assert_eq!(parse(&stray).newline, "\n");
+    // A tie goes to the first line's ending.
+    assert_eq!(parse("{\r\n}\n").newline, "\r\n");
+    assert_eq!(parse("{\n}\r\n").newline, "\n");
+}
+
+#[test]
 fn both_projection_dialects_and_trailing_fields_parse() {
     let text = "{\n\"classname\" \"worldspawn\"\n{\n\
                 ( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) \"two words/wall\" [ 0 -1 0 8 ] [ 0 0 -1 0 ] 0 1 1\n\

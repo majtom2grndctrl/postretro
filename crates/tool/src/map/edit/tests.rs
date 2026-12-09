@@ -131,3 +131,19 @@ fn key_values_stream_as_trenchbroom_writes_them() {
         "0 64 -8"
     );
 }
+
+#[test]
+fn a_renumbered_label_drops_its_leading_zeros_and_a_kept_one_keeps_them() {
+    use crate::map::document::Label;
+    let label = |before: &str, number| Label {
+        before: before.to_string(),
+        number,
+        after: "\n".to_string(),
+    };
+    let mut kept = label("// brush 00", 7);
+    super::renumbered(&mut kept, 7);
+    assert_eq!(kept.before, "// brush 00");
+    let mut moved = label("// brush 00", 9);
+    super::renumbered(&mut moved, 10);
+    assert_eq!((moved.before.as_str(), moved.number), ("// brush ", 10));
+}

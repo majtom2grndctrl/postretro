@@ -93,26 +93,34 @@ impl Transaction<'_> {
         size: impl Fn(&str) -> Size,
     ) -> Result<(), Refused> {
         let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
-        translate::translate_brush(&mut self.doc.entities[entity].brushes[held], delta, size);
+        // A zero move would still reprint, re-sort and turn every face.
+        if delta != DVec3::ZERO {
+            translate::translate_brush(&mut self.doc.entities[entity].brushes[held], delta, size);
+        }
         self.require(Post::Present(id));
         Ok(())
     }
 
     /// Compose a translation by `delta` into group `id`'s
-    /// `_tb_transformation`, a row-major 4×4 matrix; an identity result
-    /// drops the key, as TrenchBroom writes only a non-identity one.
+    /// `_tb_transformation`, a row-major 4×4 matrix; a result within
+    /// [`style::CORRECT_EPSILON`] of identity drops the key, as TrenchBroom
+    /// writes only a non-identity one. A zero move leaves the key's text
+    /// alone.
     pub(crate) fn translate_group(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
         let entity = self.entity(id).ok_or("the group is gone")?;
+        if delta == DVec3::ZERO {
+            return Ok(());
+        }
         let mut matrix: [f64; 16] = [
             1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
         ];
         if let Some(text) = entity.property(TRANSFORMATION_KEY) {
             let numbers: Vec<f64> = text
                 .split_whitespace()
-                .map(|token| token.parse().ok())
+                .map(|token| token.parse().ok().filter(|value: &f64| value.is_finite()))
                 .collect::<Option<_>>()
                 .filter(|numbers: &Vec<f64>| numbers.len() == 16)
-                .ok_or("its _tb_transformation is not sixteen numbers")?;
+                .ok_or("its _tb_transformation is not sixteen finite numbers")?;
             matrix.copy_from_slice(&numbers);
         }
         // Translation by `delta` on the left adds it to the last column.
@@ -121,10 +129,12 @@ impl Transaction<'_> {
                 matrix[row * 4 + column] += by * matrix[12 + column];
             }
         }
-        let identity = matrix
-            .iter()
-            .enumerate()
-            .all(|(at, &value)| value == if at % 5 == 0 { 1.0 } else { 0.0 });
+        // Moves that cancel leave float residue (`0.1 + 0.2 - 0.3`), which
+        // the moved brushes' own snap already absorbs.
+        let identity = matrix.iter().enumerate().all(|(at, &value)| {
+            let unit = if at % 5 == 0 { 1.0 } else { 0.0 };
+            (value - unit).abs() < style::CORRECT_EPSILON
+        });
         if identity {
             if self
                 .entity(id)
@@ -134,7 +144,7 @@ impl Transaction<'_> {
                 self.unset_key(id, TRANSFORMATION_KEY)?;
             }
         } else {
-            let text = matrix.map(style::stream_number).join(" ");
+            let text = matrix.map(style::number).join(" ");
             self.set_key(id, TRANSFORMATION_KEY, &text)?;
         }
         Ok(())
@@ -145,7 +155,7 @@ impl Transaction<'_> {
     pub(crate) fn translate_origin(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
         let origin = match entity.property("origin") {
-            Some(text) => parse_vector(text).ok_or("its origin is not three numbers")?,
+            Some(text) => parse_vector(text).ok_or("its origin is not three finite numbers")?,
             None => DVec3::ZERO,
         };
         let moved = origin + delta;
@@ -156,14 +166,43 @@ impl Transaction<'_> {
     }
 }
 
-/// Three whitespace-separated numbers.
+/// Three whitespace-separated finite numbers, as a key value such as
+/// `origin` holds them.
 pub(crate) fn parse_vector(text: &str) -> Option<DVec3> {
-    let numbers: Vec<f64> = text
-        .split_whitespace()
-        .map(|token| token.parse().ok())
-        .collect::<Option<_>>()?;
-    let [x, y, z] = numbers[..] else {
-        return None;
-    };
-    Some(DVec3::new(x, y, z))
+    vector_of(text.split_whitespace()).ok()
+}
+
+/// A vector typed on the command line: `x,y,z`, or `x y z` as one word.
+/// `Err` says why it is not one, for the caller's refusal.
+pub(crate) fn typed_vector(text: &str) -> Result<DVec3, String> {
+    let parts = text.split([',', ' ', '\t']).filter(|part| !part.is_empty());
+    vector_of(parts).map_err(|fault| match fault {
+        Fault::NotFinite(part) => {
+            format!("`{text}`: `{part}` is not a finite number; a vector takes x,y,z")
+        }
+        Fault::Shape => format!("`{text}` is not a vector x,y,z"),
+    })
+}
+
+enum Fault<'a> {
+    /// Not three numbers.
+    Shape,
+    /// A part that reads as a number but is NaN or infinite (`nan`, `inf`,
+    /// `1e999`): no map can hold it.
+    NotFinite(&'a str),
+}
+
+fn vector_of<'a>(parts: impl Iterator<Item = &'a str>) -> Result<DVec3, Fault<'a>> {
+    let mut numbers = Vec::with_capacity(3);
+    for part in parts {
+        let value: f64 = part.parse().map_err(|_| Fault::Shape)?;
+        if !value.is_finite() {
+            return Err(Fault::NotFinite(part));
+        }
+        numbers.push(value);
+    }
+    match numbers[..] {
+        [x, y, z] => Ok(DVec3::new(x, y, z)),
+        _ => Err(Fault::Shape),
+    }
 }

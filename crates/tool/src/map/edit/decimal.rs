@@ -88,8 +88,8 @@ impl Decimal {
         }
         let unit = 10i128.pow(value.scale);
         let whole = value.digits / unit;
-        let rest = (value.digits % unit).abs() * 2;
-        let away = match rest.cmp(&unit) {
+        let rest = (value.digits % unit).unsigned_abs() * 2;
+        let away = match rest.cmp(&unit.unsigned_abs()) {
             Ordering::Less => 0,
             _ => value.digits.signum(),
         };
@@ -107,9 +107,10 @@ impl std::fmt::Display for Decimal {
         if value.scale == 0 {
             return write!(formatter, "{}", value.digits);
         }
-        let unit = 10i128.pow(value.scale);
+        let unit = 10u128.pow(value.scale);
         let sign = if value.digits < 0 { "-" } else { "" };
-        let magnitude = value.digits.abs();
+        // `i128::MIN` has no positive `i128`; an `add` can reach it.
+        let magnitude = value.digits.unsigned_abs();
         write!(
             formatter,
             "{sign}{}.{:0width$}",
@@ -139,5 +140,19 @@ mod tests {
         assert!(Decimal::parse("1e3").is_none());
         assert!(Decimal::parse("bright").is_none());
         assert!(Decimal::parse("-").is_none());
+    }
+
+    #[test]
+    fn the_most_negative_sum_prints() {
+        // -(i128::MAX) tenths, less one tenth: digits of exactly i128::MIN.
+        let low = d("-17014118346046923173168730371588410572.7")
+            .add(d("-0.1"))
+            .expect("in range");
+        assert_eq!(low.digits, i128::MIN);
+        assert_eq!(low.to_string(), "-17014118346046923173168730371588410572.8");
+        assert_eq!(
+            low.round().to_string(),
+            "-17014118346046923173168730371588410573"
+        );
     }
 }

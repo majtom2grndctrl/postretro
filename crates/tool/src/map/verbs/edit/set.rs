@@ -92,9 +92,24 @@ pub(super) fn owned(key: &str) -> Option<&'static str> {
     }
 }
 
-/// Text the map format cannot hold in a key or value.
-pub(super) fn unwritable(text: &str) -> bool {
-    text.contains(['"', '\n', '\r'])
+/// Why the map format cannot hold `text` as a value, if it cannot. A value
+/// ending in a backslash would print as `\"`, which TrenchBroom reads as an
+/// escaped quote that never closes the value.
+pub(super) fn unwritable(text: &str) -> Option<&'static str> {
+    if text.contains(['"', '\n', '\r']) {
+        Some("a key value cannot hold a double quote or a line break")
+    } else if text.ends_with('\\') {
+        Some("a key value cannot end in a backslash, which would escape its closing quote")
+    } else {
+        None
+    }
+}
+
+/// `problem` with a "did you mean" clause naming `close`, if any.
+pub(super) fn suggest(problem: &mut String, close: &[String]) {
+    if let Some(suggestion) = fgd::did_you_mean(close) {
+        let _ = write!(problem, "; {suggestion}?");
+    }
 }
 
 fn owned_refusal(key: &str, reason: &str) -> Refusal {
@@ -120,11 +135,8 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
         if let Some(reason) = owned(&assignment.key) {
             return Err(owned_refusal(&assignment.key, reason));
         }
-        if unwritable(&assignment.value) {
-            return Err(usage(format!(
-                "`{}`: a key value cannot hold a double quote or a line break",
-                assignment.typed()
-            )));
+        if let Some(reason) = unwritable(&assignment.value) {
+            return Err(usage(format!("`{}`: {reason}", assignment.typed())));
         }
     }
     let opening = open(&path)?;
@@ -157,12 +169,7 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
                 {
                     let mut problem =
                         format!("{descriptor}: `{classname}` declares no key `{key}`");
-                    let close = fgd::close_keys(class, key);
-                    if !close.is_empty() {
-                        let quoted: Vec<String> =
-                            close.iter().map(|name| format!("`{name}`")).collect();
-                        let _ = write!(problem, "; did you mean {}?", quoted.join(", "));
-                    }
+                    suggest(&mut problem, &fgd::close_keys(class, key));
                     problem.push_str("; pass --undeclared to write it anyway");
                     problems.push(problem);
                     return;
@@ -265,11 +272,7 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
                         &key,
                         entity.properties.iter().map(|(name, _)| name.as_str()),
                     );
-                    if !close.is_empty() {
-                        let quoted: Vec<String> =
-                            close.iter().map(|name| format!("`{name}`")).collect();
-                        let _ = write!(problem, "; did you mean {}?", quoted.join(", "));
-                    }
+                    suggest(&mut problem, &close);
                     problems.push(problem);
                 }
                 Err(reason) => problems.push(format!("{descriptor}: {reason}")),

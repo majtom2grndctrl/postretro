@@ -106,6 +106,12 @@ impl Fgd {
     pub(crate) fn class(&self, classname: &str) -> Option<&Class> {
         self.classes.get(classname)
     }
+
+    /// Close matches for a classname the FGD does not declare, nearest
+    /// first.
+    pub(crate) fn close_classes(&self, classname: &str) -> Vec<String> {
+        super::select::suggest::close_matches(classname, self.classes.keys().map(String::as_str))
+    }
 }
 
 impl Class {
@@ -197,7 +203,6 @@ pub(crate) fn close_keys(class: &Class, key: &str) -> Vec<String> {
 }
 
 /// The "did you mean `a`, `b`" text for close matches; `None` when empty.
-#[allow(dead_code)] // callers in set.rs / add.rs adopt it later
 pub(crate) fn did_you_mean(matches: &[String]) -> Option<String> {
     if matches.is_empty() {
         return None;

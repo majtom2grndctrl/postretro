@@ -131,7 +131,7 @@ impl Alignment {
     /// face after any transform: the rotation turned by the angle from `u`
     /// to `v` about `normal` (`edit::translate::lock_rotation`). A Standard
     /// face is unchanged.
-    pub(crate) fn turned_by_lock(&self, normal: DVec3) -> Self {
+    fn turned_by_lock(&self, normal: DVec3) -> Self {
         let mut turned = self.clone();
         if self.valve {
             turned.rotation =
@@ -189,16 +189,42 @@ fn f32_step(value: f64) -> f64 {
     2f64.powi(magnitude.log2().floor() as i32 - 23)
 }
 
-/// Whether `after`, on a face moved by `offset` from `before`, holds the
-/// alignment texture lock gives it. `centre` is the face's centre before
-/// the move; `size` the texture's size as TrenchBroom found it.
-pub(crate) fn locked(
+/// Texture-locked moves a diff absorbs between two files: each turns a
+/// Valve 220 rotation once more, and for orthogonal axes four turns come
+/// back round.
+const LOCK_TURNS: usize = 4;
+
+/// Whether `after`, on a face moved by `moved` from `before` in one or more
+/// texture-locked moves, holds the alignment those moves give it: the lock
+/// shift on the offsets, and on a Valve 220 face the rotation turned once
+/// per move (none to three turns). `normal` is the face's normal before the
+/// move.
+pub(crate) fn locked_by_moves(
     before: &Alignment,
     after: &Alignment,
     moved: DVec3,
     centre: DVec3,
     size: Size,
+    normal: DVec3,
 ) -> bool {
+    let mut turned = before.clone();
+    for _ in 0..LOCK_TURNS {
+        if locked(&turned, after, moved, centre, size) {
+            return true;
+        }
+        if !turned.valve {
+            return false;
+        }
+        turned = turned.turned_by_lock(normal);
+    }
+    false
+}
+
+/// Whether `after`, on a face moved by `moved` from `before`, holds
+/// `before`'s projection with the offsets texture lock gives it. `centre` is
+/// the face's centre before the move; `size` the texture's size as
+/// TrenchBroom found it.
+fn locked(before: &Alignment, after: &Alignment, moved: DVec3, centre: DVec3, size: Size) -> bool {
     // TrenchBroom and the compilers read a zero scale as 1.
     let (before, after) = (&before.unit_scaled(), &after.unit_scaled());
     if !before.same_projection(after) {
@@ -247,6 +273,24 @@ mod tests {
         assert!(!locked(&before, &valve(28.5, 1.0), moved, centre, [1, 1]));
         // Offsets left alone after a move are not the lock shift.
         assert!(!locked(&before, &valve(0.0, 1.0), moved, centre, [64, 64]));
+    }
+
+    #[test]
+    fn repeated_moves_turn_the_valve_rotation_once_each() {
+        let moved = DVec3::new(100.0, 0.0, 0.0);
+        let centre = DVec3::new(32.0, 32.0, 64.0);
+        let before = valve(0.0, 1.0);
+        let turned = |rotation: f64| Alignment {
+            rotation,
+            ..valve(-36.0, 1.0)
+        };
+        let absorbed =
+            |after: &Alignment| locked_by_moves(&before, after, moved, centre, [64, 64], DVec3::Z);
+        // u = +x, v = -y on a floor: each locked move turns by 270.
+        for rotation in [0.0, 270.0, 180.0, 90.0] {
+            assert!(absorbed(&turned(rotation)), "{rotation}");
+        }
+        assert!(!absorbed(&turned(45.0)));
     }
 
     #[test]

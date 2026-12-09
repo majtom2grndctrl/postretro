@@ -148,7 +148,7 @@ fn renumber(before: &Document, doc: &mut Document) {
     for (index, entity) in doc.entities.iter_mut().enumerate() {
         if entities_numbered {
             match entity.label.as_mut() {
-                Some(existing) => existing.number = index,
+                Some(existing) => renumbered(existing, index),
                 None => entity.label = Some(label("entity", index)),
             }
         }
@@ -162,11 +162,23 @@ fn renumber(before: &Document, doc: &mut Document) {
         if numbered {
             for (number, brush) in entity.brushes.iter_mut().enumerate() {
                 match brush.label.as_mut() {
-                    Some(existing) => existing.number = number,
+                    Some(existing) => renumbered(existing, number),
                     None => brush.label = Some(label("brush", number)),
                 }
             }
         }
+    }
+}
+
+/// Gives `existing` the number `number`. A label written with leading
+/// zeros keeps them while its number holds; a new number is written plain,
+/// as TrenchBroom writes it.
+fn renumbered(existing: &mut Label, number: usize) {
+    if existing.number != number {
+        existing
+            .before
+            .truncate(existing.before.trim_end_matches('0').len());
+        existing.number = number;
     }
 }
 

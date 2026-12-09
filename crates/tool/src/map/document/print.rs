@@ -11,6 +11,11 @@ impl Document {
     pub(crate) fn print(&self) -> String {
         let mut out = String::with_capacity(self.source.len());
         for entity in &self.entities {
+            // Only a file's last line can lack its line ending; an entity
+            // added after it starts a line of its own.
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str(self.newline);
+            }
             self.print_entity(entity, &mut out);
         }
         out.push_str(&self.trailing);

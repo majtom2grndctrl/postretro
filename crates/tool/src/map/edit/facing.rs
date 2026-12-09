@@ -29,10 +29,8 @@ pub(crate) fn unturned(key: &str) -> &'static str {
 enum Kind {
     Angle,
     AngleUpDown,
-    /// Pitch with an inverted sign: a Quake `.mdl` model only, which
-    /// [`turned`] refuses before it gets here.
-    #[allow(dead_code)]
-    Euler,
+    /// `angles` and a non-light's `mangle`. TrenchBroom inverts the pitch
+    /// for a Quake `.mdl` model only, which [`turned`] refuses.
     EulerPositivePitchDown,
     Mangle,
 }
@@ -117,11 +115,10 @@ pub(crate) fn turned(
                  face straight up or down"
             )
         })?,
-        Kind::Euler | Kind::EulerPositivePitchDown | Kind::Mangle => {
+        Kind::EulerPositivePitchDown | Kind::Mangle => {
             let [yaw, pitch, roll] = yaw_pitch_roll(linear * rotation);
             let whole = |value: f64| format!("{}", value.round());
             let triple = match kind {
-                Kind::Euler => [whole(-pitch), whole_yaw(yaw), whole(roll)],
                 Kind::EulerPositivePitchDown => [whole(pitch), whole_yaw(yaw), whole(roll)],
                 _ => [whole_yaw(yaw), whole(-pitch), whole(roll)],
             };
@@ -159,10 +156,6 @@ fn rotation(kind: Kind, value: Option<&str>) -> DMat3 {
                 return DMat3::from_cols(-DVec3::Z, DVec3::Y, DVec3::X);
             }
             DMat3::from_rotation_z(angle.to_radians())
-        }
-        Kind::Euler => {
-            let angles = triple();
-            roll_pitch_yaw(angles.z, -angles.x, angles.y)
         }
         Kind::EulerPositivePitchDown => {
             let angles = triple();

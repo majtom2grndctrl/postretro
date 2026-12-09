@@ -554,7 +554,9 @@ fn merge_brushes_records_each_object_against_itself() {
     bench.replace(&unmerged);
     let output = bench.run("ls", &[]);
     assert!(
-        output.stderr.contains("the file looks saved or checked out"),
+        output
+            .stderr
+            .contains("the file looks saved or checked out"),
         "{}",
         output.stderr
     );
@@ -583,7 +585,9 @@ fn lost_write_record_leaves_out_an_entity_whose_keys_did_not_change() {
     bench.replace(&before);
     let output = bench.run("ls", &[]);
     assert!(
-        output.stderr.contains("the file looks saved or checked out"),
+        output
+            .stderr
+            .contains("the file looks saved or checked out"),
         "{}",
         output.stderr
     );
@@ -763,6 +767,50 @@ fn an_option_selection_refusal_joins_the_runs_other_problems() {
         &output,
         &["--undeclared", "--resolve: nothing matches `label:nothing`"],
     );
+}
+
+#[test]
+fn add_into_refusal_joins_the_runs_other_problems() {
+    let before = lights(&[("0 0 64", &[])]);
+    let bench = Bench::new(&before);
+    let output = bench.run(
+        "add",
+        &[
+            "light",
+            "--origin",
+            "0,0,128",
+            "_falloff_rnage=256",
+            "--into",
+            "label:nothing",
+        ],
+    );
+    assert_refused_unchanged(
+        &bench,
+        &before,
+        &output,
+        &["--undeclared", "--into: nothing matches `label:nothing`"],
+    );
+}
+
+#[test]
+fn add_into_matching_several_objects_does_not_offer_all() {
+    let before = map(&[
+        worldspawn(&[]),
+        note(1, "first", "0 0 96"),
+        note(2, "second", "0 0 128"),
+    ]);
+    let bench = Bench::new(&before);
+    let output = bench.run(
+        "add",
+        &["light", "--origin", "0,0,64", "--into", "class:map_note"],
+    );
+    assert_refused_unchanged(
+        &bench,
+        &before,
+        &output,
+        &["--into: `class:map_note` matches 2 objects; name one"],
+    );
+    assert!(!output.stderr.contains("--all"), "{}", output.stderr);
 }
 
 #[test]

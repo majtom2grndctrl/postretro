@@ -10,27 +10,22 @@ use super::remove::{mirrored, outermost};
 use super::{Seams, Session, entity_node, open, path_and_rest};
 use crate::map::document::NodeId;
 use crate::map::edit::lock::shape_of;
-use crate::map::edit::ops::parse_vector;
+use crate::map::edit::ops::{parse_vector, typed_vector};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::{Refusal, usage};
 use crate::map::view::{ObjectId, Owner};
 
-/// `x,y,z`.
-fn vector(text: &str) -> Option<DVec3> {
-    parse_vector(&text.replace(',', " ")).filter(|_| text.contains(','))
-}
-
 pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let (path, mut terms) = path_and_rest(args, "move")?;
-    let delta = match terms
-        .pop()
-        .as_deref()
-        .map(|text| (text.to_string(), vector(text)))
-    {
-        Some((_, Some(delta))) => delta,
-        Some((text, None)) => {
+    // The vector is the last word, `x,y,z`; its commas tell it from a
+    // selection term.
+    let delta = match terms.pop() {
+        Some(text) if text.contains(',') => {
+            typed_vector(&text).map_err(|reason| usage(format!("move: {reason}")))?
+        }
+        Some(text) => {
             return Err(usage(format!(
                 "move needs a selection and a vector x,y,z last, not `{text}`"
             )));

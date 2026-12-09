@@ -5,15 +5,14 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::fmt::Write as _;
-
 use glam::DVec3;
 
 use super::linked::carried_origin;
-use super::set::{assignment, owned, unwritable};
+use super::set::{assignment, owned, suggest, unwritable};
 use super::{Opening, Seams, Session, open, path_and_rest};
 use crate::map::document::{Brush, NodeId};
 use crate::map::edit::facing;
+use crate::map::edit::ops::typed_vector;
 use crate::map::fgd::{self, ClassKind, ValueCheck};
 use crate::map::index::Index;
 use crate::map::output::{Failure, Output};
@@ -48,17 +47,15 @@ pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                 Failure::Refused(format!("cannot set `{}`: {reason}", parsed.key)),
             ));
         }
-        if unwritable(&parsed.value) {
-            return Err(usage(format!(
-                "`{word}`: a key value cannot hold a double quote or a line break"
-            )));
+        if let Some(reason) = unwritable(&parsed.value) {
+            return Err(usage(format!("`{word}`: {reason}")));
         }
         properties.retain(|(key, _)| *key != parsed.key);
         properties.push((parsed.key, parsed.value));
     }
     let origin = match args.value("--origin") {
         Some(text) => {
-            Some(vector(text).ok_or_else(|| usage(format!("--origin takes x,y,z, not `{text}`")))?)
+            Some(typed_vector(text).map_err(|reason| usage(format!("--origin: {reason}")))?)
         }
         None => None,
     };
@@ -66,19 +63,6 @@ pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     run(
         &opening, args, seams, &classname, properties, origin, &terms,
     )
-}
-
-/// `x,y,z` or `x y z`.
-fn vector(text: &str) -> Option<DVec3> {
-    let numbers: Vec<f64> = text
-        .split([',', ' '])
-        .filter(|part| !part.is_empty())
-        .map(|part| part.parse().ok())
-        .collect::<Option<_>>()?;
-    let [x, y, z] = numbers[..] else {
-        return None;
-    };
-    Some(DVec3::new(x, y, z))
 }
 
 fn run(
@@ -104,9 +88,11 @@ fn run(
         Some(ClassKind::Point) => false,
         Some(ClassKind::Solid) => true,
         None => {
-            session.notes.warnings.push(format!(
+            let mut warning = format!(
                 "warning: class `{classname}` is not in the engine FGD; its keys are not checked"
-            ));
+            );
+            suggest(&mut warning, &fgd::engine().close_classes(classname));
+            session.notes.warnings.push(warning);
             origin.is_none()
         }
     };
@@ -135,11 +121,7 @@ fn run(
             && !undeclared
         {
             let mut problem = format!("{new}: `{classname}` declares no key `{key}`");
-            let close = fgd::close_keys(class, key);
-            if !close.is_empty() {
-                let quoted: Vec<String> = close.iter().map(|name| format!("`{name}`")).collect();
-                let _ = write!(problem, "; did you mean {}?", quoted.join(", "));
-            }
+            suggest(&mut problem, &fgd::close_keys(class, key));
             problem.push_str("; pass --undeclared to write it anyway");
             session.problems.push(problem);
             continue;
@@ -160,7 +142,10 @@ fn run(
 
     // Where it goes.
     let into = match args.value("--into") {
-        Some(typed) => into(&session, typed)?,
+        Some(typed) => match into(&mut session, typed)? {
+            Some(into) => into,
+            None => return session.finish(seams),
+        },
         None => Container::Layer(0),
     };
     if let Some(origin) = origin {
@@ -403,19 +388,24 @@ fn mirror(
     }
 }
 
-/// The group or layer `--into` names: exactly one.
-fn into(session: &Session<'_>, typed: &str) -> Result<Container, Refusal> {
-    let objects = session.select(&[typed.to_string()], false)?;
-    match objects[0] {
-        ObjectId::Group(group) => Ok(Container::Group(group)),
-        ObjectId::Layer(layer) => Ok(Container::Layer(layer)),
-        other => Err(Refusal::failure(
-            Some(session.opening.input.typed.clone()),
-            Failure::Refused(format!(
+/// The group or layer `--into` names: exactly one. A name that matches
+/// nothing, several objects, or neither a group nor a layer joins the
+/// run's other problems and gives `None`.
+fn into(session: &mut Session<'_>, typed: &str) -> Result<Option<Container>, Refusal> {
+    let Some(object) = session.select_option("--into", typed)? else {
+        return Ok(None);
+    };
+    match object {
+        ObjectId::Group(group) => Ok(Some(Container::Group(group))),
+        ObjectId::Layer(layer) => Ok(Some(Container::Layer(layer))),
+        other => {
+            let problem = format!(
                 "--into takes a group or a layer; {} is neither",
                 session.describe(other)
-            )),
-        )),
+            );
+            session.problems.push(problem);
+            Ok(None)
+        }
     }
 }
 

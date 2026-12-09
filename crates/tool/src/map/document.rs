@@ -91,6 +91,8 @@ pub(crate) struct Brush {
 /// indentation and line ending.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Label {
+    /// Ends with any leading zeros of the number as written (`// brush 00`
+    /// for `007`), so the comment prints back as read.
     pub(crate) before: String,
     pub(crate) number: usize,
     pub(crate) after: String,
@@ -225,7 +227,7 @@ impl Document {
                 "the file holds no entity; not a map",
             ));
         }
-        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let newline = line_ending(&text);
         Ok(Self {
             source: text,
             entities,
@@ -233,6 +235,21 @@ impl Document {
             newline,
             next_id: parser.next_id,
         })
+    }
+}
+
+/// The line ending most of `text`'s lines take, the first line's on a tie:
+/// one stray CRLF line does not turn a LF file's new text to CRLF.
+fn line_ending(text: &str) -> &'static str {
+    let lines = text.matches('\n').count();
+    let crlf = text.matches("\r\n").count();
+    let first_crlf = text
+        .find('\n')
+        .is_some_and(|end| text[..end].ends_with('\r'));
+    match (crlf * 2).cmp(&lines) {
+        std::cmp::Ordering::Greater => "\r\n",
+        std::cmp::Ordering::Equal if first_crlf => "\r\n",
+        _ => "\n",
     }
 }
 
@@ -408,9 +425,11 @@ fn split_label(pending: String, kind: &str) -> (String, Option<Label>) {
     let Some(content_start) = raw.find(content) else {
         return (pending, None);
     };
+    // Leading zeros stay in `before`; the number keeps at least one digit.
+    let zeros = digits.len() - digits.trim_start_matches('0').len().max(1);
     let digits_start = content_start + prefix.len();
     let label = Label {
-        before: raw[..digits_start].to_string(),
+        before: raw[..digits_start + zeros].to_string(),
         number,
         after: raw[digits_start + digits.len()..].to_string(),
     };

@@ -384,3 +384,107 @@ fn lock_move_rows() {
     let output = bench.run("move", &["region:vault", "8,0,0", "--force-lock"]);
     assert_eq!(output.code, 1, "{output:?}");
 }
+
+#[test]
+fn move_refuses_a_vector_that_is_not_finite() {
+    let before = map(&[worldspawn(&[]), light(1, "0 0 64", &[])]);
+    let bench = Bench::new(&before);
+    for vector in ["nan,0,0", "0,inf,0", "0,0,1e999"] {
+        let output = bench.run("move", &["light@0,0,64", vector]);
+        assert_eq!(output.code, 2, "{vector}: {output:?}");
+        assert!(
+            output.stderr.contains("finite"),
+            "{vector}: {}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before, "{vector} wrote");
+    }
+    let output = bench.run(
+        "add",
+        &["light", "--origin", "nan,0,0", "_falloff_range=256"],
+    );
+    assert_eq!(output.code, 2, "{output:?}");
+    assert!(output.stderr.contains("finite"), "{}", output.stderr);
+    assert_eq!(bench.text(), before);
+}
+
+#[test]
+fn move_by_zero_writes_nothing_new() {
+    // Text a reprint would change: a face's spacing, a `.0` in the
+    // transformation and the origin.
+    let faces = plain([0.0; 3], [64.0; 3]).replace("wall [", "wall  [");
+    let before = map(&[
+        worldspawn(&[faces]),
+        group(
+            1,
+            "1",
+            &[("_tb_transformation", "1 0 0 8.0 0 1 0 0 0 0 1 0 0 0 0 1")],
+        ),
+        light(2, "0 0 64.0", &[("_tb_group", "1")]),
+    ]);
+    let bench = Bench::new(&before);
+    for selection in ["brush[0,0,0..64,64,64]", "group#1", "light@0,0,64"] {
+        ok(&bench.run("move", &[selection, "0,0,0"]));
+        assert_eq!(bench.text(), before, "{selection}");
+    }
+}
+
+#[test]
+fn move_back_to_identity_within_float_residue_drops_tb_transformation() {
+    // 0.1 + 0.2 as a double, then a move by -0.3, leaves 5.55e-17.
+    let before = map(&[
+        worldspawn(&[]),
+        group(
+            1,
+            "1",
+            &[(
+                "_tb_transformation",
+                "1 0 0 0.30000000000000004 0 1 0 0 0 0 1 0 0 0 0 1",
+            )],
+        ),
+        light(2, "0 0 64", &[("_tb_group", "1")]),
+    ]);
+    let bench = Bench::new(&before);
+    ok(&bench.run("move", &["group#1", "-0.3,0,0"]));
+    let after = bench.text();
+    assert!(!after.contains("_tb_transformation"), "{after}");
+}
+
+#[test]
+fn move_writes_tb_transformation_as_shortest_round_trip_numbers() {
+    let before = map(&[
+        worldspawn(&[]),
+        group(1, "1", &[]),
+        light(2, "0 0 64", &[("_tb_group", "1")]),
+    ]);
+    let bench = Bench::new(&before);
+    ok(&bench.run("move", &["group#1", "0.1234567,0,0.00001"]));
+    let after = bench.text();
+    let written = "\"_tb_transformation\" \"1 0 0 0.1234567 0 1 0 0 0 0 1 1e-05 0 0 0 1\"";
+    assert!(after.contains(written), "{after}");
+}
+
+#[test]
+fn diff_absorbs_the_valve_rotation_turn_of_each_locked_move() {
+    let text = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    let root = tempfile::tempdir().expect("a temp dir");
+    let path = root.path().join("maps/test.map");
+    std::fs::create_dir_all(path.parent().expect("maps")).expect("maps");
+    std::fs::write(&path, &text).expect("the map writes");
+    let old = root.path().join("maps/old.map");
+    std::fs::write(&old, &text).expect("the map writes");
+    let mut bench = Bench::new(&text);
+    bench.path = path.display().to_string();
+    // Two moves: every Valve face's rotation turns twice.
+    ok(&bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]));
+    ok(&bench.run("move", &["brush[16,0,0..80,64,64]", "0,8,0"]));
+
+    let report = diff(&old, &path);
+    let changed = report["changed"].as_array().expect("changed");
+    assert_eq!(changed.len(), 1, "{report}");
+    let entry = changed[0].as_object().expect("an entry");
+    let mut keys: Vec<&str> = entry.keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, ["kind", "moved", "new", "old"], "{report}");
+    assert_eq!(entry["new"], "brush[16,8,0..80,72,64]");
+}

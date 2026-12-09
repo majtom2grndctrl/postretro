@@ -8,7 +8,7 @@
 use glam::DVec3;
 
 use super::content;
-use super::lock::{Alignment, locked, same_in_place};
+use super::lock::{Alignment, locked_by_moves, same_in_place};
 use super::pair::Pairs;
 use super::textures::{TextureSizes, common};
 use crate::map::index::{Index, number};
@@ -398,15 +398,8 @@ fn brush_reports(
                     );
                     let centre = face_centre(a, old.faces.start + partner);
                     // A Valve face moved by TrenchBroom, or by `move`, also
-                    // turns its rotation field.
-                    !locked(&before, &after, shift, centre, size)
-                        && !locked(
-                            &before.turned_by_lock(old_normal),
-                            &after,
-                            shift,
-                            centre,
-                            size,
-                        )
+                    // turns its rotation field, once per move.
+                    !locked_by_moves(&before, &after, shift, centre, size, old_normal)
                 }
                 _ => content::alignment_text(old_surface) != content::alignment_text(surface),
             }

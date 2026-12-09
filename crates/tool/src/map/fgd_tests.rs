@@ -275,6 +275,14 @@ fn check_value_leaves_string_values_unchecked() {
 }
 
 #[test]
+fn close_classes_suggests_light_for_misspelt_class() {
+    assert_eq!(
+        engine().close_classes("ligth").first().map(String::as_str),
+        Some("light")
+    );
+}
+
+#[test]
 fn close_keys_suggests_light_for_misspelt_key() {
     let light = engine().class("light").expect("light");
     assert_eq!(

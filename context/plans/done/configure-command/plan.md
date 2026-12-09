@@ -1,7 +1,7 @@
 # configure-command — plan of record
 
 mode: compact
-status: active
+status: landed
 read at: c4232506
 
 ## Corrections

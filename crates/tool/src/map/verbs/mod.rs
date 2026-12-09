@@ -1,6 +1,6 @@
-//! The read verbs' front end: arguments, which maps to read, and output in
-//! text or `--json`, following `merge-brushes`' contract. Nothing here
-//! writes a map.
+//! The shared front end for the read and edit verbs: arguments, which maps to
+//! read, refusals, dispatch, and the lost-write warning. The edit verbs'
+//! writes live in `edit/`.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 

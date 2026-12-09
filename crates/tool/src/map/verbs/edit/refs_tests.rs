@@ -274,3 +274,30 @@ fn refs_rewrite_in_locked_region_refuses() {
         &["label:trigger_3", "locked region `vault`"],
     );
 }
+
+#[test]
+fn refs_with_refs_rewrites_two_lost_tokens_in_one_value() {
+    let before = map(&[
+        worldspawn(&[]),
+        mover(1, &[("label", "a"), ("_tags", "a")]),
+        mover(2, &[("label", "b"), ("_tags", "b")]),
+        entity(
+            3,
+            &[
+                ("classname", "mod_trigger"),
+                ("origin", "256 0 0"),
+                ("label", "link"),
+                ("ghost_tags", "a b"),
+            ],
+            &[],
+        ),
+    ]);
+    let bench = Bench::new(&before);
+    let output = bench.run(
+        "set",
+        &["--all", "class:kinematic_mover", "_tags=c", "--with-refs"],
+    );
+    ok(&output);
+    let after = bench.text();
+    assert!(after.contains("\"ghost_tags\" \"c c\""), "{after}");
+}

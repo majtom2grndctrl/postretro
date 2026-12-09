@@ -1,4 +1,7 @@
-// Quake-family .map FGD translation — light presets, unit conversions, and angle convention adapter.
+// Quake-family .map adapter root: re-exports the angle, origin, light and
+// area-light translation children, and holds the editor-vocabulary helpers
+// (player-start, group, container, map-marker and editor-key classification,
+// and the light diagnostic label).
 // See: context/lib/build_pipeline.md §Supported Map Formats
 
 // Angle conversion lives in its own child module so the compiler's library

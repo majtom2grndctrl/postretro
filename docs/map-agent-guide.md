@@ -187,7 +187,7 @@ Look at `hall.png`: the whole hall, its lights numbered. The render's `objects` 
 
 ## Editing
 
-An edit verb changes one map in place and changes only the lines it must. Comments, key order, number text and line endings stay as they were, except that an entity's `// brush N` comments renumber the way TrenchBroom's next save would. The file is replaced atomically, and a read-only file is refused.
+An edit verb changes one map in place. Untouched objects stay byte for byte. A changed object prints as TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do `// entity N` comments when the file's were TrenchBroom's exact `0..n` sequence; a remove or an add shifts them. The file is replaced atomically, and a read-only file is refused.
 
 TrenchBroom does not reload a map changed on disk. Ask the author to save and close the map in TrenchBroom before you edit it, and to reopen it after: a save from the copy TrenchBroom still holds undoes your edit. While TrenchBroom runs, a write warns.
 
@@ -212,14 +212,14 @@ postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_no
 | `unset <map> <terms…> <key>` | Removes one key. |
 | `add <map> <class> --origin x,y,z [<key>=<value>…]` | Adds a point entity. |
 | `add <map> <class> <terms…> [<key>=<value>…]` | Adds a brush entity around the brushes the selection names; they leave their owner with their lines unchanged. |
-| `remove <map> <terms…>` | Removes entities, brushes, notes, and groups with every member. |
-| `move <map> <terms…> <x,y,z>` | Moves entities, brushes and groups by the vector, the last word, with texture lock. |
+| `remove <map> <terms…>` | Removes entities, brushes, notes, and groups with every member. `region:<name>` removes every entity of the region. |
+| `move <map> <terms…> <x,y,z>` | Moves entities, brushes and groups by the vector, the last word, with texture lock. `region:<name>` moves every entity of the region. |
 
-Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys refuse in `set` and `unset`. Worldspawn, layers, faces and a brush entity's last brush refuse in `remove` and `move`.
+Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove` and `move`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in `remove` or `move` takes every entity of the region.
 
 **Which objects.** The selection reads the map as it was before the edit. It must name one object, or any number with `--all`, each edited once. An object inside a selected group or brush entity goes with it, once. Address an object by its `name` or `label` where it has one. A `~N` descriptor follows file order: after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again with `find` before you use it.
 
-**Keys.** Keys are checked against the engine's FGD. On a class it declares, an undeclared key refuses with close matches, and a value that does not read as its type refuses. A value outside a choices list, or a key on a class the FGD does not declare, warns and is written. A relative assignment (`*=`, `+=`) on an entity without the key refuses, naming the FGD default; the tool never writes a default for you. In a key the FGD types as integer or colour, results round to whole numbers, and the report notes it. Assignments apply in order, each seeing the last.
+**Keys.** Keys are checked against the engine's FGD. On a class it declares, an undeclared key refuses with close matches. Integer, float and color255 keys are checked for their plain form: an integer is digits with an optional leading minus, within 32 bits; a float is a finite number, as `1.5`, `-2` or `1e3`; a color255 is three integers 0 to 255. A value that is not of that form refuses. Other types are not checked. A value outside a choices list, or a key on a class the FGD does not declare, warns and is written. A relative assignment (`*=`, `+=`) on an entity without the key refuses, naming the FGD default; the tool never writes a default for you. In a key the FGD types as integer or colour, results round to whole numbers, and the report notes it. Assignments apply in order, each seeing the last.
 
 **Texture lock.** `move` keeps each face's texture where it was in the world, as TrenchBroom does with texture lock on. A group moves its members at any depth, and its `_tb_transformation` composes the move.
 
@@ -227,7 +227,7 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 
 **Locked regions.** A `map_region` with `locked 1` is the author's alone. An edit that reaches an object inside it, or moves one into or out of it, refuses. `--force-lock` edits it anyway and flags each object; the region's own entity, brushes and name stay out of reach.
 
-**References.** Renaming a `name` or a `_tags` token that other keys in the map still use refuses, and so does removing the last object that carries it. `--with-refs` rewrites those keys on a rename. A use in a script is never rewritten: it warns with its file and line, as `door_east` in the rename above does.
+**References.** Renaming a `name` or a `_tags` token that other keys in the map still use refuses only when no other entity still carries the old name or tag after the run; while one does, the rename passes and the references are listed as left. Removing the last object that carries a name or tag that other keys use refuses, with or without `--with-refs`. `--with-refs` rewrites those keys on a rename. A use in a script is never rewritten: it warns with its file and line, as `door_east` in the rename above does.
 
 **Lights.** After the edit, every light the edit changed or added must still translate as the compiler reads it. A light that translated before and would not now refuses. One that failed before warns and is written.
 
@@ -235,7 +235,7 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 
 **Warnings.** A warning means the edit was written, with something to know. A warning you expected at this stage of the work, such as a script reference you are about to change or a class the FGD does not declare yet, needs nothing more. Weigh an unexpected warning against your task before you go on, and tell the author about it.
 
-**The report.** Every object the edit changed prints with its old and new descriptor and what changed, in `diff`'s words; `added` and `removed` list the rest. An untouched object whose `~N` descriptor the write shifted prints as `readdressed`: use its new descriptor. Under `--json` the report holds `file`, `written`, `dry_run`, `changed`, `removed`, `added`, `notes` and `warnings`. Warnings also go to stderr.
+**The report.** Every object the edit changed prints with its old and new descriptor and what changed, in `diff`'s words; `added` and `removed` list the rest. An untouched object whose `~N` descriptor the write shifted prints as `readdressed`: use its new descriptor. Under `--json` the report holds `file`, `written`, `dry_run`, `changed`, `removed`, `added`, `notes` and `warnings`; a warning about a write a TrenchBroom save lost appears in `warnings` too. Warnings also go to stderr.
 
 **Lost writes.** The next `postretro map` command on the map warns when a later save dropped part of an edit, naming each object lost. The warning repeats until an edit or `merge-brushes` writes the map again.
 

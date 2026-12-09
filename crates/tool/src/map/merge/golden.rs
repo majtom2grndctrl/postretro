@@ -6,7 +6,10 @@
 //! tool's tests with `POSTRETRO_MERGE_GOLDEN_RECORD` naming a file each case
 //! is appended to, then sort it, deduplicated, into `merge-golden.tsv`.
 //!
-//! See: context/plans/in-progress/E26--map-cli-entity-edits/plan.md
+//! An input with no recorded entry is unchecked; the dev-map sweep test pins
+//! that coverage.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::collections::HashMap;
 use std::io::Write as _;

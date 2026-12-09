@@ -124,24 +124,35 @@ pub(crate) enum ValueCheck {
 }
 
 const WHOLE_NUMBER: &str = "a whole number (digits with an optional leading minus)";
+const NUMBER: &str = "a number (for example 1.5 or -2)";
 const COLOR255: &str = "three whole numbers 0–255";
 
 /// The FGD check for one value of one declared key. `integer` and `color255`
-/// keys take only the plain form every PostRetro reader accepts; a value off
-/// a `choices` list warns, since the engine's readers accept more than the
-/// lists say. Float and string values are not checked here.
+/// keys take only the plain form every PostRetro reader accepts (integers
+/// must also fit `i32`); `float` keys take any finite number; a value off a
+/// `choices` list warns, since the engine's readers accept more than the
+/// lists say. String values are not checked here.
 pub(crate) fn check_value(decl: &KeyDecl, value: &str) -> ValueCheck {
     let name = &decl.name;
     match decl.ty {
         KeyType::Integer => {
-            if is_plain_integer(value) {
+            // The compiler reads integers as `i32`; a wider value saturates.
+            if is_plain_integer(value) && value.parse::<i32>().is_ok() {
                 return ValueCheck::Fine;
             }
             let form = format!("{name} takes {WHOLE_NUMBER}");
             ValueCheck::Refuse(match plain_form(value) {
-                Some(plain) => format!("{form}; write {plain}"),
-                None => form,
+                Some(plain) if plain.parse::<i32>().is_ok() => format!("{form}; write {plain}"),
+                _ => form,
             })
+        }
+        KeyType::Float => {
+            // Whatever the compiler's `f32` parse reads, minus non-finite values.
+            if value.trim().parse::<f32>().is_ok_and(f32::is_finite) {
+                ValueCheck::Fine
+            } else {
+                ValueCheck::Refuse(format!("{name} takes {NUMBER}"))
+            }
         }
         KeyType::Color255 => {
             let tokens: Vec<&str> = value.split_whitespace().collect();
@@ -183,6 +194,16 @@ pub(crate) fn check_value(decl: &KeyDecl, value: &str) -> ValueCheck {
 /// Close matches for a key the class does not declare, nearest first.
 pub(crate) fn close_keys(class: &Class, key: &str) -> Vec<String> {
     super::select::suggest::close_matches(key, class.keys.iter().map(|decl| decl.name.as_str()))
+}
+
+/// The "did you mean `a`, `b`" text for close matches; `None` when empty.
+#[allow(dead_code)] // callers in set.rs / add.rs adopt it later
+pub(crate) fn did_you_mean(matches: &[String]) -> Option<String> {
+    if matches.is_empty() {
+        return None;
+    }
+    let quoted: Vec<String> = matches.iter().map(|m| format!("`{m}`")).collect();
+    Some(format!("did you mean {}", quoted.join(", ")))
 }
 
 /// Digits with an optional leading minus, and nothing else.
@@ -503,7 +524,9 @@ impl Cursor {
         }
     }
 
-    /// A quoted string, quotes stripped, or a bare token.
+    /// A quoted string, quotes stripped, or a bare token. The `\"` and `\\`
+    /// escapes are deliberate leniency for the embedded FGD, not the shipped
+    /// dialect (TrenchBroom's FGD parser has no backslash escapes).
     fn value(&mut self) -> Result<String, String> {
         if self.peek() != Some('"') {
             return self.word("a value");

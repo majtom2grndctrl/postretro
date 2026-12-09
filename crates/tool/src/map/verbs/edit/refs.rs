@@ -93,7 +93,8 @@ struct Match {
 }
 
 /// Whether a match is a reference the guard counts, or text it only lists:
-/// `classname`, TrenchBroom's `_tb_*` keys, a `label`, a note's `text`.
+/// `classname`, TrenchBroom's `_tb_*` keys, a `label`, a note's `text`, and
+/// an entity's own `name` and `_tags` (those are what the guard tracks).
 fn is_reference(entity: &Entity, key: &str) -> bool {
     !(key == "classname"
         || key.starts_with("_tb_")
@@ -159,7 +160,7 @@ pub(super) fn guard(
     let mut scripts = BTreeMap::new();
     scripts_for(map, before, &mut scripts);
 
-    let mut rewrites: Vec<(NodeId, String, String)> = Vec::new();
+    let mut rewrites: Vec<(NodeId, String, String, String)> = Vec::new();
     for (token, changes) in tokens {
         let owners: Vec<String> = changes.iter().map(|c| describe(c.entity)).collect();
         let owners = owners.join(", ");
@@ -229,7 +230,7 @@ pub(super) fn guard(
         match (&renamed_to, common.with_refs) {
             (Some(new), true) => {
                 for m in &references {
-                    rewrites.push((m.entity, m.key.clone(), rewritten(&m.value, token, new)));
+                    rewrites.push((m.entity, m.key.clone(), token.to_string(), new.clone()));
                 }
             }
             _ => {
@@ -257,11 +258,25 @@ pub(super) fn guard(
             }
         }
     }
+    // Release the borrow of `run.doc` so `run.set_key` can mutate it below.
     drop(after);
 
     // Rewritten references are edits like any other: the lock holds.
     let mut checked = HashSet::new();
-    for (id, key, value) in rewrites {
+    for (id, key, old, new) in rewrites {
+        // Each replacement builds on the value the earlier ones left, so a
+        // value holding two lost tokens ends with both replaced.
+        let Some(current) = run
+            .doc
+            .entities
+            .iter()
+            .find(|entity| entity.id == id)
+            .and_then(|entity| entity.property(&key))
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        let value = rewritten(&current, &old, &new);
         if checked.insert(id)
             && let Some(&object) = before_objects.get(&id)
         {

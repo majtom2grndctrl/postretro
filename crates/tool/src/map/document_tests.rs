@@ -1,5 +1,5 @@
-//! The lossless parser: what it reads, the byte ranges it keeps, and what it
-//! refuses.
+//! The lossless parser: what it reads, the source text its nodes keep, and
+//! what it refuses.
 //!
 //! See: context/lib/testing_guide.md
 

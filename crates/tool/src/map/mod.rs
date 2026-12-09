@@ -1,7 +1,7 @@
 //! `postretro map`: read a TrenchBroom `.map`, and edit one in place. Each
 //! verb parses the file losslessly; read verbs write nothing, and an edit
-//! rewrites only the bytes it changes, verifies the result and saves
-//! atomically. Needs no project.
+//! leaves untouched objects byte for byte, prints changed ones as TrenchBroom
+//! does, verifies the result and saves atomically. Needs no project.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -51,11 +51,17 @@ pub(crate) const HELP: &str = r"Read a TrenchBroom .map file, or edit one in pla
 
 USAGE:
   postretro map <command> <file.map or directory> [<term>…] [--json]
-  postretro map set <file.map> <term>… <key>=<value>… [--all] [--dry-run] [--json]
-  postretro map unset <file.map> <term>… <key> [--all] [--dry-run] [--json]
+  postretro map set <file.map> <term>… <key>=<value>… [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map unset <file.map> <term>… <key> [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map add <file.map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]
-  postretro map remove <file.map> <term>… [--all] [--dry-run] [--json]
-  postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run] [--json]
+      [--into <group or layer>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map remove <file.map> <term>… [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map --agent-guide     print the guide for agents and scripts
 
@@ -82,8 +88,10 @@ number with --all; --dry-run prints the report and writes nothing):
   set       set keys: key=value, key*=n, key+=n
   unset     remove one key
   add       add a point entity at an origin, or a brush entity around brushes
-  remove    remove entities, brushes, notes, or groups with their members
-  move      move entities, brushes or groups by x,y,z, with texture lock
+  remove    remove entities, brushes, notes, or groups with their members;
+            region:<name> removes every entity of the region
+  move      move entities, brushes or groups by x,y,z, with texture lock;
+            region:<name> moves every entity of the region
   merge-brushes  Merge adjacent brushes whose union is one convex brush and
                  whose faces draw the same afterwards. Fewer brushes compile
                  to fewer cells, portals and faces. Only worldspawn and
@@ -97,17 +105,21 @@ number with --all; --dry-run prints the report and writes nothing):
                    --json           print one JSON object on stdout: the
                                     report, or the failure
 
-An edit changes only the lines it must: comments, key order, number text and
-line endings stay as they were, except that an entity's `// brush N` comments
-are renumbered the way TrenchBroom's next save would. The file is replaced
-atomically; a read-only file is refused. Save and close the map in TrenchBroom
+An edit leaves untouched objects byte for byte; a changed object prints as
+TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do
+`// entity N` comments when the file's were TrenchBroom's exact 0..n sequence
+(a remove or an add shifts them). The file is replaced atomically; a
+read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
   1  refused (nothing matches, a selection names more than one object
      where one is needed, a path step or in: names several groups or
-     regions, or get's key is missing), or --check found changes
+     regions, or get's key is missing), or --check found changes. An edit
+     also refuses for a locked region, a map reference a rename or removal
+     would leave, a light the compiler would refuse, a linked group that
+     cannot be edited alike, or a file that changed on disk or is read-only
   2  bad arguments, or a file that cannot be read as an editable map
      (the format is Standard or Valve 220)
 ";

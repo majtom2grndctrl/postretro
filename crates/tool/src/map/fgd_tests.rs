@@ -3,7 +3,7 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use super::fgd::{ClassKind, Fgd, KeyDecl, KeyType, ValueCheck, check_value, close_keys, engine};
+use super::fgd::{ClassKind, Fgd, KeyDecl, KeyType, ValueCheck, check_value, close_keys, did_you_mean, engine};
 
 fn engine_key(class: &str, key: &str) -> &'static KeyDecl {
     engine()
@@ -234,11 +234,38 @@ fn check_value_warns_on_value_outside_choices() {
 }
 
 #[test]
-fn check_value_leaves_float_and_string_values_unchecked() {
+fn check_value_refuses_integer_wider_than_i32() {
+    let light = engine_key("light", "light");
+    assert_eq!(check_value(light, "2147483647"), ValueCheck::Fine);
+    for value in ["3000000000", "-2147483649"] {
+        let message = refusal(check_value(light, value));
+        assert!(message.contains("whole number"), "{value:?}: {message}");
+    }
+}
+
+#[test]
+fn check_value_checks_float_keys() {
+    let period = engine_key("light", "period_ms");
+    for value in ["33.5", "-2", "0", ".5", " 7 "] {
+        assert_eq!(check_value(period, value), ValueCheck::Fine, "{value:?}");
+    }
+    for value in ["bright", "nan", "inf", "-inf", "", "1.2.3", "1 2"] {
+        let message = refusal(check_value(period, value));
+        assert!(message.contains("takes a number"), "{value:?}: {message}");
+    }
+}
+
+#[test]
+fn did_you_mean_quotes_each_match() {
+    assert_eq!(did_you_mean(&[]), None);
     assert_eq!(
-        check_value(engine_key("light", "period_ms"), "33.5"),
-        ValueCheck::Fine
+        did_you_mean(&["a".to_string(), "b".to_string()]).as_deref(),
+        Some("did you mean `a`, `b`")
     );
+}
+
+#[test]
+fn check_value_leaves_string_values_unchecked() {
     assert_eq!(
         check_value(engine_key("light", "_light_size"), "bright"),
         ValueCheck::Fine

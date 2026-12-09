@@ -1,10 +1,10 @@
 # Style fixtures: TrenchBroom 2026.2 saves after known edits
 
 The map tool's Style rows compare its output, byte for byte, with what
-TrenchBroom 2026.2 saves after the same edit
-(`context/plans/in-progress/E26--map-cli-entity-edits/index.md`, Acceptance:
-Style; Manual row 1). These files are saved by hand in TrenchBroom; the tests
-read them and never write them.
+TrenchBroom 2026.2 saves after the same edit.
+`crates/tool/src/map/verbs/edit/style_tests.rs` makes each stated edit with the
+tool and compares the result with the matching file here. These files are saved
+by hand in TrenchBroom; the tests read them and never write them.
 
 Use TrenchBroom 2026.2 with the Postretro game configuration from
 `sdk/TrenchBroom/`, **Texture Lock on** and **grid 8**. Save every file into

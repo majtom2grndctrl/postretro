@@ -46,8 +46,8 @@ OPTIONS:
              region's own entities, brushes and name stay out of reach.
              Pass it only when the author asks for it
   --with-refs
-             rewrite the map references a rename leaves; without it, a
-             rename or removal that would leave one refuses
+             rewrite a rename's map references. A removal that would
+             leave one always refuses
   --json     print one JSON object on stdout: the report, or the failure;
              ignored beside --help, which prints text
   -h, --help print this help";
@@ -58,15 +58,19 @@ EXIT STATUS:
   1  refused, and nothing written: nothing matches; the selection names
      more than one object without --all; a key, value or object the edit
      cannot take, for any object; a locked region; a map reference a
-     rename or removal would leave; a light the compiler would refuse; the
-     file changed on disk or is read-only
+     rename or removal would leave; a light the compiler would refuse; a
+     linked group that cannot be edited alike; the file changed on disk or
+     is read-only
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const EDIT_AFTER: &str = "\
 The report lists every object the edit changed with its old and new
 descriptor, and every untouched object whose ~N descriptor the write shifted
-(readdressed). The file is replaced atomically; untouched lines stay byte for
-byte as they were. TrenchBroom does not reload a map changed on disk: reopen
+(readdressed). The file is replaced atomically; untouched objects stay byte
+for byte, and a changed one prints as TrenchBroom prints it. An entity's
+// brush N comments renumber, and // entity N comments too when the file's
+were TrenchBroom's exact 0..n sequence (a remove or add shifts them).
+TrenchBroom does not reload a map changed on disk: reopen
 it there before saving, or that save undoes the edit. The next run warns if
 a later save dropped the edit. An edit inside a TrenchBroom linked group
 lands in every instance of its link, each in its own frame.";
@@ -76,7 +80,7 @@ fn edit_verb(name: &str) -> Option<String> {
     let (usage, about, extra) = match name {
         "set" => (
             "postretro map set <map> <term>… <key>=<value>… [--all] [--undeclared]\n      \
-             [--dry-run] [--json]",
+             [--dry-run] [--resolve <note>] [--force-lock] [--with-refs] [--json]",
             "Set keys on one entity, or on every match with --all. Each assignment\n\
              is one shell word: key=value writes the value as typed; key*=n and\n\
              key+=n scale or add to the number, or to each number of a\n\
@@ -90,16 +94,18 @@ fn edit_verb(name: &str) -> Option<String> {
              \n\
              Keys are checked against the engine FGD: on a class it declares, an\n\
              undeclared key refuses with close matches, and a value outside its\n\
-             type's plain form refuses (an integer key takes digits with an\n\
-             optional leading minus, a color255 key three of them 0-255). A value\n\
-             outside a choices list warns and is written. A class the FGD does not\n\
-             declare warns and is written. classname, origin (use move), locked\n\
-             and _tb_* keys refuse.",
+             type's plain form refuses: an integer key takes digits with an\n\
+             optional leading minus within 32 bits, a float key any finite\n\
+             number, a color255 key three integers 0-255; other types are not\n\
+             checked. A value outside a choices list warns and is written. A\n\
+             class the FGD does not declare warns and is written. classname,\n\
+             origin (use move), locked and _tb_* keys refuse.",
             "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
              \x20               it only when the author asks for it",
         ),
         "unset" => (
-            "postretro map unset <map> <term>… <key> [--all] [--dry-run] [--json]",
+            "postretro map unset <map> <term>… <key> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
             "Remove one key from one entity, or from every match with --all. An\n\
              entity that lacks the key refuses the run, with close matches.\n\
              classname, origin, locked and _tb_* keys refuse.",
@@ -107,7 +113,8 @@ fn edit_verb(name: &str) -> Option<String> {
         ),
         "add" => (
             "postretro map add <map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]\n      \
-             [--into <group or layer>] [--all] [--undeclared] [--dry-run] [--json]",
+             [--into <group or layer>] [--all] [--undeclared]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--with-refs] [--json]",
             "Add an entity. A point class takes --origin; a brush class takes the\n\
              brushes the selection names (--all for several), which leave their\n\
              owner with their lines unchanged. Taking a brush entity's last brush\n\
@@ -118,15 +125,18 @@ fn edit_verb(name: &str) -> Option<String> {
              \x20               it only when the author asks for it",
         ),
         "remove" => (
-            "postretro map remove <map> <term>… [--all] [--dry-run] [--json]",
+            "postretro map remove <map> <term>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
             "Remove entities, brushes, notes and groups; a group goes with its\n\
-             members at any depth. An object inside a selected group or brush\n\
+             members at any depth; region:<name> removes every entity of the\n\
+             region. An object inside a selected group or brush\n\
              entity goes with it, once. Worldspawn, layers, faces and a brush\n\
              entity's last brush refuse.",
             "",
         ),
         "move" => (
-            "postretro map move <map> <term>… <x,y,z> [--all] [--dry-run] [--json]",
+            "postretro map move <map> <term>… <x,y,z> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
             "Move entities, brushes and groups by the vector x,y,z, the last word.\n\
              A point entity's origin changes in place; a brush entity moves its\n\
              brushes; a group moves its members at any depth, and its\n\
@@ -134,7 +144,8 @@ fn edit_verb(name: &str) -> Option<String> {
              lock is always on: each moved face keeps its texture where it was in\n\
              the world, as TrenchBroom moves it. An object inside a selected group\n\
              or brush entity moves with it, once. Worldspawn, layers and faces\n\
-             refuse. A move into or out of a locked region refuses.",
+             refuse. region:<name> moves every entity of the region. A move\n\
+             into or out of a locked region refuses.",
             "",
         ),
         _ => return None,

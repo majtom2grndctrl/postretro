@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 use super::document::{Brush, Document, Face, SurfaceField};
 use super::index::descriptor::shell_word;
 
-/// Names the cache root in place of the user cache, for tests and the
-/// guide's commands.
+/// Names the cache root in place of the user cache. The built binary honours
+/// it: process tests and measurements point it at a temporary folder.
+/// In-process unit tests never write a record (`cache_root` is `None` under
+/// `cfg(test)`).
 #[cfg_attr(test, allow(dead_code))]
 const CACHE_ENV: &str = "POSTRETRO_MAP_CACHE_DIR";
 

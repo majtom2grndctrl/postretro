@@ -5,6 +5,8 @@ use super::common::*;
 use log::Level;
 use postretro_test_log_capture::LogCapture;
 
+use super::super::input_block::{MAX_AUTHORED_LIST_LEN, MAX_AUTHORED_VALUES};
+
 const SCOPE: &str = "test manifest";
 
 fn drain_js(manifest: &str) -> Option<ModInputBlock> {
@@ -57,26 +59,37 @@ fn binding(input: &str, activator: Option<&str>, threshold: Option<f64>) -> ModI
     }
 }
 
-fn command(id: &str) -> ModInputCommand {
+fn command(position: usize, id: &str) -> ModInputCommand {
     ModInputCommand {
         id: id.to_string(),
+        position,
         ..ModInputCommand::default()
     }
 }
 
-/// The brief's Scripting-surface example, in each runtime's syntax.
+fn infos(capture: &LogCapture) -> Vec<String> {
+    capture
+        .records()
+        .into_iter()
+        .filter(|record| record.level == Level::Info)
+        .map(|record| record.message)
+        .collect()
+}
+
+/// The `input` block of the brief's Scripting-surface example, as raw entries
+/// in each runtime's syntax. Authored order differs from command-ID order.
 const JS_EXAMPLE: &str = r#"{
     id: "acme.neon",
     input: {
-        commands: {
-            dash: {
-                label: "Dash", category: "Movement", order: 30,
+        commands: [
+            { command: "jump", label: "Jump", category: "MOVEMENT", order: 20 },
+            {
+                command: "dash", label: "Dash", category: "MOVEMENT", order: 31,
                 keyboardMouse: [{ input: "ShiftLeft", activator: "tap", threshold: 0.2 }],
-                gamepad: [{ input: "left_stick_press" }],
+                gamepad: [{ input: "left_stick_press", activator: "tap", threshold: 0.2 }],
             },
-            sprint: { keyboardMouse: [{ input: "ShiftLeft", activator: "hold" }], gamepad: [] },
-            alt_fire: { show: false },
-        },
+            { command: "alt_fire", show: false },
+        ],
         glyphs: { keyboardMouse: "ui/glyphs/kbm", xbox: "ui/glyphs/xbox",
                   playstation: "ui/glyphs/ps", nintendo: "ui/glyphs/nx" },
     },
@@ -86,43 +99,40 @@ const LUAU_EXAMPLE: &str = r#"{
     id = "acme.neon",
     input = {
         commands = {
-            dash = {
-                label = "Dash", category = "Movement", order = 30,
+            { command = "jump", label = "Jump", category = "MOVEMENT", order = 20 },
+            {
+                command = "dash", label = "Dash", category = "MOVEMENT", order = 31,
                 keyboardMouse = { { input = "ShiftLeft", activator = "tap", threshold = 0.2 } },
-                gamepad = { { input = "left_stick_press" } },
+                gamepad = { { input = "left_stick_press", activator = "tap", threshold = 0.2 } },
             },
-            sprint = { keyboardMouse = { { input = "ShiftLeft", activator = "hold" } }, gamepad = {} },
-            alt_fire = { show = false },
+            { command = "alt_fire", show = false },
         },
         glyphs = { keyboardMouse = "ui/glyphs/kbm", xbox = "ui/glyphs/xbox",
                    playstation = "ui/glyphs/ps", nintendo = "ui/glyphs/nx" },
     },
 }"#;
 
-fn example_dash() -> ModInputCommand {
-    ModInputCommand {
-        label: Some("Dash".to_string()),
-        category: Some("Movement".to_string()),
-        order: Some(30.0),
-        keyboard_mouse: Some(vec![binding("ShiftLeft", Some("tap"), Some(0.2))]),
-        gamepad: Some(vec![binding("left_stick_press", None, None)]),
-        ..command("dash")
-    }
-}
-
-fn example_sprint() -> ModInputCommand {
-    ModInputCommand {
-        keyboard_mouse: Some(vec![binding("ShiftLeft", Some("hold"), None)]),
-        gamepad: Some(Vec::new()),
-        ..command("sprint")
-    }
-}
-
-fn example_alt_fire() -> ModInputCommand {
-    ModInputCommand {
-        show: Some(false),
-        ..command("alt_fire")
-    }
+fn example_commands() -> Vec<ModInputCommand> {
+    vec![
+        ModInputCommand {
+            label: Some("Jump".to_string()),
+            category: Some("MOVEMENT".to_string()),
+            order: Some(20.0),
+            ..command(1, "jump")
+        },
+        ModInputCommand {
+            label: Some("Dash".to_string()),
+            category: Some("MOVEMENT".to_string()),
+            order: Some(31.0),
+            keyboard_mouse: Some(vec![binding("ShiftLeft", Some("tap"), Some(0.2))]),
+            gamepad: Some(vec![binding("left_stick_press", Some("tap"), Some(0.2))]),
+            ..command(2, "dash")
+        },
+        ModInputCommand {
+            show: Some(false),
+            ..command(3, "alt_fire")
+        },
+    ]
 }
 
 fn example_glyphs() -> ModInputGlyphs {
@@ -135,24 +145,15 @@ fn example_glyphs() -> ModInputGlyphs {
 }
 
 #[test]
-fn input_block_scripting_surface_example_drains_in_both_runtimes() {
+fn input_block_scripting_surface_example_drains_in_authored_order_in_both_runtimes() {
     let capture = LogCapture::start();
-    assert_eq!(
-        drain_js(JS_EXAMPLE),
-        Some(ModInputBlock {
-            // QuickJS keeps authored key order.
-            commands: vec![example_dash(), example_sprint(), example_alt_fire()],
-            glyphs: example_glyphs(),
-        })
-    );
-    assert_eq!(
-        drain_lua(LUAU_EXAMPLE),
-        Some(ModInputBlock {
-            // Luau tables carry no key order: sorted by command ID.
-            commands: vec![example_alt_fire(), example_dash(), example_sprint()],
-            glyphs: example_glyphs(),
-        })
-    );
+    let expected = Some(ModInputBlock {
+        // `jump` before `dash`: list order, not command-ID order.
+        commands: example_commands(),
+        glyphs: example_glyphs(),
+    });
+    assert_eq!(drain_js(JS_EXAMPLE), expected);
+    assert_eq!(drain_lua(LUAU_EXAMPLE), expected);
     assert_not_warned(&capture);
 }
 
@@ -175,27 +176,27 @@ fn input_block_empty_device_list_unbinds_and_absent_list_keeps_the_engine_defaul
         commands: vec![ModInputCommand {
             keyboard_mouse: Some(Vec::new()),
             gamepad: None,
-            ..command("jump")
+            ..command(1, "jump")
         }],
         glyphs: ModInputGlyphs::default(),
     });
     assert_eq!(
-        drain_js("{ input: { commands: { jump: { keyboardMouse: [] } } } }"),
+        drain_js("{ input: { commands: [{ command: 'jump', keyboardMouse: [] }] } }"),
         expected
     );
     assert_eq!(
-        drain_lua("{ input = { commands = { jump = { keyboardMouse = {} } } } }"),
+        drain_lua("{ input = { commands = { { command = 'jump', keyboardMouse = {} } } } }"),
         expected
     );
     assert_not_warned(&capture);
 }
 
 #[test]
-fn input_block_without_commands_or_glyphs_drains_to_an_empty_block_silently() {
+fn input_block_without_commands_or_with_an_empty_list_drains_to_an_empty_block_silently() {
     let capture = LogCapture::start();
     let expected = Some(ModInputBlock::default());
     assert_eq!(drain_js("{ input: {} }"), expected);
-    assert_eq!(drain_js("{ input: { commands: {} } }"), expected);
+    assert_eq!(drain_js("{ input: { commands: [] } }"), expected);
     assert_eq!(drain_lua("{ input = {} }"), expected);
     assert_eq!(drain_lua("{ input = { commands = {} } }"), expected);
     assert_not_warned(&capture);
@@ -226,7 +227,7 @@ fn input_block_that_is_not_an_object_warns_once_and_drains_to_none() {
 }
 
 #[test]
-fn input_block_commands_that_are_not_an_object_warn_once_and_drain_empty() {
+fn input_block_retired_command_map_or_other_non_list_warns_once_and_applies_no_commands() {
     let capture = LogCapture::start();
     let expected = Some(ModInputBlock {
         commands: Vec::new(),
@@ -236,69 +237,275 @@ fn input_block_commands_that_are_not_an_object_warn_once_and_drain_empty() {
         },
     });
     for js in [
+        // The retired map form: refused, with no alias.
+        "{ input: { commands: { dash: { label: 'Dash' }, jump: { show: true } }, glyphs: { xbox: 'ui/glyphs/xbox' } } }",
         "{ input: { commands: 3, glyphs: { xbox: 'ui/glyphs/xbox' } } }",
-        "{ input: { commands: ['dash'], glyphs: { xbox: 'ui/glyphs/xbox' } } }",
+        "{ input: { commands: 'dash', glyphs: { xbox: 'ui/glyphs/xbox' } } }",
     ] {
         capture.clear();
         assert_eq!(drain_js(js), expected, "QuickJS fixture `{js}`");
-        capture.assert_logged_once(Level::Warn, "`input.commands` must be an object");
-        assert_eq!(warnings(&capture).len(), 1);
+        capture.assert_logged_once(Level::Warn, "`input.commands` must be a list");
+        assert_eq!(warnings(&capture).len(), 1, "QuickJS fixture `{js}`");
     }
     for luau in [
+        "{ input = { commands = { dash = { label = 'Dash' }, jump = { show = true } }, glyphs = { xbox = 'ui/glyphs/xbox' } } }",
         "{ input = { commands = 3, glyphs = { xbox = 'ui/glyphs/xbox' } } }",
-        "{ input = { commands = { 'dash' }, glyphs = { xbox = 'ui/glyphs/xbox' } } }",
+        // A table mixing list entries and keys is neither form.
+        "{ input = { commands = { { command = 'jump' }, dash = { label = 'Dash' } }, glyphs = { xbox = 'ui/glyphs/xbox' } } }",
     ] {
         capture.clear();
         assert_eq!(drain_lua(luau), expected, "Luau fixture `{luau}`");
-        capture.assert_logged_once(Level::Warn, "`input.commands` must be an object");
-        assert_eq!(warnings(&capture).len(), 1);
+        capture.assert_logged_once(Level::Warn, "`input.commands` must be a list");
+        assert_eq!(warnings(&capture).len(), 1, "Luau fixture `{luau}`");
     }
 }
 
 #[test]
-fn input_block_command_that_is_not_an_object_is_skipped_with_one_warning() {
+fn input_block_malformed_entry_warns_once_naming_its_position_and_its_neighbour_applies() {
     let capture = LogCapture::start();
-    let expected = Some(ModInputBlock {
-        commands: vec![ModInputCommand {
-            show: Some(true),
-            ..command("jump")
-        }],
-        glyphs: ModInputGlyphs::default(),
-    });
-    assert_eq!(
-        drain_js("{ input: { commands: { dash: 'ShiftLeft', jump: { show: true } } } }"),
-        expected
-    );
-    capture.assert_logged_once(Level::Warn, "`input.commands.dash` must be an object");
-    assert_eq!(warnings(&capture).len(), 1);
-    capture.clear();
-    assert_eq!(
-        drain_lua("{ input = { commands = { dash = 'ShiftLeft', jump = { show = true } } } }"),
-        expected
-    );
-    capture.assert_logged_once(Level::Warn, "`input.commands.dash` must be an object");
-    assert_eq!(warnings(&capture).len(), 1);
+    let cases = [
+        (
+            "'dash'",
+            "'dash'",
+            "`input.commands` entry 1 must be an object",
+        ),
+        (
+            "{ label: 'Dash' }",
+            "{ label = 'Dash' }",
+            "`input.commands` entry 1 must name its command in a `command` string",
+        ),
+        (
+            "{ command: 5, label: 'Dash' }",
+            "{ command = 5, label = 'Dash' }",
+            "`input.commands` entry 1 must name its command in a `command` string",
+        ),
+    ];
+    for (js_entry, luau_entry, warning) in cases {
+        let expected = Some(ModInputBlock {
+            commands: vec![ModInputCommand {
+                show: Some(true),
+                ..command(2, "jump")
+            }],
+            glyphs: ModInputGlyphs::default(),
+        });
+        capture.clear();
+        assert_eq!(
+            drain_js(&format!(
+                "{{ input: {{ commands: [{js_entry}, {{ command: 'jump', show: true }}] }} }}"
+            )),
+            expected,
+            "QuickJS entry `{js_entry}`"
+        );
+        capture.assert_logged_once(Level::Warn, warning);
+        let js_warnings = warnings(&capture);
+        assert_eq!(js_warnings.len(), 1, "QuickJS entry `{js_entry}`");
+        capture.clear();
+        assert_eq!(
+            drain_lua(&format!(
+                "{{ input = {{ commands = {{ {luau_entry}, {{ command = 'jump', show = true }} }} }} }}"
+            )),
+            expected,
+            "Luau entry `{luau_entry}`"
+        );
+        assert_eq!(
+            warnings(&capture),
+            js_warnings,
+            "both runtimes log the same text"
+        );
+    }
 }
 
 #[test]
-fn input_block_wrongly_typed_command_fields_drop_alone_with_one_warning_each() {
+fn input_block_hole_between_entries_warns_once_with_the_same_text_in_both_runtimes() {
+    let capture = LogCapture::start();
+    let expected = Some(ModInputBlock {
+        commands: vec![command(1, "jump"), command(3, "dash")],
+        glyphs: ModInputGlyphs::default(),
+    });
+    assert_eq!(
+        drain_js("{ input: { commands: [{ command: 'jump' }, undefined, { command: 'dash' }] } }"),
+        expected
+    );
+    capture.assert_logged_once(Level::Warn, "`input.commands` entry 2 is empty");
+    let js_warnings = warnings(&capture);
+    assert_eq!(js_warnings.len(), 1);
+    capture.clear();
+    assert_eq!(
+        drain_lua("{ input = { commands = { { command = 'jump' }, nil, { command = 'dash' } } } }"),
+        expected
+    );
+    assert_eq!(warnings(&capture), js_warnings);
+}
+
+#[test]
+fn input_block_list_opening_with_a_hole_names_the_same_positions_in_both_runtimes() {
+    // P3: holes count from position 1, not from the smallest present key.
+    let capture = LogCapture::start();
+    let expected = Some(ModInputBlock {
+        commands: vec![command(3, "jump")],
+        glyphs: ModInputGlyphs::default(),
+    });
+    assert_eq!(
+        drain_js("{ input: { commands: [undefined, 5, { command: 'jump' }] } }"),
+        expected
+    );
+    capture.assert_logged_once(Level::Warn, "`input.commands` entry 1 is empty");
+    capture.assert_logged_once(Level::Warn, "`input.commands` entry 2 must be an object");
+    let js_warnings = warnings(&capture);
+    assert_eq!(js_warnings.len(), 2);
+    capture.clear();
+    assert_eq!(
+        drain_lua("{ input = { commands = { nil, 5, { command = 'jump' } } } }"),
+        expected
+    );
+    assert_eq!(warnings(&capture), js_warnings);
+}
+
+#[test]
+fn input_block_trailing_hole_warns_in_quickjs_only_and_the_entry_applies_in_both() {
+    // P6: a JS `length` counts a trailing hole; Luau cannot see a trailing nil.
+    let capture = LogCapture::start();
+    let expected = Some(ModInputBlock {
+        commands: vec![command(1, "jump")],
+        glyphs: ModInputGlyphs::default(),
+    });
+    assert_eq!(
+        drain_js("{ input: { commands: [{ command: 'jump' }, undefined] } }"),
+        expected
+    );
+    capture.assert_logged_once(Level::Warn, "`input.commands` entry 2 is empty");
+    assert_eq!(warnings(&capture).len(), 1);
+    capture.clear();
+    assert_eq!(
+        drain_lua("{ input = { commands = { { command = 'jump' }, nil } } }"),
+        expected
+    );
+    assert!(
+        capture.records().is_empty(),
+        "Luau logs nothing: {:?}",
+        capture.records()
+    );
+}
+
+#[test]
+fn input_block_list_at_the_cap_plus_a_trailing_hole_is_refused_in_quickjs_and_applies_in_luau() {
+    // P6, at the cap: the JS `length` is one past it; the Luau mirror's
+    // largest key is at it.
+    let capture = LogCapture::start();
+    let js = drain_js(&format!(
+        "(() => {{ const commands = Array.from({{ length: {MAX_AUTHORED_LIST_LEN} }}, () => ({{ command: 'jump' }})); commands.push(undefined); return {{ input: {{ commands }} }}; }})()"
+    ))
+    .expect("the block drains");
+    assert!(js.commands.is_empty());
+    capture.assert_logged_once(Level::Warn, "`input.commands` must be a list");
+    capture.clear();
+    let luau = drain_lua_chunk(&format!(
+        "local commands = {{}}; for i = 1, {MAX_AUTHORED_LIST_LEN} do commands[i] = {{ command = 'jump' }} end; commands[{MAX_AUTHORED_LIST_LEN} + 1] = nil; return {{ input = {{ commands = commands }} }}"
+    ))
+    .expect("the block drains");
+    assert_eq!(luau.commands.len(), MAX_AUTHORED_LIST_LEN);
+    assert_not_warned(&capture);
+}
+
+#[test]
+fn input_block_run_of_holes_warns_once_naming_its_range() {
+    let capture = LogCapture::start();
+    let expected = Some(ModInputBlock {
+        commands: vec![command(1, "jump"), command(6, "dash")],
+        glyphs: ModInputGlyphs::default(),
+    });
+    assert_eq!(
+        drain_js("{ input: { commands: [{ command: 'jump' }, , , , , { command: 'dash' }] } }"),
+        expected
+    );
+    capture.assert_logged_once(Level::Warn, "`input.commands` entries 2-5 are empty");
+    let js_warnings = warnings(&capture);
+    assert_eq!(js_warnings.len(), 1);
+    capture.clear();
+    assert_eq!(
+        drain_lua(
+            "{ input = { commands = { [1] = { command = 'jump' }, [6] = { command = 'dash' } } } }"
+        ),
+        expected
+    );
+    assert_eq!(warnings(&capture), js_warnings);
+}
+
+#[test]
+fn input_block_list_past_the_cap_is_refused_without_allocating_and_one_at_the_cap_applies() {
+    let capture = LogCapture::start();
+    let cap = MAX_AUTHORED_LIST_LEN;
+    // Exactly at the cap: one entry in the last slot applies, after one
+    // warning for the run of holes before it.
+    let at_cap = Some(ModInputBlock {
+        commands: vec![command(cap, "jump")],
+        glyphs: ModInputGlyphs::default(),
+    });
+    assert_eq!(
+        drain_js(&format!(
+            "(() => {{ const commands = []; commands[{cap} - 1] = {{ command: 'jump' }}; return {{ input: {{ commands }} }}; }})()"
+        )),
+        at_cap
+    );
+    capture.assert_logged_once(Level::Warn, &format!("entries 1-{} are empty", cap - 1));
+    assert_eq!(warnings(&capture).len(), 1);
+    capture.clear();
+    assert_eq!(
+        drain_lua(&format!(
+            "{{ input = {{ commands = {{ [{cap}] = {{ command = 'jump' }} }} }} }}"
+        )),
+        at_cap
+    );
+    capture.assert_logged_once(Level::Warn, &format!("entries 1-{} are empty", cap - 1));
+    assert_eq!(warnings(&capture).len(), 1);
+
+    // One past the cap, and lengths an allocation sized to them could not
+    // survive, including past an int32 (which `Array::len` panics on).
+    for length in [
+        format!("{}", cap + 1),
+        "2 ** 31".to_string(),
+        "2 ** 32 - 1".to_string(),
+    ] {
+        capture.clear();
+        let block = drain_js(&format!(
+            "(() => {{ const commands = [{{ command: 'jump' }}]; commands.length = {length}; return {{ input: {{ commands }} }}; }})()"
+        ))
+        .expect("the block drains");
+        assert!(block.commands.is_empty(), "QuickJS length {length}");
+        capture.assert_logged_once(Level::Warn, "`input.commands` must be a list");
+        assert_eq!(warnings(&capture).len(), 1, "QuickJS length {length}");
+    }
+    for index in [format!("{}", cap + 1), "2147483648".to_string()] {
+        capture.clear();
+        let block = drain_lua(&format!(
+            "{{ input = {{ commands = {{ {{ command = 'jump' }}, [{index}] = {{ command = 'dash' }} }} }} }}"
+        ))
+        .expect("the block drains");
+        assert!(block.commands.is_empty(), "Luau index {index}");
+        capture.assert_logged_once(Level::Warn, "`input.commands` must be a list");
+        assert_eq!(warnings(&capture).len(), 1, "Luau index {index}");
+    }
+}
+
+#[test]
+fn input_block_wrongly_typed_entry_fields_drop_alone_with_one_warning_each() {
     let capture = LogCapture::start();
     let expected = Some(ModInputBlock {
         commands: vec![ModInputCommand {
             gamepad: Some(vec![binding("south", None, None)]),
-            ..command("jump")
+            ..command(1, "jump")
         }],
         glyphs: ModInputGlyphs::default(),
     });
     let fields = [
-        "`input.commands.jump.label` must be a string",
-        "`input.commands.jump.category` must be a string",
-        "`input.commands.jump.order` must be a number",
-        "`input.commands.jump.show` must be a boolean",
+        "`label` must be a string in `input.commands` entry 1 (`jump`); ignoring it",
+        "`category` must be a string in `input.commands` entry 1 (`jump`); ignoring it",
+        "`order` must be a number in `input.commands` entry 1 (`jump`); ignoring it",
+        "`show` must be a boolean in `input.commands` entry 1 (`jump`); ignoring it",
     ];
     assert_eq!(
         drain_js(
-            "{ input: { commands: { jump: { label: 3, category: true, order: '30', show: 'yes', gamepad: [{ input: 'south' }] } } } }"
+            "{ input: { commands: [{ command: 'jump', label: 3, category: true, order: '30', show: 'yes', gamepad: [{ input: 'south' }] }] } }"
         ),
         expected
     );
@@ -309,7 +516,7 @@ fn input_block_wrongly_typed_command_fields_drop_alone_with_one_warning_each() {
     capture.clear();
     assert_eq!(
         drain_lua(
-            "{ input = { commands = { jump = { label = 3, category = true, order = '30', show = 'yes', gamepad = { { input = 'south' } } } } } }"
+            "{ input = { commands = { { command = 'jump', label = 3, category = true, order = '30', show = 'yes', gamepad = { { input = 'south' } } } } } }"
         ),
         expected
     );
@@ -320,44 +527,129 @@ fn input_block_wrongly_typed_command_fields_drop_alone_with_one_warning_each() {
 }
 
 #[test]
+fn input_block_replaced_copy_shape_problems_log_at_info_naming_it_replaced() {
+    // The drain half of a replaced copy's trail: its shape findings log at
+    // info, without a consequence, and nothing warns. Both copies drain; the
+    // engine keeps the last.
+    let capture = LogCapture::start();
+    let expected = Some(ModInputBlock {
+        commands: vec![
+            ModInputCommand {
+                keyboard_mouse: Some(vec![binding("KeyJ", None, Some(9.0))]),
+                ..command(1, "jump")
+            },
+            command(2, "dash"),
+            ModInputCommand {
+                order: Some(4.0),
+                ..command(3, "jump")
+            },
+        ],
+        glyphs: ModInputGlyphs::default(),
+    });
+    let traces = [
+        "`order` must be a number in `input.commands` entry 1 (`jump`, replaced by entry 3)",
+        "`gamepad` must be an array of at most 4096 bindings in `input.commands` entry 1 (`jump`, replaced by entry 3)",
+    ];
+    assert_eq!(
+        drain_js(
+            "{ input: { commands: [
+                { command: 'jump', order: '30', gamepad: 'south', keyboardMouse: [{ input: 'KeyJ', threshold: 9 }] },
+                { command: 'dash' },
+                { command: 'jump', order: 4 },
+            ] } }"
+        ),
+        expected
+    );
+    for trace in traces {
+        capture.assert_logged_once(Level::Info, trace);
+    }
+    let js_infos = infos(&capture);
+    assert!(
+        js_infos
+            .iter()
+            .all(|line| !line.contains("ignoring") && !line.contains("engine default")),
+        "a replaced copy's trace states no consequence: {js_infos:?}"
+    );
+    assert_not_warned(&capture);
+    capture.clear();
+    assert_eq!(
+        drain_lua(
+            "{ input = { commands = {
+                { command = 'jump', order = '30', gamepad = 'south', keyboardMouse = { { input = 'KeyJ', threshold = 9 } } },
+                { command = 'dash' },
+                { command = 'jump', order = 4 },
+            } } }"
+        ),
+        expected
+    );
+    assert_eq!(infos(&capture), js_infos);
+    assert_not_warned(&capture);
+}
+
+#[test]
 fn input_block_device_class_that_is_not_an_array_warns_once_and_keeps_the_engine_default() {
     let capture = LogCapture::start();
     let expected = Some(ModInputBlock {
         commands: vec![ModInputCommand {
             keyboard_mouse: None,
             gamepad: Some(vec![binding("south", None, None)]),
-            ..command("jump")
+            ..command(1, "jump")
         }],
         glyphs: ModInputGlyphs::default(),
     });
+    let warning = "`keyboardMouse` must be an array of at most 4096 bindings in `input.commands` entry 1 (`jump`); the engine default applies";
     for js in [
-        "{ input: { commands: { jump: { keyboardMouse: 'Space', gamepad: [{ input: 'south' }] } } } }",
-        "{ input: { commands: { jump: { keyboardMouse: {}, gamepad: [{ input: 'south' }] } } } }",
-        "{ input: { commands: { jump: { keyboardMouse: { input: 'Space' }, gamepad: [{ input: 'south' }] } } } }",
+        "{ input: { commands: [{ command: 'jump', keyboardMouse: 'Space', gamepad: [{ input: 'south' }] }] } }",
+        "{ input: { commands: [{ command: 'jump', keyboardMouse: {}, gamepad: [{ input: 'south' }] }] } }",
+        "{ input: { commands: [{ command: 'jump', keyboardMouse: { input: 'Space' }, gamepad: [{ input: 'south' }] }] } }",
     ] {
         capture.clear();
         assert_eq!(drain_js(js), expected, "QuickJS fixture `{js}`");
-        capture.assert_logged_once(
-            Level::Warn,
-            "`input.commands.jump.keyboardMouse` must be an array of bindings",
-        );
+        capture.assert_logged_once(Level::Warn, warning);
         assert_eq!(warnings(&capture).len(), 1);
     }
     for luau in [
-        "{ input = { commands = { jump = { keyboardMouse = 'Space', gamepad = { { input = 'south' } } } } } }",
+        "{ input = { commands = { { command = 'jump', keyboardMouse = 'Space', gamepad = { { input = 'south' } } } } } }",
         // A keyed table is an object, not a list.
-        "{ input = { commands = { jump = { keyboardMouse = { input = 'Space' }, gamepad = { { input = 'south' } } } } } }",
-        // A sparse sequence is not a list.
-        "{ input = { commands = { jump = { keyboardMouse = { [1] = { input = 'Space' }, [3] = { input = 'KeyJ' } }, gamepad = { { input = 'south' } } } } } }",
+        "{ input = { commands = { { command = 'jump', keyboardMouse = { input = 'Space' }, gamepad = { { input = 'south' } } } } } }",
     ] {
         capture.clear();
         assert_eq!(drain_lua(luau), expected, "Luau fixture `{luau}`");
-        capture.assert_logged_once(
-            Level::Warn,
-            "`input.commands.jump.keyboardMouse` must be an array of bindings",
-        );
+        capture.assert_logged_once(Level::Warn, warning);
         assert_eq!(warnings(&capture).len(), 1);
     }
+}
+
+#[test]
+fn input_block_luau_device_list_with_a_gap_keeps_a_hole_for_engine_diagnosis() {
+    // A gapped device list is a list with a hole, which drains to an empty
+    // input the engine diagnoses (falling back on that class), as a JS
+    // `undefined` binding does. The drain itself stays silent.
+    let capture = LogCapture::start();
+    let expected = Some(ModInputBlock {
+        commands: vec![ModInputCommand {
+            keyboard_mouse: Some(vec![
+                binding("Space", None, None),
+                binding("", None, None),
+                binding("KeyJ", None, None),
+            ]),
+            ..command(1, "jump")
+        }],
+        glyphs: ModInputGlyphs::default(),
+    });
+    assert_eq!(
+        drain_lua(
+            "{ input = { commands = { { command = 'jump', keyboardMouse = { [1] = { input = 'Space' }, [3] = { input = 'KeyJ' } } } } } }"
+        ),
+        expected
+    );
+    assert_eq!(
+        drain_js(
+            "{ input: { commands: [{ command: 'jump', keyboardMouse: [{ input: 'Space' }, undefined, { input: 'KeyJ' }] }] } }"
+        ),
+        expected
+    );
+    assert_not_warned(&capture);
 }
 
 /// Malformed binding entries keep their slot in a form the engine diagnoses,
@@ -397,20 +689,20 @@ fn input_block_malformed_binding_entries_keep_their_slot_for_engine_diagnosis() 
     let capture = LogCapture::start();
     assert_malformed_bindings(
         drain_js(
-            "{ input: { commands: { jump: { keyboardMouse: [
+            "{ input: { commands: [{ command: 'jump', keyboardMouse: [
                 'Space',
                 { activator: 'tap' },
                 { input: 32 },
                 { input: 'Space', activator: 1 },
                 { input: 'Space', activator: 'hold', threshold: '0.3' },
                 { input: 'KeyJ', threshold: 0.5 },
-            ] } } } }",
+            ] }] } }",
         ),
         "QuickJS",
     );
     assert_malformed_bindings(
         drain_lua(
-            "{ input = { commands = { jump = { keyboardMouse = {
+            "{ input = { commands = { { command = 'jump', keyboardMouse = {
                 'Space',
                 { activator = 'tap' },
                 { input = 32 },
@@ -470,12 +762,12 @@ fn input_block_cyclic_binding_value_terminates_as_an_empty_input() {
     let expected = Some(ModInputBlock {
         commands: vec![ModInputCommand {
             keyboard_mouse: Some(vec![binding("", None, None)]),
-            ..command("jump")
+            ..command(1, "jump")
         }],
         glyphs: ModInputGlyphs::default(),
     });
     let js = eval_js(
-        "const loop = {}; loop.input = loop; ({ input: { commands: { jump: { keyboardMouse: [loop] } } } })",
+        "const loop = {}; loop.input = loop; ({ input: { commands: [{ command: 'jump', keyboardMouse: [loop] }] } })",
         |_, value| {
             let obj = Object::from_value(value).expect("fixture must evaluate to an object");
             drain_input_block_js(&obj, SCOPE).expect("an input block never rejects the manifest")
@@ -484,11 +776,52 @@ fn input_block_cyclic_binding_value_terminates_as_an_empty_input() {
     assert_eq!(js, expected);
     assert_eq!(
         drain_lua_chunk(
-            "local loop = {}; loop.input = loop; return { input = { commands = { jump = { keyboardMouse = { loop } } } } }"
+            "local loop = {}; loop.input = loop; return { input = { commands = { { command = 'jump', keyboardMouse = { loop } } } } }"
         ),
         expected
     );
     assert_not_warned(&capture);
+}
+
+#[test]
+fn input_block_aliased_lists_past_the_value_budget_warn_once_and_drain_to_none() {
+    // Every list is at the cap, but each entry reuses the same device list, so
+    // the tree holds far more values than the VM heap does.
+    let capture = LogCapture::start();
+    let js = drain_js(&format!(
+        "(() => {{ const kb = Array({MAX_AUTHORED_LIST_LEN}).fill({{ input: 'ShiftLeft' }}); const entry = {{ command: 'dash', keyboardMouse: kb, gamepad: kb }}; return {{ input: {{ commands: Array({MAX_AUTHORED_LIST_LEN}).fill(entry) }} }}; }})()"
+    ));
+    assert_eq!(js, None);
+    let expected = format!("`input` holds more than {MAX_AUTHORED_VALUES} values; ignoring it");
+    capture.assert_logged_once(Level::Warn, &expected);
+    assert_eq!(warnings(&capture).len(), 1);
+    capture.clear();
+    let luau = drain_lua_chunk(&format!(
+        "local kb = {{}}; for i = 1, {MAX_AUTHORED_LIST_LEN} do kb[i] = {{ input = 'ShiftLeft' }} end; local entry = {{ command = 'dash', keyboardMouse = kb, gamepad = kb }}; local commands = {{}}; for i = 1, {MAX_AUTHORED_LIST_LEN} do commands[i] = entry end; return {{ input = {{ commands = commands }} }}"
+    ));
+    assert_eq!(luau, None);
+    capture.assert_logged_once(Level::Warn, &expected);
+    assert_eq!(warnings(&capture).len(), 1);
+}
+
+#[test]
+fn input_block_holes_spend_the_value_budget_alike_in_both_runtimes() {
+    // A list holding one value in its last slot allocates every slot before
+    // it. QuickJS reads each hole; Luau never visits them, so its holes are
+    // charged up front, or a few aliased lists would allocate unbounded.
+    let capture = LogCapture::start();
+    let expected = format!("`input` holds more than {MAX_AUTHORED_VALUES} values; ignoring it");
+    let js = drain_js(&format!(
+        "(() => {{ const sparse = []; sparse[{MAX_AUTHORED_LIST_LEN} - 1] = {{ input: 'ShiftLeft' }}; const entry = {{ command: 'dash', keyboardMouse: sparse }}; return {{ input: {{ commands: Array(64).fill(entry) }} }}; }})()"
+    ));
+    assert_eq!(js, None);
+    capture.assert_logged_once(Level::Warn, &expected);
+    capture.clear();
+    let luau = drain_lua_chunk(&format!(
+        "local entry = {{ command = 'dash', keyboardMouse = {{ [{MAX_AUTHORED_LIST_LEN}] = {{ input = 'ShiftLeft' }} }} }}; local commands = {{}}; for i = 1, 64 do commands[i] = entry end; return {{ input = {{ commands = commands }} }}"
+    ));
+    assert_eq!(luau, None);
+    capture.assert_logged_once(Level::Warn, &expected);
 }
 
 #[test]
@@ -497,12 +830,17 @@ fn input_block_lone_surrogate_string_or_key_degrades_in_quickjs_instead_of_faili
     // other unusable value, and as a key it makes its object unusable, the
     // way Luau treats a non-UTF-8 string; the manifest never fails over it.
     let block = drain_js(
-        r#"{ input: { commands: { jump: { label: '\uD800', keyboardMouse: [{ input: 'KeyJ' }] } } } }"#,
+        r#"{ input: { commands: [{ command: 'jump', label: '\uD800', keyboardMouse: [{ input: 'KeyJ' }] }] } }"#,
     )
     .expect("the block drains");
     let [jump] = block.commands.as_slice() else {
         panic!("expected one command, got {:?}", block.commands);
     };
     assert_eq!(jump.keyboard_mouse, Some(vec![binding("KeyJ", None, None)]));
-    assert!(drain_js(r#"{ input: { commands: { '\uD800': {}, jump: {} } } }"#).is_some());
+    assert!(
+        drain_js(
+            r#"{ input: { commands: [{ command: 'jump', '\uD800': 1 }, { command: '\uD800' }] } }"#
+        )
+        .is_some()
+    );
 }

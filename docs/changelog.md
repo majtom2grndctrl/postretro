@@ -42,9 +42,24 @@ someone holding the previous version's bundle takes.
    `mask_compactions`, `mask_compaction_rollbacks`, `mask_growths` and
    `mask_peak_pool_layers` fields stay where they were. A final `partial`
    window has `pools` null.
+5. **Rewrite `input.commands` as a list,** if your mod has an `input` block.
+   The object keyed by command ID is retired: the engine warns and applies none
+   of its commands. Turn each key into a `configureCommand` call and list the
+   results, in the order you want them:
+   `commands: { dash: { label: "Dash" } }` becomes
+   `commands: [configureCommand("dash", { label: "Dash" })]`. In Luau, call
+   `Postretro.configureCommand`. List order now decides conflicts and
+   controls-panel ties in Luau too. See "Input commands and the `input` block"
+   in `docs/scripting-reference.md`.
 
 ### Added
 
+- `configureCommand(command, settings)` configures one engine command's
+  default bindings and controls-panel row, from any file. Both SDKs type the
+  command as `CommandId`, so an editor that reads the SDK types flags a
+  misspelled ID in Luau too.
+  Listing a command again overrides its earlier entry in place, logged at
+  info level.
 - `postretro map` reads maps: `ls`, `find`, `show`, `get`, `textures`,
   `stats`, `measure`, `notes`, `refs`, `diff`, `changes` and `render`. Every
   result names its object by a descriptor that survives the next save, and
@@ -67,6 +82,14 @@ someone holding the previous version's bundle takes.
 - A report is written by staged rename: a run that dies mid-write leaves any
   earlier report whole. If the final rename fails, the finished report stays as
   `<name>.<pid>.partial`, and the error names it.
+
+### Changed
+
+- A manifest field the engine reads leniently (`input`, `uiImages`,
+  `loading`, `saves`, and a map entry's `loadingTree`) is ignored, with one
+  warning, when it holds more than 65,536 values in all, counting each
+  reference to a shared list again. A list in one of them longer than 4096
+  items is reported as the wrong shape.
 
 ## 0.2.0 — 2026-12-06
 

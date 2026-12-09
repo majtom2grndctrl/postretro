@@ -11,5 +11,8 @@ pub fn drain_saves_lua(
     table: &Table,
     scope: &str,
 ) -> Result<Option<SavesManifest>, DescriptorError> {
-    Ok(resolve_saves(scope, authored_field_lua(table, "saves")?))
+    Ok(resolve_saves(
+        scope,
+        authored_field_lua(table, scope, "saves", "saves")?,
+    ))
 }

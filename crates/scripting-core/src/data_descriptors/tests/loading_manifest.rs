@@ -260,3 +260,30 @@ fn malformed_catalog_loading_tree_warns_naming_the_entry() {
         "expected a warning naming the entry, got {warnings:?}"
     );
 }
+
+#[test]
+fn loading_fields_past_the_value_budget_warn_once_each_naming_the_field() {
+    // The value budget is per field: an aliased name pool past it drops that
+    // field alone, warning with the name its other warnings use.
+    let budget = super::super::input_block::MAX_AUTHORED_VALUES;
+    let capture = LogCapture::start();
+    let js = drain_js(
+        "(() => { const names = Array(4096).fill('x'); const pool = Array(64).fill(names); return { loading: { tree: pool }, maps: [{ id: 'c', path: 'maps/c.prl', name: 'C', loadingTree: pool }] }; })()",
+    );
+    let lua = drain_lua(
+        "(function() local names = {} for i = 1, 4096 do names[i] = 'x' end local pool = {} for i = 1, 64 do pool[i] = names end return { loading = { tree = pool }, maps = { { id = 'c', path = 'maps/c.prl', name = 'C', loadingTree = pool } } } end)()",
+    );
+    for (runtime, drained) in [("QuickJS", js), ("Luau", lua)] {
+        assert_eq!(drained.1, ModLoading::default(), "{runtime}");
+        assert_eq!(drained.2, vec![Vec::<String>::new()], "{runtime}");
+    }
+    for field in ["loading", "maps[0].loadingTree"] {
+        let expected = format!("`{field}` holds more than {budget} values; ignoring it");
+        let count = warnings(&capture)
+            .iter()
+            .filter(|warning| warning.contains(&expected))
+            .count();
+        assert_eq!(count, 2, "one `{field}` warning per runtime");
+    }
+    assert_eq!(warnings(&capture).len(), 4, "{:?}", warnings(&capture));
+}

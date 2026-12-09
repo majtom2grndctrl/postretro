@@ -1445,53 +1445,200 @@ mod tests {
         assert_eq!(luau, expected);
     }
 
+    fn staged_input_block(
+        name: &str,
+        entry: &str,
+        source: &str,
+    ) -> Option<crate::runtime::ModInputBlock> {
+        let dir = temp_mod_root(name);
+        fs::write(dir.join(entry), source).unwrap();
+        let result = build_staged_manifest(&dir, 1, &StagedManifestBuildConfig::default());
+        let StagedManifestBuildStatus::Built(manifest) = result.status else {
+            panic!("expected built staged manifest, got {:?}", result.status);
+        };
+        manifest.input
+    }
+
     #[test]
     fn staged_manifest_input_block_snapshot_matches_in_both_runtimes() {
-        use crate::runtime::{ModInputBinding, ModInputBlock, ModInputCommand};
+        use crate::runtime::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
 
-        let staged_input = |name: &str, entry: &str, source: &str| {
-            let dir = temp_mod_root(name);
-            fs::write(dir.join(entry), source).unwrap();
-            let result = build_staged_manifest(&dir, 1, &StagedManifestBuildConfig::default());
-            let StagedManifestBuildStatus::Built(manifest) = result.status else {
-                panic!("expected built staged manifest, got {:?}", result.status);
-            };
-            manifest.input
-        };
-        let js = staged_input(
+        // The brief's Scripting-surface example through the SDK builders. The
+        // entries are listed `jump`, `dash`, `alt_fire`: not command-ID
+        // order, so a by-ID sort fails this snapshot.
+        let js = staged_input_block(
             "js_input_block",
             "start-script.js",
             r#"
-                globalThis.__postretroModManifest = {
-                    name: "InputMod",
-                    id: "input-mod",
-                    version: "1",
-                    input: { commands: { dash: { keyboardMouse: [{ input: "ShiftLeft", activator: "tap" }] } } },
-                };
+                const altFireHidden = configureCommand("alt_fire", { show: false });
+                const dash = configureCommand("dash", {
+                    label: "Dash", category: "MOVEMENT", order: 31,
+                    keyboardMouse: [{ input: "ShiftLeft", activator: "tap", threshold: 0.2 }],
+                    gamepad: [{ input: "left_stick_press", activator: "tap", threshold: 0.2 }],
+                });
+                const jump = configureCommand("jump", { label: "Jump", category: "MOVEMENT", order: 20 });
+                globalThis.__postretroModManifest = defineMod({
+                    name: "Neon", id: "acme.neon", version: "1.0.0",
+                    input: {
+                        commands: [jump, dash, altFireHidden],
+                        glyphs: { keyboardMouse: "ui/glyphs/kbm", xbox: "ui/glyphs/xbox",
+                                  playstation: "ui/glyphs/ps", nintendo: "ui/glyphs/nx" },
+                    },
+                });
             "#,
         );
-        let luau = staged_input(
+        let luau = staged_input_block(
             "luau_input_block",
             "start-script.luau",
             r#"
-                return {
-                    name = "InputMod",
-                    id = "input-mod",
-                    version = "1",
-                    input = { commands = { dash = { keyboardMouse = { { input = "ShiftLeft", activator = "tap" } } } } },
-                }
+                local Postretro = require("postretro")
+                local altFireHidden = Postretro.configureCommand("alt_fire", { show = false })
+                local dash = Postretro.configureCommand("dash", {
+                  label = "Dash", category = "MOVEMENT", order = 31,
+                  keyboardMouse = { { input = "ShiftLeft", activator = "tap", threshold = 0.2 } },
+                  gamepad = { { input = "left_stick_press", activator = "tap", threshold = 0.2 } },
+                })
+                local jump = Postretro.configureCommand("jump", { label = "Jump", category = "MOVEMENT", order = 20 })
+
+                return Postretro.defineMod({
+                  name = "Neon", id = "acme.neon", version = "1.0.0",
+                  input = {
+                    commands = { jump, dash, altFireHidden },
+                    glyphs = { keyboardMouse = "ui/glyphs/kbm", xbox = "ui/glyphs/xbox",
+                               playstation = "ui/glyphs/ps", nintendo = "ui/glyphs/nx" },
+                  },
+                })
+            "#,
+        );
+        let tap = |input: &str| ModInputBinding {
+            input: input.to_string(),
+            activator: Some("tap".to_string()),
+            threshold: Some(0.2),
+        };
+        let expected = Some(ModInputBlock {
+            commands: vec![
+                ModInputCommand {
+                    id: "jump".to_string(),
+                    position: 1,
+                    label: Some("Jump".to_string()),
+                    category: Some("MOVEMENT".to_string()),
+                    order: Some(20.0),
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "dash".to_string(),
+                    position: 2,
+                    label: Some("Dash".to_string()),
+                    category: Some("MOVEMENT".to_string()),
+                    order: Some(31.0),
+                    keyboard_mouse: Some(vec![tap("ShiftLeft")]),
+                    gamepad: Some(vec![tap("left_stick_press")]),
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "alt_fire".to_string(),
+                    position: 3,
+                    show: Some(false),
+                    ..ModInputCommand::default()
+                },
+            ],
+            glyphs: ModInputGlyphs {
+                keyboard_mouse: Some("ui/glyphs/kbm".to_string()),
+                xbox: Some("ui/glyphs/xbox".to_string()),
+                playstation: Some("ui/glyphs/ps".to_string()),
+                nintendo: Some("ui/glyphs/nx".to_string()),
+            },
+        });
+        assert_eq!(js, expected);
+        assert_eq!(luau, expected);
+    }
+
+    #[test]
+    fn configure_command_lowers_exactly_the_settings_given_to_the_command_named_first() {
+        use crate::runtime::{ModInputBinding, ModInputBlock, ModInputCommand};
+
+        // A visibility-only call, a bindings-only call, and a settings value
+        // carrying its own `command` key (past the type checker in TS; any
+        // table in Luau), which loses to the first argument. `unlisted` is
+        // built and never listed, so it configures nothing. Settings that are
+        // not a table degrade to none, and a positional item is dropped, in
+        // both runtimes (the drain ignores the keys a TS spread leaves).
+        let js = staged_input_block(
+            "js_configure_command",
+            "start-script.js",
+            r#"
+                const hidden = configureCommand("alt_fire", { show: false });
+                const bound = configureCommand("sprint", { gamepad: [{ input: "left_stick_press" }] });
+                const settings = { command: "jump", label: "Use" };
+                const renamed = configureCommand("use", settings);
+                const unlisted = configureCommand("reload", { label: "Never listed", show: false });
+                const bare = configureCommand("crouch");
+                const primitive = configureCommand("dash", "ShiftLeft");
+                const positional = configureCommand("fire", Object.assign(["oops"], { label: "Fire" }));
+                globalThis.__postretroModManifest = defineMod({
+                    name: "Builder", id: "builder", version: "1",
+                    input: { commands: [hidden, bound, renamed, bare, primitive, positional] },
+                });
+            "#,
+        );
+        let luau = staged_input_block(
+            "luau_configure_command",
+            "start-script.luau",
+            r#"
+                local Postretro = require("postretro")
+                local hidden = Postretro.configureCommand("alt_fire", { show = false })
+                local bound = Postretro.configureCommand("sprint", { gamepad = { { input = "left_stick_press" } } })
+                local renamed = Postretro.configureCommand("use", { command = "jump", label = "Use" })
+                local unlisted = Postretro.configureCommand("reload", { label = "Never listed", show = false })
+                local bare = Postretro.configureCommand("crouch")
+                local primitive = Postretro.configureCommand("dash", "ShiftLeft" :: any)
+                local positional = Postretro.configureCommand("fire", { "oops", label = "Fire" } :: any)
+                return Postretro.defineMod({
+                  name = "Builder", id = "builder", version = "1",
+                  input = { commands = { hidden, bound, renamed, bare, primitive, positional } },
+                })
             "#,
         );
         let expected = Some(ModInputBlock {
-            commands: vec![ModInputCommand {
-                id: "dash".to_string(),
-                keyboard_mouse: Some(vec![ModInputBinding {
-                    input: "ShiftLeft".to_string(),
-                    activator: Some("tap".to_string()),
-                    threshold: None,
-                }]),
-                ..ModInputCommand::default()
-            }],
+            commands: vec![
+                ModInputCommand {
+                    id: "alt_fire".to_string(),
+                    position: 1,
+                    show: Some(false),
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "sprint".to_string(),
+                    position: 2,
+                    gamepad: Some(vec![ModInputBinding {
+                        input: "left_stick_press".to_string(),
+                        ..ModInputBinding::default()
+                    }]),
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "use".to_string(),
+                    position: 3,
+                    label: Some("Use".to_string()),
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "crouch".to_string(),
+                    position: 4,
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "dash".to_string(),
+                    position: 5,
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "fire".to_string(),
+                    position: 6,
+                    label: Some("Fire".to_string()),
+                    ..ModInputCommand::default()
+                },
+            ],
             ..ModInputBlock::default()
         });
         assert_eq!(js, expected);

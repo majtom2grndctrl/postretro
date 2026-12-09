@@ -210,6 +210,8 @@ export type PostretroModule = {
   defineFaction: typeof(defineFaction),
   --- Build one directed faction relationship for a mod manifest.
   sentiment: typeof(sentiment),
+  --- Configure one engine command's default bindings and controls-panel presentation for a mod manifest's `input.commands`.
+  configureCommand: typeof(configureCommand),
   --- Pure identity builder for a fluid declaration in a mod manifest's `fluids`.
   defineFluid: typeof(defineFluid),
   --- Pure identity builder for a ghost style in a mod manifest's `ghostStyles`.

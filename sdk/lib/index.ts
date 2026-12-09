@@ -159,6 +159,7 @@ export {
   defineMod,
   defineFaction,
   sentiment,
+  configureCommand,
   defineFluid,
   defineGhostStyle,
   defineMapCatalog,

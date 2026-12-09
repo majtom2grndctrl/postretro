@@ -8,16 +8,21 @@
 /// engine, not here.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModInputBlock {
-    /// Commands in authored order. JS keeps object key order. Luau tables carry
-    /// no key order, so the Luau drain sorts commands by command ID.
+    /// Entries in list order, the manifest order in both runtimes. A command
+    /// may appear more than once; the engine applies its last entry in its
+    /// first entry's place.
     pub commands: Vec<ModInputCommand>,
     pub glyphs: ModInputGlyphs,
 }
 
-/// One authored command entry, keyed in the manifest by its command ID.
+/// One authored entry of `input.commands`, as `configureCommand` builds it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModInputCommand {
+    /// The entry's `command` field.
     pub id: String,
+    /// 1-based position in the authored list, counting holes and skipped
+    /// entries, so a finding names the slot the author wrote.
+    pub position: usize,
     pub label: Option<String>,
     pub category: Option<String>,
     pub order: Option<f64>,

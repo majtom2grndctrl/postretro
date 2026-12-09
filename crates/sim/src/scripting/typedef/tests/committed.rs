@@ -1059,3 +1059,22 @@ fn game_state_refs_emit_catalog_paths_and_capabilities() {
         }
     }
 }
+
+#[test]
+fn configure_command_takes_the_closed_command_set_in_both_sdks() {
+    // The Luau gain of the builder is its typed signature: an author's editor
+    // checks the command ID against `CommandId`, as TypeScript does.
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+
+    let mut r = PrimitiveRegistry::new();
+    register_all(&mut r, ScriptCtx::new());
+    assert!(
+        generate_luau(&r).contains(
+            "declare function configureCommand(command: CommandId, settings: ModInputCommandSettings?): ModInputCommand"
+        )
+    );
+    assert!(generate_typescript(&r).contains(
+        "export function configureCommand(command: CommandId, settings?: ModInputCommandSettings & { command?: never }): ModInputCommand;"
+    ));
+}

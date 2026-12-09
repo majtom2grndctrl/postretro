@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::super::input_block::AuthoredValue;
+use super::super::input_block::{AuthoredValue, classify_bounded};
 use super::super::loading_manifest::{resolve_loading, resolve_tree_pool, resolve_ui_images};
 use super::super::*;
 use super::input_block::authored_value_lua;
@@ -16,7 +16,7 @@ pub fn drain_ui_images_lua(
 ) -> Result<BTreeMap<String, String>, DescriptorError> {
     Ok(resolve_ui_images(
         scope,
-        authored_field_lua(table, "uiImages")?,
+        authored_field_lua(table, scope, "uiImages", "uiImages")?,
     ))
 }
 
@@ -24,7 +24,7 @@ pub fn drain_ui_images_lua(
 pub fn drain_loading_lua(table: &Table, scope: &str) -> Result<ModLoading, DescriptorError> {
     Ok(resolve_loading(
         scope,
-        authored_field_lua(table, "loading")?,
+        authored_field_lua(table, scope, "loading", "loading")?,
     ))
 }
 
@@ -37,14 +37,17 @@ pub(crate) fn loading_tree_from_lua(
     Ok(resolve_tree_pool(
         scope,
         &format!("{path}.loadingTree"),
-        authored_field_lua(table, "loadingTree")?,
+        authored_field_lua(table, scope, "loadingTree", &format!("{path}.loadingTree"))?,
     ))
 }
 
+/// Luau twin of [`authored_field_js`].
 pub(super) fn authored_field_lua(
     table: &Table,
+    scope: &str,
     field: &str,
+    name: &str,
 ) -> Result<AuthoredValue, DescriptorError> {
     let raw: LuaValue = table.get(field).map_err(lua_err)?;
-    authored_value_lua(raw, 0)
+    classify_bounded(scope, name, |budget| authored_value_lua(raw, 0, budget))
 }

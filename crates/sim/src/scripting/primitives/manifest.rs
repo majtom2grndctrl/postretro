@@ -600,8 +600,8 @@ fn register_input_types(registry: &mut PrimitiveRegistry) {
         )
         .finish();
     registry
-        .register_type("ModInputCommand")
-        .doc("Author settings for one command. Every field is optional.")
+        .register_type("ModInputCommandSettings")
+        .doc("Author settings for one command, as `configureCommand` takes them. Every field is optional.")
         .field(
             "label?",
             "String",
@@ -634,11 +634,11 @@ fn register_input_types(registry: &mut PrimitiveRegistry) {
         )
         .finish();
     registry
-        .register_type("ModInputCommands")
-        .doc("Command settings keyed by command ID. Commands left out keep their engine defaults.")
+        .register_type("ModInputCommand")
+        .doc("One entry of `input.commands`: a command's settings and the command they configure. Build it with `configureCommand`, or write the object directly.")
         .alias(
-            "Partial<Record<CommandId, ModInputCommand>>",
-            "{ [string]: ModInputCommand }",
+            "ModInputCommandSettings & { command: CommandId }",
+            "ModInputCommandSettings & { command: CommandId }",
         )
         .finish();
     registry
@@ -654,8 +654,8 @@ fn register_input_types(registry: &mut PrimitiveRegistry) {
         .doc("The game's commands, default bindings, and glyph art. Each command and device class is validated on its own: an unknown command ID, unknown input, refused activator, or a default leaving `nav_confirm`, `nav_cancel`, or `nav_menu` unbound is diagnosed, and that command and device class fall back to the engine default.")
         .field(
             "commands?",
-            "ModInputCommands",
-            "Command settings keyed by command ID. Optional; omission leaves every command on its engine defaults.",
+            "Vec<ModInputCommand>",
+            "Command entries, usually built by `configureCommand`. List order is manifest order: of two conflicting entries the later is unbound, and controls-panel rows with equal `order` list in list order. A command listed again replaces its earlier entry in that entry's place, logged at info. A non-list applies no author commands; a malformed entry or a hole is skipped with a warning. Optional; omission leaves every command on its engine defaults.",
         )
         .field(
             "glyphs?",
@@ -1089,6 +1089,7 @@ mod tests {
         let _shape_anchor = ModInputBlock {
             commands: vec![ModInputCommand {
                 id: String::new(),
+                position: 0,
                 label: None,
                 category: None,
                 order: None,
@@ -1112,7 +1113,7 @@ mod tests {
         for (name, expected_fields) in [
             ("ModInput", ["commands?", "glyphs?"].as_slice()),
             (
-                "ModInputCommand",
+                "ModInputCommandSettings",
                 [
                     "label?",
                     "category?",
@@ -1141,6 +1142,21 @@ mod tests {
             };
             let names: Vec<&str> = fields.iter().map(|field| field.name).collect();
             assert_eq!(names, expected_fields);
+        }
+        // `ModInputCommand::id` is the entry's `command`, typed by the closed
+        // command set in both SDKs.
+        let entry = registry
+            .iter_types()
+            .find(|registered| registered.name == "ModInputCommand")
+            .expect("ModInputCommand must be registered");
+        let TypeShape::Alias { typescript, luau } = &entry.shape else {
+            panic!("ModInputCommand must be an alias, got {:?}", entry.shape);
+        };
+        for spelling in [typescript, luau] {
+            assert_eq!(
+                *spelling,
+                "ModInputCommandSettings & { command: CommandId }"
+            );
         }
     }
 }

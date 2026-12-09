@@ -136,9 +136,7 @@ impl Links {
             let mut instances = Vec::new();
             for root in roots {
                 let source = view.groups[root].source;
-                nested |= view
-                    .enclosing_groups(ObjectId::Group(root))
-                    .any(has_link);
+                nested |= view.enclosing_groups(ObjectId::Group(root)).any(has_link);
                 let mut members = vec![source];
                 for (entity, held) in view.entities.iter().enumerate() {
                     if view

@@ -26,6 +26,8 @@ mod remove_tests;
 mod session;
 mod set;
 #[cfg(test)]
+mod style_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use std::fmt::Write as _;

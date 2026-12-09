@@ -1844,7 +1844,8 @@ export type AttackModeRoute =
 --- which the weapon must list. `is(mode)` tests whether the player's active
 --- weapon is in `mode`: the evaluated player in a player-event condition, this
 --- machine's player in a local read. False with an empty hand or a weapon
---- listing no modes; a mode no weapon lists fails install.
+--- listing no modes. A condition naming a mode no weapon lists does not
+--- install, and the log names the mode.
 export type AttackModeRoutes = {
   cycle: () -> AttackModeRoute,
   select: (mode: AttackMode) -> AttackModeRoute,

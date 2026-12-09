@@ -1094,7 +1094,7 @@
     cycle(): AttackModeRoute;
     /** Apply `mode`, which the weapon must list. Selecting the current mode does nothing. */
     select(mode: AttackMode): AttackModeRoute;
-    /** Whether the player's active weapon is in `mode`: the evaluated player in a player-event condition, this machine's player in a local read such as a crossing or HUD binding. False with an empty hand or a weapon listing no modes. A mode no weapon lists fails install. */
+    /** Whether the player's active weapon is in `mode`: the evaluated player in a player-event condition, this machine's player in a local read such as a crossing or HUD binding. False with an empty hand or a weapon listing no modes. A condition naming a mode no weapon lists does not install, and the log names the mode. */
     is(mode: AttackMode): BoolRef;
   }>;
   /** Alt-fire routes: `secondary: attackMode.cycle()` or `secondary: attackMode.select(mode)`; `attackMode.is(mode)` in a condition. */

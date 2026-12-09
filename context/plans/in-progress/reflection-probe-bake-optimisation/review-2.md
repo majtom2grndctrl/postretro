@@ -70,3 +70,9 @@ Undoing an edit or switching branch no longer serves the pre-edit parts: each pr
 3. Finding 4: name the share report in the counsel notes, or drop it from the entry.
 4. `ip-check.md`: mark capture reach retired, and add a '451 cross-reference or counsel question for the share table.
 5. Undo cost: accept and document, or keep one previous generation of parts.
+
+## Fix loop 2 (2026-12-09)
+
+Owner decisions recorded in `plan.md` (Owner decisions after review panel 2). Fixed: finding 2 (stage-end removal of a snapshot once every set read under it is re-filed and no probe kept its set unread; residual: a set under a ray key no probe of this build has can lose its snapshot, locality only), 4 (counsel notes name the share report, per stored slot, by rank), 5 (dated notes in `index.md`), 6 (stamp means "valid at"), 7 (README tokens), the twins nit (retry under current keys), filing repair on a direct hit (`refile`), no removals after a failed put, `file` before re-stamp, a corrupt-filing warning, the test nits and the comment drift; `ip-check.md` marks reach retired and adds counsel question 7 ('451). Not done: home key from the filing — unsafe (records at G0 with a fresh G1 entry can judge clean against a revert G2 and serve wrong bytes); documented on `serve_judged`. No write-failure seam exists, so the failed-put path has no test.
+- **Gate:** the `prl-build` bin suite passes (3338, 46 ignored), the fence and tile gates pass, clippy `-D warnings` clean for the compiler, level-format and cli crates, fmt clean.
+- **Landing docs to add:** stage-end snapshot removal and its residual, filing repair on a direct hit.

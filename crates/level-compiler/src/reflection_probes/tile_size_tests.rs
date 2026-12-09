@@ -67,7 +67,7 @@ fn the_tile_size_keys_the_stage() {
                 &room,
                 &pool(),
                 ProbeTile::authored(edge).unwrap(),
-                |inputs| super::tests::probe_key_of(inputs),
+                super::tests::probe_key_of,
             )
         })
         .collect();

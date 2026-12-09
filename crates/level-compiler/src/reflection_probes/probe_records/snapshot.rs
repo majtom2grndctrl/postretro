@@ -5,9 +5,9 @@
 // the shape of SH's baseline triangles. No lighting, texture or per-light
 // value.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::cache::{CacheKey, ProbePart, StageCache};
 use crate::geometry::{GeometryResult, StableFaceId, StableTriangleId};
@@ -104,7 +104,7 @@ pub(in crate::reflection_probes) struct StampDiff {
 /// How a record set's stamp stands against this build's geometry.
 #[derive(Clone)]
 pub(in crate::reflection_probes) enum Stamp {
-    /// Traced against this build's geometry: nothing changed.
+    /// Valid at this build's geometry: nothing changed.
     Current,
     /// Traced against an earlier geometry, whose snapshot read back.
     Since(Arc<StampDiff>),
@@ -201,7 +201,8 @@ fn decode(bytes: &[u8]) -> Option<Vec<TriangleBox>> {
 
 /// One build's snapshots: the current one, filed once before the first
 /// record set stamped with it and refreshed at stage end, and each earlier
-/// stamp a record set names, read and diffed once.
+/// stamp a record set names, read and diffed once, then removed at stage
+/// end once no record set can still name it.
 #[derive(Default)]
 pub(in crate::reflection_probes) struct Snapshots {
     filed: OnceLock<bool>,
@@ -209,6 +210,22 @@ pub(in crate::reflection_probes) struct Snapshots {
     /// filed: the current snapshot then outlives the stage's record parts.
     current_used: AtomicBool,
     stamps: Mutex<HashMap<[u8; 32], Arc<OnceLock<Stamp>>>>,
+    /// Per earlier stamp whose snapshot read back, the ray keys of the
+    /// record sets read under it.
+    read_under: Mutex<HashMap<[u8; 32], HashSet<[u8; 32]>>>,
+    /// The ray keys whose record sets this build filed under its own stamp.
+    refiled: Mutex<HashSet<[u8; 32]>>,
+    /// Whether a probe of this build kept a record set unread: served from
+    /// its entry, or priced off. Its stamp is unknown, so no earlier
+    /// snapshot is removed.
+    unread: AtomicBool,
+}
+
+/// `mutex`'s guard, through a poisoned lock.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// File `current`'s snapshot unless it is on disk, refreshing it if so:
@@ -261,15 +278,61 @@ impl Snapshots {
             self.current_used.store(true, Ordering::Relaxed);
             return Stamp::Current;
         }
-        let slot = self
-            .stamps
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .entry(stamp)
-            .or_default()
-            .clone();
+        let slot = locked(&self.stamps).entry(stamp).or_default().clone();
         slot.get_or_init(|| Self::read(cache, current, &stamp))
             .clone()
+    }
+
+    /// Note that the record set under `ray_key` was read under the earlier
+    /// `stamp`, whose snapshot read back.
+    pub(in crate::reflection_probes) fn note_read(&self, stamp: [u8; 32], ray_key: &CacheKey) {
+        locked(&self.read_under)
+            .entry(stamp)
+            .or_default()
+            .insert(*ray_key.digest_bytes());
+    }
+
+    /// Note that the record set under `ray_key` is on disk under this
+    /// build's stamp.
+    pub(in crate::reflection_probes) fn note_refiled(&self, ray_key: &CacheKey) {
+        locked(&self.refiled).insert(*ray_key.digest_bytes());
+    }
+
+    /// Whether this build filed the record set under `ray_key` under its own
+    /// stamp: a twin probe of the same ray key may have.
+    pub(in crate::reflection_probes) fn refiled(&self, ray_key: &CacheKey) -> bool {
+        locked(&self.refiled).contains(ray_key.digest_bytes())
+    }
+
+    /// Note that a probe of this build kept a record set it did not read.
+    pub(in crate::reflection_probes) fn note_unread(&self) {
+        self.unread.store(true, Ordering::Relaxed);
+    }
+
+    /// At stage end, after every record read and write: remove each earlier
+    /// snapshot this build read once no record set of this map can still
+    /// carry its stamp. That holds only when every probe read its record
+    /// set (none served from its entry or priced off, whose sets' stamps are
+    /// unknown) and every set read under the stamp was filed again under
+    /// this build's (a failed write or a broken set leaves it as it was). So
+    /// a geometry edit leaves one snapshot, not one per edit.
+    ///
+    /// Residual: a set under a ray key no probe of this build has keeps its
+    /// stamp unseen: a ray key an edit moved (box fit, a bound face, a
+    /// contact brush), a removed probe, or another map sharing the cache
+    /// whose geometry once matched this one's. Losing its snapshot costs
+    /// that set's probe locality (it captures whole, as for a lost
+    /// snapshot), never bytes.
+    pub(in crate::reflection_probes) fn remove_superseded(&self, cache: &StageCache) {
+        if self.unread.load(Ordering::Relaxed) {
+            return;
+        }
+        let refiled = locked(&self.refiled);
+        for (stamp, read) in locked(&self.read_under).iter() {
+            if read.iter().all(|ray_key| refiled.contains(ray_key)) {
+                cache.remove_superseded_probe_part(ProbePart::Geometry, &snapshot_key(stamp));
+            }
+        }
     }
 
     fn read(cache: &StageCache, current: &CurrentGeometry, stamp: &[u8; 32]) -> Stamp {

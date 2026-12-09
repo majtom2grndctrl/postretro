@@ -540,6 +540,7 @@ fn hits_at_one_distance_go_to_the_smaller_stable_triangle_kept_skipped_or_ignore
             (None, Some(second)),
             "{triangles:?}"
         );
-    } // The same triangle wins whichever index the file gives it.
+    }
+    // The same triangle wins whichever index the file gives it.
     assert_eq!(winners[0], winners[1]);
 }

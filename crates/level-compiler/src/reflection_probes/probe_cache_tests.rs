@@ -211,8 +211,16 @@ fn tile_size_round_trip() {
     let other = at(256, Some(&cache));
     assert_eq!(split(&other), (0, 2), "another size misses");
     assert_eq!(bytes(&other), bytes(&at(256, None)));
+    let records_before = cache.probe_part_tally(ProbePart::Records).reads;
     let back = at(128, Some(&cache));
     assert_eq!(split(&back), (2, 0), "the first size's entries hit");
+    // Every probe hits its entry directly, so the switched-back build reads
+    // no record set at all, and so none written at the other tile size.
+    assert_eq!(
+        cache.probe_part_tally(ProbePart::Records).reads,
+        records_before,
+        "no record read on the way back"
+    );
     assert_eq!(bytes(&back), bytes(&first));
     assert_eq!(bytes(&back), bytes(&at(128, None)));
 }
@@ -373,7 +381,7 @@ fn partial_warm_progress_at_each_tile_size() {
 
 /// One worker and one permit: probes run a window of one, parts publish in
 /// probe order.
-fn one_worker<R: Send>(f: impl FnOnce(&BakeControl) -> R + Send) -> R {
+pub(super) fn one_worker<R: Send>(f: impl FnOnce(&BakeControl) -> R + Send) -> R {
     let progress = StageProgress::indeterminate();
     let control = BakeControl::new(Arc::new(Governor::new(1, false)), &progress);
     rayon::ThreadPoolBuilder::new()
@@ -501,7 +509,7 @@ fn edge_no_probes_writes_no_entry() {
     let (dir, cache) = fresh_cache();
     let outcome = warm(&room, &volumes(Vec::new()), &cache);
     assert!(outcome.section.is_none());
-    for part in [ProbePart::Entry, ProbePart::Summary, ProbePart::Records] {
+    for part in ProbePart::ALL {
         assert!(part_files(dir.path(), part).is_empty(), "{part:?}");
         assert_eq!(cache.probe_part_tally(part), Default::default(), "{part:?}");
     }
@@ -582,7 +590,9 @@ fn box_fit_edit_recaptures() {
 // equals `--release`, which opens no stage cache, glossy probes included:
 // a glossy floor's probe and a pool's. No bake fidelity reaches the stage,
 // so `low` and `high` share these inputs; `probe_fidelity_tests` builds
-// both through the pipeline.
+// both through the pipeline. This test never sets a fidelity: cached equals
+// uncached at the stage, which is the `high`-vs-`--release` claim only
+// because the stage has no fidelity input.
 #[test]
 fn interactive_high_equals_release_glossy() {
     let mut room = rooms(2);

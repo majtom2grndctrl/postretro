@@ -149,7 +149,7 @@ pub(super) struct SegmentOracle {
 /// brute force against every changed triangle's padded box, with no tree.
 /// A primary segment runs from the capture point to its hit or fill, or
 /// without end for a miss or a leak guard, which matches production's
-/// `primary_bound` because probes capture at full reach.
+/// `primary_bound`, where a miss or leak guard is unbounded.
 pub(super) fn segment_oracle(
     before: &LitFloorRoom,
     after: &GeometryResult,

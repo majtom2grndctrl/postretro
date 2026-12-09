@@ -22,7 +22,7 @@ When this is done:
   - Each probe's capture, with its encoded mip chain, is its own entry, keyed on its placement and on the stable-identity content of what its rays and shading reach.
   - A warm interactive build is byte-identical to a cold one at the same flags, with no higher-fidelity entries cached. This is the mover fidelity rule (`build_pipeline.md` §Build Cache, Bake fidelity). `--release` never reads the cache.
   - This reverses two `plans/done/local-edit-warm-builds` rulings, the stage's *Exempt* status and its index tie-breaks. That brief deferred both to the brief that raises tile size.
-- **Capture ties on stable identity.** Closest-hit, fill and excluded-hull exit ties break on stable identity (`build_pipeline.md` §Build Cache, Stable identity, extended to brushes and brush sides). A re-save or a distant edit then moves no probe's tiles. SDF light selection keeps its light-order tie, because it mirrors the runtime's selection.
+- **Capture ties on stable identity.** Closest-hit, fill and excluded-hull exit ties break on stable identity (`build_pipeline.md` §Build Cache, Stable identity, extended to brushes and brush sides). A re-save or a distant edit then moves no probe's tiles. SDF light selection keeps its light-order tie, because it mirrors the runtime's selection. *Residual recorded 2026-12-09: a distant edit can still move probes when it changes which face leads a glossy facing; see `plan.md`, Owner decisions after review panel 2.*
 - **Hit-face summary always, records where they fit** (owner).
   - Every entry keeps a summary of the faces its rays hit or fill from, by stable identity. Its size follows the faces in view, not tile area.
   - A light-only edit invalidates every probe whose summary faces could read a changed input. The compiler derives those inputs from the faces when it compares builds: lightmap blocks and emissive volumes exactly, SDF chunk cells and SH slots by face bounds. The slight superset keeps the summary inside the IP fence (owner, `ip-check.md`).
@@ -30,8 +30,8 @@ When this is done:
   - Records let a light edit re-shade a probe: its shadow rays re-trace, its primary rays do not. They also confine a geometry edit to the rays whose segments cross a changed triangle's padded box. Each probe's records are priced against the probe budget before tracing.
   - A record is one primary ray's outcome (IP fences). Distance is recomputed, never stored.
   - Probe entries, summaries and records form their own cache category (owner). Its budget is `--reflection-probe-cache-max-size`, default 8 GiB, outside `--cache-max-size` and the SH ray-record ceiling. Within it, records evict before entries and summaries.
-  - The probe is the unit of every part (owner). Each probe keeps one entry, one summary and at most one record set, never split by face or row. Each part evicts whole. Every invalidated probe reads all its records, so a finer split saves no read and adds torn states.
-  - A probe without records takes geometry locality from its reach-scoped key. Every path ends in the same bytes.
+  - The probe is the unit of every part (owner). Each probe keeps one entry, one summary and at most one record set, never split by face or row. Each part evicts whole. Every invalidated probe reads all its records, so a finer split saves no read and adds torn states. *Since fix loop 1 a fourth per-probe part, a filing (two key digests), names where the summary and entry were filed; see `review-1.md`.*
+  - A probe without records takes geometry locality from its reach-scoped key. Every path ends in the same bytes. *Superseded 2026-12-09: capture reach is retired, so such a probe re-captures whole on any geometry edit; see `plan.md`, Owner ruling: retire capture reach.*
   - Only a geometry edit takes the cold path, past a dense-change cutoff, as the existing geometry cutoffs do (`reach_geometry::DenseSignal`). A light edit never does: re-shading costs less than capture (`research.md` §Cost), and retuning a light every probe sees is the loop this brief speeds up (owner).
   - When the section's colour mip count rises, each probe re-shades from its records, or re-captures without them. When it falls to one, cached chains are served truncated to mip 0, which is exact (owner).
 - **IP fences (owner signed off 2026-12-07, `ip-check.md`):**
@@ -41,8 +41,8 @@ When this is done:
   - Re-shade runs only in the compiler, and its output equals a cold capture.
   - Records and summaries never reach the PRL or the engine. Tiles are fixed after compile.
   - An affected probe's tile is rewritten whole within one compile, never spread across compiles or scheduled per face.
-  - Effective reach depends only on the author value and the probe's own box. No camera, player or runtime state enters it.
-  - An entry holds its probe's whole encoded tiles. No entry or record holds lighting results per surface point or per light, or their inputs. Reuse is decided by key digests in the compiler, never on the GPU (US8633927B2, active to about 2027-06).
+  - Effective reach depends only on the author value and the probe's own box. No camera, player or runtime state enters it. *Superseded 2026-12-09: capture reach is retired; see `plan.md`, Owner ruling: retire capture reach.*
+  - An entry holds its probe's whole encoded tiles. No entry or record holds lighting results per surface point or per light, or their inputs. Reuse is decided by key digests in the compiler, never on the GPU (US8633927B2, active to about 2027-06). *Amended 2026-12-08: entries also cache the probe's share table, kept in `EntryShare`; see `plan.md`, Owner ruling: share table in probe entries.*
 - **Capture reach is part of bake fidelity `low`** (owner). It is the second approximation `low` carries, after mover bounce. Interactive `high` still equals `--release`. *Superseded 2026-12-09: capture reach is retired; see `plan.md`, Owner ruling: retire capture reach.*
   - At `low`, capture reach clips primary rays. Reach 0 means full reach.
   - `high` and `--release` capture full reach. The reach flag beside either is a usage error, and recipes may not name it.

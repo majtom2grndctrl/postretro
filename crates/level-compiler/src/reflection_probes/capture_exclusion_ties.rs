@@ -19,8 +19,8 @@ impl ProbeExclusion<'_> {
     /// the ray grazes within τ name either hull; exclusion must not trust
     /// that winner. A hull is tied when, with the hulls already found
     /// ignored, the next skipped hit names it within τ
-    /// (`TRACER_TOLERANCE_METERS`) along the ray of `skipped`. The tracer runs again only when another excluded
-    /// hull lies within τ of the hit point.
+    /// (`TRACER_TOLERANCE_METERS`) along the ray of `skipped`. The tracer runs
+    /// again only when another excluded hull lies within τ of the hit point.
     pub(super) fn tied_slots(
         &self,
         tracer: &SceneTracer<'_>,

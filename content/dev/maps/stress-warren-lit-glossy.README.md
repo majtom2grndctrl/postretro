@@ -8,11 +8,14 @@ match the source map, so hand-placed content and every brush index carry over.
 
 ## How it was made
 
-A script rewrote texture names in place, one fixed glossy name per source
+A rename pass rewrote texture names in place, one fixed glossy name per source
 name, and touched nothing else: planes, texture axes, scales and entities are
 byte-identical. Each glossy texture has both `_p` and `_s` siblings, so its
 texels pass the reflection floor. The source map's `50-free-textures` names
-map as follows (the same table serves both glossy maps):
+map as follows (the same table serves both glossy maps). The table lists
+source names without the pack prefix: the source maps spell each as
+`50-free-textures/<name>`, and the glossy maps spell each glossy name as
+it appears in the table, `test/<name>`.
 
 | Source | Glossy |
 |---|---|
@@ -31,8 +34,9 @@ map as follows (the same table serves both glossy maps):
 faces highlight only. The committed glossy map is a copy of
 `stress-warren-lit.map` with the table's renames applied; no swap script is
 committed. To pick up a later change to the source map, copy the source map
-over the glossy one, then find-and-replace each source texture name in the
-table with its glossy name. Rebuild and check that the
+over the glossy one, then find-and-replace each whole source token
+(`50-free-textures/<name>`, prefix included) with the whole glossy token in
+the table's right column (`test/<name>`). Rebuild and check that the
 `[ReflectionProbes] glossy census:` line still reports probes.
 
 ## Build

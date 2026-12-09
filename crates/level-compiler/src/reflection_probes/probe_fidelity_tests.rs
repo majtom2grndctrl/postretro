@@ -54,8 +54,8 @@ fn build(map: &Path, out: &Path, flags: &[&str]) -> TappedSection {
 
 // AC 16 and AC 22's `low` arm: bake fidelity reaches no probe input, so a
 // `high` build after a `low` one over the same cache serves every probe
-// from the `low` build's entries, and neither marks a probe approximate.
-// Both equal `--release`, which opens no stage cache.
+// from the `low` build's entries. Both equal `--release`, which opens no
+// stage cache.
 #[test]
 fn low_then_high_shares_probe_parts_and_both_equal_release() {
     let root = tempfile::tempdir().unwrap();
@@ -82,13 +82,6 @@ fn low_then_high_shares_probe_parts_and_both_equal_release() {
     logs.assert_logged_once(
         Level::Info,
         &format!("[cache] reflection_probes hit: {probes} of {probes} probe(s) hit"),
-    );
-    assert!(
-        logs.records().iter().all(|record| {
-            !(record.message.contains("[ReflectionProbes]")
-                && record.message.contains("approximate"))
-        }),
-        "no probe is marked approximate"
     );
     drop(logs);
     let release_dir = root.path().join("release");

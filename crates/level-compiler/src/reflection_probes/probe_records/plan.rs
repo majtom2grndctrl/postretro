@@ -61,7 +61,7 @@ pub(in crate::reflection_probes) enum Plan {
     Served(Box<Served>),
     /// Capture whole, writing records when admitted.
     Capture(CaptureWhy),
-    /// Re-shade from records traced against this build's geometry.
+    /// Re-shade from records valid at this build's geometry.
     Reshade(RecordedProbe),
     /// Judge records traced against an earlier geometry, or whose summary
     /// is lost, then serve or re-shade. `summary_hit`: the summary under this
@@ -87,10 +87,14 @@ impl ProbeCache<'_> {
     }
 
     fn plan_of(&self, index: usize, lookup: &Lookup) -> Plan {
+        // A probe that keeps its record set unread may hold it at any
+        // earlier stamp: no earlier snapshot is removed this build.
         if let Some(served) = self.serve(lookup) {
+            self.snapshots.note_unread();
             return Plan::Served(Box::new(served));
         }
         if !self.admission.admits(index) {
+            self.snapshots.note_unread();
             return Plan::Capture(CaptureWhy::PricedOff);
         }
         let Some(bytes) = self
@@ -104,6 +108,9 @@ impl ProbeCache<'_> {
             return Plan::Capture(CaptureWhy::Lost);
         };
         let stamp = self.snapshots.stamp(self.cache, &self.current, set.stamp);
+        if matches!(stamp, Stamp::Since(_)) {
+            self.snapshots.note_read(set.stamp, &lookup.ray_key);
+        }
         let summary_hit = lookup.summary.is_some();
         match &stamp {
             Stamp::Lost => Plan::Capture(CaptureWhy::Lost),

@@ -181,11 +181,31 @@ mod tests {
         ];
         assert_ne!(faces[3].normal, faces[4].normal);
         let forward = Facings::assign(&faces);
-        let mut reversed = faces;
-        reversed.reverse();
-        let mut backward = Facings::assign(&reversed);
-        backward.reverse();
-        assert_eq!(forward, backward);
+        // Every order of the faces, by Heap's algorithm over indices.
+        let mut order = [0usize, 1, 2, 3, 4];
+        let mut counters = [0usize; 5];
+        let mut checked = 1;
+        let check = |order: &[usize; 5]| {
+            let shuffled = order.map(|i| faces[i]);
+            let assigned = Facings::assign(&shuffled);
+            for (slot, &i) in order.iter().enumerate() {
+                assert_eq!(assigned[slot], forward[i], "face {i} in order {order:?}");
+            }
+        };
+        let mut i = 0;
+        while i < order.len() {
+            if counters[i] < i {
+                order.swap(if i % 2 == 0 { 0 } else { counters[i] }, i);
+                check(&order);
+                checked += 1;
+                counters[i] += 1;
+                i = 0;
+            } else {
+                counters[i] = 0;
+                i += 1;
+            }
+        }
+        assert_eq!(checked, 120);
         // The content-least face of each facing sets its frame.
         let chain = Facing::Other(PlaneBasis::new(tilt(0.8)));
         assert_eq!(forward[..3], [chain; 3]);

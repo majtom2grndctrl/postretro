@@ -26,16 +26,18 @@ const PROBE_DIR: &str = "reflection-probes";
 pub(crate) enum ProbePart {
     /// The probe's whole encoded output: its colour chain with the chain's
     /// mip count and the prefilter key bytes its later mips were made under,
-    /// its distance tile, and its share table (`EntryShare`).
+    /// its distance tile, and its share table with the share report used for
+    /// the build log (`EntryShare` holds both).
     Entry,
-    /// The stable ids of the faces its rays hit or fill from.
+    /// The stable ids of the faces its rays hit, read through the leak guard, or fill from.
     Summary,
     /// Its primary rays' outcomes. Evicted first.
     Records,
     /// One build's static triangles by stable identity and box, shared by
     /// every record set stamped with that build's geometry: what a later
     /// build diffs a record set's rays against. Geometry only. Evicted with
-    /// the records.
+    /// the records; removed at stage end once a build re-stamps every set
+    /// that named it.
     Geometry,
     /// Under the probe's ray key, the geometry stamp and derived-input
     /// digest its summary and entry were last filed under: key digests

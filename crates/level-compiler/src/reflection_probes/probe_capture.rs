@@ -112,8 +112,8 @@ enum Source {
     /// Trace every ray, recording each when `record`.
     Trace { record: bool, why: CaptureWhy },
     /// Rebuild from records, tracing `retrace` (ascending) again; record
-    /// every ray when `rewrite`, as the records were traced against an
-    /// earlier geometry.
+    /// every ray when `rewrite`: re-file the records under this build's
+    /// stamp, as they were stamped at an earlier geometry. Not a re-trace.
     Records {
         records: RecordedProbe,
         retrace: Vec<u32>,
@@ -326,7 +326,9 @@ pub(super) fn capture_probes(
 /// Judge the window's probes whose plan asks it, rows in parallel, and turn
 /// every plan into a slot: served, or a work item the window shades. A
 /// probe whose summary missed and whose judgement is clean serves the entry
-/// filed under its records' stamp; any other judged probe re-shades,
+/// filed under its records' stamp, or under this build's keys when a twin
+/// of the same ray key moved it there earlier in the window, so a twin
+/// never re-shades for sharing a window; any other judged probe re-shades,
 /// re-tracing the rays its judgement names. Records judged against an
 /// earlier stamp file again under this build's, whatever the verdict: a
 /// kept ray's primary segment crossed no change, so its record names what

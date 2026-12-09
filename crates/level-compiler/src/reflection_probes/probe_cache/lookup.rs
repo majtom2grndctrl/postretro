@@ -139,12 +139,17 @@ impl<'a> ProbeCache<'a> {
 
     /// The probe's entry, served at the section's colour mip count. A hit
     /// refreshes the entry and summary it read, and the filing that names
-    /// them, so the three age together.
+    /// them, so the three age together. A filing missing or naming other
+    /// keys (a build stopped before its filing write, or a cache from before
+    /// filings) is filed again naming these, and what it named removed.
     pub(in crate::reflection_probes) fn serve(&self, lookup: &Lookup) -> Option<Served> {
         let (key, derived) = lookup.entry.as_ref()?;
         let (served, _) = self.serve_entry(key, derived)?;
-        self.cache
-            .touch_probe_part(ProbePart::Filing, &lookup.ray_key);
+        let filing = Filing {
+            stamp: self.current.stamp(),
+            derived: derived.digest,
+        };
+        self.refile(lookup, key, filing, None);
         Some(served)
     }
 
@@ -198,7 +203,8 @@ impl<'a> ProbeCache<'a> {
     /// snapshot), its entry under the inputs its summary derives, and its
     /// summary, from the `faces` its rays shaded; then its filing, and the
     /// removal of the summary and entry its previous filing named where this
-    /// build's keys moved them (see [`Self::file`]).
+    /// build's keys moved them (see [`Self::file`]), unless the entry or
+    /// summary write failed.
     pub(in crate::reflection_probes) fn store(
         &self,
         lookup: &Lookup,
@@ -238,8 +244,19 @@ impl<'a> ProbeCache<'a> {
     /// summary rebuilt from the `faces` its judged rays shade: a probe whose
     /// records an edit does not reach. Its parts then move to this build's
     /// keys, so the next build finds them without reading records and no
-    /// copy is left behind: the records re-stamped with this build's
-    /// geometry, and the entry and summary filed under its identity.
+    /// copy is left behind: the entry and summary filed under its identity,
+    /// then the records re-stamped with this build's geometry. Filed first,
+    /// so a build stopped between them leaves the next one a direct hit.
+    ///
+    /// When that entry is gone, the one under this build's keys serves: a
+    /// twin probe of the same ray key judged earlier in the window moved it
+    /// there (and filed everything), or a stopped build did.
+    ///
+    /// The entry's home comes from the records' stamp, never the filing's:
+    /// an entry filed under a later stamp than its records' (records priced
+    /// off, or not re-stamped) was shaded at a geometry the judge never
+    /// compared: had an edit reached the probe there and been undone since,
+    /// it would serve wrong.
     pub(in crate::reflection_probes) fn serve_judged(
         &self,
         lookup: &Lookup,
@@ -257,21 +274,33 @@ impl<'a> ProbeCache<'a> {
             &IdentityScene::identity(&lookup.ray_key, &home.stamp),
             &home.derived,
         );
-        let (served, bytes) = self.serve_entry(&home_key, &derived)?;
         let moved = records.stamp != self.current.stamp();
-        if moved {
-            // The judge found every ray as recorded, and a record names its
-            // triangle and sides by stable identity: under this build's
-            // stamp each names what a fresh trace here would.
+        if let Some((served, bytes)) = self.serve_entry(&home_key, &derived) {
+            let filed = self.file(
+                lookup,
+                &summary,
+                &derived,
+                moved.then_some(bytes.as_slice()),
+                Some(home),
+            );
+            if filed && moved {
+                // The judge found every ray as recorded, and a record names
+                // its triangle and sides by stable identity: under this
+                // build's stamp each names what a fresh trace here would.
+                self.put_records(&lookup.ray_key, records);
+            }
+            return Some(served);
+        }
+        if !moved {
+            return None;
+        }
+        let now = entry_key(&lookup.identity, &derived.digest);
+        let (served, _) = self.serve_entry(&now, &derived)?;
+        if !self.snapshots.refiled(&lookup.ray_key)
+            && self.file(lookup, &summary, &derived, None, Some(home))
+        {
             self.put_records(&lookup.ray_key, records);
         }
-        self.file(
-            lookup,
-            &summary,
-            &derived,
-            moved.then_some(bytes.as_slice()),
-            Some(home),
-        );
         Some(served)
     }
 
@@ -280,16 +309,20 @@ impl<'a> ProbeCache<'a> {
     fn put_records(&self, ray_key: &CacheKey, records: &ProbeRecordSet) {
         if self.snapshots.file_current(self.cache, &self.current) {
             let bytes = records.to_bytes_stamped(&self.current.stamp());
-            self.cache
-                .put_probe_part(ProbePart::Records, ray_key, &bytes);
+            if self
+                .cache
+                .put_probe_part(ProbePart::Records, ray_key, &bytes)
+            {
+                self.snapshots.note_refiled(ray_key);
+            }
         }
     }
 
     /// File `entry` (when given) and `summary` under this build's keys, then
-    /// the probe's filing under its ray key; last, remove the summary and
-    /// entry its previous filing and `home` name, where they differ from
-    /// this build's. So a probe keeps one summary and one entry however its
-    /// keys move: a light edit moves its entry, a geometry edit both.
+    /// the probe's filing (see [`Self::refile`]): whether both are on disk.
+    /// A failed write of either files nothing more and removes nothing, so
+    /// the parts the previous filing and `home` name stay, the only copy of
+    /// an entry a judged serve just read among them.
     fn file(
         &self,
         lookup: &Lookup,
@@ -297,23 +330,50 @@ impl<'a> ProbeCache<'a> {
         derived: &Derived,
         entry: Option<&[u8]>,
         home: Option<Filing>,
-    ) {
+    ) -> bool {
         let now = entry_key(&lookup.identity, &derived.digest);
-        if let Some(entry) = entry {
-            self.cache.put_probe_part(ProbePart::Entry, &now, entry);
+        if let Some(entry) = entry
+            && !self.cache.put_probe_part(ProbePart::Entry, &now, entry)
+        {
+            return false;
         }
-        if lookup.summary.as_ref() != Some(summary) {
-            self.cache
-                .put_probe_part(ProbePart::Summary, &lookup.identity, &summary.to_bytes());
+        if lookup.summary.as_ref() != Some(summary)
+            && !self
+                .cache
+                .put_probe_part(ProbePart::Summary, &lookup.identity, &summary.to_bytes())
+        {
+            return false;
         }
         let filing = Filing {
             stamp: self.current.stamp(),
             derived: derived.digest,
         };
+        self.refile(lookup, &now, filing, home);
+        true
+    }
+
+    /// File `filing`, naming the summary under the probe's identity and the
+    /// entry under `now`, under its ray key, unless it is filed already;
+    /// then remove the summary and entry its previous filing and `home`
+    /// name, where they differ from these. So a probe keeps one summary and
+    /// one entry however its keys move under one ray key: a light edit
+    /// moves its entry, a geometry edit both. An edit that changes the ray
+    /// key (box fit, a bound face, a contact brush) or removes the probe
+    /// leaves the old ray key's parts for the sweep.
+    fn refile(&self, lookup: &Lookup, now: &CacheKey, filing: Filing, home: Option<Filing>) {
         let previous = self
             .cache
             .get_probe_part(ProbePart::Filing, &lookup.ray_key)
-            .and_then(|bytes| Filing::from_bytes(&bytes));
+            .and_then(|bytes| {
+                let previous = Filing::from_bytes(&bytes);
+                if previous.is_none() {
+                    log::warn!(
+                        "[cache] corrupt reflection-probe filing; filing it again, the parts \
+                         it named left for the sweep"
+                    );
+                }
+                previous
+            });
         if previous != Some(filing) {
             self.cache
                 .put_probe_part(ProbePart::Filing, &lookup.ray_key, &filing.to_bytes());
@@ -333,9 +393,10 @@ impl<'a> ProbeCache<'a> {
     }
 
     /// Close the stage's cache work, after every record read and write: see
-    /// [`Snapshots::refresh_current`].
+    /// [`Snapshots::refresh_current`] and [`Snapshots::remove_superseded`].
     pub(in crate::reflection_probes) fn finish(&self) {
         self.snapshots.refresh_current(self.cache, &self.current);
+        self.snapshots.remove_superseded(self.cache);
     }
 
     pub(in crate::reflection_probes) fn geometry(&self) -> &GeometryResult {

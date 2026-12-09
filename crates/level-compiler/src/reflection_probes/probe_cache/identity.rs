@@ -27,10 +27,9 @@ pub(in crate::reflection_probes) struct IdentityScene<'a> {
 
 impl<'a> IdentityScene<'a> {
     /// `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary rays trace.
-    /// Neither the capture's ray length nor the shading constants enter: a
-    /// ray a longer length newly reaches meets a triangle past the old
-    /// bounds, an added one the records' judge sees, and shading reaches the
-    /// entry key through the derived inputs.
+    /// Neither the shading constants nor the world's extent enter: a
+    /// triangle added past a ray's old end is seen by the records' judge, and
+    /// shading reaches the entry key through the derived inputs.
     pub(in crate::reflection_probes) fn new(
         geometry: &'a GeometryResult,
         brushes: CaptureBrushes<'a>,

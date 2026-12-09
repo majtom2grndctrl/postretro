@@ -5,8 +5,9 @@
 // kind and triangle; a fill also names the side that set its distance and,
 // when different, the side that shaded it. No texture, material, normal,
 // colour, distance or per-light value. The set's stamp names the geometry
-// its rays were traced against, as an SH record keys on its baseline
-// geometry digest.
+// the set is valid at: what a trace at that geometry would record, set when
+// the rays were traced or when a judge found every ray as recorded. An SH
+// record likewise keys on its baseline geometry digest.
 
 use crate::brush_identity::StableSideId;
 use crate::geometry::StableTriangleId;
@@ -171,7 +172,8 @@ pub(in crate::reflection_probes) struct FillSides {
 
 /// A probe's records: one word per primary ray in capture order (row, then
 /// column, then supersample), each fill's side words in the same order,
-/// and the stamp of the geometry the rays were traced against.
+/// and the stamp of the geometry the set is valid at (what a trace there
+/// would record).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::reflection_probes) struct ProbeRecordSet {
     pub(in crate::reflection_probes) stamp: [u8; 32],
@@ -270,10 +272,12 @@ impl ProbeRecordSet {
         self.to_bytes_stamped(&self.stamp)
     }
 
-    /// The set's bytes under `stamp` in place of its own: what a judge that
-    /// found every ray as recorded files under this build's geometry. Each
-    /// record names a triangle and sides by stable identity, so a ray whose
-    /// outcome no edit moved records alike under either stamp.
+    /// The set's bytes under `stamp` in place of its own: the production
+    /// writer for every stored set, since fresh captures and re-shades write
+    /// the current stamp too. A judge that found every ray as recorded files
+    /// the set under this build's geometry this way. Each record names a
+    /// triangle and sides by stable identity, so a ray whose outcome no edit
+    /// moved records alike under either stamp.
     pub(in crate::reflection_probes) fn to_bytes_stamped(&self, stamp: &[u8; 32]) -> Vec<u8> {
         let mut out = Vec::with_capacity(
             HEADER_BYTES + RAY_WORD_BYTES * self.words.len() + SIDE_WORD_BYTES * self.sides.len(),

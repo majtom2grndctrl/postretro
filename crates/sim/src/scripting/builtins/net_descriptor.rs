@@ -517,16 +517,15 @@ fn attack_modes_match(
         &postretro_foundation::WeaponActivationDescriptor,
     ) -> bool,
 ) -> bool {
-    let lane_matches = |installed: Option<
-        &std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>,
-    >,
-                        incoming: Option<&postretro_foundation::WeaponActivationDescriptor>| {
-        match (installed, incoming) {
-            (None, None) => true,
-            (Some(installed), Some(incoming)) => activation_matches(installed, incoming),
-            _ => false,
-        }
-    };
+    let lane_matches =
+        |installed: Option<&std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>>,
+         incoming: Option<&postretro_foundation::WeaponActivationDescriptor>| {
+            match (installed, incoming) {
+                (None, None) => true,
+                (Some(installed), Some(incoming)) => activation_matches(installed, incoming),
+                _ => false,
+            }
+        };
     let projectile_matches =
         |installed: &Option<postretro_foundation::ProjectileDescriptor>,
          incoming: &Option<postretro_foundation::ProjectileDescriptor>| {

@@ -143,6 +143,9 @@ pub struct CarriedLoadoutWire {
     pub wieldables: Vec<Option<String>>,
     /// Magazine counts by wieldable slot, paired with `wieldables`.
     pub magazines: Vec<Option<u32>>,
+    /// Applied attack-mode names by wieldable slot, paired with `wieldables`;
+    /// `None` for a weapon that lists no modes. Names, never interned numbers.
+    pub modes: Vec<Option<String>>,
     /// The selected wieldable slot.
     pub active_slot: u32,
     /// Defense layer values in hundredths, by layer name.
@@ -675,6 +678,7 @@ mod tests {
             reserve: vec![("shells".to_string(), 19)],
             wieldables: vec![None, Some("shotgun".to_string())],
             magazines: vec![None, Some(6)],
+            modes: vec![None, Some("choke".to_string())],
             active_slot: 1,
             layers: vec![("armor".to_string(), 2_550)],
         };

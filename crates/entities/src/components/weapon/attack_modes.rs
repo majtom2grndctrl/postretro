@@ -140,6 +140,30 @@ impl WeaponComponent {
         self.attack_modes.len()
     }
 
+    /// Restore a carried mode name on a freshly composed instance, which holds
+    /// its default: the listed mode by that name, else the default, warning
+    /// once when the name is unlisted or a modal weapon carries none. No cue,
+    /// hold or execution follows a restore.
+    pub fn restore_carried_mode(&mut self, name: Option<&str>, weapon: &str) {
+        match name {
+            Some(name) => {
+                if let Some(index) = attack_mode_index(&self.attack_modes, name) {
+                    self.applied_mode = Some(index);
+                } else {
+                    log::warn!(
+                        "[Weapon] `{weapon}` does not list carried attack mode `{name}`; falling back to the default mode"
+                    );
+                }
+            }
+            None if !self.attack_modes.is_empty() => {
+                log::warn!(
+                    "[Weapon] `{weapon}` carries no attack mode; falling back to the default mode"
+                );
+            }
+            None => {}
+        }
+    }
+
     /// Apply the listed mode at `index`; `false`, changing nothing, when the
     /// weapon lists no mode there or already applies it.
     pub fn apply_attack_mode(&mut self, index: u8) -> bool {

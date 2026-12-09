@@ -1,5 +1,9 @@
+mod drop_selection;
 mod local;
 mod remote;
+pub(in crate::sim) use drop_selection::{
+    apply_local_selection_before_drop, apply_remote_selection_before_drop,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::sim) use local::run_local_weapon_command;
 pub(in crate::sim) use local::{run_client_weapon_equip, run_local_weapon_command_with_content};

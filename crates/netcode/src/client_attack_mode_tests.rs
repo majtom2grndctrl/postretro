@@ -121,3 +121,42 @@ fn after_an_ignored_press_the_owner_settles_on_the_hosts_mode() {
     selections.clear();
     assert!(!selections.is_pending());
 }
+
+// O6, O20: a level unload and a demotion end the participation an owner's
+// press belongs to. Neither leaves a press pending into the next level, where
+// the owner then settles on the host's carried mode.
+#[test]
+fn participation_change_drops_pending_selections() {
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    use crate::{NetEndpoint, NetRole};
+
+    for demote in [false, true] {
+        let mut endpoint = NetEndpoint::from_role(
+            &NetRole::Connect {
+                addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
+            },
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let mut registry = EntityRegistry::new();
+        let NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
+            unreachable!("a connecting role builds a client endpoint");
+        };
+        time_sync.attack_mode_selections.record_press(40);
+        assert!(time_sync.attack_mode_selections.is_pending());
+        if demote {
+            endpoint.demote_client_state(&mut registry);
+        } else {
+            endpoint.reset_level_scoped_client_state(&mut registry);
+        }
+        let NetEndpoint::Client { time_sync, .. } = &endpoint else {
+            unreachable!();
+        };
+        assert!(
+            !time_sync.attack_mode_selections.is_pending(),
+            "demote {demote}: no press outlives its participation"
+        );
+    }
+}

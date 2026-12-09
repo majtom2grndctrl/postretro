@@ -222,8 +222,7 @@ fn compose_wieldable_inventory_slots<'a>(
 
     if let Some(carried_loadout) = carried_loadout {
         for (slot, weapon_id) in inventory.wieldables.iter().enumerate() {
-            let (Some(weapon_id), Some(magazine)) = (weapon_id, carried_loadout.magazines[slot])
-            else {
+            let Some(weapon_id) = weapon_id else {
                 continue;
             };
             let Ok(mut weapon) = registry
@@ -232,7 +231,14 @@ fn compose_wieldable_inventory_slots<'a>(
             else {
                 continue;
             };
-            weapon.magazine = magazine;
+            if let Some(magazine) = carried_loadout.magazines[slot] {
+                weapon.magazine = magazine;
+            }
+            let canonical_name = registry
+                .get_component::<postretro_entities::provenance::DescriptorProvenance>(*weapon_id)
+                .map(|provenance| provenance.canonical_name.clone())
+                .unwrap_or_default();
+            weapon.restore_carried_mode(carried_loadout.modes[slot].as_deref(), &canonical_name);
             let _ = registry.set_component(*weapon_id, weapon);
         }
     }
@@ -1425,6 +1431,87 @@ mod tests {
                 .balances()
                 .any(|(ammo_type, amount)| ammo_type == "rockets" && amount == 0),
             "zero carried balances remain explicitly represented"
+        );
+    }
+
+    // L6: a carried mode restores by name. An unlisted name, or none on a modal
+    // weapon, falls back to the default with one warning for that slot; a
+    // modeless weapon carrying none restores silently.
+    #[test]
+    fn unlisted_carried_mode_falls_back_with_one_warning() {
+        let pawn_descriptor = pawn_descriptor();
+        let mut selector = weapon_descriptor("selector", "rounds", 8, 0);
+        let weapon = selector.weapon.as_mut().unwrap();
+        weapon.modes = serde_json::from_value(serde_json::json!([
+            { "name": "semi" },
+            { "name": "burst" },
+            { "name": "long", "rangeScale": 2.0 },
+        ]))
+        .unwrap();
+        weapon.default_mode = Some("long".to_string());
+        let descriptors = [
+            pawn_descriptor.clone(),
+            selector,
+            weapon_descriptor("pistol", "shells", 8, 0),
+        ];
+        let mut carried = CarriedState::default();
+        for wieldable in &mut carried.wieldables[..3] {
+            *wieldable = Some("selector".to_string());
+        }
+        carried.wieldables[3] = Some("pistol".to_string());
+        carried.modes[0] = Some("gone".to_string());
+        carried.modes[2] = Some("burst".to_string());
+        let mut registry = EntityRegistry::new();
+        let pawn = registry.spawn(Transform::default());
+        let capture = postretro_test_log_capture::LogCapture::start();
+
+        compose_wieldable_inventory(
+            &mut registry,
+            pawn,
+            &pawn_descriptor,
+            &placement(),
+            &descriptors,
+            Some(&carried),
+        );
+
+        let inventory = registry.get_component::<Inventory>(pawn).unwrap().clone();
+        let mode = |slot: usize| {
+            let weapon = registry
+                .get_component::<WeaponComponent>(inventory.wieldables[slot].unwrap())
+                .unwrap();
+            weapon
+                .attack_mode(weapon.applied_mode)
+                .map(|(_, mode)| mode.name.to_string())
+        };
+        assert_eq!(
+            mode(0).as_deref(),
+            Some("long"),
+            "an unlisted name falls back"
+        );
+        assert_eq!(
+            mode(1).as_deref(),
+            Some("long"),
+            "a missing name falls back"
+        );
+        assert_eq!(mode(2).as_deref(), Some("burst"), "a listed name restores");
+        assert_eq!(mode(3), None, "a modeless weapon holds no mode");
+        capture.assert_logged_once(
+            log::Level::Warn,
+            "`selector` does not list carried attack mode `gone`; falling back to the default mode",
+        );
+        capture.assert_logged_once(
+            log::Level::Warn,
+            "`selector` carries no attack mode; falling back to the default mode",
+        );
+        assert_eq!(
+            capture
+                .records()
+                .iter()
+                .filter(|record| record.level == log::Level::Warn)
+                .count(),
+            2,
+            "one warning per falling-back slot: {:?}",
+            capture.records()
         );
     }
 

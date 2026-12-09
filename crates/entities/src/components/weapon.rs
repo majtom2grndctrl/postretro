@@ -238,8 +238,11 @@ impl WeaponComponent {
 
     /// The generic attachment boundary reinstalls serde-skipped caches after a
     /// component restore. Normal tick-time component clones already share them.
+    /// A restore keeps the applied mode, whose index the serialized mode table
+    /// names, and never resumes a serialized execution.
     pub fn ensure_activation_programs(&mut self) {
         if !self.activation_programs.is_installed() {
+            self.cancel_activation();
             self.activation_programs =
                 postretro_foundation::WeaponActivationPrograms::install_with_modes(
                     &self.primary,

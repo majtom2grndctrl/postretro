@@ -23,6 +23,9 @@ pub struct CarriedState {
     pub reserve: AmmoReserve,
     pub wieldables: [Option<String>; WIELDABLE_SLOT_CAPACITY],
     pub magazines: [Option<u32>; WIELDABLE_SLOT_CAPACITY],
+    /// Each slot's applied attack-mode name, paired with `wieldables`; `None`
+    /// for a slot whose weapon lists no modes. Names, never interned numbers.
+    pub modes: [Option<String>; WIELDABLE_SLOT_CAPACITY],
     pub active_slot: usize,
     /// Each defense layer's value by layer name. The last-hit stamp is not
     /// carried, so a carried layer recharges from its first tick.
@@ -37,6 +40,7 @@ impl Default for CarriedState {
             reserve: AmmoReserve::new(),
             wieldables: std::array::from_fn(|_| None),
             magazines: [None; WIELDABLE_SLOT_CAPACITY],
+            modes: std::array::from_fn(|_| None),
             active_slot: 0,
             layers: Vec::new(),
         }

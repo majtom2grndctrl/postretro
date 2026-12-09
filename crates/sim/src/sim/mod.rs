@@ -8,6 +8,8 @@ pub mod assist_pairs;
 mod assist_pass;
 mod assist_scratch;
 pub mod assist_snapshot;
+#[cfg(test)]
+mod attack_mode_lifetime_tests;
 pub mod cpu_stages;
 #[cfg(test)]
 mod damage_in_activity_tests;

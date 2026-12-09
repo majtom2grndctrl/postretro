@@ -303,7 +303,7 @@ fn net_loadout_wire_is_names_only() {
     // `WIRE_VERSION`.
     assert_eq!(
         fields.len(),
-        7,
+        8,
         "every carried loadout field is checked: {fields:?}"
     );
     let offending: Vec<&(String, String)> = fields

@@ -310,3 +310,39 @@ fn a_modes_route_replaces_the_weapons_secondary_activation() {
         })
     );
 }
+
+// L1: a component restored through the registry's attachment boundary keeps
+// its applied mode, the serialized table naming it, rebuilds its programs and
+// never resumes the execution it was serialized in.
+#[test]
+fn restored_weapon_never_resumes_execution() {
+    use postretro_entities::{ComponentValue, EntityRegistry, Transform};
+
+    let mut weapon = selector();
+    assert!(weapon.apply_attack_mode(1));
+    advance_weapon_activation(
+        &mut weapon,
+        start(10, ActivationLane::Primary),
+        1000.0 / 60.0,
+        true,
+        true,
+    );
+    assert!(matches!(weapon.state, WieldableState::Executing(_)));
+    let json = serde_json::to_value(ComponentValue::Weapon(weapon)).unwrap();
+    let restored: ComponentValue = serde_json::from_value(json).unwrap();
+    let mut registry = EntityRegistry::new();
+    let id = registry.spawn(Transform::default());
+    registry.set_component_value(id, restored).unwrap();
+
+    let weapon = registry.get_component::<WeaponComponent>(id).unwrap();
+    assert_eq!(weapon.state, WieldableState::Idle, "no execution resumes");
+    assert_eq!(weapon.effective().mode.unwrap().name, "burst");
+    assert!(weapon.activation_programs.is_installed());
+    let mut weapon = weapon.clone();
+    weapon.cooldown_remaining_ms = 0.0;
+    assert_eq!(
+        run_execution(&mut weapon, 100, |_| {}),
+        vec![200.0; 3],
+        "the next start runs the restored mode"
+    );
+}

@@ -1157,3 +1157,6 @@ fn reload_removing_the_applied_mode_falls_back_on_both() {
     rig.settle();
     rig.modes_agree(0, "burst");
 }
+
+#[path = "attack_mode_carry_harness_test.rs"]
+mod carry;

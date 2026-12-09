@@ -11,7 +11,7 @@ use postretro_foundation::{
 };
 use serde_json::{Value, json};
 
-fn action(trigger: &str, recovery: f32, count: usize) -> Value {
+pub(super) fn action(trigger: &str, recovery: f32, count: usize) -> Value {
     let mut steps = Vec::new();
     for ordinal in 0..count {
         if ordinal > 0 {
@@ -22,7 +22,7 @@ fn action(trigger: &str, recovery: f32, count: usize) -> Value {
     json!({"trigger":trigger,"recoveryMs":recovery,"steps":steps})
 }
 
-fn modal_weapon(mut descriptor: Value) -> WeaponComponent {
+pub(super) fn modal_weapon(mut descriptor: Value) -> WeaponComponent {
     let base = json!({"damage":10.0,"range":100.0,"resolution":"hitscan","primary":action("press", 100.0, 1)});
     let object = descriptor.as_object_mut().unwrap();
     for (key, value) in base.as_object().unwrap() {
@@ -45,7 +45,7 @@ fn selector() -> WeaponComponent {
     }))
 }
 
-fn start(tick: u32, lane: ActivationLane) -> ActivationCommand {
+pub(super) fn start(tick: u32, lane: ActivationLane) -> ActivationCommand {
     ActivationCommand {
         tick,
         pawn: 7,
@@ -69,7 +69,7 @@ fn start(tick: u32, lane: ActivationLane) -> ActivationCommand {
     }
 }
 
-fn next(tick: u32) -> ActivationCommand {
+pub(super) fn next(tick: u32) -> ActivationCommand {
     let mut command = start(tick, ActivationLane::Primary);
     command.input = Default::default();
     command

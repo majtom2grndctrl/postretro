@@ -34,9 +34,13 @@ pub mod execution;
 #[cfg(test)]
 mod execution_tests;
 #[cfg(test)]
+mod mode_shot_tests;
+#[cfg(test)]
 mod mover_shot_tests;
 pub mod pawn_gate;
 mod shot;
+#[cfg(test)]
+mod stat_seam_gate_tests;
 pub use shot::{ResolvedWeaponShot, freeze_weapon_shot};
 mod client_resolution;
 pub use client_resolution::resolve_client_shot;

@@ -46,6 +46,7 @@ impl GhostOptIns {
             if descriptor.ghost {
                 self.descriptors.insert(name.to_string());
             }
+            // stat-seam: descriptor-keyed, by the weapon's own projectile class.
             let projectile_ghost = descriptor
                 .weapon
                 .as_ref()

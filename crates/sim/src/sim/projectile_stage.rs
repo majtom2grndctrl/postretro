@@ -183,6 +183,7 @@ pub fn advance(
                 weapon::spawn_projectile_impact_light(registry, impact.point, config);
             }
 
+            // stat-seam: the projectile's own snapshot, frozen at its fire.
             if let Some(splash) = component.splash.as_ref() {
                 // Splash replaces direct health damage. An explicitly authored
                 // direct shove still composes with the blast's radial shove.
@@ -213,7 +214,7 @@ pub fn advance(
                     Some(component.owner_life),
                     !component.attackerless,
                     component.credit_source.clone(),
-                    component.damage_type,
+                    component.damage_type, // stat-seam: frozen at fire
                     on_impact,
                     &mut note_damaged,
                 );
@@ -457,7 +458,7 @@ fn advance_matching(
         }) {
             if let ActivationOutcome::Hit(payload) = &mut impact.outcome {
                 payload.impulse = Vec3::from_array(component.knockback_impulse);
-                payload.damage_type = component.damage_type;
+                payload.damage_type = component.damage_type; // stat-seam: frozen at fire
             }
             pending.push(PendingProjectileAction::Impact {
                 projectile: projectile_id,

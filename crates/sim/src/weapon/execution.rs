@@ -37,6 +37,9 @@ pub struct ResolvedActivationShot {
     pub values: ScaledShotValues,
     pub action: Arc<WeaponActivationDescriptor>,
     pub recovery_ms: f32,
+    /// The attack mode the execution started in, which every reader of this
+    /// shot resolves through (`WeaponComponent::effective_in`).
+    pub mode: Option<u8>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct WeaponActivationAdvance {
@@ -63,6 +66,7 @@ impl PartialEq for ResolvedActivationShot {
             && self.values == other.values
             && self.action == other.action
             && self.recovery_ms == other.recovery_ms
+            && self.mode == other.mode
     }
 }
 impl ResolvedActivationShot {
@@ -118,6 +122,7 @@ pub fn action_descriptor(
         ActivationLane::Primary => mode.primary.as_ref(),
         ActivationLane::Secondary => mode.secondary.as_ref(),
     });
+    // stat-seam: the seam's own fallback to the weapon's lane.
     overridden.or(match lane {
         ActivationLane::Primary => Some(&weapon.primary),
         ActivationLane::Secondary => weapon.secondary.as_ref(),
@@ -409,7 +414,10 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                     let shell_counter = weapon.shells_fired;
                     let bloom_degrees = weapon.bloom_accumulator_degrees;
                     weapon.shells_fired = weapon.shells_fired.wrapping_add(1);
-                    if weapon.resolution == postretro_foundation::ResolutionMode::Hitscan {
+                    // Bloom grows from hitscan shots of the started mode only.
+                    if weapon.effective_in(cursor.mode).resolution
+                        == postretro_foundation::ResolutionMode::Hitscan
+                    {
                         weapon.apply_bloom_shot();
                     }
                     result.overheat = !predicted && debit(weapon, values.resource_cost);
@@ -425,6 +433,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                             .unwrap()
                             .clone(),
                         recovery_ms: program.recovery_ms,
+                        mode: cursor.mode,
                     });
                 }
                 if verdict != WeaponFireAuthorization::Accepted || result.overheat {

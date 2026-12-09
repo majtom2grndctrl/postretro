@@ -367,6 +367,7 @@ pub fn projectile_presentation_assets(
     let mut sprites = Vec::new();
 
     for (descriptor_index, descriptor) in descriptors.iter().enumerate() {
+        // stat-seam: descriptor-keyed enrolment of the weapon's own projectile.
         let Some(projectile) = descriptor
             .weapon
             .as_ref()

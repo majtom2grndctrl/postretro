@@ -271,6 +271,7 @@ pub(super) fn materialize_armed_remote_projectile(
     facts: Option<postretro_net::wire::WireProjectilePresentation>,
 ) -> bool {
     let entity_class = decode_replicated_descriptor_class(&remote.entity_class).canonical_name();
+    // stat-seam: descriptor-keyed, by the weapon's own projectile class.
     let Some(projectile) = descriptors
         .iter()
         .find(|descriptor| descriptor.canonical_name.as_deref() == Some(entity_class))

@@ -271,9 +271,24 @@ pub(crate) fn warn_unknown_sound_keys(
             }
         }
         if let Some(weapon) = &descriptor.weapon {
-            for (lane, action) in std::iter::once(("primary", &weapon.primary))
-                .chain(weapon.secondary.as_ref().map(|a| ("secondary", a)))
-            {
+            // The weapon's own lanes, then each mode's overrides.
+            // stat-seam: descriptor walk over every authored action.
+            let lanes = std::iter::once(("primary".to_string(), &weapon.primary))
+                .chain(
+                    weapon
+                        .secondary
+                        .as_ref()
+                        .map(|a| ("secondary".to_string(), a)),
+                )
+                .chain(weapon.modes.iter().flat_map(|mode| {
+                    let at = |lane: &str| format!("modes.{}.{lane}", mode.name);
+                    mode.primary
+                        .as_ref()
+                        .map(|a| (at("primary"), a))
+                        .into_iter()
+                        .chain(mode.secondary.as_ref().map(|a| (at("secondary"), a)))
+                }));
+            for (lane, action) in lanes {
                 if let Some(sounds) = &action.sounds {
                     for (field, key) in [
                         ("fire", sounds.fire.as_deref()),

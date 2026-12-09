@@ -308,6 +308,8 @@ fn start_aim(
 }
 
 /// Whether `weapon`'s action on `lane` charges: its shot fires at the release.
+/// Judged in the mode the lane's work runs in: a live execution's captured
+/// mode, else the applied mode a start takes.
 fn action_charges(
     registry: &EntityRegistry,
     weapon: EntityId,
@@ -315,12 +317,13 @@ fn action_charges(
 ) -> bool {
     registry
         .get_component::<WeaponComponent>(weapon)
-        .is_ok_and(|component| match lane {
-            postretro_foundation::ActivationLane::Primary => component.primary.charge.is_some(),
-            postretro_foundation::ActivationLane::Secondary => component
-                .secondary
-                .as_ref()
-                .is_some_and(|action| action.charge.is_some()),
+        .is_ok_and(|component| {
+            postretro_sim::weapon::execution::action_descriptor(
+                component,
+                component.firing_mode(),
+                lane,
+            )
+            .is_some_and(|action| action.charge.is_some())
         })
 }
 

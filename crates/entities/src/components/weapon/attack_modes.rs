@@ -96,6 +96,14 @@ impl WeaponComponent {
             .map(|mode| (index, mode))
     }
 
+    /// The mode work on this weapon runs in now: a live execution's captured
+    /// mode, else the applied mode a start would take.
+    pub fn firing_mode(&self) -> Option<u8> {
+        self.state
+            .activation_cursor()
+            .map_or(self.applied_mode, |cursor| cursor.mode)
+    }
+
     /// Number of modes this weapon lists.
     pub fn attack_mode_count(&self) -> usize {
         self.attack_modes.len()

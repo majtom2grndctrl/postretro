@@ -96,6 +96,7 @@ pub(super) fn resolve_projectile_attacks(
             .and_then(|descriptor| descriptor.weapon.as_ref())
             .and_then(|weapon| {
                 // The attack fires its mode, else the weapon's default.
+                // stat-seam: descriptor read, resolving that mode over the bases.
                 let mode = match attack.mode.as_deref() {
                     Some(name) => Some(weapon.mode_index(name)?),
                     None => weapon.default_mode_index(),

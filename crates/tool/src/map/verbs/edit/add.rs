@@ -9,9 +9,11 @@ use std::fmt::Write as _;
 
 use glam::DVec3;
 
+use super::linked::carried_origin;
 use super::set::{assignment, owned, unwritable};
 use super::{Opening, Seams, Session, open, path_and_rest};
 use crate::map::document::{Brush, NodeId};
+use crate::map::edit::facing;
 use crate::map::fgd::{self, ClassKind, ValueCheck};
 use crate::map::index::Index;
 use crate::map::output::{Failure, Output};
@@ -156,43 +158,17 @@ fn run(
         }
     }
 
-    // Where it goes, and the key that says so.
+    // Where it goes.
     let into = match args.value("--into") {
         Some(typed) => into(&session, typed)?,
         None => Container::Layer(0),
     };
-    let mut properties = vec![("classname".to_string(), classname.to_string())];
     if let Some(origin) = origin {
-        properties.push(("origin".to_string(), style::origin_value(origin)));
-        for hit in session.locks.point(origin) {
-            if session.common.force_lock {
-                session
-                    .notes
-                    .notes
-                    .push(format!("{new}: added inside {hit} (--force-lock)"));
-            } else {
-                session.problems.push(format!(
-                    "{new} would be in {hit}; pass --force-lock only when the author asks for it"
-                ));
-            }
-        }
+        place_point(&mut session, &new, origin);
     }
-    properties.extend(keys);
-    match into {
-        Container::Group(group) => {
-            let id = session.index.view.groups[group].id;
-            properties.push(("_tb_group".to_string(), id.to_string()));
-        }
-        Container::Layer(layer) => {
-            if let Some(id) = session.index.view.layers[layer].id {
-                properties.push(("_tb_layer".to_string(), id.to_string()));
-            }
-        }
-    }
-    let after = last_child(&session.index, into);
 
     // The brushes it takes, each from its owner as read.
-    let mut taken: Vec<NodeId> = Vec::new();
+    let mut taken: Vec<(usize, usize)> = Vec::new();
     for &object in &brushes {
         let ObjectId::Brush(brush) = object else {
             let problem = format!(
@@ -203,9 +179,7 @@ fn run(
             continue;
         };
         session.lock(object);
-        let view = &session.index.view;
-        let (entity, held) = view.brushes[brush].source;
-        taken.push(view.document.entities[entity].brushes[held].id);
+        taken.push(session.index.view.brushes[brush].source);
     }
     let view = &session.index.view;
     for (entity, held) in view.entities.iter().enumerate() {
@@ -223,28 +197,208 @@ fn run(
             session.problems.push(problem);
         }
     }
+
+    // The entity as it lands in `into`, then its copy in every other
+    // instance when `into` sits in a linked group.
+    let mut properties = vec![("classname".to_string(), classname.to_string())];
+    if let Some(origin) = origin {
+        properties.push(("origin".to_string(), style::origin_value(origin)));
+    }
+    properties.extend(keys);
+    let mut targets = vec![Target {
+        into,
+        properties: properties.clone(),
+        taken: taken.clone(),
+    }];
+    mirror(
+        &mut session,
+        into,
+        &properties,
+        origin,
+        &taken,
+        &mut targets,
+    );
     if !session.problems.is_empty() {
         return session.finish(seams);
     }
 
-    let mut entity = session.run.doc.new_entity(properties);
-    let moved: Vec<Brush> = taken
-        .iter()
-        .filter_map(|&id| session.run.take_brush(id))
-        .collect();
-    for brush in moved {
-        entity.push_brush(brush);
+    for target in targets {
+        let mut properties = target.properties;
+        match target.into {
+            Container::Group(group) => {
+                let id = session.index.view.groups[group].id;
+                properties.push(("_tb_group".to_string(), id.to_string()));
+            }
+            Container::Layer(layer) => {
+                if let Some(id) = session.index.view.layers[layer].id {
+                    properties.push(("_tb_layer".to_string(), id.to_string()));
+                }
+            }
+        }
+        let after = last_child(&session.index, target.into);
+        let ids: Vec<NodeId> = target
+            .taken
+            .iter()
+            .map(|&(entity, held)| session.index.view.document.entities[entity].brushes[held].id)
+            .collect();
+        let mut entity = session.run.doc.new_entity(properties);
+        let moved: Vec<Brush> = ids
+            .iter()
+            .filter_map(|&id| session.run.take_brush(id))
+            .collect();
+        for brush in moved {
+            entity.push_brush(brush);
+        }
+        let position = match after {
+            Some(id) => session
+                .run
+                .doc
+                .entity_position(id)
+                .map_or(usize::MAX, |at| at + 1),
+            None => usize::MAX,
+        };
+        session.run.insert_entity(position, entity);
     }
-    let position = match after {
-        Some(id) => session
-            .run
-            .doc
-            .entity_position(id)
-            .map_or(usize::MAX, |at| at + 1),
-        None => usize::MAX,
-    };
-    session.run.insert_entity(position, entity);
     session.finish(seams)
+}
+
+/// One entity to insert: where, its keys but the container's, and the
+/// brushes it takes as (document entity, brush) as read.
+struct Target {
+    into: Container,
+    properties: Vec<(String, String)>,
+    taken: Vec<(usize, usize)>,
+}
+
+/// The lock test on a new point entity's origin.
+fn place_point(session: &mut Session<'_>, new: &str, origin: DVec3) {
+    for hit in session.locks.point(origin) {
+        if session.common.force_lock {
+            session
+                .notes
+                .notes
+                .push(format!("{new}: added inside {hit} (--force-lock)"));
+        } else {
+            session.problems.push(format!(
+                "{new} would be in {hit}; pass --force-lock only when the author asks for it"
+            ));
+        }
+    }
+}
+
+/// An add into a group inside a linked instance lands in every instance:
+/// the copy's origin and facing carried by that instance's motion, its
+/// brushes the same children of that instance. Brushes of an instance go
+/// only into a group of that same instance.
+fn mirror(
+    session: &mut Session<'_>,
+    into: Container,
+    properties: &[(String, String)],
+    origin: Option<DVec3>,
+    taken: &[(usize, usize)],
+    targets: &mut Vec<Target>,
+) {
+    let classname = &properties[0].1;
+    let view = &session.index.view;
+    let into_place = match into {
+        Container::Group(group) => session.links.place(view.groups[group].source),
+        Container::Layer(_) => None,
+    };
+    let mut brush_places = Vec::new();
+    for &(entity, held) in taken {
+        let place = session.links.place(entity);
+        let same_instance = matches!((place, into_place),
+            (Some(brush), Some(group)) if brush.link == group.link && brush.instance == group.instance);
+        if let Some(brush) = place
+            && !same_instance
+        {
+            let link = &session.links.links[brush.link].id;
+            let object = session.brush_object(entity, held);
+            let problem = format!(
+                "{} sits in linked group `link:{link}`; its brushes go only --into a group of the \
+                 same instance, so every instance can take its own",
+                session.describe(object)
+            );
+            session.problems.push(problem);
+            return;
+        }
+        if place.is_none()
+            && let Some(group) = into_place
+        {
+            let link = &session.links.links[group.link].id;
+            let object = session.brush_object(entity, held);
+            let problem = format!(
+                "{} sits outside linked group `link:{link}`, so the other instances have no \
+                 copy of it to take; add it in TrenchBroom",
+                session.describe(object)
+            );
+            session.problems.push(problem);
+            return;
+        }
+        brush_places.push((place, held));
+    }
+    let Some(place) = into_place else {
+        return;
+    };
+    let counterparts = match session
+        .links
+        .counterparts(session.index.view.document, place)
+    {
+        Ok(counterparts) => counterparts,
+        Err(reason) => {
+            session.problems.push(reason);
+            return;
+        }
+    };
+    let link = session.links.links[place.link].id.clone();
+    for counterpart in counterparts {
+        let Some(ObjectId::Group(group)) = session.object_of(counterpart.entity) else {
+            continue;
+        };
+        let new = format!(
+            "the new {classname}'s copy in {}",
+            session.describe(ObjectId::Group(group))
+        );
+        let mut copy = properties.to_vec();
+        if let Some(origin) = origin {
+            let Some(carried) = carried_origin(&counterpart.motion, classname, origin) else {
+                session.problems.push(format!(
+                    "{new}: class `{classname}` is not in the engine FGD, so where TrenchBroom \
+                     puts it in a turned instance of `link:{link}` is unknown"
+                ));
+                continue;
+            };
+            copy[1].1 = style::origin_value(carried);
+            place_point(session, &new, carried);
+        }
+        match facing::turned(classname, &copy, counterpart.motion.linear) {
+            Ok(None) => {}
+            Ok(Some((key, value))) => match copy.iter_mut().find(|(name, _)| *name == key) {
+                Some(held) => held.1 = value,
+                None => copy.push((key, value)),
+            },
+            Err(reason) => {
+                session
+                    .problems
+                    .push(format!("{new}: in `link:{link}`: {reason}"));
+                continue;
+            }
+        }
+        let mut copy_taken = Vec::new();
+        for &(brush_place, held) in &brush_places {
+            let brush_place = brush_place.expect("brushes sit in the instance");
+            let entity = session.links.links[brush_place.link].instances[counterpart.instance]
+                .members[brush_place.position];
+            let object = session.brush_object(entity, held);
+            session.lock(object);
+            copy_taken.push((entity, held));
+        }
+        targets.push(Target {
+            into: Container::Group(group),
+            properties: copy,
+            taken: copy_taken,
+        });
+    }
 }
 
 /// The group or layer `--into` names: exactly one.

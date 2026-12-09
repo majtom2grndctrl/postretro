@@ -43,7 +43,7 @@ fn from_f32(value: f32) -> f64 {
 }
 
 /// `vm::normalize_degrees`: into `[0, 360)`.
-fn normalize_degrees(degrees: f64) -> f64 {
+pub(crate) fn normalize_degrees(degrees: f64) -> f64 {
     let wrapped = degrees % 360.0;
     if wrapped < 0.0 {
         wrapped + 360.0

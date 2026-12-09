@@ -5,10 +5,12 @@
 
 use std::fmt::Write as _;
 
+use super::linked::{Counterpart, Place};
 use super::{Notes, Opening, Seams, Session, entity_node, open, path_and_rest};
-use crate::map::document::Entity;
+use crate::map::document::{Document, Entity};
 use crate::map::edit::Transaction;
 use crate::map::edit::decimal::Decimal;
+use crate::map::edit::facing;
 use crate::map::fgd::{self, KeyType, ValueCheck};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
@@ -131,7 +133,8 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
         args,
         seams,
         &terms,
-        |run, entity, index, object, notes, problems| {
+        &touched(&assignments),
+        |run, entity, index, object, wanted, notes, problems| {
             let descriptor = shell_word(index.descriptor(object)).into_owned();
             let classname = entity.classname().to_string();
             let class = fgd::engine().class(&classname);
@@ -143,6 +146,9 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
             let id = entity.id;
             for assignment in &assignments {
                 let key = &assignment.key;
+                if !wanted(key) {
+                    continue;
+                }
                 let decl = class.and_then(|class| class.key(key));
                 if let Some(class) = class
                     && decl.is_none()
@@ -244,7 +250,11 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
         args,
         seams,
         &terms,
-        |run, entity, index, object, _, problems| {
+        std::slice::from_ref(&key),
+        |run, entity, index, object, wanted, _, problems| {
+            if !wanted(&key) {
+                return;
+            }
             let descriptor = shell_word(index.descriptor(object)).into_owned();
             match run.unset_key(entity.id, &key) {
                 Ok(Some(_)) => {}
@@ -271,22 +281,57 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
 /// finish. `edit` gets the working tree, the entity as read, the index as
 /// read and its object, the run's notes, and the problems that refuse the
 /// run; every problem across every object refuses the run together.
+/// The keys an assignment list touches, each once, in order.
+fn touched(assignments: &[Assignment]) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for assignment in assignments {
+        if !keys.contains(&assignment.key) {
+            keys.push(assignment.key.clone());
+        }
+    }
+    keys
+}
+
+/// What one selected entity is to its link: outside any; the source of
+/// its correspondence; or another selected instance's copy of the source.
+#[derive(Clone, Copy)]
+enum Role {
+    Plain,
+    Source,
+    Copy(usize),
+}
+
+/// The selected objects inside linked instances that are one child of
+/// the link: the first in file order is the source.
+struct Class {
+    place: Place,
+    source: usize,
+    counterparts: Vec<Counterpart>,
+    /// Keys any instance's copy lists in `_tb_protected_properties`.
+    protected: Vec<String>,
+}
+
 fn edit_entities(
     opening: &Opening,
     args: &Args,
     seams: &Seams<'_>,
     terms: &[String],
+    keys: &[String],
     mut edit: impl FnMut(
         &mut Transaction<'_>,
         &Entity,
         &Index<'_>,
         crate::map::view::ObjectId,
+        &dyn Fn(&str) -> bool,
         &mut Notes,
         &mut Vec<String>,
     ),
 ) -> Result<Output, Refusal> {
     let mut session = Session::new(opening, args);
     let objects = session.select(terms, args.all)?;
+    let document = &opening.input.maps[0].document;
+    let mut classes: Vec<Class> = Vec::new();
+    let mut plan = Vec::new();
     for object in objects {
         session.lock(object);
         let Some(id) = entity_node(&session.index, object) else {
@@ -297,12 +342,51 @@ fn edit_entities(
             session.problems.push(problem);
             continue;
         };
-        let entity = opening.input.maps[0]
-            .document
+        let source = document
             .entities
             .iter()
-            .find(|entity| entity.id == id)
+            .position(|entity| entity.id == id)
             .expect("a selected entity is in the document");
+        let place = session
+            .links
+            .place(source)
+            .filter(|place| place.position > 0);
+        let role = match place {
+            None => Role::Plain,
+            Some(place) => {
+                let same = |class: &Class| {
+                    class.place.link == place.link && class.place.position == place.position
+                };
+                if let Some(found) = classes.iter().position(same) {
+                    Role::Copy(found)
+                } else {
+                    let counterparts = match session.links.counterparts(document, place) {
+                        Ok(counterparts) => counterparts,
+                        Err(reason) => {
+                            session.problems.push(reason);
+                            continue;
+                        }
+                    };
+                    let protected = protected_keys(
+                        std::iter::once(source)
+                            .chain(counterparts.iter().map(|copy| copy.entity))
+                            .map(|entity| &document.entities[entity]),
+                    );
+                    classes.push(Class {
+                        place,
+                        source,
+                        counterparts,
+                        protected,
+                    });
+                    Role::Source
+                }
+            }
+        };
+        plan.push((object, source, role));
+    }
+
+    for &(object, source, role) in &plan {
+        let entity = &document.entities[source];
         let Session {
             index,
             run,
@@ -310,15 +394,135 @@ fn edit_entities(
             problems,
             ..
         } = &mut session;
-        edit(run, entity, index, object, notes, problems);
+        let every = |_: &str| true;
+        let protected_only = |key: &str| match role {
+            Role::Copy(class) => classes[class].protected.iter().any(|held| held == key),
+            _ => true,
+        };
+        let wanted: &dyn Fn(&str) -> bool = match role {
+            Role::Copy(_) => &protected_only,
+            _ => &every,
+        };
+        edit(run, entity, index, object, wanted, notes, problems);
+    }
+
+    for class in &classes {
+        mirror(&mut session, document, class, keys);
     }
     session.finish(seams)
 }
 
-/// `current op operand`: one operand applies to every number of `current`;
-/// several apply component by component. With `whole`, each result rounds
-/// to the nearest whole number, halves away from zero, and the exact
-/// result comes back beside it when any component rounded.
+fn protected_keys<'d>(entities: impl Iterator<Item = &'d Entity>) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for entity in entities {
+        for key in entity
+            .property("_tb_protected_properties")
+            .unwrap_or_default()
+            .split(';')
+            .filter(|key| !key.is_empty())
+        {
+            if !keys.iter().any(|held| held == key) {
+                keys.push(key.to_string());
+            }
+        }
+    }
+    keys
+}
+
+/// Carry the source's result for each unprotected key into every other
+/// instance's copy, as TrenchBroom's next sync from the source would, and
+/// flag each copy whose earlier value differed from the source's.
+fn mirror(session: &mut Session<'_>, document: &Document, class: &Class, keys: &[String]) {
+    let unprotected: Vec<&String> = keys
+        .iter()
+        .filter(|key| !class.protected.contains(key))
+        .collect();
+    if unprotected.is_empty() {
+        return;
+    }
+    let source = &document.entities[class.source];
+    let Some(result) = session.run.entity(source.id).cloned() else {
+        return;
+    };
+    let source_object = session
+        .object_of(class.source)
+        .expect("an entity or a group");
+    let source_name = session.describe(source_object);
+    let link = session.links.links[class.place.link].id.clone();
+    for counterpart in &class.counterparts {
+        let copy = &document.entities[counterpart.entity];
+        let Some(object) = session.object_of(counterpart.entity) else {
+            continue;
+        };
+        session.lock(object);
+        let name = session.describe(object);
+        let linear = counterpart.motion.linear;
+        // A facing key turns into the copy's frame, as a re-clone would.
+        let in_frame =
+            |properties: &[(String, String)], key: &str| -> Result<Option<String>, String> {
+                let value = properties
+                    .iter()
+                    .find(|(held, _)| held == key)
+                    .map(|(_, value)| value.clone());
+                if value.is_none() || !facing::is_facing_key(key) {
+                    return Ok(value);
+                }
+                match facing::turned(result.classname(), properties, linear)? {
+                    Some((turned, written)) if turned == key => Ok(Some(written)),
+                    _ => Ok(value),
+                }
+            };
+        for key in &unprotected {
+            let (wanted, earlier) = match (
+                in_frame(&result.properties, key),
+                in_frame(&source.properties, key),
+            ) {
+                (Ok(wanted), Ok(earlier)) => (wanted, earlier),
+                (Err(reason), _) | (_, Err(reason)) => {
+                    session
+                        .problems
+                        .push(format!("{name}: in `link:{link}`: {reason}"));
+                    continue;
+                }
+            };
+            let current = session
+                .run
+                .entity(copy.id)
+                .and_then(|entity| entity.property(key))
+                .map(str::to_string);
+            if current != wanted {
+                let done = match &wanted {
+                    Some(value) => session.run.set_key(copy.id, key, value).map(|_| ()),
+                    None => session.run.unset_key(copy.id, key).map(|_| ()),
+                };
+                if let Err(reason) = done {
+                    session.problems.push(format!("{name}: {reason}"));
+                    continue;
+                }
+            }
+            let held = copy.property(key);
+            if held != earlier.as_deref() {
+                let was = match held {
+                    Some(value) => format!("held `{key}` {value}"),
+                    None => format!("had no `{key}`"),
+                };
+                let had = match &earlier {
+                    Some(value) => format!("{source_name} held {value}"),
+                    None => format!("{source_name} had none"),
+                };
+                let now = match &wanted {
+                    Some(value) => format!("it now holds {value}"),
+                    None => "it now has none".to_string(),
+                };
+                session.notes.notes.push(format!(
+                    "{name}: this linked copy {was} where {had}; {now}, as TrenchBroom's next \
+                     sync from {source_name} would leave it"
+                ));
+            }
+        }
+    }
+}
+
 fn relative(
     current: &str,
     op: Op,

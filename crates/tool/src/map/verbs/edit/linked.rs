@@ -1,0 +1,425 @@
+//! Linked groups as the edit verbs see them: each link's instances, their
+//! members by child position, and the motion that carries one instance onto
+//! another. An operation on an object inside an instance runs in every
+//! instance, carried by that motion, as TrenchBroom's sync would leave it.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use glam::{DMat3, DVec3};
+
+use crate::map::document::{Document, Entity};
+use crate::map::edit::facing;
+use crate::map::edit::ops::parse_vector;
+use crate::map::fgd;
+use crate::map::merge::linked::match_instances_where;
+use crate::map::scope::LinkSet;
+use crate::map::view::containers::GROUP_CLASS;
+use crate::map::view::{ObjectId, View};
+
+/// Slack on an origin carried from one instance to another.
+const ORIGIN_EPSILON: f64 = 0.01;
+
+/// `p → linear * p + translation`, a rotation or mirror and a shift.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Rigid {
+    pub(super) linear: DMat3,
+    pub(super) translation: DVec3,
+}
+
+impl Rigid {
+    const IDENTITY: Self = Self {
+        linear: DMat3::IDENTITY,
+        translation: DVec3::ZERO,
+    };
+
+    pub(super) fn point(&self, point: DVec3) -> DVec3 {
+        self.linear * point + self.translation
+    }
+
+    pub(super) fn vector(&self, vector: DVec3) -> DVec3 {
+        self.linear * vector
+    }
+
+    fn inverse(&self) -> Self {
+        let linear = self.linear.inverse();
+        Self {
+            linear,
+            translation: -(linear * self.translation),
+        }
+    }
+
+    /// `self` after `first`.
+    fn after(&self, first: &Self) -> Self {
+        Self {
+            linear: self.linear * first.linear,
+            translation: self.point(first.translation),
+        }
+    }
+
+    /// The linear part with float noise below 1e-9 snapped off, so a quarter
+    /// turn reads as exact.
+    fn tidy(mut self) -> Self {
+        let mut columns = self.linear.to_cols_array();
+        for value in &mut columns {
+            let rounded = value.round();
+            if (*value - rounded).abs() < 1e-9 {
+                *value = rounded;
+            }
+        }
+        self.linear = DMat3::from_cols_array(&columns);
+        self
+    }
+}
+
+/// One instance: its group (view index) and every document entity inside
+/// it, the group first, in file order. A member's index in `members` is its
+/// child position.
+#[derive(Debug)]
+pub(super) struct Instance {
+    pub(super) group: usize,
+    pub(super) members: Vec<usize>,
+}
+
+#[derive(Debug)]
+pub(super) struct Link {
+    pub(super) id: String,
+    /// Some instance sits inside another link, or holds one.
+    nested: bool,
+    pub(super) instances: Vec<Instance>,
+    /// Per instance, the motion onto the first; solved when first asked.
+    proof: OnceCell<Result<Vec<Rigid>, String>>,
+}
+
+/// Where a document entity sits: link, instance, child position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Place {
+    pub(super) link: usize,
+    pub(super) instance: usize,
+    pub(super) position: usize,
+}
+
+/// The same child in another instance, and the motion from the source
+/// instance's frame into that one's.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Counterpart {
+    pub(super) instance: usize,
+    /// Document entity index.
+    pub(super) entity: usize,
+    pub(super) motion: Rigid,
+}
+
+pub(super) struct Links {
+    pub(super) links: Vec<Link>,
+    /// Document entity → its place in the innermost link holding it, and
+    /// that instance group's depth.
+    places: HashMap<usize, (Place, usize)>,
+    /// Links an operation reached, to prove again on the result.
+    touched: RefCell<BTreeSet<usize>>,
+}
+
+impl Links {
+    pub(super) fn of(view: &View<'_>) -> Self {
+        let mut by_id: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (group, held) in view.groups.iter().enumerate() {
+            if let Some(id) = held.link_id.as_deref() {
+                by_id.entry(id).or_default().push(group);
+            }
+        }
+        let has_link = |group: usize| view.groups[group].link_id.is_some();
+        let mut links = Vec::new();
+        let mut places = HashMap::new();
+        for (id, roots) in by_id {
+            let mut nested = false;
+            let mut instances = Vec::new();
+            for root in roots {
+                let source = view.groups[root].source;
+                nested |= view
+                    .enclosing_groups(ObjectId::Group(root))
+                    .any(has_link);
+                let mut members = vec![source];
+                for (entity, held) in view.entities.iter().enumerate() {
+                    if view
+                        .enclosing_groups(ObjectId::Entity(entity))
+                        .any(|above| above == root)
+                    {
+                        members.push(held.source);
+                    }
+                }
+                for (group, held) in view.groups.iter().enumerate() {
+                    if group != root
+                        && view
+                            .enclosing_groups(ObjectId::Group(group))
+                            .any(|above| above == root)
+                    {
+                        nested |= held.link_id.is_some();
+                        members.push(held.source);
+                    }
+                }
+                members.sort_unstable();
+                instances.push(Instance {
+                    group: root,
+                    members,
+                });
+            }
+            let link = links.len();
+            for (instance, held) in instances.iter().enumerate() {
+                let deep = view.enclosing_groups(ObjectId::Group(held.group)).count();
+                for (position, &member) in held.members.iter().enumerate() {
+                    // A member of a nested link is in both; keep the inner.
+                    if places
+                        .get(&member)
+                        .is_none_or(|&(_, other): &(Place, usize)| deep > other)
+                    {
+                        let place = Place {
+                            link,
+                            instance,
+                            position,
+                        };
+                        places.insert(member, (place, deep));
+                    }
+                }
+            }
+            links.push(Link {
+                id: id.to_string(),
+                nested,
+                instances,
+                proof: OnceCell::new(),
+            });
+        }
+        Self {
+            links,
+            places,
+            touched: RefCell::new(BTreeSet::new()),
+        }
+    }
+
+    /// Where document entity `entity` sits, when inside an instance.
+    pub(super) fn place(&self, entity: usize) -> Option<Place> {
+        self.places.get(&entity).map(|&(place, _)| place)
+    }
+
+    /// Whether `group` (view index) is a whole instance.
+    pub(super) fn is_instance(&self, group: usize) -> bool {
+        self.links
+            .iter()
+            .flat_map(|link| &link.instances)
+            .any(|instance| instance.group == group)
+    }
+
+    /// The link a whole-instance operation on `group` reaches, to prove on
+    /// the result when it proves now.
+    pub(super) fn touch_instance(&self, document: &Document, group: usize) {
+        if let Some(link) = self
+            .links
+            .iter()
+            .position(|link| link.instances.iter().any(|held| held.group == group))
+            && self.proof(document, link).is_ok()
+        {
+            self.touched.borrow_mut().insert(link);
+        }
+    }
+
+    /// The other instances' copies of the child at `place`, each with the
+    /// motion from `place`'s instance into its own. `Err` names the link
+    /// when it nests or its instances do not prove copies.
+    pub(super) fn counterparts(
+        &self,
+        document: &Document,
+        place: Place,
+    ) -> Result<Vec<Counterpart>, String> {
+        let motions = self.proof(document, place.link)?;
+        self.touched.borrow_mut().insert(place.link);
+        let link = &self.links[place.link];
+        let source = motions[place.instance];
+        Ok(link
+            .instances
+            .iter()
+            .enumerate()
+            .filter(|&(instance, _)| instance != place.instance)
+            .map(|(instance, held)| Counterpart {
+                instance,
+                entity: held.members[place.position],
+                motion: motions[instance].inverse().after(&source).tidy(),
+            })
+            .collect())
+    }
+
+    /// The motion of every instance of `link` onto its first.
+    fn proof(&self, document: &Document, link: usize) -> Result<&Vec<Rigid>, String> {
+        let held = &self.links[link];
+        held.proof
+            .get_or_init(|| prove(document, held))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    /// The group (view index) of `place`'s instance.
+    pub(super) fn instance_group(&self, place: Place) -> usize {
+        self.links[place.link].instances[place.instance].group
+    }
+
+    /// Each link an operation reached that proved copies before, when the
+    /// result no longer does: the run would part the link.
+    pub(super) fn parted(&self, after: &Document) -> Vec<String> {
+        let touched = self.touched.borrow();
+        if touched.is_empty() {
+            return Vec::new();
+        }
+        let view = View::of(after);
+        let now = Links::of(&view);
+        touched
+            .iter()
+            .filter_map(|&link| {
+                let id = &self.links[link].id;
+                let proved = now
+                    .links
+                    .iter()
+                    .position(|held| &held.id == id)
+                    .is_some_and(|again| now.proof(after, again).is_ok());
+                (!proved).then(|| {
+                    format!(
+                        "the edit would leave the instances of `link:{id}` no longer copies of \
+                         each other; TrenchBroom would unlink them"
+                    )
+                })
+            })
+            .collect()
+    }
+}
+
+fn prove(document: &Document, link: &Link) -> Result<Vec<Rigid>, String> {
+    if link.nested {
+        return Err(format!(
+            "linked group `link:{}` nests in another link or holds one; edit it in TrenchBroom",
+            link.id
+        ));
+    }
+    let set = LinkSet {
+        link_id: link.id.clone(),
+        instances: link
+            .instances
+            .iter()
+            .map(|instance| instance.members.clone())
+            .collect(),
+    };
+    let reference = &link.instances[0].members;
+    let brushless = link
+        .instances
+        .iter()
+        .flat_map(|instance| &instance.members)
+        .all(|&member| document.entities[member].brushes.is_empty());
+    let accept = |place: usize, motion: &crate::map::merge::linked::Motion| {
+        let rigid = Rigid {
+            linear: motion.rotation,
+            translation: motion.translation,
+        };
+        let members = &link.instances[place].members;
+        members.len() == reference.len()
+            && members.iter().zip(reference).all(|(&copy, &original)| {
+                carries(
+                    &rigid,
+                    &document.entities[copy],
+                    &document.entities[original],
+                    brushless,
+                )
+            })
+    };
+    match_instances_where(document, &set, accept)
+        .map(|matches| {
+            matches
+                .iter()
+                .map(|found| Rigid {
+                    linear: found.motion.rotation,
+                    translation: found.motion.translation,
+                })
+                .collect()
+        })
+        .ok_or_else(|| {
+            format!(
+                "the instances of `link:{}` are not proved copies of each other, so an edit \
+                 cannot reach each one alike; edit them in TrenchBroom",
+                link.id
+            )
+        })
+}
+
+/// Whether `motion` carries `copy` onto `original`: the same class, and a
+/// point entity's origin onto the other's. In a link with no brush to
+/// prove its placements, the facing key too.
+fn carries(motion: &Rigid, copy: &Entity, original: &Entity, brushless: bool) -> bool {
+    if copy.classname() != original.classname() {
+        return false;
+    }
+    if !copy.brushes.is_empty() || copy.classname() == GROUP_CLASS {
+        return true;
+    }
+    let origin = |entity: &Entity| {
+        entity
+            .property("origin")
+            .and_then(parse_vector)
+            .unwrap_or(DVec3::ZERO)
+    };
+    let Some(carried) = carried_origin(motion, copy.classname(), origin(copy)) else {
+        return false;
+    };
+    if (carried - origin(original)).abs().max_element() > ORIGIN_EPSILON {
+        return false;
+    }
+    if !brushless {
+        return true;
+    }
+    match facing::turned(copy.classname(), &copy.properties, motion.linear) {
+        Ok(None) => facing_keys(copy) == facing_keys(original),
+        Ok(Some((key, value))) => original
+            .property(&key)
+            .is_some_and(|held| close_angles(held, &value)),
+        Err(_) => false,
+    }
+}
+
+fn facing_keys(entity: &Entity) -> Vec<(&str, &str)> {
+    entity
+        .properties
+        .iter()
+        .filter(|(key, _)| facing::is_facing_key(key))
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect()
+}
+
+/// Two facing values within a degree, each number, yaw taken round the
+/// circle.
+fn close_angles(a: &str, b: &str) -> bool {
+    let numbers = |text: &str| -> Option<Vec<f64>> {
+        text.split_whitespace().map(|t| t.parse().ok()).collect()
+    };
+    match (numbers(a), numbers(b)) {
+        (Some(a), Some(b)) if a.len() == b.len() => a.iter().zip(&b).all(|(x, y)| {
+            let gap = (x - y).rem_euclid(360.0);
+            gap.min(360.0 - gap) <= 1.0
+        }),
+        _ => false,
+    }
+}
+
+/// Where `motion` puts a point entity of `classname` at `origin`: as its
+/// definition box's centre, as `Entity::transform` does. `None` when the
+/// motion turns it and the class's box is unknown.
+pub(super) fn carried_origin(motion: &Rigid, classname: &str, origin: DVec3) -> Option<DVec3> {
+    if motion.linear == DMat3::IDENTITY {
+        return Some(origin + motion.translation);
+    }
+    let class = fgd::engine().class(classname)?;
+    let centre = class.size.map_or(DVec3::ZERO, |(min, max)| {
+        (DVec3::from_array(min) + DVec3::from_array(max)) / 2.0
+    });
+    Some(motion.point(origin + centre) - centre)
+}
+
+impl Default for Rigid {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}

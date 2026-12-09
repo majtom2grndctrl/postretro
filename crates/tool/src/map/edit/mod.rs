@@ -6,6 +6,7 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 pub(crate) mod decimal;
+pub(crate) mod facing;
 pub(crate) mod lock;
 pub(crate) mod ops;
 pub(crate) mod report;

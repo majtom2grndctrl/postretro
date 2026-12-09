@@ -15,7 +15,7 @@ mod args;
 mod command_tests;
 #[cfg(test)]
 mod golden;
-mod linked;
+pub(crate) mod linked;
 mod pool;
 mod report;
 mod rewrite;

@@ -6,7 +6,7 @@
 
 use glam::DVec3;
 
-use super::remove::outermost;
+use super::remove::{mirrored, outermost};
 use super::{Seams, Session, entity_node, open, path_and_rest};
 use crate::map::document::NodeId;
 use crate::map::edit::lock::shape_of;
@@ -46,11 +46,32 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let selected = session.select(&terms, args.all)?;
     let objects = outermost(&session.index, &selected);
 
-    // What each object moves: point entities, brushes and groups by node.
-    let mut points: Vec<(ObjectId, NodeId)> = Vec::new();
-    let mut brushes: Vec<NodeId> = Vec::new();
-    let mut groups: Vec<NodeId> = Vec::new();
+    // Each selected object by the vector, then its copy in every other
+    // instance of a link it sits inside, by the vector turned into that
+    // instance's frame. A whole instance moves alone.
+    let mut work: Vec<(ObjectId, DVec3)> = Vec::new();
     for object in objects {
+        if work.iter().any(|&(done, _)| done == object) {
+            continue;
+        }
+        work.push((object, delta));
+        match mirrored(&session, object) {
+            Ok(copies) => {
+                for (copy, motion) in copies {
+                    if !work.iter().any(|&(done, _)| done == copy) {
+                        work.push((copy, motion.vector(delta)));
+                    }
+                }
+            }
+            Err(reason) => session.problems.push(reason),
+        }
+    }
+
+    // What each object moves: point entities, brushes and groups by node.
+    let mut points: Vec<(ObjectId, NodeId, DVec3)> = Vec::new();
+    let mut brushes: Vec<(NodeId, DVec3)> = Vec::new();
+    let mut groups: Vec<(NodeId, DVec3)> = Vec::new();
+    for (object, delta) in work {
         let index = &session.index;
         let view = &index.view;
         let brush_node = |brush: usize| {
@@ -60,10 +81,10 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         let entity_parts = |entity: usize, points: &mut Vec<_>, brushes: &mut Vec<_>| {
             let held = &view.entities[entity];
             if held.is_brush_entity() {
-                brushes.extend(held.brushes.clone().map(brush_node));
+                brushes.extend(held.brushes.clone().map(|brush| (brush_node(brush), delta)));
             } else {
                 let id = entity_node(index, ObjectId::Entity(entity)).expect("an entity");
-                points.push((ObjectId::Entity(entity), id));
+                points.push((ObjectId::Entity(entity), id, delta));
             }
         };
         match object {
@@ -81,12 +102,15 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                     entity_parts(entity, &mut points, &mut brushes);
                 }
             }
-            ObjectId::Brush(brush) => brushes.push(brush_node(brush)),
+            ObjectId::Brush(brush) => brushes.push((brush_node(brush), delta)),
             ObjectId::Group(group) => {
-                groups.push(view.document.entities[view.groups[group].source].id);
+                if session.links.is_instance(group) {
+                    session.links.touch_instance(view.document, group);
+                }
+                groups.push((view.document.entities[view.groups[group].source].id, delta));
                 for (other, held) in view.groups.iter().enumerate() {
                     if index.contains(group, ObjectId::Group(other)) {
-                        groups.push(view.document.entities[held.source].id);
+                        groups.push((view.document.entities[held.source].id, delta));
                     }
                 }
                 for entity in 0..view.entities.len() {
@@ -95,10 +119,8 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                     }
                 }
                 for (brush, held) in view.brushes.iter().enumerate() {
-                    if held.owner == Owner::World
-                        && index.contains(group, ObjectId::Brush(brush))
-                    {
-                        brushes.push(brush_node(brush));
+                    if held.owner == Owner::World && index.contains(group, ObjectId::Brush(brush)) {
+                        brushes.push((brush_node(brush), delta));
                     }
                 }
             }
@@ -107,7 +129,7 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     }
 
     let size = |texture: &str| sizes.size(texture);
-    for (object, id) in points {
+    for (object, id, delta) in points {
         if let Err(reason) = session.run.translate_origin(id, delta) {
             let problem = format!("{}: {reason}", session.describe(object));
             session.problems.push(problem);
@@ -123,7 +145,7 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             to_place(&mut session, object, hits);
         }
     }
-    for id in brushes {
+    for (id, delta) in brushes {
         if let Err(reason) = session.run.translate_brush(id, delta, size) {
             session.problems.push(reason);
             continue;
@@ -139,7 +161,7 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             to_place(&mut session, object, hits);
         }
     }
-    for id in groups {
+    for (id, delta) in groups {
         if let Err(reason) = session.run.translate_group(id, delta) {
             session.problems.push(reason);
         }

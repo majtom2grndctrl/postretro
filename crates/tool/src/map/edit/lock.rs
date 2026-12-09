@@ -214,8 +214,7 @@ impl Locks {
                     }
                 }
                 for (number, held) in view.brushes.iter().enumerate() {
-                    if held.owner == Owner::World
-                        && index.contains(group, ObjectId::Brush(number))
+                    if held.owner == Owner::World && index.contains(group, ObjectId::Brush(number))
                     {
                         add(brush(number));
                     }

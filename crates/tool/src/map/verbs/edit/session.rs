@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::linked::Links;
 use super::{Opening, Seams, entity_node, light, refs, refused, select};
 use crate::map::document::NodeId;
 use crate::map::edit::lock::Locks;
@@ -33,6 +34,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     pub(super) index: Index<'a>,
     pub(super) run: Transaction<'a>,
     pub(super) locks: Locks,
+    /// The map's linked groups as read.
+    pub(super) links: Links,
     pub(super) notes: Notes,
     /// Each refuses the run; all are reported together.
     pub(super) problems: Vec<String>,
@@ -46,11 +49,13 @@ impl<'a> Session<'a> {
         let document = &opening.input.maps[0].document;
         let index = Index::build(document);
         let locks = Locks::of(&index);
+        let links = Links::of(&index.view);
         Self {
             opening,
             index,
             run: Transaction::new(document),
             locks,
+            links,
             notes: Notes::default(),
             problems: Vec::new(),
             common: Common::of(args),
@@ -66,6 +71,30 @@ impl<'a> Session<'a> {
     /// `object`'s descriptor as read, quoted for a shell.
     pub(super) fn describe(&self, object: ObjectId) -> String {
         shell_word(self.index.descriptor(object)).into_owned()
+    }
+
+    /// The object document entity `entity` is as read: an entity or a
+    /// group.
+    pub(super) fn object_of(&self, entity: usize) -> Option<ObjectId> {
+        let view = &self.index.view;
+        if let Some(found) = view.entities.iter().position(|held| held.source == entity) {
+            return Some(ObjectId::Entity(found));
+        }
+        view.groups
+            .iter()
+            .position(|held| held.source == entity)
+            .map(ObjectId::Group)
+    }
+
+    /// Brush `held` of document entity `entity` as read.
+    pub(super) fn brush_object(&self, entity: usize, held: usize) -> ObjectId {
+        let view = &self.index.view;
+        let brush = view
+            .brushes
+            .iter()
+            .position(|brush| brush.source == (entity, held))
+            .expect("every document brush is in the view");
+        ObjectId::Brush(brush)
     }
 
     /// The lock test on `object` as read.
@@ -98,12 +127,17 @@ impl<'a> Session<'a> {
                 &mut self.problems,
             );
         }
+        if self.problems.is_empty() {
+            let parted = self.links.parted(&self.run.doc);
+            self.problems.extend(parted);
+        }
         if !self.problems.is_empty() {
             return Err(refused(&self.opening.input, &self.problems));
         }
         conclude(
             self.opening,
             &self.index,
+            &self.links,
             self.run,
             self.notes,
             &self.common,
@@ -230,6 +264,7 @@ impl Common {
 fn conclude(
     opening: &Opening,
     index: &Index<'_>,
+    links: &Links,
     run: Transaction<'_>,
     notes: Notes,
     common: &Common,
@@ -240,7 +275,24 @@ fn conclude(
     let mut notes = notes;
     let before_objects = report::objects(&index.view);
     let describe = |entity: &crate::map::document::Entity| match before_objects.get(&entity.id) {
-        Some(&object) => shell_word(index.descriptor(object)).into_owned(),
+        Some(&object) => {
+            let mut text = shell_word(index.descriptor(object)).into_owned();
+            let source = run
+                .before
+                .entities
+                .iter()
+                .position(|held| held.id == entity.id);
+            if let Some(place) = source.and_then(|source| links.place(source)) {
+                let group = ObjectId::Group(links.instance_group(place));
+                let _ = write!(
+                    text,
+                    " (in linked instance {} of `link:{}`)",
+                    shell_word(index.descriptor(group)),
+                    links.links[place.link].id
+                );
+            }
+            text
+        }
         None => format!(
             "the new {}{}",
             entity.classname(),

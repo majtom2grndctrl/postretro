@@ -2,6 +2,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+use super::linked::Rigid;
 use super::{Opening, Seams, Session, entity_node, open, path_and_rest};
 use crate::map::index::Index;
 use crate::map::output::Output;
@@ -47,7 +48,27 @@ fn run(
         }
     }
 
+    // Each selected object, then its copy in every other instance of a
+    // link it sits inside. A whole instance goes alone.
+    let mut work: Vec<ObjectId> = Vec::new();
     for object in objects {
+        if work.contains(&object) {
+            continue;
+        }
+        work.push(object);
+        match mirrored(&session, object) {
+            Ok(copies) => {
+                for (copy, _) in copies {
+                    if !work.contains(&copy) {
+                        work.push(copy);
+                    }
+                }
+            }
+            Err(reason) => session.problems.push(reason),
+        }
+    }
+
+    for object in work {
         let descriptor = session.describe(object);
         match object {
             ObjectId::Worldspawn => {
@@ -64,7 +85,9 @@ fn run(
             ObjectId::Entity(_) => {
                 session.lock(object);
                 let id = entity_node(&session.index, object).expect("an entity");
-                if let Err(reason) = session.run.remove_entity(id) {
+                if session.run.entity(id).is_some()
+                    && let Err(reason) = session.run.remove_entity(id)
+                {
                     session.problems.push(reason);
                 }
             }
@@ -74,7 +97,9 @@ fn run(
                 for entity in entities {
                     let id =
                         entity_node(&session.index, ObjectId::Entity(entity)).expect("an entity");
-                    if let Err(reason) = session.run.remove_entity(id) {
+                    if session.run.entity(id).is_some()
+                        && let Err(reason) = session.run.remove_entity(id)
+                    {
                         session.problems.push(reason);
                     }
                 }
@@ -83,14 +108,22 @@ fn run(
                 session.lock(object);
                 let (entity, held) = session.index.view.brushes[brush].source;
                 let id = session.index.view.document.entities[entity].brushes[held].id;
-                if let Err(reason) = session.run.remove_brush(id) {
+                if session.run.doc.brush_position(id).is_some()
+                    && let Err(reason) = session.run.remove_brush(id)
+                {
                     session.problems.push(reason);
                 }
             }
             ObjectId::Group(group) => {
                 session.lock(object);
+                if session.links.is_instance(group) {
+                    let document = session.index.view.document;
+                    session.links.touch_instance(document, group);
+                }
                 for id in group_entities(&session.index, group) {
-                    if let Err(reason) = session.run.remove_entity(id) {
+                    if session.run.entity(id).is_some()
+                        && let Err(reason) = session.run.remove_entity(id)
+                    {
                         session.problems.push(reason);
                     }
                 }
@@ -103,6 +136,40 @@ fn run(
 /// The selection without objects a selected container takes with it: a
 /// member of a selected group at any depth, a brush of a selected entity.
 /// Each object once, in selection order.
+/// The copies of `object` in the other instances of the link it sits
+/// inside: none for an object outside every link, or a whole instance.
+pub(super) fn mirrored(
+    session: &Session<'_>,
+    object: ObjectId,
+) -> Result<Vec<(ObjectId, Rigid)>, String> {
+    let view = &session.index.view;
+    let (entity, brush) = match object {
+        ObjectId::Entity(entity) => (view.entities[entity].source, None),
+        ObjectId::Group(group) if !session.links.is_instance(group) => {
+            (view.groups[group].source, None)
+        }
+        ObjectId::Brush(brush) => {
+            let (entity, held) = view.brushes[brush].source;
+            (entity, Some(held))
+        }
+        _ => return Ok(Vec::new()),
+    };
+    let Some(place) = session.links.place(entity) else {
+        return Ok(Vec::new());
+    };
+    let counterparts = session.links.counterparts(view.document, place)?;
+    Ok(counterparts
+        .iter()
+        .filter_map(|counterpart| {
+            let copy = match brush {
+                Some(held) => Some(session.brush_object(counterpart.entity, held)),
+                None => session.object_of(counterpart.entity),
+            };
+            copy.map(|copy| (copy, counterpart.motion))
+        })
+        .collect())
+}
+
 pub(super) fn outermost(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
     let view = &index.view;
     let groups: Vec<usize> = selected

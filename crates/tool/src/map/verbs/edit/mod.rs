@@ -9,6 +9,9 @@ mod add;
 mod light;
 #[cfg(test)]
 mod light_tests;
+mod linked;
+#[cfg(test)]
+mod linked_tests;
 #[cfg(test)]
 mod lock_tests;
 mod moves;

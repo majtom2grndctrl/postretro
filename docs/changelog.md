@@ -42,9 +42,23 @@ someone holding the previous version's bundle takes.
    `mask_compactions`, `mask_compaction_rollbacks`, `mask_growths` and
    `mask_peak_pool_layers` fields stay where they were. A final `partial`
    window has `pools` null.
+5. **Rewrite `input.commands` as a list,** if your mod has an `input` block.
+   The object keyed by command ID is retired: the engine warns and applies none
+   of its commands. Turn each key into a `configureCommand` call and list the
+   results, in the order you want them:
+   `commands: { dash: { label: "Dash" } }` becomes
+   `commands: [configureCommand("dash", { label: "Dash" })]`. In Luau, call
+   `Postretro.configureCommand`. List order now decides conflicts and
+   controls-panel ties in Luau too. See "Input commands and the `input` block"
+   in `docs/scripting-reference.md`.
 
 ### Added
 
+- `configureCommand(command, settings)` configures one engine command's
+  default bindings and controls-panel row, from any file. Both SDKs type the
+  command as `CommandId`, so a misspelled ID is a type error in Luau too.
+  Listing a command again overrides its earlier entry in place, logged at
+  info level.
 - `postretro map` reads maps: `ls`, `find`, `show`, `get`, `textures`,
   `stats`, `measure`, `notes`, `refs`, `diff`, `changes` and `render`. Every
   result names its object by a descriptor that survives the next save, and

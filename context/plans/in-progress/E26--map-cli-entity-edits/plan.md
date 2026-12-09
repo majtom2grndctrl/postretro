@@ -58,74 +58,74 @@ Finding for the owner, not acted on: `ambient_color` has no reader in `crates/`,
 
 Test names are proposed; each lands under `crates/tool/src/map/` unless stated. "Fixture" rows compare against files the owner saves in TrenchBroom 2026.2 (Manual row 1); they are automated once those files exist.
 
-| AC | Proof | Status |
-|---|---|---|
-| Edit model 1 — every dev map and tool fixture round-trips byte-identical | `tree_round_trips_every_dev_map_and_fixture_byte_identical` | achievable as stated |
-| Edit model 2 — `merge-brushes` output matches the recorded splice output | `merge_on_tree_matches_recorded_splice_output` against outputs recorded in task 1 | achievable as stated |
-| Edit model 3 — untouched nodes byte-identical after each verb; only exact `// entity N` renumbering; header intact | per-verb `*_leaves_untouched_nodes_byte_identical`, one shared checker | achievable as stated |
-| Edit model 4 — key set and move on one object compose | `transaction_key_set_then_move_writes_both` | achievable as stated |
-| Edit model 5 — no splice path remains | grep gate test over `crates/tool/src/map` for `edit::apply`/byte-range splicing | achievable as stated |
-| Edit model 6 — wrong print or broken postcondition refuses, writes nothing | `transaction_refuses_when_reparse_differs` and `…_when_postcondition_breaks`, through a `#[cfg(test)]` print seam | achievable as stated |
-| Edit model 7 — changed-on-disk and read-only refuse | `save_refuses_file_changed_during_run`, `save_refuses_read_only_file` (extends `save.rs` tests) | achievable as stated |
-| Style 1 — added entity, `origin` in place, moved brush match TrenchBroom fixtures | `style_matches_trenchbroom_fixture_*` | automated, needs owner fixtures |
-| Style 2 — `// entity N` renumbering; added entity after the group's last child | `remove_renumbers_exact_entity_sequence_only`, `add_into_group_lands_after_last_child` | achievable as stated |
-| Style 3 — `add --into` custom layer matches fixture | `style_matches_trenchbroom_fixture_add_into_layer` | automated, needs owner fixtures |
-| Style 4 — moved group with nested linked instance matches fixture | `style_matches_trenchbroom_fixture_move_nested_linked_group` | automated, needs owner fixtures |
-| Style 5 — `diff` of a moved brush reports moved, found and missing texture | `diff_reports_moved_brush_as_moved_with_found_and_missing_texture` | achievable as stated |
-| Verbs 1 — `*=` with `--all`, string refusal, `+=` on `_color` | `set_relative_ops_*` | achievable as stated |
-| Verbs 2 — integer and `color255` rounding and range | `set_rounds_integer_and_color255_results` | achievable as stated |
-| Verbs 3 — decimal results without trailing zeros | `set_relative_op_prints_decimal_without_trailing_zeros` | achievable as stated |
-| Verbs 4 — O19 composition | `set_assignments_compose_in_order` | achievable as stated |
-| Verbs 5 — O20 per-op rounding; fractional absolute refuses | `set_rounds_each_op_and_refuses_fractional_assignment` | achievable as stated |
-| Verbs 6 — missing key under `--all` refuses, names FGD default 300 | `set_relative_op_on_missing_key_refuses_naming_default` | achievable as stated |
-| Verbs 7 — `unset` missing key exits 1 with close match; `--all` refuses | `unset_missing_key_*` | achievable as stated |
-| Verbs 8 — owned keys refuse | `set_refuses_tool_owned_keys` | achievable as stated |
-| Verbs 9 — `~2` removes the second in file order | `remove_tilde_two_removes_second_in_file_order` | achievable as stated |
-| Verbs 10 — multiplicity, no match, malformed term | `edit_selection_multiplicity_and_exit_statuses` | achievable as stated |
-| Verbs 11 — `add` class/shape mismatch; brush entity keeps face lines | `add_refuses_class_shape_mismatch`, `add_brush_entity_keeps_face_lines_byte_identical` | achievable as stated |
-| Verbs 12 — removal refusals; group removes members; last-brush `add` refuses | `remove_refusals_and_group_members`, `add_refuses_taking_last_brush` | achievable as stated |
-| Verbs 13 — O1 container dedupe | `move_and_remove_take_each_object_once` | achievable as stated |
-| Verbs 14 — `~N` readdressed after remove | `remove_reports_tilde_readdressing` | achievable as stated |
-| Verbs 15 — readdressing after `add` and `move` | `add_and_move_report_tilde_readdressing` | achievable as stated |
-| Verbs 16 — `--dry-run` same report, no write | `dry_run_prints_real_report_and_writes_nothing` | achievable as stated |
-| Verbs 17 — Agent surface commands exit 0 and the map compiles | `agent_surface_commands_run_and_map_compiles`: runs `prl-build` from the workspace target on the result | achievable as stated |
-| FGD 1 — undeclared key refuses; `--undeclared`; `label` accepted | `set_undeclared_key_*` | achievable as stated |
-| FGD 2 — choices warn; integer and `color255` plain forms | `set_value_forms_*` | achievable as stated |
-| FGD 3 — typed-key table with readers; disagreeing keys retyped; `period_ms` float | table under §FGD typed keys; FGD edits; `set_period_ms_fraction_is_written` | achievable as stated |
-| FGD 4 — undeclared class warns and passes | `set_and_add_on_undeclared_class_warn` | achievable as stated |
-| Light check 1 — missing `_falloff_range` refuses; present is written | `light_check_*_falloff_range` | achievable as stated |
-| Light check 2 — already-broken light warns, repair is silent | `light_check_broken_light_warns_and_repair_is_silent` | achievable as stated |
-| Light check 3 — protected `_falloff_range` through `link:` refuses naming second instance | `light_check_mirrored_protected_key_refuses_naming_instance` | achievable as stated |
-| Light check 4 — `_start_inactive=2` refuses with compiler message | `light_check_start_inactive_two_refuses` | achievable as stated |
-| Light check 5 — missing `_color` writes with no translator warning | `light_check_missing_color_writes_silently` (log capture via `test-log-capture`) | achievable as stated |
-| References 1 — rename guard, `--with-refs`, `_tags` drop | `refs_guard_rename_and_tag_drop` | achievable as stated |
-| References 2 — remove guard; other carrier; unreferenced rename | `refs_guard_remove_and_other_carrier` | achievable as stated |
-| References 3 — O16 whole linked instances | `refs_removing_every_instance_refuses` | achievable as stated |
-| References 4 — classname never a reference | `refs_ignore_classname_tags` | achievable as stated |
-| References 5 — door and its trigger removed together | `refs_remove_door_and_trigger_together` | achievable as stated |
-| References 6 — O16 both `_tags` carriers removed | `refs_removing_every_tag_carrier_refuses` | achievable as stated |
-| References 7 — `--with-refs` on unset/remove refuses | `refs_with_refs_on_drop_refuses` | achievable as stated |
-| References 8 — script-only matches warn, scripts untouched | `refs_script_matches_warn_and_stay` | achievable as stated |
-| References 9 — `_tb_name`, `label`, note text, equal `name` left and listed | `refs_with_refs_leaves_and_lists_non_references` | achievable as stated |
-| Locks 1–16 | `lock_*`, one test per row, over one locked-region fixture family | achievable as stated |
-| Linked groups 1–12 | `linked_*`, one test per row, over a three-instance fixture (identity, quarter turn, mirror) | achievable as stated |
-| Notes, report and editor 1 — `--resolve` | `resolve_removes_note_in_same_write`, `resolve_note_in_locked_region_refuses` | achievable as stated |
-| Notes, report and editor 2 — O3 dedupe and refusals | `resolve_dedupes_and_refuses_non_notes` | achievable as stated |
-| Notes, report and editor 3 — `--json` report shape | `edit_json_report_lists_changes_in_diff_entry_shape` | achievable as stated |
-| Notes, report and editor 4 — editor detection warn / none / unavailable | `editor_detection_*` through a detector seam | achievable as stated |
-| Notes, report and editor 5 — lost write warns, repeats, revert wording | `lost_write_*` (O11) | achievable as stated |
-| Notes, report and editor 6 — O4–O7 | `lost_write_kept_dropped_refused_dry_run` | achievable as stated |
-| Notes, report and editor 7 — O17 `merge-brushes` replaces the record | `merge_brushes_replaces_lost_write_record` | achievable as stated |
-| Notes, report and editor 8 — temp cache root; one record per map; symlink and relative paths | `lost_write_record_*` with a cache-root seam | achievable as stated |
-| Notes, report and editor 9 — guide commands from a bundle; guide content; `--help` | extends `verbs/guide_tests.rs`; help test | achievable as stated |
-| Scale 1 — cold `set`, `set --all` ×1000, `merge-brushes` vs read baseline | `map::stress_measure` gains the three runs (`#[ignore]`) | measure and report |
-| Manual 1 — owner saves Style fixtures | owner, TrenchBroom 2026.2; inputs and edit list from task 8 | manual |
-| Manual 2 — open, save, no diff after each verb | owner, TrenchBroom 2026.2 | manual |
-| Manual 3 — editor warning on macOS and Windows; no-detector wording | owner | manual |
-| Manual 4 — mirrored edits keep instances linked | owner, TrenchBroom 2026.2 | manual |
-| Manual 5 — agent and author round trip | owner | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| Edit model 1 — every dev map and tool fixture round-trips byte-identical | `tree_round_trips_every_dev_map_and_fixture_byte_identical` | achievable as stated | pass: `tree_round_trips_every_dev_map_and_fixture_byte_identical` |
+| Edit model 2 — `merge-brushes` output matches the recorded splice output | `merge_on_tree_matches_recorded_splice_output` against outputs recorded in task 1 | achievable as stated | pass: `merge_matches_recorded_splice_output_on_every_dev_map` (237 recorded cases) |
+| Edit model 3 — untouched nodes byte-identical after each verb; only exact `// entity N` renumbering; header intact | per-verb `*_leaves_untouched_nodes_byte_identical`, one shared checker | achievable as stated | pass: `set_`/`move_leaves_untouched_nodes_byte_identical`, `unset_rename_add_and_remove_leave_untouched_nodes_byte_identical` (CRLF, `// Generator:` header) |
+| Edit model 4 — key set and move on one object compose | `transaction_key_set_then_move_writes_both` | achievable as stated | pass: `transaction_key_set_then_move_writes_both` |
+| Edit model 5 — no splice path remains | grep gate test over `crates/tool/src/map` for `edit::apply`/byte-range splicing | achievable as stated | pass: `no_byte_range_splice_path_remains_in_the_map_tool` |
+| Edit model 6 — wrong print or broken postcondition refuses, writes nothing | `transaction_refuses_when_reparse_differs` and `…_when_postcondition_breaks`, through a `#[cfg(test)]` print seam | achievable as stated | pass: `transaction_refuses_when_reparse_differs`, `transaction_refuses_when_postcondition_breaks` |
+| Edit model 7 — changed-on-disk and read-only refuse | `save_refuses_file_changed_during_run`, `save_refuses_read_only_file` (extends `save.rs` tests) | achievable as stated | pass through the shared save: `a_file_changed_since_it_was_read_is_not_overwritten`, `a_read_only_map_is_refused_and_left_as_it_was`; every verb writes through `Opened::replace_with` |
+| Style 1 — added entity, `origin` in place, moved brush match TrenchBroom fixtures | `style_matches_trenchbroom_fixture_*` | automated, needs owner fixtures | outstanding: `style_matches_trenchbroom_fixture_add_into_group`, `_move_light`, `_move_brush` are `#[ignore]`d until the owner saves the fixtures (Manual 1) |
+| Style 2 — `// entity N` renumbering; added entity after the group's last child | `remove_renumbers_exact_entity_sequence_only`, `add_into_group_lands_after_last_child` | achievable as stated | pass: `remove_renumbers_exact_entity_sequence_only`, `add_into_group_lands_after_last_child_and_into_layer_carries_layer_key` |
+| Style 3 — `add --into` custom layer matches fixture | `style_matches_trenchbroom_fixture_add_into_layer` | automated, needs owner fixtures | outstanding: `style_matches_trenchbroom_fixture_add_into_layer`, `#[ignore]`d until Manual 1 |
+| Style 4 — moved group with nested linked instance matches fixture | `style_matches_trenchbroom_fixture_move_nested_linked_group` | automated, needs owner fixtures | outstanding: `style_matches_trenchbroom_fixture_move_nested_linked_group`, `#[ignore]`d until Manual 1 |
+| Style 5 — `diff` of a moved brush reports moved, found and missing texture | `diff_reports_moved_brush_as_moved_with_found_and_missing_texture` | achievable as stated | pass: `diff_reports_moved_brush_as_moved_with_found_and_missing_texture`; several locked moves: `diff_absorbs_the_valve_rotation_turn_of_each_locked_move` |
+| Verbs 1 — `*=` with `--all`, string refusal, `+=` on `_color` | `set_relative_ops_*` | achievable as stated | pass: `set_relative_ops_scale_each_light_once_refuse_strings_and_add_per_component` |
+| Verbs 2 — integer and `color255` rounding and range | `set_rounds_integer_and_color255_results` | achievable as stated | pass: `set_rounds_integer_and_color255_results` |
+| Verbs 3 — decimal results without trailing zeros | `set_relative_op_prints_decimal_without_trailing_zeros` | achievable as stated | pass: `set_relative_op_prints_decimal_without_trailing_zeros` |
+| Verbs 4 — O19 composition | `set_assignments_compose_in_order` | achievable as stated | pass: `set_assignments_compose_in_order` |
+| Verbs 5 — O20 per-op rounding; fractional absolute refuses | `set_rounds_each_op_and_refuses_fractional_assignment` | achievable as stated | pass: `set_rounds_each_op_and_refuses_fractional_assignment` |
+| Verbs 6 — missing key under `--all` refuses, names FGD default 300 | `set_relative_op_on_missing_key_refuses_naming_default` | achievable as stated | pass: `set_relative_op_on_missing_key_refuses_naming_default` |
+| Verbs 7 — `unset` missing key exits 1 with close match; `--all` refuses | `unset_missing_key_*` | achievable as stated | pass: `unset_missing_key_exits_one_with_close_match_and_refuses_under_all` |
+| Verbs 8 — owned keys refuse | `set_refuses_tool_owned_keys` | achievable as stated | pass: `set_refuses_tool_owned_keys` |
+| Verbs 9 — `~2` removes the second in file order | `remove_tilde_two_removes_second_in_file_order` | achievable as stated | pass: `remove_tilde_two_removes_second_in_file_order` |
+| Verbs 10 — multiplicity, no match, malformed term | `edit_selection_multiplicity_and_exit_statuses` | achievable as stated | pass: `edit_selection_multiplicity_and_exit_statuses` |
+| Verbs 11 — `add` class/shape mismatch; brush entity keeps face lines | `add_refuses_class_shape_mismatch`, `add_brush_entity_keeps_face_lines_byte_identical` | achievable as stated | pass: `add_refuses_class_shape_mismatch`, `add_brush_entity_keeps_face_lines_byte_identical` |
+| Verbs 12 — removal refusals; group removes members; last-brush `add` refuses | `remove_refusals_and_group_members`, `add_refuses_taking_last_brush` | achievable as stated | pass: `remove_refusals_and_group_members` (last-brush `add` inside) |
+| Verbs 13 — O1 container dedupe | `move_and_remove_take_each_object_once` | achievable as stated | pass: `move_and_remove_take_each_object_once`, `move_group_with_its_member_selected_moves_the_member_once` |
+| Verbs 14 — `~N` readdressed after remove | `remove_reports_tilde_readdressing` | achievable as stated | pass: `remove_reports_tilde_readdressing` |
+| Verbs 15 — readdressing after `add` and `move` | `add_and_move_report_tilde_readdressing` | achievable as stated | pass: `add_reports_tilde_readdressing`, `move_reports_tilde_readdressing` |
+| Verbs 16 — `--dry-run` same report, no write | `dry_run_prints_real_report_and_writes_nothing` | achievable as stated | pass: `dry_run_prints_real_report_and_writes_nothing` |
+| Verbs 17 — Agent surface commands exit 0 and the map compiles | `agent_surface_commands_run_and_map_compiles`: runs `prl-build` from the workspace target on the result | achievable as stated | pass: `agent_surface_commands_run_and_map_compiles` (runs `prl-build` on the result) |
+| FGD 1 — undeclared key refuses; `--undeclared`; `label` accepted | `set_undeclared_key_*` | achievable as stated | pass: `set_undeclared_key_refuses_with_close_match_unless_asked` |
+| FGD 2 — choices warn; integer and `color255` plain forms | `set_value_forms_*` | achievable as stated | pass: `set_value_forms_refuse_outside_plain_form_and_warn_outside_choices`, `check_value_*` |
+| FGD 3 — typed-key table with readers; disagreeing keys retyped; `period_ms` float | table under §FGD typed keys; FGD edits; `set_period_ms_fraction_is_written` | achievable as stated | pass: table above; `set_period_ms_fraction_is_written`, `engine_fgd_types_period_ms_float_wherever_declared` |
+| FGD 4 — undeclared class warns and passes | `set_and_add_on_undeclared_class_warn` | achievable as stated | pass: `set_on_undeclared_class_warns_and_writes`, `an_unknown_class_or_key_suggests_the_closest_names` |
+| Light check 1 — missing `_falloff_range` refuses; present is written | `light_check_*_falloff_range` | achievable as stated | pass: `light_check_unset_falloff_range_refuses_with_compiler_message`, `light_check_add_without_falloff_range_refuses` |
+| Light check 2 — already-broken light warns, repair is silent | `light_check_broken_light_warns_and_repair_is_silent` | achievable as stated | pass: `light_check_broken_light_warns_and_repair_is_silent` |
+| Light check 3 — protected `_falloff_range` through `link:` refuses naming second instance | `light_check_mirrored_protected_key_refuses_naming_instance` | achievable as stated | pass: `light_check_mirrored_protected_key_refuses_naming_instance` |
+| Light check 4 — `_start_inactive=2` refuses with compiler message | `light_check_start_inactive_two_refuses` | achievable as stated | pass: `light_check_start_inactive_two_refuses` |
+| Light check 5 — missing `_color` writes with no translator warning | `light_check_missing_color_writes_silently` (log capture via `test-log-capture`) | achievable as stated | pass: `light_check_missing_color_writes_silently` |
+| References 1 — rename guard, `--with-refs`, `_tags` drop | `refs_guard_rename_and_tag_drop` | achievable as stated | pass: `refs_guard_rename_and_tag_drop`, `refs_tag_drop_passes_while_another_entity_carries_it` |
+| References 2 — remove guard; other carrier; unreferenced rename | `refs_guard_remove_and_other_carrier` | achievable as stated | pass: `refs_guard_remove_and_other_carrier`, `refs_guard_other_carrier_and_unreferenced_rename` |
+| References 3 — O16 whole linked instances | `refs_removing_every_instance_refuses` | achievable as stated | pass: `refs_removing_one_whole_linked_instance_passes_and_every_instance_refuses`, `refs_removing_every_linked_carrier_refuses` |
+| References 4 — classname never a reference | `refs_ignore_classname_tags` | achievable as stated | pass: `refs_ignore_classname_tags` |
+| References 5 — door and its trigger removed together | `refs_remove_door_and_trigger_together` | achievable as stated | pass: `remove_door_and_trigger_together` |
+| References 6 — O16 both `_tags` carriers removed | `refs_removing_every_tag_carrier_refuses` | achievable as stated | pass: `refs_removing_every_tag_carrier_refuses` |
+| References 7 — `--with-refs` on unset/remove refuses | `refs_with_refs_on_drop_refuses` | achievable as stated | pass: `refs_with_refs_on_unset_or_remove_refuses` |
+| References 8 — script-only matches warn, scripts untouched | `refs_script_matches_warn_and_stay` | achievable as stated | pass: `refs_script_matches_warn_and_stay`, `refs_removed_name_only_a_script_comment_mentions_warns_and_stays` |
+| References 9 — `_tb_name`, `label`, note text, equal `name` left and listed | `refs_with_refs_leaves_and_lists_non_references` | achievable as stated | pass: `refs_with_refs_leaves_and_lists_non_references` |
+| Locks 1–16 | `lock_*`, one test per row, over one locked-region fixture family | achievable as stated | pass, by brief row (the brief has 15): 1 `lock_edit_overlapping_a_locked_region_refuses`, `lock_add_and_remove_rows`, `lock_move_rows`; 2 `lock_face_contact_and_one_unit_outside_are_free`; 3 `lock_point_entity_on_a_locked_face_refuses`; 4 `lock_open_brush_counts_by_face_point_bounds`, `lock_open_brush_moves_on_face_contact_and_its_entity_removes_the_same_way`; 5 `lock_whole_instance_holding_a_locked_member_refuses`, `lock_group_with_a_member_at_depth_in_a_locked_region_refuses`; 6–7 `lock_move_rows`, `lock_add_and_remove_rows`; 8 `lock_region_own_keys_refuse_and_unlocked_region_edits`; 9 `lock_locked_name_is_out_of_reach`, `lock_add_region_named_like_a_region_refuses_only_while_it_is_locked`; 10 `lock_open_region_brush_is_named_in_the_report`; 11 `lock_region_of_several_entities_is_locked_by_any`; 12 `lock_mirrored_copy_in_locked_region_refuses`; 13 `refs_rewrite_in_locked_region_refuses`; 14 `lock_force_edits_inside_and_flags_each_object`, `lock_force_writes_an_add_inside_and_still_refuses_the_region_itself`, `lock_selected_linked_copy_is_tested_once`; 15 `refs_with_refs_rewrites_reference_once_in_each_instance` |
+| Linked groups 1–12 | `linked_*`, one test per row, over a three-instance fixture (identity, quarter turn, mirror) | achievable as stated | pass: 1 `linked_add_set_move_remove_land_in_every_instance_frame`; 2 `linked_relative_set_writes_source_result_and_flags_differing_copies`; 3 `linked_set_through_link_term_applies_once_from_first_instance`; 4 `linked_missing_key_in_a_copy_is_written_and_flagged_and_in_source_refuses`; 5 `linked_protected_key_changes_in_selected_instances_only`; 6 `linked_protected_union_reports_each_instance_and_rounds_each`; 7 `linked_key_protected_in_one_instance_leaves_unselected_values`; 8 `linked_edit_in_nested_or_unproved_link_refuses_naming_it`, `linked_whole_inner_instance_inside_an_outer_instance_refuses_naming_it`; 9 `linked_whole_instance_move_and_remove_change_that_instance_only`, `linked_whole_instance_move_and_remove_leave_other_instances_byte_identical`; 10 `linked_whole_instance_and_member_of_another_move_once_each`; 11 `linked_light_angle_turns_into_each_instance_frame`, `linked_facing_of_unpinned_class_refuses_naming_link`; 12 `linked_point_only_link_mirrors_with_placements_and_refuses_without`. A link id only one group holds is no link: `linked_group_with_a_link_id_of_its_own_is_no_link` |
+| Notes, report and editor 1 — `--resolve` | `resolve_removes_note_in_same_write`, `resolve_note_in_locked_region_refuses` | achievable as stated | pass: `resolve_removes_note_in_same_write`, `resolve_note_in_locked_region_refuses_and_force_flags` |
+| Notes, report and editor 2 — O3 dedupe and refusals | `resolve_dedupes_and_refuses_non_notes` | achievable as stated | pass: `resolve_dedupes_and_refuses_non_notes`, `resolve_removes_a_note_the_main_operation_also_changes_once`, `linked_resolve_removes_the_note_from_every_instance` |
+| Notes, report and editor 3 — `--json` report shape | `edit_json_report_lists_changes_in_diff_entry_shape` | achievable as stated | pass: `edit_json_report_names_the_file_and_lists_changes_in_diff_entry_shape`, `linked_json_report_lists_every_mirrored_copy` |
+| Notes, report and editor 4 — editor detection warn / none / unavailable | `editor_detection_*` through a detector seam | achievable as stated | pass: `editor_detection_warns_notes_unavailable_and_still_writes` |
+| Notes, report and editor 5 — lost write warns, repeats, revert wording | `lost_write_*` (O11) | achievable as stated | pass: `lost_write_reports_a_reverted_file_on_every_run`, `lost_write_lists_only_the_edits_a_save_dropped`, `edit_json_lists_a_lost_write_among_its_warnings` |
+| Notes, report and editor 6 — O4–O7 | `lost_write_kept_dropped_refused_dry_run` | achievable as stated | pass: `lost_write_kept_dropped_refused_dry_run` |
+| Notes, report and editor 7 — O17 `merge-brushes` replaces the record | `merge_brushes_replaces_lost_write_record` | achievable as stated | pass: `merge_brushes_replaces_lost_write_record`, `merge_brushes_records_each_object_against_itself`, `merge_brushes_warns_of_a_lost_write_and_a_running_editor` |
+| Notes, report and editor 8 — temp cache root; one record per map; symlink and relative paths | `lost_write_record_*` with a cache-root seam | achievable as stated | pass: `lost_write_second_store_replaces_the_record`, `lost_write_symlink_and_relative_path_share_one_record`, `cache_root_prefers_the_override_else_the_user_cache` |
+| Notes, report and editor 9 — guide commands from a bundle; guide content; `--help` | extends `verbs/guide_tests.rs`; help test | achievable as stated | pass: `agent_guide_prints_doc_and_its_commands_exit_as_stated` (in-process, temp project), `agent_guide_states_required_facts`, `friction_report_template_is_in_docs`, `help_lists_every_edit_verb_and_each_verb_has_help` |
+| Scale 1 — cold `set`, `set --all` ×1000, `merge-brushes` vs read baseline | `map::stress_measure` gains the three runs (`#[ignore]`) | measure and report | measured (task 19): `set` 6,986 ms, `set --all` ×1,013 6,541 ms, `merge-brushes` 129,820 ms against `find` 1,835 ms / `show` 1,692 ms; merge cost is the pre-existing quadratic pool search |
+| Manual 1 — owner saves Style fixtures | owner, TrenchBroom 2026.2; inputs and edit list from task 8 | manual | outstanding (owner) |
+| Manual 2 — open, save, no diff after each verb | owner, TrenchBroom 2026.2 | manual | outstanding (owner) |
+| Manual 3 — editor warning on macOS and Windows; no-detector wording | owner | manual | outstanding (owner) |
+| Manual 4 — mirrored edits keep instances linked | owner, TrenchBroom 2026.2 | manual | outstanding (owner) |
+| Manual 5 — agent and author round trip | owner | manual | outstanding (owner) |
 
-Locks rows 1–16 and Linked groups rows 1–12 keep the brief's text; each gets its own test named in the result column at report time.
+Locks rows 1–15 and Linked groups rows 1–12 keep the brief's text; each row's tests are named in the result column, numbered as the brief numbers them. The Locks row reads 1–16 where the brief has 15 rows; tasks citing Locks 16 mean the brief's row 15.
 
 ## Tasks
 

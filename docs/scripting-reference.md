@@ -6142,16 +6142,18 @@ you can also write one directly.
 
 **List order is manifest order**, in both languages. Of two entries that
 conflict, the later one loses the input (see *Validation*), and controls-panel
-rows with equal `order` list in list order.
+rows with equal `order` list in list order. An override counts at its
+command's first place in the list (below).
 
 **Listing a command again overrides it.** The later entry replaces the earlier
 one whole, in the earlier one's place in the list, so a base list can be
 extended with overrides (`[...baseCommands, configureCommand("dash", { … })]`).
 Settings only the earlier entry carried do not survive: a device class the
-later entry leaves out keeps the engine default. The engine logs each override
-at info level, not as a warning. A defect in a replaced entry stays visible:
+later entry leaves out keeps the engine default. The engine logs one info
+line, not a warning, for each command listed more than once, naming its
+entries and the one that applies. A defect in a replaced entry stays visible:
 its own problems, and any conflict or other cross-command problem the list had
-before its overrides, log at info level naming the replaced entry.
+before its overrides, log at info level, marking the entry as replaced.
 
 **Per command**, every setting is optional:
 
@@ -6202,11 +6204,13 @@ and gamepad `west` (see *Assisting a teammate*).
 
 **Validation.** Each command and device class is checked on its own.
 `commands` must be a list: anything else, the retired object keyed by command
-ID included, is reported and no author commands apply. A list longer than 4096
-entries is refused the same way. An entry that is not an object, or has no
-`command` string, is reported naming its position in the list (`entry 2`) and
-skipped; so is a hole (a JS `undefined` or a Luau `nil`), once for each run of
-holes. A trailing `nil` in a Luau list is invisible to the engine, so only a
+ID included, is reported and no author commands apply. So is a list longer
+than 4096 entries, and in Luau a table with any key other than a whole number
+from 1. A block holding more than 65,536 values in all, as when many entries
+share one long binding list, is ignored with one warning. An entry that is not
+an object, or has no `command` string, is reported naming its position in the
+list (`entry 2`) and skipped; so is a hole (a JS `undefined` or `null`, or a
+Luau `nil`), once for each run of holes. A trailing `nil` in a Luau list is invisible to the engine, so only a
 trailing `undefined` is reported. A binding that is not an object
 with an `input` string, an unknown command ID, an unknown input name, an
 activator the command refuses, a `threshold` that is not a positive finite
@@ -6216,7 +6220,8 @@ two of the block's bindings that conflict, or defaults that would leave
 `nav_confirm`, `nav_cancel` or `nav_menu` unbound are each reported at load.
 In every case but a conflict, that command's class falls back to the engine
 default. For a conflict, the later entry in list order is unbound on that
-input and the earlier one keeps it. A binding that
+input and the earlier one keeps it; an override ranks at its command's first
+entry. A binding that
 takes the default input `nav_confirm`, `nav_cancel` or `nav_menu` needs is
 unbound on that input too: `use` on `start` would leave the pause menu with no
 gamepad button, so `use` loses `start` and the menu keeps it. This holds with

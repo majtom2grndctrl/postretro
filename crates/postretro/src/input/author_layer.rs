@@ -16,10 +16,6 @@ use super::player_rows::input_fits;
 use super::relevance::show_override_allowed;
 use super::types::{Activator, ActivatorKind, DEFAULT_ACTIVATOR_THRESHOLD, PhysicalInput};
 
-fn class_label(class: DeviceClass) -> &'static str {
-    class.manifest_key()
-}
-
 /// The shortest activator threshold an author may set, in seconds: a few
 /// frames at 60 Hz, so a tap stays possible to release in time.
 const MIN_ACTIVATOR_THRESHOLD: f64 = 0.05;
@@ -72,7 +68,7 @@ fn validate_binding(
             "`{}` cannot drive `{}` on {}",
             binding.input,
             command.id(),
-            class_label(class)
+            class.manifest_key()
         ));
     }
     let kind = parse_activator(binding.activator.as_deref())?;
@@ -125,12 +121,16 @@ fn validate_binding(
 struct EntryName<'a> {
     id: &'a str,
     position: usize,
+    /// Whether the command is listed more than once, so its name needs the
+    /// entry's position to say which copy is meant.
+    repeated: bool,
     replaced_by: Option<usize>,
 }
 
 impl std::fmt::Display for EntryName<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.replaced_by {
+            None if self.repeated => write!(f, "`{}` (entry {})", self.id, self.position),
             None => write!(f, "`{}`", self.id),
             Some(by) => write!(
                 f,
@@ -171,16 +171,16 @@ fn validate_entry(
     command: Command,
     name: EntryName<'_>,
 ) -> ValidatedEntry {
-    let show = authored.show.filter(|_| {
-        let allowed = show_override_allowed(command);
-        if !allowed {
+    let show = match authored.show {
+        Some(_) if !show_override_allowed(command) => {
             name.report(
                 format_args!(" cannot be shown or hidden"),
                 "ignoring `show`",
             );
+            None
         }
-        allowed
-    });
+        show => show,
+    };
     let mut classes = Vec::new();
     for (class, list) in [
         (DeviceClass::KeyboardMouse, &authored.keyboard_mouse),
@@ -195,7 +195,7 @@ fn validate_entry(
                 Ok((binding, note)) => {
                     if let Some(note) = note {
                         name.report(
-                            format_args!(" on {}: {}", class_label(class), note.problem),
+                            format_args!(" on {}: {}", class.manifest_key(), note.problem),
                             &note.consequence,
                         );
                     }
@@ -205,9 +205,11 @@ fn validate_entry(
                 }
                 Err(reason) => {
                     name.report(
-                        format_args!(" on {}: {reason}", class_label(class)),
+                        format_args!(" on {}: {reason}", class.manifest_key()),
                         "using the engine default there",
                     );
+                    // One bad binding sends the whole class to the engine
+                    // default, so the rest are moot and the class reports once.
                     bindings = None;
                     break;
                 }
@@ -269,16 +271,17 @@ pub fn author_layer_from_block(block: Option<&ModInputBlock>) -> AuthorLayer {
         return AuthorLayer::default();
     };
 
-    // Each command's copies, by list index, grouped under its first.
-    let mut copies: Vec<(&str, Vec<usize>)> = Vec::new();
+    // Each command's copies, by list index, grouped under its first, by ID
+    // string as the drain groups them.
+    let mut copies: Vec<Vec<usize>> = Vec::new();
     let mut group_of: HashMap<&str, usize> = HashMap::new();
     for (index, authored) in block.commands.iter().enumerate() {
         let id = authored.id.as_str();
         match group_of.get(id) {
-            Some(&group) => copies[group].1.push(index),
+            Some(&group) => copies[group].push(index),
             None => {
                 group_of.insert(id, copies.len());
-                copies.push((id, vec![index]));
+                copies.push(vec![index]);
             }
         }
     }
@@ -287,16 +290,21 @@ pub fn author_layer_from_block(block: Option<&ModInputBlock>) -> AuthorLayer {
     // an unknown command.
     let mut validated: Vec<Option<ValidatedEntry>> = Vec::with_capacity(block.commands.len());
     let mut replaced_by: Vec<Option<usize>> = vec![None; block.commands.len()];
-    for (_, indices) in &copies {
+    let mut repeated = vec![false; block.commands.len()];
+    for indices in &copies {
         let last = *indices.last().expect("a group holds its first copy");
         for &index in &indices[..indices.len() - 1] {
             replaced_by[index] = Some(block.commands[last].position);
+        }
+        if indices.len() > 1 {
+            repeated[last] = true;
         }
     }
     for (index, authored) in block.commands.iter().enumerate() {
         let name = EntryName {
             id: &authored.id,
             position: authored.position,
+            repeated: repeated[index],
             replaced_by: replaced_by[index],
         };
         let Some(command) = Command::from_id(&authored.id) else {
@@ -309,7 +317,7 @@ pub fn author_layer_from_block(block: Option<&ModInputBlock>) -> AuthorLayer {
 
     // The override trail: one line per command listed more than once.
     let mut replaced = ReplacedCopies::new();
-    for (_, indices) in &copies {
+    for indices in &copies {
         let [first, .., last] = indices.as_slice() else {
             continue;
         };
@@ -338,7 +346,7 @@ pub fn author_layer_from_block(block: Option<&ModInputBlock>) -> AuthorLayer {
     let (mut layer, mut fell_back) = layer_of(
         copies
             .iter()
-            .filter_map(|(_, indices)| validated[*indices.last()?].as_ref()),
+            .filter_map(|indices| validated[*indices.last()?].as_ref()),
     );
     let applied = check_layer(&mut layer, &mut fell_back);
     for finding in &applied {
@@ -351,7 +359,7 @@ pub fn author_layer_from_block(block: Option<&ModInputBlock>) -> AuthorLayer {
         let (mut base, mut base_fell_back) = layer_of(
             copies
                 .iter()
-                .filter_map(|(_, indices)| validated[indices[0]].as_ref()),
+                .filter_map(|indices| validated[indices[0]].as_ref()),
         );
         let base_findings: Vec<Finding> = check_layer(&mut base, &mut base_fell_back);
         trace_base_findings(&base_findings, &applied, &replaced);

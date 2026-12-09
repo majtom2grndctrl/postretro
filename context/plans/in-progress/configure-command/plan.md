@@ -8,7 +8,7 @@ read at: c4232506
 - None. No source outside `context/` changed between the brief's `read at` (1988677ee) and the claim commit, so the brief's Decision reads stand.
 
 ## Delegated answers
-- How a warning names a list position — 1-based, as "`input.commands` entry N", with a run of holes as "entries N–M". Luau indices are 1-based already, so both runtimes print the same number for the same authored slot without translating, and P3 counts from position 1.
+- How a warning names a list position — 1-based, as "`input.commands` entry N", with a run of holes as "entries N-M". Luau indices are 1-based already, so both runtimes print the same number for the same authored slot without translating, and P3 counts from position 1.
 - Info lines for three or more copies — one line per repeated command, naming every copy's position and the one that applies. A single line keeps the override trail readable, and the replaced copies' own findings already log one per copy.
 - The list cap's value — 4096 entries or largest index, beside `MAX_INPUT_CONTAINER_DEPTH`. The command set is under 100, and `uiImages`, `loading.tree` and `saves` lists share the classifier; 4096 leaves those far headroom while a list at the cap classifies in microseconds.
 

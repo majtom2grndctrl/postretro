@@ -595,7 +595,8 @@ fn a_binding_that_is_not_an_object_is_named_as_such() {
 
 /// The Luau spelling of a JS `commands` literal in the subset these tests
 /// write: arrays, objects with `key: value` pairs, single-quoted strings,
-/// numbers, booleans, and `undefined` holes.
+/// numbers, booleans, and `undefined` holes. A plain text rewrite: no string
+/// in the fixture may contain `[`, `]`, `: ` or `undefined`.
 fn luau_of(js: &str) -> String {
     js.replace('[', "{")
         .replace(']', "}")
@@ -627,8 +628,10 @@ fn drained(js_commands: &str) -> [(&'static str, ModInputBlock); 2] {
     let luau =
         drain_input_block_lua(&manifest, "test manifest").expect("an input block never rejects");
     assert_eq!(js, luau, "both runtimes drain `{js_commands}` alike");
-    let block = js.expect("the fixture carries an input block");
-    [("QuickJS", block.clone()), ("Luau", block)]
+    [
+        ("QuickJS", js.expect("the fixture carries an input block")),
+        ("Luau", luau.expect("the fixture carries an input block")),
+    ]
 }
 
 fn warnings(capture: &LogCapture) -> Vec<String> {

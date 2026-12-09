@@ -59,14 +59,24 @@ pub(super) enum Finding {
 /// the device class, and the input.
 #[derive(Debug, PartialEq)]
 struct FindingKey {
-    kind: u8,
+    kind: FindingKind,
     commands: Vec<Command>,
     class: DeviceClass,
     input: Option<PhysicalInput>,
 }
 
-/// How a trace names a command party to a base finding: plain, or as the
-/// replaced copy the first-copies layer holds.
+/// [`Finding`]'s variant, without its fields.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FindingKind {
+    TapPastHold,
+    GuardLeftUnbound,
+    GuardDefaultTaken,
+    Collision,
+}
+
+/// Each command listed more than once, mapped to the positions of its first
+/// copy and of the copy that applies. A trace names such a command as the
+/// replaced first copy, which is the one the first-copies layer holds.
 pub(super) type ReplacedCopies = HashMap<Command, (usize, usize)>;
 
 struct Named<'a> {
@@ -105,21 +115,38 @@ impl Finding {
                 class,
                 input,
                 ..
-            } => (0, vec![tap, hold], class, Some(input)),
-            Self::GuardLeftUnbound { entry, class, .. } => (1, vec![entry], class, None),
+            } => (
+                FindingKind::TapPastHold,
+                vec![tap, hold],
+                class,
+                Some(input),
+            ),
+            Self::GuardLeftUnbound { entry, class, .. } => {
+                (FindingKind::GuardLeftUnbound, vec![entry], class, None)
+            }
             Self::GuardDefaultTaken {
                 authored,
                 guarded,
                 class,
                 input,
                 ..
-            } => (2, vec![authored, guarded], class, Some(input)),
+            } => (
+                FindingKind::GuardDefaultTaken,
+                vec![authored, guarded],
+                class,
+                Some(input),
+            ),
             Self::Collision {
                 loser,
                 winner,
                 class,
                 input,
-            } => (3, vec![loser, winner], class, Some(input)),
+            } => (
+                FindingKind::Collision,
+                vec![loser, winner],
+                class,
+                Some(input),
+            ),
         };
         commands.sort();
         commands.dedup();
@@ -307,7 +334,8 @@ fn diagnose_tap_past_hold(
             }
         }
     }
-    let mut findings: Vec<Finding> = layer
+    // Each finding under the (tap command, class) it sends to the default.
+    let mut found: Vec<((Command, DeviceClass), Finding)> = layer
         .defaults
         .iter()
         .flat_map(|((command, class), bindings)| {
@@ -315,30 +343,27 @@ fn diagnose_tap_past_hold(
                 let (hold_min, hold) = *holds.get(&(binding.input, *class))?;
                 (binding.activator.kind == ActivatorKind::Tap
                     && binding.activator.threshold > hold_min)
-                    .then_some(Finding::TapPastHold {
-                        tap: *command,
-                        hold,
-                        class: *class,
-                        input: binding.input,
-                        tap_max: binding.activator.threshold,
-                        hold_min,
-                    })
+                    .then_some((
+                        (*command, *class),
+                        Finding::TapPastHold {
+                            tap: *command,
+                            hold,
+                            class: *class,
+                            input: binding.input,
+                            tap_max: binding.activator.threshold,
+                            hold_min,
+                        },
+                    ))
             })
         })
         .collect();
     // Map order is arbitrary; report in a stable one.
-    findings.sort_by_key(|finding| match finding {
-        Finding::TapPastHold { tap, class, .. } => (*tap, *class),
-        _ => unreachable!("only tap-past-hold findings here"),
-    });
-    for finding in &findings {
-        let Finding::TapPastHold { tap, class, .. } = *finding else {
-            continue;
-        };
-        layer.defaults.remove(&(tap, class));
-        fell_back.push((tap, class));
+    found.sort_by_key(|(owner, _)| *owner);
+    for (owner, _) in &found {
+        layer.defaults.remove(owner);
+        fell_back.push(*owner);
     }
-    findings
+    found.into_iter().map(|(_, finding)| finding).collect()
 }
 
 /// Author defaults must leave confirm, cancel, and menu bound on each class,

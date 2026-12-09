@@ -582,7 +582,8 @@ export function sentiment(
  * a result that is never listed configures nothing. List order is manifest
  * order: of two conflicting entries the later is unbound, and equal `order`
  * values list in list order. A command listed again replaces its earlier
- * entry in that entry's place. */
+ * entry in that entry's place, so its conflicts and `order` ties rank from
+ * there. */
 export function configureCommand(
   command: import("postretro").CommandId,
   settings: import("postretro").ModInputCommandSettings & { command?: never } = {},

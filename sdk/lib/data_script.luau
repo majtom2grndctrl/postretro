@@ -939,15 +939,22 @@ end
 --- registers nothing, so a result that is never listed configures nothing.
 --- List order is manifest order: of two conflicting entries the later is
 --- unbound, and equal `order` values list in list order. A command listed
---- again replaces its earlier entry in that entry's place.
+--- again replaces its earlier entry in that entry's place, so its conflicts
+--- and `order` ties rank from there.
 function DataScriptSdk.configureCommand(
   command: CommandId,
   settings: ModInputCommandSettings?
 ): ModInputCommand
   local entry = {}
-  if settings ~= nil then
+  -- Settings that are not a table degrade to none, as a spread primitive does
+  -- in TypeScript, rather than failing the start script. Only named fields
+  -- carry over: a positional item would make the entry a mixed table, which
+  -- the manifest drain refuses.
+  if type(settings) == "table" then
     for key, value in settings do
-      entry[key] = value
+      if type(key) == "string" then
+        entry[key] = value
+      end
     end
   end
   -- The first argument names the command, whatever `settings` carries.

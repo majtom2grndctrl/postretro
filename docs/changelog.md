@@ -56,7 +56,8 @@ someone holding the previous version's bundle takes.
 
 - `configureCommand(command, settings)` configures one engine command's
   default bindings and controls-panel row, from any file. Both SDKs type the
-  command as `CommandId`, so a misspelled ID is a type error in Luau too.
+  command as `CommandId`, so an editor that reads the SDK types flags a
+  misspelled ID in Luau too.
   Listing a command again overrides its earlier entry in place, logged at
   info level.
 - `postretro map` reads maps: `ls`, `find`, `show`, `get`, `textures`,

@@ -5,7 +5,7 @@ use super::common::*;
 use log::Level;
 use postretro_test_log_capture::LogCapture;
 
-use super::super::input_block::MAX_AUTHORED_LIST_LEN;
+use super::super::input_block::{MAX_AUTHORED_LIST_LEN, MAX_AUTHORED_VALUES};
 
 const SCOPE: &str = "test manifest";
 
@@ -548,7 +548,7 @@ fn input_block_replaced_copy_shape_problems_log_at_info_naming_it_replaced() {
     });
     let traces = [
         "`order` must be a number in `input.commands` entry 1 (`jump`, replaced by entry 3)",
-        "`gamepad` must be an array of bindings in `input.commands` entry 1 (`jump`, replaced by entry 3)",
+        "`gamepad` must be an array of at most 4096 bindings in `input.commands` entry 1 (`jump`, replaced by entry 3)",
     ];
     assert_eq!(
         drain_js(
@@ -597,7 +597,7 @@ fn input_block_device_class_that_is_not_an_array_warns_once_and_keeps_the_engine
         }],
         glyphs: ModInputGlyphs::default(),
     });
-    let warning = "`keyboardMouse` must be an array of bindings in `input.commands` entry 1 (`jump`); the engine default applies";
+    let warning = "`keyboardMouse` must be an array of at most 4096 bindings in `input.commands` entry 1 (`jump`); the engine default applies";
     for js in [
         "{ input: { commands: [{ command: 'jump', keyboardMouse: 'Space', gamepad: [{ input: 'south' }] }] } }",
         "{ input: { commands: [{ command: 'jump', keyboardMouse: {}, gamepad: [{ input: 'south' }] }] } }",
@@ -781,6 +781,27 @@ fn input_block_cyclic_binding_value_terminates_as_an_empty_input() {
         expected
     );
     assert_not_warned(&capture);
+}
+
+#[test]
+fn input_block_aliased_lists_past_the_value_budget_warn_once_and_drain_to_none() {
+    // Every list is at the cap, but each entry reuses the same device list, so
+    // the tree holds far more values than the VM heap does.
+    let capture = LogCapture::start();
+    let js = drain_js(&format!(
+        "(() => {{ const kb = Array({MAX_AUTHORED_LIST_LEN}).fill({{ input: 'ShiftLeft' }}); const entry = {{ command: 'dash', keyboardMouse: kb, gamepad: kb }}; return {{ input: {{ commands: Array({MAX_AUTHORED_LIST_LEN}).fill(entry) }} }}; }})()"
+    ));
+    assert_eq!(js, None);
+    let expected = format!("`input` holds more than {MAX_AUTHORED_VALUES} values; ignoring it");
+    capture.assert_logged_once(Level::Warn, &expected);
+    assert_eq!(warnings(&capture).len(), 1);
+    capture.clear();
+    let luau = drain_lua_chunk(&format!(
+        "local kb = {{}}; for i = 1, {MAX_AUTHORED_LIST_LEN} do kb[i] = {{ input = 'ShiftLeft' }} end; local entry = {{ command = 'dash', keyboardMouse = kb, gamepad = kb }}; local commands = {{}}; for i = 1, {MAX_AUTHORED_LIST_LEN} do commands[i] = entry end; return {{ input = {{ commands = commands }} }}"
+    ));
+    assert_eq!(luau, None);
+    capture.assert_logged_once(Level::Warn, &expected);
+    assert_eq!(warnings(&capture).len(), 1);
 }
 
 #[test]

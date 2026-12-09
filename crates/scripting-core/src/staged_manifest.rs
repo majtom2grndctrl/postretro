@@ -1560,7 +1560,9 @@ mod tests {
         // A visibility-only call, a bindings-only call, and a settings value
         // carrying its own `command` key (past the type checker in TS; any
         // table in Luau), which loses to the first argument. `unlisted` is
-        // built and never listed, so it configures nothing.
+        // built and never listed, so it configures nothing. Settings that are
+        // not a table degrade to none, and a positional item is dropped, in
+        // both runtimes (the drain ignores the keys a TS spread leaves).
         let js = staged_input_block(
             "js_configure_command",
             "start-script.js",
@@ -1571,9 +1573,11 @@ mod tests {
                 const renamed = configureCommand("use", settings);
                 const unlisted = configureCommand("reload", { label: "Never listed", show: false });
                 const bare = configureCommand("crouch");
+                const primitive = configureCommand("dash", "ShiftLeft");
+                const positional = configureCommand("fire", Object.assign(["oops"], { label: "Fire" }));
                 globalThis.__postretroModManifest = defineMod({
                     name: "Builder", id: "builder", version: "1",
-                    input: { commands: [hidden, bound, renamed, bare] },
+                    input: { commands: [hidden, bound, renamed, bare, primitive, positional] },
                 });
             "#,
         );
@@ -1587,9 +1591,11 @@ mod tests {
                 local renamed = Postretro.configureCommand("use", { command = "jump", label = "Use" })
                 local unlisted = Postretro.configureCommand("reload", { label = "Never listed", show = false })
                 local bare = Postretro.configureCommand("crouch")
+                local primitive = Postretro.configureCommand("dash", "ShiftLeft" :: any)
+                local positional = Postretro.configureCommand("fire", { "oops", label = "Fire" } :: any)
                 return Postretro.defineMod({
                   name = "Builder", id = "builder", version = "1",
-                  input = { commands = { hidden, bound, renamed, bare } },
+                  input = { commands = { hidden, bound, renamed, bare, primitive, positional } },
                 })
             "#,
         );
@@ -1619,6 +1625,17 @@ mod tests {
                 ModInputCommand {
                     id: "crouch".to_string(),
                     position: 4,
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "dash".to_string(),
+                    position: 5,
+                    ..ModInputCommand::default()
+                },
+                ModInputCommand {
+                    id: "fire".to_string(),
+                    position: 6,
+                    label: Some("Fire".to_string()),
                     ..ModInputCommand::default()
                 },
             ],

@@ -15,10 +15,64 @@ pub(crate) const MAX_INPUT_CONTAINER_DEPTH: usize = 4;
 
 /// Longest list the drains classify: a JS array's `length`, or a Luau table's
 /// largest integer key. Far above any authored list (the command set is under
-/// a hundred), and low enough that a list at the cap is cheap to classify.
-/// Checked before either drain allocates, so a huge length or index costs
-/// nothing; a list past it classifies as [`AuthoredValue::Other`].
+/// a hundred). Checked before either drain allocates, so a huge length or
+/// index costs nothing; a list past it classifies as [`AuthoredValue::Other`].
+/// It bounds one list; [`MAX_AUTHORED_VALUES`] bounds the whole field.
 pub(crate) const MAX_AUTHORED_LIST_LEN: usize = 4096;
+
+/// Most values one drained manifest field may hold, counting every container
+/// and leaf. The list cap bounds one list, not a tree: a list referenced from
+/// many places is classified once per reference, so a few small aliased lists
+/// could otherwise expand past any memory limit. Far above any authored field
+/// (a full command set is a few thousand values).
+pub(crate) const MAX_AUTHORED_VALUES: usize = 1 << 16;
+
+/// The values one drained field may still classify; see
+/// [`MAX_AUTHORED_VALUES`]. Shared by every level of one field's drain.
+pub(crate) struct ValueBudget {
+    remaining: usize,
+    exhausted: bool,
+}
+
+impl ValueBudget {
+    /// Spend one value. False once the budget is spent; the drain then
+    /// classifies [`AuthoredValue::Other`] and stops walking.
+    pub(crate) fn spend(&mut self) -> bool {
+        if self.remaining == 0 {
+            self.exhausted = true;
+            return false;
+        }
+        self.remaining -= 1;
+        true
+    }
+
+    /// Whether a value was refused for want of budget.
+    pub(crate) fn exhausted(&self) -> bool {
+        self.exhausted
+    }
+}
+
+/// Classify one manifest field under a fresh [`ValueBudget`]. A field that
+/// spends it warns once, naming the field as `name`, and reads as absent, so
+/// its resolver applies the field's defaults.
+pub(crate) fn classify_bounded<E>(
+    scope: &str,
+    name: &str,
+    classify: impl FnOnce(&mut ValueBudget) -> Result<AuthoredValue, E>,
+) -> Result<AuthoredValue, E> {
+    let mut budget = ValueBudget {
+        remaining: MAX_AUTHORED_VALUES,
+        exhausted: false,
+    };
+    let value = classify(&mut budget)?;
+    if budget.exhausted() {
+        log::warn!(
+            "[Scripting] {scope}: `{name}` holds more than {MAX_AUTHORED_VALUES} values; ignoring it"
+        );
+        return Ok(AuthoredValue::Absent);
+    }
+    Ok(value)
+}
 
 /// One authored value as a VM drain classifies it.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,8 +92,9 @@ pub(crate) enum AuthoredValue {
     /// A Luau `{}`, which is both an empty array and an empty object.
     EmptyTable,
     /// Any other value: a function, a Luau table mixing string and integer
-    /// keys, a non-UTF-8 string, a container past
-    /// [`MAX_INPUT_CONTAINER_DEPTH`], or a list past [`MAX_AUTHORED_LIST_LEN`].
+    /// keys or holding any other key, a non-UTF-8 string, a container past
+    /// [`MAX_INPUT_CONTAINER_DEPTH`], a list past [`MAX_AUTHORED_LIST_LEN`],
+    /// or a value past the field's [`ValueBudget`].
     Other,
 }
 
@@ -72,8 +127,9 @@ fn take(entries: &mut Vec<(String, AuthoredValue)>, key: &str) -> AuthoredValue 
 }
 
 /// Resolve the authored `input` value. `Absent` yields `None` (no block, the
-/// engine table applies). Every malformed part warns once naming its path and
-/// degrades; this never rejects the manifest.
+/// engine table applies). Every malformed part reports once and degrades: a
+/// list entry is named by its position, a field by its entry, and a replaced
+/// copy's problems log at info. This never rejects the manifest.
 pub(crate) fn resolve_authored_input_block(
     scope: &str,
     raw: AuthoredValue,
@@ -145,7 +201,8 @@ fn resolve_commands(scope: &str, raw: AuthoredValue) -> Vec<ModInputCommand> {
     let Some(items) = raw.into_items() else {
         log::warn!(
             "[Scripting] {scope}: `input.commands` must be a list of at most \
-             {MAX_AUTHORED_LIST_LEN} command entries; no author commands apply"
+             {MAX_AUTHORED_LIST_LEN} command entries (in Luau, keyed only by whole \
+             numbers from 1); no author commands apply"
         );
         return Vec::new();
     };
@@ -275,7 +332,8 @@ fn resolve_entry(
 }
 
 /// A device class's binding list. Absent keeps the engine default (`None`);
-/// a non-array warns and is treated as absent.
+/// a non-array, or a list past [`MAX_AUTHORED_LIST_LEN`], reports and is
+/// treated as absent.
 fn device_bindings(
     scope: &str,
     site: &EntrySite<'_>,
@@ -288,7 +346,7 @@ fn device_bindings(
     let Some(items) = raw.into_items() else {
         site.report(
             scope,
-            format_args!("`{key}` must be an array of bindings"),
+            format_args!("`{key}` must be an array of at most {MAX_AUTHORED_LIST_LEN} bindings"),
             "the engine default applies",
         );
         return None;

@@ -3,7 +3,8 @@
 // See: context/lib/scripting.md §1 · context/lib/input.md §2
 
 use super::super::input_block::{
-    AuthoredValue, MAX_AUTHORED_LIST_LEN, MAX_INPUT_CONTAINER_DEPTH, resolve_authored_input_block,
+    AuthoredValue, MAX_AUTHORED_LIST_LEN, MAX_INPUT_CONTAINER_DEPTH, ValueBudget, classify_bounded,
+    resolve_authored_input_block,
 };
 use super::super::*;
 
@@ -18,16 +19,19 @@ pub fn drain_input_block_js<'js>(
         return Ok(None);
     }
     let raw: JsValue = obj.get("input").map_err(js_err)?;
-    Ok(resolve_authored_input_block(
-        scope,
-        authored_value_js(raw, 0)?,
-    ))
+    let value = classify_bounded(scope, "input", |budget| authored_value_js(raw, 0, budget))?;
+    Ok(resolve_authored_input_block(scope, value))
 }
 
+/// Classify one JS value, spending `budget` on it and everything inside it.
 pub(crate) fn authored_value_js(
     value: JsValue<'_>,
     depth: usize,
+    budget: &mut ValueBudget,
 ) -> Result<AuthoredValue, DescriptorError> {
+    if !budget.spend() {
+        return Ok(AuthoredValue::Other);
+    }
     if value.is_null() || value.is_undefined() {
         return Ok(AuthoredValue::Absent);
     }
@@ -59,8 +63,11 @@ pub(crate) fn authored_value_js(
         let length = length as usize;
         let mut items = Vec::with_capacity(length);
         for index in 0..length {
+            if budget.exhausted() {
+                return Ok(AuthoredValue::Other);
+            }
             let item: JsValue = array.get(index).map_err(js_err)?;
-            items.push(authored_value_js(item, depth + 1)?);
+            items.push(authored_value_js(item, depth + 1, budget)?);
         }
         return Ok(AuthoredValue::Array(items));
     }
@@ -69,11 +76,14 @@ pub(crate) fn authored_value_js(
         // Keys arrive as JS values so a key that is not valid UTF-8 makes the
         // whole object unusable, as a Luau table with such a key is.
         for entry in object.props::<JsValue, JsValue>() {
+            if budget.exhausted() {
+                return Ok(AuthoredValue::Other);
+            }
             let (key, item) = entry.map_err(js_err)?;
             let Some(Ok(key)) = key.as_string().map(|key| key.to_string()) else {
                 return Ok(AuthoredValue::Other);
             };
-            entries.push((key, authored_value_js(item, depth + 1)?));
+            entries.push((key, authored_value_js(item, depth + 1, budget)?));
         }
         return Ok(AuthoredValue::Object(entries));
     }

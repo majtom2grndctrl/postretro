@@ -59,17 +59,14 @@ pub(in crate::reflection_probes) struct RecordedProbe {
 /// What a probe does this build, before any ray.
 pub(in crate::reflection_probes) enum Plan {
     Served(Box<Served>),
-    /// Capture whole; `superseded` is the stamp of records it replaces.
-    Capture {
-        why: CaptureWhy,
-        superseded: Option<[u8; 32]>,
-    },
+    /// Capture whole, writing records when admitted.
+    Capture(CaptureWhy),
     /// Re-shade from records traced against this build's geometry.
     Reshade(RecordedProbe),
-    /// Judge records traced against an earlier geometry, then serve or
-    /// re-shade. `summary_hit`: the summary under this build's key read, so
-    /// only the entry is missing and the probe re-shades whatever the
-    /// verdict.
+    /// Judge records traced against an earlier geometry, or whose summary
+    /// is lost, then serve or re-shade. `summary_hit`: the summary under this
+    /// build's key read, so only the entry is missing and the probe re-shades
+    /// whatever the verdict.
     Judge {
         records: RecordedProbe,
         summary_hit: bool,
@@ -93,41 +90,30 @@ impl ProbeCache<'_> {
         if let Some(served) = self.serve(lookup) {
             return Plan::Served(Box::new(served));
         }
-        let capture = |why| Plan::Capture {
-            why,
-            superseded: None,
-        };
         if !self.admission.admits(index) {
-            return capture(CaptureWhy::PricedOff);
+            return Plan::Capture(CaptureWhy::PricedOff);
         }
         let Some(bytes) = self
             .cache
             .get_probe_part(ProbePart::Records, &lookup.ray_key)
         else {
-            return capture(CaptureWhy::NoRecords);
+            return Plan::Capture(CaptureWhy::NoRecords);
         };
         let Some(set) = ProbeRecordSet::from_bytes(&bytes, self.tile.interior()) else {
             log::warn!("[cache] corrupt reflection-probe records; capturing the probe whole");
-            return capture(CaptureWhy::Lost);
+            return Plan::Capture(CaptureWhy::Lost);
         };
         let stamp = self.snapshots.stamp(self.cache, &self.current, set.stamp);
-        let superseded = Some(set.stamp);
         let summary_hit = lookup.summary.is_some();
         match &stamp {
-            Stamp::Lost => Plan::Capture {
-                why: CaptureWhy::Lost,
-                superseded,
-            },
+            Stamp::Lost => Plan::Capture(CaptureWhy::Lost),
             Stamp::Current if summary_hit => Plan::Reshade(RecordedProbe { set, stamp }),
             Stamp::Since(diff)
                 if !summary_hit
                     && bakes_whole(self.cache, DenseSignal::ReflectionProbeMap, diff.share)
                         .is_some() =>
             {
-                Plan::Capture {
-                    why: CaptureWhy::Dense,
-                    superseded,
-                }
+                Plan::Capture(CaptureWhy::Dense)
             }
             Stamp::Current | Stamp::Since(_) => Plan::Judge {
                 records: RecordedProbe { set, stamp },

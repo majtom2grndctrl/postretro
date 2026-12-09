@@ -6,6 +6,7 @@
 // value.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::cache::{CacheKey, ProbePart, StageCache};
@@ -50,7 +51,10 @@ pub(in crate::reflection_probes) struct CurrentGeometry {
 
 impl CurrentGeometry {
     pub(in crate::reflection_probes) fn of(geometry: &GeometryResult) -> Self {
-        let mut boxes = triangle_boxes(geometry);
+        Self::of_boxes(triangle_boxes(geometry))
+    }
+
+    fn of_boxes(mut boxes: Vec<TriangleBox>) -> Self {
         boxes.sort_unstable_by_key(|t| t.id);
         let stamp = reach_digest(&boxes);
         let by_id = boxes.iter().map(|t| (t.id, t.offset)).collect();
@@ -89,8 +93,12 @@ pub(in crate::reflection_probes) struct StampDiff {
     /// The changed triangles over the snapshot's and the added ones: the
     /// dense-change signal's share, over the map.
     pub(in crate::reflection_probes) share: ChangedShare,
-    /// The snapshot's triangles by fold.
-    by_fold: FoldTable<StableTriangleId>,
+    /// The current triangle (by offset; `None` for none) each fold named
+    /// through the snapshot, kept only where that differs from what the fold
+    /// names in this build: an added triangle, or a collision either side.
+    /// Every other fold resolves as this build's does, so a stamp held for
+    /// the stage costs its change, not its map.
+    moved: FoldTable<u32>,
 }
 
 /// How a record set's stamp stands against this build's geometry.
@@ -116,7 +124,10 @@ impl Stamp {
     ) -> Option<u32> {
         match self {
             Self::Current => current.offset_of_fold(fold),
-            Self::Since(diff) => current.offset_of_id(diff.by_fold.get(&fold).copied().flatten()?),
+            Self::Since(diff) => match diff.moved.get(&fold) {
+                Some(then) => *then,
+                None => current.offset_of_fold(fold),
+            },
             Self::Lost => None,
         }
     }
@@ -189,12 +200,23 @@ fn decode(bytes: &[u8]) -> Option<Vec<TriangleBox>> {
 }
 
 /// One build's snapshots: the current one, filed once before the first
-/// record set stamped with it, and each earlier stamp a record set names,
-/// read and diffed once.
+/// record set stamped with it and refreshed at stage end, and each earlier
+/// stamp a record set names, read and diffed once.
 #[derive(Default)]
 pub(in crate::reflection_probes) struct Snapshots {
     filed: OnceLock<bool>,
+    /// Whether a record set stamped with this build's geometry was read or
+    /// filed: the current snapshot then outlives the stage's record parts.
+    current_used: AtomicBool,
     stamps: Mutex<HashMap<[u8; 32], Arc<OnceLock<Stamp>>>>,
+}
+
+/// File `current`'s snapshot unless it is on disk, refreshing it if so:
+/// whether it is on disk.
+fn file_snapshot(cache: &StageCache, current: &CurrentGeometry) -> bool {
+    let key = snapshot_key(&current.stamp);
+    cache.touch_probe_part(ProbePart::Geometry, &key)
+        || cache.put_probe_part(ProbePart::Geometry, &key, &encode(&current.boxes))
 }
 
 impl Snapshots {
@@ -205,11 +227,26 @@ impl Snapshots {
         cache: &StageCache,
         current: &CurrentGeometry,
     ) -> bool {
-        *self.filed.get_or_init(|| {
-            let key = snapshot_key(&current.stamp);
-            cache.touch_probe_part(ProbePart::Geometry, &key)
-                || cache.put_probe_part(ProbePart::Geometry, &key, &encode(&current.boxes))
-        })
+        let filed = *self.filed.get_or_init(|| file_snapshot(cache, current));
+        if filed {
+            self.current_used.store(true, Ordering::Relaxed);
+        }
+        filed
+    }
+
+    /// At stage end, after every record read and write: refresh the current
+    /// snapshot, or file it again if lost, when a record set stamped with it
+    /// was read or filed. The sweep evicts the records tier least recently
+    /// used first, so the snapshot then goes after every record set this
+    /// build touched, never before the sets that name it.
+    pub(in crate::reflection_probes) fn refresh_current(
+        &self,
+        cache: &StageCache,
+        current: &CurrentGeometry,
+    ) {
+        if self.current_used.load(Ordering::Relaxed) {
+            file_snapshot(cache, current);
+        }
     }
 
     /// How `stamp` stands against `current`: its snapshot read back and
@@ -221,6 +258,7 @@ impl Snapshots {
         stamp: [u8; 32],
     ) -> Stamp {
         if stamp == current.stamp {
+            self.current_used.store(true, Ordering::Relaxed);
             return Stamp::Current;
         }
         let slot = self
@@ -251,17 +289,33 @@ impl Snapshots {
             );
             return Stamp::Lost;
         };
+        drop(bytes);
         let changed = ChangedTriangles::between(
             &baseline,
             &current.boxes,
             extent(&baseline).max(extent(&current.boxes)),
         );
         let share = ChangedShare::of(&changed, baseline.len());
-        let by_fold = fold_table(baseline.iter().map(|t| (triangle_fold(t.id), t.id)));
+        // Only the folds that resolve otherwise through the snapshot than in
+        // this build are kept; the baseline and its fold table go here.
+        let baseline_folds = fold_table(baseline.iter().map(|t| (triangle_fold(t.id), t.id)));
+        drop(baseline);
+        let mut moved: FoldTable<u32> = HashMap::new();
+        for (&fold, &owner) in &baseline_folds {
+            let then = owner.and_then(|id| current.offset_of_id(id));
+            if then != current.offset_of_fold(fold) {
+                moved.insert(fold, then);
+            }
+        }
+        for &fold in current.by_fold.keys() {
+            if !baseline_folds.contains_key(&fold) && current.offset_of_fold(fold).is_some() {
+                moved.insert(fold, None);
+            }
+        }
         Stamp::Since(Arc::new(StampDiff {
             changed,
             share,
-            by_fold,
+            moved,
         }))
     }
 }
@@ -290,5 +344,49 @@ mod tests {
         assert_eq!(decode(&bytes[..bytes.len() - 1]), None);
         let reversed: Vec<TriangleBox> = boxes.into_iter().rev().collect();
         assert_eq!(decode(&encode(&reversed)), None, "ids out of order");
+    }
+
+    // A stamp keeps only the folds whose resolution moved, yet resolves
+    // every fold as its snapshot named it: one triangle removed, one added,
+    // and the survivors at new offsets.
+    #[test]
+    fn a_stamp_resolves_each_fold_as_its_snapshot_named_it_keeping_only_the_change() {
+        let id = |geometry: u128| StableTriangleId {
+            face: StableFaceId {
+                geometry,
+                variant: 0,
+            },
+            ordinal: 0,
+        };
+        let boxes = |ids: &[u128]| -> Vec<TriangleBox> {
+            ids.iter()
+                .enumerate()
+                .map(|(at, &geometry)| TriangleBox {
+                    id: id(geometry),
+                    offset: 3 * at as u32,
+                    min: [at as f32; 3],
+                    max: [at as f32 + 1.0; 3],
+                })
+                .collect()
+        };
+        let then = CurrentGeometry::of_boxes(boxes(&[1, 2, 3, 5]));
+        let now = CurrentGeometry::of_boxes(boxes(&[4, 1, 2, 5]));
+        let dir = tempfile::tempdir().unwrap();
+        let cache = StageCache::new(dir.path()).unwrap();
+        assert!(file_snapshot(&cache, &then));
+        let stamp = Snapshots::default().stamp(&cache, &now, then.stamp());
+        let Stamp::Since(diff) = &stamp else {
+            panic!("the snapshot reads back");
+        };
+        assert_eq!(diff.moved.len(), 1, "only the added triangle's fold");
+        for t in then.boxes.iter().chain(&now.boxes) {
+            let fold = triangle_fold(t.id);
+            let named = then
+                .boxes
+                .iter()
+                .find(|b| triangle_fold(b.id) == fold)
+                .and_then(|b| now.offset_of_id(b.id));
+            assert_eq!(stamp.resolve(&now, fold), named, "{:?}", t.id);
+        }
     }
 }

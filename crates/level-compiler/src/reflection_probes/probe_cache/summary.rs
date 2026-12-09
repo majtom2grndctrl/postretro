@@ -1,4 +1,4 @@
-// Reflection-probe hit-face summary: the stable ids of the faces a probe's primary rays hit, leak-guard to or fill from.
+// Reflection-probe hit-face summary: the stable ids of the faces a probe's primary rays hit, or read through the leak guard or a fill.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 
 use crate::geometry::{GeometryResult, StableFaceId};
@@ -10,8 +10,9 @@ const FACE_BYTES: usize = 16 + 8;
 
 /// A probe's hit faces by stable identity, sorted and deduplicated. It holds
 /// face ids only: the lighting structures each face reads are derived when
-/// builds are compared, never stored (IP fence). Under one identity key the
-/// primary rays are fixed, so the summary is exact for any build sharing it.
+/// builds are compared, never stored: the summary records what a ray
+/// reached, not what shading read. Under one identity key the primary rays
+/// are fixed, so the summary is exact for any build sharing it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::reflection_probes) struct HitFaceSummary {
     faces: Vec<StableFaceId>,

@@ -613,14 +613,14 @@ fn capture_is_byte_identical_across_worker_counts() {
     assert!(stored.contains(&2) && !stored.contains(&3), "{stored:?}");
 }
 
-/// The per-probe stage key for `room` and `environment`: the entry keys a
+/// The per-probe entry keys for `room` and `environment`: the entry keys a
 /// cold build files, one per probe.
-fn stage_key(room: &LitFloorRoom, environment: &EnvironmentVolumesSection) -> String {
-    with_inputs(room, environment, stage_key_of)
+fn probe_key(room: &LitFloorRoom, environment: &EnvironmentVolumesSection) -> String {
+    with_inputs(room, environment, probe_key_of)
 }
 
-/// The per-probe stage key over `inputs`.
-pub(super) fn stage_key_of(inputs: &ReflectionProbeInputs<'_>) -> String {
+/// The per-probe entry keys over `inputs`.
+pub(super) fn probe_key_of(inputs: &ReflectionProbeInputs<'_>) -> String {
     super::probe_cache_test_fixtures::entry_keys(inputs)
 }
 
@@ -705,11 +705,11 @@ fn probe_box(min: [f32; 3], max: [f32; 3], offset: Option<[f32; 2]>) -> MapRefle
 fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
     let mut room = every_term_room();
     let environment = pool();
-    let base = stage_key(&room, &environment);
-    assert_eq!(base, stage_key(&room, &environment), "unchanged input hits");
+    let base = probe_key(&room, &environment);
+    assert_eq!(base, probe_key(&room, &environment), "unchanged input hits");
     let mut misses = 0;
     let mut expect_miss = |room: &LitFloorRoom, environment: &EnvironmentVolumesSection, what| {
-        assert_ne!(base, stage_key(room, environment), "{what}");
+        assert_ne!(base, probe_key(room, environment), "{what}");
         misses += 1;
     };
 
@@ -748,9 +748,9 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
         };
         room.extras.emissive = vec![lit(4.0), EmissiveTexture::DARK];
         expect_miss(&room, &environment, "static-world texture strength");
-        let at_four = stage_key(&room, &environment);
+        let at_four = probe_key(&room, &environment);
         room.extras.emissive[0].glow_color = [1.0, 0.0, 0.0];
-        assert_eq!(at_four, stage_key(&room, &environment), "glow colour");
+        assert_eq!(at_four, probe_key(&room, &environment), "glow colour");
         // Pin P47: a texture only a fluid shows is no static-world face's,
         // so its strength never keys the capture.
         room.extras.emissive = vec![EmissiveTexture::DARK; 2];
@@ -760,11 +760,11 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
             .names
             .push("fluid_only".to_string());
         room.extras.emissive.push(lit(1.0));
-        let fluid_one = stage_key(&room, &environment);
+        let fluid_one = probe_key(&room, &environment);
         room.extras.emissive[2].strength = 4.0;
         assert_eq!(
             fluid_one,
-            stage_key(&room, &environment),
+            probe_key(&room, &environment),
             "fluid-only strength"
         );
         room.geometry.texture_names.names = names;
@@ -802,7 +802,7 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
     room.extras.animated_direct = Some(animated_direct_table((0..5).collect()));
     assert_eq!(
         base,
-        stage_key(&room, &environment),
+        probe_key(&room, &environment),
         "id 45's identity table"
     );
     room.extras
@@ -810,7 +810,7 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
         .as_mut()
         .unwrap()
         .delta_subblocks = vec![1, 2, 3];
-    assert_eq!(base, stage_key(&room, &environment), "id 45's payload");
+    assert_eq!(base, probe_key(&room, &environment), "id 45's payload");
     room.extras.animated_direct = None;
 
     room.extras.sh.animation_descriptors[0].brightness[1] = 0.5;
@@ -847,19 +847,19 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
     );
     dynamic.is_dynamic = true;
     room.extras.alpha_lights.lights.push(dynamic);
-    assert_eq!(base, stage_key(&room, &environment), "a dynamic-tier light");
+    assert_eq!(base, probe_key(&room, &environment), "a dynamic-tier light");
     room.extras.alpha_lights.lights.pop();
 
     // Authored boxes enter as placement output: a box, a moved box and a
     // changed capture offset each miss.
     room.extras.authored = vec![probe_box([-2.0, 0.0, -2.0], [2.0, 2.5, 2.0], None)];
-    let with_box = stage_key(&room, &environment);
+    let with_box = probe_key(&room, &environment);
     assert_ne!(base, with_box, "an authored probe");
-    assert_eq!(with_box, stage_key(&room, &environment));
+    assert_eq!(with_box, probe_key(&room, &environment));
     room.extras.authored = vec![probe_box([-2.5, 0.0, -2.0], [2.0, 2.5, 2.0], None)];
     assert_ne!(
         with_box,
-        stage_key(&room, &environment),
+        probe_key(&room, &environment),
         "a moved probe brush"
     );
     room.extras.authored = vec![probe_box(
@@ -867,7 +867,7 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
         [2.0, 2.5, 2.0],
         Some([0.25, 0.0]),
     )];
-    let offset = stage_key(&room, &environment);
+    let offset = probe_key(&room, &environment);
     assert_ne!(with_box, offset, "an authored capture offset");
     room.extras.authored = vec![probe_box(
         [-2.0, 0.0, -2.0],
@@ -876,13 +876,13 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
     )];
     assert_ne!(
         offset,
-        stage_key(&room, &environment),
+        probe_key(&room, &environment),
         "a changed capture offset"
     );
 
     assert_eq!(base, {
         room.extras.authored.clear();
-        stage_key(&room, &environment)
+        probe_key(&room, &environment)
     });
     assert_eq!(misses, 13);
 }
@@ -894,7 +894,7 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
 fn per_probe_key_hits_and_misses_on_each_input_the_capture_reads() {
     let base_room = every_term_room();
     let base_environment = pool();
-    let digest_base = stage_key(&base_room, &base_environment);
+    let base = probe_key(&base_room, &base_environment);
 
     type Edit = fn(&mut LitFloorRoom, &mut EnvironmentVolumesSection);
     let edits: [(&str, bool, Edit); 14] = [
@@ -960,8 +960,8 @@ fn per_probe_key_hits_and_misses_on_each_input_the_capture_reads() {
         let mut room = every_term_room();
         let mut environment = pool();
         edit(&mut room, &mut environment);
-        let digest = stage_key(&room, &environment);
-        assert_eq!(digest != digest_base, misses, "{what}");
+        let edited = probe_key(&room, &environment);
+        assert_eq!(edited != base, misses, "{what}");
     }
 }
 
@@ -1205,13 +1205,13 @@ fn cache_key_follows_emissive_volume_max_colour_and_membership_but_not_min() {
         emissive_volume(vec![FLOOR as u32], 2.0, [1.0; 3]),
         emissive_volume(Vec::new(), 1.0, [1.0; 3]),
     ];
-    let base = stage_key(&room, &environment);
+    let base = probe_key(&room, &environment);
 
     let mut edited =
         |edit: &dyn Fn(&mut Vec<postretro_level_format::emissive::EmissiveVolumeRecord>)| {
             let saved = room.extras.emissive_volumes.clone();
             edit(&mut room.extras.emissive_volumes);
-            let key = stage_key(&room, &environment);
+            let key = probe_key(&room, &environment);
             room.extras.emissive_volumes = saved;
             key
         };

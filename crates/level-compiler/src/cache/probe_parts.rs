@@ -1,4 +1,4 @@
-// Reflection-probe cache parts: each probe's entry, summary and record set, and the geometry snapshots records name, in their own category under their own budget.
+// Reflection-probe cache parts: each probe's entry, summary, record set and filing, and the geometry snapshots records name, in their own category under their own budget.
 // See: context/lib/build_pipeline.md §Build Cache (Eviction, Local-edit locality: Reflection-probe locality)
 
 use std::fs;
@@ -24,7 +24,9 @@ const PROBE_DIR: &str = "reflection-probes";
 /// One part of one probe's cache state. Each evicts whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProbePart {
-    /// The probe's whole encoded tiles.
+    /// The probe's whole encoded output: its colour chain with the chain's
+    /// mip count and the prefilter key bytes its later mips were made under,
+    /// its distance tile, and its share table (`EntryShare`).
     Entry,
     /// The stable ids of the faces its rays hit or fill from.
     Summary,
@@ -35,10 +37,21 @@ pub(crate) enum ProbePart {
     /// build diffs a record set's rays against. Geometry only. Evicted with
     /// the records.
     Geometry,
+    /// Under the probe's ray key, the geometry stamp and derived-input
+    /// digest its summary and entry were last filed under: key digests
+    /// only, so the next filing can remove what it supersedes. Evicted with
+    /// entries and summaries.
+    Filing,
 }
 
 impl ProbePart {
-    pub(crate) const ALL: [Self; 4] = [Self::Entry, Self::Summary, Self::Records, Self::Geometry];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Entry,
+        Self::Summary,
+        Self::Records,
+        Self::Geometry,
+        Self::Filing,
+    ];
 
     pub(crate) fn dir(self) -> &'static str {
         match self {
@@ -46,6 +59,7 @@ impl ProbePart {
             Self::Summary => "summaries",
             Self::Records => "records",
             Self::Geometry => "geometry",
+            Self::Filing => "filings",
         }
     }
 
@@ -64,12 +78,14 @@ impl ProbePart {
 /// budget as the build-start sweep was given it.
 #[derive(Debug, Default)]
 pub(super) struct Tally {
-    read: [AtomicU64; 4],
-    written: [AtomicU64; 4],
-    reads: [AtomicU64; 4],
-    writes: [AtomicU64; 4],
+    read_bytes: [AtomicU64; PARTS],
+    written_bytes: [AtomicU64; PARTS],
+    reads: [AtomicU64; PARTS],
+    writes: [AtomicU64; PARTS],
     budget: Mutex<Option<u64>>,
 }
+
+const PARTS: usize = ProbePart::ALL.len();
 
 /// A snapshot of [`Tally`] for one part.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -92,14 +108,11 @@ impl StageCache {
     /// corrupt part misses with a warning. A hit refreshes the part's mtime,
     /// so the category's sweep evicts the least recently used first.
     pub(crate) fn get_probe_part(&self, part: ProbePart, key: &CacheKey) -> Option<Vec<u8>> {
-        let path = self.probe_part_path(part, key);
-        let read = read_entry_file_sized(&path)?;
-        if let Ok(file) = fs::File::options().append(true).open(&path) {
-            let _ = file.set_modified(SystemTime::now());
-        }
+        let read = read_entry_file_sized(&self.probe_part_path(part, key))?;
+        self.touch_probe_part(part, key);
         let tally = &self.probe_parts;
         tally.reads[part.index()].fetch_add(1, Ordering::Relaxed);
-        tally.read[part.index()].fetch_add(read.file_bytes, Ordering::Relaxed);
+        tally.read_bytes[part.index()].fetch_add(read.file_bytes, Ordering::Relaxed);
         Some(read.payload)
     }
 
@@ -123,7 +136,7 @@ impl StageCache {
         if published {
             let tally = &self.probe_parts;
             tally.writes[part.index()].fetch_add(1, Ordering::Relaxed);
-            tally.written[part.index()].fetch_add(file_bytes, Ordering::Relaxed);
+            tally.written_bytes[part.index()].fetch_add(file_bytes, Ordering::Relaxed);
         }
         #[cfg(test)]
         if published && let Some(hook) = &self.test_seams.after_entry_write {
@@ -166,9 +179,9 @@ impl StageCache {
         let i = part.index();
         ProbePartTally {
             reads: tally.reads[i].load(Ordering::Relaxed),
-            read_bytes: tally.read[i].load(Ordering::Relaxed),
+            read_bytes: tally.read_bytes[i].load(Ordering::Relaxed),
             writes: tally.writes[i].load(Ordering::Relaxed),
-            written_bytes: tally.written[i].load(Ordering::Relaxed),
+            written_bytes: tally.written_bytes[i].load(Ordering::Relaxed),
         }
     }
 
@@ -192,12 +205,13 @@ impl StageCache {
     }
 
     /// Bound the reflection-probe category to `max_bytes`: evict record sets
-    /// and geometry snapshots, least recently used first, then entries and
-    /// summaries together, least recently used first, until it fits. The
-    /// budget is kept for the build's record pricing. No part is spared: losing one
-    /// costs its probe locality, never bytes, since every path ends in what a
-    /// cold capture writes. Run at build start, beside [`Self::prune_to_budget`],
-    /// which neither counts nor touches this category. Best-effort.
+    /// and geometry snapshots, least recently used first, then entries,
+    /// summaries and filings together, least recently used first, until it
+    /// fits. The budget is kept for the build's record pricing. No part is
+    /// spared: losing one costs its probe locality, never bytes, since every
+    /// path ends in what a cold capture writes. Run at build start, beside
+    /// [`Self::prune_to_budget`], which neither counts nor touches this
+    /// category. Best-effort.
     pub(crate) fn prune_probe_parts(&self, max_bytes: u64) {
         *self
             .probe_parts

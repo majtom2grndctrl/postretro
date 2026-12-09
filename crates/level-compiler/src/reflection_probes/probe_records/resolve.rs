@@ -9,6 +9,7 @@ use super::record::{FillSides, RecordKind, RecordWord, side_fold};
 use super::snapshot::{CurrentGeometry, Stamp};
 use crate::brush_identity::StableSideId;
 use crate::reflection_probes::capture_exclusion::{ProbeExclusion, RayOutcome};
+use crate::reflection_probes::capture_fill::FILL_TOLERANCE_M;
 use crate::reflection_probes::shading::CaptureScene;
 
 /// What one probe's records resolve through: this build's triangles, the
@@ -65,12 +66,13 @@ impl<'a> ProbeResolver<'a> {
         direction: Vec3,
     ) -> Option<RayOutcome> {
         let kind = word.kind();
+        // A miss names no triangle to resolve, so it answers before the lookup.
         if kind == RecordKind::Miss {
             return Some(RayOutcome::Miss);
         }
         let triangle = self.stamp.resolve(self.current, word.triangle())?;
         match kind {
-            RecordKind::Miss => Some(RayOutcome::Miss),
+            RecordKind::Miss => unreachable!("a miss returned before the triangle lookup"),
             RecordKind::Hit => scene
                 .tracer
                 .rehit(origin, direction, triangle)
@@ -96,13 +98,15 @@ impl<'a> ProbeResolver<'a> {
 }
 
 /// How far along its ray an outcome's answer depended on the world: a hit
-/// to its distance, a fill to the fill's; a miss to infinity, and a leak
+/// to its distance, a fill to the fill's plus the fill tolerance; a miss to infinity, and a leak
 /// guard too, since its record does not name what decided it. An edit whose
 /// changed triangle's padded box this segment meets re-traces the ray.
 pub(in crate::reflection_probes) fn primary_bound(outcome: &RayOutcome) -> f32 {
     match outcome {
         RayOutcome::Hit(hit) => hit.distance,
-        RayOutcome::Fill(fill) => fill.distance,
+        // Padded: a covering side counts up to the fill tolerance before the
+        // hull entry, so a triangle added in that gap could change the outcome.
+        RayOutcome::Fill(fill) => fill.distance + FILL_TOLERANCE_M as f32,
         RayOutcome::Miss | RayOutcome::LeakGuard(_) => f32::INFINITY,
     }
 }

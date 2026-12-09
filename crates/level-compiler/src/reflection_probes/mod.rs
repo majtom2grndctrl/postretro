@@ -74,6 +74,8 @@ mod exclusion_stage_tests;
 #[cfg(test)]
 mod exclusion_tests;
 #[cfg(test)]
+mod facing_order_tests;
+#[cfg(test)]
 mod glossy_census_prl_tests;
 #[cfg(test)]
 mod glossy_census_tests;

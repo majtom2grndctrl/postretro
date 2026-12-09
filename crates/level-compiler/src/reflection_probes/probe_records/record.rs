@@ -265,12 +265,21 @@ impl ProbeRecordSet {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::reflection_probes) fn to_bytes(&self) -> Vec<u8> {
+        self.to_bytes_stamped(&self.stamp)
+    }
+
+    /// The set's bytes under `stamp` in place of its own: what a judge that
+    /// found every ray as recorded files under this build's geometry. Each
+    /// record names a triangle and sides by stable identity, so a ray whose
+    /// outcome no edit moved records alike under either stamp.
+    pub(in crate::reflection_probes) fn to_bytes_stamped(&self, stamp: &[u8; 32]) -> Vec<u8> {
         let mut out = Vec::with_capacity(
             HEADER_BYTES + RAY_WORD_BYTES * self.words.len() + SIDE_WORD_BYTES * self.sides.len(),
         );
         out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&self.stamp);
+        out.extend_from_slice(stamp);
         out.extend_from_slice(&self.interior.to_le_bytes());
         out.extend_from_slice(&(self.words.len() as u64).to_le_bytes());
         out.extend_from_slice(&(self.sides.len() as u64).to_le_bytes());
@@ -347,7 +356,7 @@ mod tests {
         ProbeRecordSet::checked([7; 32], 1, words, sides)
     }
 
-    // AC 18 (sizes by kind): 4 B for a miss, hit or leak guard, 8 B for a
+    // Sizes by kind: 4 B for a miss, hit or leak guard, 8 B for a
     // fill, 12 B for a fill another side shaded; a fixed 56 B header.
     #[test]
     fn record_sizes_by_type() {

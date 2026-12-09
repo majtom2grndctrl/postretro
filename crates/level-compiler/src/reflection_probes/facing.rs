@@ -6,7 +6,7 @@ use std::fmt;
 use glam::{DVec2, DVec3};
 
 use super::fit_frame::FitFrame;
-use super::placement::UP_FACING_MIN_COS;
+use super::placement::{FaceGeometry, UP_FACING_MIN_COS};
 use super::plane_basis::PlaneBasis;
 
 /// Which way a probe's faces look. A probe binds faces of one facing, and its
@@ -18,7 +18,8 @@ pub(crate) enum Facing {
     /// always measured, so up-facing placement is unchanged by the others.
     Up,
     /// Any other facing: walls, ceilings and slopes, in the frame of the
-    /// facing's first face's normal.
+    /// normal of the facing's first face in content order
+    /// ([`Facings::assign`]).
     Other(PlaneBasis),
 }
 
@@ -90,14 +91,34 @@ impl fmt::Display for Facing {
 
 /// Assigns facings to normals in the order they come: a normal within 1° of
 /// up ([`UP_FACING_MIN_COS`]) is [`Facing::Up`]; any other joins the first
-/// facing seen whose normal lies within 1° of it, or starts its own. Faces
-/// come in id order, so the facings never depend on anything else.
+/// facing seen whose normal lies within 1° of it, or starts its own in its
+/// own normal's frame. Faces go through [`Self::assign`], which fixes that
+/// order by content.
 #[derive(Debug, Default)]
 pub(crate) struct Facings {
     others: Vec<PlaneBasis>,
 }
 
 impl Facings {
+    /// Each face's facing, by index, assigned over the faces in content
+    /// order ([`FaceGeometry::content_cmp`]), never id order. Fragments of
+    /// one sloped wall carry Newell normals a rounding apart, and the first
+    /// face of a facing sets its frame, which lifts the capture point, bounds
+    /// the shares and the prefilter, and keys the probe's rays. In id order a
+    /// re-save that renumbers faces would pick another fragment, and chained
+    /// facings under 1° apart would group another way: in content order the
+    /// facings follow the faces' geometry alone.
+    pub(crate) fn assign(faces: &[FaceGeometry]) -> Vec<Facing> {
+        let mut order: Vec<usize> = (0..faces.len()).collect();
+        order.sort_by(|&a, &b| faces[a].content_cmp(&faces[b]));
+        let mut facings = Self::default();
+        let mut out = vec![Facing::Up; faces.len()];
+        for face in order {
+            out[face] = facings.facing_of(faces[face].normal);
+        }
+        out
+    }
+
     pub(crate) fn facing_of(&mut self, normal: DVec3) -> Facing {
         if normal.y >= UP_FACING_MIN_COS {
             return Facing::Up;
@@ -132,6 +153,44 @@ mod tests {
         assert_ne!(facings.facing_of(DVec3::NEG_X), wall);
         assert_eq!(facings.facing_of(DVec3::new(0.0, 1.0, 1e-3)), Facing::Up);
         assert_ne!(facings.facing_of(DVec3::NEG_Y), Facing::Up);
+    }
+
+    // Regression: facings were assigned in id order, so a re-save that
+    // renumbered faces moved a probe's frame to another fragment's normal,
+    // and a chain of facings under 1° apart grouped by whichever came first.
+    #[test]
+    fn assigned_facings_follow_content_whatever_the_face_order() {
+        let tilt = |degrees: f64| {
+            let (s, c) = degrees.to_radians().sin_cos();
+            DVec3::new(c, s, 0.0)
+        };
+        let face = |x: f64, normal: DVec3| FaceGeometry {
+            normal,
+            area: 1.0,
+            centroid: DVec3::new(x, 0.0, 0.0),
+        };
+        let slope = DVec3::new(-1.0, 0.0, 1.0);
+        let faces = [
+            // 0° and 1.6° each lie within 1° of 0.8°, not of each other.
+            face(0.0, tilt(0.8)),
+            face(1.0, tilt(0.0)),
+            face(2.0, tilt(1.6)),
+            // Two fragments of one wall, a rounding apart.
+            face(3.0, slope.normalize()),
+            face(4.0, (slope + DVec3::new(1e-12, 0.0, 0.0)).normalize()),
+        ];
+        assert_ne!(faces[3].normal, faces[4].normal);
+        let forward = Facings::assign(&faces);
+        let mut reversed = faces;
+        reversed.reverse();
+        let mut backward = Facings::assign(&reversed);
+        backward.reverse();
+        assert_eq!(forward, backward);
+        // The content-least face of each facing sets its frame.
+        let chain = Facing::Other(PlaneBasis::new(tilt(0.8)));
+        assert_eq!(forward[..3], [chain; 3]);
+        let wall = Facing::Other(PlaneBasis::new(faces[3].normal));
+        assert_eq!(forward[3..], [wall; 2]);
     }
 
     // The compiler's up-facing test is the runtime's: a face the compiler

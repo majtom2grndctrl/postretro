@@ -1,5 +1,5 @@
 // prl-build's reflection-probe flags: the tile size's menu, its refusals, the cache budget, a dist recipe's command line, and the retired reach flag refused as unknown.
-// See: context/lib/build_pipeline.md §Build Cache (CLI flags)
+// See: context/lib/build_pipeline.md §Build Cache, CLI flags
 
 use crate::args::parse_args_from;
 

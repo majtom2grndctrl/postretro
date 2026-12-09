@@ -17,10 +17,9 @@ impl ProbeExclusion<'_> {
     /// order. The tracer breaks a tie between faces at one distance by
     /// stable triangle id, so two coplanar excluded fronts meeting at an edge
     /// the ray grazes within τ name either hull; exclusion must not trust
-    /// that winner. A
-    /// hull is tied when, with the hulls already found ignored, the next
-    /// skipped hit names it within τ (`TRACER_TOLERANCE_METERS`) along the
-    /// ray of `skipped`. The tracer runs again only when another excluded
+    /// that winner. A hull is tied when, with the hulls already found
+    /// ignored, the next skipped hit names it within τ
+    /// (`TRACER_TOLERANCE_METERS`) along the ray of `skipped`. The tracer runs again only when another excluded
     /// hull lies within τ of the hit point.
     pub(super) fn tied_slots(
         &self,

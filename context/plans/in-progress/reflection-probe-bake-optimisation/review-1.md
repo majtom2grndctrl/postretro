@@ -86,3 +86,13 @@
 ## Status after task 12 (2026-12-09)
 
 Retiring capture reach removed findings 1–4 and nit items on the reach boundary, `box_corner`, `clips_ray` and the corrupt `ClipNote`. Task 12 also fixed finding 10 and the drift items in `args.rs`, `probe_tile_constant_gate.rs`, `probe_cache/entry.rs`, `shading.rs`, `hit_tests.rs`, `placement_memo.rs` and `reach_geometry/dense.rs`; finding 9 is moot (fidelity text was mover-only and stays so). Open: 5–8, 11–13, the remaining nits and drift, and owner decisions 3–5.
+
+## Fix loop 1 (2026-12-09), uncompiled at commit
+
+Owner decisions applied: #7 fixed (records re-stamp on re-shade; also on a clean judged serve, so a moved entry stays findable), #8 fixed (facings assigned in content order), and a dated `ip-check.md` note on the share table.
+- **5:** the current snapshot is refreshed at stage end after every record set it serves.
+- **6:** new probe part `ProbePart::Filing` (`RPF1`, key digests G and D only, under R) names where a probe's summary and entry were last filed; `ProbeCache::file` removes the previous ones; `serve_judged` moves rather than copies. Replaces the `superseded` mechanism.
+- **7:** stamps converge on the current G; each held stamp keeps only the folds that resolve differently from the current build.
+- **8:** `Facings::assign` sorts faces by content before grouping; each facing takes its content-least face's frame. A distant edit can still move a shared facing's frame when the edited face is or becomes its content-least member.
+- **11–13** and the nits and drift listed in *Status after task 12*, except: budget-0 note, extra stopped-build interleavings, raw f64 folding (unverified), AC 27 (accepted), and telling counsel that side ids fold a texture-name digest (needs owner).
+- Landing docs to add: the filing part, re-stamping and the stage-end snapshot refresh (`build_pipeline.md` §Build Cache); content-order facings (`resource_management.md` §5.4).

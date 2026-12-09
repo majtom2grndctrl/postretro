@@ -28,8 +28,12 @@ map as follows (the same table serves both glossy maps):
 | `concrete_stone_033` | `test/metal_mirror_tinted` |
 
 `concrete_satin` reflects nowhere (its `_p` sits under the floor), so its
-faces highlight only. Do not regenerate the map: regenerating loses
-hand-placed content. Re-run the swap on the source map instead.
+faces highlight only. The committed glossy map is a copy of
+`stress-warren-mini.map` with the table's renames applied; no swap script is
+committed. To pick up a later change to the source map, copy the source map
+over the glossy one, then find-and-replace each source texture name in the
+table with its glossy name. Rebuild and check that the
+`[ReflectionProbes] glossy census:` line still reports probes.
 
 ## Build
 

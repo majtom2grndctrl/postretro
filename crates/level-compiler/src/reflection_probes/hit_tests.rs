@@ -316,10 +316,11 @@ fn matches(hit: Option<SurfaceHit>, expected: Option<(f32, u32)>) -> bool {
 // shrinking bound) gives the brute-force answer on the SH bake's
 // rounding-stress fixture: shared sliver edges, two sloped faces' crossing
 // line and large triangles far from the origin. The first kept front face
-// in hit order matches in distance and face (a tie names the lower
-// stable triangle id), and so does the first masked one before it, from the origin's
-// epsilon, up to a hit's own distance, and from it as a re-trace does. The
-// rays stay inside the prune slack's envelope, as that fixture's do.
+// in hit order matches in distance and face (a tie names the lower stable
+// triangle id), and so does the first masked one before it, from the
+// origin's epsilon, up to a hit's own distance, and from it as a re-trace
+// does. The rays stay inside the prune slack's envelope, as that fixture's
+// do.
 #[test]
 fn nearest_matches_brute_force_on_random_rounding_stress() {
     // The SH test's seed: the same triangles and rays.

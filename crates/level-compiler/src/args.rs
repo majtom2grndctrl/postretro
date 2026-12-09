@@ -1,5 +1,5 @@
 // prl-build's command line: the `Args` it bakes under, `--help`, and the parser that fills one.
-// See: context/lib/build_pipeline.md §Build Cache (CLI flags) · development_guide.md §Build and run (Command-line flags)
+// See: context/lib/build_pipeline.md §Build Cache, CLI flags · development_guide.md §Build and run (Command-line flags)
 
 use std::path::PathBuf;
 

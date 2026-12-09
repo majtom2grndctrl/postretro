@@ -1,4 +1,4 @@
-// Reflection-probe cache lookup: each probe's ray and identity keys, its summary and entry read and served, and what a fresh capture writes.
+// Reflection-probe cache lookup: each probe's ray and identity keys, its summary and entry read and served, and what a capture or judged serve files in place of the parts it supersedes.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 
 #[cfg(test)]
@@ -12,6 +12,7 @@ use postretro_level_format::reflection_probes::{
 
 use super::derived::{Derived, DerivedScene};
 use super::entry::{EntryShare, EntryTiles, ProbeEntry};
+use super::filing::Filing;
 use super::fold::Fold;
 use super::identity::IdentityScene;
 use super::summary::HitFaceSummary;
@@ -113,7 +114,7 @@ impl<'a> ProbeCache<'a> {
         let entry = summary
             .as_ref()
             .and_then(|summary| self.derived.derive(summary, exclusion))
-            .map(|derived| (entry_key(&identity, &derived), derived));
+            .map(|derived| (entry_key(&identity, &derived.digest), derived));
         Lookup {
             ray_key,
             identity,
@@ -136,10 +137,15 @@ impl<'a> ProbeCache<'a> {
             })
     }
 
-    /// The probe's entry, served at the section's colour mip count.
+    /// The probe's entry, served at the section's colour mip count. A hit
+    /// refreshes the entry and summary it read, and the filing that names
+    /// them, so the three age together.
     pub(in crate::reflection_probes) fn serve(&self, lookup: &Lookup) -> Option<Served> {
         let (key, derived) = lookup.entry.as_ref()?;
-        self.serve_entry(key, derived).map(|(served, _)| served)
+        let (served, _) = self.serve_entry(key, derived)?;
+        self.cache
+            .touch_probe_part(ProbePart::Filing, &lookup.ray_key);
+        Some(served)
     }
 
     /// The entry under `key` with its bytes, served at the section's colour
@@ -189,12 +195,10 @@ impl<'a> ProbeCache<'a> {
 
     /// File a fresh capture or re-shade of the probe `lookup` keyed, in
     /// order: its `records` (stamped with this build's geometry, after its
-    /// snapshot), its entry under the inputs its summary derives, then its
-    /// summary, from the `faces` its rays shaded. A summary equal to the one
-    /// read is not rewritten. With `superseded`, the summary and entry filed
-    /// under the probe's records' earlier stamp are removed: its new records
-    /// replace those.
-    #[allow(clippy::too_many_arguments)]
+    /// snapshot), its entry under the inputs its summary derives, and its
+    /// summary, from the `faces` its rays shaded; then its filing, and the
+    /// removal of the summary and entry its previous filing named where this
+    /// build's keys moved them (see [`Self::file`]).
     pub(in crate::reflection_probes) fn store(
         &self,
         lookup: &Lookup,
@@ -203,73 +207,135 @@ impl<'a> ProbeCache<'a> {
         tiles: [&[u8]; 2],
         shares: &ProbeShares,
         records: Option<&ProbeRecordSet>,
-        superseded: Option<[u8; 32]>,
     ) {
-        if let Some(records) = records
-            && self.snapshots.file_current(self.cache, &self.current)
-        {
-            self.cache
-                .put_probe_part(ProbePart::Records, &lookup.ray_key, &records.to_bytes());
-        }
         let summary = HitFaceSummary::of_faces(self.geometry(), faces.iter().copied());
-        let Some(derived) = self.derived.derive(&summary, exclusion) else {
-            return;
-        };
-        let Some(share) = EntryShare::ranked(shares, &derived.lights) else {
+        // Neither fails by construction: the summary names only this build's
+        // faces, and the derived lights hold every light shading reads
+        // through them. Were one to fail, the probe would file nothing,
+        // records included, so no record set would outlive a missing entry.
+        let derived = self.derived.derive(&summary, exclusion);
+        let share = derived
+            .as_ref()
+            .and_then(|derived| EntryShare::ranked(shares, &derived.lights));
+        debug_assert!(share.is_some(), "a summary derives its shares' lights");
+        let (Some(derived), Some(share)) = (derived, share) else {
             log::warn!(
                 "[cache] a reflection probe stores a light its derived inputs do not name; \
-                 its entry is not cached"
+                 none of its parts is cached"
             );
             return;
         };
+        if let Some(records) = records {
+            self.put_records(&lookup.ray_key, records);
+        }
         let [colour, distance] = tiles;
         let entry =
             ProbeEntry::bytes_of(self.mip_count, [&self.prefilter, colour, distance], &share);
-        self.cache.put_probe_part(
-            ProbePart::Entry,
-            &entry_key(&lookup.identity, &derived),
-            &entry,
-        );
-        if lookup.summary.as_ref() != Some(&summary) {
-            self.cache
-                .put_probe_part(ProbePart::Summary, &lookup.identity, &summary.to_bytes());
-        }
-        if let Some(stamp) = superseded {
-            let old = IdentityScene::identity(&lookup.ray_key, &stamp);
-            if old.digest_bytes() != lookup.identity.digest_bytes() {
-                self.cache
-                    .remove_superseded_probe_part(ProbePart::Entry, &entry_key(&old, &derived));
-                self.cache
-                    .remove_superseded_probe_part(ProbePart::Summary, &old);
-            }
-        }
+        self.file(lookup, &summary, &derived, Some(entry.as_slice()), None);
     }
 
-    /// Serve the probe from the entry filed under its records' `stamp`, its
+    /// Serve the probe from the entry filed under its `records`' stamp, its
     /// summary rebuilt from the `faces` its judged rays shade: a probe whose
-    /// records an edit does not reach. The entry and summary are filed again
-    /// under this build's keys, so the next build finds them without reading
-    /// records; the stamp's own stay for a later build's judge.
+    /// records an edit does not reach. Its parts then move to this build's
+    /// keys, so the next build finds them without reading records and no
+    /// copy is left behind: the records re-stamped with this build's
+    /// geometry, and the entry and summary filed under its identity.
     pub(in crate::reflection_probes) fn serve_judged(
         &self,
         lookup: &Lookup,
         exclusion: &ProbeExclusion<'_>,
-        stamp: &[u8; 32],
+        records: &ProbeRecordSet,
         faces: &[u32],
     ) -> Option<Served> {
         let summary = HitFaceSummary::of_faces(self.geometry(), faces.iter().copied());
         let derived = self.derived.derive(&summary, exclusion)?;
-        let home = entry_key(&IdentityScene::identity(&lookup.ray_key, stamp), &derived);
-        let (served, bytes) = self.serve_entry(&home, &derived)?;
-        let now = entry_key(&lookup.identity, &derived);
-        if now.digest_bytes() != home.digest_bytes() {
-            self.cache.put_probe_part(ProbePart::Entry, &now, &bytes);
+        let home = Filing {
+            stamp: records.stamp,
+            derived: derived.digest,
+        };
+        let home_key = entry_key(
+            &IdentityScene::identity(&lookup.ray_key, &home.stamp),
+            &home.derived,
+        );
+        let (served, bytes) = self.serve_entry(&home_key, &derived)?;
+        let moved = records.stamp != self.current.stamp();
+        if moved {
+            // The judge found every ray as recorded, and a record names its
+            // triangle and sides by stable identity: under this build's
+            // stamp each names what a fresh trace here would.
+            self.put_records(&lookup.ray_key, records);
         }
-        if lookup.summary.as_ref() != Some(&summary) {
+        self.file(
+            lookup,
+            &summary,
+            &derived,
+            moved.then_some(bytes.as_slice()),
+            Some(home),
+        );
+        Some(served)
+    }
+
+    /// File `records` under the probe's ray key, stamped with this build's
+    /// geometry, once that geometry's snapshot is on disk.
+    fn put_records(&self, ray_key: &CacheKey, records: &ProbeRecordSet) {
+        if self.snapshots.file_current(self.cache, &self.current) {
+            let bytes = records.to_bytes_stamped(&self.current.stamp());
+            self.cache
+                .put_probe_part(ProbePart::Records, ray_key, &bytes);
+        }
+    }
+
+    /// File `entry` (when given) and `summary` under this build's keys, then
+    /// the probe's filing under its ray key; last, remove the summary and
+    /// entry its previous filing and `home` name, where they differ from
+    /// this build's. So a probe keeps one summary and one entry however its
+    /// keys move: a light edit moves its entry, a geometry edit both.
+    fn file(
+        &self,
+        lookup: &Lookup,
+        summary: &HitFaceSummary,
+        derived: &Derived,
+        entry: Option<&[u8]>,
+        home: Option<Filing>,
+    ) {
+        let now = entry_key(&lookup.identity, &derived.digest);
+        if let Some(entry) = entry {
+            self.cache.put_probe_part(ProbePart::Entry, &now, entry);
+        }
+        if lookup.summary.as_ref() != Some(summary) {
             self.cache
                 .put_probe_part(ProbePart::Summary, &lookup.identity, &summary.to_bytes());
         }
-        Some(served)
+        let filing = Filing {
+            stamp: self.current.stamp(),
+            derived: derived.digest,
+        };
+        let previous = self
+            .cache
+            .get_probe_part(ProbePart::Filing, &lookup.ray_key)
+            .and_then(|bytes| Filing::from_bytes(&bytes));
+        if previous != Some(filing) {
+            self.cache
+                .put_probe_part(ProbePart::Filing, &lookup.ray_key, &filing.to_bytes());
+        }
+        for stale in previous.into_iter().chain(home) {
+            let identity = IdentityScene::identity(&lookup.ray_key, &stale.stamp);
+            let entry = entry_key(&identity, &stale.derived);
+            if entry.digest_bytes() != now.digest_bytes() {
+                self.cache
+                    .remove_superseded_probe_part(ProbePart::Entry, &entry);
+            }
+            if identity.digest_bytes() != lookup.identity.digest_bytes() {
+                self.cache
+                    .remove_superseded_probe_part(ProbePart::Summary, &identity);
+            }
+        }
+    }
+
+    /// Close the stage's cache work, after every record read and write: see
+    /// [`Snapshots::refresh_current`].
+    pub(in crate::reflection_probes) fn finish(&self) {
+        self.snapshots.refresh_current(self.cache, &self.current);
     }
 
     pub(in crate::reflection_probes) fn geometry(&self) -> &GeometryResult {
@@ -286,9 +352,9 @@ impl<'a> ProbeCache<'a> {
 
 /// `E = H(I, D)`: a probe's entry key from its identity and the digest of
 /// what its shading can read.
-fn entry_key(identity: &CacheKey, derived: &Derived) -> CacheKey {
+fn entry_key(identity: &CacheKey, derived: &[u8; 32]) -> CacheKey {
     let mut fold = Fold::new("reflection probe entry");
     fold.digest(identity.digest_bytes());
-    fold.digest(&derived.digest);
+    fold.digest(derived);
     CacheKey::new(STAGE_ID, STAGE_VERSION, &fold.finish())
 }

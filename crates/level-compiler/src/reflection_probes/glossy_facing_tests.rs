@@ -30,28 +30,28 @@ use crate::map_data::MapReflectionVolume;
 
 /// A specular texel past both opt-in conditions: `_s` 200, `_p` 200.
 const GLOSSY_TEXEL: [u8; 4] = [200, 127, 200, 255];
-const GREY: [u8; 4] = [128, 128, 128, 255];
+pub(super) const GREY: [u8; 4] = [128, 128, 128, 255];
 const RED: [u8; 4] = [220, 20, 20, 255];
 const GREEN: [u8; 4] = [20, 220, 20, 255];
 /// Lightmap blocks: 1 lit at irradiance 1, 2 dark.
-const LIT: u16 = 1;
+pub(super) const LIT: u16 = 1;
 const DARK: u16 = 2;
 
 /// One material: its sRGB albedo, whether it reflects, and its `_e` colour.
 #[derive(Clone, Copy)]
-struct Material {
+pub(super) struct Material {
     albedo: [u8; 4],
     glossy: bool,
     emissive: Option<[u8; 4]>,
 }
 
-const MATTE_GREY: Material = Material {
+pub(super) const MATTE_GREY: Material = Material {
     albedo: GREY,
     glossy: false,
     emissive: None,
 };
 
-fn glossy(albedo: [u8; 4]) -> Material {
+pub(super) fn glossy(albedo: [u8; 4]) -> Material {
     Material {
         albedo,
         glossy: true,
@@ -109,7 +109,7 @@ fn write_material(dir: &Path, key: [u8; 32], material: Material) {
 }
 
 /// One quad: its front normal, corners, material index and lightmap block.
-type Quad = (Vec3, [Vec3; 4], u32, u16);
+pub(super) type Quad = (Vec3, [Vec3; 4], u32, u16);
 
 /// The 6 × 3 × 6 m room `x, z ∈ [−3, 3]`, `y ∈ [0, 3]`.
 const LO: Vec3 = Vec3::new(-3.0, 0.0, -3.0);
@@ -130,7 +130,7 @@ fn room_face(face: usize, material: u32, block: u16) -> Quad {
 }
 
 /// The room's six faces, all `material` and lit, but those `except` lists.
-fn room_except(except: &[usize], material: u32) -> Vec<Quad> {
+pub(super) fn room_except(except: &[usize], material: u32) -> Vec<Quad> {
     (0..6)
         .filter(|face| !except.contains(face))
         .map(|face| room_face(face, material, LIT))
@@ -139,7 +139,7 @@ fn room_except(except: &[usize], material: u32) -> Vec<Quad> {
 
 /// A level of `quads` over `materials`, lit by lightmap block 1 at
 /// irradiance 1, glossy placement gated by `gate`.
-fn scene(quads: &[Quad], materials: &[Material], gate: bool) -> LitFloorRoom {
+pub(super) fn scene(quads: &[Quad], materials: &[Material], gate: bool) -> LitFloorRoom {
     let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
     let mut builder = GeometryBuilder::default();
     for &(normal, corners, material, block) in quads {
@@ -171,7 +171,7 @@ fn scene(quads: &[Quad], materials: &[Material], gate: bool) -> LitFloorRoom {
     }
 }
 
-fn no_water() -> EnvironmentVolumesSection {
+pub(super) fn no_water() -> EnvironmentVolumesSection {
     EnvironmentVolumesSection::default()
 }
 

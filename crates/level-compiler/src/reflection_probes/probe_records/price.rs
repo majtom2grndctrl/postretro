@@ -3,7 +3,8 @@
 //
 // A probe's records cost 4 B per primary ray plus the header, before
 // compression. The ceiling is the probe budget less this build's entries
-// and its geometry snapshot; summaries and compression are headroom.
+// and its geometry snapshot; summaries, filings and compression are
+// headroom.
 // Probes in placement order keep records until the ceiling.
 
 use super::record::{HEADER_BYTES, RAY_WORD_BYTES, rays_per_row};

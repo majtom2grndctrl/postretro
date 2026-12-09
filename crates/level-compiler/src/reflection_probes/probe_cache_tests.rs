@@ -266,8 +266,9 @@ fn release_ignores_warm_probe_cache() {
     let before = probe_parts(dir.path());
     assert_eq!(
         before.len(),
-        7,
-        "an entry, a summary and a record set per probe, and the build's geometry snapshot"
+        9,
+        "an entry, a summary, a record set and a filing per probe, and the build's geometry \
+         snapshot"
     );
     let args = |flag: &str| {
         crate::parse_args_from(
@@ -382,11 +383,11 @@ fn one_worker<R: Send>(f: impl FnOnce(&BakeControl) -> R + Send) -> R {
         .install(|| f(&control))
 }
 
-// AC 33 (PR19): a build stopped right after its fifth probe part publishes
-// (the geometry snapshot, probe 0's records, entry and summary, then probe
-// 1's records) leaves every part whole or absent; the next build serves
-// probe 0, re-shades probe 1 from its records, captures the rest whole,
-// and equals cold.
+// AC 33 (PR19): a build stopped right after its sixth probe part publishes
+// (the geometry snapshot, probe 0's records, entry, summary and filing,
+// then probe 1's records) leaves every part whole or absent; the next
+// build serves probe 0, re-shades probe 1 from its records, captures the
+// rest whole, and equals cold.
 #[test]
 fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold() {
     let room = every_term_room();
@@ -398,8 +399,8 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
         StageCache::new(dir.path())
             .unwrap()
             .with_entry_write_hook(move |stage| {
-                if stage == STAGE_ID && published.fetch_add(1, Ordering::SeqCst) + 1 == 5 {
-                    panic!("the build stops after its fifth probe part");
+                if stage == STAGE_ID && published.fetch_add(1, Ordering::SeqCst) + 1 == 6 {
+                    panic!("the build stops after its sixth probe part");
                 }
             })
     };
@@ -411,12 +412,12 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
         })
     }));
     assert!(stopped.is_err(), "the build stopped");
-    assert_eq!(published.load(Ordering::SeqCst), 5);
+    assert_eq!(published.load(Ordering::SeqCst), 6);
     let counts = ProbePart::ALL.map(|part| part_files(dir.path(), part).len());
     assert_eq!(
         counts,
-        [1, 1, 2, 1],
-        "entries, summaries, records, snapshots"
+        [1, 1, 2, 1, 1],
+        "entries, summaries, records, snapshots, filings"
     );
     for part in ProbePart::ALL {
         for name in part_files(dir.path(), part) {

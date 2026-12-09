@@ -9,7 +9,7 @@ use crate::reflection_probes::STAGE_ID;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::reflection_probes) struct PartTally {
     /// Per part in [`ProbePart::ALL`] order: bytes read, bytes written.
-    parts: [[u64; 2]; 4],
+    parts: [[u64; 2]; ProbePart::ALL.len()],
 }
 
 impl PartTally {
@@ -80,14 +80,17 @@ pub(in crate::reflection_probes) fn log_cache_line(
     probes: usize,
     tally: &PartTally,
 ) {
-    let part = |part: ProbePart| {
-        let [read, written] = tally.parts[part as usize];
-        format!("{} {read} B read, {written} B written", part.dir())
-    };
+    let parts: Vec<String> = ProbePart::ALL
+        .iter()
+        .map(|&part| {
+            let [read, written] = tally.parts[part as usize];
+            format!("{} {read} B read, {written} B written", part.dir())
+        })
+        .collect();
     log::info!(
         "[cache] {STAGE_ID} {}: {} of {probes} probe(s) hit ({} after judging records), {} \
          re-shaded, {} partly re-traced ({} rays), {} captured whole ({} past the dense-change \
-         cutoff); {}; {}; {}; {}",
+         cutoff); {}",
         if counts.hit == probes { "hit" } else { "miss" },
         counts.hit,
         counts.judged,
@@ -96,9 +99,6 @@ pub(in crate::reflection_probes) fn log_cache_line(
         counts.retraced_rays,
         counts.whole,
         counts.dense,
-        part(ProbePart::Entry),
-        part(ProbePart::Summary),
-        part(ProbePart::Records),
-        part(ProbePart::Geometry),
+        parts.join("; "),
     );
 }

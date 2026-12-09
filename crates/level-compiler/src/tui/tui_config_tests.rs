@@ -1,4 +1,4 @@
-// Pre-bake configuration screen tests: validation, writeback to `Args`, build mode and fidelity, and the drawn form.
+// Pre-bake configuration screen tests: validation, writeback to `Args`, build mode and fidelity, the reflection-probe tile row, and the drawn form.
 // See: context/lib/build_pipeline.md §Build Cache (Bake fidelity)
 
 use super::draw::{fidelity_value, field_line, guidance_line, readonly_line, section_heading};

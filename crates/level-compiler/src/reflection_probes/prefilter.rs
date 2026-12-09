@@ -40,8 +40,8 @@ pub(super) fn colour_mip_count(probes: &[PlacedProbe], tile: ProbeTile) -> u32 {
     }
 }
 
-/// What the stage key reads of the prefilter: its version, cutoff and
-/// block, and each mip's lobe exponent at `tile`.
+/// What a probe's cache entry key reads of the prefilter: its version,
+/// cutoff and block, and each mip's lobe exponent at `tile`.
 pub(super) fn key_bytes(mip_count: u32, tile: ProbeTile) -> Vec<u8> {
     let mut out = Vec::new();
     for value in [
@@ -314,9 +314,10 @@ pub(super) fn prefilter_mip(source: &PrefilterSource, mip: u32) -> Vec<Vec3> {
     out
 }
 
-#[cfg(test)]
 /// The dot with `block`'s centre below which no member can reach `lobe`'s
-/// cutoff angle.
+/// cutoff angle. Duplicates `floor()` in prefilter_blocks.rs on purpose: the
+/// oracle must not share the code under test.
+#[cfg(test)]
 fn block_floor(lobe: &PrefilterLobe, block: &SourceBlock) -> f32 {
     let reach = lobe.cutoff + block.radius;
     if reach >= std::f32::consts::PI {

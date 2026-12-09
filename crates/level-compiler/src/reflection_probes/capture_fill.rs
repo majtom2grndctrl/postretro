@@ -18,7 +18,7 @@ use crate::map_data::{BrushSide, BrushVolume};
 /// brush's planes, so a side crossed that close is one the excluded brush
 /// removed, at any ray angle. A kept front face nearer than the crossing
 /// hides it, so a grazing ray's fill never reaches past what it would read.
-const FILL_TOLERANCE_M: f64 = CONTACT_TOLERANCE_M;
+pub(in crate::reflection_probes) const FILL_TOLERANCE_M: f64 = CONTACT_TOLERANCE_M;
 /// Normals within this cosine of each other are one plane's.
 const COPLANAR_MIN_COS: f64 = 1.0 - 1.0e-4;
 
@@ -192,9 +192,11 @@ pub(super) fn find_fill(
 
 /// The fill a primary ray's record names, rebuilt without a trace: the
 /// distance from `distance_side`'s plane crossing, the lit point the
-/// nearest point to the fill on the recorded `lit` triangle (an index-buffer
-/// offset), and the material and projection from `shading_side`. The same
-/// arithmetic as [`find_fill`], so a fill a trace found rebuilds equal.
+/// closest point to the crossing on the recorded `lit` triangle (an
+/// index-buffer offset; [`find_fill`] picks the nearest point across the
+/// pooled faces, and the recorded triangle is that winner), and the material
+/// and projection from `shading_side`. The same arithmetic as [`find_fill`],
+/// so a fill a trace found rebuilds equal.
 /// `None` when either side is no kept candidate's, the ray does not head
 /// into the distance side, or the shading side pooled no face holding the
 /// lit triangle.

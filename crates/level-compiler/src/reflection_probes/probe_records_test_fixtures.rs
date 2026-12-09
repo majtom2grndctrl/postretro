@@ -127,8 +127,9 @@ pub(super) fn record_sets(root: &Path, interior: u32) -> Vec<(String, ProbeRecor
         .collect()
 }
 
-/// The part counts under `root`: entries, summaries, records, snapshots.
-pub(super) fn part_counts(root: &Path) -> [usize; 4] {
+/// The part counts under `root`: entries, summaries, records, snapshots,
+/// filings.
+pub(super) fn part_counts(root: &Path) -> [usize; 5] {
     ProbePart::ALL.map(|part| part_files(root, part).len())
 }
 
@@ -147,7 +148,8 @@ pub(super) struct SegmentOracle {
 /// primary and shadow segment of a cold capture of `before`, each tested by
 /// brute force against every changed triangle's padded box, with no tree.
 /// A primary segment runs from the capture point to its hit or fill, or
-/// without end for a miss or a leak guard.
+/// without end for a miss or a leak guard, which matches production's
+/// `primary_bound` because probes capture at full reach.
 pub(super) fn segment_oracle(
     before: &LitFloorRoom,
     after: &GeometryResult,

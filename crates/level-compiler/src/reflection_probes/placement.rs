@@ -68,14 +68,14 @@ impl FaceGeometry {
     /// polygon's least corner (`total_cmp` x, y, z), so a re-save that
     /// starts the same polygon at another corner moves no bit.
     pub(crate) fn from_polygon(points: &[DVec3]) -> Option<Self> {
-        let start = (0..points.len()).min_by(|&a, &b| corner_cmp(points[a], points[b]))?;
-        let rotated: Vec<DVec3> = points[start..].iter().chain(&points[..start]).copied().collect();
-        let points = rotated.as_slice();
-        let first = points[0];
+        let n = points.len();
+        let start = (0..n).min_by(|&a, &b| corner_cmp(points[a], points[b]))?;
+        // The `i`th corner from the least.
+        let at = |i: usize| points[(start + i) % n];
+        let first = at(0);
         let mut newell = DVec3::ZERO;
-        for (i, &p) in points.iter().enumerate() {
-            let q = points[(i + 1) % points.len()];
-            newell += (p - first).cross(q - first);
+        for i in 0..n {
+            newell += (at(i) - first).cross(at(i + 1) - first);
         }
         let area = newell.length() * 0.5;
         if area <= f64::EPSILON {
@@ -84,8 +84,8 @@ impl FaceGeometry {
         let normal = newell / (2.0 * area);
         let mut weighted = DVec3::ZERO;
         let mut weight = 0.0;
-        for pair in points[1..].windows(2) {
-            let (a, b) = (pair[0] - first, pair[1] - first);
+        for i in 1..n - 1 {
+            let (a, b) = (at(i) - first, at(i + 1) - first);
             let tri_area = a.cross(b).dot(normal) * 0.5;
             weighted += tri_area * (a + b) / 3.0;
             weight += tri_area;

@@ -119,13 +119,23 @@ impl<'a> IdentityScene<'a> {
             out.sort_unstable();
             out
         };
-        let mut excluded: Vec<(usize, u32)> =
-            exclusion.excluded().iter().copied().enumerate().collect();
-        excluded.sort_unstable_by_key(|&(_, brush)| ids[brush as usize]);
+        // Brushes sort by identity, then post-cut faces: two coincident
+        // twins share an identity but not their faces, so a re-save that
+        // swaps them keys alike.
+        let mut excluded: Vec<_> = exclusion
+            .excluded()
+            .iter()
+            .enumerate()
+            .map(|(slot, &brush)| {
+                let faces = stable_faces(self.geometry, exclusion.faces_of(slot));
+                (ids[brush as usize], faces, slot, brush)
+            })
+            .collect();
+        excluded.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         fold.u64(excluded.len() as u64);
-        for (slot, brush) in excluded {
-            fold.u128(ids[brush as usize].0);
-            fold.faces(&stable_faces(self.geometry, exclusion.faces_of(slot)));
+        for (id, faces, slot, brush) in excluded {
+            fold.u128(id.0);
+            fold.faces(&faces);
             hull_planes(fold, &self.brushes.volumes[brush as usize]);
             let (kept, others) = exclusion.contacts_of(slot);
             for set in [stable(&kept), stable(&others)] {
@@ -135,12 +145,18 @@ impl<'a> IdentityScene<'a> {
                 }
             }
         }
-        let mut kept: Vec<u32> = exclusion.kept_contacts().collect();
-        kept.sort_unstable_by_key(|&brush| ids[brush as usize]);
+        let mut kept: Vec<_> = exclusion
+            .kept_contacts()
+            .map(|brush| {
+                let faces = stable_faces(self.geometry, exclusion.brush_faces(brush));
+                (ids[brush as usize], faces, brush)
+            })
+            .collect();
+        kept.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         fold.u64(kept.len() as u64);
-        for brush in kept {
-            fold.u128(ids[brush as usize].0);
-            fold.faces(&stable_faces(self.geometry, exclusion.brush_faces(brush)));
+        for (id, faces, brush) in kept {
+            fold.u128(id.0);
+            fold.faces(&faces);
             let volume = &self.brushes.volumes[brush as usize];
             hull_planes(fold, volume);
             hull_sides(fold, volume);

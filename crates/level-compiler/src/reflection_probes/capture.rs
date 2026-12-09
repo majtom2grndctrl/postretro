@@ -162,14 +162,16 @@ pub(crate) fn capture_row_with(
             let (u, v) = sample_uv(texels, row, column, sample);
             let direction = octahedral_direction(u, v);
             let ray = column * samples as u32 + sample as u32;
-            let (outcome, _traced) =
+            let (outcome, traced) =
                 source.outcome(scene, exclusion, ray, capture_point, direction)?;
             let (static_radiance, distance) =
                 scene.radiance_of(&outcome, capture_point, direction, angle, &mut scratch)?;
             #[cfg(test)]
             {
-                out.primary_rays += u64::from(_traced);
+                out.primary_rays += u64::from(traced);
             }
+            #[cfg(not(test))]
+            let _ = traced;
             // Neighbouring rays mostly shade one face: push only a change.
             if let Some(face) = scratch.shaded_face
                 && out.faces.last() != Some(&face)

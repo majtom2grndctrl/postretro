@@ -1,4 +1,4 @@
-// Primary-ray records: rebuilt outcomes equal traced ones, the segment oracle, light and brush edits in one build, the dense cutoff, pricing, partial loss, stale records, the cache line and part sizes, each equal to cold.
+// Primary-ray records: rebuilt outcomes equal traced ones, the segment oracle, light and brush edits in one build, the dense cutoff, pricing, partial loss, stale records, re-stamping, superseded parts, the snapshot's eviction order, the cache line and part sizes, each equal to cold.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 
 use log::Level as LogLevel;
@@ -22,6 +22,7 @@ use super::probe_records_test_fixtures::{
     gap_panel, oracle_rooms, part_counts, pillar, record_sets, segment_oracle, under_lid,
 };
 use super::probe_window_tests::pools;
+use super::reflection_probes_test_fixtures::GeometryBuilder;
 use super::tests::{LitFloorRoom, every_term_room, uniform_block, with_inputs_at};
 use super::tile::ProbeTile;
 use super::*;
@@ -123,7 +124,7 @@ fn filler(interior: u32) -> RowRecords {
     }
 }
 
-// AC 4: one build edits four rooms' geometry, checked against a brute-force
+// One build edits four rooms' geometry, checked against a brute-force
 // oracle of every primary and shadow segment of the cold capture before
 // it. A step in room 2 and a slab under room 3's open floor cross primary
 // segments (room 3's are misses), and those probes re-trace exactly those
@@ -176,12 +177,12 @@ fn brush_edit_matches_segment_oracle() {
     assert_eq!(noop.work, [ProbeWork::Hit; 4]);
 }
 
-// AC 12 (PR1): one build with a light edit reaching room 0 and room 2 and a
+// One build with a light edit reaching room 0 and room 2 and a
 // brush edit in room 1 and room 2. Room 0 re-shades with no ray traced,
 // room 1 re-traces its crossing rays, room 2 does both in one pass. Each
 // probe's records afterwards describe the post-edit rays: equal to a cold
-// build's, stamped with the new geometry where a ray re-traced, the old
-// stamp kept where none did.
+// build's and stamped with the new geometry, room 0's too, though no ray
+// of it re-traced.
 #[test]
 fn light_and_brush_edit_one_build() {
     let environment = room_pools(&[0, 1, 2]);
@@ -193,7 +194,6 @@ fn light_and_brush_edit_one_build() {
     relight_floor(&mut edited, 2, 2.0);
     let (dir, cache) = fresh_cache();
     warm(&lit_rooms(), &environment, &cache);
-    let before = record_sets(dir.path(), ProbeTile::DEFAULT.interior());
     let outcome = warm(&edited, &environment, &cache);
     assert_eq!(bytes(&outcome), cold(&edited, &environment));
     assert_eq!(outcome.work[0], ProbeWork::Reshaded);
@@ -213,21 +213,12 @@ fn light_and_brush_edit_one_build() {
     let stamp = CurrentGeometry::of(&edited.geometry).stamp();
     for ((name, set), (cold_name, cold_set)) in after.iter().zip(&reference) {
         assert_eq!(name, cold_name);
-        assert_eq!(
-            (&set.words, &set.sides),
-            (&cold_set.words, &cold_set.sides),
-            "{name}"
-        );
-        let kept = before
-            .iter()
-            .any(|(old, old_set)| old == name && old_set.stamp == set.stamp);
-        assert!(set.stamp == stamp || kept, "{name}");
+        assert_eq!(set, cold_set, "{name}");
+        assert_eq!(set.stamp, stamp, "{name}");
     }
-    let kept = after.iter().filter(|(_, set)| set.stamp != stamp).count();
-    assert_eq!(kept, 1, "room 0's records keep their stamp");
 }
 
-// AC 13 (PR2): a brush edit past the dense-change cutoff (forced to 0)
+// A brush edit past the dense-change cutoff (forced to 0)
 // captures every probe whole and leaves whole records, equal to a cold
 // build's; a light edit every probe's summary reads re-shades every probe,
 // traces no primary ray, and never takes the cold path.
@@ -260,7 +251,7 @@ fn dense_brush_cold_light_never_cold() {
     assert_eq!(bytes(&lit), cold(&edited, &environment));
 }
 
-// AC 14 (PR3) and AC 17's warning: records priced on, off, then on across
+// Records priced on, off, then on across
 // light edits. Build 2 shrinks the probe budget, whose sweep evicts the
 // records, prices them off with one warning, captures whole and writes
 // none; build 3 restores the budget, captures whole and writes records;
@@ -315,7 +306,7 @@ fn remove_all(root: &std::path::Path, part: ProbePart) {
     }
 }
 
-// AC 14 (PR4): after a warm build, losing only the entries, only the
+// After a warm build, losing only the entries, only the
 // records, only the summaries, or only the geometry snapshot costs
 // locality, never bytes: a no-op build and then a light edit each equal
 // cold, and no torn set hits.
@@ -362,7 +353,7 @@ fn partial_loss_costs_locality_not_bytes() {
     assert_eq!(bytes(&outcome), cold(&edited, &environment));
 }
 
-// AC 14 (PR5): a brush edit deletes the triangles room 1's records name;
+// A brush edit deletes the triangles room 1's records name;
 // those rays re-trace, then a light edit re-shades from the new records.
 // Each equals cold.
 #[test]
@@ -385,7 +376,7 @@ fn stale_record_retraces() {
     assert_eq!(bytes(&lit), cold(&removed, &environment));
 }
 
-// AC 17: the probe cache line's counts equal the build's counters and its
+// The probe cache line's counts equal the build's counters and its
 // bytes the cache's tally, on a build that hits, re-shades and re-traces.
 #[test]
 fn cache_line_matches_counters() {
@@ -441,9 +432,9 @@ fn cache_line_matches_counters() {
     );
 }
 
-// AC 18: after a cold build with records priced on, each probe holds one
-// entry, one summary and one record set, beside the build's one geometry
-// snapshot; each record set holds one record per primary ray, four per
+// After a cold build with records priced on, each probe holds one
+// entry, one summary, one record set and one filing, beside the build's one
+// geometry snapshot; each record set holds one record per primary ray, four per
 // interior texel, at every tile size.
 #[test]
 fn one_part_each_per_probe_and_a_record_per_primary_ray() {
@@ -455,7 +446,7 @@ fn one_part_each_per_probe_and_a_record_per_primary_ray() {
             bake_or_load_reflection_probes(inputs, Some(&cache), &BakeControl::unrestricted())
                 .unwrap()
         });
-        assert_eq!(part_counts(dir.path()), [3, 3, 3, 1], "{tile:?}");
+        assert_eq!(part_counts(dir.path()), [3, 3, 3, 1, 3], "{tile:?}");
         let interior = tile.interior();
         let sets = record_sets(dir.path(), interior);
         for (_, set) in &sets {
@@ -467,4 +458,246 @@ fn one_part_each_per_probe_and_a_record_per_primary_ray() {
             "one record per traced primary ray"
         );
     }
+}
+
+/// The entry, summary, record and filing names under `root` equal those a
+/// cold build of `room` files: no superseded part is left beside them.
+fn assert_live_parts_equal_cold(
+    root: &std::path::Path,
+    room: &LitFloorRoom,
+    environment: &postretro_level_format::environment_volumes::EnvironmentVolumesSection,
+) {
+    let (cold_dir, cold_cache) = fresh_cache();
+    warm(room, environment, &cold_cache);
+    for part in [
+        ProbePart::Entry,
+        ProbePart::Summary,
+        ProbePart::Records,
+        ProbePart::Filing,
+    ] {
+        assert_eq!(
+            part_files(root, part),
+            part_files(cold_dir.path(), part),
+            "{part:?}"
+        );
+    }
+}
+
+/// The record sets under `root` equal those a cold build of `room` files,
+/// stamp included.
+fn assert_records_equal_cold(
+    root: &std::path::Path,
+    room: &LitFloorRoom,
+    environment: &postretro_level_format::environment_volumes::EnvironmentVolumesSection,
+) {
+    let (cold_dir, cold_cache) = fresh_cache();
+    warm(room, environment, &cold_cache);
+    let interior = ProbeTile::DEFAULT.interior();
+    assert_eq!(
+        record_sets(root, interior),
+        record_sets(cold_dir.path(), interior)
+    );
+}
+
+/// Snapshot reads `cache` made during `build`.
+fn snapshot_reads(cache: &StageCache, build: impl FnOnce()) -> u64 {
+    let before = cache.probe_part_tally(ProbePart::Geometry).reads;
+    build();
+    cache.probe_part_tally(ProbePart::Geometry).reads - before
+}
+
+// The current geometry snapshot outlives the record sets stamped with it.
+// After a cold build and two light edits that re-shade room 0's probe, a
+// sweep that must free bytes evicts a record set no build read since, not
+// the snapshot; a brush edit then judges every probe left with records and
+// captures only the evicted one whole. Each equals cold.
+#[test]
+fn a_records_sweep_keeps_the_current_snapshot_so_a_brush_edit_judges() {
+    let environment = room_pools(&[0, 1, 2]);
+    let mut room = lit_rooms();
+    let (dir, cache) = fresh_cache();
+    warm(&room, &environment, &cache);
+    for irradiance in [2.0, 3.0] {
+        relight_floor(&mut room, 0, irradiance);
+        let lit = warm(&room, &environment, &cache);
+        assert_eq!(
+            lit.work,
+            [ProbeWork::Reshaded, ProbeWork::Hit, ProbeWork::Hit]
+        );
+        assert_eq!(bytes(&lit), cold(&room, &environment));
+    }
+    // A handle of its own, so the next build prices against the default.
+    StageCache::new(dir.path())
+        .unwrap()
+        .prune_probe_parts(cache.probe_category_bytes() - 1);
+    assert_eq!(
+        part_files(dir.path(), ProbePart::Geometry).len(),
+        1,
+        "the snapshot stays"
+    );
+    assert_eq!(
+        part_files(dir.path(), ProbePart::Records).len(),
+        2,
+        "one record set goes"
+    );
+    let mut edited = lit_rooms_with(|builder| pillar(builder, 1));
+    relight_floor(&mut edited, 0, 3.0);
+    let outcome = warm(&edited, &environment, &cache);
+    assert_eq!(bytes(&outcome), cold(&edited, &environment));
+    assert_eq!(
+        outcome.work[0],
+        ProbeWork::HitJudged,
+        "{:?}",
+        outcome.work
+    );
+    let whole = ProbeWork::CapturedWhole;
+    assert!(
+        !outcome.work.contains(&whole(CaptureWhy::Lost)),
+        "{:?}",
+        outcome.work
+    );
+    assert_eq!(
+        outcome
+            .work
+            .iter()
+            .filter(|&&work| work == whole(CaptureWhy::NoRecords))
+            .count(),
+        1,
+        "{:?}",
+        outcome.work
+    );
+}
+
+// Light edits in a row leave one entry, one summary and one filing per
+// probe: each re-shade removes the entry its previous filing named. After
+// each, the cache holds exactly the parts a cold build of its inputs files.
+#[test]
+fn light_edits_in_a_row_leave_one_entry_per_probe() {
+    let environment = room_pools(&[0, 1]);
+    let mut room = lit_rooms();
+    let (dir, cache) = fresh_cache();
+    warm(&room, &environment, &cache);
+    for irradiance in [2.0, 3.0, 4.0] {
+        relight(&mut room, irradiance);
+        let lit = warm(&room, &environment, &cache);
+        assert_eq!(lit.work, [ProbeWork::Reshaded; 2]);
+        assert_eq!(bytes(&lit), cold(&room, &environment));
+        assert_eq!(part_counts(dir.path()), [2, 2, 2, 1, 2], "{irradiance}");
+        assert_live_parts_equal_cold(dir.path(), &room, &environment);
+    }
+}
+
+// A brush edit whose pillar room 1's re-traced rays now hit changes that
+// probe's face set: the summary and entry it filed before go. Room 0,
+// served after judging, moves its own rather than copying them. A light
+// edit after it moves only the entries. After each build the cache holds
+// exactly the parts a cold build files, and each equals cold.
+#[test]
+fn a_retrace_that_changes_the_face_set_removes_the_superseded_entry() {
+    let environment = room_pools(&[0, 1]);
+    let (dir, cache) = fresh_cache();
+    warm(&lit_rooms(), &environment, &cache);
+    let mut edited = lit_rooms_with(|builder| pillar(builder, 1));
+    let brushed = warm(&edited, &environment, &cache);
+    assert_eq!(bytes(&brushed), cold(&edited, &environment));
+    assert_eq!(brushed.work[0], ProbeWork::HitJudged);
+    assert!(
+        matches!(brushed.work[1], ProbeWork::PartlyRetraced { rays } if rays > 0),
+        "{:?}",
+        brushed.work
+    );
+    assert_live_parts_equal_cold(dir.path(), &edited, &environment);
+    relight(&mut edited, 2.0);
+    let lit = warm(&edited, &environment, &cache);
+    assert_eq!(lit.work, [ProbeWork::Reshaded; 2]);
+    assert_eq!(bytes(&lit), cold(&edited, &environment));
+    assert_live_parts_equal_cold(dir.path(), &edited, &environment);
+}
+
+/// The edit [`a_brush_edit_restamps_every_judged_record_set`] makes to
+/// [`oracle_rooms`]: a gap panel (room 0's shadow segments), a pillar in
+/// room 2 and a slab under room 3 (primary segments); room 1 untouched.
+fn oracle_edit(builder: &mut GeometryBuilder) {
+    gap_panel(builder);
+    pillar(builder, 2);
+    under_lid(builder, 3);
+}
+
+// After a brush edit, every probe's records carry the new geometry's
+// stamp, whatever its verdict: shadow only (room 0), untouched (room 1) or
+// crossed (rooms 2 and 3), each set equal to a cold build's. So the next
+// brush edit reads one earlier snapshot, not one per stamp left behind.
+#[test]
+fn a_brush_edit_restamps_every_judged_record_set() {
+    let environment = room_pools(&[0, 1, 2, 3]);
+    let after = oracle_rooms(oracle_edit);
+    let (dir, cache) = fresh_cache();
+    warm(&oracle_rooms(|_| {}), &environment, &cache);
+    let edited = warm(&after, &environment, &cache);
+    assert_eq!(bytes(&edited), cold(&after, &environment));
+    assert_eq!(
+        edited.work[..2],
+        [ProbeWork::Reshaded, ProbeWork::HitJudged]
+    );
+    assert_records_equal_cold(dir.path(), &after, &environment);
+    let again = oracle_rooms(|builder| {
+        oracle_edit(builder);
+        pillar(builder, 1);
+    });
+    let reads = snapshot_reads(&cache, || {
+        let outcome = warm(&again, &environment, &cache);
+        assert_eq!(bytes(&outcome), cold(&again, &environment));
+    });
+    assert_eq!(reads, 1, "one earlier snapshot");
+}
+
+// Records left at an earlier stamp while their probe filed under a later
+// geometry (the first build's, restored after a brush edit) re-stamp on the
+// next light edit, which re-shades them: room 0's with no ray re-traced,
+// room 1's across the pillar. Each set then equals a cold build's, and the
+// next brush edit reads one earlier snapshot. Each build equals cold.
+#[test]
+fn a_light_edit_restamps_records_left_at_an_earlier_stamp() {
+    let environment = room_pools(&[0, 1]);
+    let (dir, cache) = fresh_cache();
+    warm(&lit_rooms(), &environment, &cache);
+    let records = dir
+        .path()
+        .join("reflection-probes")
+        .join(ProbePart::Records.dir());
+    let first: Vec<(String, Vec<u8>)> = part_files(dir.path(), ProbePart::Records)
+        .into_iter()
+        .map(|name| {
+            let bytes = std::fs::read(records.join(&name)).unwrap();
+            (name, bytes)
+        })
+        .collect();
+    let mut edited = lit_rooms_with(|builder| pillar(builder, 1));
+    assert_eq!(
+        bytes(&warm(&edited, &environment, &cache)),
+        cold(&edited, &environment)
+    );
+    for (name, bytes) in &first {
+        std::fs::write(records.join(name), bytes).unwrap();
+    }
+    relight(&mut edited, 2.0);
+    let lit = warm(&edited, &environment, &cache);
+    assert_eq!(bytes(&lit), cold(&edited, &environment));
+    assert_eq!(lit.work[0], ProbeWork::Reshaded);
+    assert!(
+        matches!(lit.work[1], ProbeWork::PartlyRetraced { rays } if rays > 0),
+        "{:?}",
+        lit.work
+    );
+    assert_records_equal_cold(dir.path(), &edited, &environment);
+    let mut again = lit_rooms_with(|builder| {
+        pillar(builder, 1);
+        pillar(builder, 0);
+    });
+    relight(&mut again, 2.0);
+    let reads = snapshot_reads(&cache, || {
+        let outcome = warm(&again, &environment, &cache);
+        assert_eq!(bytes(&outcome), cold(&again, &environment));
+    });
+    assert_eq!(reads, 1, "one earlier snapshot");
 }

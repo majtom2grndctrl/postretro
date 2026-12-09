@@ -662,11 +662,19 @@ fn six_lobe_weights_equal_the_five_lobe_weights_on_the_horizon_and_axes() {
     }
 }
 
-// The authored tile size moves neither of these: polished glossy faces read
-// mip 1 at the least, so they sharpen as the tile grows, and probe streaming,
-// not the tile size, lifts the per-level cap.
+// The authored tile size does not move this: polished glossy faces read mip 1
+// at the least, so they sharpen as the tile grows. Changing it changes every
+// glossy face's blur at every tile size. The pin is exact on purpose, so the
+// comparison is on bits.
 #[test]
-fn the_minimum_blur_mip_and_the_probe_cap_are_pinned() {
-    assert_eq!(REFLECTION_PROBE_MIN_BLUR_MIP, 1.0);
+fn min_blur_mip_holds_its_pinned_value() {
+    assert_eq!(REFLECTION_PROBE_MIN_BLUR_MIP.to_bits(), 1.0f32.to_bits());
+}
+
+// The authored tile size does not move this either: probe streaming, not the
+// tile size, lifts the per-level cap. Changing it resizes the probe array
+// layer count every level binds.
+#[test]
+fn probe_cap_holds_its_pinned_value() {
     assert_eq!(MAX_REFLECTION_PROBES, 256);
 }

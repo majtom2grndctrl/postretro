@@ -112,7 +112,8 @@ enum Source {
     /// Trace every ray, recording each when `record`.
     Trace { record: bool, why: CaptureWhy },
     /// Rebuild from records, tracing `retrace` (ascending) again; record
-    /// every ray when `rewrite`.
+    /// every ray when `rewrite`, as the records were traced against an
+    /// earlier geometry.
     Records {
         records: RecordedProbe,
         retrace: Vec<u32>,
@@ -124,8 +125,6 @@ enum Source {
 struct Work {
     index: usize,
     source: Source,
-    /// The stamp of records the probe's new ones replace.
-    superseded: Option<[u8; 32]>,
 }
 
 /// One probe's capture, encoded: what outlives its float rows.
@@ -219,11 +218,7 @@ pub(super) fn capture_probes(
             .into_par_iter()
             .map(|index| {
                 let Some(cache) = cache else {
-                    let plan = Plan::Capture {
-                        why: CaptureWhy::Uncached,
-                        superseded: None,
-                    };
-                    return (None, plan);
+                    return (None, Plan::Capture(CaptureWhy::Uncached));
                 };
                 let _permit = control.governor().enter();
                 let (lookup, plan) = cache.plan(index, &probes[index], &exclusions[index]);
@@ -252,7 +247,6 @@ pub(super) fn capture_probes(
                         [&probe.colour, &probe.distance],
                         &probe.share,
                         probe.records.as_ref(),
-                        work.superseded.filter(|_| probe.records.is_some()),
                     );
                 }
             });
@@ -287,6 +281,9 @@ pub(super) fn capture_probes(
             }
         }
         start = end;
+    }
+    if let Some(cache) = cache {
+        cache.finish();
     }
 
     let section = ReflectionProbesSection {
@@ -330,9 +327,11 @@ pub(super) fn capture_probes(
 /// every plan into a slot: served, or a work item the window shades. A
 /// probe whose summary missed and whose judgement is clean serves the entry
 /// filed under its records' stamp; any other judged probe re-shades,
-/// re-tracing the rays its judgement names. Records rewrite, stamped with
-/// this build's geometry, only when a ray re-traced against an earlier
-/// stamp; a clean or shadow-only verdict keeps them.
+/// re-tracing the rays its judgement names. Records judged against an
+/// earlier stamp file again under this build's, whatever the verdict: a
+/// kept ray's primary segment crossed no change, so its record names what
+/// a fresh trace here would. So the probes' stamps never drift apart edit
+/// by edit, and a later build reads one earlier snapshot, not one per edit.
 #[allow(clippy::too_many_arguments)]
 fn judge_window(
     scene: &CaptureScene<'_>,
@@ -401,23 +400,20 @@ fn judge_window(
     let (mut slots, mut works) = (Vec::with_capacity(plans.len()), Vec::new());
     for (at, plan) in plans.into_iter().enumerate() {
         let index = start + at;
-        let (source, superseded) = match plan {
+        let source = match plan {
             Plan::Served(served) => {
                 slots.push(Slot::Served(served, ProbeWork::Hit));
                 continue;
             }
-            Plan::Capture { why, superseded } => {
+            Plan::Capture(why) => {
                 let record = cache.is_some_and(|cache| cache.admission.admits(index));
-                (Source::Trace { record, why }, superseded)
+                Source::Trace { record, why }
             }
-            Plan::Reshade(records) => (
-                Source::Records {
-                    records,
-                    retrace: Vec::new(),
-                    rewrite: false,
-                },
-                None,
-            ),
+            Plan::Reshade(records) => Source::Records {
+                records,
+                retrace: Vec::new(),
+                rewrite: false,
+            },
             Plan::Judge {
                 records,
                 summary_hit,
@@ -429,7 +425,7 @@ fn judge_window(
                     && let Some(served) = cache.serve_judged(
                         lookup,
                         &exclusions[index],
-                        &records.set.stamp,
+                        &records.set,
                         &judgement.faces,
                     )
                 {
@@ -437,25 +433,16 @@ fn judge_window(
                     slots.push(Slot::Served(Box::new(served), ProbeWork::HitJudged));
                     continue;
                 }
-                let stamp = records.set.stamp;
-                let rewrite =
-                    matches!(records.stamp, Stamp::Since(_)) && !judgement.retrace.is_empty();
-                (
-                    Source::Records {
-                        records,
-                        retrace: judgement.retrace,
-                        rewrite,
-                    },
-                    rewrite.then_some(stamp),
-                )
+                let rewrite = matches!(records.stamp, Stamp::Since(_));
+                Source::Records {
+                    records,
+                    retrace: judgement.retrace,
+                    rewrite,
+                }
             }
         };
         slots.push(Slot::Shaded);
-        works.push(Work {
-            index,
-            source,
-            superseded,
-        });
+        works.push(Work { index, source });
     }
     Ok((slots, works, elapsed))
 }

@@ -448,7 +448,7 @@ fn noisy_capture(interior: u32) -> Vec<Vec<Vec3>> {
         .collect()
 }
 
-/// Today's scan, retained as the oracle: every block tested against the
+/// The block-by-block scan the tree replaced, retained as the oracle: every block tested against the
 /// lobe's cull, survivors summed in block order.
 fn full_scan(source: &PrefilterSource, mip: u32) -> Vec<Vec3> {
     let tile = source.tile;

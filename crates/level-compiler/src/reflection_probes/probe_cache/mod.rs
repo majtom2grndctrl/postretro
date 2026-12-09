@@ -1,8 +1,9 @@
-// Reflection-probe per-probe cache: each probe's ray and identity keys, hit-face summary, derived inputs and entry.
+// Reflection-probe per-probe cache: each probe's ray and identity keys, hit-face summary, derived inputs, entry and filing.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 
 mod derived;
 mod entry;
+mod filing;
 mod fold;
 mod identity;
 mod lookup;

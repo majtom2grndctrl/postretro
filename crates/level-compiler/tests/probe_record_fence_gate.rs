@@ -5,7 +5,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The record, summary and re-shade names, each with the file that defines it.
+/// The record, summary and re-shade names, each with the file that defines it. The probe stage's
+/// `Recorded`, `Recording`, `Snapshots` and `Stamp` are left out: the gate matches whole words in
+/// comments too, and those words appear unrelated elsewhere in the engine crates.
 const FENCED: &[(&str, &str)] = &[
     (
         "ProbeRecordSet",
@@ -14,6 +16,8 @@ const FENCED: &[(&str, &str)] = &[
     ("RecordWord", "reflection_probes/probe_records/record.rs"),
     ("RecordKind", "reflection_probes/probe_records/record.rs"),
     ("RowRecords", "reflection_probes/probe_records/record.rs"),
+    ("RecordRow", "reflection_probes/probe_records/record.rs"),
+    ("FillSides", "reflection_probes/probe_records/record.rs"),
     ("HitFaceSummary", "reflection_probes/probe_cache/summary.rs"),
     (
         "CurrentGeometry",
@@ -35,13 +39,17 @@ const FENCED: &[(&str, &str)] = &[
     ("fill_from_record", "reflection_probes/capture_exclusion.rs"),
 ];
 
-/// The compiler's PRL writers, relative to `level-compiler/src`.
+/// The compiler's PRL writers, relative to `level-compiler/src`: each entry is a file, or a
+/// directory scanned whole. `write_finalized_prl` lives in `finalized_publication.rs` and is called
+/// from `packing_stage.rs`; the rest of `pipeline/` is not a writer.
 const PRL_WRITERS: &[&str] = &[
     "pack.rs",
     "pack",
     "pack_output.rs",
     "pack_output",
     "pack_sections.rs",
+    "pipeline/finalized_publication.rs",
+    "pipeline/packing_stage.rs",
 ];
 
 fn crates_root() -> PathBuf {

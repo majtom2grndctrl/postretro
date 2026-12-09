@@ -135,8 +135,6 @@ pub(super) struct Extras {
     pub area_glow: Option<postretro_level_format::area_glow::AreaGlowSection>,
     /// `prl-build --glossy-reflections`.
     pub glossy_reflections: bool,
-    /// The capture reach: full unless a test clips it.
-    pub reach: super::probe_reach::CaptureReach,
 }
 
 impl Default for Extras {
@@ -154,7 +152,6 @@ impl Default for Extras {
             emissive_volumes: Vec::new(),
             area_glow: None,
             glossy_reflections: false,
-            reach: super::probe_reach::CaptureReach::Full,
         }
     }
 }
@@ -273,8 +270,6 @@ pub(super) fn with_inputs_at<R>(
         glossy_reflections: extras.glossy_reflections,
         probe_cap: MAX_REFLECTION_PROBES,
         tile,
-        reach: extras.reach,
-        texel_notes: false,
     })
 }
 
@@ -640,11 +635,19 @@ fn identity_keys_under(
     with_inputs(room, environment, |inputs| {
         let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
         let bounds = WorldBounds::from_positions(
-            inputs.geometry.geometry.vertices.iter().map(|v| &v.position),
+            inputs
+                .geometry
+                .geometry
+                .vertices
+                .iter()
+                .map(|v| &v.position),
         )
         .unwrap();
-        let classifier =
-            PointClassifier::new(inputs.tree, inputs.exterior_leaves, inputs.environment_volumes);
+        let classifier = PointClassifier::new(
+            inputs.tree,
+            inputs.exterior_leaves,
+            inputs.environment_volumes,
+        );
         let control = BakeControl::unrestricted();
         let probes = place_probes(
             inputs.environment_volumes,
@@ -797,7 +800,11 @@ fn cache_key_misses_on_every_input_the_capture_reads_and_hits_otherwise() {
     // non-identity one refuses a warm build as a cold one
     // (`a_non_identity_descriptor_table_in_either_delta_section_refuses_the_build`).
     room.extras.animated_direct = Some(animated_direct_table((0..5).collect()));
-    assert_eq!(base, stage_key(&room, &environment), "id 45's identity table");
+    assert_eq!(
+        base,
+        stage_key(&room, &environment),
+        "id 45's identity table"
+    );
     room.extras
         .animated_direct
         .as_mut()

@@ -3,7 +3,7 @@
 
 use glam::{DVec3, Vec3};
 
-use super::{BoundedRay, SpanRay};
+use super::BoundedRay;
 
 /// The tracer tolerance τ, in metres: a ray that crosses a triangle's plane
 /// within τ of the triangle, measured in that plane, hits it. It closes crease
@@ -131,13 +131,6 @@ impl TraceRay {
     #[inline]
     pub(crate) fn query(&self, bound: f32) -> BoundedRay {
         BoundedRay::new(self.origin, self.direction, bound)
-    }
-
-    /// [`Self::query`] keeping only boxes the ray meets between `near` and
-    /// `bound` ([`SpanRay`]).
-    #[inline]
-    pub(crate) fn span_query(&self, near: f32, bound: f32) -> SpanRay {
-        SpanRay::new(self.origin, self.direction, near, bound)
     }
 
     /// The crossing of triangle `[a, b, c]` strictly between `t_min` and

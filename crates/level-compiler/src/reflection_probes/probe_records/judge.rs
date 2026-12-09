@@ -49,8 +49,8 @@ impl Judgement {
 
 /// Judge row `row` of a probe's `records` from `capture_point`. Each
 /// recorded ray is rebuilt; it re-traces when its record no longer resolves
-/// or its primary segment ([`primary_bound`], at most the probe's reach)
-/// meets a changed triangle's padded box. A kept ray's shadow segments are those its shading would
+/// or its primary segment ([`primary_bound`]) meets a changed triangle's
+/// padded box. A kept ray's shadow segments are those its shading would
 /// trace, asked through the same sdf selection and culls
 /// ([`CaptureScene::sdf_direct`]), so the judge tests exactly a cold
 /// capture's segments. Once a ray re-traces, the probe re-shades whole and
@@ -66,7 +66,6 @@ pub(in crate::reflection_probes) fn judge_row(
     let interior = records.interior;
     let base = row * rays_per_row(interior);
     let changed = resolver.stamp().changed();
-    let reach = exclusion.reach().metres();
     let samples = SUPERSAMPLE_OFFSETS.len();
     let mut out = Judgement::default();
     let mut recorded = records.row(row);
@@ -83,7 +82,7 @@ pub(in crate::reflection_probes) fn judge_row(
                 continue;
             };
             if changed.is_some_and(|changed| {
-                changed.crosses(capture_point, direction, primary_bound(&outcome, reach))
+                changed.crosses(capture_point, direction, primary_bound(&outcome))
             }) {
                 out.retrace.push(base + ray);
                 continue;

@@ -228,8 +228,19 @@ impl SdfLights {
     /// selection ties to the lower spec index, so ranks decide it as indices
     /// do, and a light added or removed outside the window moves no rank.
     pub(crate) fn window_key(&self, cell: Option<u32>) -> Vec<u8> {
-        let lights: Vec<u32> = self
-            .window(cell)
+        let window: Vec<u32> = match (&self.grid, cell) {
+            (Some(grid), Some(cell)) => grid
+                .offsets
+                .get(cell as usize)
+                .map(|&(offset, count)| {
+                    (0..count)
+                        .filter_map(|j| grid.indices.get((offset + j) as usize).copied())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => (0..self.spec.len() as u32).collect(),
+        };
+        let lights: Vec<u32> = window
             .into_iter()
             .filter(|&index| self.spec.get(index as usize).is_some_and(|light| light.sdf))
             .collect();
@@ -257,35 +268,6 @@ impl SdfLights {
             out.extend_from_slice(&light.falloff_model.to_le_bytes());
         }
         out
-    }
-
-    /// The spec indices chunk cell `cell` (`None`: the whole buffer)
-    /// windows, in window order, sdf or not.
-    fn window(&self, cell: Option<u32>) -> Vec<u32> {
-        match (&self.grid, cell) {
-            (Some(grid), Some(cell)) => grid
-                .offsets
-                .get(cell as usize)
-                .map(|&(offset, count)| {
-                    (0..count)
-                        .filter_map(|j| grid.indices.get((offset + j) as usize).copied())
-                        .collect()
-                })
-                .unwrap_or_default(),
-            _ => (0..self.spec.len() as u32).collect(),
-        }
-    }
-
-    /// The sdf lights a selection in chunk cell `cell` (`None`: the whole
-    /// buffer) considers, by spec index, with their positions.
-    pub(crate) fn window_lights(&self, cell: Option<u32>) -> Vec<(u32, Vec3)> {
-        self.window(cell)
-            .into_iter()
-            .filter_map(|index| {
-                let light = self.spec.get(index as usize).filter(|light| light.sdf)?;
-                Some((index, light.position))
-            })
-            .collect()
     }
 
     /// `select_sdf_lights`: up to [`SDF_SELECT_K`] sdf lights influencing

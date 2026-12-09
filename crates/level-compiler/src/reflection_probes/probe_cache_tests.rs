@@ -6,18 +6,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
+use glam::Vec3;
 use log::Level as LogLevel;
 use postretro_test_log_capture::LogCapture;
 
 use super::probe_cache_test_fixtures::{
     bytes, cold, fresh_cache, part_files, room_pools, rooms, run, warm, write_glossy_prm,
 };
+use super::probe_records::{CaptureWhy, ProbeWork};
 use super::probe_window_tests::pools;
-use super::reflection_probes_test_fixtures::{fluid_volume, up_rect, volumes};
-use super::tests::{LitFloorRoom, every_term_room, lit_floor_room, pool, with_inputs, with_inputs_at};
+use super::reflection_probes_test_fixtures::{fluid_volume, rect, up_rect, volumes};
+use super::tests::{
+    LitFloorRoom, every_term_room, lit_floor_room, lit_floor_room_with, pool, uniform_block,
+    with_inputs, with_inputs_at,
+};
 use super::tile::ProbeTile;
 use super::*;
-use super::probe_records::{CaptureWhy, ProbeWork};
 use crate::cache::{ProbePart, StageCache};
 use crate::governor::Governor;
 use crate::reporter::StageProgress;
@@ -80,7 +84,9 @@ fn placement_miss_without_change_hits() {
     let first = warm(&room, &environment, &cache);
     let first_warnings = warnings(&logs);
     assert!(
-        first_warnings.iter().any(|w| w.contains("binds no up-facing fluid face")),
+        first_warnings
+            .iter()
+            .any(|w| w.contains("binds no up-facing fluid face")),
         "{first_warnings:?}"
     );
     let capped = |cache: Option<&StageCache>| {
@@ -138,32 +144,52 @@ fn mip_count_flips_with(records: bool) {
     let build = |glossy: bool| {
         let room = flip_room(glossy);
         let outcome = warm(&room, &environment, &cache);
-        assert_eq!(bytes(&outcome), cold(&room, &environment), "glossy {glossy}");
+        assert_eq!(
+            bytes(&outcome),
+            cold(&room, &environment),
+            "glossy {glossy}"
+        );
         outcome
     };
-    let mip_count = |outcome: &ReflectionProbeOutcome| {
-        outcome.section.as_ref().unwrap().colour_mip_count
-    };
+    let mip_count =
+        |outcome: &ReflectionProbeOutcome| outcome.section.as_ref().unwrap().colour_mip_count;
 
     let water = build(false);
     assert_eq!((split(&water), mip_count(&water)), ((0, 1), 1));
     let up = build(true);
     assert!(mip_count(&up) > 1, "a world face binds");
-    assert_eq!(up.served, [false, false], "flip up: the water probe re-captures");
+    assert_eq!(
+        up.served,
+        [false, false],
+        "flip up: the water probe re-captures"
+    );
     let (water_work, world_work) = if records {
         (ProbeWork::Reshaded, CaptureWhy::NoRecords)
     } else {
-        (ProbeWork::CapturedWhole(CaptureWhy::PricedOff), CaptureWhy::PricedOff)
+        (
+            ProbeWork::CapturedWhole(CaptureWhy::PricedOff),
+            CaptureWhy::PricedOff,
+        )
     };
-    assert_eq!(up.work, [water_work, ProbeWork::CapturedWhole(world_work)], "records {records}");
+    assert_eq!(
+        up.work,
+        [water_work, ProbeWork::CapturedWhole(world_work)],
+        "records {records}"
+    );
     assert!(up.retraced[0].is_empty());
     let noop = build(true);
     assert_eq!(split(&noop), (2, 0), "no-op after flip up");
-    assert_eq!((noop.primary_rays, noop.phase_times), (0, CapturePhaseTimes::default()));
+    assert_eq!(
+        (noop.primary_rays, noop.phase_times),
+        (0, CapturePhaseTimes::default())
+    );
     let down = build(false);
     assert_eq!(mip_count(&down), 1);
     assert_eq!(split(&down), (1, 0), "flip down serves the chain truncated");
-    assert_eq!((down.primary_rays, down.phase_times), (0, CapturePhaseTimes::default()));
+    assert_eq!(
+        (down.primary_rays, down.phase_times),
+        (0, CapturePhaseTimes::default())
+    );
     let noop = build(false);
     assert_eq!(split(&noop), (1, 0), "no-op after flip down");
     assert_eq!(bytes(&noop), bytes(&water));
@@ -258,7 +284,11 @@ fn release_ignores_warm_probe_cache() {
     let release = crate::construct_stage_cache(&args("--release"));
     assert!(release.is_none(), "--release opens no stage cache");
     let released = with_inputs(&room, &environment, |inputs| run(inputs, release.as_ref()));
-    assert_eq!(probe_parts(dir.path()), before, "no probe part read or written");
+    assert_eq!(
+        probe_parts(dir.path()),
+        before,
+        "no probe part read or written"
+    );
     assert_eq!(
         (released.probes_hit, released.key_work, released.capture),
         (0, 0, MemoUse::Uncached)
@@ -285,13 +315,21 @@ fn key_work_linear() {
     let (cold_4, warm_4) = work(4);
     let (cold_8, warm_8) = work(8);
     assert!(cold_4 > 0 && warm_4 > 0);
-    assert!(cold_8 <= 2 * cold_4, "cold: {cold_4} at 4 probes, {cold_8} at 8");
-    assert!(warm_8 <= 2 * warm_4, "warm: {warm_4} at 4 probes, {warm_8} at 8");
+    assert!(
+        cold_8 <= 2 * cold_4,
+        "cold: {cold_4} at 4 probes, {cold_8} at 8"
+    );
+    assert!(
+        warm_8 <= 2 * warm_4,
+        "warm: {warm_4} at 4 probes, {warm_8} at 8"
+    );
 }
 
 /// Two pools on the lit room's floor; with `moved`, the second shifted, so
 /// its capture point moves and the first stays.
-fn two_pools(moved: bool) -> postretro_level_format::environment_volumes::EnvironmentVolumesSection {
+fn two_pools(
+    moved: bool,
+) -> postretro_level_format::environment_volumes::EnvironmentVolumesSection {
     let shift = if moved { 0.25 } else { 0.0 };
     volumes(vec![
         fluid_volume(10, &[up_rect(-2.5, -2.5, -1.5, -1.5, 0.25)]),
@@ -308,7 +346,9 @@ fn partial_warm_progress_at_each_tile_size() {
     for edge in ProbeTile::AUTHORED {
         let tile = ProbeTile::authored(edge).unwrap();
         let (_dir, cache) = fresh_cache();
-        with_inputs_at(&room, &two_pools(false), tile, |inputs| run(inputs, Some(&cache)));
+        with_inputs_at(&room, &two_pools(false), tile, |inputs| {
+            run(inputs, Some(&cache))
+        });
         let progress = StageProgress::indeterminate();
         let control = BakeControl::new(Arc::new(Governor::new(4, false)), &progress);
         let partial = with_inputs_at(&room, &two_pools(true), tile, |inputs| {
@@ -319,8 +359,13 @@ fn partial_warm_progress_at_each_tile_size() {
         let per_probe = tile.interior() as usize + 1;
         assert_eq!(counts.total, Some(1 + 2 * per_probe), "{edge}²");
         assert_eq!(counts.cached + counts.fresh, 1 + 2 * per_probe, "{edge}²");
-        assert_eq!(counts.cached, per_probe, "{edge}²: the served probe's units");
-        let cold = with_inputs_at(&room, &two_pools(true), tile, |inputs| bytes(&run(inputs, None)));
+        assert_eq!(
+            counts.cached, per_probe,
+            "{edge}²: the served probe's units"
+        );
+        let cold = with_inputs_at(&room, &two_pools(true), tile, |inputs| {
+            bytes(&run(inputs, None))
+        });
         assert_eq!(bytes(&partial), cold, "{edge}²");
     }
 }
@@ -350,11 +395,13 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
     let published = Arc::new(AtomicUsize::new(0));
     let stopping = {
         let published = Arc::clone(&published);
-        StageCache::new(dir.path()).unwrap().with_entry_write_hook(move |stage| {
-            if stage == STAGE_ID && published.fetch_add(1, Ordering::SeqCst) + 1 == 5 {
-                panic!("the build stops after its fifth probe part");
-            }
-        })
+        StageCache::new(dir.path())
+            .unwrap()
+            .with_entry_write_hook(move |stage| {
+                if stage == STAGE_ID && published.fetch_add(1, Ordering::SeqCst) + 1 == 5 {
+                    panic!("the build stops after its fifth probe part");
+                }
+            })
     };
     let stopped = std::panic::catch_unwind(AssertUnwindSafe(|| {
         one_worker(|control| {
@@ -366,10 +413,18 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
     assert!(stopped.is_err(), "the build stopped");
     assert_eq!(published.load(Ordering::SeqCst), 5);
     let counts = ProbePart::ALL.map(|part| part_files(dir.path(), part).len());
-    assert_eq!(counts, [1, 1, 2, 1], "entries, summaries, records, snapshots");
+    assert_eq!(
+        counts,
+        [1, 1, 2, 1],
+        "entries, summaries, records, snapshots"
+    );
     for part in ProbePart::ALL {
         for name in part_files(dir.path(), part) {
-            let path = dir.path().join("reflection-probes").join(part.dir()).join(&name);
+            let path = dir
+                .path()
+                .join("reflection-probes")
+                .join(part.dir())
+                .join(&name);
             assert!(
                 crate::cache::decode_entry_file_for_test(&path).is_some(),
                 "{part:?}/{name} is whole"
@@ -402,7 +457,10 @@ fn stopped_mid_stage_leaves_parts_whole_or_absent_and_the_next_build_equals_cold
 fn equal_placement_jobs4() {
     let room = every_term_room();
     let face = up_rect(-1.0, -1.0, 1.0, 1.0, 0.5);
-    let twins = volumes(vec![fluid_volume(5, std::slice::from_ref(&face)), fluid_volume(6, &[face])]);
+    let twins = volumes(vec![
+        fluid_volume(5, std::slice::from_ref(&face)),
+        fluid_volume(6, &[face]),
+    ]);
     let single = rayon::ThreadPoolBuilder::new()
         .num_threads(1)
         .build()
@@ -412,9 +470,15 @@ fn equal_placement_jobs4() {
     let probes = ReflectionProbesSection::from_bytes(section).unwrap().probes;
     assert_eq!(probes.len(), 2);
     assert_eq!(probes[0].capture_point, probes[1].capture_point);
-    assert_eq!((probes[0].box_min, probes[0].box_max), (probes[1].box_min, probes[1].box_max));
+    assert_eq!(
+        (probes[0].box_min, probes[0].box_max),
+        (probes[1].box_min, probes[1].box_max)
+    );
     let (_dir, cache) = fresh_cache();
-    let four = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let four = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
     let control = BakeControl::new(
         Arc::new(Governor::new(4, false)),
         &StageProgress::indeterminate(),
@@ -453,8 +517,10 @@ fn edge_one_probe_hits_on_noop() {
     assert_eq!(bytes(&noop), cold(&room, &pool()));
 }
 
-// AC 34, cache edges (PR15): a probe whose capture point moves re-traces
-// every primary ray, and equals cold.
+// AC 34, cache edges (PR15, PR16): a probe whose capture point moves
+// misses its records and re-traces every primary ray; a light edit after
+// it re-shades from the records written at the new point. Each equals
+// cold.
 #[test]
 fn edge_moved_capture_point_captures_whole() {
     let room = lit_floor_room([200, 40, 40, 255]);
@@ -462,10 +528,84 @@ fn edge_moved_capture_point_captures_whole() {
     warm(&room, &pool(), &cache);
     let raised = volumes(vec![fluid_volume(5, &[up_rect(-1.0, -1.0, 1.0, 1.0, 0.6)])]);
     let moved = warm(&room, &raised, &cache);
-    assert_eq!(split(&moved), (0, 1));
+    assert_eq!(
+        moved.work,
+        [ProbeWork::CapturedWhole(CaptureWhy::NoRecords)]
+    );
     let interior = u64::from(ProbeTile::DEFAULT.interior());
-    assert_eq!(moved.primary_rays, 4 * interior * interior, "every primary ray");
+    assert_eq!(
+        moved.primary_rays,
+        4 * interior * interior,
+        "every primary ray"
+    );
     assert_eq!(bytes(&moved), cold(&room, &raised));
+    let mut lit = lit_floor_room([200, 40, 40, 255]);
+    lit.lightmap.blocks[0] = uniform_block(8, 8, 0.5);
+    let relit = warm(&lit, &raised, &cache);
+    assert_eq!(relit.work, [ProbeWork::Reshaded]);
+    assert_eq!(relit.primary_rays, 0, "no primary ray traced");
+    assert_eq!(bytes(&relit), cold(&lit, &raised));
+}
+
+// AC 5 (PR22): a wall moved into the room, which the derived box's fit
+// rays meet, changes the box, so the probe's placement output and every
+// key it folds move: it captures whole, and equals cold.
+#[test]
+fn box_fit_edit_recaptures() {
+    let rgba = [200, 40, 40, 255];
+    let moved = || {
+        lit_floor_room_with(rgba, |builder| {
+            let (lo, hi) = (Vec3::new(-3.0, 0.0, -3.0), Vec3::new(3.0, 3.0, 3.0));
+            builder.push_face(Vec3::NEG_X, &rect(lo, hi, 0, 2.0), 1, lo, 0, [[0.0; 2]; 4]);
+        })
+    };
+    let (_dir, cache) = fresh_cache();
+    let first = warm(&lit_floor_room(rgba), &pool(), &cache);
+    let second = warm(&moved(), &pool(), &cache);
+    let box_max = |outcome: &ReflectionProbeOutcome| {
+        outcome.section.as_ref().expect("a probe is kept").probes[0].box_max
+    };
+    assert_ne!(
+        box_max(&first),
+        box_max(&second),
+        "the wall moves the fitted box"
+    );
+    assert_eq!(
+        second.work,
+        [ProbeWork::CapturedWhole(CaptureWhy::NoRecords)]
+    );
+    assert_eq!(bytes(&second), cold(&moved(), &pool()));
+}
+
+// AC 22, stage half: an interactive build over a cache, cold and warm,
+// equals `--release`, which opens no stage cache, glossy probes included:
+// a glossy floor's probe and a pool's. No bake fidelity reaches the stage,
+// so `low` and `high` share these inputs; `probe_fidelity_tests` builds
+// both through the pipeline.
+#[test]
+fn interactive_high_equals_release_glossy() {
+    let mut room = rooms(2);
+    room.extras.glossy_reflections = true;
+    write_glossy_prm(room.prm_dir.path(), [99; 32]);
+    room.keys.insert("floor1".to_string(), [99; 32]);
+    let pools = room_pools(&[0]);
+    let release = cold(&room, &pools);
+    let (_dir, cache) = fresh_cache();
+    let first = warm(&room, &pools, &cache);
+    assert!(
+        !first
+            .section
+            .as_ref()
+            .expect("probes are kept")
+            .world_bindings
+            .is_empty(),
+        "a glossy probe binds"
+    );
+    assert_eq!(split(&first), (0, 2));
+    assert_eq!(bytes(&first), release);
+    let again = warm(&room, &pools, &cache);
+    assert_eq!(split(&again), (2, 0));
+    assert_eq!(bytes(&again), release);
 }
 
 // The probe cache line: probes hit and captured whole, and the bytes the
@@ -481,7 +621,10 @@ fn cache_line_reports_hits_and_part_bytes() {
     let partial = warm(&room, &two_pools(true), &cache);
     assert_eq!(partial.served, [true, false]);
     let delta = |after: crate::cache::ProbePartTally, before: crate::cache::ProbePartTally| {
-        (after.read_bytes - before.read_bytes, after.written_bytes - before.written_bytes)
+        (
+            after.read_bytes - before.read_bytes,
+            after.written_bytes - before.written_bytes,
+        )
     };
     let (entry_read, entry_written) = delta(tally(ProbePart::Entry), entries);
     let (summary_read, summary_written) = delta(tally(ProbePart::Summary), summaries);

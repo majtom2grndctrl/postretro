@@ -13,7 +13,6 @@ use crate::reflection_probes::capture_brushes::CaptureBrushes;
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
 use crate::reflection_probes::exclusion::{ExclusionConstants, ScreenSpaceLayers, classifies};
 use crate::reflection_probes::placement::PlacedProbe;
-use crate::reflection_probes::probe_reach::ProbeReach;
 use crate::reflection_probes::tile::ProbeTile;
 use crate::reflection_probes::{STAGE_ID, STAGE_VERSION};
 
@@ -28,11 +27,10 @@ pub(in crate::reflection_probes) struct IdentityScene<'a> {
 
 impl<'a> IdentityScene<'a> {
     /// `tracer_epoch` is `ray_traversal::TRACER_EPOCH`: primary rays trace.
-    /// Neither the level's ray length nor the shading constants enter: a
+    /// Neither the capture's ray length nor the shading constants enter: a
     /// ray a longer length newly reaches meets a triangle past the old
     /// bounds, an added one the records' judge sees, and shading reaches the
-    /// entry key through the derived inputs. A probe's effective reach does,
-    /// in [`Self::ray_key`].
+    /// entry key through the derived inputs.
     pub(in crate::reflection_probes) fn new(
         geometry: &'a GeometryResult,
         brushes: CaptureBrushes<'a>,
@@ -66,8 +64,8 @@ impl<'a> IdentityScene<'a> {
     }
 
     /// `probe`'s ray key `R` under its `exclusion`: everything that fixes
-    /// its primary rays and the rules they trace by, its effective reach
-    /// included, never the static world they cross. It folds no global entity, face, brush or light index and
+    /// its primary rays and the rules they trace by, never the static world
+    /// they cross. It folds no global entity, face, brush or light index and
     /// no id-52 piece: placement enters as its output, faces and brushes by
     /// stable identity. A probe's records are filed under it.
     pub(in crate::reflection_probes) fn ray_key(
@@ -96,30 +94,16 @@ impl<'a> IdentityScene<'a> {
         fold.faces(&stable_faces(self.geometry, &probe.world_faces));
         fold.faces(&stable_faces(self.geometry, exclusion.transparent_faces()));
         self.fold_exclusion(&mut fold, exclusion);
-        // Effective reach: full keys alike at every fidelity, so a `low`
-        // build finds a `high` build's parts, and a clipped one never.
-        match exclusion.reach() {
-            ProbeReach::Full => fold.u8(0),
-            ProbeReach::Clipped(metres) => {
-                fold.u8(1);
-                fold.f32(metres);
-            }
-        }
         CacheKey::new(STAGE_ID, STAGE_VERSION, &fold.finish())
     }
 
     /// The identity key `I = H(R, G)`: `ray_key`'s rays over the static
-    /// triangles in their scope, whose digest is `geometry`: the whole set
-    /// at full reach, those meeting the reach box when clipped
-    /// (`probe_reach::GeometryScope`). A summary is filed under it, since under one `I`
-    /// the rays' outcomes are fixed.
-    pub(in crate::reflection_probes) fn identity(
-        ray_key: &CacheKey,
-        geometry: &[u8; 32],
-    ) -> CacheKey {
+    /// geometry whose triangle set digests to `stamp`. A summary is filed
+    /// under it, since under one `I` the rays' outcomes are fixed.
+    pub(in crate::reflection_probes) fn identity(ray_key: &CacheKey, stamp: &[u8; 32]) -> CacheKey {
         let mut fold = Fold::new("reflection probe identity");
         fold.digest(ray_key.digest_bytes());
-        fold.digest(geometry);
+        fold.digest(stamp);
         CacheKey::new(STAGE_ID, STAGE_VERSION, &fold.finish())
     }
 
@@ -188,7 +172,11 @@ fn hull_planes(fold: &mut Fold, volume: &BrushVolume) {
 /// polygon and texture name), plane and canonical polygon. Their texture
 /// projection reaches the entry key through the derived inputs.
 fn hull_sides(fold: &mut Fold, volume: &BrushVolume) {
-    let mut sides: Vec<_> = volume.sides.iter().map(|side| (StableSideId::of(side), side)).collect();
+    let mut sides: Vec<_> = volume
+        .sides
+        .iter()
+        .map(|side| (StableSideId::of(side), side))
+        .collect();
     sides.sort_unstable_by_key(|(id, _)| *id);
     fold.u64(sides.len() as u64);
     for (id, side) in sides {

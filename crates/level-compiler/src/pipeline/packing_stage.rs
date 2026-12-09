@@ -32,8 +32,6 @@ pub(super) struct PackingInputs<'a> {
     pub(super) mover_depth_reservation: &'a DepthReservation,
     pub(super) mover_bounce_summary: Vec<String>,
     pub(super) mover_placement_summary: Option<String>,
-    /// The reflection-probe reach block: at `low`, each approximate probe.
-    pub(super) reflection_probe_reach_summary: Vec<String>,
     pub(super) cost_causes: CostCauses,
     pub(super) timings: Timings,
     pub(super) reporter: &'a Arc<dyn Reporter>,
@@ -52,7 +50,6 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
         mover_depth_reservation,
         mover_bounce_summary,
         mover_placement_summary,
-        reflection_probe_reach_summary,
         cost_causes,
         mut timings,
         reporter,
@@ -106,7 +103,6 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
     ));
     details.extend(mover_bounce_summary);
     details.extend(mover_placement_summary);
-    details.extend(reflection_probe_reach_summary);
     details.extend(footprint.lightmap_pool.lines());
     details.extend(cache_lines);
     // One instant ends the last row and Total, so nothing after it is

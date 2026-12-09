@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::cache::{CacheKey, ProbePart, StageCache};
 use crate::geometry::{GeometryResult, StableFaceId, StableTriangleId};
-use crate::reach_geometry::{ChangedShare, ChangedTriangles, TriangleBox, extent, triangle_boxes};
+use crate::reach_geometry::{
+    ChangedShare, ChangedTriangles, TriangleBox, extent, reach_digest, triangle_boxes,
+};
 use crate::reflection_probes::probe_cache::Fold;
-use crate::reflection_probes::probe_reach::TriangleSet;
 use crate::reflection_probes::{STAGE_ID, STAGE_VERSION};
 
 use super::record::triangle_fold;
@@ -41,7 +42,8 @@ fn fold_table<T: Copy>(entries: impl IntoIterator<Item = (u32, T)>) -> FoldTable
 /// This build's static triangles: sorted by stable id, the stamp a record
 /// set traced now carries, and the lookups a record resolves through.
 pub(in crate::reflection_probes) struct CurrentGeometry {
-    set: TriangleSet,
+    boxes: Vec<TriangleBox>,
+    stamp: [u8; 32],
     by_id: HashMap<StableTriangleId, u32>,
     by_fold: FoldTable<u32>,
 }
@@ -50,10 +52,12 @@ impl CurrentGeometry {
     pub(in crate::reflection_probes) fn of(geometry: &GeometryResult) -> Self {
         let mut boxes = triangle_boxes(geometry);
         boxes.sort_unstable_by_key(|t| t.id);
+        let stamp = reach_digest(&boxes);
         let by_id = boxes.iter().map(|t| (t.id, t.offset)).collect();
         let by_fold = fold_table(boxes.iter().map(|t| (triangle_fold(t.id), t.offset)));
         Self {
-            set: TriangleSet::of_sorted(boxes),
+            boxes,
+            stamp,
             by_id,
             by_fold,
         }
@@ -61,16 +65,11 @@ impl CurrentGeometry {
 
     /// The digest of the static triangle set: `G`.
     pub(in crate::reflection_probes) fn stamp(&self) -> [u8; 32] {
-        self.set.stamp()
-    }
-
-    /// The static triangles, which a clipped probe's scopes are cut from.
-    pub(in crate::reflection_probes) fn set(&self) -> &TriangleSet {
-        &self.set
+        self.stamp
     }
 
     pub(in crate::reflection_probes) fn triangles(&self) -> usize {
-        self.set.boxes().len()
+        self.boxes.len()
     }
 
     /// The current triangle a fold names, by index-buffer offset; `None`
@@ -88,14 +87,10 @@ impl CurrentGeometry {
 pub(in crate::reflection_probes) struct StampDiff {
     pub(in crate::reflection_probes) changed: ChangedTriangles,
     /// The changed triangles over the snapshot's and the added ones: the
-    /// dense-change signal's share for a full-reach probe. A clipped probe
-    /// counts its reach box alone (`probe_reach::reach_share`).
+    /// dense-change signal's share, over the map.
     pub(in crate::reflection_probes) share: ChangedShare,
     /// The snapshot's triangles by fold.
     by_fold: FoldTable<StableTriangleId>,
-    /// The snapshot's triangles, which a clipped probe's scopes at the
-    /// stamp are cut from.
-    pub(in crate::reflection_probes) baseline: TriangleSet,
 }
 
 /// How a record set's stamp stands against this build's geometry.
@@ -131,19 +126,6 @@ impl Stamp {
         match self {
             Self::Since(diff) => Some(&diff.changed),
             Self::Current | Self::Lost => None,
-        }
-    }
-
-    /// The static triangles the records were traced against; `None` when
-    /// their snapshot is lost.
-    pub(in crate::reflection_probes) fn triangles<'a>(
-        &'a self,
-        current: &'a CurrentGeometry,
-    ) -> Option<&'a TriangleSet> {
-        match self {
-            Self::Current => Some(current.set()),
-            Self::Since(diff) => Some(&diff.baseline),
-            Self::Lost => None,
         }
     }
 }
@@ -224,9 +206,9 @@ impl Snapshots {
         current: &CurrentGeometry,
     ) -> bool {
         *self.filed.get_or_init(|| {
-            let key = snapshot_key(&current.stamp());
+            let key = snapshot_key(&current.stamp);
             cache.touch_probe_part(ProbePart::Geometry, &key)
-                || cache.put_probe_part(ProbePart::Geometry, &key, &encode(current.set.boxes()))
+                || cache.put_probe_part(ProbePart::Geometry, &key, &encode(&current.boxes))
         })
     }
 
@@ -238,7 +220,7 @@ impl Snapshots {
         current: &CurrentGeometry,
         stamp: [u8; 32],
     ) -> Stamp {
-        if stamp == current.stamp() {
+        if stamp == current.stamp {
             return Stamp::Current;
         }
         let slot = self
@@ -259,7 +241,7 @@ impl Snapshots {
         // A snapshot past twice this build's triangles, plus 64, is read no
         // further: its records cost more to judge than to trace again.
         let bound =
-            HEADER_BYTES as u64 + TRIANGLE_BYTES as u64 * (2 * current.triangles() as u64 + 64);
+            HEADER_BYTES as u64 + TRIANGLE_BYTES as u64 * (2 * current.boxes.len() as u64 + 64);
         if bytes.len() as u64 > bound {
             return Stamp::Lost;
         }
@@ -271,8 +253,8 @@ impl Snapshots {
         };
         let changed = ChangedTriangles::between(
             &baseline,
-            current.set.boxes(),
-            extent(&baseline).max(extent(current.set.boxes())),
+            &current.boxes,
+            extent(&baseline).max(extent(&current.boxes)),
         );
         let share = ChangedShare::of(&changed, baseline.len());
         let by_fold = fold_table(baseline.iter().map(|t| (triangle_fold(t.id), t.id)));
@@ -280,7 +262,6 @@ impl Snapshots {
             changed,
             share,
             by_fold,
-            baseline: TriangleSet::of_sorted(baseline),
         }))
     }
 }

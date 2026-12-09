@@ -127,14 +127,6 @@ impl BoundedRay {
     /// `continue` here kept it a loop over spilled box values.
     #[inline]
     fn conservative_entry(&self, min: &[f32; 3], max: &[f32; 3]) -> Option<f32> {
-        self.conservative_span(min, max).map(|(entry, _)| entry)
-    }
-
-    /// [`Self::conservative_entry`] with the box's exit distance beside its
-    /// entry, the exit scaled by [`FAR_SCALE`] as the test reads it, so it is
-    /// no nearer than the exact one.
-    #[inline]
-    fn conservative_span(&self, min: &[f32; 3], max: &[f32; 3]) -> Option<(f32, f32)> {
         let mut entry = f32::NEG_INFINITY;
         let mut exit = f32::INFINITY;
         for axis in 0..3 {
@@ -151,7 +143,7 @@ impl BoundedRay {
             entry = if near > entry { near } else { entry };
             exit = if far < exit { far } else { exit };
         }
-        (exit >= entry.max(0.0)).then_some((entry, exit))
+        (exit >= entry.max(0.0)).then_some(entry)
     }
 
     /// Whether a box entered at `entry` lies within the current bound.
@@ -172,44 +164,6 @@ impl IntersectsAabb<f32, 3> for BoundedRay {
         let max = [aabb.max.x, aabb.max.y, aabb.max.z];
         self.conservative_entry(&min, &max)
             .is_some_and(|entry| self.within_bound(entry))
-    }
-}
-
-/// A [`BoundedRay`] that also skips every box the ray leaves clearly before
-/// `near`: the query for hits past a distance, such as whether a face lies
-/// beyond a reflection probe's capture reach. A plain query from the same
-/// origin walks every box on the way out to `near` and tests each triangle
-/// there only to reject it; this one starts where the hits it wants can be.
-/// It keeps every box a hit past `near` lies in, by [`prune_limit`]'s
-/// argument mirrored: a padded box holding a hit is left no earlier than
-/// the hit, and its scaled exit is no nearer than its exact one.
-pub(crate) struct SpanRay {
-    ray: BoundedRay,
-    near_limit: f32,
-}
-
-impl SpanRay {
-    /// The query for a ray from `origin` along `direction`, the hit test's
-    /// own, keeping boxes it meets between `near` and `bound`.
-    #[inline]
-    pub(crate) fn new(origin: Vec3, direction: Vec3, near: f32, bound: f32) -> Self {
-        Self {
-            ray: BoundedRay::new(origin, direction, bound),
-            near_limit: near - (near.abs() * 1e-4 + 1e-2),
-        }
-    }
-}
-
-impl IntersectsAabb<f32, 3> for SpanRay {
-    #[inline]
-    fn intersects_aabb(&self, aabb: &Aabb<f32, 3>) -> bool {
-        #[cfg(test)]
-        crate::bake_counters::bump_trace(|trace| trace.box_tests += 1);
-        let min = [aabb.min.x, aabb.min.y, aabb.min.z];
-        let max = [aabb.max.x, aabb.max.y, aabb.max.z];
-        self.ray
-            .conservative_span(&min, &max)
-            .is_some_and(|(entry, exit)| self.ray.within_bound(entry) && exit >= self.near_limit)
     }
 }
 

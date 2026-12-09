@@ -33,8 +33,6 @@ fn is_test_file(path: &Path) -> bool {
         || name == "tests.rs"
         || name.contains("test_fixtures")
         || name.contains("test_support")
-        // The whole-section key's test oracle, mounted under `#[cfg(test)]`.
-        || name == "stage_key_legacy.rs"
         || path.components().any(|c| c.as_os_str() == "tests")
 }
 
@@ -66,7 +64,11 @@ fn offenders(src: &Path, constants: &[&str], allowed: &[&str]) -> Vec<String> {
         if is_test_file(&file) {
             continue;
         }
-        let relative = file.strip_prefix(crates_root()).unwrap().to_string_lossy().to_string();
+        let relative = file
+            .strip_prefix(crates_root())
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
         if allowed.iter().any(|allowed| relative == *allowed) {
             continue;
         }
@@ -91,10 +93,14 @@ fn no_production_compiler_source_reads_the_tile_constants_outside_the_default() 
         ],
         &["level-compiler/src/reflection_probes/tile.rs"],
     );
-    assert!(found.is_empty(), "tile constants read in production: {found:#?}");
+    assert!(
+        found.is_empty(),
+        "tile constants read in production: {found:#?}"
+    );
     // The gate sees the one place the default is defined.
-    let tile = fs::read_to_string(crates_root().join("level-compiler/src/reflection_probes/tile.rs"))
-        .unwrap();
+    let tile =
+        fs::read_to_string(crates_root().join("level-compiler/src/reflection_probes/tile.rs"))
+            .unwrap();
     assert!(names(&tile, "REFLECTION_PROBE_TILE_DIMENSION"));
 }
 
@@ -106,8 +112,14 @@ fn no_production_runtime_source_reads_the_tile_constant() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         // The compiler is gated above, level-format defines the default, and
         // the authoring tools never read a section's tiles.
-        if ["level-compiler", "level-format", "tool", "xtask", "script-compiler"]
-            .contains(&name.as_str())
+        if [
+            "level-compiler",
+            "level-format",
+            "tool",
+            "xtask",
+            "script-compiler",
+        ]
+        .contains(&name.as_str())
             || !path.join("src").is_dir()
         {
             continue;
@@ -118,5 +130,8 @@ fn no_production_runtime_source_reads_the_tile_constant() {
             &[],
         ));
     }
-    assert!(found.is_empty(), "the runtime reads the tile constant: {found:#?}");
+    assert!(
+        found.is_empty(),
+        "the runtime reads the tile constant: {found:#?}"
+    );
 }

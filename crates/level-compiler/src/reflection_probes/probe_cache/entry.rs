@@ -6,28 +6,26 @@ use postretro_level_format::reflection_probes::{
     ReflectionProbeLightShare,
 };
 
-use crate::reflection_probes::probe_reach::ClipNote;
 use crate::reflection_probes::share::{ProbeShares, ShareReport};
 
-/// Entry magic, ahead of the tiles.
-const MAGIC: &[u8; 4] = b"RPE2";
+/// Entry magic, ahead of the tiles. `RPE2` carried a capture-reach clip
+/// note; never reuse it, as its entries may sit in local caches.
+const MAGIC: &[u8; 4] = b"RPE3";
 const K: usize = REFLECTION_PROBE_LIGHTS_PER_PROBE;
 const LOBES: usize = REFLECTION_PROBE_LOBE_COUNT;
 
-/// One probe's cache entry: its whole encoded tiles, then its share result,
-/// then what its capture clipped. Reuse is decided by the key it is stored
-/// under; the entry holds no per-point or per-light lighting input.
+/// One probe's cache entry: its whole encoded tiles, then its share result.
+/// Reuse is decided by the key it is stored under. The entry holds no
+/// per-point or per-light lighting data except the probe's share table,
+/// which the owner ruling of 2026-12-08 allows (IP fence 7), kept in
+/// [`EntryShare`].
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::reflection_probes) struct ProbeEntry {
     pub(in crate::reflection_probes) tiles: EntryTiles,
     /// The probe's light-share entries and report, the share table's row.
-    /// Kept apart from the tiles on purpose: whether a per-light share may
-    /// be cached at all is an open owner question (IP fence 7), and a ruling
-    /// against it changes this field and its codec alone.
+    /// Kept apart from the tiles so a later counsel answer against caching
+    /// it changes this field and its codec alone.
     pub(in crate::reflection_probes) share: EntryShare,
-    /// What its capture clipped and how long it took: the Build Summary's
-    /// approximate mark for a probe served from it.
-    pub(in crate::reflection_probes) clip: ClipNote,
 }
 
 /// The probe's encoded colour chain and distance tile, as id 54 stores them.
@@ -57,7 +55,10 @@ impl EntryShare {
     /// `shares` with each stored light's roster index replaced by its rank
     /// in `lights` (ascending roster indices); `None` when a stored light is
     /// not among them.
-    pub(in crate::reflection_probes) fn ranked(shares: &ProbeShares, lights: &[u32]) -> Option<Self> {
+    pub(in crate::reflection_probes) fn ranked(
+        shares: &ProbeShares,
+        lights: &[u32],
+    ) -> Option<Self> {
         let mut entries = shares.entries;
         for entry in entries.iter_mut().filter(|entry| entry.is_used()) {
             entry.roster_index = lights.binary_search(&entry.roster_index).ok()? as u32;
@@ -118,7 +119,7 @@ const SHARE_BYTES: usize = 4 + 4 * 3 + 4 * 3 * LOBES;
 /// prefilter key, colour chain and distance tile: what a record price sets
 /// aside for it.
 pub(in crate::reflection_probes) fn entry_bytes(tiles: usize) -> usize {
-    MAGIC.len() + 4 + 3 * 8 + tiles + K * SHARE_BYTES + ShareReport::BYTES + ClipNote::BYTES
+    MAGIC.len() + 4 + 3 * 8 + tiles + K * SHARE_BYTES + ShareReport::BYTES
 }
 
 impl ProbeEntry {
@@ -129,19 +130,16 @@ impl ProbeEntry {
             tiles.colour_mip_count,
             [&tiles.prefilter, &tiles.colour, &tiles.distance],
             &self.share,
-            &self.clip,
         )
     }
 
     /// An entry's bytes from its parts borrowed, so a store never copies a
     /// probe's tiles before writing them: the mip count, then the prefilter
-    /// key, colour chain and distance tile, then the share and the clip
-    /// note.
+    /// key, colour chain and distance tile, then the share.
     pub(in crate::reflection_probes) fn bytes_of(
         colour_mip_count: u32,
         parts: [&[u8]; 3],
         share: &EntryShare,
-        clip: &ClipNote,
     ) -> Vec<u8> {
         let mut out = Vec::with_capacity(entry_bytes(
             parts.iter().map(|part| part.len()).sum::<usize>(),
@@ -153,7 +151,6 @@ impl ProbeEntry {
             out.extend_from_slice(part);
         }
         share.write(&mut out);
-        clip.write(&mut out);
         out
     }
 
@@ -169,8 +166,7 @@ impl ProbeEntry {
         };
         let (prefilter, colour, distance) = (part()?, part()?, part()?);
         let share = EntryShare::read(&mut rest)?;
-        let clip = ClipNote::read(rest)?;
-        Some(Self {
+        rest.is_empty().then_some(Self {
             tiles: EntryTiles {
                 colour_mip_count,
                 prefilter,
@@ -178,7 +174,6 @@ impl ProbeEntry {
                 distance,
             },
             share,
-            clip,
         })
     }
 }
@@ -229,11 +224,6 @@ mod tests {
                 distance: vec![4; 12],
             },
             share: EntryShare::ranked(&shares(), &[3, 7]).unwrap(),
-            clip: ClipNote {
-                clipped: 5,
-                rays: 64,
-                time: std::time::Duration::from_micros(1_234),
-            },
         };
         let bytes = entry.to_bytes();
         assert_eq!(bytes.len(), entry_bytes(3 + 40 + 12));
@@ -258,6 +248,10 @@ mod tests {
         assert_eq!(shifted.entries[1].roster_index, 4);
         assert_eq!(shifted.report, shares().report);
         assert_eq!(ranked.resolve(&[4]), None, "a rank past the lights");
-        assert_eq!(EntryShare::ranked(&shares(), &[3]), None, "an unreferenced light");
+        assert_eq!(
+            EntryShare::ranked(&shares(), &[3]),
+            None,
+            "an unreferenced light"
+        );
     }
 }

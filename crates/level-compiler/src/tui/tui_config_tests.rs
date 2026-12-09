@@ -1,7 +1,7 @@
 // Pre-bake configuration screen tests: validation, writeback to `Args`, build mode and fidelity, and the drawn form.
 // See: context/lib/build_pipeline.md §Build Cache (Bake fidelity)
 
-use super::draw::{field_line, fidelity_value, guidance_line, readonly_line, section_heading};
+use super::draw::{fidelity_value, field_line, guidance_line, readonly_line, section_heading};
 use super::*;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -76,9 +76,7 @@ fn touched_density_becomes_the_cli_screen_override() {
     form.lightmap_density_touched = true;
 
     apply_outcome(&mut args, &form).unwrap();
-    assert!(
-        matches!(args.lightmap_density, Some(value) if (value - 0.02).abs() < f32::EPSILON)
-    );
+    assert!(matches!(args.lightmap_density, Some(value) if (value - 0.02).abs() < f32::EPSILON));
 }
 
 #[test]
@@ -287,7 +285,11 @@ fn configuration_keeps_cli_voxel_size_unchanged() {
 fn the_reflection_probe_tile_row_cycles_and_writes_back_in_either_build_mode() {
     let mut args = args_from(&["--reflection-probe-tile", "256"]);
     let mut form = FormState::from_args(&args, None, None);
-    assert_eq!(form.probe_tile.dimension(), 256, "the row starts at the flag");
+    assert_eq!(
+        form.probe_tile.dimension(),
+        256,
+        "the row starts at the flag"
+    );
     form.selected = ConfigField::ReflectionProbeTile;
     handle_key(&mut form, key(KeyCode::Right));
     assert_eq!(form.probe_tile.dimension(), 512);
@@ -305,79 +307,4 @@ fn the_reflection_probe_tile_row_cycles_and_writes_back_in_either_build_mode() {
     apply_outcome(&mut args, &form).unwrap();
     assert!(args.release);
     assert_eq!(args.reflection_probe_tile.dimension(), 128);
-}
-
-/// The reach the form writes back.
-fn written_reach(form: &FormState) -> Option<f32> {
-    let mut args = default_args();
-    apply_outcome(&mut args, form).unwrap();
-    args.reflection_probe_reach
-}
-
-// PR23: the reach row starts at the flag and writes it back at fidelity
-// `low` only. A switch to `high` or Production names no reach and leaves
-// the row inert, keeping its value, so switching back to `low` emits the
-// value the row shows. Empty is the default.
-#[test]
-fn the_reflection_probe_reach_row_applies_only_at_low_and_survives_toggles() {
-    let args = args_from(&["--reflection-probe-reach", "40"]);
-    let mut form = FormState::from_args(&args, None, None);
-    assert_eq!(form.probe_reach, "40", "the row starts at the flag");
-    assert_eq!(written_reach(&form), Some(40.0));
-
-    form.selected = ConfigField::BakeFidelity;
-    handle_key(&mut form, key(KeyCode::Right));
-    assert_eq!(form.fidelity, BakeFidelity::High);
-    assert_eq!(written_reach(&form), None, "high names no reach");
-    assert_eq!(draw::reach_value(&form), "full (high fidelity)");
-    form.selected = ConfigField::ReflectionProbeReach;
-    handle_key(&mut form, key(KeyCode::Char('9')));
-    handle_key(&mut form, key(KeyCode::Backspace));
-    assert_eq!(form.probe_reach, "40", "the row is inert at high");
-    form.selected = ConfigField::BakeFidelity;
-    handle_key(&mut form, key(KeyCode::Right));
-    assert_eq!(
-        written_reach(&form),
-        Some(40.0),
-        "back at low, the row's value"
-    );
-
-    form.build_mode = BuildMode::Production;
-    assert_eq!(written_reach(&form), None, "Production names no reach");
-    form.build_mode = BuildMode::IncrementalBuild;
-    assert_eq!(written_reach(&form), Some(40.0));
-    assert_eq!(draw::reach_value(&form), "40 m");
-
-    form.selected = ConfigField::ReflectionProbeReach;
-    handle_key(&mut form, key(KeyCode::Char('1')));
-    handle_key(&mut form, key(KeyCode::Char('2')));
-    assert_eq!(
-        written_reach(&form),
-        Some(12.0),
-        "typing replaces the value"
-    );
-    handle_key(&mut form, key(KeyCode::Backspace));
-    handle_key(&mut form, key(KeyCode::Backspace));
-    assert_eq!(written_reach(&form), None, "empty is the default");
-    assert_eq!(draw::reach_value(&form), "twice each box corner");
-}
-
-#[test]
-fn the_reflection_probe_reach_row_validates_only_where_it_applies() {
-    assert_eq!(
-        validate_field(ConfigField::ReflectionProbeReach, "0"),
-        Ok(ValidatedField::Reach(Some(0.0)))
-    );
-    assert_eq!(
-        validate_field(ConfigField::ReflectionProbeReach, ""),
-        Ok(ValidatedField::Reach(None))
-    );
-    assert!(validate_field(ConfigField::ReflectionProbeReach, ".").is_err());
-    let mut form = FormState::from_args(&default_args(), None, None);
-    form.probe_reach = ".".to_owned();
-    assert!(!form.validate_all(), "an invalid reach blocks a low build");
-    assert_eq!(form.selected, ConfigField::ReflectionProbeReach);
-    form.fidelity = BakeFidelity::High;
-    assert!(form.validate_all(), "inert at high, it blocks nothing");
-    assert_eq!(written_reach(&form), None);
 }

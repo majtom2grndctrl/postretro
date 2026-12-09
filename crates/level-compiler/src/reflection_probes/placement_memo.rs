@@ -5,11 +5,11 @@ use std::collections::HashSet;
 
 use glam::DVec3;
 
+use super::ReflectionProbeInputs;
 use super::facing::Facing;
 use super::placement::{PlacedProbe, ReflectorFace, ReflectorSource};
 use super::placement_log::{self, PlacementLog, PlacementWarning};
 use super::plane_basis::PlaneBasis;
-use super::ReflectionProbeInputs;
 use crate::cache::{CacheKey, StageCache};
 use crate::digest::{GeometryDigests, GeometryState, fold};
 use crate::map_data::MapReflectionVolume;
@@ -25,6 +25,8 @@ pub(super) const PLACEMENT_STAGE: &str = "reflection_probe_placement";
 /// v2: keyed on the geometry placement reads, not the capture's whole
 /// geometry.
 /// v3: id 52 folds as its build-wide digest, not its serialised bytes.
+/// v4: capture points sum over faces in content order, each polygon from
+/// its least corner, so a re-save that renumbers faces moves none.
 pub(super) const PLACEMENT_VERSION: u32 = 4;
 
 /// Entry magic, ahead of the probes.
@@ -50,7 +52,9 @@ pub(crate) enum MemoUse {
 /// blocks stay out: only the capture reads them, so an edit that moves only
 /// them, such as an animated light's move re-packing its blocks, still hits
 /// placement.
-pub(super) fn placement_prefix(inputs: &ReflectionProbeInputs<'_>) -> anyhow::Result<blake3::Hasher> {
+pub(super) fn placement_prefix(
+    inputs: &ReflectionProbeInputs<'_>,
+) -> anyhow::Result<blake3::Hasher> {
     let geometry = inputs.geometry_digests.ok_or_else(|| {
         anyhow::anyhow!("a cached reflection-probe build needs the stamped geometry's digests")
     })?;

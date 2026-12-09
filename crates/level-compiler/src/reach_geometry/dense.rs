@@ -24,9 +24,8 @@ pub(crate) enum DenseSignal {
     /// The SH ray records: the changed triangles' share of the map's.
     RayRecordMap,
     /// A reflection probe's records: the triangles changed since its record
-    /// set's geometry over the triangles inside its reach box (the map until
-    /// capture reach scopes it).
-    ReflectionProbeReach,
+    /// set's geometry, over the map's.
+    ReflectionProbeMap,
 }
 
 /// Lightmap: a light bakes whole past this share of its tiles flagged.
@@ -48,9 +47,9 @@ pub(crate) const PATCH_LAYER_DENSE_SHARE: f64 = 0.50;
 /// 1.64 s whole); the timed trend crosses near 0.70.
 pub(crate) const RAY_RECORD_DENSE_SHARE: f64 = 0.70;
 
-/// Reflection-probe records: the changed triangles' share of a probe's
-/// reach. Measured on `stress-warren-mini-glossy` at 128² (256 probes, map
-/// reach), each change timed twice against whole captures at 44.8 to
+/// Reflection-probe records: the changed triangles' share of the map's.
+/// Measured on `stress-warren-mini-glossy` at 128² (256 probes), each
+/// change timed twice against whole captures at 44.8 to
 /// 48.8 s summed over workers. Re-shading dominates both paths, so a diff
 /// saves little more than the primary traces and the probes it serves
 /// clean. A change clustered in a slab diffed faster up to 0.7 (33 to 40 s
@@ -66,7 +65,7 @@ impl DenseSignal {
             Self::LightmapTiles => LIGHTMAP_DENSE_TILE_SHARE,
             Self::PatchLayerReach => PATCH_LAYER_DENSE_SHARE,
             Self::RayRecordMap => RAY_RECORD_DENSE_SHARE,
-            Self::ReflectionProbeReach => REFLECTION_PROBE_DENSE_SHARE,
+            Self::ReflectionProbeMap => REFLECTION_PROBE_DENSE_SHARE,
         }
     }
 }

@@ -236,7 +236,11 @@ impl<'a> DerivedScene<'a> {
         // reads, in rank order.
         fold.u64(lights.len() as u64);
         for &light in &lights {
-            let reference = self.references.get(light as usize).copied().unwrap_or([0.0; 3]);
+            let reference = self
+                .references
+                .get(light as usize)
+                .copied()
+                .unwrap_or([0.0; 3]);
             for value in reference {
                 fold.f32(value);
             }
@@ -394,7 +398,9 @@ impl<'a> DerivedScene<'a> {
             .lightmap_blocks
             .get(usize::from(block_plus_one))
             .unwrap_or(&self.lightmap_blocks[0]);
-        memo.get_or_init(|| *blake3::hash(&self.scene.lightmap.block_key_bytes(block_plus_one)).as_bytes())
+        memo.get_or_init(|| {
+            *blake3::hash(&self.scene.lightmap.block_key_bytes(block_plus_one)).as_bytes()
+        })
     }
 
     fn animated_block(&self, animated_block: u16) -> Option<&Lit> {
@@ -446,44 +452,6 @@ impl<'a> DerivedScene<'a> {
         let slot = cell.map_or(self.sdf_windows.len() - 1, |cell| cell as usize);
         *self.sdf_windows[slot]
             .get_or_init(|| *blake3::hash(&self.scene.sdf.window_key(cell)).as_bytes())
-    }
-
-    /// The scene shading reads.
-    pub(in crate::reflection_probes) fn scene(&self) -> &'a CaptureScene<'a> {
-        self.scene
-    }
-
-    /// The face a summary names, in this build's geometry.
-    pub(in crate::reflection_probes) fn face_of(&self, id: &StableFaceId) -> Option<u32> {
-        self.faces.get(id).copied()
-    }
-
-    /// `face`'s corners' bounds, padded as every bounds-derived read is.
-    pub(in crate::reflection_probes) fn face_bounds(&self, face: u32) -> (Vec3, Vec3) {
-        self.bounds[face as usize]
-    }
-
-    /// Every sdf light the chunk cells of `[lo, hi]` window, by spec index,
-    /// with its position: the lights a selection there may pick, so the
-    /// ends of every shadow segment it traces.
-    pub(in crate::reflection_probes) fn lights_windowed(
-        &self,
-        lo: Vec3,
-        hi: Vec3,
-    ) -> Vec<(u32, Vec3)> {
-        let sdf = &self.scene.sdf;
-        if sdf.is_empty() {
-            return Vec::new();
-        }
-        if !sdf.has_grid() {
-            return sdf.window_lights(None);
-        }
-        let mut cells = BTreeSet::new();
-        sdf.cells_near(lo, hi, &mut cells);
-        cells
-            .into_iter()
-            .flat_map(|cell| sdf.window_lights(Some(cell)))
-            .collect()
     }
 
     /// Derive operations so far: faces, lattice probes, delta cells and sdf

@@ -155,7 +155,8 @@ type Candidate = (f32, usize, [f32; 3], u32);
 /// winner.
 #[inline]
 fn precedes(geometry: &GeometryResult, (ta, a): (f32, usize), (tb, b): (f32, usize)) -> bool {
-    ta < tb || (ta == tb && a != b && geometry.triangle_id(a as u32) < geometry.triangle_id(b as u32))
+    ta < tb
+        || (ta == tb && a != b && geometry.triangle_id(a as u32) < geometry.triangle_id(b as u32))
 }
 
 /// A candidate's place in hit order: its distance and triangle.
@@ -223,42 +224,6 @@ impl<'a> SceneTracer<'a> {
             hit: best.and_then(|candidate| self.surface_hit(candidate)),
             skipped: skipped.and_then(|candidate| self.surface_hit(candidate)),
         }
-    }
-
-    /// Whether [`Self::closest_hit_masked`] with nothing masked finds a hit:
-    /// some front face not in `ignored` in `(min_distance, max_distance)`.
-    /// It walks only the boxes the ray meets in that span and stops at the
-    /// first such face, so a ray past a probe's capture reach that meets
-    /// nothing costs a few box tests, not the walk out from the capture
-    /// point.
-    pub(crate) fn any_hit(
-        &self,
-        origin: Vec3,
-        direction: Vec3,
-        min_distance: f32,
-        max_distance: f32,
-        ignored: &FaceMask,
-    ) -> bool {
-        let ray = TraceRay::new(origin, direction);
-        let query = ray.span_query(min_distance, max_distance);
-        for prim in self.bvh.traverse_iterator(&query, self.primitives) {
-            if ignored.contains(prim.index_offset) {
-                continue;
-            }
-            for tri in primitive_triangles(prim) {
-                let points = triangle_points(self.geometry, tri);
-                if let Some(hit) = ray.hit(points, min_distance, max_distance)
-                    && hit.front
-                {
-                    // The closest-hit trace's `f32` bound, so the two agree.
-                    let t = hit.t as f32;
-                    if t > min_distance && t < max_distance {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
     }
 
     /// The faces' mask: the BVH primitives of `faces`, by index offset.
@@ -384,7 +349,11 @@ impl<'a> SceneTracer<'a> {
         Some(SurfaceHit {
             distance: hit.t as f32,
             face: self.geometry.face_of_triangle(triangle) as u32,
-            triangle: [geom.indices[tri], geom.indices[tri + 1], geom.indices[tri + 2]],
+            triangle: [
+                geom.indices[tri],
+                geom.indices[tri + 1],
+                geom.indices[tri + 2],
+            ],
             barycentric: surface_weights(&ray, points, hit.t, hit.barycentric),
         })
     }

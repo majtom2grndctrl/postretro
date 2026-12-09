@@ -177,8 +177,6 @@ pub(super) struct CaptureFixture {
     pub weight_maps: Option<AnimatedLightWeightMapsSection>,
     /// `prl-build --glossy-reflections`: off unless a test turns it on.
     pub glossy_reflections: bool,
-    /// The capture reach: full unless a test clips it.
-    pub reach: super::probe_reach::CaptureReach,
 }
 
 impl CaptureFixture {
@@ -216,7 +214,6 @@ impl CaptureFixture {
             chunk_list: ChunkLightListSection::placeholder(),
             weight_maps: None,
             glossy_reflections: false,
-            reach: super::probe_reach::CaptureReach::Full,
         }
     }
 
@@ -424,8 +421,6 @@ impl CaptureFixture {
             glossy_reflections: self.glossy_reflections,
             probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
             tile: super::tile::ProbeTile::DEFAULT,
-            reach: self.reach,
-            texel_notes: false,
         })
     }
 
@@ -460,7 +455,6 @@ impl CaptureFixture {
             sdf: SdfLights::new(&self.alpha_lights, &self.chunk_list),
             max_distance: self.world.bounds().diagonal() as f32 + 1.0,
             tile: super::tile::ProbeTile::DEFAULT,
-            texel_notes: false,
         };
         f(&scene, &probes)
     }

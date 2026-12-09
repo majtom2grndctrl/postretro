@@ -96,15 +96,13 @@ impl<'a> ProbeResolver<'a> {
 }
 
 /// How far along its ray an outcome's answer depended on the world: a hit
-/// to its distance, a fill to the fill's; a miss to the probe's `reach`
-/// (infinite at full reach), and a leak guard too, since its record does not
-/// name what decided it. Past the reach the world is absent to the ray, so
-/// nothing there decides it. An edit whose changed triangle's padded box
-/// this segment meets re-traces the ray.
-pub(in crate::reflection_probes) fn primary_bound(outcome: &RayOutcome, reach: f32) -> f32 {
+/// to its distance, a fill to the fill's; a miss to infinity, and a leak
+/// guard too, since its record does not name what decided it. An edit whose
+/// changed triangle's padded box this segment meets re-traces the ray.
+pub(in crate::reflection_probes) fn primary_bound(outcome: &RayOutcome) -> f32 {
     match outcome {
         RayOutcome::Hit(hit) => hit.distance,
         RayOutcome::Fill(fill) => fill.distance,
-        RayOutcome::Miss | RayOutcome::LeakGuard(_) => reach,
+        RayOutcome::Miss | RayOutcome::LeakGuard(_) => f32::INFINITY,
     }
 }

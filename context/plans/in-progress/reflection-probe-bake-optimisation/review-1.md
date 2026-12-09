@@ -82,3 +82,7 @@
 3. Finding 7: fix the memory growth, or record it against the Bounded lifetime Decision.
 4. Finding 8: fix the facing-order leak here, or as a follow-up.
 5. `ip-check.md`: add a dated note naming `EntryShare` for counsel.
+
+## Status after task 12 (2026-12-09)
+
+Retiring capture reach removed findings 1–4 and nit items on the reach boundary, `box_corner`, `clips_ray` and the corrupt `ClipNote`. Task 12 also fixed finding 10 and the drift items in `args.rs`, `probe_tile_constant_gate.rs`, `probe_cache/entry.rs`, `shading.rs`, `hit_tests.rs`, `placement_memo.rs` and `reach_geometry/dense.rs`; finding 9 is moot (fidelity text was mover-only and stays so). Open: 5–8, 11–13, the remaining nits and drift, and owner decisions 3–5.

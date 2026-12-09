@@ -3,14 +3,13 @@
 // `nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored jobs_determinism_over_cap --nocapture`
 // See: context/lib/build_pipeline.md §Compiler pipeline step 14 · resource_management.md §5
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
 
 use super::placement_memo::PLACEMENT_STAGE;
-use super::probe_reach_heavy_tests::scratch_content;
 use super::section_tap::{TappedSection, arm_section_tap, take_section_tap};
 use crate::cache::{ProbePart, StageCache};
 
@@ -22,6 +21,32 @@ const RAISED_CAP: usize = 4096;
 /// The first build's workers: it bakes every stage cold, and the owner's
 /// machine runs heavy work at six.
 const WARMING_WORKERS: usize = 6;
+
+fn workspace() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A content root under `root` holding a copy of `map`, every other
+/// `content/dev` entry linked beside `maps/`.
+fn scratch_content(root: &Path, map: &str) -> PathBuf {
+    let maps = root.join("content/maps");
+    std::fs::create_dir_all(&maps).unwrap();
+    for entry in std::fs::read_dir(workspace().join("content/dev")).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name() != "maps" {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(entry.path(), root.join("content").join(entry.file_name()))
+                .unwrap();
+        }
+    }
+    let copy = maps.join(format!("{map}.map"));
+    std::fs::copy(
+        workspace().join(format!("content/dev/maps/{map}.map")),
+        &copy,
+    )
+    .unwrap();
+    copy
+}
 
 /// One in-process build of `map` over `<root>/cache` at `workers`, with
 /// the cap raised: the probe stage's section as it returned it, and the
@@ -76,7 +101,10 @@ fn forget_probes(root: &Path, warmed: &StageCache) {
     let cache = root.join("cache");
     std::fs::remove_dir_all(cache.join("reflection-probes")).expect("the probe parts exist");
     let memos = warmed.test_written_entries(PLACEMENT_STAGE);
-    assert!(!memos.is_empty(), "the warming build wrote its placement memo");
+    assert!(
+        !memos.is_empty(),
+        "the warming build wrote its placement memo"
+    );
     for memo in memos {
         std::fs::remove_file(cache.join(memo)).expect("remove the placement memo");
     }

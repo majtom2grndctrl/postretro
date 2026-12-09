@@ -8,13 +8,14 @@ pub mod animated_direct_sh_bake;
 pub mod animated_light_chunks;
 pub mod animated_light_weight_maps;
 pub(crate) mod area_light;
+mod args;
 pub(crate) mod bake_content_keys;
 pub mod bake_control;
 pub(crate) mod bake_fidelity;
-pub(crate) mod brush_identity;
 pub mod bc5;
 pub mod bc6h;
 pub mod billboard_direct_scatter_bake;
+pub(crate) mod brush_identity;
 pub mod buried_lights;
 pub mod bvh_build;
 pub mod cache;
@@ -24,7 +25,6 @@ pub mod cell_visibility_bake;
 pub mod chart_dump;
 pub mod chart_raster;
 pub mod chunk_light_list_bake;
-mod args;
 mod cli;
 pub mod cluster_directory_bake;
 #[cfg(test)]
@@ -141,14 +141,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use anyhow::Context as _;
+use args::{Args, parse_args};
+#[cfg(test)]
+use args::{help_text, mover_payload_resident_bar_max, parse_args_from};
 #[cfg(test)]
 use cli::default_jobs_for;
 use cli::{ReporterMode, TerminalStreams, select_reporter_mode};
 #[cfg(test)]
 use cli::{TuiPreference, default_jobs, parse_protect_aabb};
-use args::{Args, parse_args};
-#[cfg(test)]
-use args::{help_text, mover_payload_resident_bar_max, parse_args_from};
 #[cfg(test)]
 use map_format::MapFormat;
 pub(crate) use postretro_level_format::content_root::content_root_for_map;
@@ -808,7 +808,6 @@ fn bake_main(
         }
     }
 }
-
 
 /// True when a source `scripts-build` compiles from, in `checkout`, is newer
 /// than the binary.
@@ -2371,6 +2370,7 @@ mod tests {
             &["--soft-shadow-samples", "8"],
             &["--sdf-voxel-size", "0.25"],
             &["--direction-texel-scale", "4"],
+            &["--reflection-probe-tile", "256"],
             &["--release"],
             &["--no-cache"],
             &["--bake-fidelity", "high"],

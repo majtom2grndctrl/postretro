@@ -51,9 +51,6 @@ pub(crate) struct CaptureScene<'a> {
     pub max_distance: f32,
     /// The tile every probe captures at.
     pub tile: super::tile::ProbeTile,
-    /// Whether rows keep a note per texel for a test to read back.
-    #[cfg(test)]
-    pub texel_notes: bool,
 }
 
 impl<'a> CaptureScene<'a> {
@@ -68,8 +65,11 @@ impl<'a> CaptureScene<'a> {
         references: &'a [[f32; 3]],
         max_distance: f32,
     ) -> anyhow::Result<Self> {
-        let sh = ShVolumeSampler::new(inputs.sh_volume, super::sh_sample::PRODUCTION_PROBE_OCCLUSION)?
-            .with_depth_tiles(inputs.depth_tiles)?;
+        let sh = ShVolumeSampler::new(
+            inputs.sh_volume,
+            super::sh_sample::PRODUCTION_PROBE_OCCLUSION,
+        )?
+        .with_depth_tiles(inputs.depth_tiles)?;
         let deltas = inputs
             .delta_sh
             .as_ref()
@@ -109,8 +109,6 @@ impl<'a> CaptureScene<'a> {
             sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
             max_distance,
             tile: inputs.tile,
-            #[cfg(test)]
-            texel_notes: inputs.texel_notes,
         })
     }
 }
@@ -145,7 +143,7 @@ impl AnimatedTerms {
 pub(crate) struct ShadeScratch {
     /// The animated terms of the last [`CaptureScene::shade`] call.
     pub animated: AnimatedTerms,
-    /// The face the last [`CaptureScene::radiance`] call shaded: the hit's,
+    /// The face the last [`CaptureScene::radiance_of`] call shaded: the hit's,
     /// the leak guard's, or a fill's lit face; `None` on a miss. Its probe's
     /// hit-face summary collects it.
     pub shaded_face: Option<u32>,
@@ -156,17 +154,13 @@ pub(crate) struct ShadeScratch {
 impl CaptureScene<'_> {
     /// The surface a capture ray from `origin` along unit `direction` reads
     /// under the probe's `exclusion`, its distance measured from `origin`.
-    /// It reads at most the probe's reach: past it the static world is
-    /// absent, so a clipped ray reads a miss, or the leak guard where it
-    /// crossed an excluded brush first, as any ray that meets nothing does.
     pub(crate) fn trace(
         &self,
         origin: Vec3,
         direction: Vec3,
         exclusion: &ProbeExclusion<'_>,
     ) -> RayOutcome {
-        let reach = self.max_distance.min(exclusion.reach().metres());
-        exclusion.trace(&self.tracer, origin, direction, reach)
+        exclusion.trace(&self.tracer, origin, direction, self.max_distance)
     }
 
     /// Radiance arriving at `origin` from unit `direction`, split as the

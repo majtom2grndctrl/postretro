@@ -281,8 +281,8 @@ fn front_hits(
     hits
 }
 
-/// The first of `hits` in hit order: the nearest, and at one distance the
-/// lowest face, which on [`triangle_faces`] geometry is the lowest triangle.
+/// The first of `hits` in hit order ([`hit_cmp`]): the nearest, and at one
+/// distance the smaller stable triangle id.
 fn first_of(
     geometry: &GeometryResult,
     hits: impl Iterator<Item = (f32, u32)>,
@@ -293,10 +293,18 @@ fn first_of(
 /// Hit order over `(distance, face)` of one-triangle faces: nearer first,
 /// then the smaller stable triangle id (the face's id, its one triangle's
 /// ordinal 0).
-fn hit_cmp(geometry: &GeometryResult, (ta, a): (f32, u32), (tb, b): (f32, u32)) -> std::cmp::Ordering {
+fn hit_cmp(
+    geometry: &GeometryResult,
+    (ta, a): (f32, u32),
+    (tb, b): (f32, u32),
+) -> std::cmp::Ordering {
     ta.partial_cmp(&tb)
         .expect("hit distances are never NaN")
-        .then_with(|| geometry.face_id(a as usize).cmp(&geometry.face_id(b as usize)))
+        .then_with(|| {
+            geometry
+                .face_id(a as usize)
+                .cmp(&geometry.face_id(b as usize))
+        })
 }
 
 /// Whether `hit` is the brute-force `expected`: the same distance and face.
@@ -311,9 +319,7 @@ fn matches(hit: Option<SurfaceHit>, expected: Option<(f32, u32)>) -> bool {
 // in hit order matches in distance and face (a tie names the lower
 // stable triangle id), and so does the first masked one before it, from the origin's
 // epsilon, up to a hit's own distance, and from it as a re-trace does. The
-// any-hit query finds a hit over each span exactly when the closest-hit
-// trace does. The rays stay inside the prune slack's envelope, as that
-// fixture's do.
+// rays stay inside the prune slack's envelope, as that fixture's do.
 #[test]
 fn nearest_matches_brute_force_on_random_rounding_stress() {
     // The SH test's seed: the same triangles and rays.
@@ -435,9 +441,8 @@ fn nearest_matches_brute_force_on_random_rounding_stress() {
                     .filter(|&&(.., masked)| !masked)
                     .map(|&(t, face, _)| (t, face)),
             );
-            let before_kept = |hit: (f32, u32)| {
-                kept.is_none_or(|first| hit_cmp(&geometry, hit, first).is_lt())
-            };
+            let before_kept =
+                |hit: (f32, u32)| kept.is_none_or(|first| hit_cmp(&geometry, hit, first).is_lt());
             let skipped = first_of(
                 &geometry,
                 found
@@ -463,25 +468,11 @@ fn nearest_matches_brute_force_on_random_rounding_stress() {
                 matches(unmasked.hit, any) && unmasked.skipped.is_none(),
                 "ray {i}: {origin} {direction} in ({min}, {max}): {unmasked:?} vs {any:?}"
             );
-            // The any-hit query over the span: whether some front face lies
-            // there, every face counting, then the masked ones ignored. A
-            // span from a hit's own distance tests its near prune's slack.
-            assert_eq!(
-                tracer.any_hit(origin, direction, min, max, &none),
-                any.is_some(),
-                "ray {i}: {origin} {direction} in ({min}, {max}): any hit"
-            );
-            assert_eq!(
-                tracer.any_hit(origin, direction, min, max, &mask),
-                kept.is_some(),
-                "ray {i}: {origin} {direction} in ({min}, {max}): any unignored hit"
-            );
         }
     }
     // The draw reaches kept and masked hits alike.
     assert!(hits > 100 && skips > 50, "{hits} hits, {skips} skips");
 }
-
 
 // Regression: hits at one `f32` distance went to whichever triangle the
 // traversal reached first, so a masked trace dropped a skipped face that an
@@ -548,6 +539,6 @@ fn hits_at_one_distance_go_to_the_smaller_stable_triangle_kept_skipped_or_ignore
             (None, Some(second)),
             "{triangles:?}"
         );
-    }    // The same triangle wins whichever index the file gives it.
+    } // The same triangle wins whichever index the file gives it.
     assert_eq!(winners[0], winners[1]);
 }

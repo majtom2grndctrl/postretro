@@ -2,13 +2,11 @@
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 //
 // A summary under this build's identity key means the probe's rays read as
-// they did when it was filed: an entry miss then is a light edit, a shadow
-// segment edit past a clipped reach, a mip flip up or a lost entry, which
-// re-shades and never consults the dense cutoff. No summary means a
-// geometry edit in the probe's scope (or a lost summary): the records are
-// judged against the triangles changed since their stamp, after the dense
-// cutoff. At `low` a clipped probe first reads its full-reach entry
-// (`probe_reach::high_first`).
+// they did when it was filed: an entry miss then is a light edit, a mip
+// flip up or a lost entry, which re-shades and never consults the dense
+// cutoff. No summary means a geometry edit (or a lost summary): the records
+// are judged against the triangles changed since their stamp, after the
+// dense cutoff.
 
 use super::record::ProbeRecordSet;
 use super::snapshot::Stamp;
@@ -17,7 +15,6 @@ use crate::reach_geometry::{DenseSignal, bakes_whole};
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
 use crate::reflection_probes::placement::PlacedProbe;
 use crate::reflection_probes::probe_cache::{Lookup, ProbeCache, Served};
-use crate::reflection_probes::probe_reach::reach_share;
 
 /// Why a probe captured whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,9 +58,7 @@ pub(in crate::reflection_probes) struct RecordedProbe {
 
 /// What a probe does this build, before any ray.
 pub(in crate::reflection_probes) enum Plan {
-    /// Served from an entry: [`ProbeWork::Hit`], or [`ProbeWork::HitJudged`]
-    /// after its records were judged.
-    Served(Box<Served>, ProbeWork),
+    Served(Box<Served>),
     /// Capture whole; `superseded` is the stamp of records it replaces.
     Capture {
         why: CaptureWhy,
@@ -71,27 +66,24 @@ pub(in crate::reflection_probes) enum Plan {
     },
     /// Re-shade from records traced against this build's geometry.
     Reshade(RecordedProbe),
-    /// Judge records traced against an earlier geometry, or whose summary
-    /// is lost, then serve the entry filed under their stamp's keys when the
-    /// verdict is clean, or re-shade.
-    Judge { records: RecordedProbe },
+    /// Judge records traced against an earlier geometry, then serve or
+    /// re-shade. `summary_hit`: the summary under this build's key read, so
+    /// only the entry is missing and the probe re-shades whatever the
+    /// verdict.
+    Judge {
+        records: RecordedProbe,
+        summary_hit: bool,
+    },
 }
 
 impl ProbeCache<'_> {
-    /// Look the probe at `index` (placement order) up and plan its work. A
-    /// clipped probe is served from its full-reach entry when one holds,
-    /// as a `high` build would serve it, and planned at its reach otherwise.
+    /// Look the probe at `index` (placement order) up and plan its work.
     pub(in crate::reflection_probes) fn plan(
         &self,
         index: usize,
         probe: &PlacedProbe,
         exclusion: &ProbeExclusion<'_>,
     ) -> (Lookup, Plan) {
-        if exclusion.reach().clips()
-            && let Some((lookup, served, work)) = self.serve_full_reach(index, probe, exclusion)
-        {
-            return (lookup, Plan::Served(served, work));
-        }
         let lookup = self.look_up(probe, exclusion);
         let plan = self.plan_of(index, &lookup);
         (lookup, plan)
@@ -99,7 +91,7 @@ impl ProbeCache<'_> {
 
     fn plan_of(&self, index: usize, lookup: &Lookup) -> Plan {
         if let Some(served) = self.serve(lookup) {
-            return Plan::Served(Box::new(served), ProbeWork::Hit);
+            return Plan::Served(Box::new(served));
         }
         let capture = |why| Plan::Capture {
             why,
@@ -127,17 +119,10 @@ impl ProbeCache<'_> {
                 superseded,
             },
             Stamp::Current if summary_hit => Plan::Reshade(RecordedProbe { set, stamp }),
-            // The share over the map at full reach, over the reach box when
-            // clipped: an edit past every ray changes no share of it.
             Stamp::Since(diff)
                 if !summary_hit
-                    && bakes_whole(
-                        self.cache,
-                        DenseSignal::ReflectionProbeReach,
-                        reach_share(&diff.baseline, self.current.set(), &lookup.scope)
-                            .unwrap_or(diff.share),
-                    )
-                    .is_some() =>
+                    && bakes_whole(self.cache, DenseSignal::ReflectionProbeMap, diff.share)
+                        .is_some() =>
             {
                 Plan::Capture {
                     why: CaptureWhy::Dense,
@@ -146,6 +131,7 @@ impl ProbeCache<'_> {
             }
             Stamp::Current | Stamp::Since(_) => Plan::Judge {
                 records: RecordedProbe { set, stamp },
+                summary_hit,
             },
         }
     }

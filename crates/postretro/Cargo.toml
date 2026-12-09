@@ -75,12 +75,11 @@ postretro-lighting = { workspace = true, features = ["script-ffi"] }
 postretro-stage-timing.workspace = true
 postretro-telemetry.workspace = true
 postretro-visibility = { workspace = true }
-# Pose files and the bake identity. Route generation runs only in the walk
-# harness (test code) and the `postretro` CLI; the engine never calls it. The
-# dependency links unconditionally: the engine's only non-test users are the
+# Pose files and the bake identity. The engine's only non-test users are the
 # dev-tools playback modules (pose-file parsing and the bake identity), so
-# player builds link a crate they never call.
-postretro-camera-route = { workspace = true }
+# `dev-tools` enables it and player builds don't link it. The walk harness
+# (test code) gets it through dev-dependencies.
+postretro-camera-route = { workspace = true, optional = true }
 postretro-foundation = { workspace = true }
 postretro-entities = { workspace = true, features = ["script-ffi"] }
 postretro-combat-model = { workspace = true }
@@ -104,6 +103,7 @@ egui-winit = { version = "0.36", optional = true }
 dev-tools = [
     "dep:egui",
     "dep:egui-winit",
+    "dep:postretro-camera-route",
     "postretro-level-loader/dev-tools",
     "postretro-net/dev-tools",
     "postretro-netcode/dev-tools",
@@ -141,6 +141,8 @@ windows.workspace = true
 
 [dev-dependencies]
 postretro-test-log-capture.workspace = true
+# The lightmap walk harness (`walk_measurement`) builds and reads pose files.
+postretro-camera-route.workspace = true
 postretro-telemetry = { workspace = true, features = ["test-support"] }
 postretro-entities = { workspace = true, features = ["script-ffi", "test-support"] }
 postretro-combat-model = { workspace = true, features = ["test-support"] }

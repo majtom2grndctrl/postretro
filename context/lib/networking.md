@@ -924,6 +924,15 @@ alone. Landing while a lower or raise runs, it cancels that switch and resets th
 selection to the restored slot, as any refusal does. Each declaration restarts the
 window, so a refusal retries after another full second.
 
+**Attack-mode selection follows switches.** Decided, not yet built. The client owns a
+weapon's mode selection and the host converges to it. A selection rides the input
+command's press lane carrying the resulting mode, and the host applies it to the
+instance the owner wielded at that client tick, ignoring only a mode that instance no
+longer lists. The owner keeps its prediction until the host has processed its latest
+selection press, and adopts a host mode only when the host names a different instance in
+that slot. Modes reach a client only through host tuning; a HIT declaration never
+chooses shot tuning.
+
 **A late start fires along its own aim, once.** A retained start keeps the aim of the
 command that carried it at intake. That captured aim applies only to an uncharged
 action's projectile launch on the tick the start is delivered: it sets the shot's FIRE

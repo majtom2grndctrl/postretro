@@ -397,7 +397,16 @@ fn brush_reports(
                         sizes.new.size(&surface.texture),
                     );
                     let centre = face_centre(a, old.faces.start + partner);
+                    // A Valve face moved by TrenchBroom, or by `move`, also
+                    // turns its rotation field.
                     !locked(&before, &after, shift, centre, size)
+                        && !locked(
+                            &before.turned_by_lock(old_normal),
+                            &after,
+                            shift,
+                            centre,
+                            size,
+                        )
                 }
                 _ => content::alignment_text(old_surface) != content::alignment_text(surface),
             }

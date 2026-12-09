@@ -127,6 +127,19 @@ impl Alignment {
         }
     }
 
+    /// This alignment as TrenchBroom's texture lock leaves it on a Valve 220
+    /// face after any transform: the rotation turned by the angle from `u`
+    /// to `v` about `normal` (`edit::translate::lock_rotation`). A Standard
+    /// face is unchanged.
+    pub(crate) fn turned_by_lock(&self, normal: DVec3) -> Self {
+        let mut turned = self.clone();
+        if self.valve {
+            turned.rotation =
+                crate::map::edit::translate::lock_rotation(self.rotation, self.axes, normal);
+        }
+        turned
+    }
+
     /// This alignment with each zero scale read as 1.
     fn unit_scaled(&self) -> Self {
         let mut scaled = self.clone();

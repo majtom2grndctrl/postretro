@@ -75,6 +75,20 @@ pub(crate) fn brush_shape(index: &Index<'_>, brush: usize) -> Option<Hull> {
     view.hull.clone().or_else(|| box_hull(&view.bounds))
 }
 
+/// A working-tree brush's solid, or the box of its face points when it has
+/// none: its shape for the lock test after an edit moved it.
+pub(crate) fn shape_of(brush: &crate::map::document::Brush) -> Option<Hull> {
+    let planes: Vec<Option<crate::map::geometry::Plane>> = brush
+        .faces
+        .iter()
+        .map(|face| crate::map::geometry::Plane::from_points(&face.points))
+        .collect();
+    Hull::of(&planes).or_else(|| {
+        let points = brush.faces.iter().flat_map(|face| face.points);
+        box_hull(&Bounds::of_points(points)?)
+    })
+}
+
 impl Locks {
     pub(crate) fn of(index: &Index<'_>) -> Self {
         let view = &index.view;
@@ -199,8 +213,8 @@ impl Locks {
                         add(entity(number));
                     }
                 }
-                for number in 0..view.brushes.len() {
-                    if view.brushes[number].owner == Owner::World
+                for (number, held) in view.brushes.iter().enumerate() {
+                    if held.owner == Owner::World
                         && index.contains(group, ObjectId::Brush(number))
                     {
                         add(brush(number));

@@ -158,10 +158,7 @@ fn run(
 
     // Where it goes, and the key that says so.
     let into = match args.value("--into") {
-        Some(typed) => match into(&session, typed) {
-            Ok(container) => container,
-            Err(refusal) => return Err(refusal),
-        },
+        Some(typed) => into(&session, typed)?,
         None => Container::Layer(0),
     };
     let mut properties = vec![("classname".to_string(), classname.to_string())];

@@ -11,6 +11,9 @@ mod light;
 mod light_tests;
 #[cfg(test)]
 mod lock_tests;
+mod moves;
+#[cfg(test)]
+mod moves_tests;
 mod refs;
 #[cfg(test)]
 mod refs_tests;
@@ -39,7 +42,7 @@ use session::check_lock;
 pub(super) use session::{Common, Notes, Session};
 
 /// Every edit verb but `merge-brushes`, for dispatch and help.
-pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove"];
+pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove", "move"];
 
 /// What a run reaches outside the map: where lost-write records live, and
 /// how it asks whether TrenchBroom runs. Tests pass their own.
@@ -85,6 +88,7 @@ pub(in crate::map::verbs) fn execute(
         "unset" => set::unset(args, seams),
         "add" => add::add(args, seams),
         "remove" => remove::remove(args, seams),
+        "move" => moves::move_(args, seams),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
     }
 }

@@ -11,6 +11,7 @@ pub(crate) mod ops;
 pub(crate) mod report;
 #[cfg(test)]
 mod tests;
+pub(crate) mod translate;
 
 use super::document::{Document, Entity, Label, NodeId};
 

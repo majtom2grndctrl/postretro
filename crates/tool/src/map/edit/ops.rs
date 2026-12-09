@@ -5,8 +5,13 @@
 
 use glam::DVec3;
 
+use super::translate;
 use super::{Post, Transaction};
 use crate::map::document::{Brush, Entity, NodeId};
+use crate::map::query::diff::textures::Size;
+
+/// A group's transformation since it was made or last unlinked.
+const TRANSFORMATION_KEY: &str = "_tb_transformation";
 use crate::map::style;
 
 /// Why an operation cannot run; the run refuses and writes nothing.
@@ -77,6 +82,62 @@ impl Transaction<'_> {
         let position = position.min(self.doc.entities.len());
         self.doc.entities.insert(position, entity);
         self.require(Post::Present(id));
+    }
+
+    /// Move brush `id` by `delta` with texture lock; `size` gives each
+    /// texture's size as TrenchBroom finds it.
+    pub(crate) fn translate_brush(
+        &mut self,
+        id: NodeId,
+        delta: DVec3,
+        size: impl Fn(&str) -> Size,
+    ) -> Result<(), Refused> {
+        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        translate::translate_brush(&mut self.doc.entities[entity].brushes[held], delta, size);
+        self.require(Post::Present(id));
+        Ok(())
+    }
+
+    /// Compose a translation by `delta` into group `id`'s
+    /// `_tb_transformation`, a row-major 4×4 matrix; an identity result
+    /// drops the key, as TrenchBroom writes only a non-identity one.
+    pub(crate) fn translate_group(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
+        let entity = self.entity(id).ok_or("the group is gone")?;
+        let mut matrix: [f64; 16] = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        if let Some(text) = entity.property(TRANSFORMATION_KEY) {
+            let numbers: Vec<f64> = text
+                .split_whitespace()
+                .map(|token| token.parse().ok())
+                .collect::<Option<_>>()
+                .filter(|numbers: &Vec<f64>| numbers.len() == 16)
+                .ok_or("its _tb_transformation is not sixteen numbers")?;
+            matrix.copy_from_slice(&numbers);
+        }
+        // Translation by `delta` on the left adds it to the last column.
+        for (row, by) in [delta.x, delta.y, delta.z].into_iter().enumerate() {
+            for column in 0..4 {
+                matrix[row * 4 + column] += by * matrix[12 + column];
+            }
+        }
+        let identity = matrix
+            .iter()
+            .enumerate()
+            .all(|(at, &value)| value == if at % 5 == 0 { 1.0 } else { 0.0 });
+        if identity {
+            if self
+                .entity(id)
+                .and_then(|e| e.property(TRANSFORMATION_KEY))
+                .is_some()
+            {
+                self.unset_key(id, TRANSFORMATION_KEY)?;
+            }
+        } else {
+            let text = matrix.map(style::stream_number).join(" ");
+            self.set_key(id, TRANSFORMATION_KEY, &text)?;
+        }
+        Ok(())
     }
 
     /// Move point entity `id` by `delta`: its `origin` changes in place, or

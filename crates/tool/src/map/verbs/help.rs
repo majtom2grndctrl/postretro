@@ -124,6 +124,18 @@ fn edit_verb(name: &str) -> Option<String> {
              entity's last brush refuse.",
             "",
         ),
+        "move" => (
+            "postretro map move <map> <term>… <x,y,z> [--all] [--dry-run] [--json]",
+            "Move entities, brushes and groups by the vector x,y,z, the last word.\n\
+             A point entity's origin changes in place; a brush entity moves its\n\
+             brushes; a group moves its members at any depth, and its\n\
+             _tb_transformation and every nested group's compose the move. Texture\n\
+             lock is always on: each moved face keeps its texture where it was in\n\
+             the world, as TrenchBroom moves it. An object inside a selected group\n\
+             or brush entity moves with it, once. Worldspawn, layers and faces\n\
+             refuse. A move into or out of a locked region refuses.",
+            "",
+        ),
         _ => return None,
     };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");

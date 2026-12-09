@@ -1136,7 +1136,10 @@ fn the_report_says_why_unresolved_groups_were_left_alone() {
 // --- Recorded splice-path output ---
 
 fn dev_maps() -> Vec<std::path::PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/maps");
+    let root = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    )
+    .join("../../content/dev/maps");
     let mut maps = Vec::new();
     let mut pending = vec![root];
     while let Some(directory) = pending.pop() {

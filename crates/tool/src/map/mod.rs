@@ -55,6 +55,7 @@ USAGE:
   postretro map unset <file.map> <term>… <key> [--all] [--dry-run] [--json]
   postretro map add <file.map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]
   postretro map remove <file.map> <term>… [--all] [--dry-run] [--json]
+  postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map --agent-guide     print the guide for agents and scripts
 
@@ -82,6 +83,7 @@ number with --all; --dry-run prints the report and writes nothing):
   unset     remove one key
   add       add a point entity at an origin, or a brush entity around brushes
   remove    remove entities, brushes, notes, or groups with their members
+  move      move entities, brushes or groups by x,y,z, with texture lock
   merge-brushes  Merge adjacent brushes whose union is one convex brush and
                  whose faces draw the same afterwards. Fewer brushes compile
                  to fewer cells, portals and faces. Only worldspawn and

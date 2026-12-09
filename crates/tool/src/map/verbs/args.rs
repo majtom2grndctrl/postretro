@@ -56,7 +56,12 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
             "--help" | "-h" => parsed.help = true,
             "--all" if spec.all => parsed.all = true,
             "--" if spec.second && parsed.second.is_none() => parsed.second = Some(Vec::new()),
-            option if option.starts_with('-') && option.len() > 1 => {
+            // A negative number, such as `move`'s `-64,0,0`, is a word.
+            option
+                if option.starts_with('-')
+                    && option.len() > 1
+                    && !option[1..].starts_with(|c: char| c.is_ascii_digit() || c == '.') =>
+            {
                 if let Some(&name) = spec.valued.iter().find(|&&name| name == option) {
                     let value = args
                         .next()

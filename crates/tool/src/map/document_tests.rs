@@ -259,7 +259,9 @@ fn maps_under(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 #[test]
 fn tree_round_trips_every_dev_map_and_fixture_byte_identical() {
-    let crate_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let crate_root = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    );
     let dev = maps_under(&crate_root.join("../../content/dev/maps"));
     let fixtures = maps_under(&crate_root.join("tests/fixtures"));
     assert!(dev.len() > 50, "found only {} dev maps", dev.len());
@@ -279,7 +281,10 @@ fn tree_round_trips_every_dev_map_and_fixture_byte_identical() {
 /// The edit path is the tree: no module splices the file's bytes by range.
 #[test]
 fn no_byte_range_splice_path_remains_in_the_map_tool() {
-    let map = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/map");
+    let map = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    )
+    .join("src/map");
     let forbidden = ["edit::apply", "Edit::delete", "Edit::insert", "number_span"];
     let mut pending = vec![map.clone()];
     let mut offenders = Vec::new();

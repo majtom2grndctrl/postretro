@@ -118,6 +118,20 @@ Since that verdict the Problem gained elemental switching (per-mode damage type,
 
 `/validate-plan` at c13caa11 returned Direction sound, 2026-12-09. Gap closed the same day: the brief bypassed the `effective()` seam (`EffectiveStats` already holds `range`, `primary`, `resolution`, `projectile`, `splash`, `damage_type`; execution reads `weapon.effective()`, the NPC reach gate reads `ResolvedProjectileAttack::range` raw). A Decision now resolves the mode inside `effective()`, with augments composing after it. Also recorded: the cost to `drafts/descriptor-instance-overrides`, whose motivating pair retires here, and two Path rivals. Locks restated by the reviewer: one brief for players and NPCs; per-mode projectile and damage type; apply-on-press, client-owned selection and `modeSwitchMs`.
 
+## Owner rulings, 2026-12-09
+After review round 3, on the owner items:
+- The stat seam stays: the brief routes the raw readers (`freeze_weapon_shot`, `action_program`, `action_descriptor`, the NPC reach gate, traps) through it. The owner framed this in product terms, one weapon with toggleable attack modes and input flexible per game; both options met that, so the seam choice was the drafter's.
+- An empty `modes` list and an `attackMode.cycle()` route with nothing to cycle install inert, not fail: one base weapon serves genre staples with and without modes. The drafter added that alt-fire is relevant only when a route can act, so an inert route leaves no dead binding in the controls panel.
+- The mode `icon` field is dropped: icons are UI content chosen by UI logic, not engine facts.
+- A meaning-preserving compaction is approved. The header's status moved here; the `FireMode` retirement moved to Path; repeated non-goals and capture statements were cut; duplicate Acceptance clauses were merged; the example's `defineMod` gained its missing `entities`.
+
+Derivation moved out of Decisions in the compaction, kept for the record:
+- A mode may serve any number of weapons, as a placement does (`defineWeaponPlacement`), so it needs no `defineMod` registration; a shared mode may sit at different indices on different weapons.
+- A selection press consumes a fresh start on its tick as secondary already wins simultaneous starts; selecting is gated on `Fire` because it operates the weapon in hand.
+- A new holder of a dropped weapon is bound only by recovery, since the hold ends with the inventory.
+- Adopting a host mode only on an instance change means the first start after switching to a weapon picked up in another mode predicts it, and a tuning resend never undoes a pending selection (O16, O17).
+- The press lane's properties (observed before trim, delivered once, in client-tick order with starts and switches) are `networking.md` §Host input command queue's, unchanged.
+
 ## Existing lifecycle
 
 This diagram shows read call sites, before the proposed selector. It identifies where one mode ID must remain bound; it does not claim the new behavior exists.

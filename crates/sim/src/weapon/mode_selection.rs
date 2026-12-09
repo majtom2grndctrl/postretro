@@ -11,7 +11,7 @@ use postretro_foundation::{ActivationLane, AttackModeRoute};
 /// the tick's fresh secondary press instead.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AttackModeSelectorInput {
-    /// The index command pressed last this tick, counted from 0.
+    /// The highest index pressed this tick, counted from 0.
     pub index: Option<u8>,
     /// Next presses this tick.
     pub next: u8,
@@ -50,11 +50,17 @@ pub fn apply_remote_attack_mode_press(
     if !weapon.apply_attack_mode(index) {
         return None;
     }
+    hold_starts_after_selection(weapon, press.tick, tick_dt);
+    Some(index)
+}
+
+/// Hold new starts for `mode_switch_ms` counted from the selecting press's
+/// client tick.
+fn hold_starts_after_selection(weapon: &mut WeaponComponent, press_tick: u32, tick_dt: f32) {
     if weapon.mode_switch_ms > 0 {
         let ticks = crate::sim::wieldable_equip_ticks(weapon.mode_switch_ms, tick_dt);
-        weapon.mode_switch_hold_until = Some(press.tick.wrapping_add(ticks));
+        weapon.mode_switch_hold_until = Some(press_tick.wrapping_add(ticks));
     }
-    Some(index)
 }
 
 /// Index of the mode `weapon` lists under the interned `number`; `None` for no
@@ -118,11 +124,13 @@ pub fn resolve_attack_mode_selection(
 /// reaches, before its start decision. `may_select` is whether the holder's
 /// life state permits `Fire`; a refused selection is consumed unapplied.
 ///
-/// Alt-fire on a route never starts the secondary lane. A change applies the
-/// new mode, consumes the command's fresh primary and secondary starts, leaves
-/// each consumed input inert until released, and holds new starts for
-/// `mode_switch_ms` from the press's tick. A selection that ends where the tick
-/// began changes nothing. Returns the applied mode on a change.
+/// Alt-fire on the starting mode's route never starts the secondary lane. A
+/// change applies the new mode, consumes the command's fresh primary and
+/// secondary starts, leaves each consumed input inert until released, and holds
+/// new starts for `mode_switch_ms` from the press's tick. A selection that ends
+/// where the tick began changes nothing, so alt-fire acts as it does in that
+/// mode even when a mode the commands reached routed it. Returns the applied
+/// mode on a change.
 pub fn apply_attack_mode_selection(
     weapon: &mut WeaponComponent,
     activation: &mut ActivationCommand,
@@ -131,8 +139,12 @@ pub fn apply_attack_mode_selection(
     tick_dt: f32,
 ) -> Option<u8> {
     keep_held_selectors_inert(weapon, activation);
-    let route_press =
-        activation.secondary.pressed && alt_fire_route(weapon, weapon.applied_mode).is_some();
+    // The resolver reads alt-fire's route in the mode the commands reached. A
+    // route there either changes the mode, which consumes alt-fire below, or
+    // ends where the tick began, which leaves that mode's alt-fire; only a
+    // route in the starting mode, which has no secondary, strips the start.
+    let alt_fire_pressed = activation.secondary.pressed;
+    let route_press = alt_fire_pressed && alt_fire_route(weapon, weapon.applied_mode).is_some();
     if route_press
         && let Some(token) = activation.input.initiation.as_mut()
         && token.lane == ActivationLane::Secondary
@@ -146,7 +158,7 @@ pub fn apply_attack_mode_selection(
     if !may_select {
         return None;
     }
-    let target = resolve_attack_mode_selection(weapon, input, route_press)?;
+    let target = resolve_attack_mode_selection(weapon, input, alt_fire_pressed)?;
     weapon.apply_attack_mode(target);
     activation.input.initiation = None;
     if activation.primary.pressed {
@@ -157,10 +169,7 @@ pub fn apply_attack_mode_selection(
         weapon.secondary_held_past_selection = true;
         activation.secondary = RELEASED;
     }
-    if weapon.mode_switch_ms > 0 {
-        let ticks = crate::sim::wieldable_equip_ticks(weapon.mode_switch_ms, tick_dt);
-        weapon.mode_switch_hold_until = Some(activation.tick.wrapping_add(ticks));
-    }
+    hold_starts_after_selection(weapon, activation.tick, tick_dt);
     Some(target)
 }
 

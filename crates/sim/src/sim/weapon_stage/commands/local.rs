@@ -33,7 +33,7 @@ pub(in crate::sim) fn run_local_weapon_command(
         anim_time,
         tick_dt,
         on_impact,
-        Default::default(),
+        Some(Default::default()),
         None,
         false,
     )
@@ -43,6 +43,8 @@ pub(in crate::sim) fn run_local_weapon_command(
 /// steady placement for a projectile muzzle, and the environment its hitscan
 /// pellets cross for fluid splashes. The wrapper above keeps headless test
 /// fixtures on their explicit no-content path, with no volumes.
+/// `attack_mode_selector` is `None` when the drop pre-pass already ran this
+/// tick's selection over `activation`.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::sim) fn run_local_weapon_command_with_content(
     registry: &Rc<RefCell<EntityRegistry>>,
@@ -59,7 +61,7 @@ pub(in crate::sim) fn run_local_weapon_command_with_content(
     anim_time: f64,
     tick_dt: f32,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
-    attack_mode_selector: weapon::mode_selection::AttackModeSelectorInput,
+    attack_mode_selector: Option<weapon::mode_selection::AttackModeSelectorInput>,
     activation: Option<weapon::execution::ActivationCommand>,
     fire_blocked: bool,
 ) -> LocalWeaponCommandResult {
@@ -114,7 +116,7 @@ pub(in crate::sim) fn run_client_weapon_equip(
         anim_time,
         tick_dt,
         &mut |_| {},
-        Default::default(),
+        None,
         None,
         true,
         false,
@@ -137,7 +139,7 @@ fn run_local_weapon_command_inner(
     anim_time: f64,
     tick_dt: f32,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
-    attack_mode_selector: weapon::mode_selection::AttackModeSelectorInput,
+    attack_mode_selector: Option<weapon::mode_selection::AttackModeSelectorInput>,
     mut activation: Option<weapon::execution::ActivationCommand>,
     equip_only: bool,
     // The shooter's pawn-state fire gate, captured at tick start, before this
@@ -171,22 +173,24 @@ fn run_local_weapon_command_inner(
     // A selection applies on its press to the weapon this tick's fire input
     // reaches, before the vault's press hold and the start decision; a vault
     // never stops it, a life state refusing `Fire` does.
-    let selected_mode = activation.as_mut().and_then(|activation| {
-        let may_select = pawn.is_some_and(|pawn| {
-            crate::sim::player_life::permits(
-                &registry,
-                pawn,
-                postretro_foundation::Capability::Fire,
+    let selected_mode = activation.as_mut().zip(attack_mode_selector).and_then(
+        |(activation, attack_mode_selector)| {
+            let may_select = pawn.is_some_and(|pawn| {
+                crate::sim::player_life::permits(
+                    &registry,
+                    pawn,
+                    postretro_foundation::Capability::Fire,
+                )
+            });
+            weapon::mode_selection::apply_attack_mode_selection(
+                &mut weapon_component,
+                activation,
+                attack_mode_selector,
+                may_select,
+                tick_dt,
             )
-        });
-        weapon::mode_selection::apply_attack_mode_selection(
-            &mut weapon_component,
-            activation,
-            attack_mode_selector,
-            may_select,
-            tick_dt,
-        )
-    });
+        },
+    );
     if let Some(activation) = activation.as_mut() {
         weapon::pawn_gate::hold_presses_over_gate(
             &mut weapon_component,

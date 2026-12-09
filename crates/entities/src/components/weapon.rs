@@ -10,9 +10,6 @@ use crate::components::weapon_resource::{
     EffectiveCellStats, EffectiveHeatStats, WeaponCell, WeaponHeat, fresh_heat_cell,
 };
 use crate::components::wieldable_state::WieldableState;
-
-mod attack_modes;
-mod reload_feedback;
 use crate::data_descriptors::{
     KnockbackDescriptor, ProjectileDescriptor, ReloadStyle, ResolutionMode, SplashDescriptor,
     WeaponDescriptor, WeaponResource,
@@ -24,6 +21,9 @@ pub use reload_feedback::{
     ReloadFeedback, ReloadFeedbackConsumer, ReloadFeedbackObservation, ReloadFeedbackSample,
     ReloadFeedbackStream,
 };
+
+mod attack_modes;
+mod reload_feedback;
 
 pub const UNKNOWN_WEAPON_CREDIT_SOURCE: &str = "weapon.unknown";
 /// Engine ceiling for the composed hitscan cone half-angle.
@@ -54,7 +54,6 @@ pub struct EffectiveStats<'a> {
     pub secondary_route: Option<&'a postretro_foundation::AttackModeRoute>,
     /// The attack mode these stats resolve, `None` on a weapon without modes.
     pub mode: Option<EffectiveMode<'a>>,
-    pub mode_switch_ms: u32,
     pub resolution: ResolutionMode,
     pub projectile: Option<&'a ProjectileDescriptor>,
     pub splash: Option<&'a SplashDescriptor>,
@@ -236,10 +235,13 @@ impl WeaponComponent {
         Some(cursor.token)
     }
 
-    /// The generic attachment boundary reinstalls serde-skipped caches after a
-    /// component restore. Normal tick-time component clones already share them.
-    /// A restore keeps the applied mode, whose index the serialized mode table
-    /// names, and never resumes a serialized execution.
+    /// The generic attachment boundary reinstalls the serde-skipped activation
+    /// programs after a component restore. Normal tick-time component clones
+    /// already share them. A restore keeps the applied mode, whose index the
+    /// serialized mode table names, and never resumes a serialized execution.
+    /// The modes' interned numbers are not reachable from here: the restorer
+    /// re-stamps them from the data registry's table
+    /// ([`Self::stamp_attack_mode_numbers`]).
     pub fn ensure_activation_programs(&mut self) {
         if !self.activation_programs.is_installed() {
             self.cancel_activation();
@@ -350,7 +352,6 @@ impl WeaponComponent {
                 name: &mode.name,
                 label: &mode.label,
             }),
-            mode_switch_ms: self.mode_switch_ms,
             resolution: resolved.resolution,
             projectile: resolved.projectile,
             splash: resolved.splash,

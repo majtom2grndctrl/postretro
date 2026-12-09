@@ -6,16 +6,19 @@
 use super::*;
 
 /// Apply the local pawn's selection to its active instance ahead of this tick's
-/// drop. `Some` carries the selection cue when one applied; the caller passes
-/// the weapon stage no selector then, and the `activation` the selection may
-/// have consumed a press from.
+/// drop. `None` when the pawn wields no weapon. Otherwise this pre-pass owns
+/// the tick's selection whatever the outcome, a refused drop or an inert
+/// selection included: the caller passes the weapon stage no selector and runs
+/// no second selection pass over `activation`, which would read the inputs
+/// kept inert here as released and clear their latches. The inner `Some` is
+/// the selection cue when a selection applied.
 pub(in crate::sim) fn apply_local_selection_before_drop(
     registry: &mut EntityRegistry,
     pawn: EntityId,
     selector: weapon::mode_selection::AttackModeSelectorInput,
     activation: &mut weapon::execution::ActivationCommand,
     tick_dt: f32,
-) -> Option<WeaponEmission> {
+) -> Option<Option<WeaponEmission>> {
     let weapon_id = registry
         .get_component::<Inventory>(pawn)
         .ok()?
@@ -26,19 +29,23 @@ pub(in crate::sim) fn apply_local_selection_before_drop(
         .clone();
     let may_select =
         crate::sim::player_life::permits(registry, pawn, postretro_foundation::Capability::Fire);
-    weapon::mode_selection::apply_attack_mode_selection(
+    let selected = weapon::mode_selection::apply_attack_mode_selection(
         &mut weapon_component,
         activation,
         selector,
         may_select,
         tick_dt,
-    )?;
+    );
+    // Written whatever the outcome: a latch released this tick clears here.
     let _ = registry.set_component(weapon_id, weapon_component);
+    if selected.is_none() {
+        return Some(None);
+    }
     let shooter = entity_emitter(registry, pawn);
-    Some(weapon::mode_select_emission(
+    Some(Some(weapon::mode_select_emission(
         &shooter,
         descriptor_name(registry, weapon_id),
-    ))
+    )))
 }
 
 /// Apply a remote owner's delivered selection to the instance its command

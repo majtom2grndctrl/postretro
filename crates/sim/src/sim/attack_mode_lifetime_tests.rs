@@ -19,7 +19,7 @@ use postretro_foundation::{
 };
 use serde_json::{Value, json};
 
-use super::tests::{sim_command, trigger_movement};
+use super::tests::{sim_command, sim_command_at, trigger_movement};
 use super::*;
 use crate::weapon::execution::{ActivationCommand, advance_weapon_activation};
 use crate::weapon::mode_selection::{AttackModePress, AttackModeSelectorInput};
@@ -38,12 +38,19 @@ fn action(recovery: f32, shots: usize) -> Value {
     json!({ "trigger": "press", "recoveryMs": recovery, "steps": steps })
 }
 
-/// semi, then burst (three shots); `switch_ms` holds starts after a selection.
+/// semi, then burst (three shots), then auto (a hold activation); `switch_ms`
+/// holds starts after a selection.
 fn rifle(switch_ms: u32) -> WeaponDescriptor {
+    let mut auto = action(100.0, 1);
+    auto["trigger"] = json!("hold");
     let mut descriptor: WeaponDescriptor = serde_json::from_value(json!({
         "damage": 10.0, "range": 100.0, "resolution": "hitscan",
         "primary": action(100.0, 1),
-        "modes": [{ "name": "semi" }, { "name": "burst", "primary": action(400.0, 3) }],
+        "modes": [
+            { "name": "semi" },
+            { "name": "burst", "primary": action(400.0, 3) },
+            { "name": "auto", "primary": auto },
+        ],
         "modeSwitchMs": switch_ms,
     }))
     .unwrap();
@@ -480,4 +487,117 @@ fn selection_and_drop_on_one_tick_carry_the_mode() {
             .mode_switch_holds(41),
         "its next holder's start is never held by the dropper's selection"
     );
+}
+
+/// The local primary trigger on `tick`: `pressed` on its fresh edge, which also
+/// carries the start, and `active` while held.
+fn trigger(tick: u32, pressed: bool, active: bool) -> SimCommand {
+    let mut command = sim_command_at(tick, false, false);
+    command.fire_button = crate::weapon::FireButtonState { pressed, active };
+    if pressed {
+        command.activation.initiation = Some(ActivationToken {
+            start_tick: tick,
+            lane: ActivationLane::Primary,
+        });
+    }
+    command
+}
+
+fn fired(events: &TickEvents) -> bool {
+    events
+        .weapon
+        .iter()
+        .any(|emission| emission.address == "activate")
+}
+
+fn cues(events: &TickEvents) -> usize {
+    events
+        .weapon
+        .iter()
+        .filter(|emission| emission.address == crate::weapon::MODE_SELECT_ADDRESS)
+        .count()
+}
+
+// I2/I3 on a refused drop: the drop pre-pass owns the tick's selection, so the
+// weapon stage never reads the trigger it kept inert as released, and a
+// trigger held through the selection stays inert in the hold mode it reached.
+#[test]
+fn refused_drop_keeps_a_held_trigger_inert() {
+    let mut world = World::new(0);
+    // No touchable block: the drop is refused and the gun stays in hand.
+    world.descriptors[0].touchable = None;
+    let (gun, pawn) = {
+        let mut registry = world.registry.borrow_mut();
+        let gun = spawn_rifle(&mut registry, 0);
+        let pawn = spawn_pawn(&mut registry, 0.0, &[gun]);
+        registry.mark_local_player_pawn(pawn).unwrap();
+        (gun, pawn)
+    };
+    // A fresh press selects auto; the selection consumes it.
+    let mut command = trigger(1, true, true);
+    command.attack_mode_selector = AttackModeSelectorInput {
+        index: Some(2),
+        next: 0,
+        previous: 0,
+    };
+    let events = world.tick(&command, &[], &[], &[]);
+    assert_eq!(mode(&world.registry.borrow(), gun).as_deref(), Some("auto"));
+    assert!(!fired(&events), "the selecting press fires nothing");
+
+    // Held through a refused drop and after it: auto's hold lane never starts.
+    let events = world.tick(&trigger(2, false, true), &[], &[], &[PlayerId::Local(pawn)]);
+    assert_eq!(
+        held(&world.registry.borrow(), pawn, 0),
+        Some(gun),
+        "refused"
+    );
+    assert!(!fired(&events));
+    for tick in 3..8 {
+        let events = world.tick(&trigger(tick, false, true), &[], &[], &[]);
+        assert!(!fired(&events), "tick {tick}: the held trigger stays inert");
+    }
+    assert!(
+        world
+            .registry
+            .borrow()
+            .get_component::<WeaponComponent>(gun)
+            .unwrap()
+            .primary_held_past_selection
+    );
+
+    // Released and pressed again, it fires.
+    world.tick(&trigger(8, false, false), &[], &[], &[]);
+    assert!(fired(&world.tick(&trigger(9, true, true), &[], &[], &[])));
+}
+
+// O5: a selection that changes nothing on a drop tick is spent there, so it
+// never reaches the weapon the drop leaves in hand.
+#[test]
+fn inert_selection_on_a_drop_tick_leaves_the_next_weapon_alone() {
+    let mut world = World::new(0);
+    let (dropped, next, pawn) = {
+        let mut registry = world.registry.borrow_mut();
+        let dropped = spawn_rifle(&mut registry, 0);
+        let next = spawn_rifle(&mut registry, 0);
+        let mut component = registry
+            .get_component::<WeaponComponent>(next)
+            .unwrap()
+            .clone();
+        assert!(component.apply_attack_mode(1));
+        registry.set_component(next, component).unwrap();
+        let pawn = spawn_pawn(&mut registry, 0.0, &[dropped, next]);
+        registry.mark_local_player_pawn(pawn).unwrap();
+        (dropped, next, pawn)
+    };
+    // Index 0 is the dropped rifle's current mode: inert.
+    let events = world.tick(&select(0), &[], &[], &[PlayerId::Local(pawn)]);
+    let registry = world.registry.borrow();
+    assert_ne!(held(&registry, pawn, 0), Some(dropped), "dropped");
+    assert_eq!(mode(&registry, dropped).as_deref(), Some("semi"));
+    assert_eq!(
+        mode(&registry, next).as_deref(),
+        Some("burst"),
+        "the next weapon keeps its own mode"
+    );
+    assert_eq!(cues(&events), 0, "an inert selection plays no cue");
 }

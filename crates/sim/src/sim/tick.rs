@@ -418,8 +418,10 @@ where
         }
     }
     // A selection pressed on a drop tick applies to the instance the drop
-    // takes, before the touch stage below releases it (research O5).
-    let mut local_attack_mode_selector = command.attack_mode_selector;
+    // takes, before the touch stage below releases it (research O5). That
+    // pre-pass, when it runs, owns the tick's selection: the weapon stage gets
+    // none.
+    let mut local_attack_mode_selector = Some(command.attack_mode_selector);
     let mut local_activation = crate::weapon::execution::ActivationCommand {
         tick: command.input_tick,
         pawn: 0,
@@ -437,17 +439,16 @@ where
                 .get(&PlayerId::Local(pawn))
                 .copied()
                 .unwrap_or(false)
-        {
-            drop_tick_selection_cue = weapon_stage::apply_local_selection_before_drop(
+            && let Some(cue) = weapon_stage::apply_local_selection_before_drop(
                 &mut registry,
                 pawn,
-                local_attack_mode_selector,
+                command.attack_mode_selector,
                 &mut local_activation,
                 tick_dt,
-            );
-            if drop_tick_selection_cue.is_some() {
-                local_attack_mode_selector = Default::default();
-            }
+            )
+        {
+            drop_tick_selection_cue = cue;
+            local_attack_mode_selector = None;
         }
         let dropping: Vec<usize> = remote_pawn_commands
             .iter()

@@ -3,8 +3,9 @@
 // See: context/lib/entity_model.md §Components (Attack modes)
 
 use postretro_foundation::{
-    AttackModeRoute, InstalledAttackMode, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
-    WeaponActivationDescriptor, WeaponDescriptor, attack_mode_index,
+    AttackModeNumbers, AttackModeRoute, InstalledAttackMode, NO_ATTACK_MODE, ProjectileDescriptor,
+    ResolutionMode, SplashDescriptor, WeaponActivationDescriptor, WeaponDescriptor,
+    attack_mode_index,
 };
 
 use super::WeaponComponent;
@@ -78,13 +79,19 @@ pub(super) fn resolve<'a>(
 }
 
 /// The applied mode a replacement table keeps: the previous mode while still
-/// listed, else the default, warning once when a listed name is dropped.
+/// listed, else the default, or none when the table lists none; warning once
+/// when a listed name is dropped.
 pub(super) fn keep_listed_mode(
     desc: &WeaponDescriptor,
     table: &[InstalledAttackMode],
     previous: Option<&str>,
 ) -> Option<u8> {
     if table.is_empty() {
+        if let Some(name) = previous {
+            log::warn!(
+                "[Weapon] attack mode `{name}` is no longer listed; the weapon now lists no modes"
+            );
+        }
         return None;
     }
     if let Some(name) = previous {
@@ -162,6 +169,22 @@ impl WeaponComponent {
             }
             None => {}
         }
+    }
+
+    /// Re-stamp each listed mode's game-wide number by name from `numbers`, the
+    /// table the data registry owns (`DataRegistry::attack_mode_numbers`). A
+    /// component restored from serialized state carries no numbers, which serde
+    /// skips, so whoever restores one calls this before it enters play. A name
+    /// the table never interned reads as no mode.
+    pub fn stamp_attack_mode_numbers(&mut self, numbers: &AttackModeNumbers) {
+        self.attack_modes = self
+            .attack_modes
+            .iter()
+            .map(|mode| InstalledAttackMode {
+                number: numbers.number(&mode.name).unwrap_or(NO_ATTACK_MODE),
+                ..mode.clone()
+            })
+            .collect();
     }
 
     /// Apply the listed mode at `index`; `false`, changing nothing, when the

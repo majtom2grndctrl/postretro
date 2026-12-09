@@ -233,7 +233,7 @@ impl Rig {
             0.0,
             DT,
             &mut |_| {},
-            input.selector,
+            Some(input.selector),
             Some(ActivationCommand {
                 tick,
                 pawn: 0,
@@ -552,6 +552,38 @@ fn one_tick_selector_inputs_resolve_to_one_mode() {
             "{case}: one hold exactly when the mode changed"
         );
     }
+}
+
+/// Alt-fire's route is read in the mode the tick's earlier inputs reached, not
+/// the mode the tick began in.
+#[test]
+fn alt_fire_route_reads_the_mode_the_commands_reached() {
+    // From beam, whose alt-fire is a hold activation, next reaches semi, whose
+    // route cycles back to beam: the tick ends where it began.
+    let mut beam = beam_rifle();
+    beam.mode_switch_ms = 250;
+    assert!(beam.apply_attack_mode(1));
+    assert_eq!(
+        resolve_attack_mode_selection(&beam, next().selector, true),
+        None
+    );
+    let mut rig = Rig::one(beam);
+    let events = rig.step(next() + press(ActivationLane::Secondary));
+    assert_eq!(rig.mode(0), Some(1), "semi's route cycles back to beam");
+    assert_eq!(cued(&events), 0, "an inert selection plays no cue");
+    assert!(rig.weapon(0).mode_switch_hold_until.is_none());
+    assert!(
+        fired(&events),
+        "an inert selection leaves beam's alt-fire to start"
+    );
+
+    // From semi, next reaches beam, which has no route: alt-fire selects
+    // nothing further and the change consumes it.
+    let mut rig = Rig::one(beam_rifle());
+    let events = rig.step(next() + press(ActivationLane::Secondary));
+    assert_eq!(rig.mode(0), Some(1));
+    assert_eq!(cued(&events), 1);
+    assert!(!fired(&events), "the change consumes alt-fire");
 }
 
 #[test]

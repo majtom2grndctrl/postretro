@@ -284,6 +284,19 @@ fn hot_replacement_keeps_a_still_listed_mode_and_falls_back_otherwise() {
     .unwrap();
     weapon.refresh_from_descriptor(&without_burst);
     assert_eq!(weapon.effective().mode.unwrap().name, "auto");
+    // A replacement that lists no modes drops the applied one, with a warning.
+    let modeless: WeaponDescriptor = serde_json::from_value(json!({
+        "damage":10.0,"range":100.0,"resolution":"hitscan","primary":action("press", 100.0, 1),
+    }))
+    .unwrap();
+    let capture = postretro_test_log_capture::LogCapture::start();
+    weapon.refresh_from_descriptor(&modeless);
+    assert_eq!(weapon.applied_mode, None);
+    assert!(weapon.effective().mode.is_none());
+    capture.assert_logged_once(
+        log::Level::Warn,
+        "attack mode `auto` is no longer listed; the weapon now lists no modes",
+    );
 }
 
 #[test]
@@ -313,12 +326,32 @@ fn a_modes_route_replaces_the_weapons_secondary_activation() {
 
 // L1: a component restored through the registry's attachment boundary keeps
 // its applied mode, the serialized table naming it, rebuilds its programs and
-// never resumes the execution it was serialized in.
+// never resumes the execution it was serialized in; its restorer re-stamps the
+// interned mode numbers serde skips.
 #[test]
 fn restored_weapon_never_resumes_execution() {
+    use super::mode_selection::{attack_mode_press, listed_attack_mode};
     use postretro_entities::{ComponentValue, EntityRegistry, Transform};
+    use postretro_foundation::AttackModeNumbers;
 
-    let mut weapon = selector();
+    // Stamped as installed content is, after another weapon's mode interned.
+    let mut numbers = AttackModeNumbers::default();
+    numbers.intern("charged");
+    let mut descriptor: WeaponDescriptor = serde_json::from_value(json!({
+        "damage":10.0,"range":100.0,"resolution":"hitscan","primary":action("press", 100.0, 1),
+        "modes": [
+            {"name":"semi"},
+            {"name":"burst","rangeScale":2.0,"primary":action("press", 400.0, 3)},
+        ],
+    }))
+    .unwrap();
+    numbers.stamp(&mut descriptor);
+    let mut weapon = WeaponComponent::from_descriptor_with_canonical(
+        &descriptor.validate().unwrap(),
+        Some("attack-mode-test"),
+    );
+    let burst = numbers.number("burst").unwrap();
+    assert_eq!(listed_attack_mode(&weapon, burst), Some(1));
     assert!(weapon.apply_attack_mode(1));
     advance_weapon_activation(
         &mut weapon,
@@ -339,6 +372,22 @@ fn restored_weapon_never_resumes_execution() {
     assert_eq!(weapon.effective().mode.unwrap().name, "burst");
     assert!(weapon.activation_programs.is_installed());
     let mut weapon = weapon.clone();
+    // The restorer re-stamps from the game-wide table: a remote press, the
+    // press this weapon sends and `attackMode.is` all match by number again.
+    weapon.stamp_attack_mode_numbers(&numbers);
+    assert_eq!(
+        weapon
+            .attack_modes
+            .iter()
+            .map(|mode| mode.number)
+            .collect::<Vec<_>>(),
+        [numbers.number("semi").unwrap(), burst]
+    );
+    assert_eq!(listed_attack_mode(&weapon, burst), Some(1));
+    assert_eq!(
+        attack_mode_press(&weapon, 3).map(|press| press.mode),
+        Some(burst)
+    );
     weapon.cooldown_remaining_ms = 0.0;
     assert_eq!(
         run_execution(&mut weapon, 100, |_| {}),

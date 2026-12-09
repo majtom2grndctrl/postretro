@@ -657,6 +657,15 @@ fn discard_world_less_snapshots(client: &mut NetClient) {
     drop(client.drain_presentation());
 }
 
+/// Each wieldable slot's host instance in `payload`, as the client's
+/// adoption reads it.
+fn slot_host_instances(payload: &TuningPayload) -> [Option<u32>; WIELDABLE_SLOT_CAPACITY] {
+    payload
+        .wieldables
+        .each_ref()
+        .map(|row| row.as_ref().map(|row| row.instance))
+}
+
 fn replace_client_tuning(
     tuning: &mut Option<Box<TuningPayload>>,
     tuning_generation: &mut u64,

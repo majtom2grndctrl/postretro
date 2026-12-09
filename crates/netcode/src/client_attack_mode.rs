@@ -49,9 +49,10 @@ impl ClientAttackModeSelections {
     /// Settle the owner against the host's answers, in arrival order. An
     /// answer through the newest press ends the owner's prediction: where the
     /// host's instance applies another listed mode (a press it ignored, or one
-    /// its bound dropped), the owner adopts it, with no hold and no cue. An
-    /// answer from before the newest press never rewinds the owner. Returns
-    /// whether the owner's applied mode changed.
+    /// its bound dropped), the owner adopts it, with no hold and no cue, and no
+    /// instance awaits an answer any longer. An answer from before the newest
+    /// press never rewinds the owner. Returns whether the owner's applied mode
+    /// changed.
     pub fn resolve(&mut self, registry: &mut EntityRegistry) -> bool {
         let mut changed = false;
         for acknowledgement in std::mem::take(&mut self.acknowledgements) {
@@ -60,10 +61,31 @@ impl ClientAttackModeSelections {
                     continue;
                 }
                 self.latest_unacknowledged = None;
+                settle_unanswered_selections(registry);
             }
             changed |= adopt_host_mode(registry, acknowledgement);
         }
         changed
+    }
+}
+
+/// Clear every owner instance's unanswered press: the host has answered the
+/// newest, so a later row naming a new host instance hands it the host's mode.
+fn settle_unanswered_selections(registry: &mut EntityRegistry) {
+    let Some(wieldables) = registry.local_player_movement_pawn().and_then(|pawn| {
+        registry
+            .get_component::<Inventory>(pawn)
+            .ok()
+            .map(|inventory| inventory.wieldables)
+    }) else {
+        return;
+    };
+    for weapon in wieldables.into_iter().flatten() {
+        if let Ok(ComponentValue::Weapon(component)) =
+            registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+        {
+            component.selection_unanswered = false;
+        }
     }
 }
 

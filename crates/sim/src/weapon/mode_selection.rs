@@ -76,14 +76,17 @@ pub fn listed_attack_mode(weapon: &WeaponComponent, number: u32) -> Option<u8> {
         .and_then(|index| u8::try_from(index).ok())
 }
 
-/// The press an applied selection sends: the client tick and the applied
-/// mode's interned number on `weapon`.
-pub fn attack_mode_press(weapon: &WeaponComponent, tick: u32) -> Option<AttackModePress> {
+/// The press a connected owner's applied selection sends: the client tick and
+/// the applied mode's interned number on `weapon`. Marks `weapon` as awaiting
+/// the host's answer (`WeaponComponent::selection_unanswered`).
+pub fn attack_mode_press(weapon: &mut WeaponComponent, tick: u32) -> Option<AttackModePress> {
     let (_, mode) = weapon.attack_mode(weapon.applied_mode)?;
-    Some(AttackModePress {
+    let press = AttackModePress {
         tick,
         mode: mode.number,
-    })
+    };
+    weapon.selection_unanswered = true;
+    Some(press)
 }
 
 /// The selection route alt-fire takes on `weapon` in `mode`, in place of a

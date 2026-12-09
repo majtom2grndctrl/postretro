@@ -130,6 +130,12 @@ pub struct WeaponComponent {
     /// instance hands it the host's mode. `None` elsewhere. Never persisted.
     #[serde(skip)]
     pub host_instance: Option<u32>,
+    /// On a connected client, the owner pressed a selection on this instance
+    /// that the host has not answered yet. A row naming a new host instance
+    /// then records it but leaves the mode to the answer, which the host gives
+    /// after applying the press to that instance. Never persisted.
+    #[serde(skip)]
+    pub selection_unanswered: bool,
     pub damage: f32,
     #[serde(default)]
     pub knockback: Option<KnockbackDescriptor>,
@@ -270,6 +276,7 @@ impl WeaponComponent {
             primary_held_past_selection: false,
             secondary_held_past_selection: false,
             host_instance: None,
+            selection_unanswered: false,
             descriptor_identity: canonical_name.unwrap_or("weapon.unknown").into(),
             activation_clock: 0,
             last_activation_tick: None,

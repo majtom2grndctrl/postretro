@@ -756,7 +756,7 @@ export type WeaponDescriptor = {
   modes: {AttackMode}?,
   --- Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.
   defaultMode: AttackMode?,
-  --- Optional hold on new starts after a selection changes this weapon's mode, in milliseconds, beside recovery. Range: 0..=60000; defaults to 0.
+  --- Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.
   modeSwitchMs: number?,
 }
 
@@ -3742,8 +3742,9 @@ export type AttackModeDeclaration = {
 --- `attackMode.select` and as an attack's `mode`.
 export type AttackMode = { kind: "attackMode", name: string } & AttackModeDeclaration
 --- An alt-fire route in place of a secondary activation, built by
---- `attackMode.cycle()` or `attackMode.select(mode)`. A route acts only on a
---- weapon listing two or more modes, and installs inert on any other.
+--- `attackMode.cycle()` or `attackMode.select(mode)`. A `cycle()` route, or
+--- a `select(mode)` naming a listed mode, installs inert on a weapon listing
+--- fewer than two modes; a `select` naming an unlisted mode fails load.
 export type AttackModeRoute =
   { kind: "attackModeRoute", route: "cycle" }
   | { kind: "attackModeRoute", route: "select", mode: AttackMode }

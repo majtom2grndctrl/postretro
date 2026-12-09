@@ -2199,6 +2199,7 @@ mod tests {
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,
                     host_instance: None,
+                    selection_unanswered: false,
                     secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(
@@ -2292,6 +2293,7 @@ mod tests {
                     primary_held_past_selection: false,
                     secondary_held_past_selection: false,
                     host_instance: None,
+                    selection_unanswered: false,
                     secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(

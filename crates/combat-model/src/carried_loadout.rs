@@ -301,8 +301,97 @@ impl WieldableTuningPayload {
         }
     }
 
+    /// Whether `other` carries the same tuning, its host `instance` and
+    /// `applied_mode` aside: neither is gameplay tuning, so a resend for a host
+    /// selection or a pickup rebuilds nothing on the client. Compared in place.
+    pub fn same_tuning(&self, other: &Self) -> bool {
+        // Exhaustive, so a new field joins the compare.
+        let Self {
+            canonical_name,
+            placement,
+            muzzle_offset,
+            range,
+            primary,
+            secondary,
+            damage,
+            knockback,
+            projectile,
+            splash,
+            resource,
+            pellet_count,
+            spread_degrees,
+            bloom_per_shot_degrees,
+            bloom_max_degrees,
+            bloom_decay_degrees_per_second,
+            bloom_decay_delay_ms,
+            movement_spread_degrees,
+            spread_vertical_bias,
+            resolution,
+            lower_ms,
+            raise_ms,
+            block_during_reload,
+            secondary_route,
+            modes,
+            mode_numbers,
+            default_mode,
+            mode_switch_ms,
+            instance: _,
+            applied_mode: _,
+        } = other;
+        self.canonical_name == *canonical_name
+            && self.placement == *placement
+            && self.muzzle_offset == *muzzle_offset
+            && self.range == *range
+            && self.primary == *primary
+            && self.secondary == *secondary
+            && self.damage == *damage
+            && self.knockback == *knockback
+            && self.projectile == *projectile
+            && self.splash == *splash
+            && self.resource == *resource
+            && self.pellet_count == *pellet_count
+            && self.spread_degrees == *spread_degrees
+            && self.bloom_per_shot_degrees == *bloom_per_shot_degrees
+            && self.bloom_max_degrees == *bloom_max_degrees
+            && self.bloom_decay_degrees_per_second == *bloom_decay_degrees_per_second
+            && self.bloom_decay_delay_ms == *bloom_decay_delay_ms
+            && self.movement_spread_degrees == *movement_spread_degrees
+            && self.spread_vertical_bias == *spread_vertical_bias
+            && self.resolution == *resolution
+            && self.lower_ms == *lower_ms
+            && self.raise_ms == *raise_ms
+            && self.block_during_reload == *block_during_reload
+            && self.secondary_route == *secondary_route
+            && self.modes == *modes
+            && self.mode_numbers == *mode_numbers
+            && self.default_mode == *default_mode
+            && self.mode_switch_ms == *mode_switch_ms
+    }
+
+    /// Validate the row as the client installs it. `mode_numbers` must name
+    /// one distinct, nonzero number per listed mode: the client stamps them
+    /// on its instance, and a selection press sends them back.
     pub fn validate(&self) -> Result<(), postretro_foundation::DescriptorError> {
         self.placement.validate()?;
+        let invalid =
+            |reason: String| postretro_foundation::DescriptorError::InvalidShape { reason };
+        if self.mode_numbers.len() != self.modes.len() {
+            return Err(invalid(format!(
+                "`mode_numbers` lists {} numbers for {} modes",
+                self.mode_numbers.len(),
+                self.modes.len()
+            )));
+        }
+        for (index, number) in self.mode_numbers.iter().enumerate() {
+            if *number == postretro_foundation::NO_ATTACK_MODE {
+                return Err(invalid(format!("`mode_numbers[{index}]` is zero")));
+            }
+            if self.mode_numbers[..index].contains(number) {
+                return Err(invalid(format!(
+                    "`mode_numbers[{index}]` repeats number {number}"
+                )));
+            }
+        }
         self.weapon_descriptor().validate().map(|_| ())
     }
 }
@@ -395,10 +484,20 @@ impl TuningPayload {
     /// Whether `other` carries the same pawn-scoped tuning (movement,
     /// wieldables and life-state names/profiles/revision), whatever its
     /// environment. A client keeps its live
-    /// descriptor-derived pawn state across an environment-only change.
+    /// descriptor-derived pawn state across an environment-only change, and
+    /// across a resend that moves only a slot's host instance or applied mode
+    /// ([`WieldableTuningPayload::same_tuning`]).
     pub fn same_pawn_tuning(&self, other: &Self) -> bool {
         self.movement == other.movement
-            && self.wieldables == other.wieldables
+            && self
+                .wieldables
+                .iter()
+                .zip(&other.wieldables)
+                .all(|(row, other)| match (row, other) {
+                    (None, None) => true,
+                    (Some(row), Some(other)) => row.same_tuning(other),
+                    _ => false,
+                })
             && self.life_state_names == other.life_state_names
             && self.life_state_profiles == other.life_state_profiles
             && self.life_state_table_revision == other.life_state_table_revision

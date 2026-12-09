@@ -107,7 +107,7 @@ fn host_applies_the_pressed_mode_by_its_number() {
         assert_eq!(weapon.mode_switch_hold_until, held, "mode {ignored}");
     }
     assert_eq!(
-        attack_mode_press(&weapon, 41),
+        attack_mode_press(&mut weapon, 41),
         Some(AttackModePress {
             tick: 41,
             mode: auto

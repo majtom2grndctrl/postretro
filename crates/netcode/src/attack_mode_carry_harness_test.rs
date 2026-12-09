@@ -173,7 +173,10 @@ fn client_acquired_weapon_fires_its_host_mode() {
 
 // L4 (O16): the client leaves the rifle it selected `burst` on holstered; on
 // one tick that instance drops and another instance of the rifle, in `long`,
-// takes its slot. The first start after switching to it fires `long`.
+// takes its slot. The first start after switching to it fires `long`. A
+// selection the owner presses after the next such pickup, before its row
+// lands, applies to the picked-up instance on the host; the row's older mode
+// never rewinds the owner on the way to the host's answer.
 #[test]
 fn same_canonical_reacquire_adopts_the_picked_up_mode() {
     let mut rig = Rig::new(&ALL, &ALL, 0, 3);
@@ -193,6 +196,25 @@ fn same_canonical_reacquire_adopts_the_picked_up_mode() {
     assert_eq!(rig.client_shots.first().map(|shot| shot.1), Some(200.0));
     rig.shots_agree();
     rig.modes_agree(0, "long");
+
+    let replacement = rig.host_dropped_rifle(2);
+    let old = rig.host_acquire(0, replacement).unwrap();
+    rig.host.borrow_mut().despawn(old).unwrap();
+    let pressed = rig.client_modes.len();
+    rig.run(&[select(0)]);
+    rig.settle();
+    assert!(
+        rig.client_modes[pressed..]
+            .iter()
+            .all(|mode| mode.as_deref() == Some("semi")),
+        "the owner never rewinds to the picked-up instance's older mode: {:?}",
+        &rig.client_modes[pressed..]
+    );
+    rig.modes_agree(0, "semi");
+    rig.run(&[fire()]);
+    rig.settle();
+    assert_eq!(rig.client_shots.last().map(|shot| shot.1), Some(100.0));
+    rig.shots_agree();
 }
 
 // L5: a holstered rifle carried in `long` across a level transition, a

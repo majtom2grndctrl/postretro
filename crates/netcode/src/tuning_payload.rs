@@ -968,6 +968,28 @@ mod tests {
         descriptor.validate().expect("the modal row validates");
     }
 
+    // A row's `mode_numbers` name one distinct, nonzero host number per listed
+    // mode. A short list, a zero or a repeat would stamp a mode with a number
+    // the host never interned, or two modes with one.
+    #[test]
+    fn payload_rejects_mode_numbers_that_are_not_one_per_mode() {
+        for (numbers, reason) in [
+            (vec![4], "`mode_numbers` lists 1 numbers for 2 modes"),
+            (vec![4, 2, 7], "`mode_numbers` lists 3 numbers for 2 modes"),
+            (vec![4, 0], "`mode_numbers[1]` is zero"),
+            (vec![2, 2], "`mode_numbers[1]` repeats number 2"),
+        ] {
+            let mut payload = full_payload();
+            payload.wieldables[0].as_mut().unwrap().mode_numbers = numbers;
+            let error = decode_tuning_payload(&encode_tuning_payload(&payload)).unwrap_err();
+            assert!(
+                matches!(error, TuningPayloadError::InvalidWeapon(_)),
+                "{error}"
+            );
+            assert!(error.to_string().contains(reason), "{error}");
+        }
+    }
+
     #[test]
     fn payload_json_matches_committed_fixture() {
         let actual = String::from_utf8(encode_tuning_payload(&full_payload())).unwrap();

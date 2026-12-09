@@ -385,7 +385,7 @@ fn restored_weapon_never_resumes_execution() {
     );
     assert_eq!(listed_attack_mode(&weapon, burst), Some(1));
     assert_eq!(
-        attack_mode_press(&weapon, 3).map(|press| press.mode),
+        attack_mode_press(&mut weapon, 3).map(|press| press.mode),
         Some(burst)
     );
     weapon.cooldown_remaining_ms = 0.0;

@@ -228,6 +228,9 @@ struct Rig {
     host_corrections: Vec<u32>,
     /// The owner's applied mode name in slot 0 after each step.
     client_modes: Vec<Option<String>>,
+    /// The owner switches weapons through the client's own equip tick, which
+    /// lowers and raises, instead of repointing its firing slot at once.
+    client_equip: bool,
 }
 
 impl Rig {
@@ -306,6 +309,7 @@ impl Rig {
             host_shots: Vec::new(),
             host_corrections: Vec::new(),
             client_modes: Vec::new(),
+            client_equip: false,
         };
         // The join: the host's first tuning installs before the owner's first tick.
         rig.send_tuning_if_changed(0);
@@ -398,7 +402,9 @@ impl Rig {
     /// The owner's prediction of one tick, as the client fire path runs it: the
     /// selection before the start decision, then the weapon's own advance.
     fn owner_tick(&mut self, input: Input) {
-        if let Some(slot) = input.slot {
+        if self.client_equip {
+            self.equip_tick(input.slot);
+        } else if let Some(slot) = input.slot {
             self.slot = slot;
         }
         let tick = self.client_tick();
@@ -445,7 +451,7 @@ impl Rig {
             && apply_attack_mode_selection(&mut weapon, &mut activation, selector, true, DT)
                 .is_some()
         {
-            press = attack_mode_press(&weapon, tick);
+            press = attack_mode_press(&mut weapon, tick);
             self.selections.record_press(tick);
         }
         if let Some(token) = activation.input.initiation {
@@ -489,6 +495,38 @@ impl Rig {
             self.uplink.push_back((arrival, wire));
         }
         self.uplink.push_back((arrival, wire));
+    }
+
+    /// The client's equip tick ahead of its weapon prediction
+    /// (`simulate_client_wieldable_tick`): `select` starts a switch, and the
+    /// firing slot is the active slot it leaves, the outgoing weapon's while it
+    /// lowers.
+    fn equip_tick(&mut self, select: Option<u8>) {
+        let shared = Rc::new(RefCell::new(std::mem::replace(
+            &mut self.client,
+            EntityRegistry::new(),
+        )));
+        let _ = crate::sim::simulate_client_wieldable_tick(
+            shared.clone(),
+            &crate::collision::CollisionWorld::new(),
+            &HitZoneStore::new(),
+            Some(self.client_pawn),
+            false,
+            select.map(usize::from),
+            RELEASED,
+            false,
+            0.0,
+            DT,
+        );
+        self.client = Rc::try_unwrap(shared)
+            .unwrap_or_else(|_| panic!("the equip tick released the registry"))
+            .into_inner();
+        let active = self
+            .client
+            .get_component::<Inventory>(self.client_pawn)
+            .unwrap()
+            .active_slot;
+        self.slot = u8::try_from(active).unwrap();
     }
 
     /// One host fixed tick: ingest what arrived, resolve the owner's command,
@@ -991,6 +1029,72 @@ fn switch_under_delay_keeps_each_weapons_mode() {
     rig.settle();
     assert_eq!(rig.client_shots.last().map(|shot| shot.1), Some(200.0));
     rig.shots_agree();
+}
+
+// P3 (O4): a selection pressed on a switch's tick, with a zero and a positive
+// lower time, and one pressed while lowering change the same rifle on host and
+// owner: the one the owner's equip tick leaves firing, which the host binds
+// through the command's firing slot. A zero lower completes on the switch tick,
+// ahead of the owner's selection, so the incoming rifle takes it; a positive
+// one leaves the outgoing rifle firing until it lowers. The other rifle keeps
+// its mode.
+#[test]
+fn selection_on_a_switch_tick_changes_the_same_instance_on_host_and_owner() {
+    for lower_ms in [0, 100] {
+        let mut rig = Rig::new(&ALL, &ALL, 0, 3);
+        {
+            let mut host = rig.host.borrow_mut();
+            let second = spawn_weapon(
+                &mut host,
+                &weapon_of(&rig.host_descriptors, "rifle"),
+                "rifle",
+            );
+            let mut inventory = host
+                .get_component::<Inventory>(rig.host_pawn)
+                .unwrap()
+                .clone();
+            inventory.wieldables[2] = Some(second);
+            for weapon in [inventory.wieldables[0].unwrap(), second] {
+                let mut component = host
+                    .get_component::<WeaponComponent>(weapon)
+                    .unwrap()
+                    .clone();
+                component.lower_ms = lower_ms;
+                host.set_component(weapon, component).unwrap();
+            }
+            host.set_component(rig.host_pawn, inventory).unwrap();
+        }
+        rig.settle();
+        rig.client_equip = true;
+        let (changed, other, expected) = if lower_ms == 0 {
+            (2, 0, "long")
+        } else {
+            (0, 2, "burst")
+        };
+        rig.run(&[Input {
+            select: Some(2),
+            slot: Some(2),
+            ..Input::default()
+        }]);
+        assert_eq!(rig.slot, changed, "lowerMs {lower_ms}: the firing slot");
+        if lower_ms > 0 {
+            rig.run(&[select(1)]);
+            assert_eq!(rig.slot, 0, "still lowering");
+        }
+        rig.settle();
+        assert_eq!(rig.slot, 2, "lowerMs {lower_ms}: the switch completes");
+        rig.modes_agree(changed, expected);
+        assert_eq!(
+            rig.client_mode(other).as_deref(),
+            Some("semi"),
+            "lowerMs {lower_ms}: the owner's other rifle keeps its mode"
+        );
+        assert_eq!(
+            rig.host_mode(other).as_deref(),
+            Some("semi"),
+            "lowerMs {lower_ms}: the host's other rifle keeps its mode"
+        );
+    }
 }
 
 // P6 (O13): with a switch delay, a press the host applies late is held from

@@ -253,6 +253,8 @@ impl ClientCommandState {
             command.firing_slot = slot;
         }
         if let Some(selection) = selected {
+            // A later delivery in the same drain replaces an earlier one: its
+            // acknowledgement names the newer tick, which answers both presses.
             self.delivered_selection = Some(selection);
         }
     }

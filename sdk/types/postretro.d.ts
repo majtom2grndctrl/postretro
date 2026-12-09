@@ -757,7 +757,7 @@ declare module "postretro" {
     modes?: ReadonlyArray<AttackMode>;
     /** Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode. */
     defaultMode?: AttackMode;
-    /** Optional hold on new starts after a selection changes this weapon's mode, in milliseconds, beside recovery. Range: 0..=60000; defaults to 0. */
+    /** Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0. */
     modeSwitchMs?: number;
   };
 
@@ -3213,7 +3213,7 @@ declare module "postretro" {
   };
   /** An attack-mode handle from `defineAttackMode`. Its name is its identity game-wide: two declarations of one name are one mode when equal and fail load when they differ. It crosses as `{ kind, name, ...declaration }`. Pass it in a weapon's `modes`, as its `defaultMode`, to `attackMode.select` and as an attack's `mode`. */
   export type AttackMode = { readonly kind: "attackMode"; readonly name: string } & AttackModeDeclaration;
-  /** An alt-fire route in place of a secondary activation, built by `attackMode.cycle()` or `attackMode.select(mode)`. A route acts only on a weapon listing two or more modes, and installs inert on any other. */
+  /** An alt-fire route in place of a secondary activation, built by `attackMode.cycle()` or `attackMode.select(mode)`. A `cycle()` route, or a `select(mode)` naming a listed mode, installs inert on a weapon listing fewer than two modes; a `select` naming an unlisted mode fails load. */
   export type AttackModeRoute =
     | { readonly kind: "attackModeRoute"; readonly route: "cycle" }
     | { readonly kind: "attackModeRoute"; readonly route: "select"; readonly mode: AttackMode };
@@ -3228,7 +3228,7 @@ declare module "postretro" {
   }>;
   /** Alt-fire routes: `secondary: attackMode.cycle()` or `secondary: attackMode.select(mode)`; `attackMode.is(mode)` in a condition. */
   export const attackMode: AttackModeRoutes;
-  /** Declare an attack mode. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. A weapon that lists the handle in `modes` offers the mode; no separate registration. */
+  /** Declare an attack mode. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. A weapon that lists the handle in `modes` offers the mode; no separate registration. Every mode name is nonempty ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`; a binding name becomes the mode name, so `$burst` fails load at `.name`. */
   export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
   export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
 

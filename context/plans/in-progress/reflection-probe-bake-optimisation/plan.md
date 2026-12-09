@@ -283,6 +283,17 @@ The design comes from a read-only design pass and was reviewed by the integratin
 - **Path note.** Pack no longer refuses more than 256 probes. Its read-back never decoded id 54, and the section-level cache decode that did is retired. Shipped builds stay capped at placement (256).
 - **Commit note.** Commit f4a49cf89 picked up task 11's in-progress `mod.rs` and `pipeline.rs` edits without their two new files; the task 11 commit adds them.
 
+## Reach walk (AC 36), paused 2026-12-08
+
+- **Videos blocked.** Screen Recording is not granted to the app that runs the agent's shell: ffmpeg's avfoundation input hangs, and `screencapture` fails. The fallback needs no grant: headless `--capture` stills per pose, about 3.7 s each at 720p, composed with ffmpeg.
+- **Bakes.** Tile 128. A is `low` with the default reach; B is `low` with `--reflection-probe-reach 0` (full reach), so that only reach differs: `high` would also change mover bounce.
+- **Maps.**
+  - `stress-warren-mini-glossy`: 109 of 256 probes approximate. The most clipped: probes 36, 106, 161, 149, 148 and 22, at 7.4–9.3% of rays.
+  - `e24-environment-test` (water): 3 of 13 approximate, at 0.1–0.9%.
+  - `reflection-lake-test` clips nothing: its `reflection_volume` covers the hall.
+- **Resume.** The bakes, routes and capture scripts are in the session scratchpad (`reachwalk/`), which a reboot clears. Capture A/B pose sweeps in the most-clipped probes' boxes, diff them, then compose route videos.
+- **Bake B** was not built at `--bake-fidelity high`.
+
 ## Tasks
 
 | # | Task | Owner | Depends on | Status |

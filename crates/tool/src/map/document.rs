@@ -23,10 +23,19 @@ pub(crate) struct Document {
     trailing: String,
     /// The line ending new or changed text takes: the file's own.
     pub(crate) newline: &'static str,
+    /// The next unused [`NodeId`].
+    next_id: u32,
 }
+
+/// An entity's or brush's identity for one run: kept through every change
+/// to the tree, so an edit can tell which object of the result is which
+/// object of the file as read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct NodeId(pub(crate) u32);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Entity {
+    pub(crate) id: NodeId,
     /// Keys and values in file order, quotes stripped.
     pub(crate) properties: Vec<(String, String)>,
     pub(crate) brushes: Vec<Brush>,
@@ -63,6 +72,7 @@ pub(crate) struct Node {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Brush {
+    pub(crate) id: NodeId,
     /// The `// brush N` comment directly above the opening brace.
     pub(crate) label: Option<Label>,
     pub(crate) faces: Vec<Face>,
@@ -198,7 +208,9 @@ impl Document {
                  convert them to LF or CRLF",
             ));
         }
-        let (entities, trailing) = Parser::default().run(&text)?;
+        let mut parser = Parser::default();
+        let entities = parser.run(&text)?;
+        let trailing = std::mem::take(&mut parser.pending);
         if entities.is_empty() {
             return Err(ParseError::whole_file(
                 "the file holds no entity; not a map",
@@ -210,6 +222,7 @@ impl Document {
             entities,
             trailing,
             newline,
+            next_id: parser.next_id,
         })
     }
 }
@@ -226,10 +239,16 @@ struct Parser {
     brush: Option<Brush>,
     /// Lines read since the last node: they lead the next one.
     pending: String,
+    next_id: u32,
 }
 
 impl Parser {
-    fn run(mut self, text: &str) -> Result<(Vec<Entity>, String), ParseError> {
+    fn id(&mut self) -> NodeId {
+        self.next_id += 1;
+        NodeId(self.next_id - 1)
+    }
+
+    fn run(&mut self, text: &str) -> Result<Vec<Entity>, ParseError> {
         let mut lines = text.split_inclusive('\n').enumerate();
         while let Some((index, raw)) = lines.next() {
             let content = raw.trim();
@@ -244,8 +263,10 @@ impl Parser {
             match content {
                 "{" if self.entity.is_none() => {
                     let (lead, label) = split_label(std::mem::take(&mut self.pending), "entity");
+                    let id = self.id();
                     self.entity = Some(Open {
                         entity: Entity {
+                            id,
                             properties: Vec::new(),
                             brushes: Vec::new(),
                             property_text: Vec::new(),
@@ -260,7 +281,9 @@ impl Parser {
                 }
                 "{" if self.brush.is_none() => {
                     let (lead, label) = split_label(std::mem::take(&mut self.pending), "brush");
+                    let id = self.id();
                     self.brush = Some(Brush {
+                        id,
                         label,
                         faces: Vec::new(),
                         lead,
@@ -350,7 +373,7 @@ impl Parser {
                 message: "the file ends inside an entity".to_string(),
             });
         }
-        Ok((self.entities, self.pending))
+        Ok(std::mem::take(&mut self.entities))
     }
 }
 

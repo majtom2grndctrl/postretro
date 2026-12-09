@@ -37,14 +37,14 @@ pub(crate) struct Matches {
 }
 
 impl Matches {
-    fn new(a: usize, b: usize) -> Self {
+    pub(crate) fn new(a: usize, b: usize) -> Self {
         Self {
             forward: vec![None; a],
             back: vec![None; b],
         }
     }
 
-    fn join(&mut self, a: usize, b: usize) {
+    pub(crate) fn join(&mut self, a: usize, b: usize) {
         debug_assert!(self.forward[a].is_none() && self.back[b].is_none());
         self.forward[a] = Some(b);
         self.back[b] = Some(a);

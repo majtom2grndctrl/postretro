@@ -4,7 +4,11 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use super::{Entity, Part};
+use super::{Document, Entity, Node, NodeId, Part};
+
+/// Keys TrenchBroom writes after an entity's own, from its tree: a new key
+/// goes before them, where its next save would put it.
+const TRAILING_KEYS: &[&str] = &["_tb_group", "_tb_layer", "_tb_protected_properties"];
 
 impl Entity {
     /// Remove the brushes `remove` names, by index, keeping the order of the
@@ -44,5 +48,146 @@ impl Entity {
         self.tail.insert_str(0, &carry);
         self.brushes = survivors;
         self.order = order;
+    }
+}
+
+impl Entity {
+    /// Set `key` to `value`. An existing key changes in place; a new one goes
+    /// after the entity's other keys, before those TrenchBroom writes from
+    /// its tree. Returns the old value.
+    pub(crate) fn set_property(&mut self, key: &str, value: &str) -> Option<String> {
+        if let Some(index) = self.properties.iter().position(|(name, _)| name == key) {
+            if self.properties[index].1 == value {
+                return Some(value.to_string());
+            }
+            let old = std::mem::replace(&mut self.properties[index].1, value.to_string());
+            self.property_text[index].text = None;
+            return Some(old);
+        }
+        // Before the first of the trailing tree keys, if the keys end in a
+        // run of them; otherwise after the last key. `properties` stays in
+        // file order.
+        let mut at = self
+            .order
+            .iter()
+            .rposition(|part| matches!(part, Part::Property(_)))
+            .map_or(0, |last| last + 1);
+        while at > 0
+            && let Part::Property(before) = self.order[at - 1]
+            && TRAILING_KEYS.contains(&self.properties[before].0.as_str())
+        {
+            at -= 1;
+        }
+        let index = self.order[..at]
+            .iter()
+            .filter(|part| matches!(part, Part::Property(_)))
+            .count();
+        for part in &mut self.order {
+            if let Part::Property(other) = part
+                && *other >= index
+            {
+                *other += 1;
+            }
+        }
+        self.properties
+            .insert(index, (key.to_string(), value.to_string()));
+        self.property_text.insert(
+            index,
+            Node {
+                lead: String::new(),
+                text: None,
+            },
+        );
+        self.order.insert(at, Part::Property(index));
+        None
+    }
+
+    /// Remove `key`; the text before its line joins what follows. Returns
+    /// the old value.
+    pub(crate) fn remove_property(&mut self, key: &str) -> Option<String> {
+        let index = self.properties.iter().position(|(name, _)| name == key)?;
+        let (_, old) = self.properties.remove(index);
+        let node = self.property_text.remove(index);
+        let at = self
+            .order
+            .iter()
+            .position(|part| *part == Part::Property(index))
+            .expect("order names every key");
+        self.order.remove(at);
+        match self.order.get(at) {
+            Some(Part::Property(next)) => {
+                // Indices above the removed one shift down below.
+                let next = if *next > index { next - 1 } else { *next };
+                self.property_text[next].lead.insert_str(0, &node.lead);
+            }
+            Some(Part::Brush(next)) => self.brushes[*next].lead.insert_str(0, &node.lead),
+            None => self.tail.insert_str(0, &node.lead),
+        }
+        for part in &mut self.order {
+            if let Part::Property(other) = part
+                && *other > index
+            {
+                *other -= 1;
+            }
+        }
+        Some(old)
+    }
+}
+
+impl Document {
+    /// An id no node of this document holds.
+    pub(crate) fn fresh_id(&mut self) -> NodeId {
+        self.next_id += 1;
+        NodeId(self.next_id - 1)
+    }
+
+    /// The position of the entity `id`.
+    pub(crate) fn entity_position(&self, id: NodeId) -> Option<usize> {
+        self.entities.iter().position(|entity| entity.id == id)
+    }
+
+    /// The entity and brush positions of the brush `id`.
+    pub(crate) fn brush_position(&self, id: NodeId) -> Option<(usize, usize)> {
+        self.entities.iter().enumerate().find_map(|(entity, held)| {
+            held.brushes
+                .iter()
+                .position(|brush| brush.id == id)
+                .map(|brush| (entity, brush))
+        })
+    }
+
+    /// A new entity with `properties`, no brushes and nothing printed yet.
+    pub(crate) fn new_entity(&mut self, properties: Vec<(String, String)>) -> Entity {
+        let newline = self.newline;
+        let property_text = properties
+            .iter()
+            .map(|_| Node {
+                lead: String::new(),
+                text: None,
+            })
+            .collect();
+        Entity {
+            id: self.fresh_id(),
+            order: (0..properties.len()).map(Part::Property).collect(),
+            properties,
+            brushes: Vec::new(),
+            property_text,
+            lead: String::new(),
+            label: None,
+            open: format!("{{{newline}"),
+            tail: String::new(),
+            close: format!("}}{newline}"),
+        }
+    }
+
+    /// Remove the entity at `position`; the text before it joins what
+    /// follows.
+    pub(crate) fn remove_entity(&mut self, position: usize) -> Entity {
+        let entity = self.entities.remove(position);
+        match self.entities.get_mut(position) {
+            Some(next) => next.lead.insert_str(0, &entity.lead),
+            None => self.trailing.insert_str(0, &entity.lead),
+        }
+        entity
     }
 }

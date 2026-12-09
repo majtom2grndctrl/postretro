@@ -280,13 +280,7 @@ fn tree_round_trips_every_dev_map_and_fixture_byte_identical() {
 #[test]
 fn no_byte_range_splice_path_remains_in_the_map_tool() {
     let map = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/map");
-    let forbidden = [
-        "edit::apply",
-        "Edit::delete",
-        "Edit::insert",
-        "number_span",
-        "mod edit;",
-    ];
+    let forbidden = ["edit::apply", "Edit::delete", "Edit::insert", "number_span"];
     let mut pending = vec![map.clone()];
     let mut offenders = Vec::new();
     while let Some(directory) = pending.pop() {

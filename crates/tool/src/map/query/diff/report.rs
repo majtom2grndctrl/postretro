@@ -126,11 +126,26 @@ fn is_zero(offset: DVec3) -> bool {
     number::point(offset) == "0,0,0"
 }
 
-/// Everything that differs between two versions of a map.
-pub(crate) fn diff(a: &Index<'_>, b: &Index<'_>, pairs: &Pairs, sizes: &Sizes<'_>) -> Vec<Entry> {
+/// Everything that differs between two versions of a map. With `ties`, a
+/// pair whose descriptor changed only in its `~N` suffix reports as
+/// readdressed too: an edit's report names every address it shifted.
+pub(crate) fn diff(
+    a: &Index<'_>,
+    b: &Index<'_>,
+    pairs: &Pairs,
+    sizes: &Sizes<'_>,
+    ties: bool,
+) -> Vec<Entry> {
     let mut entries = Vec::new();
+    let differs = |old: &str, new: &str| {
+        if ties {
+            old != new
+        } else {
+            untied(old) != untied(new)
+        }
+    };
     let mut pair = |old: ObjectId, new: ObjectId, mut reports: Vec<Report>| {
-        if reports.is_empty() && untied(a.descriptor(old)) != untied(b.descriptor(new)) {
+        if reports.is_empty() && differs(a.descriptor(old), b.descriptor(new)) {
             reports.push(Report::Readdressed);
         }
         if !reports.is_empty() {

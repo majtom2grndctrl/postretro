@@ -1,0 +1,192 @@
+//! One edit run as a transaction on the document tree: selections resolve
+//! once against the file as read; operations then change the tree in
+//! order, each seeing what the earlier ones left; the result prints,
+//! re-parses and is checked before anything is written.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+pub(crate) mod ops;
+pub(crate) mod report;
+#[cfg(test)]
+mod tests;
+
+use super::document::{Document, Entity, Label, NodeId};
+
+/// What the result must hold once written, checked against the re-parsed
+/// text.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Post {
+    /// Entity `entity` holds `key` with `value`, or lacks it for `None`.
+    Key {
+        entity: NodeId,
+        key: String,
+        value: Option<String>,
+    },
+    /// The entity or brush is gone.
+    Absent(NodeId),
+    /// The entity or brush is there.
+    Present(NodeId),
+}
+
+/// The run's working tree, beside the document as read.
+pub(crate) struct Transaction<'a> {
+    pub(crate) before: &'a Document,
+    pub(crate) doc: Document,
+    posts: Vec<Post>,
+    /// A test's way to make the printed text wrong.
+    #[cfg(test)]
+    pub(crate) corrupt: Option<fn(&mut String)>,
+}
+
+/// A transaction that passed its checks: the text to write and the tree it
+/// stands for.
+pub(crate) struct Finished {
+    pub(crate) text: String,
+    pub(crate) doc: Document,
+}
+
+impl<'a> Transaction<'a> {
+    pub(crate) fn new(before: &'a Document) -> Self {
+        Self {
+            before,
+            doc: before.clone(),
+            posts: Vec::new(),
+            #[cfg(test)]
+            corrupt: None,
+        }
+    }
+
+    pub(crate) fn require(&mut self, post: Post) {
+        self.posts.push(post);
+    }
+
+    /// The working entity `id`, if the run has not removed it.
+    pub(crate) fn entity_mut(&mut self, id: NodeId) -> Option<&mut Entity> {
+        self.doc.entities.iter_mut().find(|entity| entity.id == id)
+    }
+
+    pub(crate) fn entity(&self, id: NodeId) -> Option<&Entity> {
+        self.doc.entities.iter().find(|entity| entity.id == id)
+    }
+
+    /// Renumber comments, print, re-parse and check. A failure is an
+    /// internal error: nothing may be written.
+    pub(crate) fn finish(mut self) -> Result<Finished, String> {
+        renumber(self.before, &mut self.doc);
+        #[allow(unused_mut)]
+        let mut text = self.doc.print();
+        #[cfg(test)]
+        if let Some(corrupt) = self.corrupt {
+            corrupt(&mut text);
+        }
+        let wrong = |what: &str| format!("internal error: the edited map {what}; nothing written");
+        let reparsed = Document::parse(text.clone())
+            .map_err(|error| wrong(&format!("does not parse ({error})")))?;
+        if let Some(fault) = structure_fault(&self.doc, &reparsed) {
+            return Err(wrong(&fault));
+        }
+        for post in &self.posts {
+            if !holds(post, &self.doc, &reparsed) {
+                return Err(wrong(&format!(
+                    "breaks an operation's postcondition ({post:?})"
+                )));
+            }
+        }
+        Ok(Finished {
+            text,
+            doc: self.doc,
+        })
+    }
+}
+
+/// Renumber `// entity N` and `// brush N` comments that were TrenchBroom's
+/// exact `0..n` sequence in the file as read, labelling new entities and
+/// brushes the same way; any other sequence stays as written.
+fn renumber(before: &Document, doc: &mut Document) {
+    let newline = doc.newline;
+    let label = |kind: &str, number: usize| Label {
+        before: format!("// {kind} "),
+        number,
+        after: newline.to_string(),
+    };
+    let entities_numbered = before
+        .entities
+        .iter()
+        .enumerate()
+        .all(|(index, entity)| entity.label.as_ref().is_some_and(|l| l.number == index));
+    let brushes_numbered = |entity: &Entity| {
+        entity
+            .brushes
+            .iter()
+            .enumerate()
+            .all(|(index, brush)| brush.label.as_ref().is_some_and(|l| l.number == index))
+    };
+    // A file whose every brush carries its number labels new brushes too.
+    let file_numbers_brushes =
+        before.brush_count() > 0 && before.entities.iter().all(brushes_numbered);
+    for (index, entity) in doc.entities.iter_mut().enumerate() {
+        if entities_numbered {
+            match entity.label.as_mut() {
+                Some(existing) => existing.number = index,
+                None => entity.label = Some(label("entity", index)),
+            }
+        }
+        let numbered = match before.entities.iter().find(|old| old.id == entity.id) {
+            Some(old) => {
+                !old.brushes.is_empty() && brushes_numbered(old)
+                    || old.brushes.is_empty() && file_numbers_brushes
+            }
+            None => file_numbers_brushes,
+        };
+        if numbered {
+            for (number, brush) in entity.brushes.iter_mut().enumerate() {
+                match brush.label.as_mut() {
+                    Some(existing) => existing.number = number,
+                    None => brush.label = Some(label("brush", number)),
+                }
+            }
+        }
+    }
+}
+
+/// Whether the re-parsed tree holds what the working tree says, node for
+/// node: keys, brushes and faces by value.
+fn structure_fault(doc: &Document, reparsed: &Document) -> Option<String> {
+    if doc.entities.len() != reparsed.entities.len() {
+        return Some("has an unplanned entity count".to_string());
+    }
+    for (index, (want, got)) in doc.entities.iter().zip(&reparsed.entities).enumerate() {
+        if want.properties != got.properties {
+            return Some(format!("has unplanned keys (entity {index})"));
+        }
+        if want.brushes.len() != got.brushes.len() {
+            return Some(format!("has an unplanned brush count (entity {index})"));
+        }
+        for (brush, (a, b)) in want.brushes.iter().zip(&got.brushes).enumerate() {
+            let same = a.faces.len() == b.faces.len()
+                && a.faces
+                    .iter()
+                    .zip(&b.faces)
+                    .all(|(x, y)| x.points == y.points && x.surface == y.surface);
+            if !same {
+                return Some(format!(
+                    "has an unplanned brush (entity {index}, brush {brush})"
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Whether `post` holds in `reparsed`, whose nodes stand where `doc`'s do.
+fn holds(post: &Post, doc: &Document, reparsed: &Document) -> bool {
+    match post {
+        Post::Key { entity, key, value } => doc
+            .entity_position(*entity)
+            .is_some_and(|position| reparsed.entities[position].property(key) == value.as_deref()),
+        Post::Absent(id) => doc.entity_position(*id).is_none() && doc.brush_position(*id).is_none(),
+        Post::Present(id) => {
+            doc.entity_position(*id).is_some() || doc.brush_position(*id).is_some()
+        }
+    }
+}

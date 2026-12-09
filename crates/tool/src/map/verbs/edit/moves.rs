@@ -6,11 +6,13 @@
 
 use glam::DVec3;
 
+use super::linked::Links;
 use super::remove::{mirrored, outermost};
 use super::{Seams, Session, entity_node, open, path_and_rest};
 use crate::map::document::NodeId;
 use crate::map::edit::lock::shape_of;
 use crate::map::edit::ops::{parse_vector, typed_vector};
+use crate::map::index::Index;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -61,7 +63,7 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             Err(reason) => session.problems.push(reason),
         }
     }
-    let work = once_each(&session, work);
+    let work = once_each(&session.index, &session.links, work);
 
     // What each object moves: point entities, brushes and groups by node.
     let mut points: Vec<(ObjectId, NodeId, DVec3)> = Vec::new();
@@ -167,14 +169,18 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     session.finish(seams)
 }
 
-/// `work` without each object a group in it takes along, directly or as
-/// a mirrored copy, so that object moves once, with the group. A whole
-/// linked instance between them keeps it: the instance's move shifts its
-/// frame, and the object still takes its own move inside that frame.
-fn once_each(session: &Session<'_>, work: Vec<(ObjectId, DVec3)>) -> Vec<(ObjectId, DVec3)> {
-    let index = &session.index;
-    let frames: Vec<usize> = session
-        .links
+/// `work` without each object a container in it takes along, directly or
+/// as a mirrored copy, so that object moves once, with the container: a
+/// member of a group, and a brush of a brush entity. A whole linked
+/// instance between a group and its member keeps the member: the
+/// instance's move shifts its frame, and the member still takes its own
+/// move inside that frame. No group sits between an entity and its brush.
+pub(super) fn once_each(
+    index: &Index<'_>,
+    links: &Links,
+    work: Vec<(ObjectId, DVec3)>,
+) -> Vec<(ObjectId, DVec3)> {
+    let frames: Vec<usize> = links
         .links
         .iter()
         .flat_map(|link| &link.instances)
@@ -187,7 +193,7 @@ fn once_each(session: &Session<'_>, work: Vec<(ObjectId, DVec3)>) -> Vec<(Object
             _ => None,
         })
         .collect();
-    let taken = |object: ObjectId| {
+    let in_group = |object: ObjectId| {
         groups.iter().any(|&group| {
             ObjectId::Group(group) != object
                 && index.contains(group, object)
@@ -197,8 +203,18 @@ fn once_each(session: &Session<'_>, work: Vec<(ObjectId, DVec3)>) -> Vec<(Object
                 })
         })
     };
-    work.into_iter()
-        .filter(|&(object, _)| !taken(object))
+    let with_entity = |object: ObjectId| match object {
+        ObjectId::Brush(brush) => match index.view.brushes[brush].owner {
+            Owner::Entity(entity) => work
+                .iter()
+                .any(|&(other, _)| other == ObjectId::Entity(entity)),
+            Owner::World => false,
+        },
+        _ => false,
+    };
+    work.iter()
+        .copied()
+        .filter(|&(object, _)| !in_group(object) && !with_entity(object))
         .collect()
 }
 

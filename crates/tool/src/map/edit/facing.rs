@@ -25,6 +25,17 @@ pub(crate) fn unturned(key: &str) -> &'static str {
     if key == ANGLE { "0" } else { "0 0 0" }
 }
 
+/// Whether class `classname` reads an `angle` of -1 or -2 as straight up
+/// or down. A light's `angle` holds a yaw only, so its -1 is 359.
+pub(crate) fn angle_reads_up_or_down(classname: &str) -> bool {
+    !is_light(classname)
+}
+
+/// TrenchBroom's light rule: by classname prefix.
+fn is_light(classname: &str) -> bool {
+    classname.starts_with("light")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Angle,
@@ -74,7 +85,7 @@ pub(crate) fn turned(
             .or_else(|| order.into_iter().find(|(key, _)| declares(key)))
             .or(fallback)
     };
-    let info = if classname.starts_with("light") {
+    let info = if is_light(classname) {
         // PostRetro's FGD declares no link-source keys, so a light is never
         // a spotlight with a target.
         if has(MANGLE) {

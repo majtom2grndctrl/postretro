@@ -42,6 +42,9 @@ pub(in crate::map::verbs) struct Session<'a> {
     pub(super) common: Common,
     /// `--resolve`'s note, as typed.
     resolve: Option<String>,
+    /// Objects the lock test has run on, so each says its refusal or its
+    /// `--force-lock` flag once however many operations reach it.
+    lock_tested: HashSet<ObjectId>,
 }
 
 impl<'a> Session<'a> {
@@ -60,6 +63,7 @@ impl<'a> Session<'a> {
             problems: Vec::new(),
             common: Common::of(args),
             resolve: args.value("--resolve").map(str::to_string),
+            lock_tested: HashSet::new(),
         }
     }
 
@@ -120,8 +124,11 @@ impl<'a> Session<'a> {
         ObjectId::Brush(brush)
     }
 
-    /// The lock test on `object` as read.
+    /// The lock test on `object` as read, once per object per run.
     pub(super) fn lock(&mut self, object: ObjectId) {
+        if !self.lock_tested.insert(object) {
+            return;
+        }
         check_lock(
             &self.locks,
             &self.index,
@@ -168,10 +175,12 @@ impl<'a> Session<'a> {
         )
     }
 
-    /// `--resolve <note>`: one `map_note`, removed in the same write, once
-    /// even when the run removes it already. A note inside a linked instance
-    /// goes from every instance, as `remove` takes it. A note the run also
-    /// changes refuses: removing it would drop that change unseen.
+    /// `--resolve <note>`: one `map_note`, removed in the same write. A
+    /// note inside a linked instance goes from every instance, as `remove`
+    /// takes it, even when the run's own operation already took the named
+    /// copy, as removing its whole instance does. A note the run also sets
+    /// or moves goes all the same: the removal replaces the run's earlier
+    /// postconditions on it, and the report lists it once, as removed.
     fn resolve_note(&mut self, typed: &str) -> Result<(), Refusal> {
         let Some(object) = self.select_option("--resolve", typed)? else {
             return Ok(());
@@ -186,11 +195,11 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let id = entity_node(&self.index, object).expect("a note is an entity");
-        if self.run.entity(id).is_none() {
-            return Ok(());
-        }
         let copies = match super::remove::mirrored(self, object) {
             Ok(copies) => copies,
+            // A note the run removed already is resolved; a link that
+            // cannot be mirrored holds no copy of it to take.
+            Err(_) if self.run.entity(id).is_none() => return Ok(()),
             Err(reason) => {
                 self.problems.push(reason);
                 return Ok(());

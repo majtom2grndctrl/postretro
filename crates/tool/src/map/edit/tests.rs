@@ -160,8 +160,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
     let mut run = Transaction::new(&before);
     let error = run
         .translate_origin(light, far)
-        .err()
-        .expect("an origin past f64 refuses");
+        .expect_err("an origin past f64 refuses");
     assert!(error.contains("largest number"), "{error}");
     assert_eq!(
         run.entity(light).unwrap().property("origin"),
@@ -171,8 +170,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
     run.translate_group(group, far).expect("1e308 is a number");
     let error = run
         .translate_group(group, far)
-        .err()
-        .expect("a transformation past f64 refuses");
+        .expect_err("a transformation past f64 refuses");
     assert!(error.contains("largest number"), "{error}");
     let done = run.finish().expect("the run checks");
     assert!(!done.text.contains("inf"), "{}", done.text);
@@ -183,8 +181,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
     let mut run = Transaction::new(&before);
     let error = run
         .translate_brush(brush, DVec3::new(1e39, 0.0, 0.0), |_| [64, 64])
-        .err()
-        .expect("an offset past f32 refuses");
+        .expect_err("an offset past f32 refuses");
     assert!(error.contains("largest number"), "{error}");
     let done = run.finish().expect("the run checks");
     assert_eq!(done.text, before.print());

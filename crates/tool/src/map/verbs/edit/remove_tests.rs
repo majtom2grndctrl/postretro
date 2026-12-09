@@ -521,6 +521,61 @@ fn resolve_note_in_locked_region_refuses_and_force_flags() {
     assert!(output.stdout.contains("--force-lock"), "{}", output.stdout);
 }
 
+/// A note the run edits and `--resolve` removes is lock-tested once: one
+/// `--force-lock` flag when forced, one refusal line when not.
+#[test]
+fn resolve_lock_tests_a_note_the_run_also_edits_once() {
+    let before = map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[
+                ("classname", "map_region"),
+                ("name", "vault"),
+                ("locked", "1"),
+            ],
+            &[plain([-64.0; 3], [64.0; 3])],
+        ),
+        note(2, "inside", "0 0 0"),
+    ]);
+    for (verb, edit) in [("set", "text=done"), ("move", "0,0,8")] {
+        let bench = Bench::new(&before);
+        let output = bench.run(
+            verb,
+            &[
+                "label:inside",
+                edit,
+                "--resolve",
+                "label:inside",
+                "--force-lock",
+                "--json",
+            ],
+        );
+        ok(&output);
+        assert!(!bench.text().contains("map_note"), "{verb}");
+        let report = json(&output);
+        let flagged = report["notes"]
+            .as_array()
+            .expect("notes")
+            .iter()
+            .filter_map(|note| note.as_str())
+            .filter(|note| note.contains("changed inside"))
+            .count();
+        assert_eq!(flagged, 1, "{verb}: {report}");
+
+        let bench = Bench::new(&before);
+        let output = bench.run(verb, &["label:inside", edit, "--resolve", "label:inside"]);
+        assert_eq!(output.code, 1, "{verb}: {output:?}");
+        assert_eq!(bench.text(), before, "{verb} wrote");
+        assert_eq!(
+            output.stderr.matches("label:inside is in").count(),
+            1,
+            "{verb}: {}",
+            output.stderr
+        );
+    }
+}
+
 #[test]
 fn refs_guard_remove_and_other_carrier() {
     let door = |number: usize, label: &str| {

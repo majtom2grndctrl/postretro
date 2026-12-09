@@ -76,6 +76,8 @@ impl Rigid {
 pub(super) struct Instance {
     pub(super) group: usize,
     pub(super) members: Vec<usize>,
+    /// This instance sits inside another link's instance.
+    inside: bool,
 }
 
 #[derive(Debug)]
@@ -83,8 +85,6 @@ pub(super) struct Link {
     pub(super) id: String,
     /// Some instance sits inside another link, or holds one.
     nested: bool,
-    /// Some instance sits inside another link's instance.
-    inside: bool,
     pub(super) instances: Vec<Instance>,
     /// Per instance, the motion onto the first; solved when first asked.
     proof: OnceCell<Result<Vec<Rigid>, String>>,
@@ -138,12 +138,12 @@ impl Links {
         let mut links = Vec::new();
         let mut places = HashMap::new();
         for (id, roots) in by_id {
-            let mut inside = false;
             let mut nested = false;
             let mut instances = Vec::new();
             for root in roots {
                 let source = view.groups[root].source;
-                inside |= view.enclosing_groups(ObjectId::Group(root)).any(has_link);
+                let inside = view.enclosing_groups(ObjectId::Group(root)).any(has_link);
+                nested |= inside;
                 let mut members = vec![source];
                 for (entity, held) in view.entities.iter().enumerate() {
                     if view
@@ -167,6 +167,7 @@ impl Links {
                 instances.push(Instance {
                     group: root,
                     members,
+                    inside,
                 });
             }
             let link = links.len();
@@ -189,8 +190,7 @@ impl Links {
             }
             links.push(Link {
                 id: id.to_string(),
-                nested: nested || inside,
-                inside,
+                nested,
                 instances,
                 proof: OnceCell::new(),
             });
@@ -216,15 +216,17 @@ impl Links {
     }
 
     /// The link a whole-instance operation on `group` reaches, to prove on
-    /// the result when it proves now. `Err` names the link when the
+    /// the result when it proves now. `Err` names the link when this
     /// instance sits inside another link's instance: the operation is then
-    /// an edit inside that link, which the tool does not mirror.
+    /// an edit inside that outer link, which the tool does not mirror. A
+    /// nested link's instance outside every other link moves or goes alone.
     pub(super) fn touch_instance(&self, document: &Document, group: usize) -> Result<(), String> {
-        let Some(link) = self
-            .links
-            .iter()
-            .position(|link| link.instances.iter().any(|held| held.group == group))
-        else {
+        let Some((link, inside)) = self.links.iter().enumerate().find_map(|(link, held)| {
+            held.instances
+                .iter()
+                .find(|instance| instance.group == group)
+                .map(|instance| (link, instance.inside))
+        }) else {
             return Ok(());
         };
         match self.proof(document, link) {
@@ -232,7 +234,7 @@ impl Links {
                 self.touched.borrow_mut().insert(link);
                 Ok(())
             }
-            Err(reason) if self.links[link].inside => Err(reason),
+            Err(reason) if inside => Err(reason),
             Err(_) => Ok(()),
         }
     }
@@ -367,7 +369,7 @@ fn prove(document: &Document, link: &Link) -> Result<Vec<Rigid>, String> {
 
 /// Whether `motion` carries `copy` onto `original`: the same class, and a
 /// point entity's origin onto the other's. In a link with no brush to
-/// prove its placements, the facing key too.
+/// prove its placements, the facing too.
 fn carries(motion: &Rigid, copy: &Entity, original: &Entity, brushless: bool) -> bool {
     if copy.classname() != original.classname() {
         return false;
@@ -387,39 +389,70 @@ fn carries(motion: &Rigid, copy: &Entity, original: &Entity, brushless: bool) ->
     if (carried - origin(original)).abs().max_element() > ORIGIN_EPSILON {
         return false;
     }
-    if !brushless {
-        return true;
-    }
-    match facing::turned(copy.classname(), &copy.properties, motion.linear) {
-        Ok(None) => facing_keys(copy) == facing_keys(original),
-        // A key the original lacks faces as the class's unturned default.
-        Ok(Some((key, value))) => {
-            let held = original
-                .property(&key)
-                .unwrap_or_else(|| facing::unturned(&key));
-            close_angles(&key, held, &value)
-        }
-        Err(_) => false,
-    }
+    !brushless || faces_alike(motion, copy, original)
 }
 
-fn facing_keys(entity: &Entity) -> Vec<(&str, &str)> {
+/// Whether `motion` turns `copy`'s facing onto `original`'s. A facing key
+/// either side lacks reads as unturned on both, so the answer does not
+/// hang on which instance comes first in the file. The key TrenchBroom
+/// turns is compared after the turn; any other facing key stays as it is.
+fn faces_alike(motion: &Rigid, copy: &Entity, original: &Entity) -> bool {
+    let classname = copy.classname();
+    let mut keys: Vec<String> = [copy, original]
+        .into_iter()
+        .flat_map(facing_keys)
+        .map(str::to_string)
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let mut filled = copy.properties.clone();
+    for key in &keys {
+        if copy.property(key).is_none() {
+            filled.push((key.clone(), facing::unturned(key).to_string()));
+        }
+    }
+    let Ok(turned) = facing::turned(classname, &filled, motion.linear) else {
+        return false;
+    };
+    if let Some((key, _)) = &turned
+        && !keys.contains(key)
+    {
+        keys.push(key.clone());
+    }
+    let held = |entity: &Entity, key: &str| -> String {
+        entity
+            .property(key)
+            .unwrap_or_else(|| facing::unturned(key))
+            .to_string()
+    };
+    keys.iter().all(|key| {
+        let carried = match &turned {
+            Some((turned_key, value)) if turned_key == key => value.clone(),
+            _ => held(copy, key),
+        };
+        let wanted = held(original, key);
+        wanted == carried || close_angles(classname, key, &wanted, &carried)
+    })
+}
+
+fn facing_keys(entity: &Entity) -> impl Iterator<Item = &str> {
     entity
         .properties
         .iter()
-        .filter(|(key, _)| facing::is_facing_key(key))
-        .map(|(key, value)| (key.as_str(), value.as_str()))
-        .collect()
+        .map(|(key, _)| key.as_str())
+        .filter(|key| facing::is_facing_key(key))
 }
 
-/// Two values of facing key `key` within a degree, each number, yaw taken
-/// round the circle. An `angle` of -1 or -2 means up or down, not a yaw, so
-/// it matches only itself.
-fn close_angles(key: &str, a: &str, b: &str) -> bool {
+/// Two values of facing key `key` on class `classname` within a degree,
+/// each number, yaw taken round the circle. Where the class reads an
+/// `angle` of -1 or -2 as up or down, not a yaw, that value matches only
+/// itself; a light's `angle` is a yaw, so its -1 is 359.
+fn close_angles(classname: &str, key: &str, a: &str, b: &str) -> bool {
     let numbers = |text: &str| -> Option<Vec<f64>> {
         text.split_whitespace().map(|t| t.parse().ok()).collect()
     };
-    let up_or_down = |value: f64| key == "angle" && (value == -1.0 || value == -2.0);
+    let up_down = key == "angle" && facing::angle_reads_up_or_down(classname);
+    let up_or_down = |value: f64| up_down && (value == -1.0 || value == -2.0);
     match (numbers(a), numbers(b)) {
         (Some(a), Some(b)) if a.len() == b.len() => a.iter().zip(&b).all(|(&x, &y)| {
             if up_or_down(x) || up_or_down(y) {

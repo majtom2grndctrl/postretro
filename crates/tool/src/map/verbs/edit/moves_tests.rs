@@ -5,11 +5,17 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+use glam::DVec3;
+
 use super::Seams;
+use super::linked::Links;
+use super::moves::once_each;
 use super::tests::{Bench, Fixed, json};
 use crate::map::editor::Detection;
+use crate::map::index::Index;
 use crate::map::output::Output;
-use crate::map::test_maps::{cuboid, entity, map, plain, worldspawn};
+use crate::map::test_maps::{cuboid, entity, map, parse, plain, worldspawn};
+use crate::map::view::{ObjectId, Owner};
 
 fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
     let mut keys = vec![
@@ -317,6 +323,70 @@ fn move_takes_each_object_once() {
     assert!(after.contains("( 128 128 144 )"), "{after}");
     assert!(after.contains("( 256 256 272 )"), "{after}");
     assert!(!after.contains("( 128 128 160 )"), "moved twice: {after}");
+}
+
+/// O1 through a mirror: a brush whose brush entity moves, the entity
+/// selected or mirrored, takes the entity's move only. In a three-instance
+/// link of doors, the work holds the second door and its copies, and the
+/// first door's brush and its copies; each door's brush moves once, with
+/// its door. No selection holds a brush without its entity today, since
+/// every term that matches a brush matches its entity, so the work is
+/// built as `move` would build it.
+#[test]
+fn move_once_each_drops_a_brush_whose_entity_moves() {
+    let door = |number: usize, group: &str, min: [f64; 3], max: [f64; 3]| {
+        entity(
+            number,
+            &[("classname", "kinematic_mover"), ("_tb_group", group)],
+            &[plain(min, max)],
+        )
+    };
+    let linked = [("_tb_linked_group_id", "doors")];
+    let text = map(&[
+        worldspawn(&[plain([1024.0; 3], [1088.0; 3])]),
+        group(1, "1", &linked),
+        door(2, "1", [0.0; 3], [64.0; 3]),
+        group(3, "2", &linked),
+        door(4, "2", [256.0, 0.0, 0.0], [320.0, 64.0, 64.0]),
+        group(5, "3", &linked),
+        door(6, "3", [512.0, 0.0, 0.0], [576.0, 64.0, 64.0]),
+    ]);
+    let document = parse(&text);
+    let index = Index::build(&document);
+    let links = Links::of(&index.view);
+    let view = &index.view;
+    let doors: Vec<usize> = (0..view.entities.len())
+        .filter(|&entity| view.entity(entity).classname() == "kinematic_mover")
+        .collect();
+    assert_eq!(doors.len(), 3);
+    let brush_of = |door: usize| ObjectId::Brush(view.entities[door].brushes.start);
+    let world = (0..view.brushes.len())
+        .find(|&brush| view.brushes[brush].owner == Owner::World)
+        .map(ObjectId::Brush)
+        .expect("a world brush");
+    let delta = DVec3::new(0.0, 8.0, 0.0);
+    let work = vec![
+        (ObjectId::Entity(doors[1]), delta),
+        (ObjectId::Entity(doors[0]), delta),
+        (ObjectId::Entity(doors[2]), delta),
+        (brush_of(doors[0]), delta),
+        (brush_of(doors[1]), delta),
+        (brush_of(doors[2]), delta),
+        (world, delta),
+    ];
+    let kept: Vec<ObjectId> = once_each(&index, &links, work)
+        .into_iter()
+        .map(|(object, _)| object)
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ObjectId::Entity(doors[1]),
+            ObjectId::Entity(doors[0]),
+            ObjectId::Entity(doors[2]),
+            world,
+        ]
+    );
 }
 
 /// O1: `group:outer` selects the inner group and the light inside it; the

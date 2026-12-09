@@ -718,8 +718,51 @@ fn linked_whole_inner_instance_inside_an_outer_instance_refuses_naming_it() {
     refuses(&bench, "remove", &["group#2"], &["`link:inner`"]);
 }
 
+/// Raised 256 along z.
+const RAISED: &str = "1 0 0 0 0 1 0 0 0 0 1 256 0 0 0 1";
+
+/// `nested_links` with a third instance of `inner`, `group#5`, outside
+/// every other link and raised 256, its light at 16, 8, 264.
+fn nested_links_with_a_loose_inner() -> String {
+    nested_links()
+        + &group(7, "5", "inner", &[("_tb_transformation", RAISED)], &[])
+        + &light(8, "16 8 264", "5", &[])
+}
+
+/// A nested link refuses per instance: its instance outside every other
+/// link moves and goes whole, alone; one inside an outer instance, and an
+/// edit inside any of its instances, still refuse.
 #[test]
-fn linked_resolve_removes_the_note_from_every_instance() {
+fn linked_whole_inner_instance_outside_every_other_link_moves_and_goes() {
+    let before = nested_links_with_a_loose_inner();
+    let bench = Bench::new(&before);
+    ok(&bench.run("move", &["group#5", "0,0,8"]));
+    assert_eq!(
+        values(&bench.text(), "light", "origin"),
+        some(&["16 8 8", "16 8 8", "16 8 272"])
+    );
+
+    let bench = Bench::new(&before);
+    ok(&bench.run("remove", &["group#5"]));
+    assert_eq!(
+        values(&bench.text(), "light", "origin"),
+        some(&["16 8 8", "16 8 8"])
+    );
+
+    let bench = Bench::new(&before);
+    refuses(&bench, "move", &["group#2", "0,0,8"], &["`link:inner`"]);
+    refuses(&bench, "remove", &["group#2"], &["`link:inner`"]);
+    refuses(
+        &bench,
+        "set",
+        &["light@16,8,264", "light=200"],
+        &["`link:inner` nests"],
+    );
+}
+
+/// `rooms` with a light holding `light` 100 and a `map_note` in each
+/// instance; the first instance's note is at 32, 8, 8.
+fn noted_rooms() -> String {
     let note = |number: usize, origin: &str, group: &str| {
         entity(
             number,
@@ -732,7 +775,7 @@ fn linked_resolve_removes_the_note_from_every_instance() {
             &[],
         )
     };
-    let before = map(&[
+    map(&[
         worldspawn(&[]),
         group(1, "1", "room", &[], &[plain([0.0; 3], [64.0, 32.0, 16.0])]),
         light(2, "16 8 8", "1", &[("light", "100")]),
@@ -755,7 +798,12 @@ fn linked_resolve_removes_the_note_from_every_instance() {
         ),
         light(8, "-528 8 8", "3", &[("light", "100")]),
         note(9, "-544 8 8", "3"),
-    ]);
+    ])
+}
+
+#[test]
+fn linked_resolve_removes_the_note_from_every_instance() {
+    let before = noted_rooms();
     assert!(proves(&before));
     let bench = Bench::new(&before);
     ok(&bench.run(
@@ -765,6 +813,21 @@ fn linked_resolve_removes_the_note_from_every_instance() {
     let after = bench.text();
     assert!(values(&after, "map_note", "origin").is_empty(), "{after}");
     assert_eq!(values(&after, "light", "light"), some(&["200"; 3]));
+    assert!(proves(&after), "{after}");
+}
+
+/// O3 with a whole instance: removing the instance takes the named note,
+/// and `--resolve` still takes its copy from every other instance.
+#[test]
+fn linked_resolve_of_a_note_in_a_removed_instance_removes_its_copies() {
+    let bench = Bench::new(&noted_rooms());
+    ok(&bench.run("remove", &["group#1", "--resolve", "map_note@32,8,8"]));
+    let after = bench.text();
+    assert!(values(&after, "map_note", "origin").is_empty(), "{after}");
+    assert_eq!(
+        values(&after, "light", "origin"),
+        some(&["504 16 8", "-528 8 8"])
+    );
     assert!(proves(&after), "{after}");
 }
 
@@ -1016,5 +1079,62 @@ fn linked_json_report_lists_every_mirrored_copy() {
         assert_eq!(entry["keys"][0]["key"], "light", "{report}");
         assert_eq!(entry["keys"][0]["old"], "100", "{report}");
         assert_eq!(entry["keys"][0]["new"], "200", "{report}");
+    }
+}
+
+/// Link `lamps` holding one light per instance: `authored` at 16, 8, 8 as
+/// authored, and `turned` at 504, 16, 8, turned a quarter to x 512. The
+/// turned instance comes first in the file when `turned_first`, so it is
+/// the reference the other is proved against.
+fn lit_lamps(authored: &[(&str, &str)], turned: &[(&str, &str)], turned_first: bool) -> String {
+    let (authored_at, turned_at) = if turned_first { (3, 1) } else { (1, 3) };
+    let mut instances = [
+        (
+            authored_at,
+            point_group(authored_at, "1", None) + &light(authored_at + 1, "16 8 8", "1", authored),
+        ),
+        (
+            turned_at,
+            point_group(turned_at, "2", Some(TURNED))
+                + &light(turned_at + 1, "504 16 8", "2", turned),
+        ),
+    ];
+    instances.sort_by_key(|&(at, _)| at);
+    let mut entities = vec![worldspawn(&[])];
+    entities.extend(instances.into_iter().map(|(_, text)| text));
+    map(&entities)
+}
+
+/// O9: a facing key one instance lacks reads as unturned there, whichever
+/// instance comes first. A light facing yaw 0 with no `mangle`, turned a
+/// quarter, faces yaw 90: `mangle` "90 0 0".
+#[test]
+fn linked_point_only_absent_facing_key_proves_in_either_file_order() {
+    for turned_first in [false, true] {
+        let text = lit_lamps(&[], &[("mangle", "90 0 0")], turned_first);
+        assert!(proves(&text), "turned first: {turned_first}: {text}");
+        let bench = Bench::new(&text);
+        ok(&bench.run("set", &["light@16,8,8", "light=200"]));
+        assert_eq!(
+            values(&bench.text(), "light", "light"),
+            some(&["200", "200"]),
+            "turned first: {turned_first}"
+        );
+    }
+    // A copy facing elsewhere still refuses, in either order.
+    for turned_first in [false, true] {
+        let text = lit_lamps(&[], &[("mangle", "180 0 0")], turned_first);
+        assert!(!proves(&text), "turned first: {turned_first}: {text}");
+    }
+}
+
+/// A light's `angle` holds a yaw only, so its -1 is 359: the turned copy's
+/// 89 carries back to 359 and proves. A class that reads -1 as up keeps
+/// refusing (`linked_point_only_up_angle_matches_only_up`).
+#[test]
+fn linked_point_only_light_angle_minus_one_is_a_yaw() {
+    for turned_first in [false, true] {
+        let text = lit_lamps(&[("angle", "-1")], &[("angle", "89")], turned_first);
+        assert!(proves(&text), "turned first: {turned_first}: {text}");
     }
 }

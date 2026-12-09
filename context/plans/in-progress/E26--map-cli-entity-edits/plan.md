@@ -12,6 +12,9 @@ Source under `crates/` and `sdk/` is unchanged since the brief's `read at` (18ad
 - research.md §Where the code stands: the translator's warnings are `log::warn!`. The tool installs no logger (`crates/tool/src/main.rs`), so they already reach no output; "not reported" holds without a filter. A test pins it (Light check row 5).
 - research.md §Lock test: `meta/mod.rs` `brush_regions` is a field of `Meta`, built in `Meta::of`, not a function; `Solid::holds` (`geometry.rs`) counts a point on the surface as inside, which the "on a locked region's face refuses" row relies on.
 
+## Environment notes
+- This container runs tests as root, which can open a mode-0444 file for writing, so `a_read_only_map_is_refused_and_left_as_it_was` fails here before any change. `save.rs` detects read-only by a failed open. Task 5 also checks the mode bits, so Edit model 7 holds for root too.
+
 ## Delegated answers
 - How TrenchBroom 2026.2 rotates `angle`, `angles` and `mangle` on a transformed clone — `lib/TbMdlLib/src/EntityRotation.cpp` (`entityRotationInfo`, `applyEntityRotation`) and `Entity::transform`, read at tag `v2026.2`. The rule, which the Style module implements and the facing row tests:
   - Facing changes only when the transform's linear part is not exactly identity (`Entity::transform`); a pure translation never rewrites a facing key. `updateAnglePropertyAfterTransform` defaults true and PostRetro's `GameConfig.cfg` cannot turn it off (2026.2 reads only `scaleExpression` and `setDefaultProperties` into `EntityPropertyConfig`).
@@ -128,7 +131,7 @@ Locks rows 1–16 and Linked groups rows 1–12 keep the brief's text; each gets
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Record `merge-brushes` splice-path output for every fixture its tests use, committed beside the fixtures, before any edit-model change | integrating executor | — | |
+| 1 | Record `merge-brushes` splice-path output for every fixture its tests use, committed beside the fixtures, before any edit-model change | integrating executor | — | done: `merge/golden.rs` checks every test's `merge` against `tests/fixtures/map/merge-golden.tsv` (237 cases: every dev map with and without `--linked-groups`, plus each merge test's map); `merge_matches_recorded_splice_output_on_every_dev_map` |
 | 2 | Lossless tree: entity, key, brush, face, comment, header and between-text nodes, each holding its source text; serialiser printing clean nodes verbatim. Round-trip every dev map and tool fixture (Edit model 1). Tests the riskiest premise | integrating executor | 1 | |
 | 3 | Move `merge-brushes` onto the tree: `rewrite` mutates nodes, `verify` reads node text, `show.rs` `surface_text` reads the face node; retire `map/edit.rs`; grep gate (Edit model 2, 5) | integrating executor | 2 | |
 | 4 | Split `map/verbs/mod.rs` along read and edit verbs, behaviour-preserving, own commit | integrating executor | 3 | |

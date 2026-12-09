@@ -1132,3 +1132,44 @@ fn the_report_says_why_unresolved_groups_were_left_alone() {
          the file does not resolve (duplicate group id, parent loop)\n"
     );
 }
+
+// --- Recorded splice-path output ---
+
+fn dev_maps() -> Vec<std::path::PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/maps");
+    let mut maps = Vec::new();
+    let mut pending = vec![root];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("dev maps are readable") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "autosave") {
+                    pending.push(path);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "map") {
+                maps.push(path);
+            }
+        }
+    }
+    maps.sort();
+    maps
+}
+
+/// Every dev map, merged with and without linked groups, writes the bytes
+/// the splice path wrote; `merge` itself checks each test's own maps.
+#[test]
+fn merge_matches_recorded_splice_output_on_every_dev_map() {
+    let maps = dev_maps();
+    assert!(maps.len() > 50, "found only {} dev maps", maps.len());
+    let recording = std::env::var_os("POSTRETRO_MERGE_GOLDEN_RECORD").is_some();
+    assert!(
+        recording || super::golden::recorded_cases() >= 2 * maps.len(),
+        "the record holds fewer cases than the dev maps alone"
+    );
+    for path in maps {
+        let text = std::fs::read_to_string(&path).expect("a dev map reads");
+        for linked_groups in [false, true] {
+            let _ = merge(&parse(&text), linked_groups);
+        }
+    }
+}

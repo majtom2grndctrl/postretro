@@ -14,6 +14,8 @@ use super::scope::{Scope, Selection};
 mod args;
 #[cfg(test)]
 mod command_tests;
+#[cfg(test)]
+mod golden;
 mod linked;
 mod pool;
 mod report;
@@ -95,6 +97,17 @@ pub(crate) struct Merged {
 /// linked groups only with `linked_groups`, and then every instance of a
 /// link id changes alike or none does.
 pub(crate) fn merge(document: &Document, linked_groups: bool) -> Result<Merged, String> {
+    let result = merge_unobserved(document, linked_groups);
+    #[cfg(test)]
+    golden::observe(
+        document.text(),
+        linked_groups,
+        &result.as_ref().map(|merged| merged.text.clone()).map_err(Clone::clone),
+    );
+    result
+}
+
+fn merge_unobserved(document: &Document, linked_groups: bool) -> Result<Merged, String> {
     let plan = Plan::of(document, linked_groups);
     let text = plan.apply(document)?;
     let mut report = plan.report.clone();

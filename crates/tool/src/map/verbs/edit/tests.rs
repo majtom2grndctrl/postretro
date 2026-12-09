@@ -714,41 +714,6 @@ fn edit_json_lists_a_lost_write_among_its_warnings() {
 }
 
 #[test]
-fn resolve_refuses_a_note_the_run_also_changes() {
-    let before = map(&[worldspawn(&[]), note(1, "fix_me", "0 0 96")]);
-    let bench = Bench::new(&before);
-    for (verb, args) in [
-        (
-            "move",
-            &["label:fix_me", "0,0,8", "--resolve", "label:fix_me"][..],
-        ),
-        (
-            "set",
-            &[
-                "label:fix_me",
-                "text=done",
-                "--undeclared",
-                "--resolve",
-                "label:fix_me",
-            ][..],
-        ),
-    ] {
-        let output = bench.run(verb, args);
-        assert_refused_unchanged(
-            &bench,
-            &before,
-            &output,
-            &["--resolve removes label:fix_me", "also changes"],
-        );
-        assert!(
-            !output.stderr.contains("internal error"),
-            "{verb}: {}",
-            output.stderr
-        );
-    }
-}
-
-#[test]
 fn an_option_selection_refusal_joins_the_runs_other_problems() {
     let before = lights(&[("0 0 64", &[])]);
     let bench = Bench::new(&before);

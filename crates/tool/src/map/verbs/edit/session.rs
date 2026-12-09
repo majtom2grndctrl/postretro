@@ -199,22 +199,6 @@ impl<'a> Session<'a> {
         let notes: Vec<ObjectId> = std::iter::once(object)
             .chain(copies.into_iter().map(|(copy, _)| copy))
             .collect();
-        let changed = notes.iter().copied().find(|&note| {
-            let id = entity_node(&self.index, note).expect("a note's copy is an entity");
-            let read = self.run.before.entities.iter().find(|held| held.id == id);
-            match (read, self.run.entity(id)) {
-                (Some(read), Some(working)) => read.properties != working.properties,
-                _ => false,
-            }
-        });
-        if let Some(note) = changed {
-            self.problems.push(format!(
-                "--resolve removes {}, which this run also changes; resolve it in a run \
-                 of its own",
-                self.describe(note)
-            ));
-            return Ok(());
-        }
         for object in notes {
             let id = entity_node(&self.index, object).expect("a note's copy is an entity");
             if self.run.entity(id).is_some() {

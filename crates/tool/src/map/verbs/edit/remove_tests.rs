@@ -391,6 +391,48 @@ fn resolve_removes_note_in_same_write() {
 }
 
 #[test]
+fn resolve_removes_a_note_the_main_operation_also_changes_once() {
+    let before = map(&[worldspawn(&[]), note(1, "fix_me", "0 0 96")]);
+    for (verb, args) in [
+        (
+            "move",
+            &[
+                "label:fix_me",
+                "0,0,8",
+                "--resolve",
+                "label:fix_me",
+                "--json",
+            ][..],
+        ),
+        (
+            "set",
+            &[
+                "label:fix_me",
+                "text=done",
+                "--resolve",
+                "label:fix_me",
+                "--json",
+            ][..],
+        ),
+    ] {
+        let bench = Bench::new(&before);
+        let output = bench.run(verb, args);
+        ok(&output);
+        let report = json(&output);
+        assert_eq!(
+            descriptors(&report, "removed", "old"),
+            ["label:fix_me"],
+            "{verb}: {report}"
+        );
+        assert!(
+            !bench.text().contains("map_note"),
+            "{verb}: the note is gone"
+        );
+        assert_eq!(report["changed"], serde_json::json!([]), "{verb}: {report}");
+    }
+}
+
+#[test]
 fn resolve_dedupes_and_refuses_non_notes() {
     let before = map(&[
         worldspawn(&[]),

@@ -112,6 +112,9 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
             raise_ms: 0,
             block_during_reload: Some(true),
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     };
     let mut slot_b_weapon = test_weapon();

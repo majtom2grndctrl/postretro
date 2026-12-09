@@ -1,10 +1,12 @@
 // Data-context descriptors: weapon/health/ai descriptors.
 // See: context/lib/scripting.md
 
+mod attack_mode;
 mod health;
 mod projectile_validation;
 mod weapon_validation;
 
+pub use attack_mode::{AttackModeDescriptor, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS};
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
 
 use glam::{Quat, Vec3};
@@ -16,13 +18,6 @@ use crate::data_descriptors::{
     DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor,
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FireMode {
-    Semi,
-    Auto,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -466,6 +461,42 @@ pub struct WeaponDescriptor {
     /// belongs to the commit gate, so the component retains this unresolved.
     #[serde(default, rename = "blockDuringReload")]
     pub block_during_reload: Option<bool>,
+    /// Attack modes this weapon offers, in index order; empty offers none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<AttackModeDescriptor>,
+    /// The mode a fresh instance starts in; the first listed when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_mode: Option<String>,
+    /// Hold on new starts after an applied selection, beside recovery.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub mode_switch_ms: u32,
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+impl WeaponDescriptor {
+    /// Index of the mode a fresh instance starts in, or `None` without modes.
+    pub fn default_mode_index(&self) -> Option<u8> {
+        if self.modes.is_empty() {
+            return None;
+        }
+        let index = self
+            .default_mode
+            .as_deref()
+            .and_then(|name| self.modes.iter().position(|mode| mode.name == name))
+            .unwrap_or(0);
+        Some(index as u8)
+    }
+
+    /// Index of the listed mode named `name`.
+    pub fn mode_index(&self, name: &str) -> Option<u8> {
+        self.modes
+            .iter()
+            .position(|mode| mode.name == name)
+            .map(|index| index as u8)
+    }
 }
 
 /// Sound keys for a weapon's events. Every field is optional; an absent one
@@ -591,6 +622,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }
     }
 

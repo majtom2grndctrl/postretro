@@ -804,6 +804,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     }
 
@@ -941,6 +944,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: Some(TouchableDescriptor { mode, radius }),
             mesh: Some(MeshDescriptor {
@@ -1650,6 +1656,7 @@ mod tests {
                     ordinal: 1,
                     due_tick: 20,
                     charge: 0.5,
+                    mode: None,
                 };
                 weapon.state = if charging {
                     WieldableState::Charging(cursor)
@@ -2984,6 +2991,7 @@ mod tests {
             ordinal: 1,
             due_tick: 20,
             charge: 1.0,
+            mode: None,
         };
         before.state = WieldableState::Executing(cursor);
         before.cooldown_remaining_ms = 87.0;

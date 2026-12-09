@@ -11,11 +11,13 @@ use crate::components::weapon_resource::{
 };
 use crate::components::wieldable_state::WieldableState;
 
+mod attack_modes;
 mod reload_feedback;
 use crate::data_descriptors::{
     KnockbackDescriptor, ProjectileDescriptor, ReloadStyle, ResolutionMode, SplashDescriptor,
     WeaponDescriptor, WeaponResource,
 };
+pub use attack_modes::EffectiveMode;
 #[cfg(test)]
 use reload_feedback::RELOAD_FEEDBACK_STREAM_CAPACITY;
 pub use reload_feedback::{
@@ -47,6 +49,10 @@ pub struct EffectiveStats<'a> {
     pub spread_degrees: f32,
     pub range: f32,
     pub primary: &'a postretro_foundation::WeaponActivationDescriptor,
+    pub secondary: Option<&'a postretro_foundation::WeaponActivationDescriptor>,
+    /// The attack mode these stats resolve, `None` on a weapon without modes.
+    pub mode: Option<EffectiveMode<'a>>,
+    pub mode_switch_ms: u32,
     pub resolution: ResolutionMode,
     pub projectile: Option<&'a ProjectileDescriptor>,
     pub splash: Option<&'a SplashDescriptor>,
@@ -94,6 +100,15 @@ pub struct WeaponComponent {
     pub secondary: Option<std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>>,
     #[serde(skip)]
     pub activation_programs: postretro_foundation::WeaponActivationPrograms,
+    /// The attack modes this weapon lists, in index order; empty lists none.
+    #[serde(default)]
+    pub attack_modes: std::sync::Arc<[postretro_foundation::InstalledAttackMode]>,
+    /// This instance's applied mode, an index into `attack_modes`; `None` exactly
+    /// when the weapon lists no modes.
+    #[serde(default)]
+    pub applied_mode: Option<u8>,
+    #[serde(default)]
+    pub mode_switch_ms: u32,
     pub damage: f32,
     #[serde(default)]
     pub knockback: Option<KnockbackDescriptor>,
@@ -203,10 +218,12 @@ impl WeaponComponent {
     /// component restore. Normal tick-time component clones already share them.
     pub fn ensure_activation_programs(&mut self) {
         if !self.activation_programs.is_installed() {
-            self.activation_programs = postretro_foundation::WeaponActivationPrograms::install(
-                &self.primary,
-                self.secondary.as_deref(),
-            );
+            self.activation_programs =
+                postretro_foundation::WeaponActivationPrograms::install_with_modes(
+                    &self.primary,
+                    self.secondary.as_deref(),
+                    &self.attack_modes,
+                );
         }
     }
     pub fn from_descriptor(desc: &WeaponDescriptor) -> Self {
@@ -220,6 +237,7 @@ impl WeaponComponent {
         let ammo = ammo_tuning(desc);
         let magazine = ammo.as_ref().map_or(0, |ammo| ammo.capacity);
         let (heat, cell) = fresh_heat_cell(desc);
+        let attack_modes = postretro_foundation::InstalledAttackMode::table(desc);
         Self {
             descriptor_identity: canonical_name.unwrap_or("weapon.unknown").into(),
             activation_clock: 0,
@@ -228,10 +246,14 @@ impl WeaponComponent {
             sounds: desc.sounds.clone().map(std::sync::Arc::new),
             primary: std::sync::Arc::new(desc.primary.clone()),
             secondary: desc.secondary.clone().map(std::sync::Arc::new),
-            activation_programs: postretro_foundation::WeaponActivationPrograms::install(
+            activation_programs: postretro_foundation::WeaponActivationPrograms::install_with_modes(
                 &desc.primary,
                 desc.secondary.as_ref(),
+                &attack_modes,
             ),
+            attack_modes,
+            applied_mode: desc.default_mode_index(),
+            mode_switch_ms: desc.mode_switch_ms,
             damage: desc.damage,
             pellet_count: desc.pellet_count,
             spread_degrees: desc.spread_degrees,
@@ -257,11 +279,7 @@ impl WeaponComponent {
             secondary_press_held_over_gate: false,
             release_held_over_gate: None,
             credit_source: resolve_credit_source(desc, canonical_name),
-            damage_type: desc
-                .damage_type
-                .as_ref()
-                .and_then(|handle| handle.handle("weapon.damageType").ok())
-                .map(|handle| std::sync::Arc::from(handle.name())),
+            damage_type: weapon_damage_type(desc),
             ammo,
             magazine,
             heat,
@@ -278,23 +296,40 @@ impl WeaponComponent {
         }
     }
 
+    /// Stats resolved in this instance's applied mode.
     pub fn effective(&self) -> EffectiveStats<'_> {
+        self.effective_in(self.applied_mode)
+    }
+
+    /// Stats resolved in `mode`, an index into `attack_modes`: the mode's lane
+    /// actions, reach scale, damage type and projectile over the weapon's own.
+    /// Augments, when built, compose on these mode-resolved stats.
+    pub fn effective_in(&self, mode: Option<u8>) -> EffectiveStats<'_> {
+        let installed = self.attack_mode(mode);
+        let resolved = attack_modes::resolve(self, installed);
         EffectiveStats {
             damage: self.damage,
             pellet_count: self.pellet_count,
             spread_degrees: self.spread_degrees,
-            range: self.range,
-            primary: &self.primary,
-            resolution: self.resolution,
-            projectile: self.projectile.as_ref(),
-            splash: self.splash.as_ref(),
+            range: self.range * resolved.range_scale,
+            primary: resolved.primary,
+            secondary: resolved.secondary,
+            mode: installed.map(|(index, mode)| EffectiveMode {
+                index,
+                name: &mode.name,
+                label: &mode.label,
+            }),
+            mode_switch_ms: self.mode_switch_ms,
+            resolution: resolved.resolution,
+            projectile: resolved.projectile,
+            splash: resolved.splash,
             knockback: self.knockback,
             muzzle_offset: self.muzzle_offset,
             lower_ms: self.lower_ms,
             raise_ms: self.raise_ms,
             block_during_reload: self.block_during_reload,
             credit_source: &self.credit_source,
-            damage_type: self.damage_type.as_deref(),
+            damage_type: resolved.damage_type,
             ammo: self.ammo.as_ref().map(|ammo| EffectiveAmmoStats {
                 ammo_type: &ammo.ammo_type,
                 capacity: ammo.capacity,
@@ -352,10 +387,20 @@ impl WeaponComponent {
         self.sounds = desc.sounds.clone().map(std::sync::Arc::new);
         self.primary = std::sync::Arc::new(desc.primary.clone());
         self.secondary = desc.secondary.clone().map(std::sync::Arc::new);
-        self.activation_programs = postretro_foundation::WeaponActivationPrograms::install(
-            &desc.primary,
-            desc.secondary.as_ref(),
-        );
+        let previous_mode = self
+            .attack_mode(self.applied_mode)
+            .map(|(_, mode)| mode.name.clone());
+        self.attack_modes = postretro_foundation::InstalledAttackMode::table(desc);
+        self.applied_mode =
+            attack_modes::keep_listed_mode(desc, &self.attack_modes, previous_mode.as_deref());
+        self.mode_switch_ms = desc.mode_switch_ms;
+        self.damage_type = weapon_damage_type(desc);
+        self.activation_programs =
+            postretro_foundation::WeaponActivationPrograms::install_with_modes(
+                &desc.primary,
+                desc.secondary.as_ref(),
+                &self.attack_modes,
+            );
         self.resolution = desc.resolution;
         self.projectile = desc.projectile.clone();
         self.splash = desc.splash.clone();
@@ -386,6 +431,13 @@ pub(super) fn ammo_tuning(desc: &WeaponDescriptor) -> Option<WeaponAmmoTuning> {
         }),
         WeaponResource::Heat(_) | WeaponResource::Cell(_) => None,
     }
+}
+
+fn weapon_damage_type(desc: &WeaponDescriptor) -> Option<std::sync::Arc<str>> {
+    desc.damage_type
+        .as_ref()
+        .and_then(|handle| handle.handle("weapon.damageType").ok())
+        .map(|handle| std::sync::Arc::from(handle.name()))
 }
 
 fn resolve_credit_source(desc: &WeaponDescriptor, canonical_name: Option<&str>) -> String {
@@ -455,6 +507,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }
     }
 

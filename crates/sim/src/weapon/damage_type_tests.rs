@@ -74,7 +74,7 @@ fn hitscan_impacts_carry_their_weapons_damage_type() {
             ),
         )
         .unwrap();
-    let mut weapon = weapon_component(FireMode::Semi, 0.0);
+    let mut weapon = weapon_component(ActivationTrigger::Press, 0.0);
     weapon.pellet_count = 3;
     weapon.damage_type = Some(Arc::from("heavy"));
     let events = shot(&registry, &mut weapon);
@@ -87,7 +87,7 @@ fn hitscan_impacts_carry_their_weapons_damage_type() {
         assert_eq!(payload.damage_type, Some(0));
     }
     // A weapon naming no type leaves the payload untyped for the default.
-    let mut plain = weapon_component(FireMode::Semi, 0.0);
+    let mut plain = weapon_component(ActivationTrigger::Press, 0.0);
     let events = shot(&registry, &mut plain);
     assert!(!events.impacts.is_empty());
     for impact in &events.impacts {
@@ -101,7 +101,7 @@ fn hitscan_impacts_carry_their_weapons_damage_type() {
 #[test]
 fn projectile_launches_freeze_their_weapons_damage_type() {
     let registry = registry_with_heavy();
-    let mut weapon = weapon_component(FireMode::Semi, 0.0);
+    let mut weapon = weapon_component(ActivationTrigger::Press, 0.0);
     weapon.resolution = ResolutionMode::Projectile;
     weapon.projectile = Some(postretro_foundation::ProjectileDescriptor {
         ghost: false,

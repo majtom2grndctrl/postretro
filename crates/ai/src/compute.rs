@@ -813,6 +813,7 @@ pub(super) fn evaluate(
                                 request: WeaponAttackRequest {
                                     canonical_weapon: resolved.canonical_weapon_name().to_string(),
                                     attack_name: name.clone(),
+                                    mode: resolved.mode(),
                                     clip_moment: moment == clip_clock::Moment::Reached,
                                 },
                             },

@@ -1004,6 +1004,7 @@ mod guard_attack_turn_read_tests {
                 sound: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]);
         let guard = |name: &str| {

@@ -209,6 +209,7 @@ fn test_graph_with(detection_range: f32, aggro_range: f32) -> BehaviorGraphDescr
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: Some(TEST_ATTACK_RANGE),
@@ -4619,6 +4620,7 @@ fn attacks_fired_in_activity_rotates_on_the_tick_after_a_successful_entry_fire()
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: Some(TEST_ATTACK_RANGE),
@@ -7670,6 +7672,7 @@ fn pursuit_graph() -> BehaviorGraphDescriptor {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: None,
@@ -7838,6 +7841,7 @@ fn target_died_latch_becomes_visible_after_a_same_ai_tick_kill_and_sweep() {
             queue_range: None,
             damage_type: None,
             draws: None,
+            mode: None,
         },
     );
 
@@ -8130,6 +8134,7 @@ fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once()
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: None,
@@ -8834,6 +8839,7 @@ fn legacy_reference_behavior_graph() -> BehaviorGraphDescriptor {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             ),
             (
@@ -8849,6 +8855,7 @@ fn legacy_reference_behavior_graph() -> BehaviorGraphDescriptor {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             ),
         ]),
@@ -9335,6 +9342,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
             queue_range: None,
             damage_type: None,
             draws: Some(draws),
+            mode: None,
         };
     let strolling = |motion: MotionVerb| BehaviorActivityDescriptor {
         speed: Some(STROLL),
@@ -9606,6 +9614,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
                         "name": "corrosive",
                     }))),
                     draws: None,
+                    mode: None,
                 },
             ),
         ]),
@@ -10621,6 +10630,7 @@ fn attack_cooldown_fact_uses_the_pretransition_attack_and_zero_for_nonattack_sta
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             ),
             (
@@ -10636,6 +10646,7 @@ fn attack_cooldown_fact_uses_the_pretransition_attack_and_zero_for_nonattack_sta
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             ),
         ]),
@@ -11092,6 +11103,7 @@ fn standing_attack_graph() -> BehaviorGraphDescriptor {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: None,
@@ -11114,6 +11126,7 @@ fn standing_projectile_attack_graph(weapon_name: &str) -> BehaviorGraphDescripto
             queue_range: None,
             damage_type: None,
             draws: None,
+            mode: None,
         },
     );
     graph
@@ -11184,6 +11197,9 @@ fn projectile_weapon_descriptor(
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }),
         touchable: None,
         mesh: None,
@@ -11304,6 +11320,7 @@ fn committed_aim_graph(aim_ms: f32, fire_ms: f32) -> BehaviorGraphDescriptor {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: Some(5.0),
@@ -12564,6 +12581,7 @@ fn retained_target_survives_los_loss_and_fire_grace_then_holds() {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: None,
@@ -13028,6 +13046,7 @@ fn retreat_patrol_graph() -> BehaviorGraphDescriptor {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: Some(ATTACK_RANGE),
@@ -13144,6 +13163,7 @@ fn position_goal_states_stay_non_engaged_for_unvalidated_graphs() {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         );
         assert!(matches!(
@@ -13231,6 +13251,7 @@ fn composite_move_to_last_known_suppresses_target_slot_and_action_at_runtime() {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: None,
@@ -14234,4 +14255,86 @@ fn engaged_on(mut brain: BrainComponent, target: EntityId, life: u32) -> BrainCo
     brain.acquired_target = Some(target);
     brain.acquired_target_life = life;
     brain
+}
+
+fn modal_projectile_attack_world(
+    mode: Option<&str>,
+) -> (
+    EntityRegistry,
+    EntityId,
+    EntityId,
+    [EntityTypeDescriptor; 1],
+) {
+    let mut graph = standing_projectile_attack_graph("enemy.modal_rifle");
+    graph.attacks.get_mut("attack").unwrap().mode = mode.map(str::to_string);
+    let mut descriptor = projectile_weapon_descriptor("enemy.modal_rifle", 2.0, 13.0, 300.0);
+    let weapon = descriptor.weapon.as_mut().unwrap();
+    weapon.modes = serde_json::from_value(serde_json::json!([
+        {"name": "near"},
+        {"name": "long", "rangeScale": 2.0,
+         "primary": {"trigger": "press", "recoveryMs": 750.0, "steps": [{"kind": "shot"}]}},
+    ]))
+    .unwrap();
+    let mut registry = EntityRegistry::new();
+    let pawn = spawn_player(&mut registry, Vec3::new(3.0, 0.0, 0.0));
+    let enemy = spawn_enemy(
+        &mut registry,
+        Vec3::ZERO,
+        authored_brain(&graph, "strike"),
+        50.0,
+    );
+    (registry, pawn, enemy, [descriptor])
+}
+
+fn modal_attack_tick(
+    registry: &mut EntityRegistry,
+    runtime: &mut AiRuntime,
+    descriptors: &[EntityTypeDescriptor],
+) -> Vec<Cow<'static, str>> {
+    let result = run_ai_tick_with_navigation_and_impact(
+        registry,
+        runtime,
+        0.016,
+        AiTickInputs {
+            mover_nav: crate::nav::MoverNav::none(),
+            nav_graph: None,
+            collision_world: Some(&CollisionWorld::new()),
+            descriptors,
+            descriptor_generation: 0,
+            factions: &FactionRegistry::default(),
+            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+            clips: None,
+            schedule: Default::default(),
+            cpu: None,
+        },
+        |_| {},
+    );
+    event_addresses(&result.events)
+}
+
+#[test]
+fn npc_attack_fires_its_named_mode_and_its_reach() {
+    // The default mode keeps the weapon's 2 m reach: a target at 3 m is out of range.
+    let (mut registry, _pawn, _enemy, descriptors) = modal_projectile_attack_world(None);
+    let mut runtime = AiRuntime::deciding_every_tick();
+    assert!(modal_attack_tick(&mut registry, &mut runtime, &descriptors).is_empty());
+    assert!(projectile_ids(&registry).is_empty());
+
+    // The `long` mode doubles the reach: the gate passes and the shot flies 4 m.
+    let (mut registry, _pawn, enemy, descriptors) = modal_projectile_attack_world(Some("long"));
+    let mut runtime = AiRuntime::deciding_every_tick();
+    assert_eq!(
+        modal_attack_tick(&mut registry, &mut runtime, &descriptors),
+        vec![ENEMY_ATTACK_EVENT]
+    );
+    let [projectile] = projectile_ids(&registry)[..] else {
+        panic!("the long-mode attack fires one projectile");
+    };
+    let component = registry
+        .get_component::<postretro_entities::components::projectile::ProjectileComponent>(
+            projectile,
+        )
+        .unwrap();
+    assert_eq!(component.owner_pawn, enemy);
+    assert!((component.remaining_range - 4.0).abs() <= EPS);
 }

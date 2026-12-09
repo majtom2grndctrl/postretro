@@ -1,0 +1,113 @@
+// Attack-mode projection for the weapon stat seam: which listed mode applies and
+// what it resolves over the weapon's own values.
+// See: context/lib/entity_model.md §Components (Attack modes)
+
+use postretro_foundation::{
+    InstalledAttackMode, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
+    WeaponActivationDescriptor, WeaponDescriptor, attack_mode_index,
+};
+
+use super::WeaponComponent;
+
+/// The mode a set of effective stats resolves: its list position (from 0), name
+/// and label.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EffectiveMode<'a> {
+    pub index: u8,
+    pub name: &'a str,
+    pub label: &'a str,
+}
+
+pub(super) struct Resolved<'a> {
+    pub primary: &'a WeaponActivationDescriptor,
+    pub secondary: Option<&'a WeaponActivationDescriptor>,
+    pub range_scale: f32,
+    pub resolution: ResolutionMode,
+    pub projectile: Option<&'a ProjectileDescriptor>,
+    pub splash: Option<&'a SplashDescriptor>,
+    pub damage_type: Option<&'a str>,
+}
+
+pub(super) fn resolve<'a>(
+    weapon: &'a WeaponComponent,
+    mode: Option<(u8, &'a InstalledAttackMode)>,
+) -> Resolved<'a> {
+    let Some((_, mode)) = mode else {
+        return Resolved {
+            primary: &weapon.primary,
+            secondary: weapon.secondary.as_deref(),
+            range_scale: 1.0,
+            resolution: weapon.resolution,
+            projectile: weapon.projectile.as_ref(),
+            splash: weapon.splash.as_ref(),
+            damage_type: weapon.damage_type.as_deref(),
+        };
+    };
+    let projectile = mode.projectile.as_ref().or(weapon.projectile.as_ref());
+    Resolved {
+        primary: mode.primary.as_deref().unwrap_or(&weapon.primary),
+        secondary: mode.secondary.as_deref().or(weapon.secondary.as_deref()),
+        range_scale: mode.range_scale,
+        resolution: if mode.projectile.is_some() {
+            ResolutionMode::Projectile
+        } else {
+            weapon.resolution
+        },
+        projectile,
+        splash: if mode.overrides_splash {
+            mode.splash.as_ref()
+        } else {
+            weapon.splash.as_ref()
+        },
+        damage_type: mode
+            .damage_type
+            .as_deref()
+            .or(weapon.damage_type.as_deref()),
+    }
+}
+
+/// The applied mode a replacement table keeps: the previous mode while still
+/// listed, else the default, warning once when a listed name is dropped.
+pub(super) fn keep_listed_mode(
+    desc: &WeaponDescriptor,
+    table: &[InstalledAttackMode],
+    previous: Option<&str>,
+) -> Option<u8> {
+    if table.is_empty() {
+        return None;
+    }
+    if let Some(name) = previous {
+        if let Some(index) = attack_mode_index(table, name) {
+            return Some(index);
+        }
+        log::warn!(
+            "[Weapon] attack mode `{name}` is no longer listed; falling back to the default mode"
+        );
+    }
+    desc.default_mode_index()
+}
+
+impl WeaponComponent {
+    /// The installed mode at `mode`, with its index; `None` without modes.
+    pub fn attack_mode(&self, mode: Option<u8>) -> Option<(u8, &InstalledAttackMode)> {
+        let index = mode?;
+        self.attack_modes
+            .get(usize::from(index))
+            .map(|mode| (index, mode))
+    }
+
+    /// Number of modes this weapon lists.
+    pub fn attack_mode_count(&self) -> usize {
+        self.attack_modes.len()
+    }
+
+    /// Apply the listed mode at `index`; `false`, changing nothing, when the
+    /// weapon lists no mode there or already applies it.
+    pub fn apply_attack_mode(&mut self, index: u8) -> bool {
+        if usize::from(index) >= self.attack_modes.len() || self.applied_mode == Some(index) {
+            return false;
+        }
+        self.applied_mode = Some(index);
+        true
+    }
+}

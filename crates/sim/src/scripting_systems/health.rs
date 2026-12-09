@@ -502,6 +502,7 @@ mod tests {
                     ordinal: 1,
                     due_tick: 20,
                     charge: 0.5,
+                    mode: None,
                 };
                 weapon.state = if charging {
                     WieldableState::Charging(cursor)

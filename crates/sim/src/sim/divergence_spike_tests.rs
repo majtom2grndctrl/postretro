@@ -294,6 +294,9 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
         )
         .expect("weapon component should attach");

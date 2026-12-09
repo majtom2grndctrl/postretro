@@ -15,7 +15,7 @@ use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use postretro_foundation::{
     AwarenessDescriptor, BakedIr, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
     BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram, CURRENT_IR_VERSION, GuardedRow,
-    IrType, ResolutionMode, bind,
+    IrType, bind,
 };
 
 use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
@@ -518,6 +518,7 @@ fn bind_candidate_filter(
 
 #[cfg(test)]
 mod tests {
+    use postretro_foundation::ResolutionMode;
     use std::collections::BTreeMap;
 
     use log::Level;
@@ -552,6 +553,7 @@ mod tests {
             queue_range: None,
             damage_type: None,
             draws: None,
+            mode: None,
         }
     }
 
@@ -659,6 +661,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,

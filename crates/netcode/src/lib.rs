@@ -3476,6 +3476,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -3563,6 +3566,9 @@ mod tests {
             raise_ms: 70,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         };
         let mut live = registry
             .get_component::<WeaponComponent>(weapon_id)
@@ -3999,6 +4005,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     }
 

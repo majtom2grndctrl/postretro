@@ -1298,6 +1298,12 @@ fn validate_attacks(attacks: &BTreeMap<String, AttackParams>) -> Result<(), Desc
             ("cooldownMs", attack.cooldown_ms),
         ];
         if attack.weapon.is_some() {
+            if let Some(mode) = attack.mode.as_deref() {
+                crate::data_descriptors::validate_ascii_identifier(
+                    &format!("components.behavior.attacks.{name}.mode"),
+                    mode,
+                )?;
+            }
             if attack.damage_type.is_some() {
                 return Err(DescriptorError::InvalidShape {
                     reason: format!(
@@ -1313,6 +1319,13 @@ fn validate_attacks(attacks: &BTreeMap<String, AttackParams>) -> Result<(), Desc
                 });
             }
         } else {
+            if attack.mode.is_some() {
+                return Err(DescriptorError::InvalidShape {
+                    reason: format!(
+                        "`components.behavior.attacks.{name}.mode` needs `components.behavior.attacks.{name}.weapon`; only a weapon attack fires a mode"
+                    ),
+                });
+            }
             let damage = attack.damage.ok_or_else(|| DescriptorError::InvalidShape {
                 reason: format!(
                     "`components.behavior.attacks.{name}.damage` is required when `components.behavior.attacks.{name}.weapon` is absent"
@@ -1500,6 +1513,7 @@ mod tests {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             )]),
             engagement_radius: Some(2.0),
@@ -1581,6 +1595,7 @@ mod tests {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]);
 
@@ -1818,6 +1833,7 @@ mod tests {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             ),
             (
@@ -1833,6 +1849,7 @@ mod tests {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             ),
             (
@@ -1848,6 +1865,7 @@ mod tests {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             ),
         ] {

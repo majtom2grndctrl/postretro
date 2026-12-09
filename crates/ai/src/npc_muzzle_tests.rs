@@ -236,6 +236,7 @@ fn rifle_attack() -> AttackParams {
         queue_range: None,
         damage_type: None,
         draws: None,
+        mode: None,
     }
 }
 

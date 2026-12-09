@@ -1064,6 +1064,7 @@ mod tests {
             ordinal: 0,
             due_tick: 20,
             charge: 1.0,
+            mode: None,
         });
         component.magazine = 4;
         component.cooldown_remaining_ms = 87.0;

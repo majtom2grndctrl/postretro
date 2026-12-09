@@ -202,6 +202,9 @@ impl WieldableTuningPayload {
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }
     }
 

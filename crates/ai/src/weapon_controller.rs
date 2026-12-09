@@ -35,6 +35,9 @@ pub(crate) struct WeaponAim {
 pub(crate) struct WeaponAttackRequest {
     pub canonical_weapon: String,
     pub attack_name: String,
+    /// The attack's mode on that weapon; every start applies it, so no mode
+    /// carries between attacks.
+    pub mode: Option<u8>,
     /// Proposed on its clip moment: a held first shot whiffs that moment.
     pub clip_moment: bool,
 }
@@ -295,7 +298,8 @@ impl AiWeaponControllers {
                 .get_mut(&requested.canonical_weapon)
                 .and_then(|weapon| {
                     // Advanced for real and restored whole: the dry run needs
-                    // no copy of the component.
+                    // no copy of the component. The start runs the attack's mode.
+                    weapon.component.applied_mode = requested.mode;
                     let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
                     let advanced = advance_weapon_activation(
                         &mut weapon.component,
@@ -344,6 +348,8 @@ impl AiWeaponControllers {
                 .filter(|_| weapon.component.state.activation_cursor().is_none());
             let mut input = ActivationInput::default();
             if let Some(request) = starts {
+                // An NPC keeps no selection: the start resolves its attack's mode.
+                weapon.component.applied_mode = request.mode;
                 input.initiation = Some(ActivationToken {
                     start_tick: self.tick,
                     lane: ActivationLane::Primary,
@@ -355,12 +361,12 @@ impl AiWeaponControllers {
             // all ordinary minimum, clamp, identity and cancellation rules.
             if let Some(cursor) = weapon.component.state.activation_cursor()
                 && cursor.phase == ActivationPhase::Charging
-                && let Some(timing) = weapon
-                    .component
-                    .activation_programs
-                    .primary
-                    .as_ref()
-                    .and_then(|program| program.timing.charge)
+                && let Some(timing) = crate::weapon::execution::action_program(
+                    &weapon.component,
+                    cursor.mode,
+                    cursor.token.lane,
+                )
+                .and_then(|program| program.timing.charge)
                 && self.tick.wrapping_sub(cursor.token.start_tick) >= timing.full_ticks
             {
                 input.release = Some(ActivationRelease {

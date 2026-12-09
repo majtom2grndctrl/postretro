@@ -107,8 +107,8 @@ mod tests {
         AmmoReserve, EntityId, EntityRegistry, EntityTypeDescriptor, Transform,
     };
     use postretro_foundation::{
-        FireMode, PlacementOffset, PlacementRotation, ProjectileBodyVisual, ProjectileDescriptor,
-        ProjectileVisual, SplashDescriptor, WeaponPlacementDescriptor,
+        ActivationTrigger, PlacementOffset, PlacementRotation, ProjectileBodyVisual,
+        ProjectileDescriptor, ProjectileVisual, SplashDescriptor, WeaponPlacementDescriptor,
     };
     use postretro_net::wire::NetworkId;
     use postretro_scripting_core::reaction_dispatch::ProgressTracker;
@@ -366,6 +366,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -438,6 +441,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }
     }
 
@@ -451,10 +457,10 @@ mod tests {
         let pawn = registry.spawn(Transform::default());
         let outgoing = registry.spawn(Transform::default());
         let incoming = registry.spawn(Transform::default());
-        let mut outgoing_component = gate_weapon_component(FireMode::Semi, 100.0);
+        let mut outgoing_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
         outgoing_component.lower_ms = outgoing_lower_ms;
         outgoing_component.raise_ms = outgoing_raise_ms;
-        let mut incoming_component = gate_weapon_component(FireMode::Semi, 100.0);
+        let mut incoming_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
         incoming_component.lower_ms = incoming_lower_ms;
         incoming_component.raise_ms = incoming_raise_ms;
         registry
@@ -531,7 +537,7 @@ mod tests {
             (WieldableState::Lowering, 9),
             (WieldableState::Raising, 9),
         ] {
-            let mut weapon = gate_weapon_component(FireMode::Semi, 100.0);
+            let mut weapon = gate_weapon_component(ActivationTrigger::Press, 100.0);
             weapon.state = state;
             weapon.state_remaining_ms = existing_remaining_ms;
             weapon.state_total_ms = existing_remaining_ms;
@@ -575,13 +581,14 @@ mod tests {
             let outgoing = registry.spawn(Transform::default());
             let first_target = registry.spawn(Transform::default());
             let second_target = registry.spawn(Transform::default());
-            let mut outgoing_component = gate_weapon_component(FireMode::Semi, 100.0);
+            let mut outgoing_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
             outgoing_component.lower_ms = 20;
             let feedback_tick = outgoing_component.begin_reload_feedback_tick();
             outgoing_component.publish_reload_feedback(ReloadFeedback::Started, feedback_tick);
-            let mut first_target_component = gate_weapon_component(FireMode::Semi, 100.0);
+            let mut first_target_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
             first_target_component.raise_ms = 15;
-            let mut second_target_component = gate_weapon_component(FireMode::Semi, 100.0);
+            let mut second_target_component =
+                gate_weapon_component(ActivationTrigger::Press, 100.0);
             second_target_component.raise_ms = 15;
             registry
                 .set_component(outgoing, outgoing_component)
@@ -694,8 +701,10 @@ mod tests {
     #[test]
     fn o1_lowering_timer_advances_and_expires_through_the_timed_state_predicate() {
         let mut registry = EntityRegistry::new();
-        let (pawn, weapon) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Semi, 100.0));
+        let (pawn, weapon) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let mut component = registry
             .get_component::<WeaponComponent>(weapon)
             .expect("weapon exists")
@@ -741,7 +750,10 @@ mod tests {
             let (pawn, outgoing) = spawn_reload_pair(&mut registry, 10, 8, 10, 0);
             let incoming = registry.spawn(Transform::default());
             registry
-                .set_component(incoming, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(
+                    incoming,
+                    gate_weapon_component(ActivationTrigger::Press, 100.0),
+                )
                 .unwrap();
             let mut outgoing_component = registry
                 .get_component::<WeaponComponent>(outgoing)
@@ -821,7 +833,10 @@ mod tests {
             let (pawn, outgoing) = spawn_reload_pair(&mut registry, 10, 8, 10, 0);
             let incoming = registry.spawn(Transform::default());
             registry
-                .set_component(incoming, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(
+                    incoming,
+                    gate_weapon_component(ActivationTrigger::Press, 100.0),
+                )
                 .unwrap();
             let mut outgoing_component = registry
                 .get_component::<WeaponComponent>(outgoing)
@@ -897,7 +912,10 @@ mod tests {
             let (pawn, weapon) = spawn_reload_pair(&mut registry, 10, 8, 100, 0);
             let target = registry.spawn(Transform::default());
             registry
-                .set_component(target, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(
+                    target,
+                    gate_weapon_component(ActivationTrigger::Press, 100.0),
+                )
                 .unwrap();
             let mut weapon_component = registry
                 .get_component::<WeaponComponent>(weapon)
@@ -943,7 +961,10 @@ mod tests {
             let (pawn, weapon) = spawn_reload_pair(&mut registry, 10, 8, 100, 1);
             let target = registry.spawn(Transform::default());
             registry
-                .set_component(target, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(
+                    target,
+                    gate_weapon_component(ActivationTrigger::Press, 100.0),
+                )
                 .unwrap();
             let mut weapon_component = registry
                 .get_component::<WeaponComponent>(weapon)
@@ -1155,8 +1176,10 @@ mod tests {
     #[test]
     fn o9_fire_held_across_a_switch_allows_auto_but_requires_a_new_semi_press() {
         let mut registry = EntityRegistry::new();
-        let (pawn, auto) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Auto, 100.0));
+        let (pawn, auto) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Hold, 100.0),
+        );
         assert_eq!(
             tick_machine(
                 &mut registry,
@@ -1170,7 +1193,7 @@ mod tests {
             WeaponFireAuthorization::Accepted
         );
 
-        let mut semi = gate_weapon_component(FireMode::Semi, 100.0);
+        let mut semi = gate_weapon_component(ActivationTrigger::Press, 100.0);
         semi.shoot_press_consumed = true;
         let (_, semi_id) = spawn_gate_weapon(&mut registry, semi);
         assert_eq!(
@@ -1332,8 +1355,10 @@ mod tests {
     #[test]
     fn o46_expiry_loop_admits_lowering_and_exits_after_its_repoint_transition() {
         let mut registry = EntityRegistry::new();
-        let (pawn, weapon) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Semi, 100.0));
+        let (pawn, weapon) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let mut component = registry
             .get_component::<WeaponComponent>(weapon)
             .unwrap()
@@ -1361,9 +1386,12 @@ mod tests {
         let origin = registry.spawn(Transform::default());
         let refused = registry.spawn(Transform::default());
         registry
-            .set_component(origin, gate_weapon_component(FireMode::Semi, 100.0))
+            .set_component(
+                origin,
+                gate_weapon_component(ActivationTrigger::Press, 100.0),
+            )
             .unwrap();
-        let mut refused_component = gate_weapon_component(FireMode::Semi, 100.0);
+        let mut refused_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
         refused_component.state = WieldableState::Raising;
         refused_component.state_total_ms = 15;
         refused_component.state_remaining_ms = 11;
@@ -1397,7 +1425,7 @@ mod tests {
         let pawn = registry.spawn(Transform::default());
         let held = registry.spawn(Transform::default());
         let other = registry.spawn(Transform::default());
-        let mut held_component = gate_weapon_component(FireMode::Semi, 100.0);
+        let mut held_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
         held_component.state = WieldableState::Reloading;
         held_component.state_total_ms = 400;
         held_component.state_remaining_ms = 250;
@@ -1405,7 +1433,10 @@ mod tests {
             .set_component(held, held_component.clone())
             .unwrap();
         registry
-            .set_component(other, gate_weapon_component(FireMode::Semi, 100.0))
+            .set_component(
+                other,
+                gate_weapon_component(ActivationTrigger::Press, 100.0),
+            )
             .unwrap();
         let mut inventory = Inventory::default();
         inventory.wieldables[0] = Some(held);
@@ -1432,13 +1463,13 @@ mod tests {
             let pawn = registry.spawn(Transform::default());
             let stale = registry.spawn(Transform::default());
             let live = registry.spawn(Transform::default());
-            let mut lowering = gate_weapon_component(FireMode::Semi, 100.0);
+            let mut lowering = gate_weapon_component(ActivationTrigger::Press, 100.0);
             lowering.state = WieldableState::Lowering;
             lowering.state_total_ms = 20;
             lowering.state_remaining_ms = 10;
             registry.set_component(stale, lowering).unwrap();
             registry
-                .set_component(live, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(live, gate_weapon_component(ActivationTrigger::Press, 100.0))
                 .unwrap();
             let mut inventory = Inventory::default();
             inventory.wieldables[0] = Some(stale);
@@ -1493,10 +1524,16 @@ mod tests {
         let stale_active = registry.spawn(Transform::default());
         let replacement = registry.spawn(Transform::default());
         registry
-            .set_component(stale_active, gate_weapon_component(FireMode::Semi, 100.0))
+            .set_component(
+                stale_active,
+                gate_weapon_component(ActivationTrigger::Press, 100.0),
+            )
             .unwrap();
         registry
-            .set_component(replacement, gate_weapon_component(FireMode::Semi, 100.0))
+            .set_component(
+                replacement,
+                gate_weapon_component(ActivationTrigger::Press, 100.0),
+            )
             .unwrap();
         let mut active_stale_inventory = Inventory::default();
         active_stale_inventory.wieldables[0] = Some(stale_active);
@@ -1509,13 +1546,16 @@ mod tests {
         let target_stale_pawn = registry.spawn(Transform::default());
         let retained_active = registry.spawn(Transform::default());
         let stale_target = registry.spawn(Transform::default());
-        let mut lowering = gate_weapon_component(FireMode::Semi, 100.0);
+        let mut lowering = gate_weapon_component(ActivationTrigger::Press, 100.0);
         lowering.state = WieldableState::Lowering;
         lowering.state_total_ms = 20;
         lowering.state_remaining_ms = 10;
         registry.set_component(retained_active, lowering).unwrap();
         registry
-            .set_component(stale_target, gate_weapon_component(FireMode::Semi, 100.0))
+            .set_component(
+                stale_target,
+                gate_weapon_component(ActivationTrigger::Press, 100.0),
+            )
             .unwrap();
         let mut target_stale_inventory = Inventory::default();
         target_stale_inventory.wieldables[0] = Some(retained_active);
@@ -1556,13 +1596,16 @@ mod tests {
             let pawn = registry.spawn(Transform::default());
             let active = registry.spawn(Transform::default());
             let target = registry.spawn(Transform::default());
-            let mut active_component = gate_weapon_component(FireMode::Semi, 100.0);
+            let mut active_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
             active_component.state = WieldableState::Lowering;
             active_component.state_total_ms = 20;
             active_component.state_remaining_ms = 10;
             registry.set_component(active, active_component).unwrap();
             registry
-                .set_component(target, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(
+                    target,
+                    gate_weapon_component(ActivationTrigger::Press, 100.0),
+                )
                 .unwrap();
             let mut inventory = Inventory::default();
             inventory.wieldables[0] = Some(active);
@@ -1616,15 +1659,21 @@ mod tests {
             let origin = registry.spawn(Transform::default());
             let target = registry.spawn(Transform::default());
             registry
-                .set_component(lowest, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(
+                    lowest,
+                    gate_weapon_component(ActivationTrigger::Press, 100.0),
+                )
                 .unwrap();
-            let mut origin_component = gate_weapon_component(FireMode::Semi, 100.0);
+            let mut origin_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
             origin_component.state = WieldableState::Lowering;
             origin_component.state_total_ms = 20;
             origin_component.state_remaining_ms = 10;
             registry.set_component(origin, origin_component).unwrap();
             registry
-                .set_component(target, gate_weapon_component(FireMode::Semi, 100.0))
+                .set_component(
+                    target,
+                    gate_weapon_component(ActivationTrigger::Press, 100.0),
+                )
                 .unwrap();
             let mut inventory = Inventory::default();
             inventory.wieldables[0] = Some(lowest);
@@ -1697,7 +1746,7 @@ mod tests {
                 let pawn = registry_ref.spawn(Transform::default());
                 let outgoing = registry_ref.spawn(Transform::default());
                 let target = registry_ref.spawn(Transform::default());
-                let mut outgoing_component = gate_weapon_component(FireMode::Semi, 100.0);
+                let mut outgoing_component = gate_weapon_component(ActivationTrigger::Press, 100.0);
                 outgoing_component.lower_ms = 10;
                 outgoing_component.block_during_reload = weapon_override;
                 outgoing_component.state = WieldableState::Reloading;
@@ -1707,7 +1756,10 @@ mod tests {
                     .set_component(outgoing, outgoing_component)
                     .unwrap();
                 registry_ref
-                    .set_component(target, gate_weapon_component(FireMode::Semi, 100.0))
+                    .set_component(
+                        target,
+                        gate_weapon_component(ActivationTrigger::Press, 100.0),
+                    )
                     .unwrap();
                 let mut inventory = Inventory::default();
                 inventory.wieldables[0] = Some(outgoing);
@@ -1763,8 +1815,10 @@ mod tests {
     #[test]
     fn semi_weapon_fires_once_per_press() {
         let mut registry = EntityRegistry::new();
-        let (pawn, weapon) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Semi, 100.0));
+        let (pawn, weapon) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Press, 100.0),
+        );
 
         assert_eq!(
             tick_machine(
@@ -1819,8 +1873,10 @@ mod tests {
     #[test]
     fn auto_weapon_fires_repeatedly_when_held_after_cooldown() {
         let mut registry = EntityRegistry::new();
-        let (pawn, weapon) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Auto, 30.0));
+        let (pawn, weapon) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Hold, 30.0),
+        );
 
         assert_eq!(
             tick_machine(
@@ -1865,7 +1921,7 @@ mod tests {
         let mut registry = EntityRegistry::new();
         let (pawn, weapon_id) = spawn_gate_weapon(
             &mut registry,
-            gate_ammo_weapon_component(FireMode::Semi, 100.0, 2, 3),
+            gate_ammo_weapon_component(ActivationTrigger::Press, 100.0, 2, 3),
         );
         let command = fire_command(true, true);
         let result = tick_machine(&mut registry, Some(pawn), weapon_id, false, &command, 0.0);
@@ -1896,7 +1952,7 @@ mod tests {
     #[test]
     fn empty_auto_weapon_emits_once_per_fire_interval() {
         let mut registry = EntityRegistry::new();
-        let mut component = gate_ammo_weapon_component(FireMode::Auto, 100.0, 1, 1);
+        let mut component = gate_ammo_weapon_component(ActivationTrigger::Hold, 100.0, 1, 1);
         component.magazine = 0;
         let (pawn, weapon) = spawn_gate_weapon(&mut registry, component);
 
@@ -1938,7 +1994,7 @@ mod tests {
     #[test]
     fn reload_in_flight_silently_blocks_without_cancelling_or_spending() {
         let mut registry = EntityRegistry::new();
-        let mut component = gate_ammo_weapon_component(FireMode::Semi, 100.0, 12, 2);
+        let mut component = gate_ammo_weapon_component(ActivationTrigger::Press, 100.0, 12, 2);
         component.state = WieldableState::Reloading;
         component.state_remaining_ms = 450;
         component.state_total_ms = 900;
@@ -2064,8 +2120,10 @@ mod tests {
     #[test]
     fn resourceless_weapon_fires_without_magazine_gating_or_consumption() {
         let mut registry = EntityRegistry::new();
-        let (pawn, weapon) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Semi, 100.0));
+        let (pawn, weapon) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Press, 100.0),
+        );
 
         let result = tick_machine(
             &mut registry,
@@ -2086,7 +2144,7 @@ mod tests {
         let mut registry = EntityRegistry::new();
         let (pawn, weapon_id) = spawn_gate_weapon(
             &mut registry,
-            gate_ammo_weapon_component(FireMode::Semi, 100.0, 12, 2),
+            gate_ammo_weapon_component(ActivationTrigger::Press, 100.0, 12, 2),
         );
         let command = fire_command(true, true);
         let result = tick_machine(&mut registry, Some(pawn), weapon_id, false, &command, 0.0);
@@ -2118,7 +2176,7 @@ mod tests {
         let mut registry = EntityRegistry::new();
         let (pawn, weapon_id) = spawn_gate_weapon(
             &mut registry,
-            gate_ammo_weapon_component(FireMode::Semi, 100.0, 12, 2),
+            gate_ammo_weapon_component(ActivationTrigger::Press, 100.0, 12, 2),
         );
         let command = fire_command(true, true);
         let result = tick_machine(&mut registry, Some(pawn), weapon_id, false, &command, 0.0);
@@ -2147,8 +2205,10 @@ mod tests {
     #[test]
     fn open_space_shot_consumes_cooldown_without_impact() {
         let mut registry = EntityRegistry::new();
-        let (pawn, weapon_id) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Semi, 100.0));
+        let (pawn, weapon_id) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let command = fire_command(true, true);
         let result = tick_machine(&mut registry, Some(pawn), weapon_id, false, &command, 0.0);
         let mut component = registry
@@ -2176,8 +2236,10 @@ mod tests {
     #[test]
     fn state_only_fire_advances_cooldown_without_hitscan_events() {
         let mut registry = EntityRegistry::new();
-        let (pawn, weapon) =
-            spawn_gate_weapon(&mut registry, gate_weapon_component(FireMode::Semi, 100.0));
+        let (pawn, weapon) = spawn_gate_weapon(
+            &mut registry,
+            gate_weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let result = tick_machine(
             &mut registry,
             Some(pawn),

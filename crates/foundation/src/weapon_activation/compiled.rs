@@ -360,6 +360,15 @@ pub struct WeaponActivationPrograms {
     installed: bool,
     pub primary: Option<Arc<CompiledActivation>>,
     pub secondary: Option<Arc<CompiledActivation>>,
+    /// One entry per listed attack mode, in list order.
+    pub modes: Arc<[ModePrograms]>,
+}
+/// A mode's compiled lane overrides. `None` in a lane the mode overrides means its
+/// action failed to compile, so that lane resolves no program in that mode.
+#[derive(Debug, Clone, Default)]
+pub struct ModePrograms {
+    pub primary: Option<Option<Arc<CompiledActivation>>>,
+    pub secondary: Option<Option<Arc<CompiledActivation>>>,
 }
 impl PartialEq for WeaponActivationPrograms {
     fn eq(&self, _: &Self) -> bool {
@@ -374,17 +383,60 @@ impl WeaponActivationPrograms {
         primary: &WeaponActivationDescriptor,
         secondary: Option<&WeaponActivationDescriptor>,
     ) -> Self {
-        let install = |action, path| match CompiledActivation::compile(action, path) {
+        Self::install_with_modes(primary, secondary, &[])
+    }
+    pub fn install_with_modes(
+        primary: &WeaponActivationDescriptor,
+        secondary: Option<&WeaponActivationDescriptor>,
+        modes: &[crate::InstalledAttackMode],
+    ) -> Self {
+        let install = |action, path: &str| match CompiledActivation::compile(action, path) {
             Ok(program) => Some(Arc::new(program)),
             Err(error) => {
                 log::warn!("[Weapon] cannot install activation: {error}");
                 None
             }
         };
+        let modes = modes
+            .iter()
+            .enumerate()
+            .map(|(index, mode)| ModePrograms {
+                primary: mode.primary.as_deref().map(|action| {
+                    install(action, &format!("components.weapon.modes[{index}].primary"))
+                }),
+                secondary: mode.secondary.as_deref().map(|action| {
+                    install(
+                        action,
+                        &format!("components.weapon.modes[{index}].secondary"),
+                    )
+                }),
+            })
+            .collect();
         Self {
             installed: true,
             primary: install(primary, "components.weapon.primary"),
             secondary: secondary.and_then(|action| install(action, "components.weapon.secondary")),
+            modes,
+        }
+    }
+    /// The program a lane runs in `mode`: the mode's override, else the weapon's own.
+    pub fn lane(
+        &self,
+        mode: Option<u8>,
+        lane: crate::ActivationLane,
+    ) -> Option<&Arc<CompiledActivation>> {
+        let overridden = mode
+            .and_then(|index| self.modes.get(usize::from(index)))
+            .and_then(|mode| match lane {
+                crate::ActivationLane::Primary => mode.primary.as_ref(),
+                crate::ActivationLane::Secondary => mode.secondary.as_ref(),
+            });
+        match overridden {
+            Some(program) => program.as_ref(),
+            None => match lane {
+                crate::ActivationLane::Primary => self.primary.as_ref(),
+                crate::ActivationLane::Secondary => self.secondary.as_ref(),
+            },
         }
     }
 }

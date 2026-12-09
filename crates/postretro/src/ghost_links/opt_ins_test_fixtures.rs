@@ -71,6 +71,9 @@ pub(crate) fn projectile_weapon(name: &str, ghost: bool) -> EntityTypeDescriptor
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     });
     weapon
 }

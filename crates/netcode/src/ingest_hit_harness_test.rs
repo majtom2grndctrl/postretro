@@ -314,6 +314,9 @@ fn projectile_weapon(source: &str) -> WeaponComponent {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     })
 }
 
@@ -370,6 +373,9 @@ fn projectile_descriptor() -> WeaponDescriptor {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     }
 }
 

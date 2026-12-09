@@ -98,23 +98,30 @@ impl PartialEq for WeaponActivationAdvance {
     }
 }
 
+/// The compiled program `lane` runs in `mode`, an index into the instance's
+/// installed modes: a live execution passes its cursor's mode, a start the
+/// instance's applied mode.
 pub fn action_program(
     weapon: &WeaponComponent,
+    mode: Option<u8>,
     lane: ActivationLane,
 ) -> Option<&Arc<CompiledActivation>> {
-    match lane {
-        ActivationLane::Primary => weapon.activation_programs.primary.as_ref(),
-        ActivationLane::Secondary => weapon.activation_programs.secondary.as_ref(),
-    }
+    weapon.activation_programs.lane(mode, lane)
 }
+/// The authored action `lane` runs in `mode`, beside [`action_program`].
 pub fn action_descriptor(
     weapon: &WeaponComponent,
+    mode: Option<u8>,
     lane: ActivationLane,
 ) -> Option<&Arc<WeaponActivationDescriptor>> {
-    match lane {
+    let overridden = weapon.attack_mode(mode).and_then(|(_, mode)| match lane {
+        ActivationLane::Primary => mode.primary.as_ref(),
+        ActivationLane::Secondary => mode.secondary.as_ref(),
+    });
+    overridden.or(match lane {
         ActivationLane::Primary => Some(&weapon.primary),
         ActivationLane::Secondary => weapon.secondary.as_ref(),
-    }
+    })
 }
 
 /// The controller chooses a request; remote authority never manufactures held restarts.
@@ -125,12 +132,15 @@ pub fn controller_activation_request(
     tick: u32,
 ) -> Option<ActivationToken> {
     let eligible = |lane, button: FireButtonState, consumed: bool| {
-        action_program(weapon, lane).is_some_and(|program| match program.trigger {
-            postretro_foundation::ActivationTrigger::Press => button.pressed && !consumed,
-            postretro_foundation::ActivationTrigger::Hold => {
-                button.active
-                    && (weapon.state.allows_fire() || weapon.state == WieldableState::ShellLoading)
-                    && weapon.cooldown_remaining_ms <= 0.0
+        action_program(weapon, weapon.applied_mode, lane).is_some_and(|program| {
+            match program.trigger {
+                postretro_foundation::ActivationTrigger::Press => button.pressed && !consumed,
+                postretro_foundation::ActivationTrigger::Hold => {
+                    button.active
+                        && (weapon.state.allows_fire()
+                            || weapon.state == WieldableState::ShellLoading)
+                        && weapon.cooldown_remaining_ms <= 0.0
+                }
             }
         })
     };
@@ -155,8 +165,9 @@ pub fn controller_activation_request(
     })
 }
 
-pub fn shot_scale_inputs(weapon: &WeaponComponent) -> ShotScaleInputs {
-    let stats = weapon.effective();
+/// Scale bases for a shot of an execution started in `mode`.
+pub fn shot_scale_inputs(weapon: &WeaponComponent, mode: Option<u8>) -> ShotScaleInputs {
+    let stats = weapon.effective_in(mode);
     ShotScaleInputs {
         damage: stats.damage,
         range: stats.range,
@@ -278,7 +289,8 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
         weapon.secondary_press_consumed = false;
     }
     if let Some(token) = command.input.initiation {
-        let program = action_program(weapon, token.lane).cloned();
+        let start_mode = weapon.applied_mode;
+        let program = action_program(weapon, start_mode, token.lane).cloned();
         let shell = weapon.state == WieldableState::ShellLoading && allow_shell_preemption;
         let can_start = command.real_command
             && allow_start
@@ -288,6 +300,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
         if can_start {
             let program = program.unwrap();
             let mut cursor = start_activation(token, command.pawn, command.tick, &program.timing);
+            cursor.mode = start_mode;
             let mut accepted = true;
             if shell {
                 // Charged actions cannot interrupt the existing per-shell loop.
@@ -301,7 +314,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                         command.input,
                     );
                     if let Some(due) = advanced.shot {
-                        let base = shot_scale_inputs(weapon);
+                        let base = shot_scale_inputs(weapon, cursor.mode);
                         let values = program
                             .resolve_scales(due.shot_id.ordinal, due.charge)
                             .and_then(|scales| scales.apply(base));
@@ -344,7 +357,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
     let Some(mut cursor) = weapon.state.activation_cursor() else {
         return result;
     };
-    let Some(program) = action_program(weapon, cursor.token.lane).cloned() else {
+    let Some(program) = action_program(weapon, cursor.mode, cursor.token.lane).cloned() else {
         weapon.cancel_activation();
         result.terminal = Some((cursor.token, ActivationTermination::Cancelled));
         return result;
@@ -373,7 +386,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
             return result;
         }
         let (values, base) = prepared_values.unwrap_or_else(|| {
-            let base = shot_scale_inputs(weapon);
+            let base = shot_scale_inputs(weapon, cursor.mode);
             (
                 program
                     .resolve_scales(due.shot_id.ordinal, due.charge)
@@ -408,7 +421,7 @@ pub(crate) fn advance_weapon_activation_with_shell_preemption(
                         values,
                         base,
                         program: program.clone(),
-                        action: action_descriptor(weapon, cursor.token.lane)
+                        action: action_descriptor(weapon, cursor.mode, cursor.token.lane)
                             .unwrap()
                             .clone(),
                         recovery_ms: program.recovery_ms,

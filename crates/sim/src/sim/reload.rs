@@ -238,6 +238,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             });
             component.state_remaining_ms = remaining_ms;
             component.state_total_ms = remaining_ms;

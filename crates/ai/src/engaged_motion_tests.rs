@@ -77,6 +77,7 @@ fn shoot_attack() -> BTreeMap<String, AttackParams> {
             queue_range: None,
             damage_type: None,
             draws: None,
+            mode: None,
         },
     )])
 }

@@ -79,7 +79,7 @@ fn fire_command(origin: Vec3, direction: Vec3) -> WeaponFireCommand {
 }
 
 fn hitscan(range: f32, pellets: u32, spread_degrees: f32) -> WeaponComponent {
-    let mut weapon = weapon_component(FireMode::Semi, 0.0);
+    let mut weapon = weapon_component(ActivationTrigger::Press, 0.0);
     weapon.range = range;
     weapon.pellet_count = pellets;
     weapon.spread_degrees = spread_degrees;

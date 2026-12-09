@@ -16,6 +16,8 @@ use postretro_foundation::{BehaviorGraphDescriptor, ResolutionMode};
 pub(crate) struct ResolvedProjectileAttack {
     canonical_weapon_name: String,
     descriptor: Arc<postretro_foundation::WeaponDescriptor>,
+    /// The attack's mode, an index into the weapon's modes; `None` without modes.
+    mode: Option<u8>,
 }
 
 impl ResolvedProjectileAttack {
@@ -23,8 +25,23 @@ impl ResolvedProjectileAttack {
         &self.canonical_weapon_name
     }
 
+    /// The attack's mode, the one its starts apply.
+    pub(crate) fn mode(&self) -> Option<u8> {
+        self.mode
+    }
+
+    fn installed_mode(&self) -> Option<&postretro_foundation::AttackModeDescriptor> {
+        self.mode
+            .and_then(|index| self.descriptor.modes.get(usize::from(index)))
+    }
+
+    /// The weapon's range scaled by the attack's mode, as its shots fly.
     pub(crate) fn range(&self) -> f32 {
         self.descriptor.range
+            * self
+                .installed_mode()
+                .and_then(|mode| mode.range_scale)
+                .unwrap_or(1.0)
     }
 
     #[cfg(test)]
@@ -32,8 +49,12 @@ impl ResolvedProjectileAttack {
         self.descriptor.damage
     }
 
+    /// Recovery of the primary action the attack's mode runs.
     pub(crate) fn cooldown_ms(&self) -> f32 {
-        self.descriptor.primary.recovery_ms
+        self.installed_mode()
+            .and_then(|mode| mode.primary.as_ref())
+            .unwrap_or(&self.descriptor.primary)
+            .recovery_ms
     }
 
     #[cfg(test)]
@@ -43,9 +64,9 @@ impl ResolvedProjectileAttack {
 
     #[cfg(test)]
     pub(crate) fn projectile(&self) -> &postretro_foundation::ProjectileDescriptor {
-        self.descriptor
-            .projectile
-            .as_ref()
+        self.installed_mode()
+            .and_then(|mode| mode.projectile.as_ref())
+            .or(self.descriptor.projectile.as_ref())
             .expect("resolved projectile weapon")
     }
 
@@ -73,14 +94,28 @@ pub(super) fn resolve_projectile_attacks(
                 weapon_name,
             )
             .and_then(|descriptor| descriptor.weapon.as_ref())
-            .filter(|weapon| weapon.resolution == ResolutionMode::Projectile)
             .and_then(|weapon| {
-                weapon.projectile.as_ref()?;
-                let descriptor = weapons.entry(weapon_name)
+                // The attack fires its mode, else the weapon's default.
+                let mode = match attack.mode.as_deref() {
+                    Some(name) => Some(weapon.mode_index(name)?),
+                    None => weapon.default_mode_index(),
+                };
+                let listed = mode.and_then(|index| weapon.modes.get(usize::from(index)));
+                let resolution =
+                    listed.map_or(weapon.resolution, |mode| mode.resolution_over(weapon.resolution));
+                if resolution != ResolutionMode::Projectile {
+                    return None;
+                }
+                listed
+                    .and_then(|mode| mode.projectile.as_ref())
+                    .or(weapon.projectile.as_ref())?;
+                let descriptor = weapons
+                    .entry(weapon_name)
                     .or_insert_with(|| Arc::new(weapon.clone()));
                 Some(ResolvedProjectileAttack {
                     canonical_weapon_name: weapon_name.to_string(),
                     descriptor: Arc::clone(descriptor),
+                    mode,
                 })
             });
 
@@ -91,7 +126,8 @@ pub(super) fn resolve_projectile_attacks(
                     if warned.insert(warning_key) {
                         log::warn!(
                             "[AI] behavior attack `{attack_name}` references weapon `{weapon_name}` \
-                             that is missing, has no weapon descriptor, or is not a projectile weapon; \
+                             that is missing, has no weapon descriptor, does not list its mode, or does not fire \
+                             projectiles in that mode; \
                              attack disabled"
                         );
                     }

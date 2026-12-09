@@ -192,6 +192,9 @@ fn spawn_owned_ammo_weapons(registry: &mut EntityRegistry, pawn: EntityId) -> (E
             raise_ms: 0,
             block_during_reload: Some(true),
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     };
     let shells = registry.spawn(Transform::default());

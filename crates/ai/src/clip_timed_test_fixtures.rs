@@ -212,6 +212,7 @@ pub(super) fn contact_attack(cooldown_ms: f32) -> AttackParams {
         queue_range: None,
         damage_type: None,
         draws: None,
+        mode: None,
     }
 }
 

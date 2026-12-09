@@ -983,6 +983,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -1443,6 +1446,7 @@ mod tests {
                     ordinal: 0,
                     due_tick: 20,
                     charge: 0.5,
+                    mode: None,
                 };
                 weapon.state = if charging {
                     WieldableState::Charging(cursor)

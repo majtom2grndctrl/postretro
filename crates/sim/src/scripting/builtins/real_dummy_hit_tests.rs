@@ -201,6 +201,9 @@ fn pistol() -> (WeaponComponent, WeaponPlacementDescriptor) {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     });
     assert_eq!(weapon.bloom_accumulator_degrees, 0.0);
     (weapon, placement)

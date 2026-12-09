@@ -187,7 +187,7 @@ fn weapon_charge_values(
     else {
         return None;
     };
-    let timing = crate::weapon::execution::action_program(weapon, cursor.token.lane)?
+    let timing = crate::weapon::execution::action_program(weapon, cursor.mode, cursor.token.lane)?
         .timing
         .charge?;
     let fixed_tick = cursor.last_advanced_tick.unwrap_or(cursor.accepted_tick);
@@ -782,6 +782,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         };
         let mut weapon = WeaponComponent::from_descriptor(&descriptor);
         weapon.magazine = 5;
@@ -1429,6 +1432,9 @@ mod tests {
                         raise_ms: 0,
                         block_during_reload: None,
                         damage_type: None,
+                        modes: Vec::new(),
+                        default_mode: None,
+                        mode_switch_ms: 0,
                     }),
                 )
                 .unwrap();

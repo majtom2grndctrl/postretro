@@ -5,6 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+mod add;
 mod light;
 #[cfg(test)]
 mod light_tests;
@@ -13,6 +14,10 @@ mod lock_tests;
 mod refs;
 #[cfg(test)]
 mod refs_tests;
+mod remove;
+#[cfg(test)]
+mod remove_tests;
+mod session;
 mod set;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -21,23 +26,20 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::args::Args;
-use super::json::{Fields, Json};
 use super::{Input, Loaded, Refusal, exactly_one, find_all, read_words, usage};
 use crate::map::document::{Document, NodeId};
-use crate::map::edit::lock::Locks;
-use crate::map::edit::{Transaction, report};
 use crate::map::editor::{self, Detector};
 use crate::map::index::Index;
-use crate::map::index::descriptor::shell_word;
-use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
+use crate::map::lost_write;
 use crate::map::output::{Failure, Output};
-use crate::map::query::diff::report::{Entry, Sizes};
-use crate::map::query::diff::textures::TextureSizes;
 use crate::map::save::{self, Opened};
 use crate::map::view::ObjectId;
 
+use session::check_lock;
+pub(super) use session::{Common, Notes, Session};
+
 /// Every edit verb but `merge-brushes`, for dispatch and help.
-pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset"];
+pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove"];
 
 /// What a run reaches outside the map: where lost-write records live, and
 /// how it asks whether TrenchBroom runs. Tests pass their own.
@@ -59,8 +61,16 @@ impl Seams<'static> {
 /// The options each edit verb takes besides `--json`, `--help` and `--all`.
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
-        "set" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
+        "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
+    }
+}
+
+/// The options each edit verb takes with a value.
+pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
+    match verb {
+        "add" => &["--resolve", "--origin", "--into"],
+        _ => &["--resolve"],
     }
 }
 
@@ -73,6 +83,8 @@ pub(in crate::map::verbs) fn execute(
     match verb {
         "set" => set::set(args, seams),
         "unset" => set::unset(args, seams),
+        "add" => add::add(args, seams),
+        "remove" => remove::remove(args, seams),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
     }
 }
@@ -144,247 +156,6 @@ pub(super) fn refused(input: &Input, problems: &[String]) -> Refusal {
         let _ = write!(message, "\n  {problem}");
     }
     Refusal::failure(Some(input.typed.clone()), Failure::Refused(message))
-}
-
-/// Refuse, or flag under `--force-lock`, an edit to `object` as read: one
-/// of a locked region's own objects always refuses; one inside a locked
-/// region refuses unless forced.
-pub(super) fn check_lock(
-    locks: &Locks,
-    index: &Index<'_>,
-    object: ObjectId,
-    common: &Common,
-    notes: &mut Notes,
-    problems: &mut Vec<String>,
-) {
-    let descriptor = shell_word(index.descriptor(object)).into_owned();
-    if let Some(region) = locks.own(index, object) {
-        problems.push(format!(
-            "{descriptor} belongs to locked region `{region}`; no flag edits a locked \
-             region's own entities or brushes"
-        ));
-        return;
-    }
-    for hit in locks.object(index, object) {
-        if common.force_lock {
-            notes
-                .notes
-                .push(format!("{descriptor}: changed inside {hit} (--force-lock)"));
-        } else {
-            problems.push(format!(
-                "{descriptor} is in {hit}; pass --force-lock only when the author asks for it"
-            ));
-        }
-    }
-}
-
-/// What a run says besides its changes.
-#[derive(Default)]
-pub(super) struct Notes {
-    /// Facts about the edit, such as a rounding.
-    pub(super) notes: Vec<String>,
-    /// Things the author may want to know before going on, without the
-    /// `postretro map: <file>: ` prefix. Repeats print once.
-    pub(super) warnings: Vec<String>,
-}
-
-/// Flags every edit verb reads.
-pub(super) struct Common {
-    pub(super) dry_run: bool,
-    pub(super) json: bool,
-    /// Edit objects inside locked regions, flagging each.
-    pub(super) force_lock: bool,
-    /// Rewrite the map references a rename leaves.
-    pub(super) with_refs: bool,
-}
-
-impl Common {
-    pub(super) fn of(args: &Args) -> Self {
-        Self {
-            dry_run: args.switch("--dry-run"),
-            json: args.json,
-            force_lock: args.switch("--force-lock"),
-            with_refs: args.switch("--with-refs"),
-        }
-    }
-}
-
-/// Finish the transaction, report it, and write unless `--dry-run`.
-pub(super) fn conclude(
-    opening: &Opening,
-    index: &Index<'_>,
-    run: Transaction<'_>,
-    notes: Notes,
-    common: &Common,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    let input = &opening.input;
-    let file = input.typed.as_str();
-    let mut notes = notes;
-    let before_objects = report::objects(&index.view);
-    let describe = |entity: &crate::map::document::Entity| match before_objects.get(&entity.id) {
-        Some(&object) => shell_word(index.descriptor(object)).into_owned(),
-        None => format!(
-            "the new {}{}",
-            entity.classname(),
-            entity
-                .property("origin")
-                .map(|origin| format!(" at {origin}"))
-                .unwrap_or_default()
-        ),
-    };
-    let problems = light::check(run.before, &run.doc, describe, &mut notes);
-    if !problems.is_empty() {
-        return Err(refused(input, &problems));
-    }
-    let finished = run
-        .finish()
-        .map_err(|message| Refusal::failure(Some(file.to_string()), Failure::Refused(message)))?;
-    let after = Index::build(&finished.doc);
-    let sizes = TextureSizes::for_map(Path::new(file));
-    let entries = report::entries(
-        index,
-        &after,
-        &Sizes {
-            old: &sizes,
-            new: &sizes,
-        },
-    );
-
-    let mut warnings = notes.warnings;
-    let changed = finished.text != opening.opened.text;
-    let write = changed && !common.dry_run;
-    if write {
-        opening
-            .opened
-            .replace_with(&finished.text)
-            .map_err(|message| {
-                Refusal::failure(Some(file.to_string()), Failure::Refused(message))
-            })?;
-        if let Some(notice) = editor::write_notice(seams.detector.detect()) {
-            warnings.push(notice);
-        }
-        if let Some(root) = &seams.cache {
-            lost_write::store(
-                root,
-                Path::new(file),
-                &finished.doc,
-                written_objects(index, &after, &entries),
-            );
-        }
-    }
-
-    let mut stderr = String::new();
-    let mut printed: Vec<&String> = Vec::new();
-    for warning in &warnings {
-        if !printed.contains(&warning) {
-            printed.push(warning);
-            let _ = writeln!(stderr, "postretro map: {file}: {warning}");
-        }
-    }
-    if common.json {
-        let mut fields = Fields::new()
-            .with("file", file)
-            .with("written", write)
-            .with("dry_run", common.dry_run);
-        if let Json::Object(more) =
-            crate::map::query::diff::entries_json(index, &after, &entries).build()
-        {
-            for (key, value) in more {
-                fields.push(&key, value);
-            }
-        }
-        let strings = |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
-        fields.push("notes", strings(&notes.notes));
-        fields.push("warnings", strings(&warnings));
-        return Ok(Output {
-            code: 0,
-            stdout: fields.build().to_json(),
-            stderr,
-        });
-    }
-    let mut stdout = super::read::diff_text(index, &after, &entries);
-    for note in &notes.notes {
-        let _ = writeln!(stdout, "note: {note}");
-    }
-    if write {
-        let _ = writeln!(
-            stdout,
-            "Wrote {file}. Reopen it in TrenchBroom before saving there."
-        );
-    } else if common.dry_run {
-        let _ = writeln!(stdout, "Dry run; {file} is unchanged.");
-    } else {
-        let _ = writeln!(stdout, "Nothing changed; {file} is unchanged.");
-    }
-    Ok(Output {
-        code: 0,
-        stdout,
-        stderr,
-    })
-}
-
-/// What the lost-write record keeps of a write: each changed, added or
-/// removed object's content. Objects only readdressed changed nothing.
-fn written_objects(before: &Index<'_>, after: &Index<'_>, entries: &[Entry]) -> Vec<WrittenObject> {
-    use crate::map::query::diff::report::Report;
-    entries
-        .iter()
-        .filter(|entry| !matches!(entry.reports.as_slice(), [Report::Readdressed]))
-        .filter_map(|entry| {
-            let (change, index, object) = match (entry.old, entry.new) {
-                (Some(_), Some(new)) => (Change::Changed, after, new),
-                (None, Some(new)) => (Change::Added, after, new),
-                (Some(old), None) => (Change::Removed, before, old),
-                (None, None) => return None,
-            };
-            let keys_only = matches!(change, Change::Changed);
-            Some(WrittenObject {
-                change,
-                descriptor: index.descriptor(object).to_string(),
-                object: object_text(index, object, keys_only)?,
-            })
-        })
-        .collect()
-}
-
-fn object_text(index: &Index<'_>, object: ObjectId, keys_only: bool) -> Option<ObjectText> {
-    let view = &index.view;
-    let document = view.document;
-    let entity_text = |position: usize, brushes: std::ops::Range<usize>| {
-        let entity = &document.entities[position];
-        ObjectText::Entity {
-            keys: entity.properties.clone(),
-            brushes: if keys_only {
-                Vec::new()
-            } else {
-                brushes
-                    .map(|brush| {
-                        let (owner, held) = view.brushes[brush].source;
-                        document.brush_text(&document.entities[owner].brushes[held])
-                    })
-                    .collect()
-            },
-        }
-    };
-    match object {
-        ObjectId::Worldspawn => Some(entity_text(view.worldspawn?, 0..0)),
-        ObjectId::Entity(entity) => {
-            let held = &view.entities[entity];
-            Some(entity_text(held.source, held.brushes.clone()))
-        }
-        ObjectId::Group(group) => Some(entity_text(view.groups[group].source, 0..0)),
-        ObjectId::Layer(layer) => Some(entity_text(view.layers[layer].source?, 0..0)),
-        ObjectId::Brush(brush) => {
-            let (owner, held) = view.brushes[brush].source;
-            let entity = &document.entities[owner];
-            Some(ObjectText::Brush {
-                owner_classname: entity.classname().to_string(),
-                text: document.brush_text(&entity.brushes[held]),
-            })
-        }
-        ObjectId::Face(_) | ObjectId::Region(_) => None,
-    }
 }
 
 /// The map path and the words after it.

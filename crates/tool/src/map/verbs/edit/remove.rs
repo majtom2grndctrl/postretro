@@ -1,0 +1,160 @@
+//! `remove`: entities, brushes, groups with their members, and notes.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use super::{Opening, Seams, Session, entity_node, open, path_and_rest};
+use crate::map::index::Index;
+use crate::map::output::Output;
+use crate::map::verbs::args::Args;
+use crate::map::verbs::{Refusal, usage};
+use crate::map::view::{ObjectId, Owner};
+
+pub(super) fn remove(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
+    let (path, terms) = path_and_rest(args, "remove")?;
+    if terms.is_empty() {
+        return Err(usage("remove needs a selection"));
+    }
+    let opening = open(&path)?;
+    run(&opening, args, seams, &terms)
+}
+
+fn run(
+    opening: &Opening,
+    args: &Args,
+    seams: &Seams<'_>,
+    terms: &[String],
+) -> Result<Output, Refusal> {
+    let mut session = Session::new(opening, args);
+    let selected = session.select(terms, args.all)?;
+    let objects = outermost(&session.index, &selected);
+    let view = &session.index.view;
+
+    // A brush entity's brushes may go only with the entity itself.
+    for (entity, held) in view.entities.iter().enumerate() {
+        if held.is_brush_entity()
+            && !objects.contains(&ObjectId::Entity(entity))
+            && !held.brushes.is_empty()
+            && held
+                .brushes
+                .clone()
+                .all(|brush| objects.contains(&ObjectId::Brush(brush)))
+        {
+            let problem = format!(
+                "removing every brush of {} leaves it with none; remove the entity instead",
+                session.describe(ObjectId::Entity(entity))
+            );
+            session.problems.push(problem);
+        }
+    }
+
+    for object in objects {
+        let descriptor = session.describe(object);
+        match object {
+            ObjectId::Worldspawn => {
+                session
+                    .problems
+                    .push("worldspawn cannot be removed".to_string());
+            }
+            ObjectId::Layer(_) => session.problems.push(format!(
+                "{descriptor} is a layer; layers are the author's to remove in TrenchBroom"
+            )),
+            ObjectId::Face(_) => session
+                .problems
+                .push(format!("{descriptor} is a face; remove its brush instead")),
+            ObjectId::Entity(_) => {
+                session.lock(object);
+                let id = entity_node(&session.index, object).expect("an entity");
+                if let Err(reason) = session.run.remove_entity(id) {
+                    session.problems.push(reason);
+                }
+            }
+            ObjectId::Region(region) => {
+                session.lock(object);
+                let entities = session.index.meta.regions[region].entities.clone();
+                for entity in entities {
+                    let id =
+                        entity_node(&session.index, ObjectId::Entity(entity)).expect("an entity");
+                    if let Err(reason) = session.run.remove_entity(id) {
+                        session.problems.push(reason);
+                    }
+                }
+            }
+            ObjectId::Brush(brush) => {
+                session.lock(object);
+                let (entity, held) = session.index.view.brushes[brush].source;
+                let id = session.index.view.document.entities[entity].brushes[held].id;
+                if let Err(reason) = session.run.remove_brush(id) {
+                    session.problems.push(reason);
+                }
+            }
+            ObjectId::Group(group) => {
+                session.lock(object);
+                for id in group_entities(&session.index, group) {
+                    if let Err(reason) = session.run.remove_entity(id) {
+                        session.problems.push(reason);
+                    }
+                }
+            }
+        }
+    }
+    session.finish(seams)
+}
+
+/// The selection without objects a selected container takes with it: a
+/// member of a selected group at any depth, a brush of a selected entity.
+/// Each object once, in selection order.
+pub(super) fn outermost(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
+    let view = &index.view;
+    let groups: Vec<usize> = selected
+        .iter()
+        .filter_map(|object| match object {
+            ObjectId::Group(group) => Some(*group),
+            _ => None,
+        })
+        .collect();
+    let mut out: Vec<ObjectId> = Vec::new();
+    for &object in selected {
+        if out.contains(&object) {
+            continue;
+        }
+        if groups.iter().any(|&group| index.contains(group, object)) {
+            continue;
+        }
+        let owner_selected = match object {
+            ObjectId::Brush(brush) => match view.brushes[brush].owner {
+                Owner::Entity(entity) => selected.contains(&ObjectId::Entity(entity)),
+                Owner::World => false,
+            },
+            ObjectId::Face(face) => selected.contains(&ObjectId::Brush(view.faces[face].brush)),
+            _ => false,
+        };
+        if !owner_selected {
+            out.push(object);
+        }
+    }
+    out
+}
+
+/// The document entities a group's removal takes: the group's own, every
+/// nested group's, and every member entity's, at any depth.
+pub(super) fn group_entities(index: &Index<'_>, group: usize) -> Vec<crate::map::document::NodeId> {
+    let view = &index.view;
+    let document = view.document;
+    let mut positions = vec![view.groups[group].source];
+    for (other, held) in view.groups.iter().enumerate() {
+        if index.contains(group, ObjectId::Group(other)) {
+            positions.push(held.source);
+        }
+    }
+    for (entity, held) in view.entities.iter().enumerate() {
+        if index.contains(group, ObjectId::Entity(entity)) {
+            positions.push(held.source);
+        }
+    }
+    positions.sort_unstable();
+    positions.dedup();
+    positions
+        .into_iter()
+        .map(|position| document.entities[position].id)
+        .collect()
+}

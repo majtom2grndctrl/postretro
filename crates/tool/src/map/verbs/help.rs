@@ -39,6 +39,15 @@ const EDIT_OPTIONS: &str = "\
 OPTIONS:
   --all      edit every object the selection matches, each once
   --dry-run  print the report and write nothing
+  --resolve <note>
+             remove that map_note in the same write
+  --force-lock
+             edit objects inside a locked region, flagging each; a locked
+             region's own entities, brushes and name stay out of reach.
+             Pass it only when the author asks for it
+  --with-refs
+             rewrite the map references a rename leaves; without it, a
+             rename or removal that would leave one refuses
   --json     print one JSON object on stdout: the report, or the failure;
              ignored beside --help, which prints text
   -h, --help print this help";
@@ -48,7 +57,9 @@ EXIT STATUS:
   0  done, or nothing to change
   1  refused, and nothing written: nothing matches; the selection names
      more than one object without --all; a key, value or object the edit
-     cannot take, for any object; the file changed on disk or is read-only
+     cannot take, for any object; a locked region; a map reference a
+     rename or removal would leave; a light the compiler would refuse; the
+     file changed on disk or is read-only
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const EDIT_AFTER: &str = "\
@@ -91,6 +102,26 @@ fn edit_verb(name: &str) -> Option<String> {
             "Remove one key from one entity, or from every match with --all. An\n\
              entity that lacks the key refuses the run, with close matches.\n\
              classname, origin, locked and _tb_* keys refuse.",
+            "",
+        ),
+        "add" => (
+            "postretro map add <map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]\n      \
+             [--into <group or layer>] [--all] [--undeclared] [--dry-run] [--json]",
+            "Add an entity. A point class takes --origin; a brush class takes the\n\
+             brushes the selection names (--all for several), which leave their\n\
+             owner with their lines unchanged. Taking a brush entity's last brush\n\
+             refuses. Keys are checked against the engine FGD as set checks them.\n\
+             The entity goes into the default layer, or --into a group or layer,\n\
+             after its last child.",
+            "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
+             \x20               it only when the author asks for it",
+        ),
+        "remove" => (
+            "postretro map remove <map> <term>… [--all] [--dry-run] [--json]",
+            "Remove entities, brushes, notes and groups; a group goes with its\n\
+             members at any depth. An object inside a selected group or brush\n\
+             entity goes with it, once. Worldspawn, layers, faces and a brush\n\
+             entity's last brush refuse.",
             "",
         ),
         _ => return None,

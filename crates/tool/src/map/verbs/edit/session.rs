@@ -1,0 +1,405 @@
+//! One edit run's shared state and its ending: the selection as read, the
+//! working tree, the lock test, the run's notes and refusals; then
+//! `--resolve`, the rename guard, the light check, the report and the write.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use std::collections::HashSet;
+use std::fmt::Write as _;
+use std::path::Path;
+
+use super::{Opening, Seams, entity_node, light, refs, refused, select};
+use crate::map::document::NodeId;
+use crate::map::edit::lock::Locks;
+use crate::map::edit::{Transaction, report};
+use crate::map::editor;
+use crate::map::index::Index;
+use crate::map::index::descriptor::shell_word;
+use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
+use crate::map::meta::{NAME_KEY, NOTE_CLASS, REGION_CLASS};
+use crate::map::output::{Failure, Output};
+use crate::map::query::diff::report::{Entry, Sizes};
+use crate::map::query::diff::textures::TextureSizes;
+use crate::map::verbs::Refusal;
+use crate::map::verbs::args::Args;
+use crate::map::verbs::json::{Fields, Json};
+use crate::map::view::ObjectId;
+
+/// One edit run: the map as read and its index, the working tree, the
+/// locked regions, and what the run has to say so far.
+pub(in crate::map::verbs) struct Session<'a> {
+    pub(super) opening: &'a Opening,
+    /// The map as read; every selection resolves against it.
+    pub(super) index: Index<'a>,
+    pub(super) run: Transaction<'a>,
+    pub(super) locks: Locks,
+    pub(super) notes: Notes,
+    /// Each refuses the run; all are reported together.
+    pub(super) problems: Vec<String>,
+    pub(super) common: Common,
+    /// `--resolve`'s note, as typed.
+    resolve: Option<String>,
+}
+
+impl<'a> Session<'a> {
+    pub(super) fn new(opening: &'a Opening, args: &Args) -> Self {
+        let document = &opening.input.maps[0].document;
+        let index = Index::build(document);
+        let locks = Locks::of(&index);
+        Self {
+            opening,
+            index,
+            run: Transaction::new(document),
+            locks,
+            notes: Notes::default(),
+            problems: Vec::new(),
+            common: Common::of(args),
+            resolve: args.value("--resolve").map(str::to_string),
+        }
+    }
+
+    /// The objects `terms` select as read: one, or any number with `--all`.
+    pub(super) fn select(&self, terms: &[String], all: bool) -> Result<Vec<ObjectId>, Refusal> {
+        select(&self.opening.input, &self.index, terms, all)
+    }
+
+    /// `object`'s descriptor as read, quoted for a shell.
+    pub(super) fn describe(&self, object: ObjectId) -> String {
+        shell_word(self.index.descriptor(object)).into_owned()
+    }
+
+    /// The lock test on `object` as read.
+    pub(super) fn lock(&mut self, object: ObjectId) {
+        check_lock(
+            &self.locks,
+            &self.index,
+            object,
+            &self.common,
+            &mut self.notes,
+            &mut self.problems,
+        );
+    }
+
+    /// Remove `--resolve`'s note, check what no single operation can —
+    /// region names, references, lights — and report and write.
+    pub(super) fn finish(mut self, seams: &Seams<'_>) -> Result<Output, Refusal> {
+        if let Some(typed) = self.resolve.take() {
+            self.resolve_note(&typed)?;
+        }
+        self.region_names();
+        if self.problems.is_empty() {
+            refs::guard(
+                &mut self.run,
+                &self.index,
+                Path::new(&self.opening.input.typed),
+                &self.locks,
+                &self.common,
+                &mut self.notes,
+                &mut self.problems,
+            );
+        }
+        if !self.problems.is_empty() {
+            return Err(refused(&self.opening.input, &self.problems));
+        }
+        conclude(
+            self.opening,
+            &self.index,
+            self.run,
+            self.notes,
+            &self.common,
+            seams,
+        )
+    }
+
+    /// `--resolve <note>`: one `map_note`, removed in the same write, once
+    /// even when the run removes it already.
+    fn resolve_note(&mut self, typed: &str) -> Result<(), Refusal> {
+        let objects = self.select(&[typed.to_string()], false)?;
+        let object = objects[0];
+        let is_note = matches!(object, ObjectId::Entity(entity)
+            if self.index.view.entity(entity).classname() == NOTE_CLASS);
+        if !is_note {
+            self.problems.push(format!(
+                "--resolve takes a map_note; {} is not one",
+                self.describe(object)
+            ));
+            return Ok(());
+        }
+        let id = entity_node(&self.index, object).expect("a note is an entity");
+        if self.run.entity(id).is_some() {
+            self.lock(object);
+            if let Err(reason) = self.run.remove_entity(id) {
+                self.problems.push(reason);
+            }
+        }
+        Ok(())
+    }
+
+    /// No `map_region` the run writes may take a locked region's name.
+    fn region_names(&mut self) {
+        let before: HashSet<(NodeId, Option<&str>)> = self
+            .run
+            .before
+            .entities
+            .iter()
+            .map(|entity| (entity.id, entity.property(NAME_KEY)))
+            .collect();
+        for entity in &self.run.doc.entities {
+            if entity.classname() != REGION_CLASS {
+                continue;
+            }
+            let Some(name) = entity.property(NAME_KEY) else {
+                continue;
+            };
+            if before.contains(&(entity.id, Some(name))) {
+                continue;
+            }
+            if self.locks.names_locked(&self.index, name) {
+                self.problems.push(format!(
+                    "a map_region cannot take the name `{name}`: that names a locked region"
+                ));
+            }
+        }
+    }
+}
+
+/// Refuse, or flag under `--force-lock`, an edit to `object` as read: one
+/// of a locked region's own objects always refuses; one inside a locked
+/// region refuses unless forced.
+pub(super) fn check_lock(
+    locks: &Locks,
+    index: &Index<'_>,
+    object: ObjectId,
+    common: &Common,
+    notes: &mut Notes,
+    problems: &mut Vec<String>,
+) {
+    let descriptor = shell_word(index.descriptor(object)).into_owned();
+    if let Some(region) = locks.own(index, object) {
+        problems.push(format!(
+            "{descriptor} belongs to locked region `{region}`; no flag edits a locked \
+             region's own entities or brushes"
+        ));
+        return;
+    }
+    for hit in locks.object(index, object) {
+        if common.force_lock {
+            notes
+                .notes
+                .push(format!("{descriptor}: changed inside {hit} (--force-lock)"));
+        } else {
+            problems.push(format!(
+                "{descriptor} is in {hit}; pass --force-lock only when the author asks for it"
+            ));
+        }
+    }
+}
+
+/// What a run says besides its changes.
+#[derive(Default)]
+pub(in crate::map::verbs) struct Notes {
+    /// Facts about the edit, such as a rounding.
+    pub(super) notes: Vec<String>,
+    /// Things the author may want to know before going on, without the
+    /// `postretro map: <file>: ` prefix. Repeats print once.
+    pub(super) warnings: Vec<String>,
+}
+
+/// Flags every edit verb reads.
+pub(in crate::map::verbs) struct Common {
+    pub(super) dry_run: bool,
+    pub(super) json: bool,
+    /// Edit objects inside locked regions, flagging each.
+    pub(super) force_lock: bool,
+    /// Rewrite the map references a rename leaves.
+    pub(super) with_refs: bool,
+}
+
+impl Common {
+    pub(super) fn of(args: &Args) -> Self {
+        Self {
+            dry_run: args.switch("--dry-run"),
+            json: args.json,
+            force_lock: args.switch("--force-lock"),
+            with_refs: args.switch("--with-refs"),
+        }
+    }
+}
+
+/// Finish the transaction, report it, and write unless `--dry-run`.
+fn conclude(
+    opening: &Opening,
+    index: &Index<'_>,
+    run: Transaction<'_>,
+    notes: Notes,
+    common: &Common,
+    seams: &Seams<'_>,
+) -> Result<Output, Refusal> {
+    let input = &opening.input;
+    let file = input.typed.as_str();
+    let mut notes = notes;
+    let before_objects = report::objects(&index.view);
+    let describe = |entity: &crate::map::document::Entity| match before_objects.get(&entity.id) {
+        Some(&object) => shell_word(index.descriptor(object)).into_owned(),
+        None => format!(
+            "the new {}{}",
+            entity.classname(),
+            entity
+                .property("origin")
+                .map(|origin| format!(" at {origin}"))
+                .unwrap_or_default()
+        ),
+    };
+    let problems = light::check(run.before, &run.doc, describe, &mut notes);
+    if !problems.is_empty() {
+        return Err(refused(input, &problems));
+    }
+    let finished = run
+        .finish()
+        .map_err(|message| Refusal::failure(Some(file.to_string()), Failure::Refused(message)))?;
+    let after = Index::build(&finished.doc);
+    let sizes = TextureSizes::for_map(Path::new(file));
+    let entries = report::entries(
+        index,
+        &after,
+        &Sizes {
+            old: &sizes,
+            new: &sizes,
+        },
+    );
+
+    let mut warnings = notes.warnings;
+    let changed = finished.text != opening.opened.text;
+    let write = changed && !common.dry_run;
+    if write {
+        opening
+            .opened
+            .replace_with(&finished.text)
+            .map_err(|message| {
+                Refusal::failure(Some(file.to_string()), Failure::Refused(message))
+            })?;
+        if let Some(notice) = editor::write_notice(seams.detector.detect()) {
+            warnings.push(notice);
+        }
+        if let Some(root) = &seams.cache {
+            lost_write::store(
+                root,
+                Path::new(file),
+                &finished.doc,
+                written_objects(index, &after, &entries),
+            );
+        }
+    }
+
+    let mut stderr = String::new();
+    let mut printed: Vec<&String> = Vec::new();
+    for warning in &warnings {
+        if !printed.contains(&warning) {
+            printed.push(warning);
+            let _ = writeln!(stderr, "postretro map: {file}: {warning}");
+        }
+    }
+    if common.json {
+        let mut fields = Fields::new()
+            .with("file", file)
+            .with("written", write)
+            .with("dry_run", common.dry_run);
+        if let Json::Object(more) =
+            crate::map::query::diff::entries_json(index, &after, &entries).build()
+        {
+            for (key, value) in more {
+                fields.push(&key, value);
+            }
+        }
+        let strings = |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
+        fields.push("notes", strings(&notes.notes));
+        fields.push("warnings", strings(&warnings));
+        return Ok(Output {
+            code: 0,
+            stdout: fields.build().to_json(),
+            stderr,
+        });
+    }
+    let mut stdout = crate::map::verbs::read::diff_text(index, &after, &entries);
+    for note in &notes.notes {
+        let _ = writeln!(stdout, "note: {note}");
+    }
+    if write {
+        let _ = writeln!(
+            stdout,
+            "Wrote {file}. Reopen it in TrenchBroom before saving there."
+        );
+    } else if common.dry_run {
+        let _ = writeln!(stdout, "Dry run; {file} is unchanged.");
+    } else {
+        let _ = writeln!(stdout, "Nothing changed; {file} is unchanged.");
+    }
+    Ok(Output {
+        code: 0,
+        stdout,
+        stderr,
+    })
+}
+
+/// What the lost-write record keeps of a write: each changed, added or
+/// removed object's content. Objects only readdressed changed nothing.
+fn written_objects(before: &Index<'_>, after: &Index<'_>, entries: &[Entry]) -> Vec<WrittenObject> {
+    use crate::map::query::diff::report::Report;
+    entries
+        .iter()
+        .filter(|entry| !matches!(entry.reports.as_slice(), [Report::Readdressed]))
+        .filter_map(|entry| {
+            let (change, index, object) = match (entry.old, entry.new) {
+                (Some(_), Some(new)) => (Change::Changed, after, new),
+                (None, Some(new)) => (Change::Added, after, new),
+                (Some(old), None) => (Change::Removed, before, old),
+                (None, None) => return None,
+            };
+            let keys_only = matches!(change, Change::Changed);
+            Some(WrittenObject {
+                change,
+                descriptor: index.descriptor(object).to_string(),
+                object: object_text(index, object, keys_only)?,
+            })
+        })
+        .collect()
+}
+
+fn object_text(index: &Index<'_>, object: ObjectId, keys_only: bool) -> Option<ObjectText> {
+    let view = &index.view;
+    let document = view.document;
+    let entity_text = |position: usize, brushes: std::ops::Range<usize>| {
+        let entity = &document.entities[position];
+        ObjectText::Entity {
+            keys: entity.properties.clone(),
+            brushes: if keys_only {
+                Vec::new()
+            } else {
+                brushes
+                    .map(|brush| {
+                        let (owner, held) = view.brushes[brush].source;
+                        document.brush_text(&document.entities[owner].brushes[held])
+                    })
+                    .collect()
+            },
+        }
+    };
+    match object {
+        ObjectId::Worldspawn => Some(entity_text(view.worldspawn?, 0..0)),
+        ObjectId::Entity(entity) => {
+            let held = &view.entities[entity];
+            Some(entity_text(held.source, held.brushes.clone()))
+        }
+        ObjectId::Group(group) => Some(entity_text(view.groups[group].source, 0..0)),
+        ObjectId::Layer(layer) => Some(entity_text(view.layers[layer].source?, 0..0)),
+        ObjectId::Brush(brush) => {
+            let (owner, held) = view.brushes[brush].source;
+            let entity = &document.entities[owner];
+            Some(ObjectText::Brush {
+                owner_classname: entity.classname().to_string(),
+                text: document.brush_text(&entity.brushes[held]),
+            })
+        }
+        ObjectId::Face(_) | ObjectId::Region(_) => None,
+    }
+}

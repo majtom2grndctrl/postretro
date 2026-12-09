@@ -195,6 +195,7 @@ fn spec(verb: &str) -> Spec {
         verb if edit::EDIT_VERBS.contains(&verb) => Spec {
             all: true,
             switches: edit::switches(verb),
+            valued: edit::valued(verb),
             ..Spec::default()
         },
         _ => Spec::default(),

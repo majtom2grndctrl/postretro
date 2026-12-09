@@ -6,7 +6,7 @@
 use glam::DVec3;
 
 use super::{Post, Transaction};
-use crate::map::document::NodeId;
+use crate::map::document::{Brush, Entity, NodeId};
 use crate::map::style;
 
 /// Why an operation cannot run; the run refuses and writes nothing.
@@ -40,6 +40,43 @@ impl Transaction<'_> {
             value: None,
         });
         Ok(old)
+    }
+
+    /// Remove entity `id`, with its brushes. Removing it again is nothing.
+    pub(crate) fn remove_entity(&mut self, id: NodeId) -> Result<(), Refused> {
+        if let Some(position) = self.doc.entity_position(id) {
+            self.doc.remove_entity(position);
+        }
+        self.require(Post::Absent(id));
+        Ok(())
+    }
+
+    /// Take brush `id` out of its entity, its bytes intact, to place it
+    /// elsewhere or drop it. `None` when the run took it already.
+    pub(crate) fn take_brush(&mut self, id: NodeId) -> Option<Brush> {
+        let (entity, held) = self.doc.brush_position(id)?;
+        let owner = &mut self.doc.entities[entity];
+        let mut mask = vec![false; owner.brushes.len()];
+        mask[held] = true;
+        owner.remove_brushes(&mask).pop()
+    }
+
+    /// Remove brush `id` from its entity.
+    pub(crate) fn remove_brush(&mut self, id: NodeId) -> Result<(), Refused> {
+        self.take_brush(id);
+        self.require(Post::Absent(id));
+        Ok(())
+    }
+
+    /// Insert `entity` at `position` among the working tree's entities.
+    pub(crate) fn insert_entity(&mut self, position: usize, entity: Entity) {
+        let id = entity.id;
+        for brush in &entity.brushes {
+            self.require(Post::Present(brush.id));
+        }
+        let position = position.min(self.doc.entities.len());
+        self.doc.entities.insert(position, entity);
+        self.require(Post::Present(id));
     }
 
     /// Move point entity `id` by `delta`: its `origin` changes in place, or

@@ -4,19 +4,14 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::fmt::Write as _;
-use std::path::Path;
 
-use super::{
-    Common, Notes, Opening, Seams, check_lock, conclude, entity_node, open, path_and_rest, refused,
-};
+use super::{Notes, Opening, Seams, Session, entity_node, open, path_and_rest};
 use crate::map::document::Entity;
 use crate::map::edit::Transaction;
 use crate::map::edit::decimal::Decimal;
-use crate::map::edit::lock::Locks;
 use crate::map::fgd::{self, KeyType, ValueCheck};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::meta::{NAME_KEY, REGION_CLASS};
 use crate::map::output::Output;
 use crate::map::select;
 use crate::map::verbs::args::Args;
@@ -41,13 +36,18 @@ impl Op {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Assignment {
-    key: String,
+pub(super) struct Assignment {
+    pub(super) key: String,
     op: Op,
-    value: String,
+    pub(super) value: String,
 }
 
 impl Assignment {
+    /// `key=value`, not a relative change.
+    pub(super) fn is_absolute(&self) -> bool {
+        self.op == Op::Set
+    }
+
     fn typed(&self) -> String {
         format!("{}{}{}", self.key, self.op.sign(), self.value)
     }
@@ -56,7 +56,7 @@ impl Assignment {
 /// `key=value`, `key*=value` or `key+=value`, where `key` is a bare key
 /// name. A selection term never reads that way: every term that holds `=`
 /// starts with a prefix such as `key:`.
-fn assignment(word: &str) -> Option<Assignment> {
+pub(super) fn assignment(word: &str) -> Option<Assignment> {
     let (left, value) = word.split_once('=')?;
     let (key, op) = if let Some(key) = left.strip_suffix('*') {
         (key, Op::Scale)
@@ -77,7 +77,7 @@ fn assignment(word: &str) -> Option<Assignment> {
 }
 
 /// Why the tool will not write `key` itself, if it will not.
-fn owned(key: &str) -> Option<&'static str> {
+pub(super) fn owned(key: &str) -> Option<&'static str> {
     match key {
         "classname" => Some("an entity's class is not a key the tool edits"),
         "origin" => Some("use `move` to change an origin"),
@@ -90,7 +90,7 @@ fn owned(key: &str) -> Option<&'static str> {
 }
 
 /// Text the map format cannot hold in a key or value.
-fn unwritable(text: &str) -> bool {
+pub(super) fn unwritable(text: &str) -> bool {
     text.contains(['"', '\n', '\r'])
 }
 
@@ -125,14 +125,12 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
         }
     }
     let opening = open(&path)?;
-    let common = Common::of(args);
     let undeclared = args.switch("--undeclared");
     edit_entities(
         &opening,
         args,
         seams,
         &terms,
-        &common,
         |run, entity, index, object, notes, problems| {
             let descriptor = shell_word(index.descriptor(object)).into_owned();
             let classname = entity.classname().to_string();
@@ -241,13 +239,11 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
         return Err(owned_refusal(&key, reason));
     }
     let opening = open(&path)?;
-    let common = Common::of(args);
     edit_entities(
         &opening,
         args,
         seams,
         &terms,
-        &common,
         |run, entity, index, object, _, problems| {
             let descriptor = shell_word(index.descriptor(object)).into_owned();
             match run.unset_key(entity.id, &key) {
@@ -272,15 +268,14 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
 }
 
 /// Select entities once as read, apply `edit` to each in file order, and
-/// conclude. `edit` gets the working tree, the entity as read, the index
-/// as read and its object, the run's notes, and the problems that refuse
-/// the run; every problem across every object refuses the run together.
+/// finish. `edit` gets the working tree, the entity as read, the index as
+/// read and its object, the run's notes, and the problems that refuse the
+/// run; every problem across every object refuses the run together.
 fn edit_entities(
     opening: &Opening,
     args: &Args,
     seams: &Seams<'_>,
     terms: &[String],
-    common: &Common,
     mut edit: impl FnMut(
         &mut Transaction<'_>,
         &Entity,
@@ -290,58 +285,34 @@ fn edit_entities(
         &mut Vec<String>,
     ),
 ) -> Result<Output, Refusal> {
-    let document = &opening.input.maps[0].document;
-    let index = Index::build(document);
-    let objects = super::select(&opening.input, &index, terms, args.all)?;
-    let mut run = Transaction::new(document);
-    let mut notes = Notes::default();
-    let mut problems = Vec::new();
-    let locks = Locks::of(&index);
+    let mut session = Session::new(opening, args);
+    let objects = session.select(terms, args.all)?;
     for object in objects {
-        check_lock(&locks, &index, object, common, &mut notes, &mut problems);
-        let Some(id) = entity_node(&index, object) else {
-            problems.push(format!(
+        session.lock(object);
+        let Some(id) = entity_node(&session.index, object) else {
+            let problem = format!(
                 "{} is not an entity; keys belong to entities",
-                shell_word(index.descriptor(object))
-            ));
+                session.describe(object)
+            );
+            session.problems.push(problem);
             continue;
         };
-        let entity = document
+        let entity = opening.input.maps[0]
+            .document
             .entities
             .iter()
             .find(|entity| entity.id == id)
             .expect("a selected entity is in the document");
-        edit(&mut run, entity, &index, object, &mut notes, &mut problems);
-        // No `map_region` may take a locked region's name.
-        let renamed = run
-            .entity(id)
-            .and_then(|working| working.property(NAME_KEY))
-            .filter(|&name| Some(name) != entity.property(NAME_KEY));
-        if entity.classname() == REGION_CLASS
-            && let Some(name) = renamed
-            && locks.names_locked(&index, name)
-        {
-            problems.push(format!(
-                "{} cannot take the name `{name}`: that names a locked region",
-                shell_word(index.descriptor(object))
-            ));
-        }
+        let Session {
+            index,
+            run,
+            notes,
+            problems,
+            ..
+        } = &mut session;
+        edit(run, entity, index, object, notes, problems);
     }
-    if problems.is_empty() {
-        super::refs::guard(
-            &mut run,
-            &index,
-            Path::new(&opening.input.typed),
-            &locks,
-            common,
-            &mut notes,
-            &mut problems,
-        );
-    }
-    if !problems.is_empty() {
-        return Err(refused(&opening.input, &problems));
-    }
-    conclude(opening, &index, run, notes, common, seams)
+    session.finish(seams)
 }
 
 /// `current op operand`: one operand applies to every number of `current`;

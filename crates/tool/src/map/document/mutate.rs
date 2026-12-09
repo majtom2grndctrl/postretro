@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use super::{Document, Entity, Node, NodeId, Part};
+use super::{Brush, Document, Entity, Node, NodeId, Part};
 
 /// Keys TrenchBroom writes after an entity's own, from its tree: a new key
 /// goes before them, where its next save would put it.
@@ -14,7 +14,7 @@ impl Entity {
     /// Remove the brushes `remove` names, by index, keeping the order of the
     /// rest. Each removed brush takes its label and lines with it; the text
     /// before it joins whatever follows.
-    pub(crate) fn remove_brushes(&mut self, remove: &[bool]) {
+    pub(crate) fn remove_brushes(&mut self, remove: &[bool]) -> Vec<Brush> {
         let mut carry = String::new();
         let mut new_index = Vec::with_capacity(self.brushes.len());
         let mut kept = 0;
@@ -25,6 +25,7 @@ impl Entity {
         let mut brushes = std::mem::take(&mut self.brushes).into_iter();
         let mut order = Vec::with_capacity(self.order.len());
         let mut survivors = Vec::with_capacity(kept);
+        let mut removed = Vec::new();
         for part in std::mem::take(&mut self.order) {
             match part {
                 Part::Brush(index) => {
@@ -35,7 +36,10 @@ impl Entity {
                             survivors.push(brush);
                             order.push(Part::Brush(new));
                         }
-                        None => carry.push_str(&brush.lead),
+                        None => {
+                            carry.push_str(&std::mem::take(&mut brush.lead));
+                            removed.push(brush);
+                        }
                     }
                 }
                 Part::Property(index) => {
@@ -48,6 +52,15 @@ impl Entity {
         self.tail.insert_str(0, &carry);
         self.brushes = survivors;
         self.order = order;
+        removed
+    }
+
+    /// Append `brush` after the entity's last brush, printed with no text
+    /// before it.
+    pub(crate) fn push_brush(&mut self, mut brush: Brush) {
+        brush.lead.clear();
+        self.order.push(Part::Brush(self.brushes.len()));
+        self.brushes.push(brush);
     }
 }
 

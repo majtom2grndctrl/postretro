@@ -132,6 +132,13 @@ Derivation moved out of Decisions in the compaction, kept for the record:
 - Adopting a host mode only on an instance change means the first start after switching to a weapon picked up in another mode predicts it, and a tuning resend never undoes a pending selection (O16, O17).
 - The press lane's properties (observed before trim, delivered once, in client-tick order with starts and switches) are `networking.md` §Host input command queue's, unchanged.
 
+## Owner rulings, after review round 4 (2026-12-09)
+- Index commands stay relevant at N or more modes, so a one-mode weapon binds `select_attack_mode_1`; a silenced-or-not pistol is the genre case the owner named for small mode lists.
+- Relevance counts NPC weapons, as reload does; author docs show hiding the mode commands with `configureCommand(…, { show: false })` in a game whose only modal weapons are NPCs'.
+- The residual length is accepted: the excess is review-earned Acceptance rows and Path's raw-reader inventory.
+- Bloom: projectile shots should be able to bloom when the designer wants, depending on the projectile. Today projectiles never sample the spread cone (`entity_model.md` §Components, Dynamic accuracy), and bloom grows only on hitscan (`execution.rs`, `apply_bloom_shot` gated on resolution).
+- Projectile accuracy is a separate item (roadmap, Weapon Feel): a mode's projectile follows its projectile's accuracy, none today, and inherits the opt-in once built.
+
 ## Existing lifecycle
 
 This diagram shows read call sites, before the proposed selector. It identifies where one mode ID must remain bound; it does not claim the new behavior exists.

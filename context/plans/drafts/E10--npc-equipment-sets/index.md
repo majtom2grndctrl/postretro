@@ -1,11 +1,12 @@
 # E10--npc-equipment-sets
 
-Brief · resumable · draft, owner rulings of 2026-12-07 applied, re-anchored on E16's branch 2026-12-09; owner API review pending · Epic 10 · reads: `context/lib/entity_model.md` §2 (Weapon vocabulary, Weapon mounts, Defense layers and damage types), §4, §7c · `context/lib/scripting.md` §1 (Authoring API style), §2, §11, §12 · `context/lib/networking.md` §Weapon placement is content, §Version gates, engine-randomness posture · `context/lib/resource_management.md` §7 (Sockets) · builds after `E16--persistent-firing-modes` (in progress, past its first review panel on `claude/amazing-gates-honxfx`) · depends on `E10--npc-weapon-mounts`, `E21--character-weapon-mounts` (done) · read at 4501d83a (E16 branch head)
+Brief · resumable · draft, owner rulings of 2026-12-07 applied, re-anchored on E16's branch and weapon switching added 2026-12-09; `/validate-plan` due on the switching shape; owner API review pending · Epic 10 · reads: `context/lib/entity_model.md` §2 (Weapon vocabulary, Weapon mounts, Defense layers and damage types), §4, §7c · `context/lib/scripting.md` §1 (Authoring API style), §2, §11, §12 · `context/lib/networking.md` §Weapon placement is content, §Version gates, engine-randomness posture · `context/lib/resource_management.md` §7 (Sockets) · builds after `E16--persistent-firing-modes` (in progress, past its first review panel on `claude/amazing-gates-honxfx`) · depends on `E10--npc-weapon-mounts`, `E21--character-weapon-mounts` (done) · read at 4501d83a (E16 branch head)
 
 ## Problem
 Owner-requested capability (2026-11-13 roadmap item "Weapon-gated enemy attacks"; confirmed 2026-11-22): a modder or level designer equips individual NPCs of one archetype differently, and equipment can change during play. One grunt carries a rifle, the next a plasma rifle, armor and a visor. Today an enemy's weapons are fixed in its archetype's attack rows and its armor in its `health` block, and after `E10--npc-weapon-mounts` it mounts every weapon its attacks name. No placement key, spawner key or script step varies any of them, so each combination needs its own archetype and map classname, a spawner releases only one, and nothing can change what an NPC carries at runtime. When done:
 - Each NPC instance carries its own weapons, wears its own gear and has its own defense layer capacities.
-- An attack is available only while its weapon is carried, and only carried weapons and worn gear show on the NPC's rig.
+- An NPC wields one carried weapon at a time and switches on its behavior's or a script's command, as a player does, so a companion or a mixed-arms enemy can carry a rifle and a pistol (owner, 2026-12-09; companions that switch weapons are a goal this serves).
+- An attack is available only while its weapon is wielded, and only carried weapons and worn gear show on the NPC's rig, the wielded weapon in hand and the rest holstered.
 - An archetype declares named equipment sets as authoring bundles, and a placement, spawner or script equips one.
 - Co-op clients see what each NPC actually carries and wears.
 
@@ -17,25 +18,34 @@ Owner-requested capability (2026-11-13 roadmap item "Weapon-gated enemy attacks"
 - **Set and gear names are binding-name sugar.** Each is named by its binding, as damage types and defense layers are (`scripting.md` §2), in the forms the Boundary inventory pins. A set name diverges from §2's ghost-style rule, "The name is an explicit field, not binding-name sugar, because map files reference it as a string": the owner accepts it, as a damage type already reaches the map by its binding name through `crush_damage_type` (cost: `research.md` §Set names). No map names gear, so gear diverges from nothing.
 - **Mounts compose over carried items, and gear wins its socket.** `E10--npc-weapon-mounts` composes an NPC's mounts and its shot origin from its carried weapons through `mesh.mounts`. Here:
   - A set's weapons are carried and its gear worn. An item neither carried nor worn does not mount.
-  - The mounted list composes base `mesh.attachments`, then carried weapons' mounts, then worn gear's mounts, later winning per socket. The owner's rule: a gear set is a default loadout, and it overrides as needed.
+  - The mounted list composes base `mesh.attachments`, then holstered weapons' `holstered` attachments, then the wielded weapon's `attachments`, then worn gear's mounts, later winning per socket. A holstered weapon whose entry names no `holstered` map draws nothing. The owner's rule: a gear set is a default loadout, and it overrides as needed.
   - The shot origin reads the mount table, not the drawn list (`done/E10--npc-weapon-mounts/`), so a weapon whose model gear displaces still fires from where its posed muzzle would be: the hand, where the attack animation aims. Such gear is an authoring mistake that load warns about (Load rules); the engine builds no fallback for it.
-  - On an archetype with `equipment`, that brief's one-model-per-socket rule runs per set over the set's weapons instead of over every attack weapon (Load rules).
-- **Equipment is not Inventory.** No held ownership, switching lane, reserve ammo or pickup. Weapon state is host-only, per carried weapon, and never a registry entity. `done/E16--enemy-ranged-projectile/`'s rejection of `Inventory` for enemies still holds (`research.md` §Prior commitments), and the one-weapon-vocabulary rule stands.
+  - That brief's one-model-per-socket rule runs per set over the set's weapons' `holstered` maps, which draw together. Their `attachments` never draw together, since one weapon is wielded, so two of a set's weapons may put different models in one hand (Load rules).
+- **Equipment is not Inventory.** No `Inventory` component, held ownership, player switching lane, reserve ammo or pickup. The wielded weapon is a name in carried state. Weapon state is host-only, per carried weapon, and never a registry entity. `done/E16--enemy-ranged-projectile/`'s rejection of `Inventory` for enemies still holds (`research.md` §Prior commitments), and the one-weapon-vocabulary rule stands.
+- **One wielded weapon.** An NPC wields at most one of its carried weapons; the rest are holstered. Holstered weapons keep their state and keep their passive update (cooling, refill), as a player's holstered instances do (`entity_model.md` §2).
+  - A set's `wield` names the weapon wielded at spawn and after `equip`; absent, its first listed weapon. A set without weapons wields none.
+  - Without `equipment`, an archetype's attacks may name at most one weapon, which it wields; more rejects load, naming the archetype and the weapons, since nothing would say which is in hand. Pre-stable, the multi-weapon dev fixtures move to sets in the same change.
+- **Switching is explicit.** An attack on a holstered weapon never switches; the author's graph or a script does (owner, 2026-12-09).
+  - An activity's action may be `wield` (`ActionVerb::Wield`), started once per entry. A host-only group step `npcs(...).wield(weapon)` starts the same switch on each subject. Either does nothing when the weapon is already wielded or being raised. Load rejects a graph `wield` naming a weapon no set lists, or, without `equipment`, any weapon. The group step warns and skips a subject not carrying the weapon.
+  - A switch lowers the wielded weapon for its `lowerMs`, swaps the hand, then raises the new one for its `raiseMs`: the weapon descriptor's player timings. The swap changes the wielded weapon and recomposes the mounts. In a `wield` activity whose clip carries a `swap` event, or the event its `at` names, the hand swaps there instead, and the raise runs from it.
+  - From switch start to raise end no weapon attack is available. The outgoing weapon's running attack cancels at switch start, and the active-path gate leaves an activity on it. A switch holds no attack turn and requests no token.
+  - `wields(weapon)` is true while that weapon is wielded and fully raised. A graph switches by entering a `wield` activity and leaves it on `wields`.
 - **Layers: capacity overrides on declared layers.** A set's `layers` override the literal capacity of layers the archetype's `health` block declares. Stack shape, drain order, recharge and resist stay archetype-owned, so the stack never changes shape at runtime, keeping `grantLayer`'s existing-layers-only rule (`done/E16--damage-types-and-defense-layers/`). A capacity-0 layer is present and skipped by every hit (`scripting.md` §11), so an archetype declares armor at 0 and a set raises it. Health max, hitbox, model, animations and behavior stay archetype-owned.
   - This is a named exception to §11's "a parameter changes by derivation, never by a write verb". A set is a selection, as a placement's archetype is, and `equip` re-selects; it writes no parameter. The derivation path stays the expert route: a capacity expression over per-entity state, set with `npcs().update`. Sets give the novice route a literal.
-- **Gated attacks.** An attack that names a weapon is available only while the instance carries that weapon and AI can fire the attack: the weapon resolves and, in the attack's mode, else the weapon's default, fires projectiles and names one. Fireability belongs to the attack, not the weapon: a hitscan weapon's attack in a projectile mode fires, and its attack in a mode that sets no projectile does not. A row to an unavailable attack is skipped, as a failed guard is: it holds no turn, requests no token, plays no release and never whiffs, and the next row is evaluated. Contact attacks name no weapon and are never gated. An archetype without `equipment` carries every attack weapon, as under `E10--npc-weapon-mounts`, and the fireable rule holds there too: an unfireable attack is unavailable and its rows are skipped, replacing today's turn and whiff, which also set no cooldown. Graph evaluation stays host-only (§7c).
+- **Gated attacks.** An attack that names a weapon is available only while the instance wields that weapon, fully raised, and AI can fire the attack: the weapon resolves and, in the attack's mode, else the weapon's default, fires projectiles and names one. Fireability belongs to the attack, not the weapon: a hitscan weapon's attack in a projectile mode fires, and its attack in a mode that sets no projectile does not. A row to an unavailable attack is skipped, as a failed guard is: it holds no turn, requests no token, plays no release and never whiffs, and the next row is evaluated. Contact attacks name no weapon and are never gated. An archetype without `equipment` carries every attack weapon, as under `E10--npc-weapon-mounts`, and the fireable rule holds there too: an unfireable attack is unavailable and its rows are skipped, replacing today's turn and whiff, which also set no cooldown. Graph evaluation stays host-only (§7c).
   - The gate applies to the active path too: an activity whose attack becomes unavailable reads as left on the next decide, through its first enabled row, else the graph's initial activity, and its attack turn ends, whether a mark, a hold or a release holds it.
 - **Graph checks read availability.** The stances brief rejects a reached rest left with no way out (`done/E10--enemy-stances-and-telegraphs/`). That check, and a new one, run against availability: an attack counts only while its weapon is carried and the attack is fireable.
-  - On an archetype with `equipment`, both run once per declared set, with that set's weapons carried; without `equipment`, once, with every attack weapon carried.
+  - On an archetype with `equipment`, both run once per declared set and wielded weapon: for each weapon the set carries wielded, or with none wielded for a set without weapons. Without `equipment`, once, its one attack weapon wielded. A rest's row to a `wield` activity is a way out.
   - The new check rejects a carried state that leaves the attack of the graph's initial descent (the root's initial activity and each nested initial) unavailable: the active-path fallback ends at the initial activity, so it must stay enterable.
   - A failure rejects load, or the hot reload, naming the archetype, the set if any, and the rest or activity. An unfireable attack alone never rejects; only a graph it leaves stuck does.
   - Give and take will reach carried states no set declares, so these checks need a runtime answer when they arrive.
-- **Guard read.** `carries(weapon)` is true while the instance carries that weapon. On an archetype without `equipment`, it reads true for every weapon an attack names. Load rejects a weapon that none of the archetype's sets lists, or, without `equipment`, that no attack names.
+- **Guard reads.** `carries(weapon)` is true while the instance carries that weapon, wielded or holstered; `wields(weapon)` is above. On an archetype without `equipment`, it reads true for every weapon an attack names. Load rejects a weapon that none of the archetype's sets lists, or, without `equipment`, that no attack names.
 - **Selection.** The `equipment` key on a placed enemy names one set. The same key on `entity_spawner` names one set for every copy.
   - With the key absent, on either, each instance draws by weight (default 1) from its per-instance behavior-draw seed. A weight-0 set is never drawn; only a key or `equip` gives it. The draw is host-only, at spawn, consequences-only, and independent of spawn order wherever the behavior draws are.
   - An unknown name warns, naming the key's entity, the archetype and the name, then draws.
   - A key on an entity whose archetype declares no `equipment` warns once, naming the entity, the archetype and the name, and the instance carries every attack weapon.
 - **Runtime equip.** `npcs(...).equip(set)` is a host-only group step that replaces carried equipment with the set's.
+  - Wielded weapon: the set's `wield`, unless the set carries the weapon already wielded, which stays in hand. A switch in progress cancels; the hand takes its result without one.
   - Weapons: one carried before and after keeps its live state. One not in the set is dropped with its state, and a drawn or running attack on it is cancelled. One newly added arrives fresh.
   - Layers: a layer whose capacity the equip changes arrives full at its new capacity. A layer whose capacity is unchanged keeps its value.
   - Gear: the subject wears the set's gear items; gear the set lacks comes off.
@@ -45,22 +55,24 @@ Owner-requested capability (2026-11-13 roadmap item "Weapon-gated enemy attacks"
   - An equip applies at the start of the next tick, before every impact phase (mover crush included), so every hit from then on drains the post-equip stack, the same under every frame split. A hit on the reaction's own tick drains the pre-equip stack.
   - Two equips on one tick both apply at the next tick's start, in reaction order.
   - Every model an archetype's `mesh.mounts` lists loads with the level on every peer, so an equip never waits on a load.
-- **Replication carries carried weapon and worn gear identities.** An equipment-bearing NPC's snapshot record gains its carried weapons' canonical names and its worn gear names (Wire format).
-  - Each client composes the mounts from its own descriptors with `E10--npc-weapon-mounts`'s composer over the listed weapons and gear, as it composes a pawn's from `active_weapon_archetype`. With the field absent, it composes as for an NPC without equipment.
+- **Replication carries carried weapon, wielded weapon and worn gear identities.** An equipment-bearing NPC's snapshot record gains its wielded weapon's canonical name, its carried weapons' canonical names and its worn gear names (Wire format). A hand swap reaches a client on the first snapshot stamped at or after the swap tick; the switch clip replicates as the activity's animation already does.
+  - Each client composes the mounts from its own descriptors with `E10--npc-weapon-mounts`'s composer over the listed weapons, the wielded one in hand and the rest holstered, and gear, as it composes a pawn's from `active_weapon_archetype`. With the field absent, it composes as for an NPC without equipment.
   - A listed item the client's table lacks mounts nothing under the missing-entry rule; a mount model the client has not loaded is skipped with one warning (E21).
   - Layers and the gate have no client consumer and stay host-only. Fire sounds and projectiles already carry their own identity.
   - The compatibility digest stays as it is: descriptors resolve locally by name (`entity_model.md` §7d precedent).
-- **Hot reload never re-equips.** Carried weapons, worn gear, the mounted list and the layer stack stay as worn, as a live player loadout does (`done/E16--wieldable-switching-inventory/`). Weapon descriptor edits reach carried weapons as today. Set edits reach the next spawn or `equip`. Mount edits, gear's included, apply at the next level load, as every `mesh` edit does. A base-descriptor reload rebuilds the layer stack under the existing match-by-name rule and applies the instance's capacity overrides before kept values clamp, so a value clamps to the override capacity. A carried weapon the reload removes leaves its attacks unavailable.
+- **Hot reload never re-equips.** Carried weapons, the wielded weapon, worn gear, the mounted list and the layer stack stay as worn, as a live player loadout does (`done/E16--wieldable-switching-inventory/`). Weapon descriptor edits reach carried weapons as today. Set edits reach the next spawn or `equip`. Mount edits, gear's included, apply at the next level load, as every `mesh` edit does. A base-descriptor reload rebuilds the layer stack under the existing match-by-name rule and applies the instance's capacity overrides before kept values clamp, so a value clamps to the override capacity. A carried weapon the reload removes leaves its attacks unavailable.
 - **A reload that adds or removes `equipment` applies the new rule at once.** It is a deliberate exception to never re-equipping. Removing `equipment` makes each live instance carry every attack weapon, its gear dropped and its set's layer-capacity overrides dropped: layers return to the archetype's base capacities, values clamping to them, as if spawned without sets. Adding it equips each live instance as at spawn: by its key, else by draw.
 - **Load rules (both runtimes, twin behavior).** Each of these rejects load:
   - an empty list, a duplicated set, or a weight that is not finite and ≥ 0;
   - a list whose weights are all 0;
+  - a set's `wield` naming a weapon the set does not list;
+  - on an archetype without `equipment`, attacks naming more than one weapon;
   - an entry key other than `set` and `weight`;
   - a capacity override naming a layer the archetype does not declare, a layer whose base capacity is an expression, or a capacity that is not a finite literal ≥ 0 (the rejection names the set and the layer);
-  - two weapons of one listed set whose mount entries put different models on one socket. The rejection names the set, the archetype and the socket;
+  - two weapons of one listed set whose `holstered` maps put different models on one socket. The rejection names the set, the archetype and the socket;
   - a `mesh.mounts` entry for a gear item that names `muzzleSocket`: gear fires no shot, so the entry would draw nothing. The rejection names the character and the gear item;
   - a gear name equal to a weapon's canonical name, so a mount entry's `item` resolves to one kind. The rejection names both;
-  - a set that lists one weapon or gear item twice, overrides one layer twice, or carries a key other than `weapons`, `gear` and `layers`. The rejection names the set and the item or key.
+  - a set that lists one weapon or gear item twice, overrides one layer twice, or carries a key other than `weapons`, `wield`, `gear` and `layers`. The rejection names the set and the item or key.
 
   These warn and load:
   - `equipment` on a descriptor without `behavior`; the block drops.
@@ -69,6 +81,8 @@ Owner-requested capability (2026-11-13 roadmap item "Weapon-gated enemy attacks"
   - A set weapon or gear item without a mount entry, under `E10--npc-weapon-mounts`'s missing-entry rule.
   - A set whose gear's mount covers a socket one of its own weapons' mounts uses, once at load, naming the archetype, the set, the gear item, the weapon and the socket. The gear wins the socket.
 - **Non-goals.**
+  - Automatic switching: an attack on a holstered weapon is skipped, never a switch (owner, 2026-12-09). A policy that switches for an attack is additive later.
+  - Companion behavior (following, orders, ally squads): this brief gives every NPC switching, and faction sentiment already makes an ally; companion AI is its own work.
   - Single-item give, take, drop on death, NPC pickup and scavenging, of weapons or gear: later Epic 10 work, additive on carried state; each item brings its own mount.
   - Gear that grants layers, stats or behavior: a set's `layers` carry armor, and gear is worn identity. Widening gear later breaks no content.
   - A guard on worn gear: `carries` takes a weapon. A gear read is additive later.
@@ -81,8 +95,8 @@ Owner-requested capability (2026-11-13 roadmap item "Weapon-gated enemy attacks"
   - Player use: player pawns keep `inventory.loadout`.
   - Replicating NPC weapon resource state: no client consumer, since enemies have no HUD and weapon cues carry resolved sounds.
 - **Docs amended at promotion:**
-  - `entity_model.md`: Components, Weapon vocabulary (identity references), Weapon mounts (a set's weapons are carried and its gear worn; worn gear composes last and wins its socket; a weapon gear displaces still fires from its posed muzzle; the one-model rule per set; gear entries never name `muzzleSocket`; weapon and gear names never collide; an unused entry warns under `equipment`), Defense layers (set capacity overrides), §4 equipment selection, §7c gate (the active path included) and graph checks against availability.
-  - `scripting.md`: §2 (equipment sets take binding-name sugar, an exception to the ghost-style explicit-name rule beside damage types; gear is named by binding as damage types are, with no `defineMod` registration), §11 (the set-capacity exception to derivation), §12 group steps.
+  - `entity_model.md`: Components, Weapon vocabulary (identity references), Weapon mounts (an NPC wields one carried weapon; holstered weapons draw their `holstered` map; the one-model rule over `holstered` maps; a set's weapons are carried and its gear worn; worn gear composes last and wins its socket; a weapon gear displaces still fires from its posed muzzle; the one-model rule per set; gear entries never name `muzzleSocket`; weapon and gear names never collide; an unused entry warns under `equipment`), Defense layers (set capacity overrides), §4 equipment selection, §7c the `wield` action, explicit switching and its timing, the gate (the active path included) and graph checks per wielded weapon.
+  - `scripting.md`: §11 `wields` and the `wield` action, §12 the `wield` group step; §2 (equipment sets take binding-name sugar, an exception to the ghost-style explicit-name rule beside damage types; gear is named by binding as damage types are, with no `defineMod` registration), §11 (the set-capacity exception to derivation), §12 group steps.
   - `networking.md`: an NPC's carried weapons and worn gear on its record, composed on each client from identity; §Version gates history; the randomness posture (set draws ride the enemy behavior-draw exception and run at spawn).
   - `build_pipeline.md`: §Custom FGD.
   - Human-facing: `docs/scripting-reference.md`, `docs/level_design.md`, `docs/weapon-mounts.md` (gear entries in `mesh.mounts`), `sdk/TrenchBroom/postretro.fgd`.
@@ -90,7 +104,7 @@ Owner-requested capability (2026-11-13 roadmap item "Weapon-gated enemy attacks"
 ### Scripting surface
 Owner reviews this surface personally before promotion.
 ```ts
-import { brain, carries, defineAttack, defineEntity, defineEquipment, defineGear, defineReaction, npcs } from "postretro";
+import { brain, carries, defineAttack, defineEntity, defineEquipment, defineGear, defineReaction, npcs, wields } from "postretro";
 import { armor } from "./defenses";
 import { rifleBurst, rifleLong, squadRifleEntity as rifle } from "./enemy-rifle";
 import { referencePlasmaBoltEntity as plasmaRifle } from "./reference-projectiles";
@@ -103,7 +117,8 @@ export const visor = defineGear();
 // the map key `equipment` reads "rifleKit" / "plasmaKit". Luau passes the name: defineEquipment("rifleKit", { … }).
 export const rifleKit = defineEquipment({ weapons: [rifle] });
 export const plasmaKit = defineEquipment({
-  weapons: [plasmaRifle],
+  weapons: [plasmaRifle, rifle], // both carried, one wielded
+  wield: plasmaRifle, // in hand at spawn and after equip; defaults to the first listed
   gear: [visor], // a default loadout
   layers: [{ layer: armor, capacity: 40 }], // overrides a declared layer's capacity
 });
@@ -120,10 +135,14 @@ export const grunt = defineEntity({
     // faction as for any NPC
     mesh: {
       model: "models/grunt/model.gltf",
-      // Table owned by E10--npc-weapon-mounts. Mounted only while carried or worn; gear wins its socket.
-      // Different models on `hand_r` load: no set carries both weapons.
+      // Table owned by E10--npc-weapon-mounts. `attachments` draw while wielded, `holstered` while carried
+      // but not wielded; gear wins its socket. Two weapons share `hand_r`: only the wielded one draws there.
       mounts: [
-        { item: rifle, attachments: { hand_r: "models/ar_4/grunt.gltf" } }, // one entry, both modes
+        {
+          item: rifle, // one entry, both modes
+          attachments: { hand_r: "models/ar_4/grunt.gltf" },
+          holstered: { spine_upper: "models/ar_4/grunt_back.gltf" }, // slung on the back
+        },
         { item: plasmaRifle, attachments: { hand_r: "models/cyberpunk_weapons/rpg/grunt.gltf" } },
         { item: visor, attachments: { head: "models/visor/grunt.gltf" } }, // baked for this rig
       ],
@@ -143,13 +162,17 @@ export const grunt = defineEntity({
         shoot: { animation: "shoot", motion: "chaseTarget", action: { attack: shoot } }, // skipped unless carried
         snipe: { animation: "shoot", motion: "hold", action: { attack: longShot } },
         bolt: { animation: "shoot", motion: "hold", action: { attack: bolt } },
+        // A switch: lowerMs, the hand swaps at the clip's `swap` event, then raiseMs. No weapon attack fires meanwhile.
+        drawRifle: { animation: "draw_rifle", motion: "hold", action: { wield: rifle } },
       },
       transitions: {
         "*": [{ to: "idle", when: brain.hasTarget.not() }],
         idle: [
           // `carries` gates a row no attack gate covers: a plasma carrier strafes before it fires up close.
           { to: "kite", when: carries(plasmaRifle).and(brain.hasTarget).and(brain.targetDistance.lt(6)) },
-          { to: "snipe", when: brain.hasTarget.and(brain.targetDistance.gt(12)) },
+          // A far target: a plasma wielder carrying the rifle draws it. An attack never switches on its own.
+          { to: "drawRifle", when: carries(rifle).and(wields(rifle).not()).and(brain.targetDistance.gt(12)) },
+          { to: "snipe", when: brain.hasTarget.and(brain.targetDistance.gt(12)) }, // skipped unless the rifle is wielded
           { to: "shoot", when: brain.hasTarget },
           { to: "bolt", when: brain.hasTarget },
         ],
@@ -157,12 +180,14 @@ export const grunt = defineEntity({
           { to: "idle", when: carries(plasmaRifle).not() }, // an equip that drops the rifle ends the kite
           { to: "bolt", when: brain.timeInActivityMs.gt(1500) },
         ],
+        drawRifle: [{ to: "snipe", when: wields(rifle) }],
       },
     },
   },
 });
 
 export const rearm = defineReaction("squad.rearm", npcs({ tag: "squad_b" }).equip(plasmaKit));
+export const sling = defineReaction("squad.sling", npcs({ tag: "squad_b" }).wield(rifle)); // timing only, no clip
 ```
 
 ### Boundary inventory
@@ -172,26 +197,30 @@ Both runtimes ship.
 |---|---|---|---|---|---|
 | set declaration | descriptor equipment table | `"equipment"` (list of `{set, weight}`) | `defineEquipment`, `components.equipment` | `defineEquipment`, `components.equipment` | n/a |
 | set name | binding name | string | binding name, inserted at build; may be passed explicitly | explicit first argument, as for `defineDefenseLayer` | `equipment` on `AiEnemy` and `entity_spawner` |
+| set wield | the weapon wielded at spawn and equip | `"wield"` in a set: canonical name | `wield` (weapon `defineEntity` value) | `wield` | n/a |
 | set gear | gear items a set lists | `"gear"` in a set: list of gear names | `gear` | `gear` | n/a |
 | gear item | gear name | string | `defineGear()`, binding name inserted at build; may be passed explicitly | `defineGear("<name>")`, explicit first argument, as for `defineDefenseLayer` | n/a |
 | weapon reference | canonical name | canonical name string | weapon `defineEntity` value | weapon `defineEntity` value | n/a |
 | mount item | weapon canonical name or gear name; the two never collide | name string in a `mounts` entry's `"item"` | weapon `defineEntity` value or gear handle | weapon `defineEntity` value or gear handle | n/a |
-| mounts | defined by `E10--npc-weapon-mounts` | as defined there | as defined there | as defined there | n/a |
+| mounts | defined by `E10--npc-weapon-mounts`; an entry gains `holstered` | `"holstered"` in a `mounts` entry: socket → model map | `holstered` | `holstered` | n/a |
+| wield action | `ActionVerb::Wield { weapon, at }` | `{ "wield": <canonical name>, "at"? }` in an activity's `action` | `action: { wield: weapon, at? }` | `action = { wield = weapon, at = … }` | n/a |
 | guard read | brain scope, name-keyed leaf | `@carries.<weapon>` | `carries(weapon)` | `carries(weapon)` | n/a |
+| wield guard | brain scope, name-keyed leaf | `@wields.<weapon>` | `wields(weapon)` | `wields(weapon)` | n/a |
 | group step | typed command | n/a | `npcs(…).equip(set)` | `npcs(…):equip(set)` | n/a |
-| NPC carried equipment | snapshot record, optional: carried weapons and worn gear | see Wire format | n/a | n/a | n/a |
+| wield step | typed command | n/a | `npcs(…).wield(weapon)` | `npcs(…):wield(weapon)` | n/a |
+| NPC carried equipment | snapshot record, optional: wielded weapon, carried weapons and worn gear | see Wire format | n/a | n/a | n/a |
 
 ### Wire format
 NPC carried equipment on the snapshot entity record, bitcode like the record's other fields, mirroring `active_weapon_archetype`'s presence-flag shape:
 - A presence flag. Absent: the client composes as for an NPC without equipment. A false flag with a non-empty weapon or gear list is malformed, as for `active_weapon_archetype`.
-- Present: the carried weapons' canonical names, then the worn gear names, each list sorted with no duplicates. An out-of-order or duplicated name in either list is malformed. An empty list carries none.
+- Present: the wielded weapon's canonical name, empty for none; then the carried weapons' canonical names, then the worn gear names, each list sorted with no duplicates. An out-of-order or duplicated name in either list is malformed, and so is a wielded name the carried list lacks. An empty list carries none.
 - Valid only on records whose class is `descriptor:`. The net crate is registry-blind and checks only the flag's consistency, so netcode rejects a record of any other class carrying it. `validate_active_weapon_metadata`, which rejects misplaced metadata, is the precedent.
 - Bumps `WIRE_VERSION` (47 at read, E16's bump) and `SNAPSHOT_VERSION` (29 at read; E16 leaves it).
 
 ## Acceptance
 ### Automated
 **Per-instance equipment**
-- [ ] Two placements of one archetype, keyed to different sets: each fires only the weapons it carries, has its set's layer capacities, and mounts the composed list of base attachments, then carried weapons' mounts, then worn gear's mounts.
+- [ ] Two placements of one archetype, keyed to different sets: each fires only the weapons it carries, has its set's layer capacities, and mounts the composed list of base attachments, then holstered weapons' `holstered` maps, then the wielded weapon's `attachments`, then worn gear's mounts.
 - [ ] One set listed by two archetypes on different rigs mounts each archetype's own bake for the same weapon, and each archetype's own model for the same gear item.
 - [ ] A set without `layers` keeps the base capacities. A set that raises a capacity-0 layer makes it drain before health. An instance whose set leaves it at 0 takes every hit on health.
 - [ ] An archetype without `equipment` fires and mounts every attack weapon and loads as under `E10--npc-weapon-mounts`.
@@ -203,7 +232,7 @@ NPC carried equipment on the snapshot entity record, bitcode like the record's o
 - [ ] Two gear items of one set whose mounts put different models on one socket draw the same one there on the host and on a connected client, whatever order the set lists them in, at spawn and after an equip (pin E-12).
 
 **Gate, both sides**
-- [ ] With a weapon carried, its attack fires and its mount shows; one carried modal weapon fires attacks in two of its modes. With it not carried, the row is never taken, whether it enters a leaf whose action fires the attack, strikes the attack from its stance's rest, or is a `"*"` row: no turn held, no token requested, no release animation, no whiff, and the next row runs on the same decide tick. Its mount is absent.
+- [ ] With a weapon wielded, its attack fires and its mount shows in hand; one wielded modal weapon fires attacks in two of its modes. With it holstered or not carried, the row is never taken, whether it enters a leaf whose action fires the attack, strikes the attack from its stance's rest, or is a `"*"` row: no turn held, no token requested, no release animation, no whiff, and the next row runs on the same decide tick. Its mount is absent.
 - [ ] An offense selector whose first passing row fires an attack on a weapon not carried passes over that row as a failed guard, and its next passing row fires a carried weapon's attack on the same tick; with no carried row passing, the activity fires nothing and requests no turn.
 - [ ] A contact attack fires under every set, including an empty-weapon set.
 - [ ] On an archetype without `equipment`, an attack whose weapon does not resolve, or does not fire projectiles in the attack's mode, is unavailable: its rows are skipped, with no turn, no whiff and the next row run on the same decide tick, while a projectile attack beside it still fires, the same weapon's fireable attack in another mode included.
@@ -211,7 +240,21 @@ NPC carried equipment on the snapshot entity record, bitcode like the record's o
 - [ ] On an archetype without `equipment`, `carries(weapon)` reads true for every weapon an attack names, and naming a weapon no attack names rejects load.
 - [ ] An NPC in its `shoot` activity when an equip drops the rifle leaves `shoot` on the next decide, through its first enabled row, else the graph's initial activity, and its attack turn frees, whether a mark, a hold or a release held it (pin E-1). Under an equip that keeps the rifle, it continues in `shoot` with its turn.
 
+**Wielding and switching**
+- [ ] A set carrying two weapons wields its `wield` at spawn, else its first listed weapon; only that weapon's attacks fire, its `attachments` draw in hand, and the other weapon draws its `holstered` map, or nothing without one. A set's `wield` naming a weapon it does not list rejects load.
+- [ ] Two weapons of one set whose `attachments` put different models on `hand_r` load, and only the wielded one draws there. Two whose `holstered` maps put different models on one socket reject load, naming the set, the archetype and the socket.
+- [ ] An archetype without `equipment` whose attacks name two weapons rejects load in both runtimes, naming the archetype and both weapons; with one, it wields it and loads as under `E10--npc-weapon-mounts`.
+- [ ] Entering a `wield` activity starts one switch: the outgoing weapon lowers for its `lowerMs`, the hand swaps (wielded weapon and mounts change on that tick), and the incoming raises for its `raiseMs`; `wields` turns true on the tick the raise ends, never before. With the activity's clip carrying a `swap` event, or the event `at` names, the hand swaps on the tick the clip reaches it instead, and the raise runs from there (pin E-16).
+- [ ] From switch start to raise end, every row to a weapon attack is skipped as an unavailable one: no turn, no token, no whiff. A contact attack fires during the switch. A switch requests no turn and holds none, so a squad member switching never blocks another's turn.
+- [ ] A switch started while the outgoing weapon's burst is in flight cancels it, fires no further shot from it, and leaves an activity on its attack on the next decide with its turn freed (pin E-16).
+- [ ] A `wield` naming the wielded weapon, or the one being raised, starts nothing. `npcs(...).wield(weapon)` switches each subject carrying the weapon, with timing alone; a subject not carrying it warns and is skipped while the others switch. A graph `wield` naming a weapon no set lists rejects load.
+- [ ] Holstered weapons keep their state across switches: a plasma rifle whose cell drained, holstered and wielded again a second later, comes back refilled by its passive update, and a weapon's recovery owed at the switch is still owed when it returns.
+- [ ] An equip to a set that carries the wielded weapon keeps it in hand with no switch. An equip to one that does not wields the set's `wield` on the tick it applies, with no lower or raise, and cancels a switch in progress (pin E-17).
+- [ ] A connected client draws each NPC's wielded weapon in hand and the rest holstered, and redraws the swap on the first snapshot stamped at or after the swap tick, at materialize, after a switch and after an equip. A record whose wielded name its carried list lacks is rejected.
+- [ ] Hot reload keeps the wielded weapon while it stays carried, and a switch in progress keeps running on the reloaded `lowerMs` and `raiseMs`.
+
 **Graph checks**
+- [ ] Under a set carrying two weapons, a reached rest whose only way out is an attack on one of them rejects load, naming the archetype, the set, the rest and the weapon wielded when it sticks; the same rest with a row to a `wield` activity loads. An initial descent whose attack needs one of them wielded rejects load the same way.
 - [ ] A set under which a reached rest has no way out rejects load, naming the archetype, the set and the rest. The same graph with that set removed loads.
 - [ ] A set that leaves the attack of the graph's initial descent unavailable, at the root or at a nested initial, rejects load, naming the archetype, the set and the activity. The same graph with that set carrying the weapon loads.
 - [ ] A set that carries a weapon whose unfireable attack is a reached rest's only way out rejects load; the same set with a fireable attack there loads, and so does a set carrying the weapon where the unfireable attack is not the only way out. Fireability is judged per attack: a hitscan weapon's attack in a mode that sets no projectile, as the only way out, rejects even beside the same weapon's projectile-mode attack, and that projectile-mode attack there loads.
@@ -300,17 +343,20 @@ NPC carried equipment on the snapshot entity record, bitcode like the record's o
   - Set and gear names: the script compiler inserts binding names for `defineDefenseLayer` and `defineAttackToken` (`crates/script-compiler/src/lib.rs`); `defineDefenseLayer`'s explicit-name overloads (`sdk/lib/data_script.ts`, `.luau`) are the Luau precedent. A handle there is `{ kind, name }`.
   - Wire: `RawEntityRecord`, `active_weapon_archetype` and `validate_active_weapon_metadata` (`crates/net/src/wire.rs`). That validator gates on the movement component, not the class; class prefixes live in `crates/netcode/src/descriptor_class.rs`.
   - Guard read: `carries(weapon)` follows the prefix-namespaced path of `@attackTurnFree.` (`ATTACK_TURN_FREE_INPUT_PREFIX`, `BrainInputRef::AttackTurnFree`, `intern_attack_turn_read`), with the load check modeled on `check_guard_attack_turn_reads` (`crates/scripting-core/src/runtime/types.rs`). It does not go through `BRAIN_INPUTS`.
+  - Wielding: `ActionVerb` (`crates/foundation/src/data_descriptors/types/behavior.rs`) has one variant, `Attack`, so `Wield` sits beside it and reuses its `at` clip-event binding. `WeaponDescriptor.lower_ms` and `raise_ms` (`combat.rs`) are the switch timings. The wielded name and switch clock belong with the per-actor state in `AiWeaponControllers` (`ActorWeapons`). The pawn mount swap in `update_weapon_mount_attachments` is the precedent for recomposing at the swap. `wields` follows `carries`'s prefix-namespaced path.
   - Group step: `NpcGroup` steps live in `sdk/lib/data_script/commands.ts` / `.luau`; Rust side `BoundTriggerCommand` (`crates/sim/src/trigger_commands.rs`). `applyStatus` is a partial precedent: it warns and skips per subject, but takes `HandleRef::Status`, and an equipment-set handle kind is new in `HandleRef`. The queued host-only steps (Trap, AttackPool) are the closer precedent for a mutating step that rebinds the mesh.
 - Build order: after `E16--persistent-firing-modes` lands, the limitator and the rifle squads carry one modal `squad_rifle` (`squadRifleEntity`, modes `rifleBurst` and `rifleLong`, `enemy-rifle.ts`) and the cannon brute a modal `arm_cannon`, so a set lists each once and its attacks choose modes; `enemy_rifle` stays the traps' single shot. The example's weapons are `squad_rifle` and `reference_plasma_bolt` (`reference-projectiles.ts`); the plasma rifle's refilling cell needs no reload, and its secondary is never driven. The grunt, its bakes and its visor are fixtures this brief adds.
 - Shape chosen: carried weapons, worn gear items, a composed mount list and layer capacities as per-instance state; sets as rig-independent bundles of weapons and gear; per-rig gear models in `mesh.mounts`; an engine row skip; carried weapon and worn gear identities on the wire.
 - Rivals, the strongest (all weighed: `research.md` §Rivals weighed):
   - Set identity as the state. Rejected: later single-weapon changes would need an authored set for every combination, and graphs would branch on set names.
   - Per-instance archetype selection: a placement or spawner draws from a weighted list of factory-built archetypes (the `rifleEnemy` precedent). Rejected: runtime equip still needs carried state, which leaves two mechanisms where this brief has one.
+- Multi-weapon dev fixtures: after E16, `mounts-surface` names `squad_rifle` and `arm_cannon` on one archetype without `equipment`; it moves to sets under the one-weapon rule.
 - First slice: carried-weapon filtering plus the row skip, on two placements in single player, before wire or equip work. It falsifies the riskiest assumption: that a skipped attack row leaves turns, tokens and clip moments clean. The row skip for unfireable attacks on archetypes without `equipment` touches every archetype and can land first as its own commit. No weapon-handle migration remains: E16 moved `defineAttack`'s `weapon` to a handle, and set weapons and `carries` are new.
 - Files past ~800 lines this extends: `data_archetype.rs`, `net_descriptor.rs`, `wire.rs`, `graph_eval.rs`, `spawner.rs`, `replication.rs`, `brain_programs.rs`, `compute.rs`. Split a cohesive block out first where this adds one, in its own behavior-preserving commit.
 - Derivation and verified facts: `research.md`; mount and shot-origin facts: `done/E10--npc-weapon-mounts/research.md`.
 
 ## Open questions
+- A `wield` during a switch to a third weapon. Recommended: before the swap, retarget the raise to the newest weapon; after the swap, lower the incoming and raise the newest as a fresh switch. — **delegated**
 - The tick on which an equip cancels a running burst relative to the fire proposal. — **delegated**
 - What "a row to an unavailable attack" means when the row's target activity is compound: `RowSelection::skips` sees only the row's direct target. Recommended: the target activity and its initial-descent chain. — **delegated**
 - Two worn gear items of one set whose mounts put different models on one socket. Recommended: the later in name order wins, matching the wire's sorted gear list so every peer draws the same one, and load warns once, naming the archetype, the set and the socket. — **delegated**

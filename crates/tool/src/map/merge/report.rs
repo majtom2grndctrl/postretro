@@ -98,18 +98,20 @@ impl Report {
     }
 
     /// One object, keys in a fixed order. `written` is whether the file was
-    /// replaced.
-    pub(crate) fn json(&self, file: &str, written: bool) -> String {
+    /// replaced; `warnings` are the run's warnings without the stderr
+    /// prefix, as the edit verbs' `warnings` holds them.
+    pub(crate) fn json(&self, file: &str, written: bool, warnings: &[String]) -> String {
         let merged: Vec<String> = self
             .merged
             .iter()
             .map(|(class, count)| format!("{}:{count}", json_string(class)))
             .collect();
+        let warnings: Vec<String> = warnings.iter().map(|text| json_string(text)).collect();
         let linked = &self.linked;
         format!(
             "{{\"file\":{},\"written\":{written},\"brushes_before\":{},\"brushes_after\":{},\
              \"merged\":{{{}}},\"linked_groups\":{{\"requested\":{},\"link_ids\":{},\"brushes\":{},\
-             \"mergeable\":{},\"irregular_brushes\":{}}},\"not_solid\":{}}}\n",
+             \"mergeable\":{},\"irregular_brushes\":{}}},\"not_solid\":{},\"warnings\":[{}]}}\n",
             json_string(file),
             self.brushes_before,
             self.brushes_after,
@@ -120,6 +122,7 @@ impl Report {
             linked.mergeable,
             linked.irregular_brushes,
             self.not_solid,
+            warnings.join(","),
         )
     }
 }

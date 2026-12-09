@@ -65,6 +65,7 @@ fn json_reports_a_check_and_a_write() {
                 "irregular_brushes": 0,
             },
             "not_solid": 0,
+            "warnings": [],
         })
     };
 

@@ -21,7 +21,7 @@ use crate::map::verbs::json::{Fields, Json};
 /// Everything that differs from `old` to `new`.
 pub(crate) fn diff(old: &Index<'_>, new: &Index<'_>, sizes: &Sizes<'_>) -> Vec<Entry> {
     let pairs = pair::pair(old, new);
-    report::diff(old, new, &pairs, sizes)
+    report::diff(old, new, &pairs, sizes, false)
 }
 
 fn reports_json(new: &Index<'_>, reports: &[Report], fields: &mut Fields) {

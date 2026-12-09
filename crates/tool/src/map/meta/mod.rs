@@ -23,7 +23,8 @@ pub(crate) struct Region {
     pub(crate) entities: Vec<usize>,
     /// `None` for a `map_region` with no name or an empty one.
     pub(crate) name: Option<String>,
-    /// Any of its entities says `locked "1"`. Reported, never enforced.
+    /// Any of its entities says `locked "1"`. The edit verbs refuse to
+    /// change what lies in it (`edit::lock`).
     pub(crate) locked: bool,
     /// What stands for it: the entity when it is alone, else
     /// [`ObjectId::Region`].
@@ -169,6 +170,11 @@ impl Meta {
     /// The region named `name`.
     pub(crate) fn region_named(&self, name: &str) -> Option<usize> {
         self.by_name.get(name).copied()
+    }
+
+    /// The region a `map_region` entity belongs to.
+    pub(crate) fn region_of_entity(&self, entity: usize) -> Option<usize> {
+        self.region_of_entity.get(&entity).copied()
     }
 
     /// The region `object` stands for, if it is one.

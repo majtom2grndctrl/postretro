@@ -41,10 +41,8 @@ pub(super) fn verify(before: &Document, plan: &Plan, text: &str) -> Result<usize
             }
             let written = survivors.next().ok_or_else(|| wrong("lost a brush"))?;
             let fault = match fate {
-                Fate::Rewritten(shape) => {
-                    rewritten_fault(before, old, brush_index, shape, &after, written)
-                }
-                _ => (before.text()[brush.block.clone()] != after.text()[written.block.clone()])
+                Fate::Rewritten(shape) => rewritten_fault(old, brush_index, shape, written),
+                _ => (before.brush_text(brush) != after.brush_text(written))
                     .then_some("is not the bytes it was"),
             };
             if let Some(fault) = fault {
@@ -75,11 +73,9 @@ pub(super) fn verify(before: &Document, plan: &Plan, text: &str) -> Result<usize
 /// What is wrong with `written`, the brush on disk that the plan says is
 /// `shape`: old brush `index` of `entity` after absorbing others.
 fn rewritten_fault(
-    before: &Document,
     entity: &Entity,
     index: usize,
     shape: &Shape,
-    after: &Document,
     written: &Brush,
 ) -> Option<&'static str> {
     let order = written_order(index, entity.brushes[index].faces.len(), &shape.sources);
@@ -108,9 +104,7 @@ fn rewritten_fault(
         // The line itself: the planned surface, and not a byte reformatted.
         let line = &written.faces[position];
         let original = &entity.brushes[source.brush].faces[source.face];
-        if line.surface != *surfaces[planned_face]
-            || after.text()[line.line.clone()] != before.text()[original.line.clone()]
-        {
+        if line.surface != *surfaces[planned_face] || line.source.text != original.source.text {
             return Some("has a face line that is not the planned one");
         }
     }

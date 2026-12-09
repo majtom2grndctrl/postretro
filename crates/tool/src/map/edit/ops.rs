@@ -1,0 +1,253 @@
+//! The operations a run applies to its tree. Each reads the state earlier
+//! operations left and records what the result must hold.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use glam::DVec3;
+
+use super::translate;
+use super::{Post, Transaction};
+use crate::map::document::{Brush, Entity, NodeId, SurfaceField};
+use crate::map::query::diff::textures::Size;
+
+/// A group's transformation since it was made or last unlinked.
+const TRANSFORMATION_KEY: &str = "_tb_transformation";
+use crate::map::style;
+
+/// Why a move whose result overflows refuses: no map can hold `inf`.
+const PAST_LIMIT: &str = "would pass the largest number a map can hold";
+
+/// Why an operation cannot run; the run refuses and writes nothing.
+pub(crate) type Refused = String;
+
+impl Transaction<'_> {
+    /// Set `key` on entity `id`; returns the old value.
+    pub(crate) fn set_key(
+        &mut self,
+        id: NodeId,
+        key: &str,
+        value: &str,
+    ) -> Result<Option<String>, Refused> {
+        let entity = self.entity_mut(id).ok_or("the object is gone")?;
+        let old = entity.set_property(key, value);
+        self.require(Post::Key {
+            entity: id,
+            key: key.to_string(),
+            value: Some(value.to_string()),
+        });
+        Ok(old)
+    }
+
+    /// Remove `key` from entity `id`; returns the old value.
+    pub(crate) fn unset_key(&mut self, id: NodeId, key: &str) -> Result<Option<String>, Refused> {
+        let entity = self.entity_mut(id).ok_or("the object is gone")?;
+        let old = entity.remove_property(key);
+        self.require(Post::Key {
+            entity: id,
+            key: key.to_string(),
+            value: None,
+        });
+        Ok(old)
+    }
+
+    /// Remove entity `id`, with its brushes. Removing it again is nothing.
+    pub(crate) fn remove_entity(&mut self, id: NodeId) -> Result<(), Refused> {
+        if let Some(position) = self.doc.entity_position(id) {
+            let brushes: Vec<NodeId> = self.doc.entities[position]
+                .brushes
+                .iter()
+                .map(|brush| brush.id)
+                .collect();
+            self.doc.remove_entity(position);
+            // Its brushes go with it, and so does what earlier operations
+            // required of them (a move's presence).
+            for brush in brushes {
+                self.require(Post::Absent(brush));
+            }
+        }
+        self.require(Post::Absent(id));
+        Ok(())
+    }
+
+    /// Take brush `id` out of its entity, its bytes intact, to place it
+    /// elsewhere or drop it. `None` when the run took it already.
+    pub(crate) fn take_brush(&mut self, id: NodeId) -> Option<Brush> {
+        let (entity, held) = self.doc.brush_position(id)?;
+        let owner = &mut self.doc.entities[entity];
+        let mut mask = vec![false; owner.brushes.len()];
+        mask[held] = true;
+        owner.remove_brushes(&mask).pop()
+    }
+
+    /// Remove brush `id` from its entity.
+    pub(crate) fn remove_brush(&mut self, id: NodeId) -> Result<(), Refused> {
+        self.take_brush(id);
+        self.require(Post::Absent(id));
+        Ok(())
+    }
+
+    /// Insert `entity` at `position` among the working tree's entities.
+    pub(crate) fn insert_entity(&mut self, position: usize, entity: Entity) {
+        let id = entity.id;
+        for brush in &entity.brushes {
+            self.require(Post::Present(brush.id));
+        }
+        let position = position.min(self.doc.entities.len());
+        self.doc.entities.insert(position, entity);
+        self.require(Post::Present(id));
+    }
+
+    /// Move brush `id` by `delta` with texture lock; `size` gives each
+    /// texture's size as TrenchBroom finds it.
+    pub(crate) fn translate_brush(
+        &mut self,
+        id: NodeId,
+        delta: DVec3,
+        size: impl Fn(&str) -> Size,
+    ) -> Result<(), Refused> {
+        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        // A zero move would still reprint, re-sort and turn every face.
+        if delta != DVec3::ZERO {
+            let mut moved = self.doc.entities[entity].brushes[held].clone();
+            translate::translate_brush(&mut moved, delta, size);
+            // Texture coordinates are `f32`, so a far move can overflow
+            // them before the points overflow `f64`.
+            let finite = moved.faces.iter().all(|face| {
+                face.points.iter().all(|point| point.is_finite())
+                    && face.surface.fields.iter().all(|field| match field {
+                        SurfaceField::Number(value) => value.is_finite(),
+                        SurfaceField::Word(_) => true,
+                    })
+            });
+            if !finite {
+                return Err(format!("the brush {PAST_LIMIT}"));
+            }
+            self.doc.entities[entity].brushes[held] = moved;
+        }
+        self.require(Post::Present(id));
+        Ok(())
+    }
+
+    /// Compose a translation by `delta` into group `id`'s
+    /// `_tb_transformation`, a row-major 4×4 matrix; a result within
+    /// [`style::CORRECT_EPSILON`] of identity drops the key, as TrenchBroom
+    /// writes only a non-identity one. A zero move leaves the key's text
+    /// alone.
+    pub(crate) fn translate_group(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
+        let entity = self.entity(id).ok_or("the group is gone")?;
+        if delta == DVec3::ZERO {
+            return Ok(());
+        }
+        let mut matrix: [f64; 16] = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        if let Some(text) = entity.property(TRANSFORMATION_KEY) {
+            let numbers: Vec<f64> = text
+                .split_whitespace()
+                .map(|token| token.parse().ok().filter(|value: &f64| value.is_finite()))
+                .collect::<Option<_>>()
+                .filter(|numbers: &Vec<f64>| numbers.len() == 16)
+                .ok_or("its _tb_transformation is not sixteen finite numbers")?;
+            matrix.copy_from_slice(&numbers);
+        }
+        // Translation by `delta` on the left adds it to the last column.
+        for (row, by) in [delta.x, delta.y, delta.z].into_iter().enumerate() {
+            for column in 0..4 {
+                matrix[row * 4 + column] += by * matrix[12 + column];
+            }
+        }
+        // Moves that cancel leave float residue (`0.1 + 0.2 - 0.3`), which
+        // the moved brushes' own snap already absorbs.
+        let identity = matrix.iter().enumerate().all(|(at, &value)| {
+            let unit = if at % 5 == 0 { 1.0 } else { 0.0 };
+            (value - unit).abs() < style::CORRECT_EPSILON
+        });
+        if matrix.iter().any(|value| !value.is_finite()) {
+            return Err(format!("the group's {TRANSFORMATION_KEY} {PAST_LIMIT}"));
+        }
+        if identity {
+            if self
+                .entity(id)
+                .and_then(|e| e.property(TRANSFORMATION_KEY))
+                .is_some()
+            {
+                self.unset_key(id, TRANSFORMATION_KEY)?;
+            }
+        } else {
+            let text = matrix.map(style::number).join(" ");
+            self.set_key(id, TRANSFORMATION_KEY, &text)?;
+        }
+        Ok(())
+    }
+
+    /// Move point entity `id` by `delta`: its `origin` changes in place, or
+    /// is added when absent, as TrenchBroom writes it.
+    pub(crate) fn translate_origin(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
+        let entity = self.entity(id).ok_or("the object is gone")?;
+        let origin = match entity.property("origin") {
+            Some(text) => parse_vector(text).ok_or("its origin is not three finite numbers")?,
+            None => DVec3::ZERO,
+        };
+        let moved = origin + delta;
+        if !moved.is_finite() {
+            return Err(format!("its origin {PAST_LIMIT}"));
+        }
+        if moved != origin {
+            self.set_key(id, "origin", &style::origin_value(moved))?;
+        }
+        Ok(())
+    }
+}
+
+/// Three whitespace-separated finite numbers, as a key value such as
+/// `origin` holds them.
+pub(crate) fn parse_vector(text: &str) -> Option<DVec3> {
+    vector_of(text.split_whitespace()).ok()
+}
+
+/// A vector typed on the command line: `x,y,z`, or `x y z` as one word.
+/// A comma separates parts, as does a run of spaces or tabs; a comma with
+/// nothing before or after it (`1,,2,3`) leaves a part out and refuses.
+/// `Err` says why it is not one, for the caller's refusal.
+pub(crate) fn typed_vector(text: &str) -> Result<DVec3, String> {
+    let pieces: Vec<&str> = text
+        .split(',')
+        .map(|piece| piece.trim_matches([' ', '\t']))
+        .collect();
+    if pieces.len() > 1 && pieces.contains(&"") {
+        return Err(format!("`{text}` has an empty part; a vector takes x,y,z"));
+    }
+    let parts = pieces
+        .into_iter()
+        .flat_map(|piece| piece.split([' ', '\t']))
+        .filter(|part| !part.is_empty());
+    vector_of(parts).map_err(|fault| match fault {
+        Fault::NotFinite(part) => {
+            format!("`{text}`: `{part}` is not a finite number; a vector takes x,y,z")
+        }
+        Fault::Shape => format!("`{text}` is not a vector x,y,z"),
+    })
+}
+
+enum Fault<'a> {
+    /// Not three numbers.
+    Shape,
+    /// A part that reads as a number but is NaN or infinite (`nan`, `inf`,
+    /// `1e999`): no map can hold it.
+    NotFinite(&'a str),
+}
+
+fn vector_of<'a>(parts: impl Iterator<Item = &'a str>) -> Result<DVec3, Fault<'a>> {
+    let mut numbers = Vec::with_capacity(3);
+    for part in parts {
+        let value: f64 = part.parse().map_err(|_| Fault::Shape)?;
+        if !value.is_finite() {
+            return Err(Fault::NotFinite(part));
+        }
+        numbers.push(value);
+    }
+    match numbers[..] {
+        [x, y, z] => Ok(DVec3::new(x, y, z)),
+        _ => Err(Fault::Shape),
+    }
+}

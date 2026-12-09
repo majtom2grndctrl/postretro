@@ -42,13 +42,20 @@ impl Opened {
             );
         }
         // A rename asks only the directory's permission, so it would replace
-        // a file its owner marked read-only. Opening for writing asks the
-        // file's, and changes nothing.
+        // a file its owner marked read-only. The mode says so for every user,
+        // root included; opening for writing asks the file's own permission,
+        // and changes nothing.
+        let read_only = "the file is read-only; nothing written".to_string();
+        if fs::metadata(&self.path)
+            .map_err(unwritten)?
+            .permissions()
+            .readonly()
+        {
+            return Err(read_only);
+        }
         match fs::OpenOptions::new().write(true).open(&self.path) {
             Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
-                return Err("the file is read-only; nothing written".to_string());
-            }
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => return Err(read_only),
             Err(error) => return Err(unwritten(error)),
         }
 

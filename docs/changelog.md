@@ -68,6 +68,19 @@ someone holding the previous version's bundle takes.
   `render --marks` numbers the selected objects on the image and the output
   maps each number to its descriptor; it replaces `--descriptors`, which
   builds before this release had.
+- `postretro map` edits maps in place: `set`, `unset`, `add`, `remove` and
+  `move`. An edit changes only the lines it must and is replaced atomically.
+  It checks keys against the engine's FGD, refuses inside a locked region
+  and refuses a rename or removal that would leave a reference behind. It
+  moves with texture lock, and lands in every instance of a TrenchBroom
+  linked group. The next `postretro map` command warns when a later save
+  dropped part of an edit. `merge-brushes` now warns about lost writes and
+  about a running TrenchBroom, as the edit verbs do.
+  `docs/map-agent-guide.md` covers the edit verbs,
+  and `docs/map-friction-report.md` is a template for recording a command
+  the tool lacks.
+- `period_ms` is typed `float` in `postretro.fgd`, on its two classes, as the
+  compiler reads it. Upgrading step 1 covers copying the new FGD.
 - Every entity but `worldspawn` has a `label` key: a stable name for map
   tools, separate from the scripting `name`. The compiler drops it.
 - `postretro measure-memory <level>` plays a camera route unattended, samples

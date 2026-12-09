@@ -768,6 +768,7 @@ mod tests {
 
     fn weapon(canonical_name: &str, magazine: u32) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -908,6 +909,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 10.0,

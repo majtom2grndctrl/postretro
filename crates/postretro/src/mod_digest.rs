@@ -531,6 +531,7 @@ pub(crate) mod tests {
 
         let mut weapon = entity_descriptor();
         weapon.weapon = Some(WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,

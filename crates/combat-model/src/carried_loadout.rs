@@ -176,6 +176,7 @@ impl WieldableTuningPayload {
     /// Project host-owned gameplay bases and expressions into a validated descriptor.
     pub fn weapon_descriptor(&self) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             damage: self.damage,
             knockback: self.knockback,
             range: self.range,

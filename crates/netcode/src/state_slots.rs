@@ -2193,6 +2193,7 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(
                         postretro_foundation::WeaponActivationDescriptor::single(
@@ -2281,6 +2282,7 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(
                         postretro_foundation::WeaponActivationDescriptor::single(

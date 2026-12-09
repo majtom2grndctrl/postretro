@@ -175,6 +175,7 @@ fn pistol() -> (WeaponComponent, WeaponPlacementDescriptor) {
         rotation: Default::default(),
     };
     let weapon = WeaponComponent::from_descriptor(&WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 12.0,

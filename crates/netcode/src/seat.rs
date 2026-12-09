@@ -1159,6 +1159,7 @@ mod tests {
 
     fn weapon(magazine: u32) -> WeaponComponent {
         let mut weapon = WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,

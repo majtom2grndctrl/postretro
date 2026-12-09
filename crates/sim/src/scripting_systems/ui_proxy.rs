@@ -746,6 +746,7 @@ mod tests {
 
     fn spawn_ammo_weapon(ctx: &ScriptCtx, pawn: EntityId) -> EntityId {
         let descriptor = WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -1403,6 +1404,7 @@ mod tests {
                 .set_component(
                     id,
                     WeaponComponent::from_descriptor(&WeaponDescriptor {
+                        secondary_route: None,
                         sounds: None,
                         knockback: None,
                         damage: 10.0,

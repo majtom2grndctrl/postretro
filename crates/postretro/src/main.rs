@@ -7795,6 +7795,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(postretro_foundation::WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 1.0,

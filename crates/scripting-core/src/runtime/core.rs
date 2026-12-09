@@ -1847,6 +1847,7 @@ mod tests {
 
     fn weapon_descriptor(damage: f32, viewmodel: Option<&str>) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage,

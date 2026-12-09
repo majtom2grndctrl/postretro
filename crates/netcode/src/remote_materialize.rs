@@ -417,6 +417,7 @@ mod tests {
         let mut descriptor = enemy_mesh_descriptor(classname);
         descriptor.mesh = None;
         descriptor.weapon = Some(WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 1.0,

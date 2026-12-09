@@ -55,6 +55,7 @@ pub(crate) fn action(
 
 pub(crate) fn weapon(primary: WeaponActivationDescriptor) -> WeaponDescriptor {
     WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 7.0,

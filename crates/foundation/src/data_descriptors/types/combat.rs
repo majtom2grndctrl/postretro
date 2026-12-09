@@ -6,7 +6,9 @@ mod health;
 mod projectile_validation;
 mod weapon_validation;
 
-pub use attack_mode::{AttackModeDescriptor, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS};
+pub use attack_mode::{
+    AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
+};
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
 
 use glam::{Quat, Vec3};
@@ -419,6 +421,10 @@ pub struct WeaponDescriptor {
     pub primary: crate::WeaponActivationDescriptor,
     #[serde(default)]
     pub secondary: Option<crate::WeaponActivationDescriptor>,
+    /// An alt-fire selection route in place of `secondary`
+    /// (`attackMode.cycle()`, `attackMode.select(mode)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_route: Option<AttackModeRoute>,
     pub resolution: ResolutionMode,
     /// Required when `resolution` is `Projectile`; omitted by all other
     /// resolution modes so existing hitscan descriptors remain unchanged.
@@ -593,6 +599,7 @@ mod tests {
 
     fn weapon_descriptor(credit_source: Option<&str>) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,

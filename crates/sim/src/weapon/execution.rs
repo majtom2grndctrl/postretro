@@ -118,12 +118,13 @@ pub fn action_descriptor(
     mode: Option<u8>,
     lane: ActivationLane,
 ) -> Option<&Arc<WeaponActivationDescriptor>> {
+    // A mode's override, which for secondary may be no activation (a route).
     let overridden = weapon.attack_mode(mode).and_then(|(_, mode)| match lane {
-        ActivationLane::Primary => mode.primary.as_ref(),
-        ActivationLane::Secondary => mode.secondary.as_ref(),
+        ActivationLane::Primary => mode.primary.as_ref().map(Some),
+        ActivationLane::Secondary => mode.overrides_secondary.then_some(mode.secondary.as_ref()),
     });
     // stat-seam: the seam's own fallback to the weapon's lane.
-    overridden.or(match lane {
+    overridden.unwrap_or(match lane {
         ActivationLane::Primary => Some(&weapon.primary),
         ActivationLane::Secondary => weapon.secondary.as_ref(),
     })

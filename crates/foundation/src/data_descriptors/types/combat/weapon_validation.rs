@@ -171,6 +171,8 @@ impl WeaponDescriptor {
             self.mode_switch_ms,
             self.resolution,
             self.pellet_count,
+            self.secondary_route.as_ref(),
+            self.secondary.is_some(),
         )?;
         Ok(self)
     }

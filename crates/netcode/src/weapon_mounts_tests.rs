@@ -39,6 +39,7 @@ pub(super) const PICKUP_MISSING: &str =
 
 pub(super) fn weapon(resolution: ResolutionMode) -> WeaponDescriptor {
     WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 10.0,

@@ -404,11 +404,14 @@ impl WeaponActivationPrograms {
                 primary: mode.primary.as_deref().map(|action| {
                     install(action, &format!("components.weapon.modes[{index}].primary"))
                 }),
-                secondary: mode.secondary.as_deref().map(|action| {
-                    install(
-                        action,
-                        &format!("components.weapon.modes[{index}].secondary"),
-                    )
+                // A route replaces the lane with no program.
+                secondary: mode.overrides_secondary.then(|| {
+                    mode.secondary.as_deref().and_then(|action| {
+                        install(
+                            action,
+                            &format!("components.weapon.modes[{index}].secondary"),
+                        )
+                    })
                 }),
             })
             .collect();

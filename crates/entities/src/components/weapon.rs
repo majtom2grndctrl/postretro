@@ -50,6 +50,8 @@ pub struct EffectiveStats<'a> {
     pub range: f32,
     pub primary: &'a postretro_foundation::WeaponActivationDescriptor,
     pub secondary: Option<&'a postretro_foundation::WeaponActivationDescriptor>,
+    /// The alt-fire selection route the resolved mode, else the weapon, sets.
+    pub secondary_route: Option<&'a postretro_foundation::AttackModeRoute>,
     /// The attack mode these stats resolve, `None` on a weapon without modes.
     pub mode: Option<EffectiveMode<'a>>,
     pub mode_switch_ms: u32,
@@ -98,6 +100,9 @@ pub struct WeaponComponent {
     pub sounds: Option<std::sync::Arc<postretro_foundation::WeaponSounds>>,
     pub primary: std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>,
     pub secondary: Option<std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>>,
+    /// An alt-fire selection route in place of `secondary`.
+    #[serde(default)]
+    pub secondary_route: Option<postretro_foundation::AttackModeRoute>,
     #[serde(skip)]
     pub activation_programs: postretro_foundation::WeaponActivationPrograms,
     /// The attack modes this weapon lists, in index order; empty lists none.
@@ -246,6 +251,7 @@ impl WeaponComponent {
             sounds: desc.sounds.clone().map(std::sync::Arc::new),
             primary: std::sync::Arc::new(desc.primary.clone()),
             secondary: desc.secondary.clone().map(std::sync::Arc::new),
+            secondary_route: desc.secondary_route.clone(),
             activation_programs: postretro_foundation::WeaponActivationPrograms::install_with_modes(
                 &desc.primary,
                 desc.secondary.as_ref(),
@@ -314,6 +320,7 @@ impl WeaponComponent {
             range: self.range * resolved.range_scale,
             primary: resolved.primary,
             secondary: resolved.secondary,
+            secondary_route: resolved.secondary_route,
             mode: installed.map(|(index, mode)| EffectiveMode {
                 index,
                 name: &mode.name,
@@ -387,6 +394,7 @@ impl WeaponComponent {
         self.sounds = desc.sounds.clone().map(std::sync::Arc::new);
         self.primary = std::sync::Arc::new(desc.primary.clone());
         self.secondary = desc.secondary.clone().map(std::sync::Arc::new);
+        self.secondary_route = desc.secondary_route.clone();
         let previous_mode = self
             .attack_mode(self.applied_mode)
             .map(|(_, mode)| mode.name.clone());
@@ -478,6 +486,7 @@ mod tests {
 
     fn descriptor(damage: f32, range: f32, cooldown_ms: f32) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage,

@@ -1669,6 +1669,7 @@ end
 
 fn wieldable_descriptor() -> postretro_foundation::WeaponDescriptor {
     postretro_foundation::WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 48.0,

@@ -81,6 +81,7 @@ pub mod test_fixtures {
 
     pub fn weapon_component(trigger: ActivationTrigger, cooldown_ms: f32) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 25.0,
@@ -1305,6 +1306,7 @@ pub(crate) mod tests {
         cooldown_ms: f32,
     ) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 25.0,
@@ -1360,6 +1362,7 @@ pub(crate) mod tests {
 
     fn weapon_descriptor(fire_mode: ActivationTrigger, cooldown_ms: f32) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 25.0,

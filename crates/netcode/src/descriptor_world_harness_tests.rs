@@ -15,6 +15,7 @@ use serde_json::json;
 
 pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
     WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 48.0,

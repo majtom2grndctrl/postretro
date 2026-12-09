@@ -266,6 +266,7 @@ fn target(registry: &mut EntityRegistry, position: Vec3, half_extents: Vec3) -> 
 
 fn projectile_weapon(source: &str) -> WeaponComponent {
     WeaponComponent::from_descriptor(&WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 10.0,
@@ -344,6 +345,7 @@ fn descriptor(name: &str, placement: WeaponPlacementDescriptor) -> EntityTypeDes
 
 fn projectile_descriptor() -> WeaponDescriptor {
     WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 10.0,

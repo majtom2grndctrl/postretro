@@ -971,6 +971,7 @@ mod tests {
 
     pub(super) fn weapon_component(credit_source: &str) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -1013,6 +1014,7 @@ mod tests {
         reload_ms: u32,
     ) -> (WeaponComponent, AmmoReserve) {
         let descriptor = WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,

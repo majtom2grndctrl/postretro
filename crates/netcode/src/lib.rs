@@ -3447,6 +3447,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 10.0,
@@ -3537,6 +3538,7 @@ mod tests {
             tuning_payload_for_pawn(&registry, pawn, &[], None, &test_environment(), &[], 0);
         let mut last_sent = HashMap::from([(41_u64, before.clone())]);
         let refreshed = WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 14.0,
@@ -3976,6 +3978,7 @@ mod tests {
 
     fn test_weapon(damage: f32, range: f32) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage,

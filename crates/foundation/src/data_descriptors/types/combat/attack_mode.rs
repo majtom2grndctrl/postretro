@@ -12,6 +12,44 @@ pub const MAX_ATTACK_MODES: usize = 10;
 /// Upper bound on `modeSwitchMs`, the activation wait ceiling at 60 Hz.
 pub const MAX_MODE_SWITCH_MS: u32 = 60_000;
 
+/// What an alt-fire press does instead of starting a secondary activation.
+/// Authored as `secondary: attackMode.cycle()` or `attackMode.select(mode)`;
+/// lowering moves it to `secondaryRoute`, so `secondary` stays an activation.
+/// A closed set that grows additively.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "route", rename_all = "camelCase", deny_unknown_fields)]
+pub enum AttackModeRoute {
+    /// Apply the next listed mode, wrapping.
+    Cycle,
+    /// Apply the named mode, which the weapon must list.
+    Select { mode: String },
+}
+
+impl AttackModeRoute {
+    /// The listed mode this route applies from `current` on a weapon listing
+    /// `names`; `None` when it acts on nothing: fewer than two modes, or a
+    /// target equal to the current mode.
+    pub fn target<'a>(
+        &self,
+        names: impl ExactSizeIterator<Item = &'a str>,
+        current: Option<u8>,
+    ) -> Option<u8> {
+        let count = names.len();
+        if count < 2 {
+            return None;
+        }
+        let target = match self {
+            Self::Cycle => current.map_or(0, |index| (usize::from(index) + 1) % count),
+            Self::Select { mode } => {
+                let mut names = names;
+                names.position(|name| name == mode)?
+            }
+        };
+        let target = u8::try_from(target).ok()?;
+        (Some(target) != current).then_some(target)
+    }
+}
+
 /// One authored mode. Its name is its identity game-wide: two declarations of
 /// one name are one mode when equal. Every field but the name is optional; an
 /// omitted one falls back to the listing weapon's own value.
@@ -25,6 +63,9 @@ pub struct AttackModeDescriptor {
     pub primary: Option<crate::WeaponActivationDescriptor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secondary: Option<crate::WeaponActivationDescriptor>,
+    /// An alt-fire selection route in place of `secondary`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_route: Option<AttackModeRoute>,
     /// Multiplies the weapon's `range`, beneath every step's range scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range_scale: Option<f32>,
@@ -53,6 +94,12 @@ impl AttackModeDescriptor {
         self.projectile.is_some() || self.splash.is_some()
     }
 
+    /// A mode that sets a secondary activation or route replaces the weapon's
+    /// whole secondary lane.
+    pub fn overrides_secondary(&self) -> bool {
+        self.secondary.is_some() || self.secondary_route.is_some()
+    }
+
     /// Weapon-independent checks; `path` names this mode's position.
     pub fn validate(
         &self,
@@ -66,6 +113,11 @@ impl AttackModeDescriptor {
         }
         if let Some(secondary) = &self.secondary {
             secondary.validate(&format!("{path}.secondary"))?;
+        }
+        if self.secondary.is_some() && self.secondary_route.is_some() {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!("`{path}.secondary` is an activation or a route, not both"),
+            });
         }
         if let Some(scale) = self.range_scale
             && (!scale.is_finite() || scale <= 0.0)
@@ -98,14 +150,43 @@ impl AttackModeDescriptor {
     }
 }
 
-/// Weapon-level mode list checks: bounds, uniqueness and the default.
+/// A `select` route's target must be one of the weapon's modes. A `cycle`
+/// route, or any route on a weapon listing fewer than two modes, installs and
+/// acts on nothing.
+fn validate_route(
+    route: Option<&AttackModeRoute>,
+    path: &str,
+    modes: &[AttackModeDescriptor],
+) -> Result<(), DescriptorError> {
+    if let Some(AttackModeRoute::Select { mode }) = route
+        && !modes.iter().any(|listed| &listed.name == mode)
+    {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}` selects mode `{mode}`, which `components.weapon.modes` does not list"
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Weapon-level mode list checks: bounds, uniqueness, the default and routes.
 pub(super) fn validate_weapon_modes(
     modes: &[AttackModeDescriptor],
     default_mode: Option<&str>,
     mode_switch_ms: u32,
     resolution: ResolutionMode,
     pellet_count: u32,
+    secondary_route: Option<&AttackModeRoute>,
+    has_secondary: bool,
 ) -> Result<(), DescriptorError> {
+    if has_secondary && secondary_route.is_some() {
+        return Err(DescriptorError::InvalidShape {
+            reason: "`components.weapon.secondary` is an activation or a route, not both"
+                .to_string(),
+        });
+    }
+    validate_route(secondary_route, "components.weapon.secondary", modes)?;
     if modes.len() > MAX_ATTACK_MODES {
         return Err(DescriptorError::InvalidShape {
             reason: format!(
@@ -117,6 +198,11 @@ pub(super) fn validate_weapon_modes(
     for (index, mode) in modes.iter().enumerate() {
         let path = format!("components.weapon.modes[{index}]");
         mode.validate(&path, resolution, pellet_count)?;
+        validate_route(
+            mode.secondary_route.as_ref(),
+            &format!("{path}.secondary"),
+            modes,
+        )?;
         if modes[..index]
             .iter()
             .any(|earlier| earlier.name == mode.name)
@@ -238,6 +324,50 @@ mod tests {
         rejects(
             json!({"modeSwitchMs": 60_001}),
             "components.weapon.modeSwitchMs",
+        );
+    }
+
+    #[test]
+    fn secondary_routes_select_listed_modes_and_cycle_inertly_below_two() {
+        let listed = json!([{"name": "a"}, {"name": "b"}]);
+        assert!(weapon(json!({"modes": listed, "secondaryRoute": {"route": "cycle"}})).is_ok());
+        assert!(
+            weapon(json!({"modes": listed, "secondaryRoute": {"route": "select", "mode": "b"}}))
+                .is_ok()
+        );
+        // A cycle route on a weapon without modes installs inert.
+        assert!(weapon(json!({"secondaryRoute": {"route": "cycle"}})).is_ok());
+        rejects(
+            json!({"modes": listed, "secondaryRoute": {"route": "select", "mode": "c"}}),
+            "components.weapon.secondary",
+        );
+        rejects(
+            json!({"modes": [{"name": "a", "secondaryRoute": {"route": "select", "mode": "z"}}, {"name": "b"}]}),
+            "components.weapon.modes[0].secondary",
+        );
+        rejects(
+            json!({"secondary": {"trigger": "press", "recoveryMs": 100.0, "steps": [{"kind": "shot"}]},
+                   "secondaryRoute": {"route": "cycle"}}),
+            "components.weapon.secondary",
+        );
+    }
+
+    #[test]
+    fn a_route_targets_the_next_or_named_mode_and_never_the_current() {
+        use super::AttackModeRoute;
+        let names = ["semi", "burst", "auto"];
+        let target =
+            |route: &AttackModeRoute, current| route.target(names.iter().copied(), current);
+        assert_eq!(target(&AttackModeRoute::Cycle, Some(0)), Some(1));
+        assert_eq!(target(&AttackModeRoute::Cycle, Some(2)), Some(0));
+        let select = |mode: &str| AttackModeRoute::Select {
+            mode: mode.to_string(),
+        };
+        assert_eq!(target(&select("auto"), Some(0)), Some(2));
+        assert_eq!(target(&select("semi"), Some(0)), None);
+        assert_eq!(
+            AttackModeRoute::Cycle.target(["only"].iter().copied(), Some(0)),
+            None
         );
     }
 

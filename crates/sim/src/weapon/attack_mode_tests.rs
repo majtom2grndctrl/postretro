@@ -285,3 +285,28 @@ fn hot_replacement_keeps_a_still_listed_mode_and_falls_back_otherwise() {
     weapon.refresh_from_descriptor(&without_burst);
     assert_eq!(weapon.effective().mode.unwrap().name, "auto");
 }
+
+#[test]
+fn a_modes_route_replaces_the_weapons_secondary_activation() {
+    use postretro_foundation::AttackModeRoute;
+    let weapon = modal_weapon(json!({
+        "secondary": action("press", 200.0, 1),
+        "modes": [
+            {"name": "plain"},
+            {"name": "selector", "secondaryRoute": {"route": "select", "mode": "plain"}},
+        ],
+    }));
+    // The plain mode keeps the weapon's alt-fire shot.
+    assert!(action_descriptor(&weapon, Some(0), ActivationLane::Secondary).is_some());
+    assert!(action_program(&weapon, Some(0), ActivationLane::Secondary).is_some());
+    assert!(weapon.effective_in(Some(0)).secondary_route.is_none());
+    // The selector mode routes alt-fire instead: no activation, no program.
+    assert!(action_descriptor(&weapon, Some(1), ActivationLane::Secondary).is_none());
+    assert!(action_program(&weapon, Some(1), ActivationLane::Secondary).is_none());
+    assert_eq!(
+        weapon.effective_in(Some(1)).secondary_route,
+        Some(&AttackModeRoute::Select {
+            mode: "plain".to_string()
+        })
+    );
+}

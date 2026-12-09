@@ -11149,6 +11149,7 @@ fn projectile_weapon_descriptor(
         emitter: None,
         movement: None,
         weapon: Some(WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage,

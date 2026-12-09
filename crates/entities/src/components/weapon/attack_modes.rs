@@ -3,7 +3,7 @@
 // See: context/lib/entity_model.md §Components (Attack modes)
 
 use postretro_foundation::{
-    InstalledAttackMode, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
+    AttackModeRoute, InstalledAttackMode, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
     WeaponActivationDescriptor, WeaponDescriptor, attack_mode_index,
 };
 
@@ -21,6 +21,7 @@ pub struct EffectiveMode<'a> {
 pub(super) struct Resolved<'a> {
     pub primary: &'a WeaponActivationDescriptor,
     pub secondary: Option<&'a WeaponActivationDescriptor>,
+    pub secondary_route: Option<&'a AttackModeRoute>,
     pub range_scale: f32,
     pub resolution: ResolutionMode,
     pub projectile: Option<&'a ProjectileDescriptor>,
@@ -36,6 +37,7 @@ pub(super) fn resolve<'a>(
         return Resolved {
             primary: &weapon.primary,
             secondary: weapon.secondary.as_deref(),
+            secondary_route: weapon.secondary_route.as_ref(),
             range_scale: 1.0,
             resolution: weapon.resolution,
             projectile: weapon.projectile.as_ref(),
@@ -46,7 +48,16 @@ pub(super) fn resolve<'a>(
     let projectile = mode.projectile.as_ref().or(weapon.projectile.as_ref());
     Resolved {
         primary: mode.primary.as_deref().unwrap_or(&weapon.primary),
-        secondary: mode.secondary.as_deref().or(weapon.secondary.as_deref()),
+        secondary: if mode.overrides_secondary {
+            mode.secondary.as_deref()
+        } else {
+            weapon.secondary.as_deref()
+        },
+        secondary_route: if mode.overrides_secondary {
+            mode.secondary_route.as_ref()
+        } else {
+            weapon.secondary_route.as_ref()
+        },
         range_scale: mode.range_scale,
         resolution: if mode.projectile.is_some() {
             ResolutionMode::Projectile

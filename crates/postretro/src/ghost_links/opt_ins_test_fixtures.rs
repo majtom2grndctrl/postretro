@@ -32,6 +32,7 @@ pub(crate) fn descriptor(name: &str, ghost: bool) -> EntityTypeDescriptor {
 pub(crate) fn projectile_weapon(name: &str, ghost: bool) -> EntityTypeDescriptor {
     let mut weapon = descriptor(name, false);
     weapon.weapon = Some(WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 10.0,

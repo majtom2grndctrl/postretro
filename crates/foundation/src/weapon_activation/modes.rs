@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use crate::{
-    AttackModeDescriptor, ProjectileDescriptor, SplashDescriptor, WeaponActivationDescriptor,
-    WeaponDescriptor,
+    AttackModeDescriptor, AttackModeRoute, ProjectileDescriptor, SplashDescriptor,
+    WeaponActivationDescriptor, WeaponDescriptor,
 };
 
 /// One listed mode, resolved for one weapon. The whole table is immutable while an
@@ -19,6 +19,13 @@ pub struct InstalledAttackMode {
     pub primary: Option<Arc<WeaponActivationDescriptor>>,
     #[serde(default)]
     pub secondary: Option<Arc<WeaponActivationDescriptor>>,
+    /// An alt-fire selection route in place of `secondary`.
+    #[serde(default)]
+    pub secondary_route: Option<AttackModeRoute>,
+    /// The mode sets a secondary activation or route, replacing the weapon's
+    /// whole secondary lane: an unset half is then absent, not inherited.
+    #[serde(default)]
+    pub overrides_secondary: bool,
     #[serde(default = "unit_scale")]
     pub range_scale: f32,
     /// The registered damage type this mode's hits deal; the weapon's when `None`.
@@ -44,6 +51,8 @@ impl InstalledAttackMode {
             label: Arc::from(mode.label.as_deref().unwrap_or(mode.name.as_str())),
             primary: mode.primary.clone().map(Arc::new),
             secondary: mode.secondary.clone().map(Arc::new),
+            secondary_route: mode.secondary_route.clone(),
+            overrides_secondary: mode.overrides_secondary(),
             range_scale: mode.range_scale.unwrap_or(1.0),
             damage_type: mode
                 .damage_type

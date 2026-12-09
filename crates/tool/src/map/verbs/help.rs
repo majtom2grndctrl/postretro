@@ -68,7 +68,8 @@ descriptor, and every untouched object whose ~N descriptor the write shifted
 (readdressed). The file is replaced atomically; untouched lines stay byte for
 byte as they were. TrenchBroom does not reload a map changed on disk: reopen
 it there before saving, or that save undoes the edit. The next run warns if
-a later save dropped the edit.";
+a later save dropped the edit. An edit inside a TrenchBroom linked group
+lands in every instance of its link, each in its own frame.";
 
 /// The help text for one edit verb, or `None` for a read verb.
 fn edit_verb(name: &str) -> Option<String> {

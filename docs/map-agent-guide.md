@@ -1,8 +1,8 @@
-# Reading a map with `postretro map`
+# Reading and editing a map with `postretro map`
 
-This guide is for agents and scripts that read TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
+This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project, and none writes a map. `render` writes only the image you name with `-o`.
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project. The read verbs write no map, and `render` writes only the image you name with `-o`. The edit verbs (`set`, `unset`, `add`, `remove`, `move`) change one map in place; see [Editing](#editing).
 
 ## Quick start
 
@@ -184,3 +184,67 @@ postretro map get maps/e1m1.map label:east_door_lamp _color              # exit 
 ```
 
 Look at `hall.png`: the whole hall, its lights numbered. The render's `objects` list gives each number's descriptor, which `show` and `get` take back, so "3 is the lamp by the east door" becomes a descriptor to query.
+
+## Editing
+
+An edit verb changes one map in place and changes only the lines it must. Comments, key order, number text and line endings stay as they were, except that an entity's `// brush N` comments renumber the way TrenchBroom's next save would. The file is replaced atomically, and a read-only file is refused.
+
+TrenchBroom does not reload a map changed on disk. Ask the author to save and close the map in TrenchBroom before you edit it, and to reopen it after: a save from the copy TrenchBroom still holds undoes your edit. While TrenchBroom runs, a write warns.
+
+```sh
+postretro map set maps/e1m1.map label:east_door_lamp light=300 _color='255 200 160' --dry-run   # exit 0
+postretro map set maps/e1m1.map label:east_door_lamp light=300 _color='255 200 160'             # exit 0
+postretro map set maps/e1m1.map class:light light=250                                          # exit 1
+postretro map set maps/e1m1.map class:light in:arrival_hall --all 'light*=1.5' --json          # exit 0
+postretro map unset maps/e1m1.map light@1024,512,304 _light_size                               # exit 0
+postretro map set maps/e1m1.map name:door_east name=door_north                                 # exit 1
+postretro map set maps/e1m1.map name:door_east name=door_north --with-refs                     # exit 0
+postretro map add maps/e1m1.map light --origin 616,616,64 light=150 _falloff_range=128 label=booth_fill --into group#212   # exit 0
+postretro map add maps/e1m1.map trigger_volume 'brush[300,0,0..364,64,64]' _tags=arena_start   # exit 0
+postretro map move maps/e1m1.map label:east_door_lamp 32,0,0                                   # exit 0
+postretro map move maps/e1m1.map group#300 0,64,0                                              # exit 0
+postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_note@128,128,64  # exit 0
+```
+
+| Verb | What it does |
+|---|---|
+| `set <map> <terms…> <key>=<value>…` | Sets keys. `key*=n` and `key+=n` scale or add to a number, or to each number of a value such as `_color`. |
+| `unset <map> <terms…> <key>` | Removes one key. |
+| `add <map> <class> --origin x,y,z [<key>=<value>…]` | Adds a point entity. |
+| `add <map> <class> <terms…> [<key>=<value>…]` | Adds a brush entity around the brushes the selection names; they leave their owner with their lines unchanged. |
+| `remove <map> <terms…>` | Removes entities, brushes, notes, and groups with every member. |
+| `move <map> <terms…> <x,y,z>` | Moves entities, brushes and groups by the vector, the last word, with texture lock. |
+
+Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys refuse in `set` and `unset`. Worldspawn, layers, faces and a brush entity's last brush refuse in `remove` and `move`.
+
+**Which objects.** The selection reads the map as it was before the edit. It must name one object, or any number with `--all`, each edited once. An object inside a selected group or brush entity goes with it, once. Address an object by its `name` or `label` where it has one. A `~N` descriptor follows file order: after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again with `find` before you use it.
+
+**Keys.** Keys are checked against the engine's FGD. On a class it declares, an undeclared key refuses with close matches, and a value that does not read as its type refuses. A value outside a choices list, or a key on a class the FGD does not declare, warns and is written. A relative assignment (`*=`, `+=`) on an entity without the key refuses, naming the FGD default; the tool never writes a default for you. In a key the FGD types as integer or colour, results round to whole numbers, and the report notes it. Assignments apply in order, each seeing the last.
+
+**Texture lock.** `move` keeps each face's texture where it was in the world, as TrenchBroom does with texture lock on. A group moves its members at any depth, and its `_tb_transformation` composes the move.
+
+**Linked groups.** An edit to an object inside a TrenchBroom linked group lands in every instance of its link, each in that instance's own frame: a move turns with the instance, and so do the facing keys `angle`, `angles` and `mangle`. A key TrenchBroom protects in an instance (`_tb_protected_properties`) changes only in the copy you selected. Where a copy's value differed from the one you selected before the edit, the report notes it. Moving or removing the instance's own group changes that instance alone. A link that holds another link, or whose instances are no longer copies of each other, refuses, naming `link:<id>`, and so does an edit that would leave its instances no longer copies.
+
+**Locked regions.** A `map_region` with `locked 1` is the author's alone. An edit that reaches an object inside it, or moves one into or out of it, refuses. `--force-lock` edits it anyway and flags each object; the region's own entity, brushes and name stay out of reach.
+
+**References.** Renaming a `name` or a `_tags` token that other keys in the map still use refuses, and so does removing the last object that carries it. `--with-refs` rewrites those keys on a rename. A use in a script is never rewritten: it warns with its file and line, as `door_east` in the rename above does.
+
+**Lights.** After the edit, every light the edit changed or added must still translate as the compiler reads it. A light that translated before and would not now refuses. One that failed before warns and is written.
+
+**Flags only the author asks for.** Pass `--force-lock` and `--undeclared` only when the author asks for them in this task, never on your own judgment. A refusal that names one of them is information to report, not an instruction to retry with it.
+
+**Warnings.** A warning means the edit was written, with something to know. A warning you expected at this stage of the work, such as a script reference you are about to change or a class the FGD does not declare yet, needs nothing more. Weigh an unexpected warning against your task before you go on, and tell the author about it.
+
+**The report.** Every object the edit changed prints with its old and new descriptor and what changed, in `diff`'s words; `added` and `removed` list the rest. An untouched object whose `~N` descriptor the write shifted prints as `readdressed`: use its new descriptor. Under `--json` the report holds `file`, `written`, `dry_run`, `changed`, `removed`, `added`, `notes` and `warnings`. Warnings also go to stderr.
+
+**Lost writes.** The next `postretro map` command on the map warns when a later save dropped part of an edit, naming each object lost. The warning repeats until an edit or `merge-brushes` writes the map again.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Done, or nothing to change. |
+| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`; a key, value or object the edit cannot take, on any object; a locked region; a map reference a rename or removal would leave; a light the compiler would refuse; a linked group that cannot be edited alike; the file changed on disk or is read-only. |
+| 2 | Bad arguments, a malformed term, or a map that cannot be read. |
+
+## When a command is missing
+
+When you want a command the tool lacks, or work around one, record it in a friction report: copy `docs/map-friction-report.md` and fill it in. Give it to the author with your hand-off.

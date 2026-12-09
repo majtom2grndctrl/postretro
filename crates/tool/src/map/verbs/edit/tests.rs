@@ -61,6 +61,14 @@ impl Bench {
         std::fs::write(&self.path, text).expect("the map writes");
     }
 
+    /// Run `postretro map merge-brushes <this map> <rest>…` with this
+    /// bench's lost-write cache.
+    pub(crate) fn merge_brushes(&self, rest: &[&str]) -> Output {
+        let mut args: Vec<OsString> = vec![OsString::from(&self.path)];
+        args.extend(rest.iter().map(OsString::from));
+        crate::map::merge::execute_with(args, Some(self.cache.path()))
+    }
+
     #[allow(dead_code)]
     pub(crate) fn folder(&self) -> PathBuf {
         self.folder.path().to_path_buf()
@@ -460,6 +468,32 @@ fn editor_detection_warns_notes_unavailable_and_still_writes() {
         }
         assert!(output.stdout.contains("Wrote"), "{}", output.stdout);
     }
+}
+
+/// O17: a `merge-brushes` write replaces the record a `move` left, so the
+/// brush it merged away does not read as an editor's lost write.
+#[test]
+fn merge_brushes_replaces_lost_write_record() {
+    let bench = Bench::new(&map(&[worldspawn(&[
+        plain([0.0; 3], [64.0; 3]),
+        plain([64.0, 0.0, 0.0], [128.0, 64.0, 64.0]),
+    ])]));
+    // Both move, so texture lock turns both alike and they stay mergeable.
+    let moved = bench.run("move", &["kind:brush", "--all", "0,0,64"]);
+    assert_eq!(moved.code, 0, "{moved:?}");
+    let merged = bench.merge_brushes(&[]);
+    assert_eq!(merged.code, 0, "{merged:?}");
+    assert!(
+        bench.text().matches('{').count() == 2,
+        "the moved brushes merged: {}",
+        bench.text()
+    );
+    let next = bench.run("ls", &[]);
+    assert_eq!(next.code, 0, "{next:?}");
+    assert!(!next.stderr.contains("warning"), "{}", next.stderr);
+    let shown = bench.run("show", &["brush[0,0,64..128,64,128]"]);
+    assert_eq!(shown.code, 0, "{shown:?}");
+    assert_eq!(shown.stderr, "", "no lost-write warning after the merge");
 }
 
 #[test]

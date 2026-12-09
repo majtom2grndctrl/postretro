@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 use std::ffi::OsString;
+use std::path::Path;
 
 use super::document::{Document, Entity};
 use super::output::{Failure, Output};
@@ -30,6 +31,12 @@ use report::Report;
 use rule::Shape;
 
 pub(super) fn execute(args: Vec<OsString>) -> Output {
+    execute_with(args, super::lost_write::cache_root().as_deref())
+}
+
+/// [`execute`] with the lost-write cache root given: a write replaces the
+/// map's record there, as an edit verb's does (research O17).
+pub(crate) fn execute_with(args: Vec<OsString>, cache: Option<&Path>) -> Output {
     // A caller that asked for JSON gets JSON whatever happens, bad
     // arguments included.
     let json = args.iter().any(|arg| arg == "--json");
@@ -41,7 +48,7 @@ pub(super) fn execute(args: Vec<OsString>) -> Output {
     // The path as typed: what the user will recognise, and what an agent
     // passed in.
     let file = args.map.display().to_string();
-    match merge_file(&args, &file) {
+    match merge_file(&args, &file, cache) {
         Ok((code, stdout)) => Output {
             code,
             stdout,
@@ -52,7 +59,11 @@ pub(super) fn execute(args: Vec<OsString>) -> Output {
 }
 
 /// Run the merge on the file; the exit status and what to print on success.
-fn merge_file(args: &MergeArgs, file: &str) -> Result<(i32, String), Failure> {
+fn merge_file(
+    args: &MergeArgs,
+    file: &str,
+    cache: Option<&Path>,
+) -> Result<(i32, String), Failure> {
     let opened = save::open(&args.map).map_err(Failure::Input)?;
     let document =
         Document::parse(opened.text.clone()).map_err(|error| Failure::Input(error.to_string()))?;
@@ -65,6 +76,13 @@ fn merge_file(args: &MergeArgs, file: &str) -> Result<(i32, String), Failure> {
         opened
             .replace_with(&merged.text)
             .map_err(Failure::Refused)?;
+        // The record must describe this write, or the next run would read
+        // the merged-away brushes as an editor's lost write.
+        if let Some(root) = cache
+            && let Ok(written) = Document::parse(merged.text.clone())
+        {
+            crate::map::verbs::edit::record_write(root, &args.map, &document, &written);
+        }
     }
     let mut out = if args.json {
         merged.report.json(file, write)

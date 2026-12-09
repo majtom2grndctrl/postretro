@@ -10,7 +10,7 @@ use std::path::Path;
 
 use super::linked::Links;
 use super::{Opening, Seams, entity_node, light, refs, refused, select};
-use crate::map::document::NodeId;
+use crate::map::document::{Document, NodeId};
 use crate::map::edit::lock::Locks;
 use crate::map::edit::{Transaction, report};
 use crate::map::editor;
@@ -391,6 +391,24 @@ fn conclude(
         stdout,
         stderr,
     })
+}
+
+/// Replace `map`'s lost-write record after a write that turned `before`
+/// into `after`, a run outside the edit session (`merge-brushes`)
+/// included: the record then holds each object that write changed.
+pub(crate) fn record_write(root: &Path, map: &Path, before: &Document, after: &Document) {
+    let old = Index::build(before);
+    let new = Index::build(after);
+    let sizes = TextureSizes::for_map(map);
+    let entries = report::entries(
+        &old,
+        &new,
+        &Sizes {
+            old: &sizes,
+            new: &sizes,
+        },
+    );
+    lost_write::store(root, map, after, written_objects(&old, &new, &entries));
 }
 
 /// What the lost-write record keeps of a write: each changed, added or

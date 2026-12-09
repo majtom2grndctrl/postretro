@@ -24,7 +24,7 @@ mod index;
 mod lost_write;
 #[cfg(test)]
 mod lost_write_tests;
-mod merge;
+pub(crate) mod merge;
 mod meta;
 mod output;
 mod query;

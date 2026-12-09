@@ -44,6 +44,7 @@ use crate::map::save::{self, Opened};
 use crate::map::view::ObjectId;
 
 use session::check_lock;
+pub(crate) use session::record_write;
 pub(super) use session::{Common, Notes, Session};
 
 /// Every edit verb but `merge-brushes`, for dispatch and help.

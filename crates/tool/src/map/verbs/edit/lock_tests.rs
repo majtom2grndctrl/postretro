@@ -1,5 +1,4 @@
-//! The lock test through `set` and `unset`. `move`, `add` and `remove`
-//! rows extend this family as those verbs land.
+//! The lock test through the edit verbs.
 //!
 //! See: context/lib/testing_guide.md
 
@@ -79,8 +78,12 @@ fn vault(locked: bool) -> String {
 }
 
 fn refuses(bench: &Bench, args: &[&str], says: &[&str]) {
+    verb_refuses(bench, "set", args, says);
+}
+
+fn verb_refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
     let before = bench.text();
-    let output = bench.run("set", args);
+    let output = bench.run(verb, args);
     assert_eq!(output.code, 1, "{args:?}: {output:?}");
     assert_eq!(bench.text(), before, "{args:?} wrote");
     for text in says {
@@ -159,8 +162,22 @@ fn lock_region_own_keys_refuse_and_unlocked_region_edits() {
     let output = bench.run("unset", &["region:vault", "name", "--force-lock"]);
     assert_eq!(output.code, 1, "{output:?}");
 
+    verb_refuses(
+        &bench,
+        "remove",
+        &["region:vault"],
+        &["belongs to locked region"],
+    );
+
     let bench = Bench::new(&vault(false));
     writes(&bench, &["region:vault", "label=v"]);
+    let output = bench.run("remove", &["region:vault"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert!(
+        !bench.text().contains("\"name\" \"vault\""),
+        "{}",
+        bench.text()
+    );
 }
 
 #[test]
@@ -261,4 +278,115 @@ fn lock_force_edits_inside_and_flags_each_object() {
         "{notes:?}"
     );
     assert!(!bench.text().contains("\"locked\" \"0\""));
+}
+
+#[test]
+fn lock_open_brush_moves_on_face_contact_and_its_entity_removes_the_same_way() {
+    let bench = Bench::new(&vault(true));
+    verb_refuses(
+        &bench,
+        "move",
+        &["label:open_overlaps", "0,8,0"],
+        &["locked region `vault`"],
+    );
+    verb_refuses(
+        &bench,
+        "remove",
+        &["label:open_overlaps"],
+        &["locked region `vault`"],
+    );
+    let output = bench.run("move", &["label:open_touches", "0,8,0"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    let output = bench.run("remove", &["label:open_touches"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert!(
+        !bench.text().contains("\"label\" \"open_touches\""),
+        "{}",
+        bench.text()
+    );
+}
+
+#[test]
+fn lock_add_region_named_like_a_region_refuses_only_while_it_is_locked() {
+    let text = |locked: bool| {
+        map(&[
+            worldspawn(&[plain([200.0; 3], [232.0; 3]), plain([300.0; 3], [332.0; 3])]),
+            region(1, "vault", locked, &[plain([0.0; 3], [128.0; 3])]),
+        ])
+    };
+    let args = [
+        "map_region",
+        "--all",
+        "brush[200,200,200..232,232,232]",
+        "name=vault",
+    ];
+    let bench = Bench::new(&text(true));
+    verb_refuses(&bench, "add", &args, &["names a locked region"]);
+
+    let bench = Bench::new(&text(false));
+    let output = bench.run("add", &args);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert_eq!(
+        bench.text().matches("\"name\" \"vault\"").count(),
+        2,
+        "{}",
+        bench.text()
+    );
+}
+
+#[test]
+fn lock_force_writes_an_add_inside_and_still_refuses_the_region_itself() {
+    let bench = Bench::new(&vault(true));
+    let output = bench.run(
+        "add",
+        &[
+            "light",
+            "--origin",
+            "32,32,32",
+            "_falloff_range=256",
+            "--force-lock",
+            "--json",
+        ],
+    );
+    assert_eq!(output.code, 0, "{output:?}");
+    assert!(bench.text().contains("\"origin\" \"32 32 32\""));
+    let report = json(&output);
+    let notes: Vec<&str> = report["notes"]
+        .as_array()
+        .expect("notes")
+        .iter()
+        .map(|note| note.as_str().expect("text"))
+        .collect();
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.contains("locked region `vault`") && note.contains("--force-lock")),
+        "flagged: {notes:?}"
+    );
+
+    // The region's own brush, addressed as a brush, stays the author's.
+    let own = "brush[0,0,0..128,128,128]";
+    for (verb, args) in [
+        ("move", &[own, "512,0,0", "--force-lock"][..]),
+        ("remove", &[own, "--force-lock"][..]),
+        ("add", &["kinematic_mover", own, "--force-lock"][..]),
+    ] {
+        verb_refuses(&bench, verb, args, &["belongs to locked region `vault`"]);
+    }
+    // So does an `add` given a `locked` key.
+    verb_refuses(
+        &bench,
+        "add",
+        &[
+            "light",
+            "--origin",
+            "1024,0,0",
+            "_falloff_range=256",
+            "locked=1",
+            "--force-lock",
+        ],
+        &["cannot set `locked`"],
+    );
+    let after = bench.text();
+    assert_eq!(after.matches("\"locked\"").count(), 1, "{after}");
 }

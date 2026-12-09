@@ -326,6 +326,89 @@ fn set_leaves_untouched_nodes_byte_identical() {
     assert_eq!(bench.text(), expected);
 }
 
+/// The header TrenchBroom 2026.2 writes, `// Generator:` line included.
+const GENERATOR_HEADER: &str = "// Game: Generic\n// Format: Valve\n\
+    // Generator: TrenchBroom 2026.2 (Build v2026.2 Release Win64)\n";
+
+/// A saved map's entity bodies, from the opening brace, with text a
+/// reprint would change: a padded number, an indented key with a tab, a
+/// comment between keys, an empty value and spaced face lines. The edits
+/// below change only the third, `light@64,0,64`.
+fn hand_written_bodies() -> [String; 4] {
+    let wall = plain([0.0; 3], [64.0; 3]).replace("wall [", "wall  [");
+    let lift = plain([128.0; 3], [192.0; 3]).replace("] 0 1 1", "]  0 1 1");
+    [
+        format!("{{\n\"classname\" \"worldspawn\"\n\"wad\"  \"\"\n// brush 0\n{{\n{wall}}}\n}}\n"),
+        "{\n\"classname\" \"light\"\n// the hall's fill\n\"origin\" \"0 0 64.000\"\n  \"light\"\t\"0300\"\n\"_falloff_range\" \"256\"\n}\n".to_string(),
+        "{\n\"classname\" \"light\"\n\"origin\" \"64 0 64\"\n\"name\" \"lamp\"\n\"_color\" \"255 128 0\"\n\"_falloff_range\" \"256\"\n}\n".to_string(),
+        format!("{{\n\"classname\" \"kinematic_mover\"\n\"label\" \"lift\"\n// brush 0\n{{\n{lift}}}\n}}\n"),
+    ]
+}
+
+/// The hand-written map in CRLF, without the body at `skip`, its
+/// `// entity N` comments numbered `0..n` as TrenchBroom numbers them.
+fn hand_written(skip: Option<usize>) -> String {
+    let mut text = GENERATOR_HEADER.to_string();
+    let kept = hand_written_bodies()
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| Some(*index) != skip)
+        .map(|(_, body)| body);
+    for (number, body) in kept.enumerate() {
+        text.push_str(&format!("// entity {number}\n{body}"));
+    }
+    text.replace('\n', "\r\n")
+}
+
+/// Edit model 3 for `unset`, a rename, `add` and `remove`: every node the
+/// verb did not touch prints as read, the `// Generator:` header included;
+/// only a removal's renumbered `// entity N` comment changes.
+#[test]
+fn unset_rename_add_and_remove_leave_untouched_nodes_byte_identical() {
+    let before = hand_written(None);
+    let header = GENERATOR_HEADER.replace('\n', "\r\n");
+
+    let bench = Bench::new(&before);
+    let output = bench.run("unset", &["light@64,0,64", "_color"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert_eq!(
+        bench.text(),
+        before.replace("\"_color\" \"255 128 0\"\r\n", ""),
+        "unset"
+    );
+
+    let bench = Bench::new(&before);
+    let output = bench.run("set", &["light@64,0,64", "name=beacon", "--undeclared"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert_eq!(
+        bench.text(),
+        before.replace("\"name\" \"lamp\"", "\"name\" \"beacon\""),
+        "rename"
+    );
+
+    let bench = Bench::new(&before);
+    let output = bench.run(
+        "add",
+        &["light", "--origin", "0,64,64", "_falloff_range=256"],
+    );
+    assert_eq!(output.code, 0, "{output:?}");
+    let after = bench.text();
+    assert!(after.starts_with(&before), "add: {after:?}");
+    assert!(
+        after[before.len()..].starts_with(
+            "// entity 4\r\n{\r\n\"classname\" \"light\"\r\n\"origin\" \"0 64 64\"\r\n"
+        ),
+        "add: {after:?}"
+    );
+
+    let bench = Bench::new(&before);
+    let output = bench.run("remove", &["light@64,0,64"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    let after = bench.text();
+    assert_eq!(after, hand_written(Some(2)), "remove");
+    assert!(after.starts_with(&header), "remove: {after:?}");
+}
+
 #[test]
 fn dry_run_prints_real_report_and_writes_nothing() {
     let before = lights(&[("0 0 64", &[("light", "100")])]);

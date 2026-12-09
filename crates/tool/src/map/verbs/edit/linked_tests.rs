@@ -884,3 +884,137 @@ fn lock_selected_linked_copy_is_tested_once() {
         .collect();
     assert_eq!(forced.len(), 1, "{forced:?}");
 }
+
+/// O16, whole instances: removing one instance leaves the `name` its
+/// copies carry; removing every instance drops it and refuses.
+#[test]
+fn refs_removing_one_whole_linked_instance_passes_and_every_instance_refuses() {
+    let door = entity(
+        7,
+        &[("classname", "kinematic_mover"), ("target", "lamp")],
+        &[plain([1024.0; 3], [1088.0; 3])],
+    );
+    let named = [("name", "lamp")];
+    let before = format!("{}{door}", rooms([&named; 3]));
+    let bench = Bench::new(&before);
+    let output = bench.run("remove", &["group#2"]);
+    ok(&output);
+    assert!(
+        output.stdout.contains("still carried by"),
+        "{}",
+        output.stdout
+    );
+    let after = bench.text();
+    assert_eq!(values(&after, "light", "name"), some(&["lamp", "lamp"]));
+    assert!(after.contains("\"target\" \"lamp\""), "{after}");
+
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        "remove",
+        &["--all", "kind:group"],
+        &["`lamp`", "target = lamp"],
+    );
+}
+
+/// `rooms` with the turned and the mirrored instance inside an unlinked
+/// group `hall` (`_tb_id` 9), so `group:hall kind:group` selects those two
+/// instances whole and nothing else.
+fn rooms_in_hall() -> String {
+    let hall = entity(
+        7,
+        &[
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_name", "hall"),
+            ("_tb_id", "9"),
+        ],
+        &[],
+    );
+    let mut text = rooms([&[]; 3]);
+    for transform in [TURNED, MIRRORED] {
+        text = text.replace(
+            &format!("\"_tb_transformation\" \"{transform}\"\n"),
+            &format!("\"_tb_transformation\" \"{transform}\"\n\"_tb_group\" \"9\"\n"),
+        );
+    }
+    text + &hall
+}
+
+/// The text of instance `_tb_id` `id`: its group entity and its members,
+/// each without its `// entity N` comment, which a removal renumbers.
+fn instance_text(text: &str, id: &str) -> String {
+    let own = format!("\"_tb_id\" \"{id}\"");
+    let member = format!("\"_tb_group\" \"{id}\"");
+    text.split("// entity ")
+        .skip(1)
+        .filter(|block| block.lines().any(|line| line == own || line == member))
+        .map(|block| block.split_once('\n').map_or("", |(_, rest)| rest))
+        .collect()
+}
+
+/// O8: moving or removing one or two whole instances of three leaves every
+/// other instance's text as read.
+#[test]
+fn linked_whole_instance_move_and_remove_leave_other_instances_byte_identical() {
+    let before = rooms_in_hall();
+    assert!(proves(&before));
+    let two = ["--all", "group:hall", "kind:group"];
+    let cases: [(&str, Vec<&str>, &[&str]); 4] = [
+        ("move", vec!["group#2", "0,0,64"], &["1", "3"]),
+        ("remove", vec!["group#2"], &["1", "3"]),
+        ("move", [&two[..], &["0,0,64"][..]].concat(), &["1"]),
+        ("remove", two.to_vec(), &["1"]),
+    ];
+    for (verb, args, kept) in cases {
+        let bench = Bench::new(&before);
+        ok(&bench.run(verb, &args));
+        let after = bench.text();
+        assert_ne!(after, before, "{verb} {args:?}");
+        for id in kept {
+            let held = instance_text(&before, id);
+            assert!(held.contains("\"classname\" \"light\""), "{held}");
+            assert_eq!(
+                instance_text(&after, id),
+                held,
+                "{verb} {args:?} changed instance {id}: {after}"
+            );
+        }
+    }
+
+    // Two whole instances: each by the vector once.
+    let bench = Bench::new(&before);
+    ok(&bench.run("move", &[&two[..], &["0,0,64"][..]].concat()));
+    assert_eq!(
+        values(&bench.text(), "light", "origin"),
+        some(&["16 8 8", "504 16 72", "-528 8 72"])
+    );
+}
+
+/// The `--json` report lists each instance's mirrored copy as changed.
+#[test]
+fn linked_json_report_lists_every_mirrored_copy() {
+    let bench = Bench::new(&rooms([&[("light", "100")]; 3]));
+    let output = bench.run("set", &["light@16,8,8", "light=200", "--json"]);
+    ok(&output);
+    let report = json(&output);
+    assert_eq!(report["file"], bench.path.as_str());
+    let changed = report["changed"].as_array().expect("changed");
+    let mut olds: Vec<&str> = changed
+        .iter()
+        .map(|entry| entry["old"].as_str().expect("old"))
+        .collect();
+    olds.sort_unstable();
+    assert_eq!(
+        olds,
+        ["light@-528,8,8", "light@16,8,8", "light@504,16,8"],
+        "{report}"
+    );
+    for entry in changed {
+        assert_eq!(entry["kind"], "entity", "{report}");
+        assert_eq!(entry["new"], entry["old"], "{report}");
+        assert_eq!(entry["keys"][0]["key"], "light", "{report}");
+        assert_eq!(entry["keys"][0]["old"], "100", "{report}");
+        assert_eq!(entry["keys"][0]["new"], "200", "{report}");
+    }
+}

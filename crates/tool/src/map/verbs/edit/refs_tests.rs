@@ -1,5 +1,4 @@
-//! The rename and drop guard through `set` and `unset`. The `remove` rows
-//! extend this family when `remove` lands.
+//! The rename and drop guard through `set`, `unset` and `remove`.
 //!
 //! See: context/lib/testing_guide.md
 
@@ -159,7 +158,7 @@ fn refs_ignore_classname_tags() {
 }
 
 #[test]
-fn refs_with_refs_on_drop_refuses() {
+fn refs_with_refs_on_unset_or_remove_refuses() {
     let before = map(&[
         worldspawn(&[]),
         mover(1, &[("name", "door"), ("label", "the_door")]),
@@ -170,6 +169,8 @@ fn refs_with_refs_on_drop_refuses() {
     refused(&bench, &before, &output, &["never a drop"]);
     let output = bench.run("unset", &["label:the_door", "name"]);
     refused(&bench, &before, &output, &["target = door"]);
+    let output = bench.run("remove", &["label:the_door", "--with-refs"]);
+    refused(&bench, &before, &output, &["target = door", "never a drop"]);
 }
 
 #[test]
@@ -193,6 +194,35 @@ fn refs_script_matches_warn_and_stay() {
         ok(&output);
         assert!(output.stderr.contains("level.ts:1:"), "{}", output.stderr);
         assert!(output.stderr.contains("level.ts:2:"), "{}", output.stderr);
+        assert_eq!(std::fs::read_to_string(&path).expect("reads"), script);
+    }
+}
+
+#[test]
+fn refs_removed_name_only_a_script_comment_mentions_warns_and_stays() {
+    let before = map(&[
+        entity(
+            0,
+            &[("classname", "worldspawn"), ("data_script", "level.ts")],
+            &[],
+        ),
+        mover(1, &[("name", "door"), ("label", "the_door")]),
+    ]);
+    let script = "// opens the door\nconst gate = world.find(\"gate\");\n";
+    for flags in [&[][..], &["--with-refs"][..]] {
+        let bench = Bench::new(&before);
+        let path = bench.folder().join("level.ts");
+        std::fs::write(&path, script).expect("the script writes");
+        let mut args = vec!["label:the_door"];
+        args.extend_from_slice(flags);
+        let output = bench.run("remove", &args);
+        ok(&output);
+        assert!(
+            !bench.text().contains("kinematic_mover"),
+            "{flags:?}: removed"
+        );
+        assert!(output.stderr.contains("level.ts:1:"), "{}", output.stderr);
+        assert!(!output.stderr.contains("level.ts:2:"), "{}", output.stderr);
         assert_eq!(std::fs::read_to_string(&path).expect("reads"), script);
     }
 }

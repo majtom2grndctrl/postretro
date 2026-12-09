@@ -319,6 +319,87 @@ fn move_takes_each_object_once() {
     assert!(!after.contains("( 128 128 160 )"), "moved twice: {after}");
 }
 
+/// O1: `group:outer` selects the inner group and the light inside it; the
+/// group's move takes the light, which moves once.
+#[test]
+fn move_group_with_its_member_selected_moves_the_member_once() {
+    let before = map(&[
+        worldspawn(&[]),
+        entity(
+            1,
+            &[
+                ("classname", "func_group"),
+                ("_tb_type", "_tb_group"),
+                ("_tb_name", "outer"),
+                ("_tb_id", "1"),
+            ],
+            &[],
+        ),
+        group(2, "2", &[("_tb_group", "1")]),
+        light(3, "0 0 64", &[("_tb_group", "2")]),
+        light(4, "64 0 64", &[("_tb_group", "1")]),
+    ]);
+    let bench = Bench::new(&before);
+    let output = bench.run("move", &["--all", "group:outer", "0,0,16", "--json"]);
+    ok(&output);
+    let after = bench.text();
+    assert!(after.contains("\"origin\" \"0 0 80\""), "{after}");
+    assert!(
+        !after.contains("\"origin\" \"0 0 96\""),
+        "moved twice: {after}"
+    );
+    assert!(after.contains("\"origin\" \"64 0 80\""), "{after}");
+    // The inner group moved; the unselected outer one did not.
+    assert_eq!(
+        after
+            .matches("\"_tb_transformation\" \"1 0 0 0 0 1 0 0 0 0 1 16 0 0 0 1\"")
+            .count(),
+        1,
+        "{after}"
+    );
+    let report = json(&output);
+    let mut olds: Vec<&str> = report["changed"]
+        .as_array()
+        .expect("changed")
+        .iter()
+        .map(|entry| entry["old"].as_str().expect("old"))
+        .collect();
+    let count = olds.len();
+    olds.sort_unstable();
+    olds.dedup();
+    assert_eq!(olds.len(), count, "each object once: {report}");
+}
+
+/// O12: the lock test reaches a member inside a nested group.
+#[test]
+fn lock_group_with_a_member_at_depth_in_a_locked_region_refuses() {
+    let before = map(&[
+        worldspawn(&[]),
+        region(1, "vault", &[plain([0.0; 3], [128.0; 3])]),
+        group(2, "1", &[]),
+        group(3, "2", &[("_tb_group", "1")]),
+        light(4, "64 64 64", &[("_tb_group", "2")]),
+        light(5, "512 0 64", &[("_tb_group", "1")]),
+    ]);
+    let bench = Bench::new(&before);
+    refuses(&bench, &["group#1", "0,0,512"], &["locked region `vault`"]);
+    let output = bench.run("remove", &["group#1"]);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert_eq!(bench.text(), before, "remove wrote");
+    assert!(
+        output.stderr.contains("locked region `vault`"),
+        "{}",
+        output.stderr
+    );
+
+    // Forced, the member at depth is written and flagged.
+    let output = bench.run("move", &["group#1", "0,0,512", "--force-lock"]);
+    ok(&output);
+    assert!(bench.text().contains("\"origin\" \"64 64 576\""));
+    assert!(output.stdout.contains("vault"), "{output:?}");
+    assert!(output.stdout.contains("--force-lock"), "{output:?}");
+}
+
 #[test]
 fn move_refusals() {
     let before = map(&[

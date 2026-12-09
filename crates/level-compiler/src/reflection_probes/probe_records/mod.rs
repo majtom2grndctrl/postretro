@@ -1,4 +1,4 @@
-// Reflection-probe primary-ray records: what each probe's rays reached, the geometry they were traced against, and the judge and re-shade that reuse them.
+// Reflection-probe primary-ray records: what each probe's rays reached, the geometry they are valid at, and the judge and re-shade that reuse them.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 //
 // IP fences (owner, binding): a record names only what a ray reached, its

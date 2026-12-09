@@ -11,7 +11,8 @@ use log::Level as LogLevel;
 use postretro_test_log_capture::LogCapture;
 
 use super::probe_cache_test_fixtures::{
-    bytes, cold, fresh_cache, part_files, room_pools, rooms, run, warm, write_glossy_prm,
+    bytes, cold, fresh_cache, one_worker, part_files, room_pools, rooms, run, warm,
+    write_glossy_prm,
 };
 use super::probe_records::{CaptureWhy, ProbeWork};
 use super::probe_window_tests::pools;
@@ -377,18 +378,6 @@ fn partial_warm_progress_at_each_tile_size() {
         });
         assert_eq!(bytes(&partial), cold, "{edge}²");
     }
-}
-
-/// One worker and one permit: probes run a window of one, parts publish in
-/// probe order.
-pub(super) fn one_worker<R: Send>(f: impl FnOnce(&BakeControl) -> R + Send) -> R {
-    let progress = StageProgress::indeterminate();
-    let control = BakeControl::new(Arc::new(Governor::new(1, false)), &progress);
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(1)
-        .build()
-        .unwrap()
-        .install(|| f(&control))
 }
 
 // AC 33 (PR19): a build stopped right after its sixth probe part publishes

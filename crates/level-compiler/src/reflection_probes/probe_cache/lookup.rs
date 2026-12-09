@@ -201,10 +201,10 @@ impl<'a> ProbeCache<'a> {
     /// File a fresh capture or re-shade of the probe `lookup` keyed, in
     /// order: its `records` (stamped with this build's geometry, after its
     /// snapshot), its entry under the inputs its summary derives, and its
-    /// summary, from the `faces` its rays shaded; then its filing, and the
-    /// removal of the summary and entry its previous filing named where this
-    /// build's keys moved them (see [`Self::file`]), unless the entry or
-    /// summary write failed.
+    /// summary, from the `faces` its rays shaded; then, unless the entry or
+    /// summary write failed, the removal of the summary and entry its
+    /// previous filing named where this build's keys moved them, and its
+    /// filing (see [`Self::file`]).
     pub(in crate::reflection_probes) fn store(
         &self,
         lookup: &Lookup,
@@ -250,7 +250,9 @@ impl<'a> ProbeCache<'a> {
     ///
     /// When that entry is gone, the one under this build's keys serves: a
     /// twin probe of the same ray key judged earlier in the window moved it
-    /// there (and filed everything), or a stopped build did.
+    /// there (and filed everything). A stopped build that moved it had filed
+    /// the summary too, so the next build hits directly; this path follows a
+    /// stop only when that summary was lost since.
     ///
     /// The entry's home comes from the records' stamp, never the filing's:
     /// an entry filed under a later stamp than its records' (records priced
@@ -322,7 +324,10 @@ impl<'a> ProbeCache<'a> {
     /// the probe's filing (see [`Self::refile`]): whether both are on disk.
     /// A failed write of either files nothing more and removes nothing, so
     /// the parts the previous filing and `home` name stay, the only copy of
-    /// an entry a judged serve just read among them.
+    /// an entry a judged serve just read among them. A failed filing write
+    /// still removes them, since both are on disk: the old filing then names
+    /// removed parts, and the next build to serve or file the probe files it
+    /// again.
     fn file(
         &self,
         lookup: &Lookup,
@@ -352,14 +357,17 @@ impl<'a> ProbeCache<'a> {
         true
     }
 
-    /// File `filing`, naming the summary under the probe's identity and the
-    /// entry under `now`, under its ray key, unless it is filed already;
-    /// then remove the summary and entry its previous filing and `home`
-    /// name, where they differ from these. So a probe keeps one summary and
-    /// one entry however its keys move under one ray key: a light edit
-    /// moves its entry, a geometry edit both. An edit that changes the ray
-    /// key (box fit, a bound face, a contact brush) or removes the probe
-    /// leaves the old ray key's parts for the sweep.
+    /// Remove the summary and entry the probe's previous filing and `home`
+    /// name, where they differ from the summary under its identity and the
+    /// entry under `now`, both on disk; then file `filing`, naming those,
+    /// under its ray key, unless it is filed already. So a probe keeps one
+    /// summary and one entry however its keys move under one ray key: a
+    /// light edit moves its entry, a geometry edit both. Removed first, so a
+    /// build stopped between the two leaves the previous filing naming
+    /// removed parts, which the next build files again, never parts no
+    /// filing names. An edit that changes the ray key (box fit, a bound
+    /// face, a contact brush) or removes the probe leaves the old ray key's
+    /// parts for the sweep.
     fn refile(&self, lookup: &Lookup, now: &CacheKey, filing: Filing, home: Option<Filing>) {
         let previous = self
             .cache
@@ -374,11 +382,7 @@ impl<'a> ProbeCache<'a> {
                 }
                 previous
             });
-        if previous != Some(filing) {
-            self.cache
-                .put_probe_part(ProbePart::Filing, &lookup.ray_key, &filing.to_bytes());
-        }
-        for stale in previous.into_iter().chain(home) {
+        for stale in previous.iter().chain(&home) {
             let identity = IdentityScene::identity(&lookup.ray_key, &stale.stamp);
             let entry = entry_key(&identity, &stale.derived);
             if entry.digest_bytes() != now.digest_bytes() {
@@ -389,6 +393,10 @@ impl<'a> ProbeCache<'a> {
                 self.cache
                     .remove_superseded_probe_part(ProbePart::Summary, &identity);
             }
+        }
+        if previous != Some(filing) {
+            self.cache
+                .put_probe_part(ProbePart::Filing, &lookup.ray_key, &filing.to_bytes());
         }
     }
 

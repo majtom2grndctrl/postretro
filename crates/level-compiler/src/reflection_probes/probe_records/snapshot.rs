@@ -106,7 +106,7 @@ pub(in crate::reflection_probes) struct StampDiff {
 pub(in crate::reflection_probes) enum Stamp {
     /// Valid at this build's geometry: nothing changed.
     Current,
-    /// Traced against an earlier geometry, whose snapshot read back.
+    /// Valid at an earlier geometry, whose snapshot read back.
     Since(Arc<StampDiff>),
     /// Its snapshot is missing, corrupt or oversized: the records are
     /// unusable.
@@ -216,8 +216,8 @@ pub(in crate::reflection_probes) struct Snapshots {
     /// The ray keys whose record sets this build filed under its own stamp.
     refiled: Mutex<HashSet<[u8; 32]>>,
     /// Whether a probe of this build kept a record set unread: served from
-    /// its entry, or priced off. Its stamp is unknown, so no earlier
-    /// snapshot is removed.
+    /// its entry with its set not re-filed this build, or priced off. Its
+    /// stamp is unknown, so no earlier snapshot is removed.
     unread: AtomicBool,
 }
 
@@ -312,17 +312,20 @@ impl Snapshots {
     /// At stage end, after every record read and write: remove each earlier
     /// snapshot this build read once no record set of this map can still
     /// carry its stamp. That holds only when every probe read its record
-    /// set (none served from its entry or priced off, whose sets' stamps are
-    /// unknown) and every set read under the stamp was filed again under
-    /// this build's (a failed write or a broken set leaves it as it was). So
-    /// a geometry edit leaves one snapshot, not one per edit.
+    /// set or saw it re-filed this build (none served from its entry with
+    /// its set unread, or priced off, whose sets' stamps are unknown) and
+    /// every set read under the stamp was filed again under this build's (a
+    /// failed write or a broken set leaves it as it was). So a geometry edit
+    /// leaves one snapshot, not one per edit.
     ///
-    /// Residual: a set under a ray key no probe of this build has keeps its
+    /// Residuals: a set under a ray key no probe of this build has keeps its
     /// stamp unseen: a ray key an edit moved (box fit, a bound face, a
     /// contact brush), a removed probe, or another map sharing the cache
     /// whose geometry once matched this one's. Losing its snapshot costs
     /// that set's probe locality (it captures whole, as for a lost
-    /// snapshot), never bytes.
+    /// snapshot), never bytes. And a map whose records budget prices some
+    /// probes off removes no snapshot: it keeps one earlier snapshot per
+    /// geometry edit until the sweep evicts them.
     pub(in crate::reflection_probes) fn remove_superseded(&self, cache: &StageCache) {
         if self.unread.load(Ordering::Relaxed) {
             return;

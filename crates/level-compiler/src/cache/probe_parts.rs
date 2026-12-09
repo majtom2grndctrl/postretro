@@ -37,7 +37,7 @@ pub(crate) enum ProbePart {
     /// every record set stamped with that build's geometry: what a later
     /// build diffs a record set's rays against. Geometry only. Evicted with
     /// the records; removed at stage end once a build re-stamps every set
-    /// that named it.
+    /// that named it and no probe kept its set unread.
     Geometry,
     /// Under the probe's ray key, the geometry stamp and derived-input
     /// digest its summary and entry were last filed under: key digests

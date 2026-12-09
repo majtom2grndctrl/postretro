@@ -379,9 +379,9 @@ pub(crate) struct ReflectionProbeOutcome {
     /// its records, by index in capture order.
     #[cfg(test)]
     pub(crate) retraced: Vec<Vec<u32>>,
-    /// Probes whose records were priced off.
+    /// The build's record pricing; `None` without a cache.
     #[cfg(test)]
-    pub(crate) priced_off: usize,
+    pub(in crate::reflection_probes) admission: Option<RecordAdmission>,
     /// Key and derive operations: identity keys, then each summary face,
     /// lattice probe, delta cell and sdf window derived.
     #[cfg(test)]
@@ -737,9 +737,7 @@ fn bake_or_load_with(
         #[cfg(test)]
         retraced: captured.retraced.clone(),
         #[cfg(test)]
-        priced_off: probe_cache
-            .as_ref()
-            .map_or(0, |cache| cache.admission.priced_off()),
+        admission: probe_cache.as_ref().map(|cache| cache.admission),
         #[cfg(test)]
         key_work: probe_cache.as_ref().map_or(0, ProbeCache::key_work),
         section: Some(captured.section),

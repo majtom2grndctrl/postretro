@@ -63,8 +63,8 @@ pub(in crate::reflection_probes) enum Plan {
     Capture(CaptureWhy),
     /// Re-shade from records valid at this build's geometry.
     Reshade(RecordedProbe),
-    /// Judge records traced against an earlier geometry, or whose summary
-    /// is lost, then serve or re-shade. `summary_hit`: the summary under this
+    /// Judge records valid at an earlier geometry, or whose summary is
+    /// lost, then serve or re-shade. `summary_hit`: the summary under this
     /// build's key read, so only the entry is missing and the probe re-shades
     /// whatever the verdict.
     Judge {
@@ -88,9 +88,13 @@ impl ProbeCache<'_> {
 
     fn plan_of(&self, index: usize, lookup: &Lookup) -> Plan {
         // A probe that keeps its record set unread may hold it at any
-        // earlier stamp: no earlier snapshot is removed this build.
+        // earlier stamp: no earlier snapshot is removed this build. A served
+        // probe whose set this build already re-filed (its twin's, judged in
+        // an earlier window) holds it at this build's stamp.
         if let Some(served) = self.serve(lookup) {
-            self.snapshots.note_unread();
+            if !self.snapshots.refiled(&lookup.ray_key) {
+                self.snapshots.note_unread();
+            }
             return Plan::Served(Box::new(served));
         }
         if !self.admission.admits(index) {

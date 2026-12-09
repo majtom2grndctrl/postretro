@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::Vec3;
 use postretro_level_format::alpha_lights::{AlphaLightsSection, AlphaShadowType};
@@ -36,6 +37,8 @@ use super::{
 };
 use crate::bake_control::BakeControl;
 use crate::cache::{ProbePart, StageCache};
+use crate::governor::Governor;
+use crate::reporter::StageProgress;
 
 /// The files of one probe part under a cache at `root`, sorted.
 pub(super) fn part_files(root: &Path, part: ProbePart) -> Vec<String> {
@@ -189,6 +192,18 @@ pub(super) fn run(
 ) -> ReflectionProbeOutcome {
     bake_or_load_reflection_probes(inputs, cache, &BakeControl::unrestricted())
         .expect("the stage bakes")
+}
+
+/// One worker and one permit: probes run a window of one, parts publish in
+/// probe order.
+pub(super) fn one_worker<R: Send>(f: impl FnOnce(&BakeControl) -> R + Send) -> R {
+    let progress = StageProgress::indeterminate();
+    let control = BakeControl::new(Arc::new(Governor::new(1, false)), &progress);
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap()
+        .install(|| f(&control))
 }
 
 /// The section's bytes, or none.

@@ -1,4 +1,4 @@
-// Primary-ray records: rebuilt outcomes equal traced ones, the segment oracle, light and brush edits in one build, the dense cutoff, pricing, partial loss, stale records, re-stamping, superseded parts and snapshots, twins, filing repair, the snapshot's eviction order, the cache line and part sizes, each equal to cold.
+// Primary-ray records: rebuilt outcomes equal traced ones, the segment oracle, light and brush edits in one build, the dense cutoff, pricing, partial loss, stale records, re-stamping, superseded parts and snapshots, twins, the snapshot a priced-off or unread set names, filing repair, the snapshot's eviction order, the cache line and part sizes, each equal to cold.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Reflection-probe locality)
 
 use std::panic::AssertUnwindSafe;
@@ -17,9 +17,9 @@ use super::capture_exclusion_test_fixtures::{
 use super::capture_exclusion_tests::{IN_CEILING, IN_PILLAR, only_probe};
 use super::placement_test_fixtures::textured_box_brush;
 use super::probe_cache_test_fixtures::{
-    bytes, cold, fresh_cache, lit_rooms, lit_rooms_with, part_files, room_face, room_pools, warm,
+    bytes, cold, fresh_cache, lit_rooms, lit_rooms_with, one_worker, part_files, room_face,
+    room_pools, warm,
 };
-use super::probe_cache_tests::one_worker;
 use super::probe_records::{
     CaptureWhy, CurrentGeometry, ProbeResolver, ProbeWork, RowRecords, Stamp, WorkCounts,
 };
@@ -294,7 +294,10 @@ fn pricing_on_off_on() {
     // first, and the ceiling admits no record set.
     let off = build(&room, 1, true);
     assert_eq!(off.work, [ProbeWork::CapturedWhole(CaptureWhy::PricedOff)]);
-    assert_eq!(off.priced_off, 1);
+    assert_eq!(
+        off.admission.map(|admission| admission.priced_off()),
+        Some(1)
+    );
     assert_eq!(writes(), written, "no record set written");
     assert!(part_files(dir.path(), ProbePart::Records).is_empty());
     relight(&mut room, 3.0);
@@ -728,18 +731,23 @@ fn a_brush_edit_removes_the_snapshot_no_record_set_names() {
     assert_live_parts_equal_cold(dir.path(), &edited, &environment);
 }
 
-// Regression: the second of two twins judged clean in one window re-shaded.
-// Twins (two fluid entities over one pool, so one ray key) judged clean in
-// one window both serve: the first moves the entry to this build's keys,
-// and the second finds it there. At four workers; each build equals cold
-// and leaves exactly a cold build's parts.
-#[test]
-fn twins_judged_clean_in_one_window_both_serve_after_judging() {
+/// Twins: two fluid entities over one pool in room 0, so two probes of one
+/// ray key.
+fn twin_pools() -> postretro_level_format::environment_volumes::EnvironmentVolumesSection {
     let face = up_rect(-1.0, -1.0, 1.0, 1.0, 0.5);
-    let twins = volumes(vec![
+    volumes(vec![
         fluid_volume(20, std::slice::from_ref(&face)),
         fluid_volume(21, &[face]),
-    ]);
+    ])
+}
+
+// Regression: the second of two twins judged clean in one window re-shaded.
+// Twins judged clean in one window both serve: the first moves the entry to
+// this build's keys, and the second finds it there. At four workers; each
+// build equals cold and leaves exactly a cold build's parts.
+#[test]
+fn twins_judged_clean_in_one_window_both_serve_after_judging() {
+    let twins = twin_pools();
     let four = rayon::ThreadPoolBuilder::new()
         .num_threads(4)
         .build()
@@ -770,6 +778,177 @@ fn twins_judged_clean_in_one_window_both_serve_after_judging() {
     assert_eq!(bytes(&outcome), cold(&edited, &twins));
     assert_eq!(outcome.work, [ProbeWork::HitJudged; 2]);
     assert_live_parts_equal_cold(dir.path(), &edited, &twins);
+}
+
+// Regression: twins in windows of their own kept the earlier snapshot.
+// Under one worker each twin has a window: the first judges clean, moves
+// the entry and re-stamps the shared record set; the second then hits
+// directly under this build's keys. Its set was re-filed this build, so the
+// first build's snapshot still goes: the cache holds exactly a cold build's
+// parts, one snapshot among them, and each build equals cold.
+#[test]
+fn twins_in_windows_of_their_own_leave_one_snapshot() {
+    let twins = twin_pools();
+    let (dir, cache) = fresh_cache();
+    let build = |room: &LitFloorRoom| {
+        one_worker(|control| {
+            with_inputs(room, &twins, |inputs| {
+                bake_or_load_reflection_probes(inputs, Some(&cache), control).unwrap()
+            })
+        })
+    };
+    let room = lit_rooms();
+    let first = build(&room);
+    assert_eq!(bytes(&first), cold(&room, &twins));
+    assert_eq!(
+        part_files(dir.path(), ProbePart::Records).len(),
+        1,
+        "the twins share one ray key"
+    );
+    let edited = lit_rooms_with(|builder| pillar(builder, 1));
+    let outcome = build(&edited);
+    assert_eq!(bytes(&outcome), cold(&edited, &twins));
+    assert_eq!(outcome.work, [ProbeWork::HitJudged, ProbeWork::Hit]);
+    assert_live_parts_equal_cold(dir.path(), &edited, &twins);
+}
+
+// A probe priced off keeps its record set at the earlier stamp, so the
+// build keeps that stamp's snapshot. A budget one record set short of both
+// probes' prices room 1's off across a brush edit in room 0: room 0
+// re-traces and re-stamps, room 1 captures whole, and two snapshots remain.
+// A second brush edit at the full budget judges both sets, room 1's against
+// the first snapshot (never lost), then leaves exactly a cold build's
+// parts. Each build equals cold.
+#[test]
+fn a_probe_priced_off_keeps_the_snapshot_its_set_names() {
+    let environment = room_pools(&[0, 1]);
+    let (dir, cache) = fresh_cache();
+    let first = warm(&lit_rooms(), &environment, &cache);
+    let admission = first.admission.expect("a cached build prices records");
+    assert_eq!(admission.priced_off(), 0);
+    // The set-aside grows by the edit's few triangles, far under one record
+    // set's price, so the edited build still admits room 0's.
+    let set_aside = admission.budget - admission.ceiling;
+    let before = part_counts(dir.path());
+    cache.prune_probe_parts(set_aside + 2 * admission.price - 1);
+    assert_eq!(part_counts(dir.path()), before, "the sweep evicts nothing");
+    let once = lit_rooms_with(|builder| pillar(builder, 0));
+    let priced = warm(&once, &environment, &cache);
+    assert_eq!(bytes(&priced), cold(&once, &environment));
+    assert_eq!(
+        priced.admission.map(|admission| admission.priced_off()),
+        Some(1)
+    );
+    assert!(
+        matches!(priced.work[0], ProbeWork::PartlyRetraced { rays } if rays > 0),
+        "{:?}",
+        priced.work
+    );
+    assert_eq!(
+        priced.work[1],
+        ProbeWork::CapturedWhole(CaptureWhy::PricedOff)
+    );
+    assert_eq!(
+        part_files(dir.path(), ProbePart::Geometry).len(),
+        2,
+        "room 1's set still names the first snapshot"
+    );
+    cache.prune_probe_parts(crate::cache::DEFAULT_PROBE_MAX_BYTES);
+    let twice = lit_rooms_with(|builder| {
+        pillar(builder, 0);
+        pillar(builder, 1);
+    });
+    let judged = warm(&twice, &environment, &cache);
+    assert_eq!(bytes(&judged), cold(&twice, &environment));
+    assert_eq!(judged.work[0], ProbeWork::HitJudged);
+    assert!(
+        matches!(judged.work[1], ProbeWork::PartlyRetraced { rays } if rays > 0),
+        "{:?}",
+        judged.work
+    );
+    assert_live_parts_equal_cold(dir.path(), &twice, &environment);
+}
+
+// A probe served directly with its record set unread keeps the snapshot
+// that set names. A build stopped after probe 0's filing, judged clean
+// across a brush edit in room 1, leaves its entry and summary under the
+// edited geometry's keys (the ones they superseded already removed) and its
+// records at the first stamp. The next build serves probe 0 directly and
+// keeps the first snapshot while room 1 re-traces from it; a second brush
+// edit then re-traces probe 0's set against it, never lost. The cache then
+// holds exactly a cold build's parts, and each build equals cold.
+#[test]
+fn a_probe_served_with_its_set_unread_keeps_the_snapshot_its_set_names() {
+    let environment = room_pools(&[0, 1]);
+    let dir = tempfile::tempdir().unwrap();
+    warm(
+        &lit_rooms(),
+        &environment,
+        &StageCache::new(dir.path()).unwrap(),
+    );
+    let published = Arc::new(AtomicUsize::new(0));
+    let stopping = {
+        let published = Arc::clone(&published);
+        StageCache::new(dir.path())
+            .unwrap()
+            .with_entry_write_hook(move |stage| {
+                // Probe 0's entry, summary and filing, before its records.
+                if stage == STAGE_ID && published.fetch_add(1, Ordering::SeqCst) + 1 == 3 {
+                    panic!("the build stops after probe 0's filing");
+                }
+            })
+    };
+    let once = lit_rooms_with(|builder| pillar(builder, 1));
+    let stopped = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        one_worker(|control| {
+            with_inputs(&once, &environment, |inputs| {
+                bake_or_load_reflection_probes(inputs, Some(&stopping), control)
+            })
+        })
+    }));
+    assert!(stopped.is_err(), "the build stopped");
+    assert_eq!(published.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        part_counts(dir.path()),
+        [2, 2, 2, 1, 2],
+        "probe 0's superseded entry and summary go before its filing"
+    );
+    let cache = StageCache::new(dir.path()).unwrap();
+    let resumed = warm(&once, &environment, &cache);
+    assert_eq!(bytes(&resumed), cold(&once, &environment));
+    assert_eq!(resumed.work[0], ProbeWork::Hit);
+    assert!(
+        matches!(resumed.work[1], ProbeWork::PartlyRetraced { rays } if rays > 0),
+        "{:?}",
+        resumed.work
+    );
+    assert_eq!(
+        part_files(dir.path(), ProbePart::Geometry).len(),
+        2,
+        "probe 0's set still names the first snapshot"
+    );
+    let twice = lit_rooms_with(|builder| {
+        pillar(builder, 0);
+        pillar(builder, 1);
+    });
+    let judged = warm(&twice, &environment, &cache);
+    assert_eq!(bytes(&judged), cold(&twice, &environment));
+    assert!(
+        matches!(judged.work[0], ProbeWork::PartlyRetraced { rays } if rays > 0),
+        "{:?}",
+        judged.work
+    );
+    // Probe 1's set is judged against the snapshot it names, not lost: room
+    // 0's pillar crosses some of its rays, so it re-traces only those.
+    assert!(
+        matches!(
+            judged.work[1],
+            ProbeWork::HitJudged | ProbeWork::PartlyRetraced { .. }
+        ),
+        "{:?}",
+        judged.work
+    );
+    assert_live_parts_equal_cold(dir.path(), &twice, &environment);
 }
 
 // Regression: a served probe's missing filing left its old entry behind.

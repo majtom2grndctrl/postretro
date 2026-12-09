@@ -52,8 +52,9 @@ fn carries(entity: &Entity, token: &str) -> bool {
 /// any other loss drops it.
 fn lost(before: &Document, after: &Document) -> Vec<Lost> {
     let mut out = Vec::new();
+    let after_by_id = after.entities_by_id();
     for old in &before.entities {
-        let new = after.entities.iter().find(|entity| entity.id == old.id);
+        let new = after_by_id.get(&old.id).copied();
         let Some(new) = new else {
             out.extend(name(old).into_iter().chain(tags(old)).map(|token| Lost {
                 entity: old.id,

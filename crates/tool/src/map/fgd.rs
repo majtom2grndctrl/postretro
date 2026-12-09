@@ -26,7 +26,6 @@ pub(crate) struct Fgd {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Class {
-    pub(crate) name: String,
     pub(crate) kind: ClassKind,
     /// Bases in `base()` order, each resolved the same way, then the class's
     /// own keys. A later declaration of a key replaces the earlier one in
@@ -354,7 +353,6 @@ fn resolve(declared: &[Declared]) -> Result<Fgd, String> {
         classes.insert(
             class.name.clone(),
             Class {
-                name: class.name.clone(),
                 kind,
                 keys: inherited.keys,
                 size: inherited.size,

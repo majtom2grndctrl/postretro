@@ -175,6 +175,15 @@ impl Entity {
 }
 
 impl Document {
+    /// Each entity by its node id, for an edit that pairs entities of two
+    /// trees without a scan per entity.
+    pub(crate) fn entities_by_id(&self) -> std::collections::HashMap<NodeId, &Entity> {
+        self.entities
+            .iter()
+            .map(|entity| (entity.id, entity))
+            .collect()
+    }
+
     /// The file as it was read, whatever has changed in the tree since.
     pub(crate) fn source(&self) -> &str {
         &self.source

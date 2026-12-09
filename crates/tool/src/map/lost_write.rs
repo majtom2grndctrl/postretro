@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use super::document::{Brush, Document, Face, SurfaceField};
 use super::index::descriptor::shell_word;
-use super::verbs::json::{Fields, Json};
 
 /// Names the cache root in place of the user cache, for tests and the
 /// guide's commands.
+#[cfg_attr(test, allow(dead_code))]
 const CACHE_ENV: &str = "POSTRETRO_MAP_CACHE_DIR";
 
 /// The folder under the cache root that holds one record per map.
@@ -280,26 +280,6 @@ impl Loss {
              postretro map write."
         );
         out
-    }
-
-    /// `{"reverted": …, "objects": [{"change", "descriptor", "owner"}]}`,
-    /// change words and descriptors as `diff --json` prints them.
-    pub(crate) fn json(&self) -> Json {
-        let objects: Vec<Json> = self
-            .objects
-            .iter()
-            .map(|object| {
-                Fields::new()
-                    .with("change", object.change.word())
-                    .with("descriptor", Json::descriptor(&object.descriptor))
-                    .with("owner", object.owner_classname.clone())
-                    .build()
-            })
-            .collect();
-        Fields::new()
-            .with("reverted", self.reverted)
-            .with("objects", objects)
-            .build()
     }
 }
 

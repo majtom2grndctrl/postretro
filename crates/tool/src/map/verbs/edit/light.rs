@@ -38,11 +38,12 @@ pub(super) fn check(
     notes: &mut Notes,
 ) -> Vec<String> {
     let mut problems = Vec::new();
+    let before_by_id = before.entities_by_id();
     for entity in &after.entities {
         if !is_light_classname(entity.classname()) {
             continue;
         }
-        let old = before.entities.iter().find(|old| old.id == entity.id);
+        let old = before_by_id.get(&entity.id).copied();
         if old.is_some_and(|old| old.properties == entity.properties) {
             continue;
         }

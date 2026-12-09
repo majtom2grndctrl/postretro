@@ -136,6 +136,7 @@ fn renumber(before: &Document, doc: &mut Document) {
     // A file whose every brush carries its number labels new brushes too.
     let file_numbers_brushes =
         before.brush_count() > 0 && before.entities.iter().all(brushes_numbered);
+    let before_by_id = before.entities_by_id();
     for (index, entity) in doc.entities.iter_mut().enumerate() {
         if entities_numbered {
             match entity.label.as_mut() {
@@ -143,7 +144,7 @@ fn renumber(before: &Document, doc: &mut Document) {
                 None => entity.label = Some(label("entity", index)),
             }
         }
-        let numbered = match before.entities.iter().find(|old| old.id == entity.id) {
+        let numbered = match before_by_id.get(&entity.id) {
             Some(old) => {
                 !old.brushes.is_empty() && brushes_numbered(old)
                     || old.brushes.is_empty() && file_numbers_brushes

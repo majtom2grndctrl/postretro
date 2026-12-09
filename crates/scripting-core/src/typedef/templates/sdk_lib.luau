@@ -1808,6 +1808,52 @@ declare function defineAttack(name: string, declaration: AttackDeclaration): Att
 --- Declare a stance. Luau passes the name explicitly.
 declare function defineStance(name: string, options: StanceOptions): Stance
 
+--- What `defineAttackMode` declares: a configuration a weapon offers. Every
+--- field is optional; an omitted one falls back to the listing weapon's own
+--- value. Any other key rejects load. `label` is the HUD label (the mode's
+--- name when omitted); `primary` replaces the weapon's primary action;
+--- `secondary` replaces its whole secondary lane with an activation or an
+--- alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)`;
+--- `rangeScale` (finite, > 0) multiplies the weapon's `range` beneath every
+--- step's range scale; `damageType` is a handle
+--- `defineMod({ damageTypes })` registers; `projectile` makes every shot a
+--- projectile on a one-pellet weapon; `splash` needs projectile shots.
+export type AttackModeDeclaration = {
+  label: string?,
+  primary: WeaponActivationDescriptor?,
+  secondary: (WeaponActivationDescriptor | AttackModeRoute)?,
+  rangeScale: number?,
+  damageType: DamageType?,
+  projectile: ProjectileDescriptor?,
+  splash: SplashDescriptor?,
+}
+--- An attack-mode handle from `defineAttackMode`. Its name is its identity
+--- game-wide: two declarations of one name are one mode when equal and fail
+--- load when they differ. It crosses as `{ kind, name, ...declaration }`.
+--- Pass it in a weapon's `modes`, as its `defaultMode`, to
+--- `attackMode.select` and as an attack's `mode`.
+export type AttackMode = { kind: "attackMode", name: string } & AttackModeDeclaration
+--- An alt-fire route in place of a secondary activation, built by
+--- `attackMode.cycle()` or `attackMode.select(mode)`. A route acts only on a
+--- weapon listing two or more modes, and installs inert on any other.
+export type AttackModeRoute =
+  { kind: "attackModeRoute", route: "cycle" }
+  | { kind: "attackModeRoute", route: "select", mode: AttackMode }
+--- The alt-fire routes a weapon's or mode's `secondary` takes: `cycle()`
+--- applies the next listed mode, wrapping; `select(mode)` applies `mode`,
+--- which the weapon must list.
+export type AttackModeRoutes = {
+  cycle: () -> AttackModeRoute,
+  select: (mode: AttackMode) -> AttackModeRoute,
+}
+--- Alt-fire routes: `secondary = attackMode.cycle()` or
+--- `secondary = attackMode.select(mode)`.
+declare attackMode: AttackModeRoutes
+--- Declare an attack mode. Luau passes the name explicitly: nonempty ASCII of
+--- at most 64 bytes in `[A-Za-z0-9_.:-]`. A weapon that lists the handle in
+--- `modes` offers the mode; no separate registration.
+declare function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode
+
 --- Lift a number or boolean state ref into the fluent impact-expression algebra.
 declare read: ((ref: StateRef<number>) -> NumberRef) & ((ref: StateRef<boolean>) -> BoolRef)
 --- Lift raw `runtime.*` output into the fluent impact-expression algebra.

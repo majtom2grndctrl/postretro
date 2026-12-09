@@ -437,24 +437,33 @@ pub(crate) fn check_fluid_status_references(
     check_status_presentation(vocabulary)
 }
 
-/// Check every descriptor's layer and resist names, and every attack's
-/// `draws`, against the registered vocabularies, naming the failing key path.
+/// Check every descriptor's layer and resist names, every weapon's and attack
+/// mode's damage type, and every attack's `draws`, against the registered
+/// vocabularies, naming the failing key path. Runs the mod-wide attack-mode
+/// merge first.
 pub(crate) fn check_entity_defense_references(
     entities: &[EntityTypeDescriptor],
     vocabulary: &postretro_foundation::defense::DefenseVocabulary,
     attack_budgets: &postretro_foundation::attack_budget::AttackBudgetVocabulary,
 ) -> Result<(), String> {
+    check_attack_mode_declarations(entities)?;
     for (index, descriptor) in entities.iter().enumerate() {
         let components = format!("entities[{index}].components");
         if let Some(health) = &descriptor.health {
             vocabulary.check_health(&format!("{components}.health"), health)?;
         }
-        if let Some(handle) = descriptor
-            .weapon
-            .as_ref()
-            .and_then(|weapon| weapon.damage_type.as_ref())
-        {
-            vocabulary.check_damage_type(&format!("{components}.weapon.damageType"), handle)?;
+        if let Some(weapon) = &descriptor.weapon {
+            if let Some(handle) = &weapon.damage_type {
+                vocabulary.check_damage_type(&format!("{components}.weapon.damageType"), handle)?;
+            }
+            for (position, mode) in weapon.modes.iter().enumerate() {
+                if let Some(handle) = &mode.damage_type {
+                    vocabulary.check_damage_type(
+                        &format!("{components}.weapon.modes[{position}].damageType"),
+                        handle,
+                    )?;
+                }
+            }
         }
         if let Some(behavior) = &descriptor.behavior {
             // A brain guard's `defense(h)` reads the entity's own layer by name.
@@ -479,6 +488,37 @@ pub(crate) fn check_entity_defense_references(
                     &format!("{components}.behavior.attacks.{name}.draws"),
                     attack.draws.as_deref(),
                 )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Load learns attack modes from weapons' lists: one name is one mode
+/// game-wide, so every weapon listing a name must list an equal declaration.
+/// A differing one fails load, naming both sites.
+fn check_attack_mode_declarations(entities: &[EntityTypeDescriptor]) -> Result<(), String> {
+    let mut first: BTreeMap<&str, (&postretro_foundation::AttackModeDescriptor, String)> =
+        BTreeMap::new();
+    for (index, descriptor) in entities.iter().enumerate() {
+        let Some(weapon) = &descriptor.weapon else {
+            continue;
+        };
+        let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
+        for (position, mode) in weapon.modes.iter().enumerate() {
+            let site =
+                format!("entities[{index}].components.weapon.modes[{position}]` (`{owner}`)");
+            match first.get(mode.name.as_str()) {
+                Some((declared, at)) if *declared != mode => {
+                    return Err(format!(
+                        "`{site} declares attack mode \"{}\" differently from `{at}; one name is one mode, so every weapon listing it must list the same declaration",
+                        mode.name
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    first.insert(mode.name.as_str(), (mode, site));
+                }
             }
         }
     }

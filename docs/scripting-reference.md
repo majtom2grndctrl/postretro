@@ -2129,16 +2129,19 @@ Either form may list `draws`, the attack tokens a turn for it takes; omitted,
 it draws `defaultToken`. See [Attack tokens and budgets](#attack-tokens-and-budgets).
 
 Use the weapon form when the attack should use a weapon descriptor, including a
-traveling projectile. `weapon` supplies the damage, range, and cooldown; keep
-only AI positioning (`engagementRadius` and/or `standoffDistance`) on the attack
-entry:
+traveling projectile. `weapon` takes the value `defineEntity` returned for the
+weapon, never its name; a string fails load. The weapon supplies the damage,
+range, and cooldown; keep only AI positioning (`engagementRadius` and/or
+`standoffDistance`) on the attack entry:
 
 ```typescript
-const shoot = defineAttack({ weapon: "enemy_rifle", standoffDistance: 6 });
+import { enemyRifle } from "./weapons"; // the weapon's `defineEntity` value
+
+const shoot = defineAttack({ weapon: enemyRifle, standoffDistance: 6 });
 ```
 
 Do not mix `weapon` with `damage`, `maxRange`, `queueRange`, or `cooldownMs`; the forms are
-mutually exclusive and descriptor validation rejects the combination. A named
+mutually exclusive and descriptor validation rejects the combination. The
 weapon is resolved when the behavior program is built. It must resolve to a
 projectile `WeaponDescriptor` at runtime; an unknown or non-projectile weapon
 does not fire, and the engine reports the invalid attack configuration.
@@ -2437,8 +2440,9 @@ call. Naming an attack the archetype does not declare fails load (see
 
 ```typescript
 import { attackTurnFree, brain, defineAttack } from "postretro";
+import { enemyRifle } from "./weapons"; // the weapon's `defineEntity` value
 
-const shoot = defineAttack({ weapon: "enemy_rifle", standoffDistance: 6 });
+const shoot = defineAttack({ weapon: enemyRifle, standoffDistance: 6 });
 
 // A waiting activity leaves for the firing one once a `shoot` turn is free.
 const waiting = { animation: "idle", motion: "hold" };

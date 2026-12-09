@@ -147,7 +147,7 @@ const steady = defineStance({ animation: "idle_aiming" });
 // FIRE_RANGE and held to BREAK_RANGE) with a small safety margin.
 const shoot = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_burst",
+  weapon: enemyRifleBurstEntity,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: aim,
   endingStance: settle,
@@ -156,7 +156,7 @@ const shoot = defineAttack({
 });
 const spray = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_burst",
+  weapon: enemyRifleBurstEntity,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: panic,
   endingStance: settle,
@@ -167,7 +167,7 @@ const spray = defineAttack({
 // sight is in reach at the kick; one that stepped past it is missed.
 const longshot = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_long",
+  weapon: enemyRifleLongEntity,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: sight,
   endingStance: steady,

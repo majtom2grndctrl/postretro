@@ -757,6 +757,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defaultToken",
     "defineAttack",
     "defineStance",
+    "defineAttackMode",
+    "attackMode",
     "read",
     "fromRuntime",
     "set",

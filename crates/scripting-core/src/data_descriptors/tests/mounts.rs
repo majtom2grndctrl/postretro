@@ -336,13 +336,15 @@ fn an_entry_takes_exactly_one_of_attachments_and_muzzle_socket_in_both_runtimes(
     assert_eq!(mesh.mount_models().collect::<Vec<_>>(), vec![model]);
 }
 
-/// An NPC whose attacks name `rifle` and `pistol`, with `mounts` as its table.
+/// An NPC whose attacks fire `rifle` and `pistol`, by value, with `mounts` as its table.
 fn js_npc(mounts: &str) -> String {
     format!(
         r#"(() => {{
             const aim = {{ kind: "stance", name: "aim", animation: "aim" }};
-            const shoot = {{ kind: "attack", name: "shoot", weapon: "rifle", beginningStance: aim, release: {{ animation: "fire" }} }};
-            const alt = {{ kind: "attack", name: "alt", weapon: "pistol", beginningStance: aim, release: {{ animation: "fire" }} }};
+            const rifle = {{ canonicalName: "rifle", components: {{ weapon: {{}} }} }};
+            const pistol = {{ canonicalName: "pistol", components: {{ weapon: {{}} }} }};
+            const shoot = {{ kind: "attack", name: "shoot", weapon: rifle, beginningStance: aim, release: {{ animation: "fire" }} }};
+            const alt = {{ kind: "attack", name: "alt", weapon: pistol, beginningStance: aim, release: {{ animation: "fire" }} }};
             return {{ canonicalName: "trooper", components: {{
                 mesh: {{ model: "models/trooper/model.gltf", mounts: {mounts} }},
                 behavior: {{
@@ -358,8 +360,10 @@ fn js_npc(mounts: &str) -> String {
 fn lua_npc(mounts: &str) -> String {
     format!(
         r#"local aim = {{ kind = "stance", name = "aim", animation = "aim" }}
-        local shoot = {{ kind = "attack", name = "shoot", weapon = "rifle", beginningStance = aim, release = {{ animation = "fire" }} }}
-        local alt = {{ kind = "attack", name = "alt", weapon = "pistol", beginningStance = aim, release = {{ animation = "fire" }} }}
+        local rifle = {{ canonicalName = "rifle", components = {{ weapon = {{}} }} }}
+        local pistol = {{ canonicalName = "pistol", components = {{ weapon = {{}} }} }}
+        local shoot = {{ kind = "attack", name = "shoot", weapon = rifle, beginningStance = aim, release = {{ animation = "fire" }} }}
+        local alt = {{ kind = "attack", name = "alt", weapon = pistol, beginningStance = aim, release = {{ animation = "fire" }} }}
         return {{ canonicalName = "trooper", components = {{
             mesh = {{ model = "models/trooper/model.gltf", mounts = {mounts} }},
             behavior = {{

@@ -7,7 +7,8 @@ local M = {}
 
 local AttackTokens = require("./scripts/attack-tokens.luau")
 
--- The weapons the real dev content defines; the entries name them by value.
+-- The weapons the real dev content defines; the mount entries and the
+-- attacks name them by value.
 local burstRifle = defineEntity({ canonicalName = "enemy_rifle_burst", components = { weapon = {} } })
 local longRifle = defineEntity({ canonicalName = "enemy_rifle_long", components = { weapon = {} } })
 local armCannon = defineEntity({ canonicalName = "arm_cannon", components = { weapon = {} } })
@@ -16,7 +17,7 @@ local aim = defineStance("aim", { animation = "idle_aiming", holdMs = 500 })
 local settle = defineStance("settle", { animation = "idle_aiming" })
 local burst = defineAttack("burst", {
   draws = { AttackTokens.ranged },
-  weapon = "enemy_rifle_burst",
+  weapon = burstRifle,
   standoffDistance = 6,
   beginningStance = aim,
   endingStance = settle,
@@ -24,7 +25,7 @@ local burst = defineAttack("burst", {
 })
 local longshot = defineAttack("longshot", {
   draws = { AttackTokens.ranged },
-  weapon = "enemy_rifle_long",
+  weapon = longRifle,
   standoffDistance = 6,
   beginningStance = aim,
   endingStance = settle,
@@ -74,7 +75,7 @@ M.surfaceLimitatorEntity = defineEntity({
 
 local cannonShot = defineAttack("cannonShot", {
   draws = { AttackTokens.ranged },
-  weapon = "arm_cannon",
+  weapon = armCannon,
   standoffDistance = 8,
   beginningStance = aim,
   endingStance = settle,

@@ -125,7 +125,7 @@ const steady = defineStance({ animation: "idle" });
 // No clip moment: each release fires on its first tick, at the raised pose.
 const shoot = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon_burst",
+  weapon: armCannonBurstEntity,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: aim,
   endingStance: settle,
@@ -134,7 +134,7 @@ const shoot = defineAttack({
 });
 const spray = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon_burst",
+  weapon: armCannonBurstEntity,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: panic,
   endingStance: settle,
@@ -143,7 +143,7 @@ const spray = defineAttack({
 });
 const longshot = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon",
+  weapon: armCannonEntity,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: sight,
   endingStance: steady,

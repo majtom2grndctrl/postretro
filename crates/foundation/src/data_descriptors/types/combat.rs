@@ -529,6 +529,9 @@ pub struct WeaponSounds {
     /// Played at the firing pawn on `overheat`, once per latch.
     #[serde(default)]
     pub overheat: Option<String>,
+    /// Played for the owner, at its pawn, once per applied attack-mode change.
+    #[serde(default)]
+    pub mode_select: Option<String>,
 }
 
 impl WeaponSounds {
@@ -542,6 +545,7 @@ impl WeaponSounds {
             ("reloadShell", self.reload_shell.as_deref()),
             ("reloadComplete", self.reload_complete.as_deref()),
             ("overheat", self.overheat.as_deref()),
+            ("modeSelect", self.mode_select.as_deref()),
         ]
         .into_iter()
         .filter_map(|(field, key)| key.map(|key| (field, key)))

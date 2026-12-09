@@ -57,7 +57,7 @@ export { assist, defineImpactEvent, fromRuntime, inLifeState, present, read, set
 export type { Assist, AssistSide, Effect, EffectOrGroup, GatedEffect, Impact, ImpactEvent, ImpactEventFilter, ImpactEventOverrideFilter, SourceHandle, TargetHandle } from "./data_script/impact_events";
 import { attackTokenDeclarationOf } from "./data_script/attack_budget";
 export { defaultToken, defineAttackToken } from "./data_script/attack_budget";
-export { defineAttack, defineStance } from "./data_script/attacks";
+export { attackMode, defineAttack, defineAttackMode, defineStance } from "./data_script/attacks";
 export type {
   TriggerEventDescriptor,
   TriggerEventReaction,

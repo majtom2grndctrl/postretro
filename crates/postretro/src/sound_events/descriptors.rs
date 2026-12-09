@@ -480,6 +480,7 @@ mod tests {
             reload_shell: Some("sfx/shell_in".to_string()),
             reload_complete: Some("sfx/shotgun_pump".to_string()),
             overheat: Some("sfx/shotgun_vent".to_string()),
+            mode_select: Some("sfx/shotgun_select".to_string()),
         }
     }
 
@@ -1243,6 +1244,7 @@ mod tests {
         let ctx = ScriptCtx::new();
         let mut sounds = shotgun_sounds();
         sounds.impact = Some("sfx/missing_hit".to_string());
+        sounds.mode_select = Some("sfx/missing_select".to_string());
         ctx.data_registry.borrow_mut().entities = vec![weapon_descriptor("shotgun", sounds)];
         ctx.data_registry.borrow_mut().fluids = fluid_registry(vec![fluid(
             "water",
@@ -1298,9 +1300,18 @@ mod tests {
         let unknown = warn_unknown_sound_keys(&ctx, |key| known.contains(&key));
         assert_eq!(
             unknown,
-            ["sfx/door_creak", "sfx/missing_hit", "sfx/missing_splash"]
+            [
+                "sfx/door_creak",
+                "sfx/missing_hit",
+                "sfx/missing_select",
+                "sfx/missing_splash"
+            ]
         );
         capture.assert_logged_once(log::Level::Warn, "unknown sound key `sfx/missing_hit`");
+        capture.assert_logged_once(
+            log::Level::Warn,
+            "unknown sound key `sfx/missing_select` (named by `shotgun` weapon.sounds.modeSelect)",
+        );
         capture.assert_logged_once(
             log::Level::Warn,
             "unknown sound key `sfx/missing_splash` (named by fluid `water` enterSound)",

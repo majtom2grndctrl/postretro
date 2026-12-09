@@ -17,7 +17,7 @@ const aim = defineStance({ animation: "idle_aiming", holdMs: 500 });
 const settle = defineStance({ animation: "idle_aiming" });
 const burst = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_burst",
+  weapon: burstRifle,
   standoffDistance: 6,
   beginningStance: aim,
   endingStance: settle,
@@ -25,7 +25,7 @@ const burst = defineAttack({
 });
 const longshot = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_long",
+  weapon: longRifle,
   standoffDistance: 6,
   beginningStance: aim,
   endingStance: settle,
@@ -72,7 +72,7 @@ export const surfaceLimitatorEntity: EntityTypeDescriptor = defineEntity({
 
 const cannonShot = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon",
+  weapon: armCannon,
   standoffDistance: 8,
   beginningStance: aim,
   endingStance: settle,

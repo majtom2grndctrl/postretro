@@ -127,13 +127,15 @@ struct Reference {
 }
 
 impl Lowering {
-    /// Record one attack handle's declaration, and the stances it begins and
-    /// ends in, by [`declare_into`]'s equal-copies rule.
+    /// Record one attack handle's declaration, with its `weapon` and `mode`
+    /// resolved to names, and the stances it begins and ends in, by
+    /// [`declare_into`]'s equal-copies rule.
     fn declare(
         &mut self,
         handle: &Map<String, Value>,
         path: &str,
     ) -> Result<String, DescriptorError> {
+        let handle = &super::lower_attack_weapon_and_mode(handle, path)?;
         let name = handle_name(handle);
         for field in ["beginningStance", "endingStance"] {
             if let Some(stance) = handle.get(field)
@@ -517,7 +519,7 @@ fn expect_handle<'a>(
 }
 
 /// What stands where a handle was expected, for a rejection.
-fn found(value: &Value) -> String {
+pub(super) fn found(value: &Value) -> String {
     match value {
         Value::String(text) => format!("`\"{text}\"` is a bare string"),
         Value::Null => "is nil or undefined (in Luau, a misspelled handle reads nil)".to_string(),
@@ -535,7 +537,7 @@ fn missing_handle(path: &str) -> DescriptorError {
     ))
 }
 
-fn handle_name(handle: &Map<String, Value>) -> String {
+pub(super) fn handle_name(handle: &Map<String, Value>) -> String {
     handle
         .get("name")
         .and_then(Value::as_str)
@@ -543,7 +545,7 @@ fn handle_name(handle: &Map<String, Value>) -> String {
         .to_string()
 }
 
-fn kind_of(value: &Value) -> &'static str {
+pub(super) fn kind_of(value: &Value) -> &'static str {
     match value {
         Value::Null => "nil",
         Value::Bool(_) => "a boolean",
@@ -554,6 +556,6 @@ fn kind_of(value: &Value) -> &'static str {
     }
 }
 
-fn shape(reason: String) -> DescriptorError {
+pub(super) fn shape(reason: String) -> DescriptorError {
     DescriptorError::InvalidShape { reason }
 }

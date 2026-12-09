@@ -29,6 +29,7 @@ Owner-requested capability, the fourth step of the roadmap's seamless-transition
 - **Modes**: `stream` (default) and `all-resident`, the parity baseline, selected as the lightmap mode is. `all-resident` sizes each pool to its class's probe count (owner, 2026-12-09); a level past a class's ceiling warns, naming the count, and streams.
 - **A level without a usable id 51 keeps today's level-wide cap and loads all-resident.** Its section carries an empty relation and zero bounds, which the loader reads as that case. A version-3 section is refused like version 2, naming a rebuild (owner, 2026-12-09): no legacy load path.
 - **Byte meter.** The probe residency report reads pool bytes in both modes and joins the residency load line and the dev Performance tab; the capture report keeps reading it (`rendering_pipeline.md` §7.8).
+- **IP fences** (owner signed off 2026-12-09, `ip-check.md`): the design holds that check's invariants. Unity US11195250B2 bears on the shared cell-demand stage SH and lightmap streaming already ship on; it goes to counsel without changing this design.
 - **Non-goals.**
   - Per-device sizing: both pools register with the residency budget tiers when `large-map-spatial-residency.md` builds them.
   - Lifting `--glossy-reflections`: the owner lifts it once this lands (`plans/done/glossy-world-reflections`), with its docs and FGD text.
@@ -110,5 +111,4 @@ Section id 54, version 4. Versions 2 and 3 are refused, naming a rebuild. Versio
 | Cell relation | section 54 field at version 4 | id 54 | n/a | n/a | n/a |
 
 ## Open questions
-- IP check before build: `ip-check.md` carries verbatim the reflection-probes fence that probes are never placed by or moved with the camera, planar's claim-15 rule that routing and selection read only whether a face binds a probe, and the planar/probe split by distance only (NetEase CN117496039A, `rendering_pipeline.md` §7.3a), and reads the reflection distance and residency against them, from claim text (Tencent WO 4–10 verbatim; nearest reading WO 7 with ¶0132). Unity US11195250B2 is new and bears on the shared cell-demand stage SH and lightmap streaming already ship on, so it goes to counsel without changing this design — **owner** sign-off — **blocks build**
 - Fade duration; probe hysteresis seconds and optional-band permit share; the reflection-distance fade band's width; the shared pool margin's value; relation keying by face bounds or exact face-in-cell clipping — **delegated**: pin in the controller and fade references, report in the plan of record

@@ -62,8 +62,10 @@ Read at e761fb13. Read at 07c46bddd: facts E21 changed. Read at bb7323fc5: sourc
 - Gear on a socket where a set weapon mounts hides that gun. The owner rules that gear wins, and load warns. The landed shot origin never reads the drawn list: `npc_muzzle_mount` resolves from the mount table and `posed_muzzle_world` poses that bake's `muzzle` on its holder socket (`crates/sim/src/scripting/builtins/npc_mounts.rs`, `crates/sim/src/scripting_systems/muzzle_pose.rs`), so the displaced weapon still fires from its posed muzzle at the hand (owner, 2026-12-07). Two weapons on one socket still reject there, since every carried weapon must draw.
 
 ## Example weapons
-- Projectile weapons in `content/dev/scripts/`: the enemy rifles (`enemy-rifle.ts`), `reference_plasma_bolt` and `reference_rocket` (`reference-projectiles.ts`). The arc, acid and incendiary rifles spread the hitscan reference rifle.
-- `ready/E16--persistent-firing-modes/` merges `enemy_rifle_burst` and `enemy_rifle_long` into one modal rifle; `enemy_rifle`, the traps' single shot, is named by no attack and stays.
+- Projectile weapons in `content/dev/scripts/` at 4501d83a: `squad_rifle` and `enemy_rifle` (`enemy-rifle.ts`), `arm_cannon` (`arm-cannon.ts`), `reference_plasma_bolt` and `reference_rocket` (`reference-projectiles.ts`). The arc, acid and incendiary rifles spread the hitscan reference rifle; E16's `elemental_rifle` replaces them.
+- E16 merged `enemy_rifle_burst` and `enemy_rifle_long` into the modal `squad_rifle` (modes `rifleBurst`, the default, and `rifleLong`), mounted by one `squadRifle` entry (`docs/weapon-mounts.md`); `enemy_rifle`, the traps' single shot, is named by no attack and stays.
+- AI fireability is per attack at 4501d83a: `resolve_projectile_attacks` (`crates/ai/src/brain_programs/projectile_attacks.rs`) resolves the attack's mode, else the weapon's default, takes `AttackModeDescriptor::resolution_over` the weapon's resolution, and keeps the attack only when that is `Projectile` and the mode or weapon names a projectile. Otherwise it warns once and the attack is disabled. So a hitscan weapon's projectile mode fires and a projectile weapon's hitscan mode does not.
+- `AiWeaponControllers::sync` (`crates/ai/src/weapon_controller.rs`) still keys weapon state by canonical weapon name, one entry per weapon whatever modes its attacks fire, and its early exit still keys on graph `Arc::ptr_eq` and `descriptor_generation`. An NPC start sets the instance's applied mode from the attack's (E16 plan of record, Corrections), so a weapon kept across an equip carries no mode that outlives its burst.
 - `reference_rocket` has a four-round magazine and the AI never reloads, so an NPC would dry-fire after four shots. `reference_plasma_bolt` spends a cell that refills after a pause; its charged secondary is never driven, since enemies drive primary only.
 
 ## Prior commitments touched
@@ -140,6 +142,8 @@ Owner rulings of 2026-12-07, after a third detail review, weighed against what P
 - An equip skips only a subject whose death has settled. A down or living NPC at zero health is equipped, so a revived member of a re-armed squad carries the squad's set.
 - The example's `kite` gains an exit no weapon gates.
 - Runtime `equip` stays, though not a core experience. Build order stays: `ready/E16--persistent-firing-modes/` first.
+
+Re-anchor on E16's branch (2026-12-09), at `claude/amazing-gates-honxfx` 4501d83a, after E16's first review panel. Every Path symbol resolves there. E16 moved fireability from the weapon to the attack in its mode, so the gate, the graph checks, the set warning and their rows now say "unfireable attack" where they said "hitscan weapon"; the intent, projectile-only AI fire, is unchanged. The example carries `squad_rifle` with one attack per mode. `WIRE_VERSION` reads 47. The weapon-handle first slice is gone: E16 landed it. The `/validate-plan` verdict of 2026-12-07 stands: no Problem or shape changed.
 
 ## Rivals weighed
 - Set identity as the state. Rejected: later single-weapon changes would need an authored set for every combination, and graphs would branch on set names.

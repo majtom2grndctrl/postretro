@@ -68,22 +68,22 @@ Two failure modes this invariant exists to prevent:
 
 > **Key invariant:** the map belongs to its author. An edit rewrites only the lines it must, and never guesses at a file it does not fully read.
 
-`postretro map` reads a `.map` and edits one in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. One verb writes: `merge-brushes`. The read verbs (§Read surface) write no map.
+`postretro map` reads a `.map` and edits one in place (`crates/tool/src/map/`). It needs no project and ships in the SDK bundle. The edit verbs (§Edit verbs) and `merge-brushes` write; the read verbs (§Read surface) write no map.
 
-**Its own parser, not the compiler's.** The compiler's parse discards comments, spelling and order, and reads coordinates as `f32`. The tool keeps the byte range of every item and computes in `f64`. Both read the same grammar: one item per line, quotes with no escapes. A file outside it is bad input, named by line, exit status 2: brush primitives, patches, an escaped quote. So are a file with no entity, a key repeated in one entity, a leading byte-order mark, and bare carriage-return line endings.
+**Its own parser, not the compiler's.** The compiler's parse discards comments, spelling and order, and reads coordinates as `f32`. The tool parses to a lossless tree whose every node keeps its source text, and computes in `f64`. Both read the same grammar: one item per line, quotes with no escapes. A file outside it is bad input, named by line, exit status 2: brush primitives, patches, an escaped quote. So are a file with no entity, a key repeated in one entity, a leading byte-order mark, and bare carriage-return line endings.
 
 **It is TrenchBroom vocabulary throughout,** as the compiler's `format/` adapter is. It shares no compiler stage and adds nothing to PRL.
 
 | Contract | Rule |
 |---|---|
-| Bytes | Untouched entities, brushes, comments, key order, number text and line endings are byte-identical. A changed brush is assembled from existing face lines; no number is reformatted. |
-| Brush comments | An entity's `// brush N` comments are renumbered when they were TrenchBroom's exact `0..n` sequence. TrenchBroom ignores them on load and rewrites them on save, so the next editor save shows no change the author did not make. Any other comment stays; a removed brush takes its own `// brush N` line and any comment inside its braces. |
+| Bytes | Untouched entities, brushes, comments, key order, number text and line endings are byte-identical: an untouched node prints its source text. A changed object prints as TrenchBroom 2026.2 prints it (§Edit verbs); a merged brush keeps its surviving face lines. New text takes the line ending most of the file's lines take. |
+| Numbered comments | An entity's `// brush N` comments, and the file's `// entity N` comments, are renumbered when they were TrenchBroom's exact `0..n` sequence. TrenchBroom ignores them on load and rewrites them on save, so the next editor save shows no change the author did not make. A renumbered comment is written plain, as TrenchBroom writes it; one whose number holds keeps its spelling. Any other comment stays; a removed object takes its own numbered comment and any comment inside its braces. |
 | Header | Not rewritten: no `// Generator:` line is added or changed. |
-| Verify | Before the save the written text is re-parsed and checked against the plan: same entities and keys; every brush the plan leaves alone byte-identical; every merged brush rebuilt from its written lines and compared with the planned solid by volume, per-face area and face line, tolerance scaled to that brush; linked instances still copies under the motion proved before the edit. A failure is an internal error and writes nothing. |
+| Verify | Before the save the written text is re-parsed and checked against the edited tree, node for node: same entities, keys, brushes and faces, and every operation's postcondition. `merge-brushes` also rebuilds each merged brush from its written lines and compares it with the planned solid by volume, per-face area and face line, tolerance scaled to that brush, and checks linked instances are still copies under the motion proved before the edit. A failure is an internal error and writes nothing. |
 | Save | Replace the file atomically: a synced temporary file beside it, renamed over it. Refuse when the file changed on disk since it was read, and when it is read-only. A symlink stays a link; the mode is kept. The replace gives the file a new inode, so hard links and extended attributes do not carry over. |
 | Exit status | 0 done; 1 refused, or `--check` found changes; 2 bad arguments, or a file that cannot be read as an editable map. |
-| Messages | Stderr, one `postretro map:` prefix, the path as typed. `--json` after the verb prints exactly one JSON object on stdout whatever the exit status (below); `--help` prints the help text instead. |
-| Editor | TrenchBroom does not reload a file changed on disk. Authors close the map before a run and reopen it after. |
+| Messages | Stderr, one `postretro map:` prefix, the path as typed. `--json` after the verb prints exactly one JSON object on stdout whatever the exit status (`merge-brushes` below, edit verbs in §Edit verbs); `--help` prints the help text instead. |
+| Editor | TrenchBroom does not reload a file changed on disk. Authors close the map before a run and reopen it after. A write warns while TrenchBroom runs, and notes when it cannot tell. |
 
 ### Brush merging
 
@@ -97,11 +97,13 @@ Two failure modes this invariant exists to prevent:
 
 **Unresolved groups.** A group whose `_tb_group` chain reaches a `_tb_id` two groups claim, or loops, is left alone, linked or not. Every link id met on such a chain is left alone in all its instances: merging the rest would part them from the one that cannot be read.
 
+**Lost writes.** A merge records its write as an edit does (§Edit verbs), replacing the last record, so the brushes it removed never read as lost to an editor save. It warns of a lost earlier write first, as an edit does.
+
 **Trade-off.** A lightmapped face holds four shadow-mask owner lights (§PRL section IDs, id 42). A merged face can pass more than four lights and lose a specular mask channel; the compiler logs the drop (§PRL section IDs, ShadowmaskAtlas ownership). Merging does not avoid this.
 
 ### `--json` report
 
-One object, keys in this order. On failure it holds `file` and `error` only.
+`merge-brushes` prints one object, keys in this order. On failure it holds `file` and `error` only.
 
 | Field | Meaning |
 |---|---|
@@ -115,6 +117,7 @@ One object, keys in this order. On failure it holds `file` and `error` only.
 | `linked_groups.mergeable` | Of those, the brushes merging removes: removed when requested, otherwise what the flag would remove. |
 | `linked_groups.irregular_brushes` | Brushes in groups left alone: instances differ, links nest, or the group is unresolved (linked or not). |
 | `not_solid` | Brushes in reach of this run that are not closed convex solids. |
+| `warnings` | Lost-write warnings, then the editor warning, without prefix. |
 | `error.kind` | `refused` (exit status 1) or `input` (exit status 2). |
 | `error.message` | The stderr message without prefix or path. |
 
@@ -124,7 +127,7 @@ Read verbs let agents list, find, show, measure, diff and draw a map: `ls`, `fin
 
 - **Descriptors are the address.** TrenchBroom renumbers entities and brushes on every save, so no verb takes a position. Every result prints a descriptor that selects exactly that object again: a selection word, or the text after a group scope's `/`, equal to a descriptor the map prints selects that object before the grammar reads it, so a classname the grammar cannot read still round-trips. No two objects print the same text. Identity forms (label, region or scripting name, group or layer address) come before geometric forms (classname plus origin or bounds). An identity form that spells another object's descriptor falls through to the next form. A region several entities form has no other form, so it ties by `~N` with an entity whose geometric form spells it. A brush descriptor omits its owning entity, since regrouping changes the owner but not the brush.
 - **Group addresses follow what TrenchBroom keeps.** A group's or layer's `_tb_id` survives saves and edits to other objects. A group nested inside a linked instance (a group whose link id another group shares) takes a new id whenever an edit in another instance reaches a group that holds it, but keeps its name, so it is addressed by a name path from its outermost linked instance.
-- **`~N` is not identity.** Objects that share a geometric descriptor carry a file-order suffix. A save can reassign it, so mutating verbs decide whether to accept one.
+- **`~N` is not identity.** Objects that share a geometric descriptor carry a file-order suffix. A save can reassign it. Edit verbs accept one, resolved against the file as read, and report each object whose suffix an edit shifts.
 - **Region membership is a query rule.** An object is in a region when its solid overlaps a region brush with positive volume. Worldspawn, groups and layers are never in one; their members are. Edit verbs lock by the same rule (§Edit verbs).
 - **Diff pairs by data.** `diff` pairs objects across two saves by ids, link ids, keys and planes, never by printed descriptors, which only report. A point entity's `origin` is its place and reports as moved; a brush entity's place is its brushes, so its `origin` reports as a key. A nested group in a linked instance pairs on `_tb_linked_group_id`, which TrenchBroom's sync keeps while it renews `_tb_id`.
 - **No disk index.** Each run parses the map and builds what it reads. On about 67,000 brushes that is nearly all of a cold 1.7 s run (`map::stress_measure`); a persisted index is the lever if that cost grows.
@@ -134,14 +137,16 @@ Read verbs let agents list, find, show, measure, diff and draw a map: `ls`, `fin
 
 ### Edit verbs
 
-Decided, not yet built: `set`, `unset`, `add`, `remove` and `move` change a map in place, and `merge-brushes` moves onto their edit path. Once built, the Bytes row above holds for untouched objects; changed ones print as below.
+`set`, `unset`, `add`, `remove` and `move` change a map in place. `docs/map-agent-guide.md` covers them beside the read verbs.
 
-- **Mutate a tree, print what changed.** The map parses to a tree of entities, keys, brushes, faces and the text between them. Untouched nodes print their source bytes. Changed nodes print through one style module that writes as TrenchBroom 2026.2 writes, so the next editor save shows no change the author did not make. Selections resolve once, against the file as read; operations apply in order.
-- **One transaction per run.** Each precondition, the lock test included, reads the state earlier operations leave, and all run before anything is written. The result is re-parsed, checked and saved atomically. A refusal writes nothing.
+- **Mutate a tree, print what changed.** Untouched nodes print their source bytes. Changed nodes print through one style module that writes as TrenchBroom 2026.2 writes, so the next editor save shows no change the author did not make: face numbers and `_tb_transformation` as shortest round-trip doubles, exponent form below 10⁻⁴ or from 10¹⁶; moved points snapped as TrenchBroom snaps them. A value TrenchBroom could not read back refuses: a quote, a line break, a trailing backslash, a number that is not finite, typed or computed.
+- **One transaction per run.** Selections resolve once, against the file as read; operations apply in order. Each precondition, the lock test included, reads the state earlier operations leave, and all run before anything is written. The result is verified and saved atomically. A refusal writes nothing and names each problem the run found.
+- **Report.** Added, changed and removed objects in `diff`'s entry shape, each `~N` the edit shifts listed as readdressed; `--json` adds notes and warnings. `--dry-run` prints the same report and writes nothing.
+- **Notes resolve in the same save.** `--resolve <note>` removes a `map_note` in the run's transaction, once even when the run also changes or removes it, and from every instance of a linked group that holds it.
 - **Locks are region membership.** An edit refuses when any object it adds, changes or removes is in a locked `map_region` by the read surface's rule. Both places of a move count, and so does every mirrored copy. The lock fails closed: a brush that is not a closed solid counts by the bounds of its face points. `--force-lock` edits inside locks and flags each object it changed there. No flag changes a lock: a locked region's own entity, brushes and name, and every `locked` key, stay the author's.
-- **Linked groups mirror like TrenchBroom, or refuse.** An edit inside a linked instance runs in every instance, in that instance's frame, once per corresponding object. An unprotected key ends with the source instance's result everywhere, as TrenchBroom's sync leaves it; a protected key changes in each selected instance from its own value. A link whose instances the tool cannot prove copies, or whose facing rule it cannot pin, refuses rather than guesses.
+- **Linked groups mirror like TrenchBroom, or refuse.** An edit inside a linked instance runs in every instance, in that instance's frame, once per corresponding object. An unprotected key ends with the source instance's result everywhere, as TrenchBroom's sync leaves it; a protected key changes in each selected instance from its own value. A link whose instances the tool cannot prove copies, or whose facing rule it cannot pin, refuses rather than guesses. TrenchBroom gives every group a link id of its own, so an id only one group holds links nothing. A whole instance moves or goes alone, unmirrored; one inside another link's instance refuses.
 - **References guard renames.** Changing or dropping a `name` or `_tags` token that no remaining entity carries refuses while a map reference names it; `--with-refs` rewrites a rename's references. `classname` is never a reference. Script matches warn and never refuse.
-- **Values follow their readers.** The tool embeds the engine FGD. An undeclared key refuses unless `--undeclared`; an `integer` or `color255` value outside its plain form refuses (§Custom FGD, Types match readers). Each point, spot or sun light an edit writes runs through the compiler's own per-light check, the code the build runs. A light the run adds or breaks refuses with the compiler's error; one already broken warns and is written. Required keys on other classes wait for a `check` verb.
+- **Values follow their readers.** The tool embeds the engine FGD. An undeclared key refuses unless `--undeclared`; a typed value outside its plain form refuses (§Custom FGD, Types match readers). Each point, spot or sun light an edit writes runs through the compiler's own per-light check, the code the build runs. A light the run adds or breaks refuses with the compiler's error; one already broken warns and is written. Required keys on other classes wait for a `check` verb.
 - **Lost writes are reported.** Each write records its edit in the user cache, keyed by the map's canonical path. A later run that finds the edit gone, under an editor save or a revert, warns until the next write. The record is advisory: losing it loses only the warning.
 
 ---
@@ -178,7 +183,7 @@ Project deliverable alongside the engine. Defines Postretro-specific entities fo
 
 **Tooling label.** Every class but `worldspawn` inherits one FGD base, `MapLabel`, declaring `label`, a name for map tooling separate from the scripting `name`. The compiler drops it with the editor keys, so it reaches no PRL section and no build-cache identity. A mod's own classes inherit the same base.
 
-**Types match readers.** Decided, not yet built: a key's FGD type states how PostRetro reads it, because map tooling refuses a value outside the type's plain form (§Edit verbs). An `integer` value is digits with an optional leading minus; a `color255` value is three of them in 0–255. A new key, or a reader that changes what it accepts, keeps its FGD type in step.
+**Types match readers.** A key's FGD type states how PostRetro reads it, because map tooling refuses a value outside the type's plain form (§Edit verbs). An `integer` value is digits with an optional leading minus, within 32 bits; a `color255` value is three of them in 0–255; a `float` value is a finite number. A new key, or a reader that changes what it accepts, keeps its FGD type in step.
 
 **Editor models.** TrenchBroom mounts the `assets/` folder beside the game config as its file-system root, so a `model()` path in the FGD resolves under `sdk/TrenchBroom/assets/`, not beside the FGD.
 

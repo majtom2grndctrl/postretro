@@ -15,6 +15,8 @@ Today a water probe is a 128² BC6H colour tile (16 KiB) plus an R16F distance t
 The bytes argument changes with format growth, which only adds to the record. The distance tile tripled it; on glossy levels the colour chain to 4² adds a third to colour, about 55 KB per probe; a 256² tile quadruples that, about 218 KB (§Findings from glossy-world-reflections). Whole-resident, those multiply against a level probe count that is no longer capped. At 2 000 probes and 55 KB, that is ≈104 MiB resident for the whole level, ≈416 MiB at 256², against the Low tier's 256 MiB for lightmap-shaped data (`large-map-spatial-residency.md`, owner 2026-09-28). The pool holds the same footprint as today regardless of level size.
 
 ## Budget
+Superseded at authored tile sizes by §Budget by tile size; the figures below are 128² against the old 256-probe pool.
+
 - Pool: slots × record bytes. One array pair (colour, distance) at the portable limit, one layer per unit: 256 slots, 12 MiB, or 13.3 MiB with the colour chain. The distance tile sits in its own array at the probe's layer, so it costs bytes, not slots. A unit taking more than one layer halves the slots, or takes a second array if the per-cell fit drops too much (decided then, with figures).
 - Slot table: 16 + 256 × 240 = 61 456 B, unchanged, still one uniform. Per-slot rows upload with tiles: 240 B per install. The sums (24 576 B) are laid out at the cap as the table is, so they slot-index with it.
 - Per-probe map: 4 B per level probe (slot + resident flag), vertex-stage only. A storage buffer is unbounded; a vertex-only uniform would cap the level at 16 384 probes. Fluid vertex storage is 5 of 8 (`fluid_pipeline_vertex_storage_and_sampled_textures_stay_within_limits`); fragment storage is 8 of 8.
@@ -84,6 +86,13 @@ unload:    pool, table, map, index buffer released; issuer route dropped with th
 | S7 | Pre-relation section | Level built before this brief | Installs all-resident, draws as before, settle answers not streamed |
 | S8 | Runtime overflow | Mandatory probes exceed slots (a visible cell id 51's sampling missed, or a hand-built section) | Excess refused as misses, one log line, no crash, no eviction of a mandatory probe |
 | S9 | Level change mid-read | A probe read in flight when the level unloads | Delivery dropped; no write into level B's pool |
+| S10 | Drawn past the reflection distance | The settle pose draws a glossy face whose probe's bound faces all lie past the reflection distance of the camera cell | The probe is not in the settle set; reveal does not wait for it; it is never read |
+| S11 | Mixed probe, one slot resident | A probe binding water and glossy faces: its water slot installs at frame N; its world slot is refused, deferred, or undemanded because its glossy faces lie past the reflection distance, then installs at frame M > N | Water faces reflect from N, fading from N; glossy faces render unbound until M, then fade from M; the install at M leaves the water faces' weight unchanged; a full world pool never delays a water install, nor the reverse |
+| S12 | Cell crossing into new reflection reach | Camera moves from cell A into cell B; world probe P lies past the distance from A's bounds and within it from B's | P is mandatory demand from the first frame the camera cell is B; no fragment at non-zero distance weight has its probe outside that frame's demand; if P is not resident when its weight turns non-zero, its faces take the miss policy and fade in, never pop |
+| S13 | Teleport into a full pool | Pool full with cell A's probes; camera jumps to cell B whose mandatory set needs more slots than are free | A's departed probes yield slots to B's mandatory installs in the next drain, band first, then hysteresis; no mandatory install waits on a hysteresis timer |
+| S14 | Install on the reveal frame | Release decided at R-1; probe Q installs in frame R's drain (band, or a timed-out reveal's unsettled probe) | Q draws at weight 0 at R and fades in; every probe installed on a settling frame draws at weight 1 at R |
+| S15 | Variant against map | P's install submission lands at frame N; the CPU residency view that chooses the draw's shader entry updates from the drain outcome | A draw takes the reflection-free entry only on a frame whose map holds none of its bound probes resident; a probe drawn at full weight, the reveal frame included, never draws through the reflection-free entry |
+| S16 | Pool holds every probe | Stream mode; the level's probe count per class is within bound plus margin; a probe leaves demand | It evicts after hysteresis, unlike SH's whole-map exemption; a return reads, installs and fades from 0 |
 
 ## Re-anchor (2026-12-03)
 Read at 67047c20a, after glossy-world-reflections (11-25) and local-edit-warm-builds (12-01) landed. Changes from the 11-25 draft:
@@ -116,7 +125,7 @@ On a vista map nearly every cell is in every camera cell's set, so the per-cell 
 - **Variable-size payloads.** Per-probe extras of varying size, such as glow delta tiles (`drafts/dynamic-reflection-layer`) or two-pose mover captures (`drafts/mover-aware-reflection-captures.md`), would need their own allocator; one probe, one fixed unit holds only while records are fixed-size.
 - **Drops are level-wide.** A probe dropped by one over-full cell is gone from the whole level.
 - **The sums pass.** It measures under 0.04 ms today (`rendering_pipeline.md` §7.3a). Streaming bounding it is the owner's ruling for counts an order of magnitude larger, not a measured hot path now.
-- **Water on open maps.** Water has one 256-slot pool and no reflection distance, so on vista maps its per-cell fit falls back to the level cap. The only evidence of water pressure is the generated stress map.
+- **Water on open maps.** Water's ceiling is the 256-layer limit and it has no reflection distance, so on vista maps its per-cell fit falls back to the level cap. The only evidence of water pressure is the generated stress map.
 
 ## Re-anchor after bake optimisation (2026-12-09)
 Compiler facts read on `reflection-probe-bake-optimisation` at 374829657, which lands before this brief builds (owner, 2026-12-09). Runtime facts read on main at f3fccfc6f.

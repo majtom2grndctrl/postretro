@@ -246,6 +246,43 @@ The design comes from a read-only design pass and was reviewed by the integratin
   - A texture rename re-traces the rays that hit that face.
 - **Layout.** A new `reflection_probes/probe_records/` module holds `record`, `resolve`, `snapshot`, `judge`, `source`, `price`, `plan` and `log`. The summary type is renamed `HitFaceSummary` for the fence gate.
 
+## AC 35 figures (task 11, 2026-12-08)
+
+- **Setup.** Dev profile, i9-9980HK, `nice 10 --jobs 6`, under the heavy lock.
+  - Each set starts from a clone of a warm base cache with `reflection-probes/` removed. "Cold" therefore means the probe stage is cold while every other stage hits.
+  - Edits are cumulative: a 32-unit cube added beside `light@-3200,-1920,296`, then that light's intensity changed from 600 to 900.
+  - 256 probes. Stage times are wall time; the phase times are summed over workers.
+- **Matrix.** Cut by the owner to 128² and 512² at `low` with the default reach (cold, no-op, one-brush, one-light), plus a 512² `--release` cold build. 256² and every `high` run were dropped; 128² `high` results are kept as extras.
+
+| Build | Wall | Probe stage | Capture | Judge | Re-shade | Prefilter | Cache line |
+|---|---|---|---|---|---|---|---|
+| 128 low cold | 32.0 s | 15.8 s | 64.7 | 0 | 0 | 15.5 | 256 whole |
+| 128 low no-op | 22.3 s | 1.3 s | — | — | — | — | 256 hit |
+| 128 low one-brush | 292.7 s | 11.1 s | 4.8 | 3.9 | 23.2 | 7.5 | 72 hit, 110 re-shaded, 43 partly re-traced, 31 whole |
+| 128 low one-light | 221.5 s | 11.2 s | 0 | 3.3 | 31.1 | 8.8 | 52 hit, 204 re-shaded |
+| 512 low cold | 251.3 s | 234.9 s | 941.0 | 0 | 0 | 420.2 | 256 whole |
+| 512 low no-op | 17.6 s | 1.4 s | — | — | — | — | 256 hit |
+| 512 low one-brush | 462.3 s | 183.1 s | 101.0 | 74.7 | 468.7 | 289.5 | 72 hit, 109 re-shaded, 44 partly re-traced, 31 whole |
+| 512 low one-light | 397.0 s | 179.6 s | 0 | 57.3 | 579.3 | 310.9 | 52 hit, 204 re-shaded |
+| 512 `--release` cold | 908.8 s | 216.2 s | 863.8 | — | — | 401.5 | no cache |
+| *128 high cold* | 25.8 s | 10.9 s | 44.6 | — | — | 10.8 | 256 whole |
+| *128 high no-op* | 16.0 s | 1.1 s | — | — | — | — | 256 hit |
+| *128 high one-brush* | 559.4 s | 16.3 s | 6.5 | 7.0 | 32.3 | 10.2 | 74 hit, 105 re-shaded, 46 partly re-traced, 31 whole |
+
+- **Bytes per probe** (entry / summary / records):
+  - 128 low: 20,064 / 2,816 / 8,296 B;
+  - 512 low: 221,459 / 2,954 / 37,205 B.
+  - Records compress about 30× at 128² and about 110× at 512². The geometry snapshot is one 50,841 B part per build.
+- **Findings.**
+  1. **A warm edit at 512² saves about a quarter of the probe stage.** One light reaches 204 of 256 probes. Re-shade costs about 62% of capture, and every re-shaded probe is prefiltered again.
+  2. **Clipping at `low` makes capture slower, not faster.** Capture took 941 s at `low` against 864 s at `--release` (512²), and 64.7 s against 44.6 s at 128² `high`. Only 0.1–7% of rays clip on this fixture.
+     - Cause: `CaptureScene::clips_ray` traces every bounded miss again, from the reach out to the full distance, only to count the clip for the Build Summary note.
+     - This goes to the review loop.
+  3. **The SH bake dominates every warm edit build** (205–455 s), outside this brief. The probe stage is about 4% of a 128² warm edit build.
+  4. **A light edit after a brush edit runs the judge** (57 s at 512²). Probes not re-traced by the brush build keep their old stamp, by design (task 9 re-stamping).
+- **Path note.** Pack no longer refuses more than 256 probes. Its read-back never decoded id 54, and the section-level cache decode that did is retired. Shipped builds stay capped at placement (256).
+- **Commit note.** Commit f4a49cf89 picked up task 11's in-progress `mod.rs` and `pipeline.rs` edits without their two new files; the task 11 commit adds them.
+
 ## Tasks
 
 | # | Task | Owner | Depends on | Status |
@@ -261,7 +298,7 @@ The design comes from a read-only design pass and was reviewed by the integratin
 | 8 | **Per-probe entries and hit-face summaries, no records yet.** Key each probe on its placement output (capture point, box, bound faces' content, never id-52 piece identities) plus the stable-identity content its rays and shading reach. Store the summary and derive inputs when comparing builds. Retire the whole-section key and `stage_key_legacy.rs`. Serve truncated chains on a mip-count flip down. Add the probe cache line and progress units. Proves 3, 7, 9, 10, 11 (no-records half), 15 (tile and gate), 21, 32 (key work), 33, 34 (cache edges), 6 (priced-off half) | integrating executor | 5, 6, 7 | done (share field pending the owner's IP ruling, below). `reflection_probes/probe_cache/`: `identity` (I), `summary` (stable face ids only), `derived` (D, never stored), `entry` (whole chain, distance tile, `EntryShare`), `lookup`. The whole-section key, its payload and `stage_key_legacy.rs` are retired; stage v20. Proofs: `probe_cache_tests::{noop_build_does_no_probe_work, placement_miss_without_change_hits, mip_count_flips, tile_size_round_trip, glossy_gate_misses_all, release_ignores_warm_probe_cache, key_work_linear, equal_placement_jobs4, partial_warm_progress_at_each_tile_size, stopped_mid_stage_*, edge_*, cache_line_reports_hits_and_part_bytes}`, `probe_identity_tests::{reversed_resave_hits_every_entry, prepended_entities_hit, cap_repick_captures_only_new}`, `probe_invalidation_tests::per_input_{lightmap, weight_maps, sh_base, sh_deltas, depth_tiles, sdf_cell, area_glow, texture_key}`. Heavy peak re-run with entry writes, 512²: 1/1 11.9 MiB, 8/2 28.3, 16/2 34.3, 8/4 50.5, 16/4 56.5; N to 2N still adds exactly the section. The bin suite passes (3304); clippy clean |
 | 9 | **Primary-ray records and re-shade.** Write records per the IP fences. Price them against the probe budget, with a warning. Light edits re-shade, re-tracing shadow rays only. Geometry edits re-trace rays crossing a changed triangle's padded box. Add the per-probe dense cutoff and measure its threshold (Delegated answers). Re-shade on a mip-count flip up. Proves 4, 6, 8, 11, 12, 13, 14, 17, 18, 20 | integrating executor | 8 | done. `reflection_probes/probe_records/`: `record`, `snapshot`, `resolve`, `judge`, `source`, `price`, `plan`, `cache_line`; stage v21. Proofs: `probe_records_tests::{brush_edit_matches_segment_oracle (4), light_and_brush_edit_one_build (12), dense_brush_cold_light_never_cold (13), pricing_on_off_on, partial_loss_costs_locality_not_bytes, stale_record_retraces (14), cache_line_matches_counters (17), one_part_each_per_probe_and_a_record_per_primary_ray (18)}`, `probe_invalidation_tests` records half (6) and `fill_covering_side_edit` (8), `probe_cache_tests::mip_count_flips` records half (11), `tests/probe_record_fence_gate.rs` (20), `every_cold_outcome_rebuilds_from_its_record`. Heavy peak, 512², records on: 1/1 16.1 MiB, 8/2 36.6, 16/2 42.6, 8/4 67.3, 16/4 73.3; about one record set (4.2 MiB) per probe in flight, and N to 2N still adds exactly the section. Dense threshold measured at 0.50 (Delegated answers). The bin suite passes (3322); clippy clean |
 | 10 | **Capture reach at `low`.** Compute effective reach from the box corner and the flag, clip primary rays only, and fold it into the key. A `low` build reads the `high` entry first. Mark probes approximate with a projected time. Add `--reflection-probe-reach`, its usage errors, its `TOOL_OWNED_ARGS` refusal, and the low-only TUI row. Proves 5, 15 (reach), 16, 22, 23, 26–28 (reach half), 34 (reach edges) | integrating executor | 8, 9 | done. `reflection_probes/probe_reach/`: `mod` (`CaptureReach`, `ProbeReach`, box corner), `clip`, `scope`, `summary`, `high_first`; stage v22, entry `RPE2` with a `ClipNote`. Proofs: `probe_reach_tests::{edit_past_reach_recaptures_nothing, shadow_segment_past_reach_reshades_with_records, shadow_segment_past_reach_recaptures_without_records, box_fit_edit_recaptures, reach_boundary_equals_cold (5), reach_change_misses_moved_only (15), high_after_low_reads_no_low, low_after_high_serves_high, reach_grows_with_records (16), interactive_high_equals_release_glossy (22), box_wider_than_reach_keeps_walls (23), edge_* (34)}`; CLI `the_reach_flag_*` (26, 27); `tui_config_tests::the_reflection_probe_reach_row_*` (28); `postretro-cli` `a_recipe_naming_the_reflection_probe_reach_is_refused` (27). Heavy `probe_reach_heavy_tests::clipped_glossy_capture_differs_only_past_reach` (23) passes, about 63 s: `glossy-reflections-test` at reach 1 m, 9 of 10 probes read past reach and exactly those 9 are marked; 2149 distance texels and 216 mip-0 blocks differ, all past reach. At the default reach no probe clips on that fixture. The bin suite passes (3343); clippy clean |
-| 11 | **Heavy runs and the manual scale run.** Run rows 23 (heavy), 30 and 31, then the timed scale run on the lit fixture (row 35). Report the figures; they set no gate | integrating executor | 2, 10 | |
+| 11 | **Heavy runs and the manual scale run.** Run rows 23 (heavy), 30 and 31, then the timed scale run on the lit fixture (row 35). Report the figures; they set no gate | integrating executor | 2, 10 | done. AC 30: `probe_scale_heavy_tests::jobs_determinism_over_cap` (bin test, via the `#[cfg(test)]` `section_tap`) places 532 probes; id 54 (29,272,650 B) is byte-identical at `--jobs` 1, 4 and 6. AC 31 unchanged since task 9. AC 35 ran on `stress-warren-mini-glossy`; the lit fixture projected about 3 h per cold build. The matrix was cut to 9 builds by owner ruling. Figures are under *AC 35 figures* |
 
 Task 2 can run concurrently with tasks 1 and 3: it touches content only. Every other task runs on the feature branch in sequence.
 

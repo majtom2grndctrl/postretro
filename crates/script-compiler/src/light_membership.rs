@@ -743,6 +743,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineMod",
     "defineFaction",
     "sentiment",
+    "configureCommand",
     "defineFluid",
     "defineGhostStyle",
     "defineMapCatalog",

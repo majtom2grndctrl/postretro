@@ -63,7 +63,7 @@ Read at e761fb13. Read at 07c46bddd: facts E21 changed. Read at bb7323fc5: sourc
 
 ## Example weapons
 - Projectile weapons in `content/dev/scripts/`: the enemy rifles (`enemy-rifle.ts`), `reference_plasma_bolt` and `reference_rocket` (`reference-projectiles.ts`). The arc, acid and incendiary rifles spread the hitscan reference rifle.
-- `drafts/E16--persistent-firing-modes/` merges `enemy_rifle_burst` and `enemy_rifle_long` into one modal rifle; `enemy_rifle`, the traps' single shot, is named by no attack and stays.
+- `ready/E16--persistent-firing-modes/` merges `enemy_rifle_burst` and `enemy_rifle_long` into one modal rifle; `enemy_rifle`, the traps' single shot, is named by no attack and stays.
 - `reference_rocket` has a four-round magazine and the AI never reloads, so an NPC would dry-fire after four shots. `reference_plasma_bolt` spends a cell that refills after a pause; its charged secondary is never driven, since enemies drive primary only.
 
 ## Prior commitments touched
@@ -77,7 +77,7 @@ Read at e761fb13. Read at 07c46bddd: facts E21 changed. Read at bb7323fc5: sourc
 - `done/E10--enemy-stances-and-telegraphs/`: rejects a reached rest with no way out. This brief runs that check once per declared set.
 - Roadmap "Composable archetypes": per-instance variation by composition; no conflict, and a general variant mechanism could later sit under set selection.
 - Roadmap "Patrol routes": per-instance variants chosen by map or script. It may cite this brief's selection rule but decides its own unknown-name behavior.
-- `drafts/E16--persistent-firing-modes/`: one modal weapon is one identity, so one `carries` guard and one set entry serve every mode. Sets choose weapons; attacks choose modes.
+- `ready/E16--persistent-firing-modes/`: one modal weapon is one identity, so one `carries` guard and one set entry serve every mode. Sets choose weapons; attacks choose modes.
 - `drafts/descriptor-instance-overrides/`: delegates to whichever of it and this brief builds second the rule that a base weapon's mount entry serves the variants a set lists; `carries` keys on the variant.
 - `CarriedLoadoutWire` (`crates/net/src/wire/control.rs`): the player's carried loadout across level changes. An NPC's carried equipment is a different thing and never crosses a level.
 - `done/E21--character-weapon-mounts/`: its loud missing-entry rule for a declared table extends to set weapons and set gear through `done/E10--npc-weapon-mounts/`, which owns NPC mount consumption, the shot origin and the dev content move.
@@ -109,7 +109,7 @@ Owner rulings of 2026-11-23 on shot origin, mount sharing and built-in muzzles n
 
 A later `/validate-plan` returned Reshape (2026-11-23). The owner split the brief: `done/E10--npc-weapon-mounts/` first, this brief on top. Rulings for this brief: the wire carries carried weapon identities, not resolved `(socket, model)` mounts; an unused mount entry warns rather than rejects, and only on an archetype that declares `equipment`.
 
-A later `/validate-plan` returned Direction sound (2026-11-23). Owner rulings: gear is per rig on the archetype's set entry, and travels as identity; build order is `done/E10--npc-weapon-mounts/`, then `drafts/E16--persistent-firing-modes/`, then this brief, so sets choose weapons and attacks choose modes; set names stay binding-name sugar over an explicit name field; the `drafts/descriptor-instance-overrides/` reconciliation is acknowledged; give-and-take-first and gear-in-the-set join the rivals. The owner reviews the changed Scripting surface. Gear as identity keeps the worn set's name past spawn, which the first Decision says does not survive: an owner item.
+A later `/validate-plan` returned Direction sound (2026-11-23). Owner rulings: gear is per rig on the archetype's set entry, and travels as identity; build order is `done/E10--npc-weapon-mounts/`, then `ready/E16--persistent-firing-modes/`, then this brief, so sets choose weapons and attacks choose modes; set names stay binding-name sugar over an explicit name field; the `drafts/descriptor-instance-overrides/` reconciliation is acknowledged; give-and-take-first and gear-in-the-set join the rivals. The owner reviews the changed Scripting surface. Gear as identity keeps the worn set's name past spawn, which the first Decision says does not survive: an owner item.
 
 Owner rulings of 2026-11-23 on that item, asked for the approach that sets PostRetro up best long term:
 - Gear is a first-class carried item, a `defineGear` handle named by binding (Luau passes the name). Sets list weapons and gear. An instance's state is its carried weapons and worn gear, never the set, and the wire carries both identities. This supersedes gear on the set entry, and set entries return to `{ set, weight }`. The owner's framing: a set's gear is a default loadout that can be overridden piece by piece later; gear give and take are additive, like weapons.
@@ -139,7 +139,7 @@ Owner rulings of 2026-12-07, after a third detail review, weighed against what P
 - Gear needs no `defineMod` registration; load learns gear names from the sets that list them.
 - An equip skips only a subject whose death has settled. A down or living NPC at zero health is equipped, so a revived member of a re-armed squad carries the squad's set.
 - The example's `kite` gains an exit no weapon gates.
-- Runtime `equip` stays, though not a core experience. Build order stays: `drafts/E16--persistent-firing-modes/` first.
+- Runtime `equip` stays, though not a core experience. Build order stays: `ready/E16--persistent-firing-modes/` first.
 
 ## Rivals weighed
 - Set identity as the state. Rejected: later single-weapon changes would need an authored set for every combination, and graphs would branch on set names.

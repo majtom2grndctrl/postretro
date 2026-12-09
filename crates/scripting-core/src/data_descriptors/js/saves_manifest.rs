@@ -13,5 +13,8 @@ pub fn drain_saves_js<'js>(
     obj: &Object<'js>,
     scope: &str,
 ) -> Result<Option<SavesManifest>, DescriptorError> {
-    Ok(resolve_saves(scope, authored_field_js(obj, "saves")?))
+    Ok(resolve_saves(
+        scope,
+        authored_field_js(obj, scope, "saves", "saves")?,
+    ))
 }

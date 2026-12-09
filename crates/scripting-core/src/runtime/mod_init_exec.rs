@@ -1367,6 +1367,7 @@ mod tests {
         let expected = Some(ModInputBlock {
             commands: vec![ModInputCommand {
                 id: "sprint".to_string(),
+                position: 1,
                 gamepad: Some(Vec::new()),
                 ..ModInputCommand::default()
             }],
@@ -1374,8 +1375,8 @@ mod tests {
         });
         assert_eq!(
             cold(
-                ", input: { commands: { sprint: { gamepad: [] } } }",
-                ", input = { commands = { sprint = { gamepad = {} } } }",
+                ", input: { commands: [configureCommand('sprint', { gamepad: [] })] }",
+                ", input = { commands = { configureCommand('sprint', { gamepad = {} }) } }",
             ),
             (expected.clone(), expected)
         );

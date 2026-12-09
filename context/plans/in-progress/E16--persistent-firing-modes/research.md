@@ -1,6 +1,6 @@
 # Persistent firing modes — grounding
 
-Read at `ecc6adc` (main), after weapon activations, activation start-lane/cadence, and switch-lane work landed. Re-read at 822965ec9: §Re-read at 822965ec9 lists what changed; rows below are corrected where they differ. Mode selection in `index.md` is proposed work.
+Read at `ecc6adc` (main), after weapon activations, activation start-lane/cadence, and switch-lane work landed. Re-read at 822965ec9 and 56d149ae: those sections list what changed; rows below are corrected where they differ. Mode selection in `index.md` is proposed work.
 
 ## Existing seams
 
@@ -83,6 +83,16 @@ Consequences for a modal enemy rifle:
 
 `enemy_rifle` (10, 12 m) is the traps' single shot; no attack names it. No NPC weapon declares `secondary`. Call sites: `limitator.ts`, `rifle-squads.ts` (by spread), `arm-cannon.ts`, `mounts-surface.ts` / `.luau`, `start-script.ts`; tests in `clip_timed_shipped_tests.rs`, `npc_muzzle_tests.rs`, `weapon_mount_content_tests.rs`, `data_descriptors/tests/mounts.rs`, `surface_example_tests.rs`.
 
+## Re-read at 56d149ae
+
+Between 822965ec9 and 56d149ae only `done/configure-command` touched a seam this brief reads; every other source file named here is unchanged. configure-command landed first, so this brief's example moved to `configureCommand`, discharging the 2026-12-08 ruling below.
+
+| Seam | Observed at HEAD |
+|---|---|
+| Manifest input | `input.commands` is a list of entries built by `configureCommand(command, settings)` or written raw; the map form is retired and warns as a non-list (`input.md` §2 Author validation). List order is manifest order in both runtimes; a command listed again replaces its earlier entry. An empty device-class list leaves that command unbound there (`docs/scripting-reference.md`, `player_options.md` §6). |
+| Command IDs | `configureCommand` types its first argument as `CommandId`, registered from `COMMAND_IDS` (`sim/src/scripting/primitives/manifest.rs`); a drift guard beside `Command::ALL` (`postretro/src/input/commands.rs`) fails when the two differ. |
+| List bound | `MAX_AUTHORED_LIST_LEN` 4096 (`data_descriptors/input_block.rs`); twelve new commands stay far below it. |
+
 ## Owner rulings, 2026-12-07
 - One brief. The player case was the brief's reason; players must not fall behind NPCs, and "NPC" covers enemies, friendlies and companions.
 - Modes are `defineAttackMode` handles attached in the weapon's parameters, replacing inline mode objects that needed type casts. Handles are shared across weapons, need no `defineMod` registration, and an NPC attack names one.
@@ -105,6 +115,29 @@ Recovery is set per shot (`advance_weapon_activation_with_shell_preemption` writ
 Locks the verdict rests on: one brief for players and NPCs; NPC attacks naming a mode handle; `attackMode.is` pulling in interning and the per-player value. The owner accepted all three findings the same day (§Owner rulings), and Path's rival was replaced.
 
 Since that verdict the Problem gained elemental switching (per-mode damage type, index commands) and per-mode projectiles. Re-run `/validate-plan` before promotion (`draft-brief` §Working open questions).
+
+`/validate-plan` at c13caa11 returned Direction sound, 2026-12-09. Gap closed the same day: the brief bypassed the `effective()` seam (`EffectiveStats` already holds `range`, `primary`, `resolution`, `projectile`, `splash`, `damage_type`; execution reads `weapon.effective()`, the NPC reach gate reads `ResolvedProjectileAttack::range` raw). A Decision now resolves the mode inside `effective()`, with augments composing after it. Also recorded: the cost to `drafts/descriptor-instance-overrides`, whose motivating pair retires here, and two Path rivals. Locks restated by the reviewer: one brief for players and NPCs; per-mode projectile and damage type; apply-on-press, client-owned selection and `modeSwitchMs`.
+
+## Owner rulings, 2026-12-09
+After review round 3, on the owner items:
+- The stat seam stays: the brief routes the raw readers (`freeze_weapon_shot`, `action_program`, `action_descriptor`, the NPC reach gate, traps) through it. The owner framed this in product terms, one weapon with toggleable attack modes and input flexible per game; both options met that, so the seam choice was the drafter's.
+- An empty `modes` list and an `attackMode.cycle()` route with nothing to cycle install inert, not fail: one base weapon serves genre staples with and without modes. The drafter added that alt-fire is relevant only when a route can act, so an inert route leaves no dead binding in the controls panel.
+- The mode `icon` field is dropped: icons are UI content chosen by UI logic, not engine facts.
+- A meaning-preserving compaction is approved. The header's status moved here; the `FireMode` retirement moved to Path; repeated non-goals and capture statements were cut; duplicate Acceptance clauses were merged; the example's `defineMod` gained its missing `entities`.
+
+Derivation moved out of Decisions in the compaction, kept for the record:
+- A mode may serve any number of weapons, as a placement does (`defineWeaponPlacement`), so it needs no `defineMod` registration; a shared mode may sit at different indices on different weapons.
+- A selection press consumes a fresh start on its tick as secondary already wins simultaneous starts; selecting is gated on `Fire` because it operates the weapon in hand.
+- A new holder of a dropped weapon is bound only by recovery, since the hold ends with the inventory.
+- Adopting a host mode only on an instance change means the first start after switching to a weapon picked up in another mode predicts it, and a tuning resend never undoes a pending selection (O16, O17).
+- The press lane's properties (observed before trim, delivered once, in client-tick order with starts and switches) are `networking.md` §Host input command queue's, unchanged.
+
+## Owner rulings, after review round 4 (2026-12-09)
+- Index commands stay relevant at N or more modes, so a one-mode weapon binds `select_attack_mode_1`; a silenced-or-not pistol is the genre case the owner named for small mode lists.
+- Relevance counts NPC weapons, as reload does; author docs show hiding the mode commands with `configureCommand(…, { show: false })` in a game whose only modal weapons are NPCs'.
+- The residual length is accepted: the excess is review-earned Acceptance rows and Path's raw-reader inventory.
+- Bloom: projectile shots should be able to bloom when the designer wants, depending on the projectile. Today projectiles never sample the spread cone (`entity_model.md` §Components, Dynamic accuracy), and bloom grows only on hitscan (`execution.rs`, `apply_bloom_shot` gated on resolution).
+- Projectile bloom is a separate item, generalized fire bloom (roadmap, Weapon Feel): a mode's projectile follows its projectile's accuracy, none today, and inherits the opt-in once built.
 
 ## Existing lifecycle
 
@@ -173,6 +206,11 @@ Review round 1 at 7d7f503b9 (O1–O10); owner rulings after it (O11–O13); revi
 | O20 | A selection the host has not applied when its owner disconnects | the harvest reads the host's applied modes; the client's pending press leaves with its records | the rejoin into the held seat starts each slot at the harvested mode on host and owner, with no pending owner prediction |
 | O21 | Alt-fire held after it made a selection, then a switch to a weapon whose secondary is a hold activation | the latch is set on the selection; the switch repoints while alt-fire stays held | the held alt-fire stays inert on the incoming weapon until released, on host and owner |
 | O22 | A selection pressed at client tick T while the pawn may fire; the host downs the pawn at T+1 and applies the press later, behind a burst | the owner gated the press at T; the host applies the carried result after the downing | the host applies the selection; host and owner settle on that mode |
+| O23 | A shot captured in a mode with a reach scale, with no selection; a burst or charge shot due after a selection into a mode with another reach scale, projectile or damage type | each due shot recomputes its scale base from the live instance (`execution.rs`, `shot_scale_inputs`), and `resolve_activation_shot_owned` lays the captured values over a snapshot that still carries the instance's applied mode, then reads effective stats (`weapon/mod.rs`, `tick_resolved_component`) | effective stats over a captured shot yield the capture: the reach scale applies once, and the applied mode's reach, projectile, splash and damage type never replace the started mode's, on host and owner |
+| O24 | An NPC burst in a mode whose reach scale, damage type or projectile differs from the weapon's; also another attack on the same weapon, in another mode, requested during that burst | the start resolves the attack's mode; each later due shot recomputes its scale base from the live NPC component (`execution.rs`, `shot_scale_inputs`) and freezes from it (`weapon_controller.rs`, `freeze_weapon_shot`), and the NPC component keeps no selection | every shot of the burst carries the started attack's mode's reach scale, damage type and projectile, as its first does; the waiting attack's mode reaches none of them |
+| O25 | A connected client starts a primary in a mode whose primary charges, on a weapon whose own primary does not, and the reverse; also a selection at client tick T and that start at T+1 delivered in one host resolution behind a burst | the host fixes each delivered command's start aim from the weapon's lane action (`host_activations.rs`, `action_charges`), in one pass over the resolution's commands before the simulation applies any of them (`main.rs`, `guard_initiation`) | the host judges the start's action by the mode it starts in, after every earlier press in that resolution: a charged action fires along its release command's aim and an uncharged one along its own command's aim, as on the owner |
+| O26 | A connected client fires a projectile mode of a hitscan weapon, and the host finds it empty or refuses the start | the host's remote start gates and its refused-projectile correction read the weapon's resolution and projectile (`weapon_stage/commands/remote.rs`, `projectile_fire_intended`) | the host judges the mode's resolution: the owner gets the prompt correction a refused projectile fire sends, as for a projectile weapon, on every refusal and empty shot |
+| O27 | A host hot reload removes the mode a connected owner's weapon is in, with no selection pending; and with a selection into a still-listed mode pending | the host falls back to the default and resends tuning; the owner's instance keeps its canonical name, so it is retuned in place rather than acquired, and O17 keeps a same-canonical instance's predicted mode | host and owner both fall back to the default with one warning each, and the owner's next start fires the default; a pending selection into a still-listed mode applies on both |
 
 ## Build-time size flags
 

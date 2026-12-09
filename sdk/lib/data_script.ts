@@ -575,6 +575,24 @@ export function sentiment(
   return { fromFaction, toFaction, ...values };
 }
 
+/** Configure one engine command for `defineMod({ input: { commands: [...] } })`:
+ * its default bindings on each device class, and its label, category, order
+ * and visibility in the controls panel. The command already exists; this sets
+ * how the mod presents it. Pure: returns one entry and registers nothing, so
+ * a result that is never listed configures nothing. List order is manifest
+ * order: of two conflicting entries the later is unbound, and equal `order`
+ * values list in list order. A command listed again replaces its earlier
+ * entry in that entry's place, so its conflicts and `order` ties rank from
+ * there. */
+export function configureCommand(
+  command: import("postretro").CommandId,
+  settings: import("postretro").ModInputCommandSettings & { command?: never } = {},
+): import("postretro").ModInputCommand {
+  // Spread first, so the first argument wins over a `command` key that
+  // reached `settings` past the type checker.
+  return { ...settings, command };
+}
+
 /** Identity builder for a fluid declaration in `defineMod({ fluids: [...] })`.
  * A map's `fluid_volume` names it through its `fluid` key; declaration order
  * assigns its index. `viscosity` is drag while swimming (1/s, >= 0);

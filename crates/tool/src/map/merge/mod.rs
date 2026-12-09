@@ -6,7 +6,6 @@
 use std::ffi::OsString;
 
 use super::document::{Document, Entity};
-use super::edit;
 use super::output::{Failure, Output};
 use super::save;
 use super::scope::{Scope, Selection};
@@ -60,7 +59,7 @@ fn merge_file(args: &MergeArgs, file: &str) -> Result<(i32, String), Failure> {
     let merged = merge(&document, args.linked_groups)
         .map_err(|error| Failure::Refused(format!("{error}; nothing written")))?;
 
-    let changed = merged.text != document.text();
+    let changed = merged.text != document.source();
     let write = changed && !args.check;
     if write {
         opened
@@ -100,9 +99,12 @@ pub(crate) fn merge(document: &Document, linked_groups: bool) -> Result<Merged, 
     let result = merge_unobserved(document, linked_groups);
     #[cfg(test)]
     golden::observe(
-        document.text(),
+        document.source(),
         linked_groups,
-        &result.as_ref().map(|merged| merged.text.clone()).map_err(Clone::clone),
+        &result
+            .as_ref()
+            .map(|merged| merged.text.clone())
+            .map_err(Clone::clone),
     );
     result
 }
@@ -227,13 +229,13 @@ impl<'a> Plan<'a> {
 
     /// The document's text with the plan carried out.
     fn apply(&self, document: &Document) -> Result<String, String> {
-        let mut edits = Vec::new();
-        for (entity, entity_fates) in document.entities.iter().zip(&self.fates) {
+        let mut edited = document.clone();
+        for (entity, entity_fates) in edited.entities.iter_mut().zip(&self.fates) {
             if let Some(entity_fates) = entity_fates {
-                edits.extend(rewrite::rewrite(document.text(), entity, entity_fates));
+                rewrite::rewrite(entity, entity_fates);
             }
         }
-        edit::apply(document.text(), edits)
+        Ok(edited.print())
     }
 }
 

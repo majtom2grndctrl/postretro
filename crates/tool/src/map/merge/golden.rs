@@ -17,7 +17,11 @@ const RECORDED: &str = include_str!("../../../tests/fixtures/map/merge-golden.ts
 /// One line per case: input hash, flag, then the output's hash or the
 /// refusal's.
 fn line(input: &str, linked_groups: bool, result: &Result<String, String>) -> (String, String) {
-    let key = format!("{}\t{}", blake3::hash(input.as_bytes()), u8::from(linked_groups));
+    let key = format!(
+        "{}\t{}",
+        blake3::hash(input.as_bytes()),
+        u8::from(linked_groups)
+    );
     let value = match result {
         Ok(text) => format!("ok:{}", blake3::hash(text.as_bytes())),
         Err(message) => format!("err:{}", blake3::hash(message.as_bytes())),

@@ -1,5 +1,7 @@
-//! Lossless `.map` document: every parsed item keeps the byte range it came
-//! from, so an edit rewrites only the lines it changes.
+//! Lossless `.map` document: a tree of entities, keys, brushes and faces,
+//! each holding the source text it came from and the text before it.
+//! Printing the tree prints clean nodes verbatim, so an edit rewrites only
+//! the nodes it changes; changed nodes print through `style`.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -7,46 +9,88 @@ use std::ops::Range;
 
 use glam::DVec3;
 
-/// A parsed map plus the exact text it was parsed from.
-#[derive(Debug)]
+mod mutate;
+mod print;
+
+/// A parsed map. Every byte of the file belongs to exactly one node's text
+/// or to the text between nodes, so an untouched tree prints the file back.
+#[derive(Debug, Clone)]
 pub(crate) struct Document {
-    text: String,
+    /// The file as read.
+    source: String,
     pub(crate) entities: Vec<Entity>,
+    /// Text after the last entity.
+    trailing: String,
+    /// The line ending new or changed text takes: the file's own.
+    pub(crate) newline: &'static str,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Entity {
     /// Keys and values in file order, quotes stripped.
     pub(crate) properties: Vec<(String, String)>,
     pub(crate) brushes: Vec<Brush>,
+    /// Per property, same order: its source.
+    pub(crate) property_text: Vec<Node>,
+    /// Keys and brushes in the order the file holds them.
+    pub(crate) order: Vec<Part>,
+    /// Text before the entity's `// entity N` comment or opening brace.
+    pub(crate) lead: String,
+    /// The `// entity N` comment directly above the opening brace.
+    pub(crate) label: Option<Label>,
+    /// The opening brace line.
+    pub(crate) open: String,
+    /// Text after the last key or brush, before the closing brace line.
+    pub(crate) tail: String,
+    /// The closing brace line.
+    pub(crate) close: String,
 }
 
-#[derive(Debug)]
+/// One key or brush of an entity, by index into its lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    Property(usize),
+    Brush(usize),
+}
+
+/// A node's source: the text before it (blank lines, comments) and its own
+/// lines. `text` is `None` once the node changed; `style` then prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Node {
+    pub(crate) lead: String,
+    pub(crate) text: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct Brush {
-    /// The `// brush N` comment on the line directly above the opening
-    /// brace, when there is one.
-    pub(crate) label: Option<BrushLabel>,
-    /// Whole lines, terminators included: the opening brace through the
-    /// closing brace.
-    pub(crate) block: Range<usize>,
+    /// The `// brush N` comment directly above the opening brace.
+    pub(crate) label: Option<Label>,
     pub(crate) faces: Vec<Face>,
+    /// Text before the label or opening brace.
+    pub(crate) lead: String,
+    /// The opening brace line.
+    pub(crate) open: String,
+    /// Text after the last face, before the closing brace line.
+    pub(crate) tail: String,
+    /// The closing brace line.
+    pub(crate) close: String,
 }
 
-#[derive(Debug)]
-pub(crate) struct BrushLabel {
-    /// The whole comment line, terminator included.
-    pub(crate) line: Range<usize>,
-    /// The digits alone.
-    pub(crate) number_span: Range<usize>,
+/// A `// brush N` or `// entity N` comment, the form TrenchBroom writes:
+/// the line split around its number, so a renumbered comment keeps its
+/// indentation and line ending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Label {
+    pub(crate) before: String,
     pub(crate) number: usize,
+    pub(crate) after: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Face {
-    /// The whole line, indentation and terminator included.
-    pub(crate) line: Range<usize>,
     pub(crate) points: [DVec3; 3],
     pub(crate) surface: Surface,
+    pub(crate) source: Node,
 }
 
 /// Everything on a face line after its three points. Texels are placed in
@@ -121,8 +165,9 @@ impl Entity {
 }
 
 impl Document {
-    pub(crate) fn text(&self) -> &str {
-        &self.text
+    /// The file as it was read, whatever has changed in the tree since.
+    pub(crate) fn source(&self) -> &str {
+        &self.source
     }
 
     pub(crate) fn brush_count(&self) -> usize {
@@ -153,42 +198,43 @@ impl Document {
                  convert them to LF or CRLF",
             ));
         }
-        let entities = Parser::default().run(&text)?;
+        let (entities, trailing) = Parser::default().run(&text)?;
         if entities.is_empty() {
             return Err(ParseError::whole_file(
                 "the file holds no entity; not a map",
             ));
         }
-        Ok(Self { text, entities })
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        Ok(Self {
+            source: text,
+            entities,
+            trailing,
+            newline,
+        })
     }
+}
+
+/// An entity being read: what it will hold, plus its open lines.
+struct Open {
+    entity: Entity,
 }
 
 #[derive(Default)]
 struct Parser {
     entities: Vec<Entity>,
-    entity: Option<Entity>,
+    entity: Option<Open>,
     brush: Option<Brush>,
-    /// A `// brush N` comment waiting for the brace on the next line.
-    pending_label: Option<BrushLabel>,
+    /// Lines read since the last node: they lead the next one.
+    pending: String,
 }
 
 impl Parser {
-    fn run(mut self, text: &str) -> Result<Vec<Entity>, ParseError> {
-        let mut offset = 0;
+    fn run(mut self, text: &str) -> Result<(Vec<Entity>, String), ParseError> {
         let mut lines = text.split_inclusive('\n').enumerate();
         while let Some((index, raw)) = lines.next() {
-            let span = offset..offset + raw.len();
-            offset = span.end;
             let content = raw.trim();
-            let label = self.pending_label.take();
-
-            if content.is_empty() {
-                continue;
-            }
-            if content.starts_with("//") {
-                if self.entity.is_some() && self.brush.is_none() {
-                    self.pending_label = brush_label(raw, span);
-                }
+            if content.is_empty() || content.starts_with("//") {
+                self.pending.push_str(raw);
                 continue;
             }
             let error = |message: &str| ParseError {
@@ -197,26 +243,46 @@ impl Parser {
             };
             match content {
                 "{" if self.entity.is_none() => {
-                    self.entity = Some(Entity {
-                        properties: Vec::new(),
-                        brushes: Vec::new(),
+                    let (lead, label) = split_label(std::mem::take(&mut self.pending), "entity");
+                    self.entity = Some(Open {
+                        entity: Entity {
+                            properties: Vec::new(),
+                            brushes: Vec::new(),
+                            property_text: Vec::new(),
+                            order: Vec::new(),
+                            lead,
+                            label,
+                            open: raw.to_string(),
+                            tail: String::new(),
+                            close: String::new(),
+                        },
                     });
                 }
                 "{" if self.brush.is_none() => {
+                    let (lead, label) = split_label(std::mem::take(&mut self.pending), "brush");
                     self.brush = Some(Brush {
                         label,
-                        block: span,
                         faces: Vec::new(),
+                        lead,
+                        open: raw.to_string(),
+                        tail: String::new(),
+                        close: String::new(),
                     });
                 }
                 "{" => return Err(error("a brace opens inside a brush")),
                 "}" => {
                     if let Some(mut brush) = self.brush.take() {
-                        brush.block.end = span.end;
-                        if let Some(entity) = self.entity.as_mut() {
+                        brush.tail = std::mem::take(&mut self.pending);
+                        brush.close = raw.to_string();
+                        if let Some(open) = self.entity.as_mut() {
+                            let entity = &mut open.entity;
+                            entity.order.push(Part::Brush(entity.brushes.len()));
                             entity.brushes.push(brush);
                         }
-                    } else if let Some(entity) = self.entity.take() {
+                    } else if let Some(open) = self.entity.take() {
+                        let mut entity = open.entity;
+                        entity.tail = std::mem::take(&mut self.pending);
+                        entity.close = raw.to_string();
                         self.entities.push(entity);
                     } else {
                         return Err(error("a closing brace with nothing open"));
@@ -233,22 +299,27 @@ impl Parser {
                         let (points, surface) =
                             parse_face(content).map_err(|message| error(&message))?;
                         brush.faces.push(Face {
-                            line: span,
                             points,
                             surface,
+                            source: Node {
+                                lead: std::mem::take(&mut self.pending),
+                                text: Some(raw.to_string()),
+                            },
                         });
-                    } else if let Some(entity) = self.entity.as_mut() {
+                    } else if let Some(open) = self.entity.as_mut() {
+                        let entity = &mut open.entity;
                         if !content.starts_with('"') {
                             return Err(error("expected a quoted key and value"));
                         }
                         // A value may run over several lines; every quote
                         // toggles, as in the compiler.
                         let mut item = content.to_string();
+                        let mut source = raw.to_string();
                         while item.matches('"').count() % 2 == 1 {
                             let Some((_, more)) = lines.next() else {
                                 return Err(error("a quoted value never closes"));
                             };
-                            offset += more.len();
+                            source.push_str(more);
                             item.push('\n');
                             item.push_str(more.trim_end_matches(['\n', '\r']));
                         }
@@ -261,7 +332,12 @@ impl Parser {
                                 property.0
                             )));
                         }
+                        entity.order.push(Part::Property(entity.properties.len()));
                         entity.properties.push(property);
+                        entity.property_text.push(Node {
+                            lead: std::mem::take(&mut self.pending),
+                            text: Some(source),
+                        });
                     } else {
                         return Err(error("expected an entity's opening brace"));
                     }
@@ -274,25 +350,41 @@ impl Parser {
                 message: "the file ends inside an entity".to_string(),
             });
         }
-        Ok(self.entities)
+        Ok((self.entities, self.pending))
     }
 }
 
-/// `raw` as a `// brush N` comment, the form TrenchBroom writes.
-fn brush_label(raw: &str, span: Range<usize>) -> Option<BrushLabel> {
-    const PREFIX: &str = "// brush ";
+/// Split `pending` into the text before a `// <kind> N` comment on its last
+/// line, the form TrenchBroom writes directly above an opening brace, and
+/// that comment.
+fn split_label(pending: String, kind: &str) -> (String, Option<Label>) {
+    let last_start = pending[..pending.len().saturating_sub(1)]
+        .rfind('\n')
+        .map_or(0, |newline| newline + 1);
+    let raw = &pending[last_start..];
+    let prefix = format!("// {kind} ");
     let content = raw.trim();
-    let digits = content.strip_prefix(PREFIX)?;
+    let Some(digits) = content.strip_prefix(prefix.as_str()) else {
+        return (pending, None);
+    };
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
+        return (pending, None);
     }
-    let number = digits.parse().ok()?;
-    let start = span.start + raw.find(content)? + PREFIX.len();
-    Some(BrushLabel {
-        line: span,
-        number_span: start..start + digits.len(),
+    let Ok(number) = digits.parse() else {
+        return (pending, None);
+    };
+    let Some(content_start) = raw.find(content) else {
+        return (pending, None);
+    };
+    let digits_start = content_start + prefix.len();
+    let label = Label {
+        before: raw[..digits_start].to_string(),
         number,
-    })
+        after: raw[digits_start + digits.len()..].to_string(),
+    };
+    let mut lead = pending;
+    lead.truncate(last_start);
+    (lead, Some(label))
 }
 
 /// `"key" "value"`. An escaped quote would make five or more quotes: the

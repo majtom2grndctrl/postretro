@@ -1,19 +1,18 @@
-//! Turning merge results into the fewest byte edits: whole face lines moved
+//! Carrying merge results out on the document tree: whole face lines moved
 //! or dropped, whole brushes dropped, brush comments renumbered.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
 use super::pool::Fate;
 use super::rule::FaceSource;
-use crate::map::document::Entity;
-use crate::map::edit::Edit;
+use crate::map::document::{Entity, Face, Node};
 
-/// The edits that carry out `fates` on `entity`, one fate per brush.
+/// Carry out `fates` on `entity`, one fate per brush.
 ///
 /// A merged brush is built from existing face lines, bytes unchanged: its
 /// own surviving lines stay where they are and the lines it gained follow
 /// its last one. No number is ever reformatted.
-pub(crate) fn rewrite(text: &str, entity: &Entity, fates: &[Fate]) -> Vec<Edit> {
+pub(crate) fn rewrite(entity: &mut Entity, fates: &[Fate]) {
     // TrenchBroom numbers an entity's brushes `// brush 0..n` and ignores
     // the comments on load. Renumbering the survivors writes what its next
     // save would, so that save shows no change the author did not make.
@@ -24,25 +23,19 @@ pub(crate) fn rewrite(text: &str, entity: &Entity, fates: &[Fate]) -> Vec<Edit> 
             .as_ref()
             .is_some_and(|label| label.number == index)
     });
+    let original: Vec<Vec<Face>> = entity
+        .brushes
+        .iter()
+        .map(|brush| brush.faces.clone())
+        .collect();
 
-    let mut edits = Vec::new();
     let mut survivors = 0;
-    for (index, (brush, fate)) in entity.brushes.iter().zip(fates).enumerate() {
+    for (index, (brush, fate)) in entity.brushes.iter_mut().zip(fates).enumerate() {
         if fate.is_removed() {
-            let start = brush
-                .label
-                .as_ref()
-                .map_or(brush.block.start, |label| label.line.start);
-            edits.push(Edit::delete(start..brush.block.end));
             continue;
         }
-        if let Some(label) = brush.label.as_ref().filter(|_| numbered)
-            && survivors != index
-        {
-            edits.push(Edit {
-                range: label.number_span.clone(),
-                replacement: survivors.to_string(),
-            });
+        if let Some(label) = brush.label.as_mut().filter(|_| numbered) {
+            label.number = survivors;
         }
         survivors += 1;
 
@@ -50,25 +43,37 @@ pub(crate) fn rewrite(text: &str, entity: &Entity, fates: &[Fate]) -> Vec<Edit> 
             continue;
         };
         let sources = &shape.sources;
-        for (face_index, face) in brush.faces.iter().enumerate() {
+        // A dropped line's leading text joins the line that follows it.
+        let mut carry = String::new();
+        let mut faces = Vec::with_capacity(sources.len());
+        for (face_index, mut face) in std::mem::take(&mut brush.faces).into_iter().enumerate() {
             let own = FaceSource {
                 brush: index,
                 face: face_index,
             };
-            if !sources.contains(&own) {
-                edits.push(Edit::delete(face.line.clone()));
+            if sources.contains(&own) {
+                face.source.lead.insert_str(0, &std::mem::take(&mut carry));
+                faces.push(face);
+            } else {
+                carry.push_str(&face.source.lead);
             }
         }
-        let gained: String = sources
-            .iter()
-            .filter(|source| source.brush != index)
-            .map(|source| &text[entity.brushes[source.brush].faces[source.face].line.clone()])
-            .collect();
-        if let Some(last) = brush.faces.last().filter(|_| !gained.is_empty()) {
-            edits.push(Edit::insert(last.line.end, gained));
+        for source in sources.iter().filter(|source| source.brush != index) {
+            let gained = &original[source.brush][source.face];
+            faces.push(Face {
+                points: gained.points,
+                surface: gained.surface.clone(),
+                source: Node {
+                    lead: std::mem::take(&mut carry),
+                    text: gained.source.text.clone(),
+                },
+            });
         }
+        brush.tail.insert_str(0, &carry);
+        brush.faces = faces;
     }
-    edits
+    let removed: Vec<bool> = fates.iter().map(Fate::is_removed).collect();
+    entity.remove_brushes(&removed);
 }
 
 /// The faces of rewritten brush `index` in the order [`rewrite`] leaves them

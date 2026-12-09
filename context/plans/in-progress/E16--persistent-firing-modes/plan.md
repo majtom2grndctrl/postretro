@@ -1,7 +1,7 @@
 # E16--persistent-firing-modes — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: f3fccfc6
 
 No source file changed between the brief's `read at` (56d149ae) and f3fccfc6; every symbol cited by Decisions and Path was re-read at f3fccfc6. No Decision premise is false.

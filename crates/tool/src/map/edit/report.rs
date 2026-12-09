@@ -14,7 +14,7 @@ use crate::map::query::diff::report::{self, Entry, Sizes};
 use crate::map::view::{ObjectId, View};
 
 /// Each entity's and brush's object in `view`, by node id.
-fn objects(view: &View<'_>) -> HashMap<NodeId, ObjectId> {
+pub(crate) fn objects(view: &View<'_>) -> HashMap<NodeId, ObjectId> {
     let document = view.document;
     let mut objects = HashMap::new();
     if let Some(position) = view.worldspawn {

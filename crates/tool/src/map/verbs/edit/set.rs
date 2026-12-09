@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use super::{
     Common, Notes, Opening, Seams, check_lock, conclude, entity_node, open, path_and_rest, refused,
@@ -325,6 +326,17 @@ fn edit_entities(
                 shell_word(index.descriptor(object))
             ));
         }
+    }
+    if problems.is_empty() {
+        super::refs::guard(
+            &mut run,
+            &index,
+            Path::new(&opening.input.typed),
+            &locks,
+            common,
+            &mut notes,
+            &mut problems,
+        );
     }
     if !problems.is_empty() {
         return Err(refused(&opening.input, &problems));

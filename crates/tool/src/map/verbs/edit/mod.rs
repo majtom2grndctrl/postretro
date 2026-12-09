@@ -7,6 +7,9 @@
 
 #[cfg(test)]
 mod lock_tests;
+mod refs;
+#[cfg(test)]
+mod refs_tests;
 mod set;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -53,8 +56,8 @@ impl Seams<'static> {
 /// The options each edit verb takes besides `--json`, `--help` and `--all`.
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
-        "set" => &["--dry-run", "--undeclared", "--force-lock"],
-        _ => &["--dry-run", "--force-lock"],
+        "set" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
+        _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
 
@@ -188,6 +191,8 @@ pub(super) struct Common {
     pub(super) json: bool,
     /// Edit objects inside locked regions, flagging each.
     pub(super) force_lock: bool,
+    /// Rewrite the map references a rename leaves.
+    pub(super) with_refs: bool,
 }
 
 impl Common {
@@ -196,6 +201,7 @@ impl Common {
             dry_run: args.switch("--dry-run"),
             json: args.json,
             force_lock: args.switch("--force-lock"),
+            with_refs: args.switch("--with-refs"),
         }
     }
 }

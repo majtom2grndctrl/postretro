@@ -1,5 +1,6 @@
 //! Installed attack modes: a weapon's mode list resolved once at install, so the
 //! stat seam and execution read shared, immutable data per mode.
+//! See: context/lib/entity_model.md §Components (Attack modes)
 use std::sync::Arc;
 
 use crate::{

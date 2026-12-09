@@ -1327,7 +1327,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn weapon_component(
-        fire_mode: ActivationTrigger,
+        trigger: ActivationTrigger,
         cooldown_ms: f32,
     ) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
@@ -1345,7 +1345,7 @@ pub(crate) mod tests {
             spread_vertical_bias: 0.0,
             range: 10.0,
             primary: postretro_foundation::WeaponActivationDescriptor::single(
-                fire_mode,
+                trigger,
                 cooldown_ms,
             ),
             secondary: None,
@@ -1368,12 +1368,12 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn ammo_weapon_component(
-        fire_mode: ActivationTrigger,
+        trigger: ActivationTrigger,
         cooldown_ms: f32,
         magazine: u32,
         cost_per_shot: u32,
     ) -> WeaponComponent {
-        let mut descriptor = weapon_descriptor(fire_mode, cooldown_ms);
+        let mut descriptor = weapon_descriptor(trigger, cooldown_ms);
         descriptor.resource = Some(WeaponResource::Ammo(AmmoResource {
             ammo_type: "bullets.light".to_string(),
             magazine,
@@ -1385,7 +1385,7 @@ pub(crate) mod tests {
         WeaponComponent::from_descriptor(&descriptor)
     }
 
-    fn weapon_descriptor(fire_mode: ActivationTrigger, cooldown_ms: f32) -> WeaponDescriptor {
+    fn weapon_descriptor(trigger: ActivationTrigger, cooldown_ms: f32) -> WeaponDescriptor {
         WeaponDescriptor {
             secondary_route: None,
             sounds: None,
@@ -1401,7 +1401,7 @@ pub(crate) mod tests {
             spread_vertical_bias: 0.0,
             range: 10.0,
             primary: postretro_foundation::WeaponActivationDescriptor::single(
-                fire_mode,
+                trigger,
                 cooldown_ms,
             ),
             secondary: None,

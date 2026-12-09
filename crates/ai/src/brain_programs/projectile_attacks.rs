@@ -30,7 +30,7 @@ impl ResolvedProjectileAttack {
         self.mode
     }
 
-    fn installed_mode(&self) -> Option<&postretro_foundation::AttackModeDescriptor> {
+    fn mode_descriptor(&self) -> Option<&postretro_foundation::AttackModeDescriptor> {
         self.mode
             .and_then(|index| self.descriptor.modes.get(usize::from(index)))
     }
@@ -39,7 +39,7 @@ impl ResolvedProjectileAttack {
     pub(crate) fn range(&self) -> f32 {
         self.descriptor.range
             * self
-                .installed_mode()
+                .mode_descriptor()
                 .and_then(|mode| mode.range_scale)
                 .unwrap_or(1.0)
     }
@@ -51,7 +51,7 @@ impl ResolvedProjectileAttack {
 
     /// Recovery of the primary action the attack's mode runs.
     pub(crate) fn cooldown_ms(&self) -> f32 {
-        self.installed_mode()
+        self.mode_descriptor()
             .and_then(|mode| mode.primary.as_ref())
             .unwrap_or(&self.descriptor.primary)
             .recovery_ms
@@ -64,7 +64,7 @@ impl ResolvedProjectileAttack {
 
     #[cfg(test)]
     pub(crate) fn projectile(&self) -> &postretro_foundation::ProjectileDescriptor {
-        self.installed_mode()
+        self.mode_descriptor()
             .and_then(|mode| mode.projectile.as_ref())
             .or(self.descriptor.projectile.as_ref())
             .expect("resolved projectile weapon")

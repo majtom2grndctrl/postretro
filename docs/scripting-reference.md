@@ -1324,8 +1324,8 @@ Luau passes each name first:
   differently tuned burst need two names.
 - **Handles, not strings.** Every reference to a mode takes the handle
   `defineAttackMode` returned: a weapon's `modes` and `defaultMode`,
-  `attackMode.select`, an attack's `mode` and `attackMode.is`. A bare string
-  (`"burst"`) fails load at its field.
+  `attackMode.select` and an attack's `mode`. A bare string (`"burst"`) fails
+  load at its field. `attackMode.is("burst")` throws at the call instead.
 - **No registration.** A weapon that lists the handle offers the mode.
 
 Every field is optional. A field the mode leaves out takes the listing
@@ -1358,7 +1358,7 @@ one recovery: whichever mode fired last holds the next shot.
 |--------------|------|-------------|
 | `modes` | `AttackMode[]` (optional) | The modes this weapon offers, in order. At most 10, each listed once. A mode's position, counted from 1, is its index: `select_attack_mode_2` reaches the second. An empty list is a weapon without modes. |
 | `defaultMode` | `AttackMode` (optional) | The mode a fresh weapon starts in, a handle `modes` lists. Defaults to the first listed mode. |
-| `modeSwitchMs` | `number` (optional) | How long a selection holds the weapon's next start, in milliseconds, from 0 to 60000. Defaults to 0. |
+| `modeSwitchMs` | `number` (optional) | How long a selection holds the weapon's next start, in whole milliseconds, from 0 to 60000; a fraction or negative fails load. Defaults to 0. |
 | `sounds.modeSelect` | `string` (optional) | A sound key played once per selection that changes the mode, for the selecting player only. |
 
 One mode may sit on several weapons, at different indices. Each weapon fires
@@ -1524,6 +1524,10 @@ machine's player and sees a selection from the press. A reaction body cannot
 read it. A mode no weapon lists does not bind: the condition does not
 install, and the log says "cannot bind attackMode.is: no weapon lists attack
 mode `burst`". In Luau, write `Postretro.attackMode.is(burst)`.
+
+`player.attackMode` is an opaque number that can differ between sessions and
+hosts. Never compare, store or display it: use `attackMode.is(mode)` and the
+`player.weapon.mode*` slots below.
 
 For a HUD, three local `player.weapon.*` slots describe the weapon in hand:
 

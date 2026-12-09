@@ -301,6 +301,8 @@ impl AiWeaponControllers {
                 .and_then(|weapon| {
                     // Advanced for real and restored whole: the dry run needs
                     // no copy of the component. The start runs the attack's mode.
+                    // `applied_mode` is not checkpointed; the next start
+                    // overwrites it.
                     weapon.component.applied_mode = requested.mode;
                     let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
                     let advanced = advance_weapon_activation(

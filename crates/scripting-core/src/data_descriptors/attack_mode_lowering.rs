@@ -234,8 +234,12 @@ pub(crate) fn lower_attack_weapon_and_mode(
                         &format!("{canonical}'s components.weapon.modes"),
                     )?,
                     None => {
+                        let attack_name = attack
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
                         return Err(shape(format!(
-                            "`{mode_path}` names attack mode \"{name}\", which weapon `{canonical}` does not list in `components.weapon.modes`"
+                            "attack `{attack_name}`: `{mode_path}` names attack mode \"{name}\", which weapon `{canonical}` does not list in `components.weapon.modes`"
                         )));
                     }
                 }

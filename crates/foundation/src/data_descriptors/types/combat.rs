@@ -1598,6 +1598,7 @@ mod tests {
             assert!(error.to_string().contains("components.touchable.radius"));
         }
     }
+
     // N5: a mode's own projectile presents under `<weapon>#<mode>`, the
     // weapon's under its bare name, and a name a weapon no longer lists shows
     // nothing rather than the weapon's projectile.

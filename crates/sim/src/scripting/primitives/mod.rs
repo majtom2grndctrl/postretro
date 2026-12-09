@@ -626,7 +626,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("blockDuringReload?", "bool", "Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.")
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
-        .field("modeSwitchMs?", "u32", "Optional hold on new starts after a selection changes this weapon's mode, in milliseconds, beside recovery. Range: 0..=60000; defaults to 0.")
+        .field("modeSwitchMs?", "u32", "Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0.")
         .finish();
     registry
         .register_type("WeaponSecondary")

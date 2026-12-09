@@ -1307,7 +1307,7 @@ fn validate_attacks(attacks: &BTreeMap<String, AttackParams>) -> Result<(), Desc
             if attack.damage_type.is_some() {
                 return Err(DescriptorError::InvalidShape {
                     reason: format!(
-                        "`components.behavior.attacks.{name}.damageType` must be omitted when `components.behavior.attacks.{name}.weapon` is present; a weapon attack deals its weapon's type"
+                        "`components.behavior.attacks.{name}.damageType` must be omitted when `components.behavior.attacks.{name}.weapon` is present; a weapon attack deals its weapon's or attack mode's type"
                     ),
                 });
             }

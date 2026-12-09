@@ -757,6 +757,7 @@ fn attack_mode_validation_rejects_an_attack_mode_its_weapon_does_not_list() {
         &luau_npc_mod(r#"{ weapon = rifle, mode = auto, standoffDistance = 6 }"#),
         &[
             "`components.behavior.attacks[0].mode`",
+            "attack `shoot`",
             "names attack mode \"auto\", which weapon `rifle` does not list",
         ],
     );

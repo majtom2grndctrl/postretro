@@ -1,6 +1,4 @@
-//! Game-wide attack-mode numbers: each mode name interns once, from 1, and keeps
-//! its number for the session. A compared identity binds as this number; its
-//! name stays the identity on every author and data surface.
+//! Game-wide attack-mode numbers: each mode name interns once, from 1, for the session.
 //! See: context/lib/scripting.md §11 (IR substrate)
 use std::sync::Arc;
 

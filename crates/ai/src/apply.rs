@@ -82,20 +82,31 @@ fn end_held_hold(
 
 /// A skipped burst shot restarts its attack's cooldown as a fired one does,
 /// adding nothing to `attacksFiredInActivity`; one the near-path test held
-/// counts in `attacksHeldInActivity` at every depth on the path now.
+/// counts in `attacksHeldInActivity` at every depth on the path now, except
+/// that a held shot of an attack the active path no longer fires leaves the
+/// leaf's count, as `commit_attack_fire` does for a fired one (E16, O8).
 fn commit_skipped_shot(
     registry: &mut postretro_entities::EntityRegistry,
     actor: postretro_entities::EntityId,
     skipped: SkippedShot,
+    path_attack: Option<u16>,
 ) {
     let Ok(mut brain) = registry.get_component::<BrainComponent>(actor).cloned() else {
         return;
     };
+    let the_paths_attack = path_attack.is_none_or(|attack| {
+        attack_turns::attack_name(&brain.graph, attack) == Some(skipped.attack_name.as_str())
+    });
+    let held = skipped.held;
     brain
         .attack_cooldown_remaining_ms
         .insert(skipped.attack_name, skipped.recovery_ms);
-    if skipped.held {
-        brain.record_held_shot();
+    if held {
+        if the_paths_attack {
+            brain.record_held_shot();
+        } else {
+            brain.record_held_shot_above_leaf();
+        }
     }
     let _ = registry.set_component(actor, brain);
 }
@@ -587,7 +598,7 @@ where
                 || weapons.executing_attack(outcome.id) == Some(granted)
         });
         if let Some(skipped) = advance.skipped {
-            commit_skipped_shot(registry, outcome.id, skipped);
+            commit_skipped_shot(registry, outcome.id, skipped, outcome.path_attack);
         }
         for withheld in [&advance.withheld_request, &advance.withheld]
             .into_iter()

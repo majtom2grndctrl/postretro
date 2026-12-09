@@ -296,6 +296,7 @@ The design comes from a read-only design pass and was reviewed by the integratin
 - **Screen Recording** was granted on 2026-12-08 but had not taken effect without restarting the Claude app; retest after a restart. Capture A/B pose sweeps in the most-clipped probes' boxes, diff them, then compose route videos.
 - **Bake B** was not built at `--bake-fidelity high`.
 - **Owner walk, 2026-12-09.** `stress-warren-mini-glossy` at tile 128, built with `--glossy-reflections`, default reach against full reach: the owner saw no difference; the rooms are too small for the clip to show. Headless stills at the six most-clipped probes match to within one grey level. Start poses and stills scripts are under `reachwalk/tools/`. The water map is baked both ways but not yet walked.
+- **Owner walk on a production-style map, 2026-12-09.** A private game map built with `--glossy-reflections` at the default tile: 54 of 94 probes approximate at the default reach, the most clipped at 29% of its rays. The owner saw no difference between default and full reach. Headless stills at six spots differ by at most 0.5% of pixels past 2 grey levels (one court floor; elsewhere at most 0.03%). One cold build each way: the probe stage took 8.6 s at the default reach against 9.7 s at full reach (Capture summed over workers 38.9 against 46.1 s), out of about 3 min for the whole build; single runs, the second under reviewer load.
 
 ## Tasks
 

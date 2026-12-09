@@ -123,7 +123,7 @@ pub(crate) fn show(index: &Index<'_>, object: ObjectId) -> Fields {
             fields.push("brush", descriptor(ObjectId::Brush(held.brush)));
             fields.push("normal", number::normal(held.normal()));
             fields.push("texture", index.face_texture(face));
-            fields.push("surface", surface_text(view.document.text(), line));
+            fields.push("surface", surface_text(line));
             if let Some(bounds) = bounds_of(index, object) {
                 fields.push("bounds", Json::bounds(&bounds));
             }
@@ -174,8 +174,15 @@ fn link(index: &Index<'_>, object: ObjectId) -> Json {
 
 /// The text after a face line's three points: texture and alignment as
 /// written.
-fn surface_text(text: &str, line: &crate::map::document::Face) -> String {
-    let raw = text[line.line.clone()].trim();
+fn surface_text(line: &crate::map::document::Face) -> String {
+    let printed;
+    let raw = match &line.source.text {
+        Some(text) => text.trim(),
+        None => {
+            printed = crate::map::style::face_line(line, "\n");
+            printed.trim()
+        }
+    };
     let mut rest = raw;
     for _ in 0..3 {
         if let Some(close) = rest.find(')') {

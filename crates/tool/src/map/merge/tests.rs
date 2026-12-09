@@ -925,6 +925,25 @@ fn brush_comments_that_are_not_trenchbrooms_sequence_are_not_renumbered() {
     );
 }
 
+#[test]
+fn a_renumbered_brush_comment_drops_its_leading_zeros_as_trenchbroom_writes_it() {
+    let brushes = [cell([0, 0, 0]), cell([1, 0, 0]), cell([9, 9, 9])];
+    let mut text = String::from("{\n\"classname\" \"worldspawn\"\n");
+    for (label, faces) in ["// brush 00\n", "// brush 01\n", "// brush 02\n"]
+        .iter()
+        .zip(&brushes)
+    {
+        text.push_str(&format!("{label}{{\n{faces}}}\n"));
+    }
+    text.push_str("}\n");
+    let result = merged(&text, false).text;
+    // The first keeps its number and so its zeros; the last takes number 1.
+    assert!(result.contains("// brush 00\n"), "{result}");
+    assert!(result.contains("// brush 1\n"), "{result}");
+    assert!(!result.contains("// brush 01"), "{result}");
+    assert!(!result.contains("// brush 02"), "{result}");
+}
+
 // --- The command ---
 
 fn os(args: &[&str]) -> Vec<OsString> {
@@ -1052,10 +1071,11 @@ fn the_report_reads_the_same_for_people_and_agents() {
          linked groups: skipped 4 brushes under 1 link id; --linked-groups would merge away 2\n"
     );
     assert_eq!(
-        report.json("a \"b\".map", false),
+        report.json("a \"b\".map", false, &["warning: \"x\"".to_string()]),
         "{\"file\":\"a \\\"b\\\".map\",\"written\":false,\"brushes_before\":7,\"brushes_after\":5,\
          \"merged\":{\"worldspawn\":2},\"linked_groups\":{\"requested\":false,\"link_ids\":1,\
-         \"brushes\":4,\"mergeable\":2,\"irregular_brushes\":0},\"not_solid\":0}\n"
+         \"brushes\":4,\"mergeable\":2,\"irregular_brushes\":0},\"not_solid\":0,\
+         \"warnings\":[\"warning: \\\"x\\\"\"]}\n"
     );
 
     let report = merged(&text, true).report;
@@ -1131,4 +1151,48 @@ fn the_report_says_why_unresolved_groups_were_left_alone() {
          4 brushes left alone: in linked groups whose copies differ or nest, or in groups \
          the file does not resolve (duplicate group id, parent loop)\n"
     );
+}
+
+// --- Recorded splice-path output ---
+
+fn dev_maps() -> Vec<std::path::PathBuf> {
+    let root = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    )
+    .join("../../content/dev/maps");
+    let mut maps = Vec::new();
+    let mut pending = vec![root];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("dev maps are readable") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "autosave") {
+                    pending.push(path);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "map") {
+                maps.push(path);
+            }
+        }
+    }
+    maps.sort();
+    maps
+}
+
+/// Every dev map, merged with and without linked groups, writes the bytes
+/// the splice path wrote; `merge` itself checks each test's own maps.
+#[test]
+fn merge_matches_recorded_splice_output_on_every_dev_map() {
+    let maps = dev_maps();
+    assert!(maps.len() > 50, "found only {} dev maps", maps.len());
+    let recording = std::env::var_os("POSTRETRO_MERGE_GOLDEN_RECORD").is_some();
+    assert!(
+        recording || super::golden::recorded_cases() >= 2 * maps.len(),
+        "the record holds fewer cases than the dev maps alone"
+    );
+    for path in maps {
+        let text = std::fs::read_to_string(&path).expect("a dev map reads");
+        for linked_groups in [false, true] {
+            let _ = merge(&parse(&text), linked_groups);
+        }
+    }
 }

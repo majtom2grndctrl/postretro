@@ -12,12 +12,18 @@ pub mod bc5;
 /// BC6H block decode, so cross-bake tests read the colour tiles a build emits.
 pub mod bc6h;
 pub mod cache;
-/// Only the Quake angle and point-origin converters, so placement tests in
-/// other crates build entity poses through the compiler's own conversion points.
+/// The part of `format` this library exposes: the Quake angle and point-origin
+/// converters, so placement tests in other crates build entity poses through
+/// the compiler's own conversion points, and the point, spot and sun light
+/// translation.
 pub mod format {
     pub mod quake_map {
         pub mod angles;
         pub mod entity_origin;
+        /// The build's own per-light translation. The map tool runs each point,
+        /// spot and sun light it writes through it, so the tool and the build
+        /// cannot diverge (`context/lib/build_pipeline.md` §Edit verbs).
+        pub mod light;
     }
 }
 pub mod geometry;

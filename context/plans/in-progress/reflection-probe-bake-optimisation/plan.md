@@ -79,7 +79,7 @@ The tree, the split timers and the tile-parametrised prefilter are committed so 
   - **Cache line** keeps the `hit|miss` lead the digest tests match on.
   - **Docs** (`build_pipeline.md` step 14 and §Build Cache) still describe the whole-section entry; they update at landing.
 
-- **Task 9 path.** `SurfaceHit` gains no offset field; `rehit` finds the triangle by scanning the face. A clean serve writes the entry under the current key and leaves the old copy to the sweep. The fence gate covers 14 type names, not the module name, which an unrelated SH variable shares.
+- **Task 9 path.** `SurfaceHit` gains no offset field; `rehit` finds the triangle by scanning the face. A clean serve writes the entry under the current key and leaves the old copy to the sweep (*since fix loop 1 it moves the entry; the old copy is removed*). The fence gate covers 14 type names (*16 since fix loop 1*), not the module name, which an unrelated SH variable shares.
 
 - **Task 10 path.**
   - **Keys.** *Retired with reach (owner ruling 2026-12-09).* R folds the effective reach. When clipped, I's geometry scope is the triangles meeting the reach box (capture point ± reach + 0.05 m). E also folds the triangles meeting one shadow box per SDF light a summary face's cells select: the hull of those faces' padded bounds and the light. An edit on a shadow segment past reach therefore moves E, not I: it re-shades with records and re-captures without. A reach at or past the level's trace distance keys as full.
@@ -112,12 +112,21 @@ Consequences:
 - The dense-change cutoff reads the changed share of the map (`DenseSignal::ReflectionProbeReach` at 0.50 keeps its measured threshold; rename it if the name misleads).
 - Acceptance rows 5, 15, 16, 22, 23, 26–28 and 34 are restated in *AC-to-proof*; 35 and 36 keep their recorded figures.
 
+## Owner decisions after review panel 2 (2026-12-09)
+
+On `review-2.md`'s five decisions, the owner took the recommendations:
+1. **Orphans on an R-changing edit** (finding 1): recorded as a residual. A box-fit, bound-face or contact edit, or a removed probe, leaves the old R's entry, summary, filing and records until the sweep, and the strict tier order drains records first. Exposure is small at the 8 GiB default. A sweep that ranks unreferenced parts first needs to know which parts are live across every map sharing the cache; that is follow-up work.
+2. **Distant edits through global facings** (finding 3): recorded as a residual against the stable-identity Decision. A re-save no longer moves a probe; a distant edit can, when it changes which face leads a facing (including along chains of normals under 1° apart). Locality only. Per-probe frames are follow-up work.
+3. **Share report** (finding 4): stays in the entry; the counsel notes name it.
+4. **`ip-check.md`**: capture reach marked retired; the Tencent '451 row gains a cross-reference and a counsel question for the share table.
+5. **Undo cost**: accepted. Each probe keeps one summary and one entry, so undoing an edit or switching branch is judged like an edit. Documented at landing.
+
 ## Delegated answers
 - **Probe dense-change cutoff: signal and threshold.**
   - Signal: per probe. *Since reach retired, the map's changed share (`DenseSignal::ReflectionProbeMap`).* The share was changed triangles over the triangles inside the probe's reach box, where the reach box is the capture point ± effective reach, or the map bounds at full reach. It is cheap, order-free and computed before any record is read. This follows the per-light and per-layer signals.
   - Above the threshold, that probe re-captures whole and writes whole records. This is the cold path, per probe.
   - A light edit never consults the cutoff.
-  - The threshold is a new `DenseSignal::ReflectionProbeReach` arm in `reach_geometry/dense.rs`. Its value is measured in task 9 on the routine fixture by the existing method: diff time against whole time, with margin on the diffing side. It started at 0.70 until measured.
+  - The threshold is a new `DenseSignal::ReflectionProbeReach` arm (*renamed `ReflectionProbeMap` in task 12*) in `reach_geometry/dense.rs`. Its value is measured in task 9 on the routine fixture by the existing method: diff time against whole time, with margin on the diffing side. It started at 0.70 until measured.
   - **Measured (task 9): 0.50.** On `stress-warren-mini-glossy` at 128² (256 probes, 3428 triangles, dev, `-j 6`), a test hook marked a chosen share of triangles changed, either spread at random or as an x-sorted slab. Each warm build's capture, judge and re-shade time, summed over workers, is set against whole capture (median 44.9 s). Every PRL matched cold.
     - Spread edits break even by 0.2, lose 3% at 0.5, and lose 5–6% at 0.7–0.9.
     - Slab edits win 23% at 0.3 and 11% at 0.5, break even near 0.7, and lose 4% at 0.9.

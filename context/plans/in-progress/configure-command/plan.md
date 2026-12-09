@@ -68,3 +68,15 @@ Round 2: one solo reviewer (tracer and contract lenses) on the fix commits.
 - Fixed 🔴: Luau list holes allocated slots without spending the value budget; they are now charged before allocation, as QuickJS charges each slot it reads.
 - Fixed 🟡: the budget is tested on `loading` and `loadingTree` naming, and the surviving copy's warning is pinned to read as if listed alone. A round-1 change that named that copy "(entry N)" was reverted for the brief's "warns as usual".
 - Fixed 🟢: template doc sync, builder comment, changelog note that the value limit covers the other lenient fields.
+
+## Verification
+
+Final gate on `b6357ff9` (code unchanged since):
+- `cargo fmt --check`: pass.
+- `cargo clippy --workspace --all-targets -D warnings`, and the engine with `dev-tools`: pass.
+- `cargo check --release`: pass (on `17e6595d`; later commits change no `cfg`-gated code).
+- `crate-graph --check`, telemetry reducer (25), playback trace reducer (96): pass.
+- `tsc` on `sdk/type-tests`: `input-block.ts` clean; 4 errors in `e10-typed-attacks.ts`, also on `main`.
+- `cargo test --workspace --no-fail-fast`: 19,686 passed, 2 failed, 175 ignored. Both failures predate the branch:
+  - `postretro-cli` `a_read_only_map_is_refused_and_left_as_it_was`: the container runs as root, which writes a mode-0444 file anyway. The branch does not touch `crates/tool`.
+  - `postretro-level-compiler` `the_sh_base_prediction_covers_the_measured_peak_on_every_fixture`: fails alone, and fails at the base commit `c4232506`.

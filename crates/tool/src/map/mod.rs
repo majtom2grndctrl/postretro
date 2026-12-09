@@ -12,11 +12,18 @@ mod document;
 mod document_tests;
 mod draw;
 mod edit;
+mod editor;
+mod fgd;
+#[cfg(test)]
+mod fgd_tests;
 mod game_config;
 mod geometry;
 #[cfg(test)]
 mod geometry_tests;
 mod index;
+mod lost_write;
+#[cfg(test)]
+mod lost_write_tests;
 mod merge;
 mod meta;
 mod output;

@@ -136,7 +136,7 @@
     brightness_curve(string) : "Brightness Keyframe Curve ([t_ms, v] entries)" : ""
     color_curve(string) : "Color Keyframe Curve ([t_ms, r, g, b] entries; requires _bake_only or _animated)" : ""
     direction_curve(string) : "Direction Keyframe Curve ([t_ms, x, y, z] entries; spot/sun only)" : ""
-    period_ms(integer) : "Keyframe Curve Period (milliseconds; required when any *_curve is set)" : 0
+    period_ms(float) : "Keyframe Curve Period (milliseconds; required when any *_curve is set)" : 0
     // _curve_phase is a separate [0.0, 1.0) offset for keyframe curves. It does NOT
     // share state with the legacy '_phase' key used by 'style' presets.
     _curve_phase(string) : "Keyframe Curve Phase Offset [0.0, 1.0) (separate from legacy _phase)" : "0.0"
@@ -900,7 +900,7 @@
     _glow(float) : "Face glow strength (independent of light; past 64 reads 64)" : "4"
     brightness_curve(string) : "Brightness Keyframe Curve ([t_ms, v] entries)" : ""
     color_curve(string) : "Color Keyframe Curve ([t_ms, r, g, b] entries; requires _bake_only, _animated or _start_inactive)" : ""
-    period_ms(integer) : "Keyframe Curve Period (milliseconds; required when any *_curve is set)" : 0
+    period_ms(float) : "Keyframe Curve Period (milliseconds; required when any *_curve is set)" : 0
     _curve_phase(string) : "Keyframe Curve Phase Offset [0.0, 1.0)" : "0.0"
     _animated(choices) : "Animated-bake reservation (script-driven)" : 0 =
     [

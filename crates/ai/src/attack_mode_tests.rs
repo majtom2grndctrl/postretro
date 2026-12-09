@@ -484,3 +484,46 @@ fn modal_npc_guns_keep_todays_numbers() {
         }
     }
 }
+
+// A4: an NPC attack in a mode that sets a damage type deals that type; the
+// weapon's own mode deals none.
+#[test]
+fn npc_attack_mode_deals_its_damage_type() {
+    let shock_world = |mode: Option<&str>| {
+        let mut world = ModalWorld::new(modal_graph(mode, None), 1.0);
+        world.registry.set_defense_vocabulary(std::sync::Arc::new(
+            postretro_foundation::defense::DefenseVocabulary {
+                layers: Vec::new(),
+                damage_types: vec![postretro_foundation::defense::DamageTypeDeclaration {
+                    name: "shock".to_string(),
+                    matrix: std::collections::BTreeMap::from([(
+                        "health".to_string(),
+                        postretro_foundation::defense::PoolMultiplier::Scale(1.0),
+                    )]),
+                }],
+                default_damage_type: None,
+                statuses: Vec::new(),
+            },
+        ));
+        let weapon = world.descriptors[0].weapon.as_mut().unwrap();
+        weapon.modes.push(
+            serde_json::from_value(serde_json::json!({
+                "name": "zap",
+                "damageType": {"kind": "damageType", "name": "shock"},
+            }))
+            .unwrap(),
+        );
+        world
+    };
+    for (mode, expected) in [(Some("zap"), Some(0u16)), (None, None)] {
+        let mut world = shock_world(mode);
+        let projectile = (0..40)
+            .find_map(|_| world.tick().pop())
+            .expect("the attack fires");
+        assert_eq!(
+            world.projectile(projectile).damage_type,
+            expected,
+            "attack in {mode:?}"
+        );
+    }
+}

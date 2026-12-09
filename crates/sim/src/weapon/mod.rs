@@ -1344,10 +1344,7 @@ pub(crate) mod tests {
             movement_spread_degrees: 0.0,
             spread_vertical_bias: 0.0,
             range: 10.0,
-            primary: postretro_foundation::WeaponActivationDescriptor::single(
-                trigger,
-                cooldown_ms,
-            ),
+            primary: postretro_foundation::WeaponActivationDescriptor::single(trigger, cooldown_ms),
             secondary: None,
             resolution: ResolutionMode::Hitscan,
             projectile: None,
@@ -1400,10 +1397,7 @@ pub(crate) mod tests {
             movement_spread_degrees: 0.0,
             spread_vertical_bias: 0.0,
             range: 10.0,
-            primary: postretro_foundation::WeaponActivationDescriptor::single(
-                trigger,
-                cooldown_ms,
-            ),
+            primary: postretro_foundation::WeaponActivationDescriptor::single(trigger, cooldown_ms),
             secondary: None,
             resolution: ResolutionMode::Hitscan,
             projectile: None,

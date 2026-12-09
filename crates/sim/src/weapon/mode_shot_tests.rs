@@ -353,3 +353,54 @@ fn due_shot_keeps_the_started_modes_contribution() {
     }
     assert_eq!(due, [Some(1), Some(1)]);
 }
+
+// A2: one mode listed by two weapons scales each weapon's own bases, never a
+// value one weapon fixed for the other.
+#[test]
+fn shared_mode_scales_each_weapons_own_bases() {
+    let burst = json!({
+        "name": "burst", "rangeScale": 2.0,
+        "primary": {"trigger": "press", "recoveryMs": 100.0,
+                    "steps": [{"kind": "shot", "scale": {"damage": 0.5}}]},
+    });
+    for (damage, range) in [(10.0f32, 100.0f32), (40.0, 30.0)] {
+        let mut weapon = modal_weapon(json!({
+            "damage": damage, "range": range,
+            "modes": [{"name": "semi"}, burst.clone()],
+        }));
+        weapon.apply_attack_mode(1);
+        let shot = advance_weapon_activation(
+            &mut weapon,
+            start(0, ActivationLane::Primary),
+            16.0,
+            false,
+            true,
+        )
+        .shot
+        .expect("the burst mode fires");
+        assert_eq!(
+            (shot.values.damage, shot.values.range),
+            (damage * 0.5, range * 2.0),
+            "the weapon with damage {damage}, range {range}"
+        );
+    }
+}
+
+// A2: a step's range scale composes with the mode's reach: 100 m × 2 × 0.25.
+#[test]
+fn step_range_scale_composes_with_mode_reach() {
+    let weapon = || {
+        modal_weapon(json!({
+            "modes": [{
+                "name": "far", "rangeScale": 2.0,
+                "primary": {"trigger": "press", "recoveryMs": 100.0,
+                            "steps": [{"kind": "shot", "scale": {"range": 0.25}}]},
+            }],
+        }))
+    };
+    for (distance, hits) in [(45.0, 1), (55.0, 0)] {
+        let (registry, _) = registry_with_target(distance);
+        let events = fire_in(&registry, &mut weapon(), 0);
+        assert_eq!(events.impacts.len(), hits, "target at {distance}");
+    }
+}

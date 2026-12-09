@@ -65,70 +65,70 @@ No source file changed between the brief's `read at` (56d149ae) and f3fccfc6; ev
 
 Rows numbered by Acceptance section: A Authoring, I Input composition, P Apply on press and delay, C Captured execution, L Instance lifetime, N Co-op convergence, V Per-player value and presentation, E NPC attacks, F First consumers, B Bounds and delivery, M Manual. Test names are proposed; each lands with its task.
 
-| AC | Proof | Status |
-|---|---|---|
-| A1 surface installs TS + Luau, every rejection with field path, equal decls merge, inert routes, string `weapon` fails | `attack_mode_surface_example_lowers_identically_in_both_runtimes`, `attack_mode_validation_*` fixtures (scripting-core) | achievable as stated |
-| A2 shared mode at two indices scales each weapon's bases; `is` true on either; step × mode reach | `shared_mode_scales_each_weapons_own_bases` (sim), `step_range_scale_composes_with_mode_reach` | achievable as stated |
-| A3 resolved stats carry the applied mode; NPC resolution equal; raw-reader grep gate | `effective_stats_resolve_the_applied_mode` (entities), `npc_attack_resolution_matches_instance_resolution` (ai), `no_raw_weapon_reader_outside_the_stat_seam` (source-scan test) | achievable as stated |
-| A4 mode damage type reaches hitscan, projectile, splash; status applies; NPC | `mode_damage_type_types_every_hit_kind`, `npc_attack_mode_deals_its_damage_type` | achievable as stated |
-| A5 mode projectile from hitscan weapon; replaces on projectile weapon; NPC | `projectile_mode_fires_its_projectile_from_a_hitscan_weapon`, `npc_attack_mode_fires_its_projectile` | achievable as stated |
-| A6 projectile mode grows no bloom; hitscan mode keeps its bloom, host and owner | `projectile_mode_shots_leave_hitscan_bloom_untouched` (sim, host and predicted paths) | achievable as stated |
-| I1 command relevance, no wheel default, wrap, index reach, inert misses, configureCommand rebind | `mode_command_relevance_follows_mode_counts` (postretro input), `mode_cycle_wraps_both_ways`, `index_selection_ignores_missing_index` | achievable as stated |
-| I2 no-op selector on a fresh-primary tick fires the shot, host and owner | `inert_selector_press_leaves_the_fresh_shot` (sim, local and remote paths) | achievable as stated |
-| I3 alt-fire held through a cycle into a hold secondary stays inert | `held_selector_stays_inert_after_selecting` | achievable as stated |
-| I4 life-state gating; vault does not block | `selection_needs_a_fire_capable_life_state` | achievable as stated |
-| I5 O22 host applies after downing | `host_applies_selection_after_downing_behind_a_burst` (netcode harness) | achievable as stated |
-| I6 O14 vault replay never reselects | `vault_replay_never_repeats_a_selection` | achievable as stated |
-| I7 O21 held alt-fire through a switch | `held_selector_stays_inert_across_a_switch` | achievable as stated |
-| I8 O15 several selector inputs on one tick; none sends nothing | `one_tick_selector_inputs_resolve_to_one_mode` (postretro input + sim) | achievable as stated |
-| I9 client relevance follows host tuning, incl. mode-only route | `mode_relevance_follows_host_tuning` (postretro app/bindings) | achievable as stated |
-| I10 example `configureCommand` entries bind as stated, TS + Luau | `attack_mode_example_bindings_resolve_as_commented` (postretro input) | achievable as stated |
-| P1 apply in every weapon state; consecutive steps; resources untouched; with reload or cancel | `selection_applies_in_every_weapon_state` (sim) | achievable as stated |
-| P2 O3 held trigger: hold mode starts, press mode waits | `selection_precedes_the_ticks_start_decision` (local + remote) | achievable as stated |
-| P3 O4 selection on a switch tick and while lowering | `selection_on_a_switch_tick_changes_the_firing_instance` | achievable as stated |
-| P4 `modeSwitchMs` hold beside recovery | `switch_hold_sits_beside_recovery` | achievable as stated |
-| P5 O11, O12 sub-tick delay; second selection re-holds | `sub_tick_switch_delay_holds_one_tick`, `second_selection_extends_the_hold` | achievable as stated |
-| P6 O13 late host apply holds to the same tick | `late_applied_selection_holds_to_the_press_tick` (netcode harness) | achievable as stated |
-| P7 O18 drop clears the hold for the next holder | `drop_clears_the_switch_hold` (sim + netcode harness) | achievable as stated |
-| C1 burst and charge keep their capture; projectile in flight keeps its mode; secondary-only mode; correction | `live_execution_keeps_its_captured_mode` (sim), `correction_cancels_without_replay` (postretro client_weapon) | achievable as stated |
-| C2 reach applied once, player and NPC; O23 due burst shot keeps the started mode | `mode_reach_scale_applies_once`, `due_shot_keeps_the_started_modes_contribution` | achievable as stated |
-| L1 independent instances; lifetime policy; serialized executions never resume | `selection_belongs_to_the_instance` (sim), `restored_weapon_never_resumes_execution` (entities) | achievable as stated |
-| L2 O5 selection and drop on one tick | `selection_and_drop_on_one_tick_carry_the_mode` (sim + netcode harness) | achievable as stated |
-| L3 client picks up a non-default-mode weapon into a holstered slot | `client_acquired_weapon_fires_its_host_mode` (netcode harness) | achievable as stated |
-| L4 O16 drop and same-weapon pickup in one tick | `same_canonical_reacquire_adopts_the_picked_up_mode` (netcode harness) | achievable as stated |
-| L5 join seed, level transition, checkpoint carry a holstered mode to a client | `carried_mode_reaches_a_client_holstered_slot` (netcode harness) | achievable as stated |
-| L6 carry paths, character save round-trip, fallback warnings, reordered modes | `carried_mode_survives_every_carry_path`, `unlisted_carried_mode_falls_back_with_one_warning` (netcode seat, save_files) | achievable as stated |
-| L7 O6, O20 unapplied selection at carry; exit-tick selection carried | `unapplied_selection_yields_to_the_carried_mode` (netcode harness) | achievable as stated |
-| L8 trap fires the weapon's default mode | `trap_fires_its_weapons_default_mode` (sim traps) | achievable as stated |
-| N1 co-op convergence matrix (rapid select→fire, burst, charge O7, several, held behind, duplicate, ignored, repair, re-materialization, differing content, wrap, session replacement) | `mode_convergence_*` suite (netcode harness) | achievable as stated |
-| N2 O1 late burst never rewinds owner | `late_applied_selection_never_rewinds_the_owner` | achievable as stated |
-| N3 O2 delayed switch never leaks a mode | `switch_under_delay_keeps_each_weapons_mode` | achievable as stated |
-| N4 O17 tuning resends keep the owner's prediction | `tuning_resend_keeps_the_predicted_mode` | achievable as stated |
-| N5 observers see a mode's projectile presentation | `remote_projectile_presents_its_modes_projectile` (netcode presentation) | achievable as stated |
-| N6 select then start next tick under delay and cadence hold | `start_after_selection_fires_the_new_mode_under_delay` | achievable as stated |
-| N7 O25 host start aim follows the mode's charge | `host_start_aim_follows_the_modes_charge` (postretro host_activations) | achievable as stated |
-| N8 O26 refused projectile-mode shot gets the prompt correction | `refused_projectile_mode_shot_is_corrected_promptly` (sim remote + netcode) | achievable as stated |
-| V1 per-player value; `becomes` fires once per changing player; unlisted mode fails install | `attack_mode_condition_fires_for_the_changing_player` (sim player_events) | achievable as stated |
-| V2 O9 repoint semantics; empty hand and modeless read false | `attack_mode_value_follows_the_repoint` | achievable as stated |
-| V3 O19 hot reload keeps numbers; joiner selects correctly | `interned_mode_numbers_survive_hot_reload`, `late_joiner_selects_through_host_numbers` | achievable as stated |
-| V4 O27 reload removes the applied mode; pending selection still applies | `reload_removing_the_applied_mode_falls_back_on_both` (netcode harness) | achievable as stated |
-| V5 HUD facts follow the active weapon; dev HUD shows the label | `hud_mode_facts_follow_the_active_instance` (sim ui_proxy), `dev_hud_reads_the_mode_label` (content HUD script test) | achievable as stated |
-| V6 one owner cue per applied change; none for observers or acknowledgement | `mode_select_cue_plays_once_for_the_owner` (postretro sound_events) | achievable as stated |
-| E1 NPC attack fires its mode; reach gate scales both ways | `npc_attack_fires_its_mode`, `npc_reach_gate_reads_the_mode_scale` (ai) | achievable as stated |
-| E2 scaled range hits just inside; `longshot` reaches 20 m | `npc_mode_shot_flies_the_scaled_range` | achievable as stated |
-| E3 O24 every burst shot keeps the attack's mode | `npc_burst_keeps_its_attacks_mode_to_the_last_shot` | achievable as stated |
-| E4 two modes share resource and recovery; omitted mode fires default | `npc_attacks_in_two_modes_share_one_recovery` | achievable as stated |
-| E5 O8 request in another mode waits for the burst | `npc_request_waits_for_the_same_weapons_burst` | achievable as stated |
-| E6 charged mode releases at its own full charge | `npc_charge_release_reads_the_modes_program` | achievable as stated |
-| E7 no cue, no hold for NPC starts; whiff cools by the mode's recovery | `npc_start_plays_no_cue_and_skips_the_hold`, `npc_whiff_cools_by_the_modes_recovery` | achievable as stated |
-| F1 limitator, rifle squads, arm-cannon mutant on one modal gun with today's numbers; one mount entry | `clip_timed_shipped_tests` migrated, `modal_npc_guns_keep_todays_numbers`, `weapon_mount_content_tests` migrated | achievable as stated |
-| F2 elemental rifle modes deal today's damage and types, TS + Luau fixture | `e16_content_tests` migrated, Luau fixture test | achievable as stated |
-| F3 dev selector rifle cycles four modes on alt-fire | `selector_rifle_cycles_its_modes_on_alt_fire` (content test) | achievable as stated |
-| F4 retired names and `FireMode` grep gate | `retired_weapon_names_stay_retired` (source-scan test; plans exempt) | achievable as stated |
-| B1 O10 overflow converges within a round trip | `selection_overflow_converges_on_the_next_press` (netcode press_edges + harness) | achievable as stated |
-| B2 boundary-size fixtures; render-only frames; SDK types, docs, contracts ship; docs commands run from a bundle | `attack_mode_boundary_fixtures`, `render_only_frames_advance_no_selection`, `cargo run -p xtask -- sdk-check` | achievable as stated |
-| M1 conditioned-link co-op playtest at 150 ms RTT | owner, in-engine | manual |
-| M2 NPC sighting, long-shot and burst pacing re-tune on a dev map | owner, in-engine | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| A1 surface installs TS + Luau, every rejection with field path, equal decls merge, inert routes, string `weapon` fails | `attack_mode_surface_example_lowers_identically_in_both_runtimes`, `attack_mode_validation_*` fixtures (scripting-core) | achievable as stated | pass |
+| A2 shared mode at two indices scales each weapon's bases; `is` true on either; step × mode reach | `shared_mode_scales_each_weapons_own_bases` (sim), `step_range_scale_composes_with_mode_reach` | achievable as stated | pass: `shared_mode_scales_each_weapons_own_bases`, `step_range_scale_composes_with_mode_reach` (added in review); `is` on either weapon by `attack_mode_value_follows_the_repoint` |
+| A3 resolved stats carry the applied mode; NPC resolution equal; raw-reader grep gate | `effective_stats_resolve_the_applied_mode` (entities), `npc_attack_resolution_matches_instance_resolution` (ai), `no_raw_weapon_reader_outside_the_stat_seam` (source-scan test) | achievable as stated | pass |
+| A4 mode damage type reaches hitscan, projectile, splash; status applies; NPC | `mode_damage_type_types_every_hit_kind`, `npc_attack_mode_deals_its_damage_type` | achievable as stated | pass: player half `mode_damage_type_types_every_hit_kind`; NPC half `npc_attack_mode_deals_its_damage_type` (added in review) |
+| A5 mode projectile from hitscan weapon; replaces on projectile weapon; NPC | `projectile_mode_fires_its_projectile_from_a_hitscan_weapon`, `npc_attack_mode_fires_its_projectile` | achievable as stated | pass: player half `projectile_mode_fires_its_projectile_from_a_hitscan_weapon`; NPC half `npc_mode_projectile_presents_under_its_modes_class` |
+| A6 projectile mode grows no bloom; hitscan mode keeps its bloom, host and owner | `projectile_mode_shots_leave_hitscan_bloom_untouched` (sim, host and predicted paths) | achievable as stated | pass |
+| I1 command relevance, no wheel default, wrap, index reach, inert misses, configureCommand rebind | `mode_command_relevance_follows_mode_counts` (postretro input), `mode_cycle_wraps_both_ways`, `index_selection_ignores_missing_index` | achievable as stated | pass |
+| I2 no-op selector on a fresh-primary tick fires the shot, host and owner | `inert_selector_press_leaves_the_fresh_shot` (sim, local and remote paths) | achievable as stated | pass; a refused drop now keeps the consumed input inert too (`refused_drop_keeps_a_held_trigger_inert`, added in review) |
+| I3 alt-fire held through a cycle into a hold secondary stays inert | `held_selector_stays_inert_after_selecting` | achievable as stated | pass; review added `alt_fire_route_reads_the_mode_the_commands_reached` and `refused_drop_keeps_a_held_trigger_inert` |
+| I4 life-state gating; vault does not block | `selection_needs_a_fire_capable_life_state` | achievable as stated | pass |
+| I5 O22 host applies after downing | `host_applies_selection_after_downing_behind_a_burst` (netcode harness) | achievable as stated | pass |
+| I6 O14 vault replay never reselects | `vault_replay_never_repeats_a_selection` | achievable as stated | pass |
+| I7 O21 held alt-fire through a switch | `held_selector_stays_inert_across_a_switch` | achievable as stated | pass |
+| I8 O15 several selector inputs on one tick; none sends nothing | `one_tick_selector_inputs_resolve_to_one_mode` (postretro input + sim) | achievable as stated | pass |
+| I9 client relevance follows host tuning, incl. mode-only route | `mode_relevance_follows_host_tuning` (postretro app/bindings) | achievable as stated | pass |
+| I10 example `configureCommand` entries bind as stated, TS + Luau | `attack_mode_example_bindings_resolve_as_commented` (postretro input) | achievable as stated | pass |
+| P1 apply in every weapon state; consecutive steps; resources untouched; with reload or cancel | `selection_applies_in_every_weapon_state` (sim) | achievable as stated | pass |
+| P2 O3 held trigger: hold mode starts, press mode waits | `selection_precedes_the_ticks_start_decision` (local + remote) | achievable as stated | pass |
+| P3 O4 selection on a switch tick and while lowering | `selection_on_a_switch_tick_changes_the_firing_instance` | achievable as stated | pass: single player `selection_on_a_switch_tick_changes_the_firing_instance`; co-op `selection_on_a_switch_tick_changes_the_same_instance_on_host_and_owner` (added in review). At lower 0 a co-op client's equip pass repoints first, so host and owner both change the incoming weapon, the one that tick fires from |
+| P4 `modeSwitchMs` hold beside recovery | `switch_hold_sits_beside_recovery` | achievable as stated | pass |
+| P5 O11, O12 sub-tick delay; second selection re-holds | `sub_tick_switch_delay_holds_one_tick`, `second_selection_extends_the_hold` | achievable as stated | pass |
+| P6 O13 late host apply holds to the same tick | `late_applied_selection_holds_to_the_press_tick` (netcode harness) | achievable as stated | pass |
+| P7 O18 drop clears the hold for the next holder | `drop_clears_the_switch_hold` (sim + netcode harness) | achievable as stated | pass: `touch::drop_resets_live_weapon_state_preserves_reserve_and_seeds_auto_occupancy` (sim), `client_acquired_weapon_fires_its_host_mode` (netcode) |
+| C1 burst and charge keep their capture; projectile in flight keeps its mode; secondary-only mode; correction | `live_execution_keeps_its_captured_mode` (sim), `correction_cancels_without_replay` (postretro client_weapon) | achievable as stated | partial: capture proven by `live_execution_keeps_its_captured_mode`, `predicted_execution_keeps_its_captured_mode`, `charge_released_after_a_selection_fires_the_started_modes_action`; `correction_cancels_without_replay` was not written, and the existing client-weapon correction tests are mode-agnostic |
+| C2 reach applied once, player and NPC; O23 due burst shot keeps the started mode | `mode_reach_scale_applies_once`, `due_shot_keeps_the_started_modes_contribution` | achievable as stated | pass |
+| L1 independent instances; lifetime policy; serialized executions never resume | `selection_belongs_to_the_instance` (sim), `restored_weapon_never_resumes_execution` (entities) | achievable as stated | pass; review made restore re-stamp interned numbers by name (`restored_weapon_never_resumes_execution` uses a stamped fixture) |
+| L2 O5 selection and drop on one tick | `selection_and_drop_on_one_tick_carry_the_mode` (sim + netcode harness) | achievable as stated | pass; review added `inert_selection_on_a_drop_tick_leaves_the_next_weapon_alone` |
+| L3 client picks up a non-default-mode weapon into a holstered slot | `client_acquired_weapon_fires_its_host_mode` (netcode harness) | achievable as stated | pass |
+| L4 O16 drop and same-weapon pickup in one tick | `same_canonical_reacquire_adopts_the_picked_up_mode` (netcode harness) | achievable as stated | pass; review extended it with a selection pressed before the picked-up instance's row arrives |
+| L5 join seed, level transition, checkpoint carry a holstered mode to a client | `carried_mode_reaches_a_client_holstered_slot` (netcode harness) | achievable as stated | pass |
+| L6 carry paths, character save round-trip, fallback warnings, reordered modes | `carried_mode_survives_every_carry_path`, `unlisted_carried_mode_falls_back_with_one_warning` (netcode seat, save_files) | achievable as stated | pass |
+| L7 O6, O20 unapplied selection at carry; exit-tick selection carried | `unapplied_selection_yields_to_the_carried_mode` (netcode harness) | achievable as stated | pass |
+| L8 trap fires the weapon's default mode | `trap_fires_its_weapons_default_mode` (sim traps) | achievable as stated | pass |
+| N1 co-op convergence matrix (rapid select→fire, burst, charge O7, several, held behind, duplicate, ignored, repair, re-materialization, differing content, wrap, session replacement) | `mode_convergence_*` suite (netcode harness) | achievable as stated | pass |
+| N2 O1 late burst never rewinds owner | `late_applied_selection_never_rewinds_the_owner` | achievable as stated | pass |
+| N3 O2 delayed switch never leaks a mode | `switch_under_delay_keeps_each_weapons_mode` | achievable as stated | pass |
+| N4 O17 tuning resends keep the owner's prediction | `tuning_resend_keeps_the_predicted_mode` | achievable as stated | pass; review added `host_instance_and_mode_resends_keep_the_tuning_generation` |
+| N5 observers see a mode's projectile presentation | `remote_projectile_presents_its_modes_projectile` (netcode presentation) | achievable as stated | pass |
+| N6 select then start next tick under delay and cadence hold | `start_after_selection_fires_the_new_mode_under_delay` | achievable as stated | pass |
+| N7 O25 host start aim follows the mode's charge | `host_start_aim_follows_the_modes_charge` (postretro host_activations) | achievable as stated | pass |
+| N8 O26 refused projectile-mode shot gets the prompt correction | `refused_projectile_mode_shot_is_corrected_promptly` (sim remote + netcode) | achievable as stated | pass |
+| V1 per-player value; `becomes` fires once per changing player; unlisted mode fails install | `attack_mode_condition_fires_for_the_changing_player` (sim player_events) | achievable as stated | pass |
+| V2 O9 repoint semantics; empty hand and modeless read false | `attack_mode_value_follows_the_repoint` | achievable as stated | pass |
+| V3 O19 hot reload keeps numbers; joiner selects correctly | `interned_mode_numbers_survive_hot_reload`, `late_joiner_selects_through_host_numbers` | achievable as stated | pass |
+| V4 O27 reload removes the applied mode; pending selection still applies | `reload_removing_the_applied_mode_falls_back_on_both` (netcode harness) | achievable as stated | pass |
+| V5 HUD facts follow the active weapon; dev HUD shows the label | `hud_mode_facts_follow_the_active_instance` (sim ui_proxy), `dev_hud_reads_the_mode_label` (content HUD script test) | achievable as stated | pass |
+| V6 one owner cue per applied change; none for observers or acknowledgement | `mode_select_cue_plays_once_for_the_owner` (postretro sound_events) | achievable as stated | pass |
+| E1 NPC attack fires its mode; reach gate scales both ways | `npc_attack_fires_its_mode`, `npc_reach_gate_reads_the_mode_scale` (ai) | achievable as stated | pass |
+| E2 scaled range hits just inside; `longshot` reaches 20 m | `npc_mode_shot_flies_the_scaled_range` | achievable as stated | pass |
+| E3 O24 every burst shot keeps the attack's mode | `npc_burst_keeps_its_attacks_mode_to_the_last_shot` | achievable as stated | pass |
+| E4 two modes share resource and recovery; omitted mode fires default | `npc_attacks_in_two_modes_share_one_recovery` | achievable as stated | pass |
+| E5 O8 request in another mode waits for the burst | `npc_request_waits_for_the_same_weapons_burst` | achievable as stated | pass; review stopped a held shot of another attack counting at the leaf (`a_held_shot_of_another_attack_counts_above_the_leaf_only`) |
+| E6 charged mode releases at its own full charge | `npc_charge_release_reads_the_modes_program` | achievable as stated | pass |
+| E7 no cue, no hold for NPC starts; whiff cools by the mode's recovery | `npc_start_plays_no_cue_and_skips_the_hold`, `npc_whiff_cools_by_the_modes_recovery` | achievable as stated | pass: `npc_start_plays_no_cue_and_skips_the_hold`, whiff half `npc_attack_cools_by_the_modes_recovery` |
+| F1 limitator, rifle squads, arm-cannon mutant on one modal gun with today's numbers; one mount entry | `clip_timed_shipped_tests` migrated, `modal_npc_guns_keep_todays_numbers`, `weapon_mount_content_tests` migrated | achievable as stated | pass: `modal_npc_guns_keep_todays_numbers` plus the migrated `clip_timed_shipped_tests` and `weapon_mount_content_tests` modules |
+| F2 elemental rifle modes deal today's damage and types, TS + Luau fixture | `e16_content_tests` migrated, Luau fixture test | achievable as stated | pass |
+| F3 dev selector rifle cycles four modes on alt-fire | `selector_rifle_cycles_its_modes_on_alt_fire` (content test) | achievable as stated | pass |
+| F4 retired names and `FireMode` grep gate | `retired_weapon_names_stay_retired` (source-scan test; plans exempt) | achievable as stated | pass |
+| B1 O10 overflow converges within a round trip | `selection_overflow_converges_on_the_next_press` (netcode press_edges + harness) | achievable as stated | pass |
+| B2 boundary-size fixtures; render-only frames; SDK types, docs, contracts ship; docs commands run from a bundle | `attack_mode_boundary_fixtures`, `render_only_frames_advance_no_selection`, `cargo run -p xtask -- sdk-check` | achievable as stated | pass: `attack_mode_boundary_fixtures`, `render_only_frames_advance_no_selection`; `cargo run -p xtask -- sdk-check` passed (786 s) |
+| M1 conditioned-link co-op playtest at 150 ms RTT | owner, in-engine | manual | outstanding: owner, in-engine |
+| M2 NPC sighting, long-shot and burst pacing re-tune on a dev map | owner, in-engine | manual | outstanding: owner, in-engine |
 
 ## Tasks
 
@@ -146,3 +146,30 @@ Each task lands as its own commit with this plan's row update. A file this exten
 | 8 | Carry and lifetime: per-slot mode name in `CarriedState`, `carried_fields`, `harvest_pawn`, `CarriedLoadoutWire`, the join-seed check and `LoadoutRecord`; inventory composition restores it with the one-warning fallback; hot replacement keeps a still-listed mode; participation changes drop pending owner selections (O6, O20). | integrating executor | 7 | done: sim `attack_mode_lifetime_tests` (`selection_belongs_to_the_instance` L1, `selection_and_drop_on_one_tick_carry_the_mode` L2 and P7), `restored_weapon_never_resumes_execution` L1, `hot_replacement_keeps_a_still_listed_mode_and_falls_back_otherwise`, `unlisted_carried_mode_falls_back_with_one_warning` L6, `trap_fires_its_weapons_default_mode` L8, `character_file_without_modes_reads_with_none_carried`; netcode carry harness (`client_acquired_weapon_fires_its_host_mode` L3 and P7, `same_canonical_reacquire_adopts_the_picked_up_mode` L4, `carried_mode_reaches_a_client_holstered_slot` L5, `carried_mode_survives_every_carry_path` L6, `unapplied_selection_yields_to_the_carried_mode` L7), `participation_change_drops_pending_selections`, loadout wire and join-check tests |
 | 9 | Content migration: `squad_rifle`, modal `arm_cannon`, `elemental_rifle`, `selector_rifle`; limitator, rifle squads, cannon brute, mounts-surface TS and Luau, damage-triangle, `start-script.ts`, the `e16-luau-mod` fixture and every test call site; retired-name grep gate. | delegable worker, integrated by the executor | 3, 4, 5 | done: ai `modal_npc_guns_keep_todays_numbers` (F1, limitator, both squads and cannon brute per mode: 6 dmg/12 m/3 shots 120 ms/1000 ms, 10/20 m/1/750 ms, 8/14 m/3/150 ms/1200 ms, 14/20 m/1/1500 ms; mutation-checked); engine `elemental_rifle_modes_deal_the_triangle_guns_damage_and_types` and `defense_shape` mode parity (F2, TS + Luau); sim `selector_rifle_cycles_its_modes_on_alt_fire` (F3, shipped descriptor; mutation-checked); xtask `retired_weapon_names_stay_retired` with `retired_weapon_gate_matches_whole_names_and_the_bare_enum_only` (F4; mutation-checked). Picked at build: `bolt` reuses `reference_rocket`'s projectile and splash (the only dev weapon with splash); selector tuning semi press 120 ms, burst 3×80 ms/300 ms, auto hold 110 ms, bolt press 750 ms, `modeSelect` `weapons/rifle_bolt_release`. The elemental rifle drops the reference rifle's inherited secondary burst ("No secondary"). `docs/weapon-mounts.md` names one `squadRifle` mount entry. Shared recovery changes NPC pacing; M2 covers it |
 | 10 | Delivery: boundary-size fixtures, render-only-frame proof, author docs in `docs/` (including hiding mode commands in an NPC-only game), regenerated SDK types, `sdk-check`. | delegable worker for docs; executor runs gates | 8, 9 | done: sim `attack_mode_boundary_fixtures` (10 modes at 64-byte names, both lanes at the 64-step, 16-shot ceiling, every index command, a saturated cycle count, each program to its end; the host lane's bound stays with netcode `presses_past_the_bound_are_dropped_newest_first_and_acknowledged`); engine `render_only_frames_advance_no_selection` (through the frame loop's capture gate; mutation-checked); `docs/scripting-reference.md` "Attack modes" with the NPC-only hiding recipe, `docs/changelog.md` Added entry and Upgrading step 6 for `defineAttack`'s weapon value; SDK types regenerated (the `attackMode.is` comment now says an unlisted mode leaves the condition uninstalled, as the code does) with the typedef snapshots; `cargo run -p xtask -- sdk-check` result recorded in the AC table. Two commits: the proofs landed first so the tree could be pushed while docs were in progress |
+
+## Review loop
+
+- **Preflight (before review).** fmt, clippy, `check --release`, `crate-graph --check` and both reducers passed. `cargo test` failed one test, the level compiler's `summary_rows_tests` wall-clock residual bound, which passes run alone; this branch does not touch the level compiler.
+- **Review panel.** It found nothing that must be fixed. These should-fix findings were fixed in c077ad99, 4501d83a and 3a66dc86:
+  - a refused drop double-applied a selection
+  - the alt-fire route read a stale mode
+  - a stale tuning row rewound an owner's unanswered press
+  - a host instance or mode resend rebuilt the tuning generation
+  - restore did not re-stamp interned numbers
+  - an empty `modes` list raised no warning
+  - an NPC held shot of another attack counted at the leaf
+  - P3 had no co-op proof
+  - `player.attackMode` was documented as a string
+- **Left as is, with reasons:**
+  - Brief and plan IDs in comments: the repository already carries about 127 such references, and they move with the brief to `done/`.
+  - A selector held across a drop: the plan clears the latch on drop.
+  - A modified client firing one tick early at `modeSwitchMs` 0: the host trusts the owner by design.
+  - Loss of the release of a re-laned token: a narrow edge.
+  - Hot-reload clone warnings.
+  - f32 rounding of content numbers: the plan accepts it.
+  - Clearing an expired switch hold: not a one-line change.
+  - Only the acknowledged slot settles: rare.
+  - Input/Control reordering can still rewind: this predates the brief.
+  - A weapon with zeroed numbers settles only when a valid row arrives.
+- **AC audit.** It added `shared_mode_scales_each_weapons_own_bases`, `step_range_scale_composes_with_mode_reach` and `npc_attack_mode_deals_its_damage_type`, and named the shipped tests for A5, E7 and P7. C1's correction half stays partial.
+- **Gate after the fixes.** fmt, clippy and the dev-tools clippy passed. `cargo test`: 3252 passed, 1 failed. The failure was `a_mover_room_summary_partitions_total_cold_and_warm`, which fails under full-workspace load and passes alone (see the Environment note). `summary_rows_tests` passed run alone.

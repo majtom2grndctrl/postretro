@@ -5,9 +5,11 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+#[cfg(test)]
+mod lock_tests;
 mod set;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -16,9 +18,11 @@ use super::args::Args;
 use super::json::{Fields, Json};
 use super::{Input, Loaded, Refusal, exactly_one, find_all, read_words, usage};
 use crate::map::document::{Document, NodeId};
+use crate::map::edit::lock::Locks;
 use crate::map::edit::{Transaction, report};
 use crate::map::editor::{self, Detector};
 use crate::map::index::Index;
+use crate::map::index::descriptor::shell_word;
 use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
 use crate::map::output::{Failure, Output};
 use crate::map::query::diff::report::{Entry, Sizes};
@@ -49,8 +53,8 @@ impl Seams<'static> {
 /// The options each edit verb takes besides `--json`, `--help` and `--all`.
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
-        "set" => &["--dry-run", "--undeclared"],
-        _ => &["--dry-run"],
+        "set" => &["--dry-run", "--undeclared", "--force-lock"],
+        _ => &["--dry-run", "--force-lock"],
     }
 }
 
@@ -136,6 +140,38 @@ pub(super) fn refused(input: &Input, problems: &[String]) -> Refusal {
     Refusal::failure(Some(input.typed.clone()), Failure::Refused(message))
 }
 
+/// Refuse, or flag under `--force-lock`, an edit to `object` as read: one
+/// of a locked region's own objects always refuses; one inside a locked
+/// region refuses unless forced.
+pub(super) fn check_lock(
+    locks: &Locks,
+    index: &Index<'_>,
+    object: ObjectId,
+    common: &Common,
+    notes: &mut Notes,
+    problems: &mut Vec<String>,
+) {
+    let descriptor = shell_word(index.descriptor(object)).into_owned();
+    if let Some(region) = locks.own(index, object) {
+        problems.push(format!(
+            "{descriptor} belongs to locked region `{region}`; no flag edits a locked \
+             region's own entities or brushes"
+        ));
+        return;
+    }
+    for hit in locks.object(index, object) {
+        if common.force_lock {
+            notes
+                .notes
+                .push(format!("{descriptor}: changed inside {hit} (--force-lock)"));
+        } else {
+            problems.push(format!(
+                "{descriptor} is in {hit}; pass --force-lock only when the author asks for it"
+            ));
+        }
+    }
+}
+
 /// What a run says besides its changes.
 #[derive(Default)]
 pub(super) struct Notes {
@@ -150,6 +186,8 @@ pub(super) struct Notes {
 pub(super) struct Common {
     pub(super) dry_run: bool,
     pub(super) json: bool,
+    /// Edit objects inside locked regions, flagging each.
+    pub(super) force_lock: bool,
 }
 
 impl Common {
@@ -157,6 +195,7 @@ impl Common {
         Self {
             dry_run: args.switch("--dry-run"),
             json: args.json,
+            force_lock: args.switch("--force-lock"),
         }
     }
 }

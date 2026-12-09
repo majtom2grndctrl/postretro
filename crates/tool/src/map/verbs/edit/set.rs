@@ -5,13 +5,17 @@
 
 use std::fmt::Write as _;
 
-use super::{Common, Notes, Opening, Seams, conclude, entity_node, open, path_and_rest, refused};
+use super::{
+    Common, Notes, Opening, Seams, check_lock, conclude, entity_node, open, path_and_rest, refused,
+};
 use crate::map::document::Entity;
 use crate::map::edit::Transaction;
 use crate::map::edit::decimal::Decimal;
+use crate::map::edit::lock::Locks;
 use crate::map::fgd::{self, KeyType, ValueCheck};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
+use crate::map::meta::{NAME_KEY, REGION_CLASS};
 use crate::map::output::Output;
 use crate::map::select;
 use crate::map::verbs::args::Args;
@@ -291,7 +295,9 @@ fn edit_entities(
     let mut run = Transaction::new(document);
     let mut notes = Notes::default();
     let mut problems = Vec::new();
+    let locks = Locks::of(&index);
     for object in objects {
+        check_lock(&locks, &index, object, common, &mut notes, &mut problems);
         let Some(id) = entity_node(&index, object) else {
             problems.push(format!(
                 "{} is not an entity; keys belong to entities",
@@ -305,6 +311,20 @@ fn edit_entities(
             .find(|entity| entity.id == id)
             .expect("a selected entity is in the document");
         edit(&mut run, entity, &index, object, &mut notes, &mut problems);
+        // No `map_region` may take a locked region's name.
+        let renamed = run
+            .entity(id)
+            .and_then(|working| working.property(NAME_KEY))
+            .filter(|&name| Some(name) != entity.property(NAME_KEY));
+        if entity.classname() == REGION_CLASS
+            && let Some(name) = renamed
+            && locks.names_locked(&index, name)
+        {
+            problems.push(format!(
+                "{} cannot take the name `{name}`: that names a locked region",
+                shell_word(index.descriptor(object))
+            ));
+        }
     }
     if !problems.is_empty() {
         return Err(refused(&opening.input, &problems));

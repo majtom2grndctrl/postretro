@@ -93,6 +93,8 @@ unload:    pool, table, map, index buffer released; issuer route dropped with th
 | S14 | Install on the reveal frame | Release decided at R-1; probe Q installs in frame R's drain (band, or a timed-out reveal's unsettled probe) | Q draws at weight 0 at R and fades in; every probe installed on a settling frame draws at weight 1 at R |
 | S15 | Variant against map | P's install submission lands at frame N; the CPU residency view that chooses the draw's shader entry updates from the drain outcome | A draw takes the reflection-free entry only on a frame whose map holds none of its bound probes resident; a probe drawn at full weight, the reveal frame included, never draws through the reflection-free entry |
 | S16 | Pool holds every probe | Stream mode; the level's probe count per class is within bound plus margin; a probe leaves demand | It evicts after hysteresis, unlike SH's whole-map exemption; a return reads, installs and fades from 0 |
+| S17 | Pinned room | A level pins a cluster whose cells bind probes; the camera stands in the cell whose fit set sets the bound | The pinned probes count in every camera cell's fit set and in the bound; mandatory demand never passes bound plus margin; no refusal |
+| S18 | Settle past the pool | The settle pose draws more probes of one class than its pool holds | Every probe that fits is resident; the refused excess counts as settled and reveals with the miss policy; no mandatory probe is evicted for a drawn one; one log line |
 
 ## Re-anchor (2026-12-03)
 Read at 67047c20a, after glossy-world-reflections (11-25) and local-edit-warm-builds (12-01) landed. Changes from the 11-25 draft:

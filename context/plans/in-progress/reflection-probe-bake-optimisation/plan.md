@@ -291,7 +291,8 @@ The design comes from a read-only design pass and was reviewed by the integratin
   - `stress-warren-mini-glossy`: 109 of 256 probes approximate. The most clipped: probes 36, 106, 161, 149, 148 and 22, at 7.4–9.3% of rays.
   - `e24-environment-test` (water): 3 of 13 approximate, at 0.1–0.9%.
   - `reflection-lake-test` clips nothing: its `reflection_volume` covers the hall.
-- **Resume.** The bakes, routes and capture scripts are in the session scratchpad (`reachwalk/`), which a reboot clears. Capture A/B pose sweeps in the most-clipped probes' boxes, diff them, then compose route videos.
+- **Resume.** The scripts, routes, bake logs and the AC 35 run logs and scripts are kept on the Mac at `~/.cache/postretro-scratch/reflection-probe-bake-optimisation/` (`reachwalk/`, `ac35/`; `reachwalk/ws-symlinks.txt` lists the workspace mirror's links). The scripts hard-code the old session scratchpad path; repoint them before use. The PRLs and the cache were not kept: re-bake with `bake.sh`, which takes minutes.
+- **Screen Recording** was granted on 2026-12-08 but had not taken effect without restarting the Claude app; retest after a restart. Capture A/B pose sweeps in the most-clipped probes' boxes, diff them, then compose route videos.
 - **Bake B** was not built at `--bake-fidelity high`.
 
 ## Tasks

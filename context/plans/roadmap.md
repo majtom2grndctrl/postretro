@@ -162,7 +162,7 @@ Organized as five milestones along dependency seams. Shipped: the impact-policy 
 - [ ] **ADS** — an aim-down-sights view/FOV transition plus an accuracy modifier (the `adsSpeed` stat already exists).
 - [ ] **scope rendering** — zoom / picture-in-picture optic rendering (renderer work).
 - [ ] **aim assist** — autoaim / aim-assist on the input/aim layer (controller support).
-- [ ] **projectile accuracy** — an authored opt-in on a projectile to sample the spread cone and grow the weapon's bloom; projectiles never do today. Projectile weapons and attack modes (`E16--persistent-firing-modes`) inherit it through their projectile. Owner request 2026-12-09; not yet drafted.
+- [ ] **generalized fire bloom** — bloom and spread as an authored property of any shot, not a hitscan-only rule: today only hitscan shots grow bloom (`apply_bloom_shot` gated on resolution) and projectiles converge on the crosshair, never sampling the cone. A projectile opts in to sample the cone and grow bloom, and projectile weapons and attack modes (`E16--persistent-firing-modes`) inherit it through their projectile. Owner request 2026-12-09; not yet drafted.
 
 **Testable outcome:** carry heat and cell weapons beside ammo weapons, slot augments that change effective stats, fire an alt-fire and a remote-detonated charge, melee with a lunge, deal typed damage that crits on headshots and ticks over time, absorb hits on recharging shields, and aim down sights and through scopes — all server-authoritative.
 

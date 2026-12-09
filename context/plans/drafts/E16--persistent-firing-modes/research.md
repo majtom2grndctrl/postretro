@@ -137,7 +137,7 @@ Derivation moved out of Decisions in the compaction, kept for the record:
 - Relevance counts NPC weapons, as reload does; author docs show hiding the mode commands with `configureCommand(…, { show: false })` in a game whose only modal weapons are NPCs'.
 - The residual length is accepted: the excess is review-earned Acceptance rows and Path's raw-reader inventory.
 - Bloom: projectile shots should be able to bloom when the designer wants, depending on the projectile. Today projectiles never sample the spread cone (`entity_model.md` §Components, Dynamic accuracy), and bloom grows only on hitscan (`execution.rs`, `apply_bloom_shot` gated on resolution).
-- Projectile accuracy is a separate item (roadmap, Weapon Feel): a mode's projectile follows its projectile's accuracy, none today, and inherits the opt-in once built.
+- Projectile bloom is a separate item, generalized fire bloom (roadmap, Weapon Feel): a mode's projectile follows its projectile's accuracy, none today, and inherits the opt-in once built.
 
 ## Existing lifecycle
 

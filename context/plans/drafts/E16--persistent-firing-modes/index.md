@@ -33,7 +33,7 @@ A requested capability, anticipated by the owner for players; no modder has hit 
   - An NPC choosing, or guarding on, a mode: its attack sets the mode, graph policy picks the attack (`entity_model.md` §7c), and no selection persists to read.
   - An NPC secondary lane: NPCs drive primary only (`AiWeaponControllers::advance_actor`), so an NPC attack reaches only its mode's `primary`.
   - ADS itself: view, FOV and accuracy belong to the roadmap ADS item.
-  - Projectile accuracy: an opt-in for a projectile to sample the cone and grow bloom is the roadmap's projectile accuracy item, and a mode's projectile inherits it.
+  - Projectile bloom: an opt-in for a projectile to sample the cone and grow bloom belongs to the roadmap's generalized fire bloom item, and a mode's projectile inherits it.
   - Mode icons and other mode art: UI content that UI logic picks from the mode's facts, not engine data.
   - Mode availability or unlocks, additive later.
   - Per-mode hitscan presentation, such as an element's tracer or impact effect, and a hitscan mode on a projectile weapon: additive later.

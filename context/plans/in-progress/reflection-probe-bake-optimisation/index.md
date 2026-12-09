@@ -15,7 +15,7 @@ When this is done:
 - A warm interactive build after a local edit re-captures only the probes that edit can reach. A light edit re-shades them without re-tracing their primary rays where their records fit.
 - Cold capture cost grows with probe count times tile area.
 - The stage's peak memory follows worker count, not probe count.
-- `--bake-fidelity low`, the interactive default, clips capture reach: by default at twice each probe's box, or at an author-set distance. `high` and `--release` capture full reach as today.
+- `--bake-fidelity low`, the interactive default, clips capture reach: by default at twice each probe's box, or at an author-set distance. `high` and `--release` capture full reach as today. *Superseded 2026-12-09: capture reach is retired; see `plan.md`, Owner ruling: retire capture reach.*
 
 ## Decisions
 - **Per-probe cache entries.**
@@ -43,7 +43,7 @@ When this is done:
   - An affected probe's tile is rewritten whole within one compile, never spread across compiles or scheduled per face.
   - Effective reach depends only on the author value and the probe's own box. No camera, player or runtime state enters it.
   - An entry holds its probe's whole encoded tiles. No entry or record holds lighting results per surface point or per light, or their inputs. Reuse is decided by key digests in the compiler, never on the GPU (US8633927B2, active to about 2027-06).
-- **Capture reach is part of bake fidelity `low`** (owner). It is the second approximation `low` carries, after mover bounce. Interactive `high` still equals `--release`.
+- **Capture reach is part of bake fidelity `low`** (owner). It is the second approximation `low` carries, after mover bounce. Interactive `high` still equals `--release`. *Superseded 2026-12-09: capture reach is retired; see `plan.md`, Owner ruling: retire capture reach.*
   - At `low`, capture reach clips primary rays. Reach 0 means full reach.
   - `high` and `--release` capture full reach. The reach flag beside either is a usage error, and recipes may not name it.
   - A probe's effective reach is measured against its box corner, the projection box's farthest corner from its capture point. Without the flag it is twice the box corner (owner). With the flag it is the larger of the author's metres and the box corner. Either way the room a probe projects stays whole.

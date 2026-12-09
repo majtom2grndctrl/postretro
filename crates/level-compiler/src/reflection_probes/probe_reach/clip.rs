@@ -6,7 +6,6 @@ use std::time::Duration;
 use glam::Vec3;
 
 use crate::reflection_probes::capture_exclusion::ProbeExclusion;
-use crate::reflection_probes::hit::FaceMask;
 use crate::reflection_probes::shading::CaptureScene;
 
 impl CaptureScene<'_> {
@@ -17,6 +16,12 @@ impl CaptureScene<'_> {
     /// the clipped trace is the full one, so a ray that reads anything but a
     /// miss reads what full reach reads (`resource_management.md` §5.2).
     /// Only the Build Summary reads the answer; no outcome depends on it.
+    ///
+    /// Every miss at a clipped reach asks, so the question must cost little
+    /// beside the capture. A miss that escapes the level meets nothing past
+    /// reach either, and on an open map most misses do: an any-hit query
+    /// over the span past reach answers those at the level's bounds,
+    /// without walking back through the boxes the bounded trace crossed.
     pub(crate) fn clips_ray(
         &self,
         origin: Vec3,
@@ -24,21 +29,14 @@ impl CaptureScene<'_> {
         exclusion: &ProbeExclusion<'_>,
     ) -> bool {
         let reach = exclusion.reach().metres();
-        if reach >= self.max_distance {
-            return false;
-        }
-        let none = FaceMask::default();
-        self.tracer
-            .closest_hit_masked(
+        reach < self.max_distance
+            && self.tracer.any_hit(
                 origin,
                 direction,
                 reach,
                 self.max_distance,
-                &none,
                 exclusion.transparent_mask(),
             )
-            .hit
-            .is_some()
     }
 }
 

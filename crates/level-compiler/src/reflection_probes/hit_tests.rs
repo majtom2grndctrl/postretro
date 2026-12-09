@@ -311,7 +311,9 @@ fn matches(hit: Option<SurfaceHit>, expected: Option<(f32, u32)>) -> bool {
 // in hit order matches in distance and face (a tie names the lower
 // stable triangle id), and so does the first masked one before it, from the origin's
 // epsilon, up to a hit's own distance, and from it as a re-trace does. The
-// rays stay inside the prune slack's envelope, as that fixture's do.
+// any-hit query finds a hit over each span exactly when the closest-hit
+// trace does. The rays stay inside the prune slack's envelope, as that
+// fixture's do.
 #[test]
 fn nearest_matches_brute_force_on_random_rounding_stress() {
     // The SH test's seed: the same triangles and rays.
@@ -460,6 +462,19 @@ fn nearest_matches_brute_force_on_random_rounding_stress() {
             assert!(
                 matches(unmasked.hit, any) && unmasked.skipped.is_none(),
                 "ray {i}: {origin} {direction} in ({min}, {max}): {unmasked:?} vs {any:?}"
+            );
+            // The any-hit query over the span: whether some front face lies
+            // there, every face counting, then the masked ones ignored. A
+            // span from a hit's own distance tests its near prune's slack.
+            assert_eq!(
+                tracer.any_hit(origin, direction, min, max, &none),
+                any.is_some(),
+                "ray {i}: {origin} {direction} in ({min}, {max}): any hit"
+            );
+            assert_eq!(
+                tracer.any_hit(origin, direction, min, max, &mask),
+                kept.is_some(),
+                "ray {i}: {origin} {direction} in ({min}, {max}): any unignored hit"
             );
         }
     }

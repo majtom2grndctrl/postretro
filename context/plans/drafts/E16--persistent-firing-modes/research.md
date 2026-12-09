@@ -116,6 +116,8 @@ Locks the verdict rests on: one brief for players and NPCs; NPC attacks naming a
 
 Since that verdict the Problem gained elemental switching (per-mode damage type, index commands) and per-mode projectiles. Re-run `/validate-plan` before promotion (`draft-brief` §Working open questions).
 
+`/validate-plan` at c13caa11 returned Direction sound, 2026-12-09. Gap closed the same day: the brief bypassed the `effective()` seam (`EffectiveStats` already holds `range`, `primary`, `resolution`, `projectile`, `splash`, `damage_type`; execution reads `weapon.effective()`, the NPC reach gate reads `ResolvedProjectileAttack::range` raw). A Decision now resolves the mode inside `effective()`, with augments composing after it. Also recorded: the cost to `drafts/descriptor-instance-overrides`, whose motivating pair retires here, and two Path rivals. Locks restated by the reviewer: one brief for players and NPCs; per-mode projectile and damage type; apply-on-press, client-owned selection and `modeSwitchMs`.
+
 ## Existing lifecycle
 
 This diagram shows read call sites, before the proposed selector. It identifies where one mode ID must remain bound; it does not claim the new behavior exists.

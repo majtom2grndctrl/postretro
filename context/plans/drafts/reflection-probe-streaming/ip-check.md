@@ -10,7 +10,7 @@ Compared against `index.md` and `research.md` here (Decisions as they stood at t
 
 | # | Element |
 |---|---|
-| S1 | **Residency.** Fixed slot pools, one per class (water, world-face). Which compile-time-fixed probes are resident follows the camera cell's id-51 list: visible cells, then portal-path lead, mandatory within L, optional beyond. Hysteresis and eviction follow the SH controller. A probe is never moved, re-captured or re-shaded; only its residency changes |
+| S1 | **Residency.** Slot pools, one per class (water, world-face), each sized once at load from a bound the compiler stores. Which compile-time-fixed probes are resident follows the camera cell's id-51 list and the level's compiled pins: visible cells, then portal-path lead, mandatory within L, optional beyond. Hysteresis and eviction follow the SH controller. A probe is never moved, re-captured or re-shaded; only its residency changes |
 | S2 | **Reflection distance.** Engine-owned, world-face probes only. A glossy fragment's probe term and floor SSR fade to 0 over a band by camera-to-fragment distance. A world-face probe whose bound faces all lie past the distance from the camera cell's bounds is never demanded. The compiler stores the distance in section 54's header and uses it in a per-cell fit that drops probes at build time. Water has none |
 | S3 | **Miss policy.** A face whose probe is not resident renders exactly as a face bound to no probe: probe term, SSR layer and planar probe fill drop. On install the whole stack fades 0→1 over a fixed engine duration. No other probe fills the miss |
 | S4 | **Planar under residency.** Candidacy and selection read bindings only, never residency (owner ruling, 2026-12-09; brief, Miss policy). The mirror's probe fill fades with the stack |

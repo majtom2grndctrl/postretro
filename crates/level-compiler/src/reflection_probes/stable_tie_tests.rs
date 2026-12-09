@@ -133,11 +133,16 @@ fn a_reversed_resave_captures_the_same_tiles() {
     let (a, b) = (section(&first), section(&resaved));
     assert_eq!(a.probes.len(), 1);
     assert_eq!(a.probes[0].capture_point, b.probes[0].capture_point);
-    assert!(a.colour_tile(0, 0) == b.colour_tile(0, 0), "colour tile moved");
-    assert!(a.distance_tile(0) == b.distance_tile(0), "distance tile moved");
+    assert!(
+        a.colour_tile(0, 0) == b.colour_tile(0, 0),
+        "colour tile moved"
+    );
+    assert!(
+        a.distance_tile(0) == b.distance_tile(0),
+        "distance tile moved"
+    );
     assert_eq!(a.probes[0].lights, b.probes[0].lights);
 }
-
 
 // Three small crates in a row, each touching the next, all excluded: each
 // crate's excluded contacts list in stable brush order, the order an exit
@@ -164,9 +169,13 @@ fn excluded_contacts_list_in_stable_brush_order_in_either_map_order() {
         let room = CaptureFixture::compile(&world, &[pool_between(-96.0, 96.0)]);
         let middle = brush_with_box(&room, crates[1].0, crates[1].1);
         let set = excluded(&room);
-        assert!(set.contains(&middle), "the middle crate is excluded: {set:?}");
+        assert!(
+            set.contains(&middle),
+            "the middle crate is excluded: {set:?}"
+        );
         room.with_scene(|scene, probes| {
-            let exclusion = super::capture_exclusion_test_fixtures::exclusion(scene, &probes[0], &set);
+            let exclusion =
+                super::capture_exclusion_test_fixtures::exclusion(scene, &probes[0], &set);
             let slot = exclusion
                 .excluded()
                 .iter()

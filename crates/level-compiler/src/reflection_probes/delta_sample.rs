@@ -160,7 +160,8 @@ impl<'a> DeltaShSampler<'a> {
         out.extend_from_slice(&(self.tile_dimension as u32).to_le_bytes());
         out.push(section.cell_levels[cell]);
         out.extend_from_slice(&section.valid_probe_masks[cell].to_le_bytes());
-        let entries = section.affinity_offsets[cell] as usize..section.affinity_offsets[cell + 1] as usize;
+        let entries =
+            section.affinity_offsets[cell] as usize..section.affinity_offsets[cell + 1] as usize;
         out.extend_from_slice(&(entries.len() as u64).to_le_bytes());
         let mut lights = Vec::with_capacity(entries.len());
         for entry in entries {

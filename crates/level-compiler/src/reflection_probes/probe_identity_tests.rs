@@ -32,15 +32,28 @@ fn reversed_resave_hits_every_entry() {
     let (_dir, cache) = fresh_cache();
     let a = first.with_inputs(|inputs| run(inputs, Some(&cache)));
     assert_eq!(a.served, [false]);
-    assert_eq!(bytes(&a), first.with_inputs(|inputs| bytes(&run(inputs, None))));
+    assert_eq!(
+        bytes(&a),
+        first.with_inputs(|inputs| bytes(&run(inputs, None)))
+    );
     let b = resaved.with_inputs(|inputs| run(inputs, Some(&cache)));
     assert_eq!(b.served, [true], "the re-save hits every entry");
     let (a, b) = (section(&a), section(&b));
-    assert!(a.colour_tile(0, 0) == b.colour_tile(0, 0), "colour tile moved");
-    assert!(a.distance_tile(0) == b.distance_tile(0), "distance tile moved");
+    assert!(
+        a.colour_tile(0, 0) == b.colour_tile(0, 0),
+        "colour tile moved"
+    );
+    assert!(
+        a.distance_tile(0) == b.distance_tile(0),
+        "distance tile moved"
+    );
     assert_eq!(a.probes[0].lights, b.probes[0].lights);
     let resaved_cold = resaved.with_inputs(|inputs| bytes(&run(inputs, None)));
-    assert_eq!(Some(b.to_bytes()), resaved_cold, "equals a cold build of the re-save");
+    assert_eq!(
+        Some(b.to_bytes()),
+        resaved_cold,
+        "equals a cold build of the re-save"
+    );
 }
 
 // AC 9, first half (PR13): an entity, an sdf light and an animated light
@@ -150,7 +163,10 @@ fn cap_repick_captures_only_new() {
         .map(|probe| probe.capture_point[0])
         .collect();
     assert_eq!(points.len(), 2);
-    assert!(points.contains(&0.0) && points.contains(&(2.0 * ROOM_PITCH)), "{points:?}");
+    assert!(
+        points.contains(&0.0) && points.contains(&(2.0 * ROOM_PITCH)),
+        "{points:?}"
+    );
     let served: Vec<f32> = points
         .iter()
         .zip(&kept_room_2.served)

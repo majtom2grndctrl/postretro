@@ -75,7 +75,10 @@ impl Fold {
 
 /// `faces` (Geometry face indices) by stable identity, sorted: a set that
 /// survives a re-save renumbering them.
-pub(in crate::reflection_probes) fn stable_faces(geometry: &GeometryResult, faces: &[u32]) -> Vec<StableFaceId> {
+pub(in crate::reflection_probes) fn stable_faces(
+    geometry: &GeometryResult,
+    faces: &[u32],
+) -> Vec<StableFaceId> {
     let mut ids: Vec<StableFaceId> = faces
         .iter()
         .map(|&face| geometry.face_id(face as usize))

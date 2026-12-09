@@ -40,7 +40,11 @@ fn served_after(edit: impl Fn(&mut LitFloorRoom)) -> Vec<bool> {
             ProbeWork::CapturedWhole(CaptureWhy::PricedOff)
         };
         for (work, served) in edited.work.iter().zip(&edited.served) {
-            assert_eq!(*work, if *served { ProbeWork::Hit } else { invalidated }, "records {records}");
+            assert_eq!(
+                *work,
+                if *served { ProbeWork::Hit } else { invalidated },
+                "records {records}"
+            );
         }
         if records {
             assert_eq!(edited.primary_rays, 0, "a light edit traces no primary ray");
@@ -175,14 +179,26 @@ fn per_input_texture_key() {
 /// slab's bottom side takes `offset` as its texture's u offset.
 fn filled_room(offset: f64) -> CaptureFixture {
     let mut world = textured_room();
-    let side = format!("( 0 0 {z} ) ( 1 0 {z} ) ( 0 1 {z} ) {CEILING_TEXTURE}", z = ROOM_MAX[2]);
-    assert!(world[1].contains(&format!("{side} 0 0 0 1 1")), "the ceiling slab");
-    world[1] = world[1].replace(&format!("{side} 0 0 0 1 1"), &format!("{side} {offset} 0 0 1 1"));
+    let side = format!(
+        "( 0 0 {z} ) ( 1 0 {z} ) ( 0 1 {z} ) {CEILING_TEXTURE}",
+        z = ROOM_MAX[2]
+    );
+    assert!(
+        world[1].contains(&format!("{side} 0 0 0 1 1")),
+        "the ceiling slab"
+    );
+    world[1] = world[1].replace(
+        &format!("{side} 0 0 0 1 1"),
+        &format!("{side} {offset} 0 0 1 1"),
+    );
     world.push(pillar(ROOM_MAX[2]));
     CaptureFixture::compile(&world, &[pool_entity()])
 }
 
-fn build(room: &CaptureFixture, cache: Option<&crate::cache::StageCache>) -> ReflectionProbeOutcome {
+fn build(
+    room: &CaptureFixture,
+    cache: Option<&crate::cache::StageCache>,
+) -> ReflectionProbeOutcome {
     room.with_inputs(|inputs| {
         bake_or_load_reflection_probes(inputs, cache, &BakeControl::unrestricted()).unwrap()
     })
@@ -196,13 +212,23 @@ fn build(room: &CaptureFixture, cache: Option<&crate::cache::StageCache>) -> Ref
 fn fill_covering_side_edit() {
     let (dir, cache) = fresh_cache();
     let first = filled_room(0.0);
-    assert_eq!(build(&first, Some(&cache)).work, [ProbeWork::CapturedWhole(CaptureWhy::NoRecords)]);
+    assert_eq!(
+        build(&first, Some(&cache)).work,
+        [ProbeWork::CapturedWhole(CaptureWhy::NoRecords)]
+    );
     let sets = super::probe_records_test_fixtures::record_sets(
         dir.path(),
         super::tile::ProbeTile::DEFAULT.interior(),
     );
-    assert!(sets[0].1.fills().0 > 0, "the probe's rays fill from the ceiling");
-    assert_eq!(build(&first, Some(&cache)).work, [ProbeWork::Hit], "the side unedited");
+    assert!(
+        sets[0].1.fills().0 > 0,
+        "the probe's rays fill from the ceiling"
+    );
+    assert_eq!(
+        build(&first, Some(&cache)).work,
+        [ProbeWork::Hit],
+        "the side unedited"
+    );
     let edited = filled_room(16.0);
     let outcome = build(&edited, Some(&cache));
     assert_eq!(outcome.work, [ProbeWork::Reshaded]);
@@ -223,7 +249,8 @@ fn per_input_texture_uv() {
             let face = room_face(room, 0);
             let range = lit.geometry.face_index_ranges[face];
             let first = range.index_offset as usize;
-            for &index in &lit.geometry.geometry.indices[first..first + range.index_count as usize] {
+            for &index in &lit.geometry.geometry.indices[first..first + range.index_count as usize]
+            {
                 let vertex = &mut lit.geometry.geometry.vertices[index as usize];
                 vertex.uv = vertex.uv.map(|value| value * 2.0);
             }

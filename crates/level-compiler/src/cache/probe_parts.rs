@@ -226,7 +226,9 @@ impl StageCache {
         for part in ProbePart::ALL {
             let (scan, listed) = scan_subdir(&root.join(part.dir()), now);
             if !listed {
-                log::warn!("[cache] reflection-probe prune skipped: a part directory is unreadable");
+                log::warn!(
+                    "[cache] reflection-probe prune skipped: a part directory is unreadable"
+                );
                 return;
             }
             total = total.saturating_add(scan.tmp_bytes);

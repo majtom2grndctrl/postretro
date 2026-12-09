@@ -1,8 +1,10 @@
 // Colour mip prefilter tests: spread per mip, per-mip borders, the probe's hemisphere alone, the chain's layout and mip 0's bytes.
 // See: context/lib/resource_management.md §5.4 (Colour mips) · testing_guide.md
 
-use crate::reflection_probes::reflection_probes_test_fixtures::{CAPTURE_MIP0_TEXEL_ANGLE, TILE_INTERIOR};
 use super::*;
+use crate::reflection_probes::reflection_probes_test_fixtures::{
+    CAPTURE_MIP0_TEXEL_ANGLE, TILE_INTERIOR,
+};
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION;
 use postretro_level_format::reflection_probes::{
@@ -549,7 +551,10 @@ fn examined_blocks_grow_under_six_per_doubling() {
         .collect();
     for pair in counts.windows(2) {
         let growth = pair[1] as f64 / pair[0] as f64;
-        assert!(growth < 6.0, "blocks visited {counts:?}: growth {growth:.2}");
+        assert!(
+            growth < 6.0,
+            "blocks visited {counts:?}: growth {growth:.2}"
+        );
         println!("blocks visited {counts:?}: growth {growth:.2}");
     }
 }

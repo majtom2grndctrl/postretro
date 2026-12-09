@@ -544,12 +544,7 @@ fn a_records_sweep_keeps_the_current_snapshot_so_a_brush_edit_judges() {
     relight_floor(&mut edited, 0, 3.0);
     let outcome = warm(&edited, &environment, &cache);
     assert_eq!(bytes(&outcome), cold(&edited, &environment));
-    assert_eq!(
-        outcome.work[0],
-        ProbeWork::HitJudged,
-        "{:?}",
-        outcome.work
-    );
+    assert_eq!(outcome.work[0], ProbeWork::HitJudged, "{:?}", outcome.work);
     let whole = ProbeWork::CapturedWhole;
     assert!(
         !outcome.work.contains(&whole(CaptureWhy::Lost)),

@@ -132,7 +132,10 @@ const KNOWN_KEY_BUILDERS: &[(&str, &str)] = &[
     ("surface_radiance/volume.rs", "volume_key"),
     ("reflection_probes/probe_cache/identity.rs", "ray_key"),
     ("reflection_probes/probe_cache/identity.rs", "identity"),
-    ("reflection_probes/probe_records/snapshot.rs", "snapshot_key"),
+    (
+        "reflection_probes/probe_records/snapshot.rs",
+        "snapshot_key",
+    ),
     ("reflection_probes/probe_cache/derived.rs", "derive"),
     ("reflection_probes/probe_cache/lookup.rs", "entry_key"),
     ("reflection_probes/placement_memo.rs", "placement_prefix"),

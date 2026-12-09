@@ -44,8 +44,10 @@ pub(crate) fn tap_section(section: Option<&ReflectionProbesSection>) {
 /// What the last armed run filed: `None` when no run reached the stage,
 /// `Some(None)` when the stage kept no probe. Disarms the tap.
 pub(crate) fn take_section_tap() -> Option<Option<TappedSection>> {
-    TAP.with(|tap| match std::mem::replace(&mut *tap.borrow_mut(), Tap::Off) {
-        Tap::Filed(section) => Some(section),
-        Tap::Off | Tap::Armed => None,
-    })
+    TAP.with(
+        |tap| match std::mem::replace(&mut *tap.borrow_mut(), Tap::Off) {
+            Tap::Filed(section) => Some(section),
+            Tap::Off | Tap::Armed => None,
+        },
+    )
 }

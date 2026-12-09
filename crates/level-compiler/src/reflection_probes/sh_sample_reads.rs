@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use glam::{UVec3, Vec3};
 use postretro_level_format::delta_sh_volumes::AFFINITY_FACTOR;
 use postretro_level_format::octahedral::irradiance_array_tile_location;
-use postretro_level_format::probe_depth_tiles::{MomentSecondChannel, decode_moment_second_channel};
+use postretro_level_format::probe_depth_tiles::{
+    MomentSecondChannel, decode_moment_second_channel,
+};
 use postretro_level_format::sh_reconstruct::Level;
 
 use super::{SH_NORMAL_OFFSET_M, ShVolumeSampler};
@@ -22,7 +24,10 @@ impl ShVolumeSampler<'_> {
     /// nothing, and says so.
     pub(crate) fn key_params(&self) -> Vec<u8> {
         let s = self.section;
-        let mut out = vec![u8::from(self.indirection.is_empty()), u8::from(self.probe_occlusion)];
+        let mut out = vec![
+            u8::from(self.indirection.is_empty()),
+            u8::from(self.probe_occlusion),
+        ];
         if self.indirection.is_empty() {
             return out;
         }
@@ -112,7 +117,8 @@ impl ShVolumeSampler<'_> {
             }
         };
         match &self.depth_tiles {
-            Some(depth) => match decode_moment_second_channel(depth.second_channel[probe as usize]) {
+            Some(depth) => match decode_moment_second_channel(depth.second_channel[probe as usize])
+            {
                 MomentSecondChannel::Tile(tile) => {
                     out.push(2);
                     for texel in depth.tiles.tile(usize::from(tile)) {
@@ -144,7 +150,10 @@ impl ShVolumeSampler<'_> {
             let row = layer as usize * layer_texels
                 + (tile_y as usize * tile + y) * width
                 + tile_x as usize * tile;
-            let bytes = s.compact_atlas.get(row * 8..(row + tile) * 8).unwrap_or_default();
+            let bytes = s
+                .compact_atlas
+                .get(row * 8..(row + tile) * 8)
+                .unwrap_or_default();
             out.extend_from_slice(bytes);
         }
         out

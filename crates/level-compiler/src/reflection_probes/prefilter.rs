@@ -306,7 +306,13 @@ pub(super) fn prefilter_mip(source: &PrefilterSource, mip: u32) -> Vec<Vec3> {
             let mut sum = DVec3::ZERO;
             let mut weight = 0.0f64;
             for &index in &survivors {
-                accumulate(&lobe, lookup, &source.blocks[index as usize], &mut sum, &mut weight);
+                accumulate(
+                    &lobe,
+                    lookup,
+                    &source.blocks[index as usize],
+                    &mut sum,
+                    &mut weight,
+                );
             }
             out.push(mean(sum, weight));
         }

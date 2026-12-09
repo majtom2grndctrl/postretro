@@ -59,8 +59,13 @@ pub(super) fn entry_keys_under(
 ) -> String {
     let dir = tempfile::tempdir().unwrap();
     let cache = StageCache::new(dir.path()).unwrap();
-    bake_or_load_under(inputs, Some(&cache), &BakeControl::unrestricted(), constants)
-        .expect("the stage bakes");
+    bake_or_load_under(
+        inputs,
+        Some(&cache),
+        &BakeControl::unrestricted(),
+        constants,
+    )
+    .expect("the stage bakes");
     part_files(dir.path(), ProbePart::Entry).join(",")
 }
 
@@ -127,7 +132,11 @@ pub(super) fn rooms_open(
         }
         let faces = [
             (
-                if open == Some(r) { Vec3::NEG_Y } else { Vec3::Y },
+                if open == Some(r) {
+                    Vec3::NEG_Y
+                } else {
+                    Vec3::Y
+                },
                 rect(lo, hi, 1, lo.y),
                 floor,
             ),
@@ -184,12 +193,18 @@ pub(super) fn run(
 
 /// The section's bytes, or none.
 pub(super) fn bytes(outcome: &ReflectionProbeOutcome) -> Option<Vec<u8>> {
-    outcome.section.as_ref().map(ReflectionProbesSection::to_bytes)
+    outcome
+        .section
+        .as_ref()
+        .map(ReflectionProbesSection::to_bytes)
 }
 
 /// `room` over `environment` built cold with no cache: the bytes every warm
 /// build of the same inputs must equal.
-pub(super) fn cold(room: &LitFloorRoom, environment: &EnvironmentVolumesSection) -> Option<Vec<u8>> {
+pub(super) fn cold(
+    room: &LitFloorRoom,
+    environment: &EnvironmentVolumesSection,
+) -> Option<Vec<u8>> {
     with_inputs(room, environment, |inputs| bytes(&run(inputs, None)))
 }
 
@@ -235,7 +250,8 @@ pub(super) fn delta_by_cell(
     let grid = base.grid_dimensions;
     let dims = grid.map(|axis| axis.div_ceil(factor));
     let tile = base.tile_dimension as usize;
-    let (mut masks, mut offsets, mut lights, mut payload) = (Vec::new(), vec![0u32], Vec::new(), Vec::new());
+    let (mut masks, mut offsets, mut lights, mut payload) =
+        (Vec::new(), vec![0u32], Vec::new(), Vec::new());
     for bz in 0..dims[2] {
         for by in 0..dims[1] {
             for bx in 0..dims[0] {
@@ -389,7 +405,10 @@ pub(super) fn write_glossy_prm(dir: &Path, key: [u8; 32]) {
                 width: 4,
                 height: 4,
                 level_count: 3,
-                payload: [16, 4, 1].iter().flat_map(|&n| [160, 160, 160, 255].repeat(n)).collect(),
+                payload: [16, 4, 1]
+                    .iter()
+                    .flat_map(|&n| [160, 160, 160, 255].repeat(n))
+                    .collect(),
             }),
             Some(PrmSlot {
                 format: PrmFormat::Rgba8Unorm,

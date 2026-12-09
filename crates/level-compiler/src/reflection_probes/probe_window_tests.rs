@@ -42,7 +42,10 @@ fn run(count: usize, tile: ProbeTile, permits: usize) -> ReflectionProbeOutcome 
 }
 
 fn section(outcome: &ReflectionProbeOutcome) -> &ReflectionProbesSection {
-    outcome.section.as_ref().expect("the pools keep their probes")
+    outcome
+        .section
+        .as_ref()
+        .expect("the pools keep their probes")
 }
 
 #[test]
@@ -101,12 +104,16 @@ fn peak_at_512(count: usize, permits: usize) -> (usize, usize) {
             let section = outcome.section.expect("the pools keep their probes");
             assert_eq!(section.probes.len(), count);
             assert_eq!(
-                cache.probe_part_tally(crate::cache::ProbePart::Entry).writes,
+                cache
+                    .probe_part_tally(crate::cache::ProbePart::Entry)
+                    .writes,
                 count as u64,
                 "every probe files its entry"
             );
             assert_eq!(
-                cache.probe_part_tally(crate::cache::ProbePart::Records).writes,
+                cache
+                    .probe_part_tally(crate::cache::ProbePart::Records)
+                    .writes,
                 count as u64,
                 "every probe files its records: each in-flight record set is in the peak"
             );
@@ -145,11 +152,22 @@ fn the_stage_peak_follows_workers_not_probes() {
                 ((workers * float_set) as f64 * 1.25) as usize + section
             };
             for workers in [2, 4] {
-                let (n_peak, n_section) = report(&format!("8 probes, {workers} workers"), peak_at_512(8, workers));
-                let (two_n_peak, two_n_section) =
-                    report(&format!("16 probes, {workers} workers"), peak_at_512(16, workers));
-                assert!(n_peak <= bound(workers, n_section), "8 probes, {workers} workers");
-                assert!(two_n_peak <= bound(workers, two_n_section), "16 probes, {workers} workers");
+                let (n_peak, n_section) = report(
+                    &format!("8 probes, {workers} workers"),
+                    peak_at_512(8, workers),
+                );
+                let (two_n_peak, two_n_section) = report(
+                    &format!("16 probes, {workers} workers"),
+                    peak_at_512(16, workers),
+                );
+                assert!(
+                    n_peak <= bound(workers, n_section),
+                    "8 probes, {workers} workers"
+                );
+                assert!(
+                    two_n_peak <= bound(workers, two_n_section),
+                    "16 probes, {workers} workers"
+                );
                 // Flat from N to 2N: only the encoded section grows.
                 let growth = two_n_peak.saturating_sub(n_peak);
                 let section_growth = two_n_section - n_section;
@@ -160,7 +178,10 @@ fn the_stage_peak_follows_workers_not_probes() {
             }
             let (two, _) = peak_at_512(8, 2);
             let (four, _) = peak_at_512(8, 4);
-            assert!(four > two, "the peak grows with workers: {two} B at 2, {four} B at 4");
+            assert!(
+                four > two,
+                "the peak grows with workers: {two} B at 2, {four} B at 4"
+            );
         },
     );
 }

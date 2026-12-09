@@ -27,7 +27,11 @@ fn a_fill_tie_between_two_faces_names_one_by_stable_id_in_any_numbering() {
             }
             let best = best.expect("a face point");
             assert_eq!(best.squared, 0.0, "the seam point lies on both");
-            let expected = if geometry.face_id(0) < geometry.face_id(1) { 0 } else { 1 };
+            let expected = if geometry.face_id(0) < geometry.face_id(1) {
+                0
+            } else {
+                1
+            };
             assert_eq!(best.hit.face, expected, "{triangles:?}, visit {order:?}");
             winners.push(triangles[best.hit.face as usize]);
         }

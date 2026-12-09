@@ -52,7 +52,11 @@ fn a_part_round_trips_and_tallies_its_reads_and_writes() {
         assert!(tally.written_bytes >= bytes.len() as u64, "{part:?}");
     }
     assert!(cache.remove_probe_part(ProbePart::Records, &key("a")));
-    assert!(cache.get_probe_part(ProbePart::Records, &key("a")).is_none());
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Records, &key("a"))
+            .is_none()
+    );
     assert!(cache.get_probe_part(ProbePart::Entry, &key("a")).is_some());
 }
 
@@ -68,8 +72,15 @@ fn touch_refreshes_without_reading_and_superseded_parts_go() {
         .unwrap()
         .modified()
         .unwrap();
-    assert!(modified > SystemTime::now() - Duration::from_secs(60), "touch refreshed the mtime");
-    assert_eq!(cache.probe_part_tally(ProbePart::Geometry).reads, 0, "touch reads nothing");
+    assert!(
+        modified > SystemTime::now() - Duration::from_secs(60),
+        "touch refreshed the mtime"
+    );
+    assert_eq!(
+        cache.probe_part_tally(ProbePart::Geometry).reads,
+        0,
+        "touch reads nothing"
+    );
     cache.remove_superseded_probe_part(ProbePart::Geometry, &key("g"));
     assert!(!cache.touch_probe_part(ProbePart::Geometry, &key("g")));
 }
@@ -100,14 +111,30 @@ fn records_evict_before_entries_and_summaries_least_recently_used_first() {
         age(&cache, part, &key(name), seconds);
     }
     // A read refreshes: the used entry is now the most recent.
-    assert!(cache.get_probe_part(ProbePart::Entry, &key("used-entry")).is_some());
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Entry, &key("used-entry"))
+            .is_some()
+    );
     let one = cache.probe_category_bytes() / 5;
 
     // Room for three parts: both records go first.
     cache.prune_probe_parts(3 * one);
-    assert!(cache.get_probe_part(ProbePart::Records, &key("record-a")).is_none());
-    assert!(cache.get_probe_part(ProbePart::Records, &key("record-b")).is_none());
-    assert!(cache.get_probe_part(ProbePart::Entry, &key("old-entry")).is_some());
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Records, &key("record-a"))
+            .is_none()
+    );
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Records, &key("record-b"))
+            .is_none()
+    );
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Entry, &key("old-entry"))
+            .is_some()
+    );
 
     // Room for one: the least recently used entry and summary go.
     for (name, part, seconds) in [
@@ -117,9 +144,21 @@ fn records_evict_before_entries_and_summaries_least_recently_used_first() {
         age(&cache, part, &key(name), seconds);
     }
     cache.prune_probe_parts(one);
-    assert!(cache.get_probe_part(ProbePart::Entry, &key("used-entry")).is_some());
-    assert!(cache.get_probe_part(ProbePart::Entry, &key("old-entry")).is_none());
-    assert!(cache.get_probe_part(ProbePart::Summary, &key("summary")).is_none());
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Entry, &key("used-entry"))
+            .is_some()
+    );
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Entry, &key("old-entry"))
+            .is_none()
+    );
+    assert!(
+        cache
+            .get_probe_part(ProbePart::Summary, &key("summary"))
+            .is_none()
+    );
 }
 
 // Probe parts count against their own budget only: the main sweep neither
@@ -149,7 +188,10 @@ fn the_probe_category_stays_out_of_the_main_budget_and_the_ray_record_ceiling() 
             }
         }
     });
-    assert_eq!(with_parts.spared, before.spared, "probe parts are never spared");
+    assert_eq!(
+        with_parts.spared, before.spared,
+        "probe parts are never spared"
+    );
     assert_eq!(with_parts.ceiling, before.ceiling);
     let with_entry = ceiling_after(&|cache| cache.put(&key("regular"), &bytes));
     assert!(with_entry.spared > before.spared, "the control counts");
@@ -158,7 +200,10 @@ fn the_probe_category_stays_out_of_the_main_budget_and_the_ray_record_ceiling() 
     let probe_sweep = StageCache::new(&cache_dir).unwrap();
     probe_sweep.prune_probe_parts(0);
     assert_eq!(probe_sweep.probe_category_bytes(), 0);
-    assert!(probe_sweep.get(&key("regular")).is_some(), "no other stage's entry goes");
+    assert!(
+        probe_sweep.get(&key("regular")).is_some(),
+        "no other stage's entry goes"
+    );
     for i in 0..8u8 {
         for part in ProbePart::ALL {
             probe_sweep.put_probe_part(part, &key(&format!("p{i}")), &bytes);

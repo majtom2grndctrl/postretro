@@ -10,7 +10,7 @@ use postretro_level_format::reflection_probes::{
 };
 use postretro_test_log_capture::LogCapture;
 
-use super::capture::{octahedral_direction};
+use super::capture::octahedral_direction;
 use super::reference::reference_value;
 use super::reflection_probes_test_fixtures::rect;
 use super::sdf_lights::SdfLights;

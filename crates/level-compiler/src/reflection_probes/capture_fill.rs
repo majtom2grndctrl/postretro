@@ -132,8 +132,8 @@ pub(super) fn find_fill(
         let Some(t) = crossing(side, ray, excluded) else {
             continue;
         };
-        let replaces = nearest.is_none_or(|(best, best_slot, best_index)| {
-            match t.total_cmp(&best) {
+        let replaces =
+            nearest.is_none_or(|(best, best_slot, best_index)| match t.total_cmp(&best) {
                 std::cmp::Ordering::Less => true,
                 std::cmp::Ordering::Greater => false,
                 std::cmp::Ordering::Equal => {
@@ -142,8 +142,7 @@ pub(super) fn find_fill(
                     };
                     id(slot, index) < id(best_slot, best_index)
                 }
-            }
-        });
+            });
         if replaces {
             nearest = Some((t, slot, index));
         }
@@ -216,7 +215,9 @@ pub(super) fn fill_of_record(
         .sides
         .get(distance_side.1 as usize)?;
     let first = plane_crossing(side, (origin, direction))?;
-    let covering = candidates[shading_slot].sides.get(shading_side.1 as usize)?;
+    let covering = candidates[shading_slot]
+        .sides
+        .get(shading_side.1 as usize)?;
     let geometry = tracer.geometry();
     let face = geometry.face_of_triangle(lit) as u32;
     // The shading side pooled the lit face.
@@ -225,7 +226,11 @@ pub(super) fn fill_of_record(
     }
     let section = &geometry.geometry;
     let at = lit as usize;
-    let corners = [section.indices[at], section.indices[at + 1], section.indices[at + 2]];
+    let corners = [
+        section.indices[at],
+        section.indices[at + 1],
+        section.indices[at + 2],
+    ];
     let [a, b, c] = corners.map(|i| Vec3::from(section.vertices[i as usize].position).as_dvec3());
     let (_, barycentric) = closest_point_on_triangle(origin + direction * first, a, b, c);
     let texture_index = covering

@@ -63,9 +63,12 @@ fn the_tile_size_keys_the_stage() {
     let keys: Vec<String> = ProbeTile::AUTHORED
         .into_iter()
         .map(|edge| {
-            with_inputs_at(&room, &pool(), ProbeTile::authored(edge).unwrap(), |inputs| {
-                super::tests::stage_key_of(inputs)
-            })
+            with_inputs_at(
+                &room,
+                &pool(),
+                ProbeTile::authored(edge).unwrap(),
+                |inputs| super::tests::probe_key_of(inputs),
+            )
         })
         .collect();
     assert_ne!(keys[0], keys[1]);

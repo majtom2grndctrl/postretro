@@ -10,8 +10,7 @@ use postretro_level_format::reflection_probes::{
 };
 
 use super::capture::{
-    RowCapture, SUPERSAMPLE_OFFSETS, capture_row, encode_tile, octahedral_direction,
-    sample_angle,
+    RowCapture, SUPERSAMPLE_OFFSETS, capture_row, encode_tile, octahedral_direction, sample_angle,
 };
 use super::capture_bounds::{HELD_DEPTH_SLACK_M, Held, nearest_held};
 use super::capture_exclusion::{CONTACT_TOLERANCE_M, RayOutcome};
@@ -75,7 +74,10 @@ pub(super) fn only_probe(probes: &[PlacedProbe]) -> &PlacedProbe {
 
 /// The mip a fixture texture (one texel per map unit) reads at `distance`.
 fn wall_lod(distance: f32) -> f32 {
-    (distance * sample_angle(TILE_INTERIOR) / 0.0254).max(1.0).log2().round()
+    (distance * sample_angle(TILE_INTERIOR) / 0.0254)
+        .max(1.0)
+        .log2()
+        .round()
 }
 
 // Directions through the pillar's body read the wall behind it,

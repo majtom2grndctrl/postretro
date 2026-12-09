@@ -48,9 +48,7 @@ pub(crate) use record::PatchRays;
 #[cfg(test)]
 pub(crate) use record::ProbeSampleKey;
 #[cfg(test)]
-pub(crate) use record::{
-    PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord,
-};
+pub(crate) use record::{PATCH_KEY_BYTES, PROBE_KEY_BYTES, PatchSampleKey, RayRecord};
 #[cfg(test)]
 pub(crate) use resolved::RESOLVED_KIND;
 #[cfg(test)]

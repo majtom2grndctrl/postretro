@@ -3,10 +3,10 @@
 
 use super::*;
 use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
-use postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION;
 use postretro_level_format::octahedral::{
     encode_unquantized_uv, irradiance_interior_texel_direction,
 };
+use postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION;
 
 /// The capture's texel directions are the SH atlas's: at each texel centre
 /// the inverse mapping returns `irradiance_interior_texel_direction`, and
@@ -21,8 +21,7 @@ fn capture_directions_follow_the_sh_atlas_mapping() {
             REFLECTION_PROBE_TILE_DIMENSION,
             REFLECTION_PROBE_TILE_BORDER,
         ));
-        let centre =
-            octahedral_direction((x as f32 + 0.5) / interior, (y as f32 + 0.5) / interior);
+        let centre = octahedral_direction((x as f32 + 0.5) / interior, (y as f32 + 0.5) / interior);
         assert!((centre - expected).length() < 1e-5, "({x}, {y})");
         for [dx, dy] in SUPERSAMPLE_OFFSETS {
             let d = octahedral_direction(

@@ -7,8 +7,8 @@
 //! slot maps on the CPU, checked after every write. The GPU half (a settled
 //! capture equal to the all-resident one) is `capture::probe_stream_heavy_tests`.
 //!
-//! Compile the map per its README (`prl-build --glossy-reflections`, about
-//! 15–18 min cold), then run
+//! Compile the map per its README (`prl-build`, glossy reflections on by
+//! default, about 15–18 min cold), then run
 //! `GLOSSY_STRESS_PRL=<absolute path to stress-warren-mini-glossy.prl>
 //! cargo test -p postretro-engine --bin postretro-engine -- --ignored stress_heavy_tests --nocapture`.
 //! See: context/lib/rendering_pipeline.md §4

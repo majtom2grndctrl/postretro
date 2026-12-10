@@ -1,6 +1,6 @@
 //! Reflection-probe capture stage (PRL id 54): place authored and derived
-//! probes over up-facing fluid faces and, behind `--glossy-reflections`,
-//! glossy world faces of every facing; capture each probe's static world
+//! probes over up-facing fluid faces and, unless `--no-glossy-reflections`
+//! opts out, glossy world faces of every facing; capture each probe's static world
 //! into an octahedral colour tile and a distance tile.
 //! See: context/lib/resource_management.md §5 · build_pipeline.md §Compiler pipeline, §Build Cache
 

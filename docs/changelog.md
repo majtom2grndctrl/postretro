@@ -60,12 +60,23 @@ someone holding the previous version's bundle takes.
 7. **Rebuild levels you built with an earlier `prl-build`.** The
    reflection-probe section's version changed, and the engine refuses the old
    one with an error that names the section and asks for a rebuild.
+8. **Drop `--glossy-reflections` from scripts and commands that pass it.**
+   `prl-build` now refuses it as an unknown flag. Glossy reflections are on by
+   default, so delete the flag; to build without them, pass
+   `--no-glossy-reflections` instead.
 
 ### Added
 
 - Water reflection probes stream. A level may keep more probes than the old
   limit of 256 per level, as long as each room's reachable set of probes fits
   the pool. A reflection that loads during play fades in.
+- Glossy world-face reflections, on by default. Floors, walls, ceilings and
+  slopes whose material is glossy (some texel with `_s` above 0 and `_p` above
+  exponent 8) reflect the room, fading out between 18 and 24 m from the
+  camera. Probes are placed for you, or in a `reflection_volume`, and stream
+  as water's do. `prl-build --no-glossy-reflections` opts out, and the
+  `--glossy-reflections` flag is removed. See "Glossy reflections" in
+  `docs/level_design.md`.
 - Attack modes: `defineAttackMode` declares a configuration a weapon offers,
   such as semi, burst and auto, or shock and corrosive. A weapon lists its
   modes in `modes` and may set `defaultMode`, `modeSwitchMs` and

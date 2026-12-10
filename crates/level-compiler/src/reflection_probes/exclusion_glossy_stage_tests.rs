@@ -40,7 +40,7 @@ const MONUMENT: [([f64; 3], [f64; 3]); 3] = [
 ];
 
 /// The capture-exclusion room with a glossy floor, the monument on it, and
-/// `--glossy-reflections` on.
+/// glossy reflections on.
 fn monument_room() -> CaptureFixture {
     let mut world = textured_room();
     // The room's floor slab is its first brush: make it glossy.

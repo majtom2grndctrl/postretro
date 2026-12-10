@@ -155,7 +155,8 @@ pub(super) struct Extras {
     pub emissive_volumes: Vec<postretro_level_format::emissive::EmissiveVolumeRecord>,
     /// Id 62, when the room has an area light.
     pub area_glow: Option<postretro_level_format::area_glow::AreaGlowSection>,
-    /// `prl-build --glossy-reflections`.
+    /// Glossy reflections: off here unless a test turns them on, as
+    /// `prl-build --no-glossy-reflections` builds; `prl-build`'s default is on.
     pub glossy_reflections: bool,
 }
 

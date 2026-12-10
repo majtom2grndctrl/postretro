@@ -67,9 +67,9 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// light's glow, `_glow` keying this stage and no lighting bake.
     pub area_glow: Option<&'a AreaGlowSection>,
     pub prm_root: &'a Path,
-    /// `prl-build --glossy-reflections`: glossy world faces take probes,
-    /// derived or authored. Off, every map bakes as it did before glossy
-    /// placement, its glossy materials included.
+    /// On by default in `prl-build`: glossy world faces take probes, derived
+    /// or authored. Off (`--no-glossy-reflections`), every map bakes as it did
+    /// before glossy placement, its glossy materials included.
     pub glossy_reflections: bool,
     /// The most probes placement keeps on a level without a usable id 51:
     /// `LEVEL_PROBE_CAP`, the whole-resident limit; tests lower it.

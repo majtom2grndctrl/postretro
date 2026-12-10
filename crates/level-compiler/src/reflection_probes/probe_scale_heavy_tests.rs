@@ -51,8 +51,8 @@ fn scratch_content(root: &Path, map: &str) -> PathBuf {
     copy
 }
 
-/// One in-process build of `map` over `<root>/cache` at `workers`: the
-/// probe stage's section as it returned it, and the cache it used.
+/// One in-process build of `map` over `<root>/cache` at `workers`, glossy
+/// reflections on (the default): the probe stage's section as it returned it, and the cache it used.
 fn build(root: &Path, map: &Path, workers: usize) -> (TappedSection, StageCache) {
     let path = |name: &str| root.join(name).to_string_lossy().into_owned();
     let argv = vec![
@@ -63,7 +63,6 @@ fn build(root: &Path, map: &Path, workers: usize) -> (TappedSection, StageCache)
         path("out.prl"),
         "--cache-dir".to_owned(),
         path("cache"),
-        "--glossy-reflections".to_owned(),
         "--jobs".to_owned(),
         workers.to_string(),
     ];

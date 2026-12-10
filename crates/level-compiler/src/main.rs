@@ -2813,15 +2813,33 @@ mod tests {
         assert!(release.whole_load_sh && release.release);
     }
 
-    // The glossy gate stays off unless named; no other flag implies it.
+    // Glossy reflections are on unless opted out; no other flag turns them
+    // off, and `--release` keeps them.
     #[test]
-    fn glossy_reflections_is_off_by_default_and_only_the_flag_sets_it() {
+    fn glossy_reflections_is_on_by_default_and_only_the_opt_out_clears_it() {
         let parse =
             |args: &[&str]| parse_args_from(args.iter().map(|arg| (*arg).to_owned())).unwrap();
-        assert!(!parse(&["input.map"]).glossy_reflections);
-        assert!(!parse(&["input.map", "--release"]).glossy_reflections);
-        assert!(parse(&["input.map", "--glossy-reflections"]).glossy_reflections);
-        assert!(help_text().contains("--glossy-reflections"));
+        assert!(parse(&["input.map"]).glossy_reflections);
+        assert!(parse(&["input.map", "--release"]).glossy_reflections);
+        assert!(!parse(&["input.map", "--no-glossy-reflections"]).glossy_reflections);
+        let release = parse(&["input.map", "--release", "--no-glossy-reflections"]);
+        assert!(!release.glossy_reflections && release.release);
+        assert!(help_text().contains("--no-glossy-reflections"));
+    }
+
+    // The removed opt-in has no compatibility shim: it fails as any unknown
+    // flag does.
+    #[test]
+    fn parse_args_rejects_removed_glossy_reflections_flag() {
+        let error = parse_args_from(
+            vec!["input.map".to_string(), "--glossy-reflections".to_string()].into_iter(),
+        )
+        .expect_err("the removed opt-in has no compatibility shim");
+        assert!(
+            error
+                .to_string()
+                .contains("unexpected argument: --glossy-reflections")
+        );
     }
 
     #[test]

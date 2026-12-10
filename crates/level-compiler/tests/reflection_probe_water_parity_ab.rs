@@ -6,7 +6,8 @@
 //! (the build's `-v` log, filtered or whole) per water map:
 //! - `POSTRETRO_WATER_PARITY_BEFORE_DIR`: the pre-branch compiler's (`prl-build` at `8dda8a34a`;
 //!   id 54 version 2, five lobes);
-//! - `POSTRETRO_WATER_PARITY_AFTER_DIR`: this compiler's, built with `--glossy-reflections`.
+//! - `POSTRETRO_WATER_PARITY_AFTER_DIR`: this compiler's, built with glossy reflections on (the
+//!   default).
 //!
 //! A water map is one whose source holds a `fluid_volume`. A missing PRL or log fails the test,
 //! so a green run always means every water map was compared. Probes are matched by the fluid

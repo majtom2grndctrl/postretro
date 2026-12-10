@@ -1,4 +1,4 @@
-// Glossy world faces of every facing behind `--glossy-reflections`: derived and authored probes on walls, ceilings and slopes, their captures and shares.
+// Glossy world faces of every facing, on unless `--no-glossy-reflections`: derived and authored probes on walls, ceilings and slopes, their captures and shares.
 // See: context/lib/resource_management.md §5.1, §5.4 · testing_guide.md §3
 
 use std::collections::HashMap;

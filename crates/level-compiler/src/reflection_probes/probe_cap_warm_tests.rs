@@ -248,7 +248,7 @@ fn with_step(text: &str) -> String {
 }
 
 // W14, both halves, heavy: glossy-reflections-test with glossy reflections
-// on. Its id 51 is usable, so the per-cell fit is the limit: under a world
+// on, the default. Its id 51 is usable, so the per-cell fit is the limit: under a world
 // ceiling one below the base's world bound, the worst camera cell, whose
 // world set holds every probe, drops the smallest world-only probe. Over
 // one cache: the base at the default ceilings, then the step (a brush edit
@@ -262,7 +262,8 @@ fn glossy_map_brush_edit_and_lowered_cap_build_warm_equal_to_cold() {
     let base = std::fs::read_to_string(&map).unwrap();
     let stepped = with_step(&base);
     let logs = LogCapture::start();
-    let glossy = ["--glossy-reflections"];
+    // Glossy reflections are on by default.
+    let glossy: [&str; 0] = [];
     let run = |case: &str, text: &str, limit: Limit| {
         std::fs::write(&map, text).unwrap();
         let started = Instant::now();

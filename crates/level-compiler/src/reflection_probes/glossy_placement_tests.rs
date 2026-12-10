@@ -1,4 +1,4 @@
-// Glossy floor placement behind `--glossy-reflections`: the gate, derived floor probes and their self-transparent capture.
+// Glossy floor placement, on unless `--no-glossy-reflections`: the gate, derived floor probes and their self-transparent capture.
 // See: context/lib/resource_management.md §5.4 · testing_guide.md §3
 
 use std::collections::HashMap;

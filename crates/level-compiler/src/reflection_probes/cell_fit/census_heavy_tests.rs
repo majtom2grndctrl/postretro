@@ -1,4 +1,4 @@
-// Probe-fit census runner, heavy: for each map in `POSTRETRO_PROBE_FIT_CENSUS_MAPS` (comma-separated absolute `.map` paths), an in-process build with `--glossy-reflections`, the level cap and the class ceilings raised, stopped after placement, then the census as markdown on stdout.
+// Probe-fit census runner, heavy: for each map in `POSTRETRO_PROBE_FIT_CENSUS_MAPS` (comma-separated absolute `.map` paths), an in-process build with glossy reflections on (the default), the level cap and the class ceilings raised, stopped after placement, then the census as markdown on stdout.
 // The probe stage files its placement and captures no tile; every other stage runs as production. `POSTRETRO_PROBE_FIT_CENSUS_WORK` names a directory kept between runs (cache, baked materials, output); `POSTRETRO_PROBE_FIT_CENSUS_JOBS` sets the worker count (default 6), else a temporary one. `#[ignore]`d; run on demand with
 // `POSTRETRO_PROBE_FIT_CENSUS_MAPS=<abs.map,…> nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored probe_fit_census --nocapture --test-threads=1`
 // See: context/lib/resource_management.md §5.3
@@ -40,7 +40,6 @@ fn place(map: &Path, work: &Path) -> Option<FitCensusInputs> {
         path("out.prl"),
         "--cache-dir".to_owned(),
         path("cache"),
-        "--glossy-reflections".to_owned(),
         "--jobs".to_owned(),
         workers().to_string(),
     ];

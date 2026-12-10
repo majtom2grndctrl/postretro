@@ -175,7 +175,8 @@ pub(super) struct CaptureFixture {
     pub alpha_lights: AlphaLightsSection,
     pub chunk_list: ChunkLightListSection,
     pub weight_maps: Option<AnimatedLightWeightMapsSection>,
-    /// `prl-build --glossy-reflections`: off unless a test turns it on.
+    /// Glossy reflections: off here unless a test turns them on, as
+    /// `prl-build --no-glossy-reflections` builds; `prl-build`'s default is on.
     pub glossy_reflections: bool,
 }
 

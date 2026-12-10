@@ -227,8 +227,9 @@ fn tile_size_round_trip() {
     assert_eq!(bytes(&back), bytes(&at(128, None)));
 }
 
-// AC 15, gate half: toggling `--glossy-reflections` misses every entry,
-// even where placement is unchanged; each build equals cold.
+// AC 15, gate half: toggling glossy reflections (`--no-glossy-reflections`)
+// misses every entry, even where placement is unchanged; each build equals
+// cold.
 #[test]
 fn glossy_gate_misses_all() {
     let mut room = every_term_room();

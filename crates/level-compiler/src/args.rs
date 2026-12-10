@@ -105,12 +105,12 @@ pub(crate) struct Args {
     /// folds it, and `--release` does not imply it.
     pub(crate) whole_load_sh: bool,
     /// When true, glossy world faces of every facing take reflection probes,
-    /// derived or claimed by a `reflection_volume` (id 54 world bindings). Off
-    /// by default until the gate lifts (`resource_management.md` §5.4 Gate).
-    /// Without it id 54 keeps the pre-glossy shape: −Y share zero, water tiles
-    /// at mip 0 only, no world class and no world binding; the relation, pool
-    /// bounds and reflection distance are still written. A probe-stage input,
-    /// so it keys that stage.
+    /// derived or claimed by a `reflection_volume` (id 54 world bindings). On
+    /// by default; `--no-glossy-reflections` sets it false, and then only water
+    /// binds probes and id 54 keeps the pre-glossy shape: −Y share zero, water
+    /// tiles at mip 0 only, no world class and no world binding; the relation,
+    /// pool bounds and reflection distance are still written. A probe-stage
+    /// input, so it keys that stage.
     pub(crate) glossy_reflections: bool,
     /// The reflection-probe cap placement keeps within on a level without a
     /// usable id 51: the format's `LEVEL_PROBE_CAP`. No flag sets it; an
@@ -241,7 +241,7 @@ pub(crate) fn help_text() -> String {
          --bake-fidelity <low|high> Interactive mover lighting fidelity: low is fast and the Build Summary marks each mover it shortens; high bakes every mover as --release does; not allowed with --release, which always bakes high (default: low)\n    \
          --uncompressed-irradiance  Store the lightmap irradiance atlas uncompressed as Rgba16Float instead of BC6H — larger; for debugging/quality comparison (default: off, BC6H)\n    \
          --whole-load-sh            Write the SH bodies of ids 27/34/35/41/45 beside id 50 so POSTRETRO_SH_STREAMING=off can load the level; larger, a dev and test seam (default: off, streaming reads only their metadata)\n    \
-         --glossy-reflections       Give glossy world faces reflection probes: floors, walls, ceilings and slopes, derived or in a reflection_volume. A material reflects only where some texel has `_s` above 0 and `_p` sharpness above exponent {glossy_floor}; a dev seam until large-map probe support lands (default: off, only water binds probes)\n    \
+         --no-glossy-reflections    Give no glossy world face a reflection probe: only water binds probes, and id 54 keeps its pre-glossy shape. By default glossy floors, walls, ceilings and slopes take probes, derived or in a reflection_volume; a material reflects only where some texel has `_s` above 0 and `_p` sharpness above exponent {glossy_floor} (default: off, glossy faces reflect)\n    \
          --reflection-probe-tile <N> Reflection probe tile edge in texels: {probe_tiles} (default: {probe_tile}). Interactive and --release builds both honour it\n    \
          --probe-depth-tile-cap <N> Probe depth tiles (id 59's and the movers' live tiles together) a level may hold, at most {probe_depth_tile_max}; lower only to test the tile trim and range error (default: {probe_depth_tile_max})\n    \
          --mover-payload-resident-bar <SIZE> Bytes of each mover probe channel payload block kept resident in id 57 before it streams with id 50's cells, at most {mover_payload_bar}; lower only to test streamed placement (default: {mover_payload_bar})\n    \
@@ -342,7 +342,7 @@ where
     let mut quality_flag_supplied = false;
     let mut uncompressed_irradiance = false;
     let mut whole_load_sh = false;
-    let mut glossy_reflections = false;
+    let mut glossy_reflections = true;
     let mut reflection_probe_tile = ProbeTile::DEFAULT;
     let mut reflection_probe_cache_max_bytes = cache::DEFAULT_PROBE_MAX_BYTES;
     let mut probe_depth_tile_cap = postretro_level_format::probe_depth_tiles::MAX_PROBE_DEPTH_TILES;
@@ -512,8 +512,8 @@ where
             "--whole-load-sh" => {
                 whole_load_sh = true;
             }
-            "--glossy-reflections" => {
-                glossy_reflections = true;
+            "--no-glossy-reflections" => {
+                glossy_reflections = false;
             }
             "--reflection-probe-cache-max-size" => {
                 let size_str = flag_value(&mut args, "--reflection-probe-cache-max-size")?;

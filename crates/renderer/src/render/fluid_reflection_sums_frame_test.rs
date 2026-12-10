@@ -632,7 +632,7 @@ fn readback_lights(
 // cap. One face binds probe 0; every other probe is undrawn.
 #[test]
 fn every_installed_probes_sums_match_the_cpu_reference_on_consecutive_frames() {
-    use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+    use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
     use postretro_render_cpu::fluid_surface::reflection::FLUID_PROBE_SUMS_WORKGROUP_WIDTH;
     let test = "every_installed_probes_sums_match_the_cpu_reference_on_consecutive_frames";
     let Some(mut renderer) = renderer(test) else {
@@ -646,7 +646,7 @@ fn every_installed_probes_sums_match_the_cpu_reference_on_consecutive_frames() {
     for probe_count in [
         1,
         FLUID_PROBE_SUMS_WORKGROUP_WIDTH as usize + 1,
-        MAX_REFLECTION_PROBES,
+        LEVEL_PROBE_CAP,
     ] {
         let level = SumsLevel {
             roster: roster.clone(),

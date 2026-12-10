@@ -6,7 +6,7 @@
 
 use glam::{Vec2, Vec3, Vec4};
 use postretro_level_format::octahedral::encode_unquantized_uv;
-use postretro_level_format::reflection_probes::ReflectionProbeRecord;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
 
 use super::fog::fog_proximity;
 use super::reflection_search::reflection_search;
@@ -21,7 +21,7 @@ use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 #[cfg(test)]
 use postretro_level_format::reflection_probes::{
-    MAX_REFLECTION_PROBES, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
+    LEVEL_PROBE_CAP, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
     ReflectionProbeLightShare, ReflectionProbesSection, reflection_probe_lobe_weights,
 };
 
@@ -42,7 +42,7 @@ use super::reflection_probe_gate::{
 pub use super::reflection_probe_table::{
     FLUID_PROBE_LIGHT_STRIDE, FLUID_PROBE_SHARE_WORDS, FLUID_PROBE_STRIDE, FLUID_PROBE_TABLE_BYTES,
     FLUID_PROBE_TABLE_HEADER_BYTES, FluidProbeGpu, FluidProbeLightGpu, FluidProbeTableHeader,
-    pack_probe_table, pack_unorm10x3,
+    pack_probe_table, pack_unorm10x3, probe_class_first_mip,
 };
 
 // The shader mirrors each reference function below, `reflection_fragment`
@@ -326,13 +326,16 @@ pub fn reflection_fragment(
         Vec3::from(probe.box_max),
         Vec3::from(probe.capture_point),
         tile,
-        |uv| distance(probe.layer, uv),
+        |uv| distance(probe.water_tile, uv),
     );
     // The sums pass's output for this probe this frame, blended toward the
     // lookup: no fragment evaluates a stored light.
-    let sums = reflection_probe_sums(&FluidProbeGpu::pack(probe).lights, lights);
+    let sums = reflection_probe_sums(
+        &FluidProbeGpu::pack(probe, ReflectionProbeClass::Water).lights,
+        lights,
+    );
     let capture = sample(
-        probe.layer,
+        probe.water_tile,
         reflection_tile_uv(search.lookup, tile[0], tile[1]),
     ) * reflection_ratio_from_up_sums(&sums, search.lookup);
     let band = fog_proximity(fragment.camera, fragment.world_position, outward);

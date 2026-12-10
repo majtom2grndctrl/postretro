@@ -14,6 +14,8 @@ use postretro_memory::Family;
 use std::num::NonZeroU64;
 
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
+#[cfg(test)]
+use postretro_level_format::reflection_probes::ReflectionProbeClass;
 use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use postretro_render_cpu::fluid_surface::prepared::{
     PreparedFluidSurfaces, prepare_fluid_surfaces,
@@ -454,18 +456,18 @@ impl FluidTestView<'_> {
         installed._probe_dummies.as_ref().or(self.probes)
     }
 
-    /// The bound probe array's tile width, height and layer count: 1×1 and
-    /// one layer for the dummy.
+    /// The bound water probe array's tile width, height and layer count:
+    /// 1×1 and one layer for the dummy.
     pub(crate) fn probe_array_size(&self) -> Option<wgpu::Extent3d> {
         self.bound_probes()
-            .map(ReflectionProbeResources::array_size)
+            .map(|probes| probes.class(ReflectionProbeClass::Water).array_size())
     }
 
-    /// The bound distance array's tile width, height and layer count: 1×1
-    /// and one layer for the dummy.
+    /// The bound water distance array's tile width, height and layer count:
+    /// 1×1 and one layer for the dummy.
     pub(crate) fn probe_distance_size(&self) -> Option<wgpu::Extent3d> {
         self.bound_probes()
-            .map(ReflectionProbeResources::distance_size)
+            .map(|probes| probes.class(ReflectionProbeClass::Water).distance_size())
     }
 
     /// Parameter-row uploads since install.

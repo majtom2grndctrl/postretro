@@ -6,7 +6,8 @@ use glam::Vec3;
 use log::Level as LogLevel;
 use postretro_level_format::alpha_lights::{AlphaLightsSection, AlphaShadowType};
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_LOBE_COUNT, ReflectionProbesSection, reflection_probe_lobe_weights,
+    REFLECTION_PROBE_LOBE_COUNT, ReflectionProbeClass, ReflectionProbesSection,
+    reflection_probe_lobe_weights,
 };
 use postretro_test_log_capture::LogCapture;
 
@@ -232,9 +233,13 @@ fn lobe_integrals(
     section: &ReflectionProbesSection,
     layer: usize,
 ) -> [[f64; 3]; REFLECTION_PROBE_LOBE_COUNT] {
-    let dimension = section.tile_dimension;
-    let decoded =
-        decode_bc6h_rgb_to_f32_rgba(section.colour_tile(layer, 0), dimension, dimension).unwrap();
+    let dimension = section.water.tile_dimension;
+    let decoded = decode_bc6h_rgb_to_f32_rgba(
+        section.colour_tile(ReflectionProbeClass::Water, layer, 0),
+        dimension,
+        dimension,
+    )
+    .unwrap();
     let mut sums = [[0.0f64; 3]; REFLECTION_PROBE_LOBE_COUNT];
     for y in 0..TILE_INTERIOR {
         for x in 0..TILE_INTERIOR {

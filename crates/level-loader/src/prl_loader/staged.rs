@@ -495,7 +495,11 @@ pub(crate) fn load_prl_staged_from_container(
         &geometry,
         &spatial,
     )?;
-    validate_reflection_probes(entities.reflection_probes.as_ref(), &lighting)?;
+    validate_reflection_probes(
+        entities.reflection_probes.as_ref(),
+        &lighting,
+        spatial.cells.len(),
+    )?;
 
     stage_boundary!();
     sink(HandOut::Final(Box::new(FinalHandOut {

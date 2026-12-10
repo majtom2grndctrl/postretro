@@ -69,9 +69,9 @@ fn two_height_probe(blocked: bool) -> ReflectionProbesSection {
     };
     use postretro_render_cpu::sh_volume::f32_to_f16_bits;
     let mut section = floor_probe_of(true, PROBE_COLOUR);
-    let texel = section.tiles[..8].to_vec();
-    section.tile_dimension = TILE;
-    section.tiles = texel.repeat((TILE * TILE) as usize);
+    let texel = section.world.colour[..8].to_vec();
+    section.world.tile_dimension = TILE;
+    section.world.colour = texel.repeat((TILE * TILE) as usize);
     section.world_bindings = vec![
         ReflectionProbeWorldBinding { face: 0, probe: 0 },
         ReflectionProbeWorldBinding { face: 1, probe: 0 },
@@ -79,7 +79,7 @@ fn two_height_probe(blocked: bool) -> ReflectionProbesSection {
     section.probes[0].box_min = [-20.0, -5.0, -20.0];
     section.probes[0].box_max = [20.0, 10.0, 20.0];
     section.probes[0].capture_point = [-1.5, 0.002, 5.0];
-    section.distances = (0..TILE)
+    section.world.distances = (0..TILE)
         .flat_map(|y| (0..TILE).map(move |x| (x, y)))
         .flat_map(|(x, y)| {
             let [ix, iy] = irradiance_tile_source_texel(x, y, TILE, 1);

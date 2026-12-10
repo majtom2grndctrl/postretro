@@ -1582,17 +1582,16 @@ fn a_zero_opacity_fog_free_fluid_draws_only_where_a_face_binds_a_probe() {
         ReflectionProbeRecord, ReflectionProbesSection,
     };
     let probes = ReflectionProbesSection {
-        tile_dimension: 4,
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
-        colour_mip_count: 1,
         world_bindings: Vec::new(),
         probes: vec![ReflectionProbeRecord {
             source_entity: 1,
             box_min: [0.0; 3],
             box_max: [5.0; 3],
             capture_point: [0.5, 1.002, 0.5],
-            layer: 0,
+            water_tile: 0,
+            world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         // Only volume 1's face binds.
@@ -1601,10 +1600,21 @@ fn a_zero_opacity_fog_free_fluid_draws_only_where_a_face_binds_a_probe() {
             face: 0,
             probe: 0,
         }],
-        tiles: vec![0; 16],
         distance_format:
             postretro_level_format::reflection_probes::REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(1, 4),
+        water: postretro_level_format::reflection_probes::ReflectionProbeClassTiles {
+            tile_dimension: 4,
+            colour_mip_count: 1,
+            colour: vec![0; 16],
+            distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
+                1, 4,
+            ),
+        },
+        world: postretro_level_format::reflection_probes::ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES,
+        relation: postretro_level_format::reflection_probes::ReflectionProbeRelation::default(),
     };
     for (section, expected) in [(None, Vec::<u32>::new()), (Some(probes), vec![1])] {
         let mut app = test_app();

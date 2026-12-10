@@ -5,7 +5,7 @@
 
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
 use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 
 use super::reflection::{FLUID_REFLECTION_NO_PROBE, fill_probe_indices, usable_probe_section};
 use super::{FluidGridLattice, FluidSurfaceMesh, pack_fluid_surfaces};
@@ -20,22 +20,26 @@ pub enum ProbeArrayFormat {
     Rgba16Float,
 }
 
-/// The probe array format for `section`'s colour tiles, or `None` when the
-/// array cannot upload them (a BC6H tile edge must be a multiple of 4).
+/// The probe array format for `section`'s colour tiles, both classes', or
+/// `None` when an array cannot upload them (a BC6H tile edge must be a
+/// multiple of 4 in every class holding a tile).
 pub fn probe_array_format(section: &ReflectionProbesSection) -> Option<ProbeArrayFormat> {
+    let edges_whole_blocks = ReflectionProbeClass::ALL.iter().all(|&class| {
+        section.tile_count(class) == 0
+            || section.class_tiles(class).tile_dimension.is_multiple_of(4)
+    });
     match section.atlas_format {
-        IRRADIANCE_FORMAT_BC6H if section.tile_dimension.is_multiple_of(4) => {
-            Some(ProbeArrayFormat::Bc6hRgbUfloat)
-        }
+        IRRADIANCE_FORMAT_BC6H if edges_whole_blocks => Some(ProbeArrayFormat::Bc6hRgbUfloat),
         IRRADIANCE_FORMAT_RGBA16F => Some(ProbeArrayFormat::Rgba16Float),
         _ => None,
     }
 }
 
 /// The section whose probes the renderer installs: the usable one (some
-/// probe within the cap, a tile dimension and border the decoder accepts,
-/// one probe per layer, a tile format the array uploads, colour and distance
-/// payloads matching the header) with an uploadable array format. The loader
+/// probe within the cap, each class's tile dimension and border the decoder
+/// accepts, one probe per layer of its class, a tile format the arrays
+/// upload, colour and distance regions matching the header) with an
+/// uploadable array format. The loader
 /// refuses anything else; a hand-built section that slips past is dropped
 /// whole and reflects nothing rather than failing texture creation. The draw
 /// predicate's bound face reads the same usable answer, and install feeds

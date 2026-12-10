@@ -1,7 +1,7 @@
 // Stable-identity ties in the capture: a re-save that reverses brush and side order moves no probe's tiles.
 // See: context/lib/build_pipeline.md §Build Cache (Stable identity) · resource_management.md §5.2 (Exclusion: Ties)
 
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 
 use super::capture_exclusion_test_fixtures::{
     CaptureFixture, FLOOR_TEXTURE, PILLAR_MAX, PILLAR_MIN, PILLAR_TEXTURE, ROOM_MAX, ROOM_MIN,
@@ -134,11 +134,13 @@ fn a_reversed_resave_captures_the_same_tiles() {
     assert_eq!(a.probes.len(), 1);
     assert_eq!(a.probes[0].capture_point, b.probes[0].capture_point);
     assert!(
-        a.colour_tile(0, 0) == b.colour_tile(0, 0),
+        a.colour_tile(ReflectionProbeClass::Water, 0, 0)
+            == b.colour_tile(ReflectionProbeClass::Water, 0, 0),
         "colour tile moved"
     );
     assert!(
-        a.distance_tile(0) == b.distance_tile(0),
+        a.distance_tile(ReflectionProbeClass::Water, 0)
+            == b.distance_tile(ReflectionProbeClass::Water, 0),
         "distance tile moved"
     );
     assert_eq!(a.probes[0].lights, b.probes[0].lights);

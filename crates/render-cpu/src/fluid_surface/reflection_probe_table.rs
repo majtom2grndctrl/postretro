@@ -3,8 +3,9 @@
 
 use bytemuck::{Pod, Zeroable};
 use postretro_level_format::reflection_probes::{
-    MAX_REFLECTION_PROBES, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
-    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbesSection,
+    LEVEL_PROBE_CAP, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
+    REFLECTION_PROBE_NO_TILE, REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass,
+    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbesSection, WATER_PROBE_CEILING,
 };
 
 use super::reflection_probe_gate::usable_probe_section;
@@ -26,6 +27,7 @@ pub struct FluidProbeLightGpu {
 
 /// One probe as the shader's `FluidProbe` reads it: three `vec4` (box min,
 /// box max, capture point with its array layer in `w`), then its K entries.
+/// The layer is the probe's tile in the table's class.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct FluidProbeGpu {
@@ -34,19 +36,26 @@ pub struct FluidProbeGpu {
     pub box_max: [f32; 3],
     _pad1: u32,
     pub capture_point: [f32; 3],
-    /// Array layer of the probe's tile.
+    /// Array layer of the probe's tile in the table's class, or
+    /// `REFLECTION_PROBE_NO_TILE` where it holds none (no face of that class
+    /// binds it, so no fragment reads it).
     pub layer: u32,
     pub lights: [FluidProbeLightGpu; REFLECTION_PROBE_LIGHTS_PER_PROBE],
 }
 
-/// The table's leading `vec4<u32>`: the tile layout every probe shares.
+/// The table's leading `vec4<u32>`: the tile layout every probe of its
+/// class shares.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct FluidProbeTableHeader {
+    /// The class's tile edge, border included.
     pub tile_dimension: u32,
     pub tile_border: u32,
     pub probe_count: u32,
-    _pad: u32,
+    /// The authored colour mip the class's mip 0 holds: 0 for water, the
+    /// minimum blur for the world-face class, whose blur selection runs
+    /// against the authored mip 0 and reads this many mips lower.
+    pub first_mip: u32,
 }
 
 /// Byte stride of one [`FluidProbeLightGpu`].
@@ -55,10 +64,10 @@ pub const FLUID_PROBE_LIGHT_STRIDE: usize = 48;
 pub const FLUID_PROBE_STRIDE: usize = 240;
 /// Byte size of the table's header.
 pub const FLUID_PROBE_TABLE_HEADER_BYTES: usize = 16;
-/// The whole share table, laid out at the probe cap: one uniform binding,
-/// written once at install.
+/// The whole share table, laid out at the level cap and indexed by level
+/// probe id: one uniform binding, written once at install.
 pub const FLUID_PROBE_TABLE_BYTES: usize =
-    FLUID_PROBE_TABLE_HEADER_BYTES + MAX_REFLECTION_PROBES * FLUID_PROBE_STRIDE;
+    FLUID_PROBE_TABLE_HEADER_BYTES + LEVEL_PROBE_CAP * FLUID_PROBE_STRIDE;
 
 const _: () = assert!(std::mem::size_of::<FluidProbeLightGpu>() == FLUID_PROBE_LIGHT_STRIDE);
 const _: () = assert!(std::mem::size_of::<FluidProbeGpu>() == FLUID_PROBE_STRIDE);
@@ -66,11 +75,13 @@ const _: () =
     assert!(std::mem::size_of::<FluidProbeTableHeader>() == FLUID_PROBE_TABLE_HEADER_BYTES);
 // Uniform-address-space array elements stride by whole vec4.
 const _: () = assert!(FLUID_PROBE_STRIDE.is_multiple_of(16));
-// The cap fits the portable array-layer floor, and the table at the cap fits
-// one 64 KiB uniform binding (the WebGPU default and D3D's constant-buffer
-// ceiling).
-const _: () = assert!(MAX_REFLECTION_PROBES <= 256);
+// The cap fits the portable array-layer floor, and the table at the cap, and
+// the water table at the water pool's ceiling, each fit one 64 KiB uniform
+// binding (the WebGPU default and D3D's constant-buffer ceiling).
+const _: () = assert!(LEVEL_PROBE_CAP <= 256);
 const _: () = assert!(FLUID_PROBE_TABLE_BYTES <= 64 * 1024);
+const _: () =
+    assert!(FLUID_PROBE_TABLE_HEADER_BYTES + WATER_PROBE_CEILING * FLUID_PROBE_STRIDE <= 64 * 1024);
 
 /// RGB in [0, 1] as three 10-bit unorm fields, red lowest. Non-finite
 /// channels pack as 0, so a NaN share never reaches the shader.
@@ -100,39 +111,53 @@ impl FluidProbeLightGpu {
 }
 
 impl FluidProbeGpu {
-    pub fn pack(probe: &ReflectionProbeRecord) -> Self {
+    /// `probe`'s row in `class`'s table: its layer is its tile there.
+    pub fn pack(probe: &ReflectionProbeRecord, class: ReflectionProbeClass) -> Self {
         Self {
             box_min: probe.box_min,
             _pad0: 0,
             box_max: probe.box_max,
             _pad1: 0,
             capture_point: probe.capture_point,
-            layer: probe.layer,
+            layer: probe.tile(class).unwrap_or(REFLECTION_PROBE_NO_TILE),
             lights: probe.lights.map(|share| FluidProbeLightGpu::pack(&share)),
         }
     }
 }
 
-/// The share table's bytes, [`FLUID_PROBE_TABLE_BYTES`] long: header, then
-/// every probe in record order, zeros past the last. No section packs all
-/// zeros, which no fragment reads, since every probe index is then
-/// [`FLUID_REFLECTION_NO_PROBE`].
-pub fn pack_probe_table(section: Option<&ReflectionProbesSection>) -> Vec<u8> {
+/// The authored colour mip `class`'s mip 0 holds.
+pub fn probe_class_first_mip(class: ReflectionProbeClass) -> u32 {
+    match class {
+        ReflectionProbeClass::Water => 0,
+        ReflectionProbeClass::World => REFLECTION_PROBE_WORLD_FIRST_MIP,
+    }
+}
+
+/// `class`'s share table bytes, [`FLUID_PROBE_TABLE_BYTES`] long: header,
+/// then every probe in record order (indexed by level probe id), zeros past
+/// the last. Both classes' tables carry every probe's box, capture point and
+/// lights alike; only the header's tile layout and each row's layer differ.
+/// No section packs all zeros, which no fragment reads, since every probe
+/// index is then [`FLUID_REFLECTION_NO_PROBE`].
+pub fn pack_probe_table(
+    section: Option<&ReflectionProbesSection>,
+    class: ReflectionProbeClass,
+) -> Vec<u8> {
     let mut bytes = vec![0u8; FLUID_PROBE_TABLE_BYTES];
     let Some(section) = usable_probe_section(section) else {
         return bytes;
     };
     let header = FluidProbeTableHeader {
-        tile_dimension: section.tile_dimension,
+        tile_dimension: section.class_tiles(class).tile_dimension,
         tile_border: section.tile_border,
         probe_count: section.probes.len() as u32,
-        _pad: 0,
+        first_mip: probe_class_first_mip(class),
     };
     bytes[..FLUID_PROBE_TABLE_HEADER_BYTES].copy_from_slice(bytemuck::bytes_of(&header));
     for (index, probe) in section.probes.iter().enumerate() {
         let start = FLUID_PROBE_TABLE_HEADER_BYTES + index * FLUID_PROBE_STRIDE;
         bytes[start..start + FLUID_PROBE_STRIDE]
-            .copy_from_slice(bytemuck::bytes_of(&FluidProbeGpu::pack(probe)));
+            .copy_from_slice(bytemuck::bytes_of(&FluidProbeGpu::pack(probe, class)));
     }
     bytes
 }

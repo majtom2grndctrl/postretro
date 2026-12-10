@@ -6,7 +6,7 @@
 
 use glam::{Mat4, UVec2, Vec3};
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeWorldBinding,
+    REFLECTION_PROBE_TILE_DIMENSION, REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeWorldBinding,
     reflection_probe_full_colour_mip_count, reflection_probe_zero_distances,
 };
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
@@ -900,28 +900,38 @@ fn a_level_without_an_up_facing_glossy_face_takes_no_floor_layer() {
 }
 
 // The floor blur matches the probe term the section's own header sets: the
-// march's uniform carries α₀ from id 54's tile dimension and its colour mip
-// count, for a 64² and a 256² capture with full chains and a one-mip 128²
-// section (whose probe term reads mip 0 alone), at each floor tier. The
-// march binds no probe array, so the header reaches it through the uniform
-// alone.
+// march's uniform carries α₀ from the world-face class's tile dimension, its
+// colour mip count and the authored mip its mip 0 holds, for 64², 128² and
+// 256² captures with full chains (each the authored chain's own blur, AC 19)
+// and a one-mip world-face class (whose probe term reads its mip 0 alone),
+// at each floor tier. The march binds no probe array, so the header reaches
+// it through the uniform alone.
 #[test]
 fn the_floor_march_blurs_by_the_sections_own_tile_and_mip_count() {
     let Some(mut renderer) = renderer() else {
         return;
     };
-    for (tile, mips) in [
-        (64, reflection_probe_full_colour_mip_count(64)),
-        (256, reflection_probe_full_colour_mip_count(256)),
-        (REFLECTION_PROBE_TILE_DIMENSION, 1),
+    let first = REFLECTION_PROBE_WORLD_FIRST_MIP;
+    let full = |authored: u32| {
+        (
+            authored >> first,
+            reflection_probe_full_colour_mip_count(authored) - first,
+            Some(authored),
+        )
+    };
+    for (tile, mips, authored) in [
+        full(64),
+        full(REFLECTION_PROBE_TILE_DIMENSION),
+        full(256),
+        (REFLECTION_PROBE_TILE_DIMENSION >> first, 1, None),
     ] {
         let mut probes = floor_probe(true);
-        let texel = probes.tiles[..8].to_vec();
+        let texel = probes.world.colour[..8].to_vec();
         let texels: u32 = (0..mips).map(|mip| (tile >> mip).pow(2)).sum();
-        probes.tile_dimension = tile;
-        probes.colour_mip_count = mips;
-        probes.tiles = texel.repeat(texels as usize);
-        probes.distances = reflection_probe_zero_distances(1, tile);
+        probes.world.tile_dimension = tile;
+        probes.world.colour_mip_count = mips;
+        probes.world.colour = texel.repeat(texels as usize);
+        probes.world.distances = reflection_probe_zero_distances(1, tile);
         install_faces(&mut renderer, &room_faces(), &probes);
         set_bucket_material(&mut renderer, 0, FloorMaterial::WHITE_SHARP, true);
         for tier in [Medium, High] {
@@ -933,9 +943,19 @@ fn the_floor_march_blurs_by_the_sections_own_tile_and_mip_count() {
                 .march();
             assert_eq!(
                 march.term_blur,
-                GlossyFloorTermBlur::of_section(tile, mips),
+                GlossyFloorTermBlur::of_class(tile, mips, first),
                 "{tile}² × {mips} at {tier:?}"
             );
+            if let Some(authored) = authored {
+                assert_eq!(
+                    march.term_blur,
+                    GlossyFloorTermBlur::of_section(
+                        authored,
+                        reflection_probe_full_colour_mip_count(authored)
+                    ),
+                    "{authored}² authored at {tier:?}"
+                );
+            }
         }
         renderer.release_level_resources();
     }

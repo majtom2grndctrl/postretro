@@ -1848,17 +1848,16 @@ fn the_install_filter_and_the_bound_face_predicate_agree() {
     };
     use postretro_render_cpu::fluid_surface::reflection::volume_has_bound_face;
     let section = |atlas_format: u32, dimension: u32, tile_bytes: usize| ReflectionProbesSection {
-        tile_dimension: dimension,
         tile_border: 1,
         atlas_format,
-        colour_mip_count: 1,
         world_bindings: Vec::new(),
         probes: vec![ReflectionProbeRecord {
             source_entity: 0,
             box_min: [-1.0; 3],
             box_max: [1.0; 3],
             capture_point: [0.0, 0.002, 0.0],
-            layer: 0,
+            water_tile: 0,
+            world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         fluid_bindings: vec![ReflectionProbeFluidBinding {
@@ -1866,29 +1865,37 @@ fn the_install_filter_and_the_bound_face_predicate_agree() {
             face: 0,
             probe: 0,
         }],
-        tiles: vec![0; tile_bytes],
         distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(1, dimension),
+        water: postretro_level_format::reflection_probes::ReflectionProbeClassTiles {
+            tile_dimension: dimension,
+            colour_mip_count: 1,
+            colour: vec![0; tile_bytes],
+            distances: reflection_probe_zero_distances(1, dimension),
+        },
+        world: postretro_level_format::reflection_probes::ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES,
+        relation: postretro_level_format::reflection_probes::ReflectionProbeRelation::default(),
     };
     let bc6h = section(IRRADIANCE_FORMAT_BC6H, 8, 4 * 16);
     let mut long_distances = bc6h.clone();
-    long_distances.distances.extend([0, 0]);
+    long_distances.water.distances.extend([0, 0]);
     let wide_border = ReflectionProbesSection {
         tile_border: 2,
         ..bc6h.clone()
     };
     let mut layer_past = bc6h.clone();
-    layer_past.probes[0].layer = 1;
+    layer_past.probes[0].water_tile = 1;
     // A colour chain of two mips, 8² then 4², carries both in sequence.
-    let two_mips = |tile_bytes: usize| ReflectionProbesSection {
-        colour_mip_count: 2,
-        tiles: vec![0; tile_bytes],
-        ..bc6h.clone()
+    let two_mips = |tile_bytes: usize| {
+        let mut section = bc6h.clone();
+        section.water.colour_mip_count = 2;
+        section.water.colour = vec![0; tile_bytes];
+        section
     };
-    let no_mips = ReflectionProbesSection {
-        colour_mip_count: 0,
-        ..bc6h.clone()
-    };
+    let mut no_mips = bc6h.clone();
+    no_mips.water.colour_mip_count = 0;
     let cases = [
         ("BC6H two-mip chain", two_mips(4 * 16 + 16), true),
         (
@@ -2242,9 +2249,10 @@ fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
          letray=reflection_above_horizon(reflection_mirror(view,point.normal));\
          letsearch=reflection_search(point.position,ray,Vec3::from(probe.box_min),\
          Vec3::from(probe.box_max),Vec3::from(probe.capture_point),tile,\
-         |uv|distance(probe.layer,uv),);\
-         letsums=reflection_probe_sums(&FluidProbeGpu::pack(probe).lights,lights);\
-         letcapture=sample(probe.layer,reflection_tile_uv(search.lookup,tile[0],tile[1]),)\
+         |uv|distance(probe.water_tile,uv),);\
+         letsums=reflection_probe_sums(\
+         &FluidProbeGpu::pack(probe,ReflectionProbeClass::Water).lights,lights,);\
+         letcapture=sample(probe.water_tile,reflection_tile_uv(search.lookup,tile[0],tile[1]),)\
          *reflection_ratio_from_up_sums(&sums,search.lookup);\
          letband=fog_proximity(fragment.camera,fragment.world_position,outward);\
          letfresnel=reflection_fresnel(view.dot(outward),fragment.reflectivity)*band;\
@@ -6158,8 +6166,10 @@ fn the_sums_ip_fences_hold() {
     assert!(!sums_code.contains("textureStore"));
     assert!(!sums_code.contains("texture_storage"));
 
-    // The capture's records: arrays sampled and copied into only, the share
-    // table uniform-only, every one written once at creation and never again.
+    // The capture's records: arrays sampled and copied into only, each
+    // class's share table a uniform written at creation and never again by
+    // any pass; `COPY_DST` only so residency can later write one slot's row
+    // on that slot's install, from the CPU, never from a shader.
     let probes = code_only(production(include_str!("reflection_probe_resources.rs")));
     assert!(
         probes
@@ -6169,8 +6179,8 @@ fn the_sums_ip_fences_hold() {
         assert!(!probes.contains(widened), "a probe array gains {widened}");
     }
     assert!(probes.contains(
-        "label:Some(\"ReflectionProbeTable\"),contents:&pack_probe_table(section),\
-         usage:wgpu::BufferUsages::UNIFORM,"
+        "label:Some(labels.table),contents:&pack_probe_table(section,class),\
+         usage:wgpu::BufferUsages::UNIFORM|wgpu::BufferUsages::COPY_DST,"
     ));
     assert_eq!(
         probes.matches("TextureUsages::").count(),

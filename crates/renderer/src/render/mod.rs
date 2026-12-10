@@ -339,7 +339,8 @@ pub use model_cache::{
 use promoted_depth_cache::{PromotedDepthCache, PromotedDepthCacheFramePlan};
 pub use reflection_probe_residency::{
     REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_SHARE_TABLE,
-    REFLECTION_PROBE_SUMS, ReflectionProbeResidencyReport,
+    REFLECTION_PROBE_SUMS, REFLECTION_PROBE_WORLD_COLOUR, REFLECTION_PROBE_WORLD_DISTANCE,
+    REFLECTION_PROBE_WORLD_SHARE_TABLE, ReflectionProbeResidencyReport,
 };
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::PlaybackDrainCounters;

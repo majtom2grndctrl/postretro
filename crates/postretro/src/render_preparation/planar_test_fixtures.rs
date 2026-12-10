@@ -205,23 +205,31 @@ fn probes_binding_every_face(volumes: &[EnvironmentVolumeRecord]) -> ReflectionP
         })
         .collect();
     ReflectionProbesSection {
-        tile_dimension: 4,
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
-        colour_mip_count: 1,
         world_bindings: Vec::new(),
         probes: vec![ReflectionProbeRecord {
             source_entity: 0,
             box_min: [-50.0, -1.0, -50.0],
             box_max: [50.0, 10.0, 50.0],
             capture_point: [0.0, 0.01, 0.0],
-            layer: 0,
+            water_tile: 0,
+            world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         fluid_bindings: bindings,
-        tiles: vec![0; 16],
         distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(1, 4),
+        water: postretro_level_format::reflection_probes::ReflectionProbeClassTiles {
+            tile_dimension: 4,
+            colour_mip_count: 1,
+            colour: vec![0; 16],
+            distances: reflection_probe_zero_distances(1, 4),
+        },
+        world: postretro_level_format::reflection_probes::ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES,
+        relation: postretro_level_format::reflection_probes::ReflectionProbeRelation::default(),
     }
 }
 

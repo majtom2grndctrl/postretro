@@ -31,7 +31,7 @@ pub(crate) fn placed_bindings(
             governor: control.governor(),
             log: &PlacementLog::default(),
         },
-        MAX_REFLECTION_PROBES,
+        LEVEL_PROBE_CAP,
     )
     .expect("placement keeps within the cap");
     fluid_bindings(&probes)
@@ -343,6 +343,7 @@ fn bake_or_load_with(
 
     let max_distance = bounds.diagonal() as f32 + 1.0;
     let scene = CaptureScene::of_stage(inputs, tracer, brushes, &references, max_distance)?;
+    // Records price each probe's entry at the widest chain any probe carries.
     let mip_count = colour_mip_count(&probes, inputs.tile);
     // Each probe's keys, summary, derived inputs and records are read only
     // by a build with a cache: `--release` and `--no-cache` touch no probe
@@ -385,7 +386,6 @@ fn bake_or_load_with(
                 &references,
             ),
             inputs.tile,
-            mip_count,
             current,
             admission,
         )
@@ -397,7 +397,6 @@ fn bake_or_load_with(
         &exclusions,
         &references,
         probe_cache.as_ref(),
-        mip_count,
         control,
     )?;
     let CapturedSection {

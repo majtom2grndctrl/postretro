@@ -8,7 +8,7 @@ use super::glossy_facing_tests::{
     GREY, LIT, MATTE_GREY, Quad, glossy, no_water, room_except, scene,
 };
 use super::placement::FaceGeometry;
-use super::tests::{LitFloorRoom, with_inputs};
+use super::tests::{LitFloorRoom, probe_class, with_inputs};
 use super::*;
 use crate::geometry::StableFaceId;
 
@@ -86,7 +86,7 @@ fn placed(room: &LitFloorRoom) -> Vec<ProbeView> {
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            MAX_REFLECTION_PROBES,
+            LEVEL_PROBE_CAP,
         )
         .unwrap();
         let brush_faces = BrushFaces::new(inputs.face_brushes, inputs.brush_volumes.len());
@@ -171,12 +171,14 @@ fn reversed_face_order_keeps_each_glossy_probes_normal_ray_key_and_tiles() {
             .iter()
             .position(|other| other.capture_point == probe.capture_point)
             .unwrap_or_else(|| panic!("probe {i} keeps its capture point"));
+        let (class, ti) = probe_class(&a, i);
+        let (_, tj) = probe_class(&b, j);
         assert!(
-            a.colour_tile(i, 0) == b.colour_tile(j, 0),
+            a.colour_tile(class, ti, 0) == b.colour_tile(class, tj, 0),
             "probe {i}: colour tile moved"
         );
         assert!(
-            a.distance_tile(i) == b.distance_tile(j),
+            a.distance_tile(class, ti) == b.distance_tile(class, tj),
             "probe {i}: distance tile moved"
         );
     }

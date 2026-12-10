@@ -10,9 +10,11 @@ use glam::Vec3;
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
 use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_RGBA16F, f32_to_f16_bits};
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_LIGHTS_PER_PROBE,
-    REFLECTION_PROBE_LOBE_COUNT, ReflectionProbeFluidBinding, ReflectionProbeLightShare,
-    ReflectionProbeRecord, ReflectionProbesSection, reflection_probe_zero_distances,
+    REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_TILE,
+    ReflectionProbeClass, ReflectionProbeClassTiles, ReflectionProbeFluidBinding,
+    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeRelation,
+    ReflectionProbesSection, reflection_probe_zero_distances,
 };
 use postretro_level_format::sh_volume::{AnimationDescriptor, OctahedralShVolumeSection};
 use postretro_level_loader::ShDrainBatch;
@@ -103,7 +105,8 @@ pub(super) fn probe(layer: u32, lights: &[ReflectionProbeLightShare]) -> Reflect
         box_min: [-10.0; 3],
         box_max: [10.0; 3],
         capture_point: [0.0, 0.002, 4.0],
-        layer,
+        water_tile: layer,
+        world_tile: REFLECTION_PROBE_NO_TILE,
         lights: stored,
     }
 }
@@ -136,12 +139,20 @@ pub(super) fn probe_section(
         })
         .collect();
     ReflectionProbesSection {
-        tile_dimension: PROBE_TILE,
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_RGBA16F,
-        colour_mip_count: 1,
+        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        water: ReflectionProbeClassTiles {
+            tile_dimension: PROBE_TILE,
+            colour_mip_count: 1,
+            colour: tiles,
+            distances: reflection_probe_zero_distances(probes.len(), PROBE_TILE),
+        },
+        world: ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
         world_bindings: Vec::new(),
-        distances: reflection_probe_zero_distances(probes.len(), PROBE_TILE),
         probes,
         fluid_bindings: bindings
             .iter()
@@ -151,8 +162,7 @@ pub(super) fn probe_section(
                 probe,
             })
             .collect(),
-        tiles,
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        relation: ReflectionProbeRelation::default(),
     }
 }
 
@@ -250,7 +260,12 @@ impl SumsLevel {
         self.probes
             .probes
             .iter()
-            .map(|probe| reflection_probe_sums(&FluidProbeGpu::pack(probe).lights, &lights))
+            .map(|probe| {
+                reflection_probe_sums(
+                    &FluidProbeGpu::pack(probe, ReflectionProbeClass::Water).lights,
+                    &lights,
+                )
+            })
             .collect()
     }
 }

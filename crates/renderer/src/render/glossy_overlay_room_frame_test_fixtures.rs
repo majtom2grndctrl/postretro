@@ -15,8 +15,10 @@ use postretro_level_format::octahedral::{
     irradiance_interior_texel_direction, irradiance_tile_source_texel,
 };
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_LIGHTS_PER_PROBE,
-    REFLECTION_PROBE_LOBE_COUNT, ReflectionProbeLightShare, ReflectionProbeRecord,
+    REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_TILE,
+    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass, ReflectionProbeClassTiles,
+    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeRelation,
     ReflectionProbeWorldBinding, ReflectionProbesSection, reflection_probe_zero_distances,
 };
 use postretro_level_format::sh_volume::{AnimationDescriptor, OctahedralShVolumeSection};
@@ -247,6 +249,8 @@ pub(super) struct Room {
     pub roster: Vec<AnimationDescriptor>,
     pub lights: [Vec<ReflectionProbeLightShare>; 3],
     pub colours: [TileColour; 3],
+    /// The world-face class's tile edge and mip count: the authored chain
+    /// from [`REFLECTION_PROBE_WORLD_FIRST_MIP`] down.
     pub tile: u32,
     pub mips: u32,
     /// Each face's glow id (0 none, volume index + 1, 257 + area entry).
@@ -305,7 +309,8 @@ impl Room {
             box_min: ROOM_MIN.to_array(),
             box_max: ROOM_MAX.to_array(),
             capture_point: face.capture_point().to_array(),
-            layer: face.index() as u32,
+            water_tile: REFLECTION_PROBE_NO_TILE,
+            world_tile: face.index() as u32,
             lights: stored,
         }
     }
@@ -323,10 +328,20 @@ impl Room {
             })
             .collect();
         ReflectionProbesSection {
-            tile_dimension: self.tile,
             tile_border: 1,
             atlas_format: IRRADIANCE_FORMAT_RGBA16F,
-            colour_mip_count: self.mips,
+            distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+            water: ReflectionProbeClassTiles::EMPTY,
+            world: ReflectionProbeClassTiles {
+                tile_dimension: self.tile,
+                colour_mip_count: self.mips,
+                colour: tiles,
+                distances: reflection_probe_zero_distances(Face::ALL.len(), self.tile),
+            },
+            water_pool_bound: 0,
+            world_pool_bound: 0,
+            reflection_distance: REFLECTION_DISTANCE_METRES,
+            relation: ReflectionProbeRelation::default(),
             world_bindings: Face::ALL
                 .iter()
                 .map(|&face| ReflectionProbeWorldBinding {
@@ -336,9 +351,6 @@ impl Room {
                 .collect(),
             probes: Face::ALL.iter().map(|&face| self.probe(face)).collect(),
             fluid_bindings: Vec::new(),
-            tiles,
-            distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-            distances: reflection_probe_zero_distances(Face::ALL.len(), self.tile),
         }
     }
 
@@ -496,7 +508,10 @@ impl Room {
         Face::ALL
             .iter()
             .map(|&face| {
-                reflection_probe_sums(&FluidProbeGpu::pack(&self.probe(face)).lights, &lights)
+                reflection_probe_sums(
+                    &FluidProbeGpu::pack(&self.probe(face), ReflectionProbeClass::World).lights,
+                    &lights,
+                )
             })
             .collect()
     }
@@ -736,7 +751,14 @@ impl<'a> RoomReference<'a> {
             axis,
             [self.room.tile, 1],
             |direction| {
-                reflection_probe_mip_colour(&chain, self.room.tile, 1, direction, texel.exponent)
+                reflection_probe_mip_colour(
+                    &chain,
+                    self.room.tile,
+                    1,
+                    REFLECTION_PROBE_WORLD_FIRST_MIP,
+                    direction,
+                    texel.exponent,
+                )
             },
             |_| 0.0,
         );

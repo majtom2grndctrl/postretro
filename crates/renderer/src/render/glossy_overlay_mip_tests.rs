@@ -110,16 +110,20 @@ fn the_shaders_exponent_mip_function_is_the_pinned_reference() {
 // Shader half: the overlay reads the two mips the function selects,
 // each at its own tile's UV and level, blended as render-cpu
 // `reflection_probe_mip_colour` does; the probe's layer and the colour mip
-// count (the installed array's own) and the tile dimension (the probe
-// table's, the section's own) are its only other inputs.
+// count (the installed array's own), the tile dimension and the authored mip
+// the class's mip 0 holds (the probe table's, the section's own) are its only
+// other inputs. The selection runs at the authored α₀ and chain length and
+// reads `first` mips lower (AC 19).
 #[test]
 fn the_overlay_reads_each_selected_mip_at_its_own_uv() {
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_probe_colour")),
         "fnglossy_overlay_probe_colour(direction:vec3<f32>,layer:u32,exponent:f32)->vec3<f32>{\
          letcount=textureNumLevels(fluid_probe_array);\
+         letfirst=fluid_probes.tile.w;\
          letmip=reflection_probe_exponent_mip(exponent,\
-         reflection_probe_mip0_texel_angle(fluid_probes.tile.x),count);\
+         reflection_probe_mip0_texel_angle(fluid_probes.tile.x<<first),count+first)\
+         -f32(first);\
          letlower=u32(mip);\
          letupper=min(lower+1u,count-1u);\
          returnmix(glossy_overlay_probe_mip(direction,layer,lower),\
@@ -213,9 +217,10 @@ fn no_pass_writes_the_probe_arrays_after_install() {
             "reflection_probe_resources.rs: {forbidden}"
         );
     }
-    // Uploaded whole, every mip of every layer, from the section's tiles.
-    assert!(code.contains("section.colour_mip_count,"));
-    assert!(code.contains("wgpu::util::TextureDataOrder::LayerMajor,&section.tiles,"));
+    // Uploaded whole, every mip of every layer, from each class's tiles.
+    assert!(code.contains("tiles.colour_mip_count,"));
+    assert!(code.contains("wgpu::util::TextureDataOrder::LayerMajor,&tiles.colour,"));
+    assert!(code.contains("wgpu::util::TextureDataOrder::LayerMajor,&tiles.distances,"));
     // The arrays bind as sampled textures in every layout that reads them.
     for (file, source) in [
         (

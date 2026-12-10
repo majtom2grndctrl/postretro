@@ -1,8 +1,10 @@
 // Named ReflectionProbes (id 54) refusals: the decoder's checks and the
-// loader's world-binding check against Geometry (id 17).
+// loader's checks against Geometry (id 17) and Cells.
 // See: context/lib/build_pipeline.md §PRL section IDs
 
 use thiserror::Error;
+
+use super::ReflectionProbeClass;
 
 /// Every way id 54 refuses a level. Each message names the section.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -51,6 +53,38 @@ pub enum ReflectionProbesError {
         index: usize,
         face: u32,
         face_count: usize,
+    },
+    #[error(
+        "ReflectionProbesTileIndexPastRegion: probe {probe}'s {class} tile {tile} is past the \
+         {count} {class} tiles"
+    )]
+    TileIndexPastRegion {
+        class: ReflectionProbeClass,
+        probe: usize,
+        tile: u32,
+        count: usize,
+    },
+    #[error("ReflectionProbesTileIndexReused: probe {probe} reuses {class} tile {tile}")]
+    TileIndexReused {
+        class: ReflectionProbeClass,
+        probe: usize,
+        tile: u32,
+    },
+    #[error("ReflectionProbesRelationOffsets: {0}")]
+    RelationOffsets(String),
+    #[error(
+        "ReflectionProbesRelationCellOrder: probe {probe}'s cells do not ascend strictly at \
+         cell {cell}"
+    )]
+    RelationCellOrder { probe: usize, cell: u32 },
+    #[error(
+        "ReflectionProbesRelationCellPastCount: probe {probe} names cell {cell}, past the \
+         {cell_count} cells"
+    )]
+    RelationCellPastCount {
+        probe: usize,
+        cell: u32,
+        cell_count: usize,
     },
     /// Every other structural refusal: a header off the engine's contract, a
     /// malformed probe or share entry, a payload of the wrong length.

@@ -71,25 +71,25 @@ fn selection_blends_the_mapped_mip_between_its_floor_and_the_next() {
     let count = mip_count();
     for n in [8.0f32, 16.0, 40.0, 64.0, 100.0] {
         let mip = reflection_probe_exponent_mip(n, angle(), count);
-        let mips = reflection_probe_mips(n, TILE, count);
+        let mips = reflection_probe_mips(n, TILE, count, 0);
         assert_eq!(mips.lower, mip.floor() as u32, "n = {n}");
         assert_eq!(mips.upper, mips.lower + 1, "n = {n}");
         assert!((mips.lower as f32 + mips.blend - mip).abs() < 1e-6);
         assert!((0.0..1.0).contains(&mips.blend));
     }
     // The cap reads the minimum blur alone; the minimum exponent the last mip.
-    let cap = reflection_probe_mips(SPECULAR_EXPONENT_MAX, TILE, count);
+    let cap = reflection_probe_mips(SPECULAR_EXPONENT_MAX, TILE, count, 0);
     assert_eq!(
         (cap.lower, cap.blend),
         (REFLECTION_PROBE_MIN_BLUR_MIP as u32, 0.0)
     );
-    let rough = reflection_probe_mips(SPECULAR_EXPONENT_MIN, TILE, count);
+    let rough = reflection_probe_mips(SPECULAR_EXPONENT_MIN, TILE, count, 0);
     assert_eq!(
         (rough.lower, rough.upper, rough.blend),
         (count - 1, count - 1, 0.0)
     );
     // A one-mip chain reads mip 0 alone.
-    let one = reflection_probe_mips(64.0, TILE, 1);
+    let one = reflection_probe_mips(64.0, TILE, 1, 0);
     assert_eq!((one.lower, one.upper, one.blend), (0, 0, 0.0));
 }
 
@@ -105,14 +105,14 @@ fn selection_follows_the_sections_tile_dimension() {
             let expected = (engine + offset)
                 .max(REFLECTION_PROBE_MIN_BLUR_MIP)
                 .min((count - 1) as f32);
-            let mips = reflection_probe_mips(n, tile, count);
+            let mips = reflection_probe_mips(n, tile, count, 0);
             assert!(
                 (mips.lower as f32 + mips.blend - expected).abs() < 1e-4,
                 "{tile}²: n = {n} reads {mips:?}, expected {expected}"
             );
             assert!(mips.upper < count);
         }
-        let one = reflection_probe_mips(64.0, tile, 1);
+        let one = reflection_probe_mips(64.0, tile, 1, 0);
         assert_eq!((one.lower, one.upper, one.blend), (0, 0, 0.0), "{tile}²");
     }
 }
@@ -181,7 +181,7 @@ fn the_colour_read_blends_each_mips_own_read() {
     // texel centre near the fold.
     let n = reflection_probe_mip_exponent(2, angle()) * 0.5
         + reflection_probe_mip_exponent(3, angle()) * 0.5;
-    let mips = reflection_probe_mips(n, TILE, count);
+    let mips = reflection_probe_mips(n, TILE, count, 0);
     assert_eq!((mips.lower, mips.upper), (2, 3));
     let direction = Vec3::from(irradiance_interior_texel_direction(
         0,
@@ -189,7 +189,7 @@ fn the_colour_read_blends_each_mips_own_read() {
         TILE >> 2,
         BORDER,
     ));
-    let colour = reflection_probe_mip_colour(&refs, TILE, BORDER, direction, n);
+    let colour = reflection_probe_mip_colour(&refs, TILE, BORDER, 0, direction, n);
     let lower = texel_value(2, 0, 15);
     let upper = reflection_probe_mip_sample(
         &chain[3],
@@ -206,4 +206,42 @@ fn the_colour_read_blends_each_mips_own_read() {
         2.0 + mips.blend,
         "the mip label blends by the selection"
     );
+}
+
+// AC 19, CPU half: the world-face class holds the authored chain from the
+// minimum blur down at the halved edge. A texel's selection runs against the
+// authored mip 0's α₀ and length, read that many mips lower, so at every
+// authored size and exponent the class reads the very mips, at the same
+// blend, and the same colour, as the authored chain did.
+#[test]
+fn the_world_class_reads_the_authored_chains_mips_one_level_lower() {
+    let first = postretro_level_format::reflection_probes::REFLECTION_PROBE_WORLD_FIRST_MIP;
+    for authored in [128u32, 256, 512] {
+        let count = reflection_probe_full_colour_mip_count(authored);
+        let chain = labelled_chain(authored, count);
+        let world_chain: Vec<&[Vec3]> = chain[first as usize..].iter().map(Vec::as_slice).collect();
+        let full_chain: Vec<&[Vec3]> = chain.iter().map(Vec::as_slice).collect();
+        let (edge, world_count) = (authored >> first, count - first);
+        for n in [8.0f32, 16.0, 40.0, 64.0, 100.0, SPECULAR_EXPONENT_MAX] {
+            let full = reflection_probe_mips(n, authored, count, 0);
+            let world = reflection_probe_mips(n, edge, world_count, first);
+            assert_eq!(
+                (world.lower + first, world.upper + first, world.blend),
+                (full.lower, full.upper, full.blend),
+                "{authored}²: n = {n}"
+            );
+            for direction in [
+                Vec3::new(0.3, 0.8, -0.2),
+                Vec3::new(-0.9, 0.1, 0.4),
+                Vec3::new(0.0, -0.2, 1.0),
+            ] {
+                let direction = direction.normalize();
+                assert_eq!(
+                    reflection_probe_mip_colour(&world_chain, edge, BORDER, first, direction, n),
+                    reflection_probe_mip_colour(&full_chain, authored, BORDER, 0, direction, n),
+                    "{authored}²: n = {n} toward {direction}"
+                );
+            }
+        }
+    }
 }

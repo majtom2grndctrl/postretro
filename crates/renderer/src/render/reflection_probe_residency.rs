@@ -4,14 +4,21 @@
 
 use super::residency::{ResidencyAllocation, allocation_total_bytes};
 
+/// The water class's rows.
 pub const REFLECTION_PROBE_COLOUR: &str = "probe_colour";
 pub const REFLECTION_PROBE_DISTANCE: &str = "probe_distance";
 pub const REFLECTION_PROBE_SHARE_TABLE: &str = "probe_share_table";
+/// The world-face class's rows.
+pub const REFLECTION_PROBE_WORLD_COLOUR: &str = "probe_world_colour";
+pub const REFLECTION_PROBE_WORLD_DISTANCE: &str = "probe_world_distance";
+pub const REFLECTION_PROBE_WORLD_SHARE_TABLE: &str = "probe_world_share_table";
+/// The live-lighting sums both classes' readers share.
 pub const REFLECTION_PROBE_SUMS: &str = "probe_sums";
 
-/// Resident bytes of the active level's reflection probe records: the colour
-/// array with every mip, the distance array, the share table and the
-/// live-lighting sums, read back from what the level bound. The glossy
+/// Resident bytes of the active level's reflection probe records: per class
+/// (water, then world-face) the colour array with every mip, the distance
+/// array and the share table, then the live-lighting sums, read back from
+/// what the level bound. The glossy
 /// overlay's and floor layer's targets follow as appended rows. A level with no
 /// probes, and no active level, report [`Self::EMPTY`]. The fluid install's
 /// dummies are not probes and never appear here.
@@ -28,8 +35,8 @@ impl ReflectionProbeResidencyReport {
         total_bytes: 0,
     };
 
-    pub(super) fn new(rows: [ResidencyAllocation; 4]) -> Self {
-        let allocations = rows.to_vec();
+    pub(super) fn new(rows: Vec<ResidencyAllocation>) -> Self {
+        let allocations = rows;
         let total_bytes = allocation_total_bytes(&allocations);
         Self {
             allocations,
@@ -88,8 +95,8 @@ mod tests {
     }
 
     #[test]
-    fn probe_report_keeps_its_four_rows_in_order_and_totals_them() {
-        let report = ReflectionProbeResidencyReport::new([
+    fn probe_report_keeps_its_rows_in_order_and_totals_them() {
+        let report = ReflectionProbeResidencyReport::new(vec![
             row(REFLECTION_PROBE_COLOUR, 1),
             row(REFLECTION_PROBE_DISTANCE, 2),
             row(REFLECTION_PROBE_SHARE_TABLE, 4),

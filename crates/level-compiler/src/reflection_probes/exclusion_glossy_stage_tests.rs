@@ -3,7 +3,7 @@
 
 use glam::{DVec2, Vec3};
 use log::Level;
-use postretro_level_format::reflection_probes::{MAX_REFLECTION_PROBES, ReflectionProbesSection};
+use postretro_level_format::reflection_probes::{LEVEL_PROBE_CAP, ReflectionProbesSection};
 use postretro_test_log_capture::LogCapture;
 
 use super::box_fit::WorldBounds;
@@ -20,6 +20,7 @@ use super::hit::SceneTracer;
 use super::placement::{PlacedProbe, PlacementScene, ReflectorFace, place_probes};
 use super::placement_test_fixtures::{engine, engine_box, textured_box_brush};
 use super::self_transparency::transparent_faces;
+use super::tests::probe_class;
 use super::{ReflectionProbeInputs, bake_or_load_under};
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
@@ -116,7 +117,7 @@ fn place(inputs: &ReflectionProbeInputs<'_>) -> (Vec<PlacedProbe>, Vec<Reflector
             governor: control.governor(),
             log: &super::placement_log::PlacementLog::default(),
         },
-        MAX_REFLECTION_PROBES,
+        LEVEL_PROBE_CAP,
     )
     .unwrap();
     (probes, world_faces)
@@ -186,7 +187,8 @@ fn seen(section: &ReflectionProbesSection, points: &[(usize, Vec3)]) -> usize {
         .iter()
         .filter(|&&(probe, point)| {
             let record = &section.probes[probe];
-            DistanceTile::decode(section, record.layer as usize).sees_glossy(
+            let (class, tile) = probe_class(section, probe);
+            DistanceTile::decode(section, class, tile).sees_glossy(
                 Vec3::from(record.capture_point),
                 point,
                 &Facing::Up,

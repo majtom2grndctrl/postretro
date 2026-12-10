@@ -3,8 +3,9 @@
 
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, ReflectionProbesSection,
-    reflection_probe_colour_chain_bytes, reflection_probe_distance_tile_bytes,
+    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, ReflectionProbeClass, ReflectionProbeClassTiles,
+    ReflectionProbesSection, reflection_probe_colour_chain_bytes,
+    reflection_probe_distance_tile_bytes,
 };
 
 use super::tests::{lit_floor_room, pool, with_inputs_at};
@@ -27,24 +28,25 @@ fn a_compiled_section_decodes_with_its_header_size_at_each_tile() {
     for edge in ProbeTile::AUTHORED {
         let tile = ProbeTile::authored(edge).expect("a menu size");
         let section = bake_at(tile);
-        assert_eq!(section.tile_dimension, edge);
+        assert_eq!(section.water.tile_dimension, edge);
         let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
             .unwrap_or_else(|e| panic!("{edge}²: {e}"));
-        assert_eq!(decoded.tile_dimension, edge, "the header carries the size");
-        let probes = decoded.probes.len();
         assert_eq!(
-            decoded.tiles.len(),
-            probes
-                * reflection_probe_colour_chain_bytes(
-                    IRRADIANCE_FORMAT_BC6H,
-                    edge,
-                    decoded.colour_mip_count
-                )
-                .unwrap(),
+            decoded.water.tile_dimension, edge,
+            "the header carries the size"
+        );
+        // The pool binds only water: mip 0 alone, and no world-face class.
+        assert_eq!(decoded.water.colour_mip_count, 1);
+        assert_eq!(decoded.world, ReflectionProbeClassTiles::EMPTY);
+        let probes = decoded.tile_count(ReflectionProbeClass::Water);
+        assert_eq!(probes, decoded.probes.len());
+        assert_eq!(
+            decoded.water.colour.len(),
+            probes * reflection_probe_colour_chain_bytes(IRRADIANCE_FORMAT_BC6H, edge, 1).unwrap(),
             "{edge}²: colour tiles at the header's size"
         );
         assert_eq!(
-            decoded.distances.len(),
+            decoded.water.distances.len(),
             probes
                 * reflection_probe_distance_tile_bytes(
                     REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,

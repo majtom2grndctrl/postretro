@@ -347,12 +347,19 @@ fn finalize_lighting(
     })
 }
 
-/// The reflection-probe roster check, the last parse-end check: it reads the
-/// finalized lighting.
+/// The reflection-probe relation and roster checks, the last parse-end
+/// checks: the relation names only real cells, `cell_count` of them, and the
+/// roster check reads the finalized lighting.
 fn validate_reflection_probes(
     reflection_probes: Option<&ReflectionProbesSection>,
     lighting: &FinalLighting,
+    cell_count: usize,
 ) -> Result<(), PrlLoadError> {
+    if let Some(section) = reflection_probes {
+        section
+            .validate_relation(cell_count)
+            .map_err(|err| section_validation_from_error("ReflectionProbes", err))?;
+    }
     crate::prl_environment::validate_reflection_probe_lights(
         reflection_probes,
         crate::prl_environment::ReflectionProbeRoster {
@@ -396,7 +403,11 @@ fn assemble_world(
         &geometry,
         &spatial,
     )?;
-    validate_reflection_probes(entities.reflection_probes.as_ref(), &lighting)?;
+    validate_reflection_probes(
+        entities.reflection_probes.as_ref(),
+        &lighting,
+        spatial.cells.len(),
+    )?;
 
     let GeometryDecode {
         vertices,

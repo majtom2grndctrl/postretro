@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use log::Level;
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 use postretro_test_log_capture::LogCapture;
 
 use super::capture_exclusion_test_fixtures::{pool_between, textured_room};
@@ -116,7 +116,7 @@ fn a_lowered_cap_rekeys_placement_and_an_edit_moving_its_choice_equals_cold() {
         (cache.expect("a cache"), drops)
     };
 
-    let (cache, drops) = step(&pools(-96.0), MAX_REFLECTION_PROBES);
+    let (cache, drops) = step(&pools(-96.0), LEVEL_PROBE_CAP);
     assert_eq!(placement_use(&cache), (0, 1), "the default cap places");
     assert!(drops.is_empty(), "{drops:?}");
 
@@ -132,9 +132,9 @@ fn a_lowered_cap_rekeys_placement_and_an_edit_moving_its_choice_equals_cold() {
         "the edit changes which probe the cap keeps"
     );
 
-    let (cache, _) = step(&pools(-64.0), MAX_REFLECTION_PROBES);
+    let (cache, _) = step(&pools(-64.0), LEVEL_PROBE_CAP);
     assert_eq!(placement_use(&cache), (0, 1), "the default cap re-places");
-    let (cache, _) = step(&pools(-64.0), MAX_REFLECTION_PROBES);
+    let (cache, _) = step(&pools(-64.0), LEVEL_PROBE_CAP);
     assert_eq!(placement_use(&cache), (1, 0), "and then hits");
 }
 
@@ -201,12 +201,8 @@ fn glossy_map_brush_edit_and_lowered_cap_build_warm_equal_to_cold() {
     let glossy = ["--glossy-reflections"];
     let mut drops = Vec::new();
     for (case, text, cap) in [
-        ("base", &base, MAX_REFLECTION_PROBES),
-        (
-            "step before the glossy wall",
-            &stepped,
-            MAX_REFLECTION_PROBES,
-        ),
+        ("base", &base, LEVEL_PROBE_CAP),
+        ("step before the glossy wall", &stepped, LEVEL_PROBE_CAP),
         ("base under a cap of nine", &base, 9),
         ("step under a cap of nine", &stepped, 9),
     ] {

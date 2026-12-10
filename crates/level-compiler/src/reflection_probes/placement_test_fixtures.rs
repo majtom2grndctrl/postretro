@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use bvh::bvh::Bvh;
 use glam::DVec3;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 
 use crate::bake_control::BakeControl;
 use crate::bvh_build::{BvhPrimitive, build_bvh};
@@ -144,7 +144,7 @@ impl PlacementFixture {
     }
 
     pub(crate) fn place(&self) -> anyhow::Result<Vec<PlacedProbe>> {
-        self.place_with_cap(MAX_REFLECTION_PROBES)
+        self.place_with_cap(LEVEL_PROBE_CAP)
     }
 
     pub(crate) fn place_with_cap(&self, cap: usize) -> anyhow::Result<Vec<PlacedProbe>> {

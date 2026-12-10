@@ -45,6 +45,7 @@ mod probe_records;
 mod reference;
 mod roster;
 mod sdf_lights;
+mod section_assembly;
 mod self_transparency;
 mod sh_sample;
 mod shading;
@@ -147,7 +148,7 @@ use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::lightmap::LightmapSection;
 use postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection;
 #[cfg(test)]
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, ReflectionProbesSection,
     reflection_probe_colour_chain_bytes, reflection_probe_distance_tile_bytes,
@@ -253,4 +254,8 @@ const STAGE_ID: &str = "reflection_probes";
 /// entries may sit in local caches.
 /// 23: capture reach retired: every probe keys on the whole static
 /// triangle set at every fidelity, and an entry drops its clip note.
-const STAGE_VERSION: u32 = 23;
+/// 24: id 54 version 4: each probe carries the colour mips its classes read
+/// (mip 0 alone for a water-only probe on a glossy level), and the section
+/// slices them into water and world-face classes, the world class's distance
+/// tile resampled to its halved edge.
+const STAGE_VERSION: u32 = 24;

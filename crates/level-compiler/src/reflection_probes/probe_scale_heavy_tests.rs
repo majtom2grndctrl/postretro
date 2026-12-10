@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 
 use super::placement_memo::PLACEMENT_STAGE;
 use super::section_tap::{TappedSection, arm_section_tap, take_section_tap};
@@ -88,7 +88,7 @@ fn build(root: &Path, map: &Path, workers: usize) -> (TappedSection, StageCache)
     if let Err(error) = result {
         let error = format!("{error:#}");
         assert!(
-            error.contains(&format!("{MAX_REFLECTION_PROBES}-layer cap")),
+            error.contains(&format!("{LEVEL_PROBE_CAP}-layer cap")),
             "the build failed, and not at a cap check: {error}"
         );
     }
@@ -135,8 +135,8 @@ fn jobs_determinism_over_cap() {
     let (warmed_section, warmed) = build(root.path(), &map, WARMING_WORKERS);
     let warm_s = started.elapsed().as_secs_f32();
     assert!(
-        warmed_section.probes > MAX_REFLECTION_PROBES,
-        "{MAP} places {} probe(s) under the raised cap, not past {MAX_REFLECTION_PROBES}",
+        warmed_section.probes > LEVEL_PROBE_CAP,
+        "{MAP} places {} probe(s) under the raised cap, not past {LEVEL_PROBE_CAP}",
         warmed_section.probes
     );
 

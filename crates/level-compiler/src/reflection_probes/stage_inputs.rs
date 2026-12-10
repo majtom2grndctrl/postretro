@@ -71,7 +71,7 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// derived or authored. Off, every map bakes as it did before glossy
     /// placement, its glossy materials included.
     pub glossy_reflections: bool,
-    /// The most probes placement keeps: `MAX_REFLECTION_PROBES`, which the
+    /// The most probes placement keeps: `LEVEL_PROBE_CAP`, which the
     /// id-54 format and the runtime's texture array bound; tests lower it.
     pub probe_cap: usize,
     /// `prl-build --reflection-probe-tile`: the tile edge every probe

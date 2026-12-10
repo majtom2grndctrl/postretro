@@ -5,7 +5,7 @@
 use postretro_level_format::SectionId;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::push_forces::PushForcesSection;
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
@@ -129,13 +129,23 @@ pub(crate) fn decode_reflection_probes(
         .check_world_faces(geometry_face_count)
         .map_err(|err| section_validation_from_error("ReflectionProbes", err))?;
     log::info!(
-        "[PRL] ReflectionProbes: {} probe(s), {}² tiles × {} colour mip(s), {} bound fluid \
-         face(s), {} bound world face(s)",
+        "[PRL] ReflectionProbes: {} probe(s); {} water tile(s) at {}² × {} colour mip(s), {} \
+         world tile(s) at {}² × {} colour mip(s); {} bound fluid face(s), {} bound world \
+         face(s); relation of {} cell entr(ies), pool bounds water {} world {}, reflection \
+         distance {} m",
         section.probes.len(),
-        section.tile_dimension,
-        section.colour_mip_count,
+        section.tile_count(ReflectionProbeClass::Water),
+        section.water.tile_dimension,
+        section.water.colour_mip_count,
+        section.tile_count(ReflectionProbeClass::World),
+        section.world.tile_dimension,
+        section.world.colour_mip_count,
         section.fluid_bindings.len(),
         section.world_bindings.len(),
+        section.relation.cells.len(),
+        section.water_pool_bound,
+        section.world_pool_bound,
+        section.reflection_distance,
     );
     Ok(Some(section))
 }

@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 use postretro_level_format::reflection_probes::{
-    MAX_REFLECTION_PROBES, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
+    LEVEL_PROBE_CAP, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
     REFLECTION_PROBE_NO_LIGHT, reflection_probe_lobe_weights,
 };
 
@@ -113,10 +113,11 @@ pub fn reflection_ratio(
 
 /// Bytes of one per-probe, per-lobe live-lighting sum: RGB in a `vec4`.
 pub const FLUID_PROBE_SUM_STRIDE: usize = 16;
-/// The live-lighting sums at the probe cap: one RGB sum per lobe per probe,
-/// probe-major, in one uniform binding.
+/// The live-lighting sums at the level cap: one RGB sum per lobe per probe,
+/// probe-major by level probe id, in one uniform binding both classes'
+/// readers share.
 pub const FLUID_PROBE_SUMS_BYTES: usize =
-    MAX_REFLECTION_PROBES * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE;
+    LEVEL_PROBE_CAP * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE;
 /// Probes one workgroup of the sums pass evaluates, one per invocation.
 pub const FLUID_PROBE_SUMS_WORKGROUP_WIDTH: u32 = 64;
 /// The largest change one light adds to the sums ([`reflection_probe_sums`]):

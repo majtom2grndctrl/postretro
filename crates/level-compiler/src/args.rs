@@ -112,7 +112,7 @@ pub(crate) struct Args {
     /// input, so it keys that stage.
     pub(crate) glossy_reflections: bool,
     /// The reflection-probe cap placement keeps within: the format's
-    /// `MAX_REFLECTION_PROBES`. No flag sets it; an in-process test lowers it
+    /// `LEVEL_PROBE_CAP`. No flag sets it; an in-process test lowers it
     /// below a map's probe count to change which probes the cap keeps.
     pub(crate) reflection_probe_cap: usize,
     /// `--reflection-probe-tile`: the tile edge every reflection probe
@@ -682,7 +682,7 @@ where
         uncompressed_irradiance,
         whole_load_sh,
         glossy_reflections,
-        reflection_probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
+        reflection_probe_cap: postretro_level_format::reflection_probes::LEVEL_PROBE_CAP,
         reflection_probe_tile,
         reflection_probe_cache_max_bytes,
         probe_depth_tile_cap,

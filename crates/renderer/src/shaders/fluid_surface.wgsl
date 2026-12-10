@@ -151,7 +151,8 @@ struct FluidProbe {
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
-    // x = tile dimension, y = tile border, z = probe count, w spare.
+    // The water class: x = tile dimension, y = tile border, z = probe count,
+    // w = the authored colour mip its mip 0 holds (0; water reads no other).
     tile: vec4<u32>,
     probes: array<FluidProbe, 256>,
 };

@@ -5,6 +5,9 @@
 
 use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::SectionId;
+use postretro_level_format::reflection_probes::{
+    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass,
+};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::glossy_floor_blur::GlossyFloorTermBlur;
 use postretro_render_cpu::render_extent::Extent;
@@ -100,14 +103,19 @@ impl GlossyLevelLayout {
             probe_group: None,
             target: None,
             floor_blur: binds_an_up_facing_face(geometry.vertices, &stream).then(|| {
-                GlossyFloorTermBlur::of_section(section.tile_dimension, section.colour_mip_count)
+                GlossyFloorTermBlur::of_class(
+                    section.world.tile_dimension,
+                    section.world.colour_mip_count,
+                    REFLECTION_PROBE_WORLD_FIRST_MIP,
+                )
             }),
             floor: None,
             inputs_group: None,
         })
     }
 
-    /// Bind the overlay's probe group over the level's installed probes.
+    /// Bind the overlay's probe group over the level's installed probes:
+    /// the world-face class's arrays and table, and the shared sums.
     pub(crate) fn bind_probes(
         &self,
         device: &GpuDevice,
@@ -115,21 +123,22 @@ impl GlossyLevelLayout {
         probes: Option<&ReflectionProbeResources>,
     ) {
         state.probe_group = probes.map(|probes| {
+            let world = probes.class(ReflectionProbeClass::World);
             device.new_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("Glossy Overlay Probe Bind Group"),
                 layout: &self.probe_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::TextureView(probes.colour_view()),
+                        resource: wgpu::BindingResource::TextureView(world.colour_view()),
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: probes.table_binding(),
+                        resource: world.table_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::TextureView(probes.distance_view()),
+                        resource: wgpu::BindingResource::TextureView(world.distance_view()),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,

@@ -3,7 +3,7 @@
 
 use glam::{DVec3, Vec3};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 
 use crate::bake_control::BakeControl;
@@ -85,7 +85,7 @@ impl ExclusionFixture {
                     governor: control.governor(),
                     log: &super::placement_log::PlacementLog::default(),
                 },
-                MAX_REFLECTION_PROBES,
+                LEVEL_PROBE_CAP,
             )
             .expect("placement")
         };

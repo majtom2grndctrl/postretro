@@ -313,7 +313,7 @@ fn a_coplanar_mover_takes_nothing_from_either_layer() {
 /// floor point further out lies in capture shadow (s = 0).
 fn shadowing_probe() -> ReflectionProbesSection {
     let mut probes = floor_probe(true);
-    probes.distances = [0x00, 0x40].repeat(probes.distances.len() / 2);
+    probes.world.distances = [0x00, 0x40].repeat(probes.world.distances.len() / 2);
     probes
 }
 

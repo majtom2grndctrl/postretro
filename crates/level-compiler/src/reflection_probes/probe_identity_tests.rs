@@ -2,7 +2,7 @@
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality: Stable identity, Reflection-probe locality)
 
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 
 use super::capture_exclusion_test_fixtures::CaptureFixture;
 use super::probe_cache_test_fixtures::{
@@ -40,11 +40,13 @@ fn reversed_resave_hits_every_entry() {
     assert_eq!(b.served, [true], "the re-save hits every entry");
     let (a, b) = (section(&a), section(&b));
     assert!(
-        a.colour_tile(0, 0) == b.colour_tile(0, 0),
+        a.colour_tile(ReflectionProbeClass::Water, 0, 0)
+            == b.colour_tile(ReflectionProbeClass::Water, 0, 0),
         "colour tile moved"
     );
     assert!(
-        a.distance_tile(0) == b.distance_tile(0),
+        a.distance_tile(ReflectionProbeClass::Water, 0)
+            == b.distance_tile(ReflectionProbeClass::Water, 0),
         "distance tile moved"
     );
     assert_eq!(a.probes[0].lights, b.probes[0].lights);

@@ -6,7 +6,9 @@
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::reflection_probes::{
+    REFLECTION_PROBE_NO_TILE, ReflectionProbeClass, ReflectionProbeClassTiles,
     ReflectionProbeWorldBinding, reflection_probe_colour_chain_bytes,
+    reflection_probe_zero_distances,
 };
 use postretro_render_cpu::fluid_surface::reflection::{
     FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_TABLE_BYTES,
@@ -25,9 +27,11 @@ use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::level_resource_set::PreviousLevelSet;
 use crate::render::reflection_probe_residency::ReflectionProbeResidencyReport;
 
-/// `probe_count` probes, each a two-mip `Rgba16Float` chain, bound to the
-/// fluid faces `fluid` `(volume, face, probe)` and the id-17 faces `world`
-/// `(face, probe)`.
+/// `probe_count` probes bound to the fluid faces `fluid` `(volume, face,
+/// probe)` and the id-17 faces `world` `(face, probe)`, as the compiler
+/// writes them: a probe a fluid binding names holds a one-mip water tile, one
+/// a world binding names a two-mip `Rgba16Float` world-face tile, each class
+/// in record order.
 fn section(
     probe_count: u32,
     fluid: &[(u32, u32, u32)],
@@ -37,10 +41,45 @@ fn section(
         (0..probe_count).map(|layer| probe(layer, &[])).collect(),
         fluid,
     );
-    section.colour_mip_count = 2;
+    let tile_bytes = reflection_probe_colour_chain_bytes(IRRADIANCE_FORMAT_RGBA16F, PROBE_TILE, 1)
+        .expect("an 8² tile");
+    let (mut water, mut world_tiles) = (0, 0);
+    for (index, record) in (0u32..).zip(section.probes.iter_mut()) {
+        record.water_tile = if fluid.iter().any(|binding| binding.2 == index) {
+            water += 1;
+            water - 1
+        } else {
+            REFLECTION_PROBE_NO_TILE
+        };
+        record.world_tile = if world.iter().any(|binding| binding.1 == index) {
+            world_tiles += 1;
+            world_tiles - 1
+        } else {
+            REFLECTION_PROBE_NO_TILE
+        };
+    }
+    section.water = if water > 0 {
+        ReflectionProbeClassTiles {
+            tile_dimension: PROBE_TILE,
+            colour_mip_count: 1,
+            colour: vec![0; tile_bytes * water as usize],
+            distances: reflection_probe_zero_distances(water as usize, PROBE_TILE),
+        }
+    } else {
+        ReflectionProbeClassTiles::EMPTY
+    };
     let chain = reflection_probe_colour_chain_bytes(IRRADIANCE_FORMAT_RGBA16F, PROBE_TILE, 2)
         .expect("an 8² tile carries two mips");
-    section.tiles = vec![0; chain * probe_count as usize];
+    section.world = if world_tiles > 0 {
+        ReflectionProbeClassTiles {
+            tile_dimension: PROBE_TILE,
+            colour_mip_count: 2,
+            colour: vec![0; chain * world_tiles as usize],
+            distances: reflection_probe_zero_distances(world_tiles as usize, PROBE_TILE),
+        }
+    } else {
+        ReflectionProbeClassTiles::EMPTY
+    };
     section.world_bindings = world
         .iter()
         .map(|&(face, probe)| ReflectionProbeWorldBinding { face, probe })
@@ -58,14 +97,32 @@ fn level(volumes: Vec<EnvironmentVolumeRecord>, probes: ReflectionProbesSection)
     }
 }
 
-/// The bytes the ledger must meter for `section`: the colour chain as
-/// stored (every mip), one distance tile per probe, the table and the sums
-/// at the cap.
-fn expected_rows(section: &ReflectionProbesSection) -> [(&'static str, u64); 4] {
+/// The bytes the ledger must meter for `section`, per class (water, then
+/// world-face): the colour chain as stored (every mip) and one distance tile
+/// per tile, or a class's 1×1 dummies (an `Rgba16Float` and an `R16Float`
+/// texel) when it holds no tile, and its table at the cap; then the sums at
+/// the cap.
+fn expected_rows(section: &ReflectionProbesSection) -> [(&'static str, u64); 7] {
+    let class = |class: ReflectionProbeClass| {
+        let tiles = section.class_tiles(class);
+        if section.tile_count(class) > 0 {
+            (tiles.colour.len() as u64, tiles.distances.len() as u64)
+        } else {
+            (8, 2)
+        }
+    };
+    let (water_colour, water_distance) = class(ReflectionProbeClass::Water);
+    let (world_colour, world_distance) = class(ReflectionProbeClass::World);
     [
-        (REFLECTION_PROBE_COLOUR, section.tiles.len() as u64),
-        (REFLECTION_PROBE_DISTANCE, section.distances.len() as u64),
+        (REFLECTION_PROBE_COLOUR, water_colour),
+        (REFLECTION_PROBE_DISTANCE, water_distance),
         (REFLECTION_PROBE_SHARE_TABLE, FLUID_PROBE_TABLE_BYTES as u64),
+        (REFLECTION_PROBE_WORLD_COLOUR, world_colour),
+        (REFLECTION_PROBE_WORLD_DISTANCE, world_distance),
+        (
+            REFLECTION_PROBE_WORLD_SHARE_TABLE,
+            FLUID_PROBE_TABLE_BYTES as u64,
+        ),
         (REFLECTION_PROBE_SUMS, FLUID_PROBE_SUMS_BYTES as u64),
     ]
 }
@@ -75,7 +132,7 @@ fn assert_meters(report: &ReflectionProbeResidencyReport, section: &ReflectionPr
     for (name, bytes) in rows {
         assert_eq!(report.bytes(name), Some(bytes), "{name}");
     }
-    assert_eq!(report.allocations.len(), 4);
+    assert_eq!(report.allocations.len(), rows.len());
     assert_eq!(
         report.total_bytes,
         rows.iter().map(|(_, bytes)| bytes).sum::<u64>()
@@ -101,7 +158,7 @@ fn a_level_probe_section_must_be_installable_and_bind_a_face() {
         "a section binding no face allocates nothing"
     );
     let mut torn = world_only.clone();
-    torn.tiles.pop();
+    torn.world.colour.pop();
     assert!(
         level_probe_section(Some(&torn)).is_none(),
         "an uninstallable section allocates nothing"
@@ -125,7 +182,25 @@ fn a_level_with_world_bound_probes_and_no_fluid_installs_and_meters_them() {
     let installed = renderer
         .reflection_probes()
         .expect("the level's probes install without fluid");
-    assert_eq!(installed.array_size().depth_or_array_layers, 3);
+    let world = installed.class(ReflectionProbeClass::World);
+    assert_eq!(world.array_size().depth_or_array_layers, 3);
+    assert_eq!(world.arrays()[0].mip_level_count(), 2);
+    let water = installed.class(ReflectionProbeClass::Water);
+    assert_eq!(
+        (
+            water.array_size().width,
+            water.array_size().depth_or_array_layers
+        ),
+        (1, 1),
+        "no water tile: the water class binds its 1×1 dummy"
+    );
+    for class in ReflectionProbeClass::ALL {
+        assert_eq!(
+            installed.class(class).table().usage(),
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            "the {class} table takes a slot's row by copy"
+        );
+    }
     assert_eq!(
         installed.sums_dispatch().map(|(_, count)| count),
         Some(3),
@@ -134,9 +209,9 @@ fn a_level_with_world_bound_probes_and_no_fluid_installs_and_meters_them() {
     let oracle = report(&renderer);
     assert_meters(&oracle, &probes);
     assert_eq!(
-        oracle.bytes(REFLECTION_PROBE_COLOUR),
+        oracle.bytes(REFLECTION_PROBE_WORLD_COLOUR),
         Some(3 * (8 * 8 + 4 * 4) * 8),
-        "both colour mips of every probe"
+        "both colour mips of every probe's world-face tile"
     );
 
     let before = dispatches(&renderer);
@@ -230,9 +305,12 @@ fn a_level_change_replaces_the_probes_and_an_unload_returns_them_to_zero() {
     let b_report = report(&renderer);
     assert_meters(&b_report, &b_probes);
     assert_eq!(
-        renderer
-            .reflection_probes()
-            .map(|probes| probes.array_size().depth_or_array_layers),
+        renderer.reflection_probes().map(|probes| {
+            probes
+                .class(ReflectionProbeClass::World)
+                .array_size()
+                .depth_or_array_layers
+        }),
         Some(1),
         "B's one probe, none of A's three"
     );

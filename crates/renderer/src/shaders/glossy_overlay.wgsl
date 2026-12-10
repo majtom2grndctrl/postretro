@@ -15,9 +15,10 @@
 // hit and Fresnel it reuses by name, and fluid_reflection_about.wgsl (the
 // search, lookup and live lighting about the face's hemisphere axis).
 
-// --- Group 2: the level's probe records, read only: the colour array, the
-// share table, the distance array and the live-lighting sums the sums pass
-// wrote this frame. The fluid shader's structs member for member.
+// --- Group 2: the level's world-face probe records, read only: the
+// world-face class's colour array, share table and distance array, and the
+// live-lighting sums the sums pass wrote this frame. The fluid shader's
+// structs member for member.
 struct FluidProbeLight {
     reference: vec3<f32>,
     roster_index: u32,
@@ -33,7 +34,8 @@ struct FluidProbe {
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
-    // x = tile dimension, y = tile border, z = probe count, w spare.
+    // x = the class's tile dimension, y = tile border, z = probe count, w =
+    // the authored colour mip the class's mip 0 holds.
     tile: vec4<u32>,
     probes: array<FluidProbe, 256>,
 };
@@ -210,16 +212,21 @@ fn glossy_overlay_sample(probe: u32, origin: vec3<f32>, view: vec3<f32>, normal:
 // The probe colour toward `direction` blurred by `exponent`: the two colour
 // mips the exponent -> mip function falls between, each read at its own
 // tile's UV (interiors do not nest, so one UV cannot address two mips),
-// blended. The section's own shape sets the selection: alpha_0 from the
-// table's tile dimension, the chain's length from the installed array. Mirrors
-// render-cpu `reflection_probe_mip_colour`. IP rule (owner review to change,
+// blended. The section's own shape sets the selection: the class's chain is
+// the authored chain from mip `first` down, so the function runs against the
+// authored mip 0's alpha_0 (the class tile dimension doubled `first` times)
+// over the authored chain's length (the installed array's plus `first`), and
+// its mip reads `first` levels lower. Mirrors render-cpu
+// `reflection_probe_mip_colour`. IP rule (owner review to change,
 // rendering_pipeline.md §7.3a): the mips were prefiltered at compile time and
 // are only sampled here; the exponent picks a mip, never a probe, and the blur
 // reads no capture-shadow weight or distance tile.
 fn glossy_overlay_probe_colour(direction: vec3<f32>, layer: u32, exponent: f32) -> vec3<f32> {
     let count = textureNumLevels(fluid_probe_array);
+    let first = fluid_probes.tile.w;
     let mip = reflection_probe_exponent_mip(exponent,
-        reflection_probe_mip0_texel_angle(fluid_probes.tile.x), count);
+        reflection_probe_mip0_texel_angle(fluid_probes.tile.x << first), count + first)
+        - f32(first);
     let lower = u32(mip);
     let upper = min(lower + 1u, count - 1u);
     return mix(glossy_overlay_probe_mip(direction, layer, lower),

@@ -23,7 +23,7 @@ use postretro_level_format::prm::{
 };
 use postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeFluidBinding,
+    REFLECTION_PROBE_TILE_BORDER, ReflectionProbeClass, ReflectionProbeFluidBinding,
     ReflectionProbeLightShare, ReflectionProbesSection,
 };
 use postretro_level_format::sh_reconstruct::Level;
@@ -97,14 +97,36 @@ pub(super) fn uniform_block(width: u16, height: u16, irradiance: f32) -> Lightma
     }
 }
 
-/// The decoded tile texel a direction lands on.
-pub(super) fn tile_texel(section: &ReflectionProbesSection, layer: usize, direction: Vec3) -> Vec3 {
-    let dimension = section.tile_dimension;
+/// The class probe `probe` is read through: its water tile when it binds
+/// water (mip 0, the capture as traced), else its world-face tile (the
+/// halved edge, the colour from the minimum blur down), as each reader reads
+/// it.
+pub(super) fn probe_class(
+    section: &ReflectionProbesSection,
+    probe: usize,
+) -> (ReflectionProbeClass, usize) {
+    let record = &section.probes[probe];
+    match (
+        record.tile(ReflectionProbeClass::Water),
+        record.tile(ReflectionProbeClass::World),
+    ) {
+        (Some(tile), _) => (ReflectionProbeClass::Water, tile as usize),
+        (None, Some(tile)) => (ReflectionProbeClass::World, tile as usize),
+        (None, None) => panic!("probe {probe} holds no tile"),
+    }
+}
+
+/// The decoded texel a direction lands on in probe `probe`'s colour mip 0 of
+/// its class ([`probe_class`]).
+pub(super) fn tile_texel(section: &ReflectionProbesSection, probe: usize, direction: Vec3) -> Vec3 {
+    let (class, tile) = probe_class(section, probe);
+    let dimension = section.class_tiles(class).tile_dimension;
     let decoded =
-        decode_bc6h_rgb_to_f32_rgba(section.colour_tile(layer, 0), dimension, dimension).unwrap();
+        decode_bc6h_rgb_to_f32_rgba(section.colour_tile(class, tile, 0), dimension, dimension)
+            .unwrap();
     let [x, y] = irradiance_tile_texel_coord(
         direction.normalize().to_array(),
-        REFLECTION_PROBE_TILE_DIMENSION,
+        dimension,
         REFLECTION_PROBE_TILE_BORDER,
     );
     let at = ((y as u32 * dimension + x as u32) * 4) as usize;
@@ -268,7 +290,7 @@ pub(super) fn with_inputs_at<R>(
         area_glow: extras.area_glow.as_ref(),
         prm_root: room.prm_dir.path(),
         glossy_reflections: extras.glossy_reflections,
-        probe_cap: MAX_REFLECTION_PROBES,
+        probe_cap: LEVEL_PROBE_CAP,
         tile,
     })
 }
@@ -599,9 +621,13 @@ fn capture_is_byte_identical_across_worker_counts() {
     assert_eq!(one.probes.len(), 2);
     // The distance tiles are part of the identity: both are real payloads.
     for layer in 0..2 {
-        assert!(one.distance_tile(layer).iter().any(|&b| b != 0));
+        assert!(
+            one.distance_tile(ReflectionProbeClass::Water, layer)
+                .iter()
+                .any(|&b| b != 0)
+        );
     }
-    assert_eq!(one.distances, four.distances);
+    assert_eq!(one.water.distances, four.water.distances);
     assert_eq!(one.to_bytes(), four.to_bytes());
     assert_eq!(one.to_bytes(), run(1).to_bytes());
     // Lights 2 and 3 tie; the lower roster index takes the fourth entry.
@@ -660,7 +686,7 @@ fn identity_keys_under(
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            MAX_REFLECTION_PROBES,
+            LEVEL_PROBE_CAP,
         )
         .unwrap();
         let brush_faces = BrushFaces::new(inputs.face_brushes, 0);

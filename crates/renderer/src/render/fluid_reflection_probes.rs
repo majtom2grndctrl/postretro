@@ -12,8 +12,10 @@ use postretro_render_cpu::fluid_surface::reflection::{
 };
 
 use crate::render::reflection_probe_resources::ReflectionProbeResources;
+use postretro_level_format::reflection_probes::ReflectionProbeClass;
 
-/// Group 4 binding of the probe array: one capture tile per layer.
+/// Group 4 binding of the water class's probe array: one capture tile per
+/// layer, mip 0 alone.
 pub(crate) const FLUID_PROBE_ARRAY_BINDING: u32 = 1;
 /// Group 4 binding of the share table: one non-dynamic uniform at the cap.
 pub(crate) const FLUID_PROBE_TABLE_BINDING: u32 = 2;
@@ -88,22 +90,23 @@ pub(crate) fn create_probe_index_buffer(device: &GpuDevice, indices: &[u32]) -> 
 }
 
 /// Group 4's probe array, share table, distance array and sums entries over
-/// `probes`: the level's own, or the fluid install's dummies.
+/// `probes`' water class: the level's own, or the fluid install's dummies.
 pub(crate) fn fluid_probe_bind_group_entries(
     probes: &ReflectionProbeResources,
 ) -> [wgpu::BindGroupEntry<'_>; 4] {
+    let water = probes.class(ReflectionProbeClass::Water);
     [
         wgpu::BindGroupEntry {
             binding: FLUID_PROBE_ARRAY_BINDING,
-            resource: wgpu::BindingResource::TextureView(probes.colour_view()),
+            resource: wgpu::BindingResource::TextureView(water.colour_view()),
         },
         wgpu::BindGroupEntry {
             binding: FLUID_PROBE_TABLE_BINDING,
-            resource: probes.table_binding(),
+            resource: water.table_binding(),
         },
         wgpu::BindGroupEntry {
             binding: FLUID_PROBE_DISTANCE_BINDING,
-            resource: wgpu::BindingResource::TextureView(probes.distance_view()),
+            resource: wgpu::BindingResource::TextureView(water.distance_view()),
         },
         wgpu::BindGroupEntry {
             binding: FLUID_PROBE_SUMS_BINDING,

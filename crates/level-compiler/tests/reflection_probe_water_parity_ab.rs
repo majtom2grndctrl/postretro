@@ -31,9 +31,8 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_LIGHTS_PER_PROBE, ReflectionProbesSection,
-    reflection_probe_colour_chain_bytes, reflection_probe_distance_tile_bytes,
-    reflection_probe_tile_bytes,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, ReflectionProbeClass, ReflectionProbesSection,
+    reflection_probe_distance_tile_bytes, reflection_probe_tile_bytes,
 };
 use postretro_level_format::{SectionId, read_container, read_section_data};
 
@@ -198,16 +197,6 @@ fn after_probes(
     excluded: &[usize],
     map: &str,
 ) -> BTreeMap<Vec<(u32, u32)>, ProbeView> {
-    let tile = reflection_probe_tile_bytes(section.atlas_format, section.tile_dimension).unwrap();
-    let chain = reflection_probe_colour_chain_bytes(
-        section.atlas_format,
-        section.tile_dimension,
-        section.colour_mip_count,
-    )
-    .unwrap();
-    let dist =
-        reflection_probe_distance_tile_bytes(section.distance_format, section.tile_dimension)
-            .unwrap();
     let mut faces: Vec<Vec<(u32, u32)>> = vec![Vec::new(); section.probes.len()];
     for b in &section.fluid_bindings {
         faces[b.probe as usize].push((b.volume, b.face));
@@ -221,7 +210,9 @@ fn after_probes(
         if world[p] {
             continue;
         }
-        let layer = probe.layer as usize;
+        let tile = probe
+            .tile(ReflectionProbeClass::Water)
+            .expect("a probe binding only water holds a water tile") as usize;
         let lights = probe
             .lights
             .iter()
@@ -245,8 +236,12 @@ fn after_probes(
             box_max: bits(probe.box_max),
             capture_point: bits(probe.capture_point),
             lights,
-            mip0: section.tiles[layer * chain..layer * chain + tile].to_vec(),
-            distance: section.distances[layer * dist..(layer + 1) * dist].to_vec(),
+            mip0: section
+                .colour_tile(ReflectionProbeClass::Water, tile, 0)
+                .to_vec(),
+            distance: section
+                .distance_tile(ReflectionProbeClass::Water, tile)
+                .to_vec(),
             excluded_brushes: excluded[p],
         };
         assert!(

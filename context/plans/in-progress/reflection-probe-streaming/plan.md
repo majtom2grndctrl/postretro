@@ -288,7 +288,7 @@ Session-side CPU is at most about 1.2–1.6 ms per frame, and the renderer uploa
 
   No fluid pass shows a stream-vs-all-resident delta on either backend; every difference is 0.001 ms or less.
 - **Windows full test run at 9fb80af9e:** 20,386 passed, 9 failed, 187 ignored. One failure is this branch's (the ledger row); the golden failure is pre-existing:
-  - `renderer_allocations_all_have_ledger_rows`: the glossy floor's "Empty Slot Map" buffer has no live ledger row. That test skips on Metal, which gives no allocator report, so the Mac never ran it. To fix.
+  - `renderer_allocations_all_have_ledger_rows`: the glossy floor's "Empty Slot Map" buffer had no live ledger row. The test skips on Metal, which gives no allocator report, so the Mac never ran it. Fixed in 5f4e58b06: the pass holds the tracked buffer. `memory_snapshot_tests` now pass 7/7 on Vulkan and on DX12.
   - `mover_sections_match_parent_goldens` (closet low cold) fails, but not because of this branch: it fails the same way on Windows at d1c68c7bd. The mover goldens have always been Mac-only, which is a question for main. On Windows this branch moves id 54 alone (v3 `bbe1fc42…` → v4 `e9098a97…`), and every other section keeps its digest, matching the Mac A/B.
   - The other seven are pre-existing or environmental: path-separator allowlists in three gate tests, a TrenchBroom-running check, the Windows README variant, and a 6-ULP specular float compare.
 

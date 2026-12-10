@@ -61,6 +61,7 @@ Every worker brief carries `ip-check.md` §Invariants verbatim, and review check
 
 ## Owner rulings
 - **Capacity checkpoint (2026-12-09):** world-face ceiling 1024 (one array at four tiles per layer); water ceiling 256; reflection distance 24 m "for the start", fading over 18–24 m. On the census maps every class's fit set fits its ceiling at 24 m (worst: showcase world 538), so no probe drops. The distance gets re-judged by the manual walk (AC 38).
+- **Glossy gate lifts (2026-12-10):** with streaming built, `prl-build` makes glossy reflections the default. The flag stayed off only until streaming made glossy reflections safe at production scale. Implementation: default on, `--no-glossy-reflections` opts out (matching `--no-cache`/`--no-tui`), and `--glossy-reflections` is removed with every caller fixed. `docs/` and the FGD help may now describe glossy reflection, and the changelog says it is on by default. At landing, `resource_management.md` §5.4 Gate and `build_pipeline.md` CLI flags are rewritten. This is queued as Task 12b, after the Mac measurements, so a compiler rebuild does not skew their stage times.
 
 ## Corrections
 - `research.md` "records 348 B" → a v3 record is 396 B (six lobes; `level-format` `reflection_probes/wire.rs` `PROBE_SIZE`). Planning around it by using 396 B (and v4's size) in CPU-memory figures and the byte meter.

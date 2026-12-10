@@ -1,5 +1,5 @@
-//! The lossless parser: what it reads, the byte ranges it keeps, and what it
-//! refuses.
+//! The lossless parser: what it reads, the source text its nodes keep, and
+//! what it refuses.
 //!
 //! See: context/lib/testing_guide.md
 
@@ -39,21 +39,23 @@ fn a_trenchbroom_map_parses_into_entities_keys_and_brushes() {
         .as_ref()
         .expect("TrenchBroom numbers each brush");
     assert_eq!(label.number, 1);
-    assert_eq!(&text[label.line.clone()], "// brush 1\n");
-    assert_eq!(&text[label.number_span.clone()], "1");
+    assert_eq!(
+        (label.before.as_str(), label.after.as_str()),
+        ("// brush ", "\n")
+    );
 }
 
 #[test]
-fn every_range_covers_whole_lines_of_the_original_text() {
+fn every_node_holds_whole_lines_of_the_original_text() {
     let text = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
     let document = parse(&text);
     let brush = &document.entities[0].brushes[0];
 
-    let block = &text[brush.block.clone()];
+    let block = document.brush_text(brush);
     assert!(block.starts_with("{\n( 0 0 0 )"));
     assert!(block.ends_with("0 1 1\n}\n"));
     for face in &brush.faces {
-        let line = &text[face.line.clone()];
+        let line = face.source.text.as_deref().expect("a face as read");
         assert!(line.starts_with("( "), "{line:?}");
         assert!(line.ends_with('\n'));
         assert_eq!(line.matches('\n').count(), 1);
@@ -61,7 +63,7 @@ fn every_range_covers_whole_lines_of_the_original_text() {
 }
 
 #[test]
-fn crlf_indentation_blank_lines_and_comments_stay_inside_the_ranges() {
+fn crlf_indentation_blank_lines_and_comments_stay_with_their_nodes() {
     let text = "// made by hand\r\n\r\n{\r\n\"classname\" \"worldspawn\"\r\n\
                 \t// a note\r\n\t{\r\n\
                 \t\t( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) wall 0 0 0 1 1\r\n\
@@ -78,12 +80,18 @@ fn crlf_indentation_blank_lines_and_comments_stay_inside_the_ranges() {
     );
     assert_eq!(brush.faces.len(), 2);
     assert_eq!(
-        &text[brush.faces[0].line.clone()],
-        "\t\t( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) wall 0 0 0 1 1\r\n"
+        brush.faces[0].source.text.as_deref(),
+        Some("\t\t( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) wall 0 0 0 1 1\r\n")
     );
-    assert_eq!(&text[brush.block.clone()][..5], "\t{\r\n\t");
-    assert!(text[brush.block.clone()].ends_with("\t}\r\n"));
-    assert_eq!(document.text(), text);
+    assert_eq!(brush.faces[1].source.lead, "\r\n\t\t// between faces\r\n");
+    assert_eq!(brush.lead, "\t// a note\r\n");
+    let block = document.brush_text(brush);
+    assert_eq!(&block[..5], "\t{\r\n\t");
+    assert!(block.ends_with("\t}\r\n"));
+    assert_eq!(document.entities[0].lead, "// made by hand\r\n\r\n");
+    assert_eq!(document.newline, "\r\n");
+    assert_eq!(document.source(), text);
+    assert_eq!(document.print(), text);
 }
 
 #[test]
@@ -96,6 +104,31 @@ fn a_brush_comment_counts_only_directly_above_the_brace() {
         .map(|brush| brush.label.as_ref().map(|label| label.number))
         .collect();
     assert_eq!(labels, [None, Some(7), None]);
+}
+
+#[test]
+fn a_label_written_with_leading_zeros_prints_back_as_read() {
+    let text = "// entity 000\n{\n\"classname\" \"worldspawn\"\n// brush 007\n{\n}\n}\n";
+    let document = parse(text);
+    let entity = &document.entities[0];
+    assert_eq!(entity.label.as_ref().map(|label| label.number), Some(0));
+    let label = entity.brushes[0].label.as_ref().expect("a brush number");
+    assert_eq!(label.number, 7);
+    assert_eq!(label.before, "// brush 00");
+    assert_eq!(document.print(), text);
+}
+
+#[test]
+fn new_text_takes_the_line_ending_most_lines_take() {
+    let lf = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    assert_eq!(parse(&lf).newline, "\n");
+    assert_eq!(parse(&lf.replace('\n', "\r\n")).newline, "\r\n");
+    // One CRLF line among LF lines does not decide.
+    let stray = lf.replacen('\n', "\r\n", 1);
+    assert_eq!(parse(&stray).newline, "\n");
+    // A tie goes to the first line's ending.
+    assert_eq!(parse("{\r\n}\n").newline, "\r\n");
+    assert_eq!(parse("{\n}\r\n").newline, "\n");
 }
 
 #[test]
@@ -162,9 +195,10 @@ fn a_value_may_span_lines() {
     );
     assert_eq!(document.entities[0].property("after"), Some("1"));
     assert_eq!(
-        &text[document.entities[0].brushes[0].block.clone()],
+        document.brush_text(&document.entities[0].brushes[0]),
         "{\n}\n"
     );
+    assert_eq!(document.print(), text);
 }
 
 #[test]
@@ -226,4 +260,90 @@ fn a_key_repeated_in_one_entity_is_refused_with_its_line() {
 
     // The same key in two entities is ordinary.
     parse("{\n\"classname\" \"worldspawn\"\n}\n{\n\"classname\" \"light\"\n}\n");
+}
+
+/// Every `.map` under `root`, recursively, editor autosaves aside.
+fn maps_under(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut maps = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("a fixture folder reads") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "autosave") {
+                    pending.push(path);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "map") {
+                maps.push(path);
+            }
+        }
+    }
+    maps.sort();
+    maps
+}
+
+#[test]
+fn tree_round_trips_every_dev_map_and_fixture_byte_identical() {
+    let crate_root = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    );
+    let dev = maps_under(&crate_root.join("../../content/dev/maps"));
+    let fixtures = maps_under(&crate_root.join("tests/fixtures"));
+    assert!(dev.len() > 50, "found only {} dev maps", dev.len());
+    assert!(!fixtures.is_empty(), "found no tool fixture maps");
+    for path in dev.iter().chain(&fixtures) {
+        let text = std::fs::read_to_string(path).expect("a map reads");
+        let document = Document::parse(text.clone())
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert!(
+            document.print() == text,
+            "{} does not print back byte-identical",
+            path.display()
+        );
+    }
+}
+
+/// The edit path is the tree: no module splices the file's bytes by range.
+#[test]
+fn no_byte_range_splice_path_remains_in_the_map_tool() {
+    let map = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    )
+    .join("src/map");
+    let forbidden = ["edit::apply", "Edit::delete", "Edit::insert", "number_span"];
+    let mut pending = vec![map.clone()];
+    let mut offenders = Vec::new();
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("the source folder reads") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|extension| extension != "rs")
+                || path
+                    .file_name()
+                    .is_some_and(|name| name == "document_tests.rs")
+            {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("a source file reads");
+            for needle in forbidden {
+                if text.contains(needle) {
+                    let relative: Vec<String> = path
+                        .strip_prefix(&map)
+                        .expect("under src/map")
+                        .components()
+                        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                        .collect();
+                    offenders.push(format!("{}: {needle}", relative.join("/")));
+                }
+            }
+        }
+    }
+    offenders.sort();
+    assert!(
+        offenders.is_empty(),
+        "byte-range splicing remains: {offenders:?}"
+    );
 }

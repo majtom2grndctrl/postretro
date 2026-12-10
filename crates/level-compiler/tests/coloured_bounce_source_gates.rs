@@ -446,10 +446,10 @@ fn no_worldspawn_key_fgd_field_or_cli_flag_steers_bounce_albedo_or_saturation() 
     assert_eq!(knob_keys, [BOUNCE_FILL], "worldspawn keys naming a knob");
 
     // CLI: every literal the argument parser matches, and the help it prints.
-    let main = std::fs::read_to_string(crate_root().join("src/main.rs")).unwrap();
-    let parser_start = main.find("fn parse_args_from").unwrap();
-    let parser_end = parser_start + main[parser_start..].find("\n}\n").unwrap();
-    let flags: Vec<_> = string_literals(&main[parser_start..parser_end])
+    let args = std::fs::read_to_string(crate_root().join("src/args.rs")).unwrap();
+    let parser_start = args.find("fn parse_args_from").unwrap();
+    let parser_end = parser_start + args[parser_start..].find("\n}\n").unwrap();
+    let flags: Vec<_> = string_literals(&args[parser_start..parser_end])
         .into_iter()
         .filter(|literal| literal.starts_with('-'))
         .collect();

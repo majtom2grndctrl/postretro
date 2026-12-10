@@ -393,8 +393,10 @@ fn toggling_the_glossy_gate_misses_the_stage_cache_and_an_unchanged_gate_hits() 
     let off = bake(false);
     let on = bake(true);
     let again = bake(true);
-    let access = cache.test_access(STAGE_ID);
-    assert_eq!((access.writes, access.read_hits), (2, 1));
+    assert_eq!(
+        super::probe_cache_test_fixtures::reads_and_writes(&cache, crate::cache::ProbePart::Entry),
+        (1, 2)
+    );
     assert_eq!(off, on, "a matte floor places the same probes either way");
     assert_eq!(on, again);
 }

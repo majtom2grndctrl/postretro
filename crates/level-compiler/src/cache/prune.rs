@@ -268,21 +268,21 @@ struct Candidate<'a> {
     chunk: Option<[u8; HASH_BYTES]>,
 }
 
-struct ScannedFile {
-    name: String,
-    path: PathBuf,
-    mtime: SystemTime,
-    size: u64,
+pub(super) struct ScannedFile {
+    pub(super) name: String,
+    pub(super) path: PathBuf,
+    pub(super) mtime: SystemTime,
+    pub(super) size: u64,
 }
 
 /// One directory's files, with its stage files handled apart.
 #[derive(Default)]
-struct DirScan {
-    files: Vec<ScannedFile>,
+pub(super) struct DirScan {
+    pub(super) files: Vec<ScannedFile>,
     /// Young stage files: live writes, left alone but counted.
-    tmp_bytes: u64,
-    stale_removed: usize,
-    stale_failed: usize,
+    pub(super) tmp_bytes: u64,
+    pub(super) stale_removed: usize,
+    pub(super) stale_failed: usize,
 }
 
 /// List `dir`'s files. Skip non-files; a metadata failure drops just that
@@ -342,7 +342,7 @@ fn scan_dir(dir: &Path, now: SystemTime) -> io::Result<DirScan> {
 /// [`scan_dir`] for a ray-record or baseline subdirectory, which a cache
 /// that never wrote one lacks. The flag is `false` when it exists but
 /// cannot be listed.
-fn scan_subdir(dir: &Path, now: SystemTime) -> (DirScan, bool) {
+pub(super) fn scan_subdir(dir: &Path, now: SystemTime) -> (DirScan, bool) {
     match scan_dir(dir, now) {
         Ok(scan) => (scan, true),
         Err(err) if err.kind() == io::ErrorKind::NotFound => (DirScan::default(), true),

@@ -20,7 +20,7 @@ pub(crate) type FaceOrder = Vec<Vec<Vec<usize>>>;
 /// Proof that one instance is a copy of the first: the motion that carries
 /// it there, and which of its faces is which face of the first.
 pub(crate) struct Match {
-    motion: Motion,
+    pub(crate) motion: Motion,
     pub(crate) order: FaceOrder,
 }
 
@@ -35,11 +35,22 @@ pub(crate) struct Match {
 /// TrenchBroom keeps the order, but a generator that writes instances may
 /// not, and the editor compares brushes, not face order.
 pub(crate) fn match_instances(document: &Document, set: &LinkSet) -> Option<Vec<Match>> {
+    match_instances_where(document, set, |_, _| true)
+}
+
+/// [`match_instances`], taking for each instance only a motion `accept`
+/// also takes, given the instance's place in `set` and the motion.
+pub(crate) fn match_instances_where(
+    document: &Document,
+    set: &LinkSet,
+    accept: impl Fn(usize, &Motion) -> bool,
+) -> Option<Vec<Match>> {
     let first = set.instances.first()?;
     let reference = Instance::read(document, first)?;
     set.instances
         .iter()
-        .map(|members| {
+        .enumerate()
+        .map(|(place, members)| {
             let copy = Instance::read(document, members)?;
             if copy.layout() != reference.layout() {
                 return None;
@@ -51,6 +62,9 @@ pub(crate) fn match_instances(document: &Document, set: &LinkSet) -> Option<Vec<
                 .into_iter()
                 .chain(solved_motions(&reference, &copy))
                 .find_map(|motion| {
+                    if !accept(place, &motion) {
+                        return None;
+                    }
                     let order = motion.face_order(&reference, &copy)?;
                     Some(Match { motion, order })
                 })
@@ -159,9 +173,9 @@ fn parse_placement(text: &str) -> Option<DMat4> {
 
 /// A point of a copy moves to `rotation * point + translation` in the
 /// reference.
-struct Motion {
-    rotation: DMat3,
-    translation: DVec3,
+pub(crate) struct Motion {
+    pub(crate) rotation: DMat3,
+    pub(crate) translation: DVec3,
 }
 
 impl Motion {

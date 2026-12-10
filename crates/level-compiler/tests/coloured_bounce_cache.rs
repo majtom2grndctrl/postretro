@@ -87,8 +87,13 @@ fn run_with(fixture: &Fixture, compiler: &Path, cache: bool, workers: u32, extra
     fixture.run(compiler, LABEL, TALLY_LOG, &flags)
 }
 
+/// The current compiler with the SH bodies kept (`--whole-load-sh`). A build
+/// that writes id 50 otherwise omits the bodies of ids 27 and 34, which
+/// [`lighting`] compares, and every bounce assertion would hold vacuously.
 fn run(fixture: &Fixture, cache: bool, workers: u32, extra: &[&str]) -> Run {
-    run_with(fixture, &current_compiler(), cache, workers, extra)
+    let mut flags = vec!["--whole-load-sh"];
+    flags.extend(extra);
+    run_with(fixture, &current_compiler(), cache, workers, &flags)
 }
 
 fn bake(fixture: &Fixture, cache: bool, workers: u32) -> Bake {
@@ -148,9 +153,11 @@ fn all_hit(bake: &Bake, previous: &Bake) {
 }
 
 /// The directories a build may add beside its entries: the prune's per-map
-/// use `records/`, the identity `baselines/` a miss diffs against, and the SH
-/// `ray-records/` chunks and their refs. None holds a stage entry.
-const CACHE_SUBDIRECTORIES: [&str; 3] = ["records", "baselines", "ray-records"];
+/// use `records/`, the identity `baselines/` a miss diffs against, the SH
+/// `ray-records/` chunks and their refs, and the reflection capture's
+/// per-probe parts in `reflection-probes/`. None holds a stage entry.
+const CACHE_SUBDIRECTORIES: [&str; 4] =
+    ["records", "baselines", "ray-records", "reflection-probes"];
 
 /// Top-level cache entries by file name. Entries are content digests.
 fn cache_entries(dir: &Path) -> BTreeSet<String> {
@@ -565,7 +572,13 @@ fn cold_and_warm_builds_cache_entries_only_for_pre_change_stages() {
         assert_eq!(*hits, 0, "{stage} has nothing to hit in a fresh cache");
     }
     let cold_entries = cache_entries(&cache_dir(&fixture));
-    let cold_misses: usize = cold_tally.values().map(|(_, misses)| misses).sum();
+    // Reflection capture files its per-probe parts under `reflection-probes/`,
+    // not as top-level entries.
+    let cold_misses: usize = cold_tally
+        .iter()
+        .filter(|(stage, _)| stage.as_str() != "reflection_probes")
+        .map(|(_, (_, misses))| misses)
+        .sum();
     let summarised = summarised_writes(&cold.log, &cold_tally);
     assert_eq!(
         cold_entries.len(),

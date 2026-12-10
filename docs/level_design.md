@@ -48,7 +48,9 @@ bin/prl-build <content-root>/maps/input.map \
 | `--sh-probe-spacing <METERS>` | `1.0` | How dense the indirect lighting probes are. `2.0` is fine for large open areas. |
 | `--bake-fidelity <low\|high>` | `low` | How fully movers re-bake their bounced light in an everyday build. `low` is fast and re-bakes one bounce per pose; `high` re-bakes each mover's `light_bounces`, as a shipped map does. Not allowed beside `--release`, which always bakes `high`. See Movers: Lighting. |
 | `--mover-payload-max-size <SIZE>` | `256MiB` | The most memory the compiler may hold for the movers' baked indirect lighting blocks, counted as it works. Past it the build stops with an error naming the movers; it never drops or coarsens their lighting. The Build Summary reports how much of it the blocks hold. The memory check before baking charges the full cap, three times over while the lighting is assembled, so raising it can make that check refuse instead. Accepts a byte count or a size such as `512MiB`. See Compilation Errors. |
+| `--reflection-probe-tile <N>` | `128` | How sharp water reflections are: the size, in texels, of the picture each reflection probe takes, `128`, `256` or `512`. Each step up sharpens every reflection in the map and costs about four times the compile time and video memory. Everyday and `--release` builds both use it. See [Fluid reflections](#fluid-reflections). |
 | `--cache-max-size <SIZE>` | `4GiB` | How much disk the build cache may keep. See [The build cache](#the-build-cache). Accepts a byte count or a size such as `8GiB`. |
+| `--reflection-probe-cache-max-size <SIZE>` | `8GiB` | How much disk the reflection probes' own part of the build cache may keep, on top of `--cache-max-size`. See [The build cache](#the-build-cache). |
 | `--no-cache` | off | Build cold: neither read nor write the cache. See [The build cache](#the-build-cache). |
 | `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro dist` passes it for you. |
 | `-v`, `--verbose` | off | Prints each compilation step — useful when something goes wrong |
@@ -110,6 +112,8 @@ A `changed light` or `changed brush` is one you added, moved or edited, named by
 #### The build cache
 
 The cache lives in the directory `--cache-dir` names: `.build-caches/prl-cache` in a project. It is disposable: delete it whenever you like, and the next build starts cold. It may keep 4 GiB by default; `--cache-max-size` changes that. When it passes its budget, a build deletes what no map's last build used, oldest first, then, only if it must, the oldest lighting records, which costs that map one full re-bake of its indirect lighting on its next build. A map whose lighting records cannot fit in the budget re-bakes its indirect lighting in full on every build and warns, naming the map and suggesting you raise `--cache-max-size`. `--no-cache` builds cold without touching the cache, and `--release` always does.
+
+Reflection probes have their own part of the cache, 8 GiB by default; `--reflection-probe-cache-max-size` changes that, and it does not count against `--cache-max-size`. After an edit, only the probes the edit can reach capture again, and the result still matches a build from scratch. A light edit re-lights each reached probe from what its rays hit last time, without tracing them again, and a brush edit re-traces only the rays it crosses. Every probe keeps those records while the budget has room; past it, the build warns once with how many probes went without, and those capture in full whenever an edit reaches them. Undoing an edit costs about as much as making it. Changing `--reflection-probe-tile` captures every probe again; changing it back reuses the earlier captures while the cache still holds them. With `-v`, a `[cache] reflection_probes` line counts the probes reused, re-lit, partly re-traced and captured in full.
 
 ### Entity facing
 
@@ -585,6 +589,8 @@ To force brushes in or out, select them and use **Create Brush Entity → `func_
 | `_reflection_capture` | `auto`, `always`, `never` | `auto` | `auto` follows the rule above. `always` keeps every brush of the entity in the probe; use it when a left-out or `never` brush, such as a short wall between two openings, lets the reflection show what lies behind it, or when the probe's box reaches past a left-out or `never` wall and the reflection shows what lies beyond. `never` leaves the brush out of the probe except where the probe would otherwise see through the level: an outer wall with only the exterior behind it, or a brush buried in solid, still shows its own surface. Any other value warns, naming the entity, and acts as `auto`. |
 
 Worldspawn brushes always follow the rule. A TrenchBroom group or layer cannot carry the key: TrenchBroom drops it when it saves, so the compiler ignores it there with a warning. Use a `func_group` brush entity instead.
+
+**Sharpness.** Each probe takes its picture at 128 × 128 texels by default. `--reflection-probe-tile 256` or `512` sharpens every reflection in the map; each step up costs about four times the compile time and video memory. Iterate at the default and ship sharper: a recipe in `postretro.toml` may name the flag, and `bin/postretro dist` bakes the shipped map at that size (see [docs/distribution.md](distribution.md)). When `prl-build` opens its setup screen, its **Reflection probe tile** field sets the same thing.
 
 ### Tips
 
@@ -1364,7 +1370,7 @@ Wrote content/mymod/maps/arena.map. Reopen it in TrenchBroom before saving there
 |------|--------------|
 | `--check` | Change nothing. Report what would merge, and exit with status 1 if anything would. |
 | `--linked-groups` | Also merge inside linked groups. See below. |
-| `--json` | Print one JSON object, for scripts: the report, or the error when the command fails. A failing command still prints its message as usual. |
+| `--json` | Print one JSON object, for scripts: the report, or the error when the command fails. The report's `warnings` list holds the warnings described under [Working alongside TrenchBroom](#working-alongside-trenchbroom). A failing command still prints its message as usual. |
 
 The command exits with status 0 when it is done, 1 when it refuses or `--check` finds something to merge, and 2 for bad arguments or a file it cannot read as a map. It refuses a read-only file.
 
@@ -1378,6 +1384,13 @@ TrenchBroom does not notice when a map changes on disk. If the map is open while
 4. Review the diff, then reopen the map.
 
 Running the command again on a merged map changes nothing.
+
+The command warns you when this goes wrong, and still runs:
+
+- **TrenchBroom is running.** A write warns that TrenchBroom does not reload the map, so a save from it would undo the merge. Where the command cannot tell whether TrenchBroom is running, it prints a note saying so instead.
+- **A save lost an earlier write.** When a TrenchBroom save has put back part of the last `postretro map` write, such as brushes an earlier merge removed, the command warns first and names each object lost. The warning repeats on every `postretro map` command until the map is written again. Redo any change you still want.
+
+With `--json`, both appear in the report's `warnings` list as well as in the command's messages.
 
 ### Linked groups
 
@@ -1416,6 +1429,7 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | … `light_poses` pose … within the band of a face or seam of the mover crossing it … | Two or more of the poses you set fall where one face of the mover passes through a lighting probe, or one falls there right next to an end of the path, so no pose can move clear of it without passing its neighbour | Set a lower `light_poses` so the poses lie further apart, set it to `2` to bake only the ends, or remove it for automatic placement |
 | `--release` always bakes high fidelity; remove `--bake-fidelity` or `--release` | The build names both flags | Drop `--bake-fidelity` to ship, or drop `--release` for an everyday build |
 | `--bake-fidelity` must be `low` or `high` | Any other value after `--bake-fidelity` | Use `low` or `high`, or leave the flag off for `low` |
+| `--reflection-probe-tile must be one of 128, 256, 512` | Any other value after `--reflection-probe-tile` | Use `128`, `256` or `512`, or leave the flag off for `128` |
 | mover poses' working set refused before the SH base gate … | The poses of every mover with `light_poses` set together, or every mover's placed poses with geometry poses included, need more memory than `--working-set-max-size` allows (16 GiB by default), before the rest of the lighting bake is counted. The error names those movers, the largest first, with each one's pose count and bytes | Lower `light_poses` on the named movers (a set count also places no geometry poses), or raise `--working-set-max-size` if the machine has the memory |
 | SH base working-set gate refused before patch shading: estimated peak … exceeds budget … | The indirect lighting bake, including every pose of every mover, needs more memory than `--working-set-max-size` allows (16 GiB by default). On a map with movers it charges `--mover-payload-max-size` in full, three times over while the movers' lighting is assembled, and the error says so | Raise `--working-set-max-size` if the machine has the memory. Movers with many poses add to it, so a smaller `light_poses` on a long mover also helps. A `--mover-payload-max-size` raised past what the movers need costs three times the raise here; lower it to the Build Summary's block bytes plus headroom |
 | MoverProbeChannel (id 57): the bounce and depth blocks would hold … past --mover-payload-max-size … | The movers' baked indirect lighting needs more memory than `--mover-payload-max-size` allows (256 MiB by default). The error names the mover whose lighting would pass the cap and the movers before it | Use `light_bounces 0` on the largest movers, fewer or smaller movers, or raise `--mover-payload-max-size`. Everyday builds bake one bounce per pose and `--release` bakes every bounce, so a shipped build can need more than an everyday one. Raising the cap raises the memory the SH base working-set gate predicts by three times the raise |

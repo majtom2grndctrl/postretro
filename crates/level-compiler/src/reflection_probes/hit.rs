@@ -145,11 +145,21 @@ impl PrimitiveMask for Masking<'_> {
 /// `(t, first index of the triangle, barycentrics, primitive index offset)`.
 type Candidate = (f32, usize, [f32; 3], u32);
 
-/// The order a trace takes hits in: nearer first, and at one `f32` distance
-/// the lower triangle index. A tolerance hit lies at the same distance as a
-/// coplanar neighbour's real one, so ties are common at seams; a total order
-/// makes the winner independent of traversal order, and a masked trace
-/// reports a skipped face exactly when an unmasked one would have kept it.
+/// Whether hit `a` comes before hit `b` in the order a trace takes hits in:
+/// nearer first, and at one `f32` distance the smaller stable triangle id
+/// (`GeometryResult::triangle_id`), looked up only on a tie. A tolerance hit
+/// lies at the same distance as a coplanar neighbour's real one, so ties are
+/// common at seams; a total order makes the winner independent of traversal
+/// order, a masked trace reports a skipped face exactly when an unmasked one
+/// would have kept it, and a re-save that renumbers triangles moves no
+/// winner.
+#[inline]
+fn precedes(geometry: &GeometryResult, (ta, a): (f32, usize), (tb, b): (f32, usize)) -> bool {
+    ta < tb
+        || (ta == tb && a != b && geometry.triangle_id(a as u32) < geometry.triangle_id(b as u32))
+}
+
+/// A candidate's place in hit order: its distance and triangle.
 #[inline]
 fn hit_order(&(t, tri, ..): &Candidate) -> (f32, usize) {
     (t, tri)
@@ -272,13 +282,15 @@ impl<'a> SceneTracer<'a> {
                     let order = (t, tri);
                     if t > min_distance
                         && t < max_distance
-                        && best.is_none_or(|kept| order < hit_order(&kept))
+                        && best.is_none_or(|kept| precedes(self.geometry, order, hit_order(&kept)))
                     {
                         if treatment == Treatment::Kept {
                             let weights = surface_weights(&ray, points, hit.t, hit.barycentric);
                             best = Some((t, tri, weights, prim.index_offset));
                             query.shrink_to(t);
-                        } else if skipped.is_none_or(|first| order < hit_order(&first)) {
+                        } else if skipped
+                            .is_none_or(|first| precedes(self.geometry, order, hit_order(&first)))
+                        {
                             let weights = surface_weights(&ray, points, hit.t, hit.barycentric);
                             skipped = Some((t, tri, weights, prim.index_offset));
                         }
@@ -288,8 +300,9 @@ impl<'a> SceneTracer<'a> {
         }
         // A skipped face found before a kept one that precedes it lies
         // behind that kept face.
-        let skipped =
-            skipped.filter(|first| best.is_none_or(|kept| hit_order(first) < hit_order(&kept)));
+        let skipped = skipped.filter(|first| {
+            best.is_none_or(|kept| precedes(self.geometry, hit_order(first), hit_order(&kept)))
+        });
         (best, skipped)
     }
 
@@ -315,6 +328,44 @@ impl<'a> SceneTracer<'a> {
     /// either face of a triangle counting: the lightmap bake's visibility test.
     pub(crate) fn segment_clear(&self, from: Vec3, to: Vec3) -> bool {
         crate::ray_traversal::segment_clear(self.bvh, self.primitives, self.geometry, from, to)
+    }
+
+    /// The hit a trace from `origin` along unit `direction` reports when the
+    /// triangle at index-buffer offset `triangle` is its answer: the shipped
+    /// hit test on that one triangle, from the same origin, its weights taken
+    /// as [`Self::nearest`] takes them. The hit test's `t` reads neither
+    /// bound, so the distance equals the traced one bit for bit. `None` when
+    /// the ray does not reach the triangle's front. A reflection-probe record
+    /// re-intersects through this, so it never carries a distance.
+    pub(crate) fn rehit(&self, origin: Vec3, direction: Vec3, triangle: u32) -> Option<SurfaceHit> {
+        let ray = TraceRay::new(origin, direction);
+        let tri = triangle as usize;
+        let points = triangle_points(self.geometry, tri);
+        let hit = ray.hit(points, RAY_EPSILON, f32::INFINITY)?;
+        if !hit.front {
+            return None;
+        }
+        let geom = &self.geometry.geometry;
+        Some(SurfaceHit {
+            distance: hit.t as f32,
+            face: self.geometry.face_of_triangle(triangle) as u32,
+            triangle: [
+                geom.indices[tri],
+                geom.indices[tri + 1],
+                geom.indices[tri + 2],
+            ],
+            barycentric: surface_weights(&ray, points, hit.t, hit.barycentric),
+        })
+    }
+
+    /// The index-buffer offset of `hit`'s triangle: the one of its face's
+    /// fan whose corners it names. A fan never repeats a corner triple.
+    pub(crate) fn triangle_offset(&self, hit: &SurfaceHit) -> Option<u32> {
+        let range = self.geometry.face_index_ranges.get(hit.face as usize)?;
+        let indices = &self.geometry.geometry.indices;
+        (range.index_offset..range.index_offset + range.index_count)
+            .step_by(3)
+            .find(|&at| indices[at as usize..at as usize + 3] == hit.triangle)
     }
 
     fn face_for_offset(&self, index_offset: u32) -> Option<u32> {

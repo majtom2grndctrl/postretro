@@ -1,7 +1,7 @@
 //! `postretro map`: read a TrenchBroom `.map`, and edit one in place. Each
 //! verb parses the file losslessly; read verbs write nothing, and an edit
-//! rewrites only the bytes it changes, verifies the result and saves
-//! atomically. Needs no project.
+//! leaves untouched objects byte for byte, prints changed ones as TrenchBroom
+//! does, verifies the result and saves atomically. Needs no project.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -12,12 +12,19 @@ mod document;
 mod document_tests;
 mod draw;
 mod edit;
+mod editor;
+mod fgd;
+#[cfg(test)]
+mod fgd_tests;
 mod game_config;
 mod geometry;
 #[cfg(test)]
 mod geometry_tests;
 mod index;
-mod merge;
+mod lost_write;
+#[cfg(test)]
+mod lost_write_tests;
+pub(crate) mod merge;
 mod meta;
 mod output;
 mod query;
@@ -28,6 +35,7 @@ mod scope_tests;
 mod select;
 #[cfg(test)]
 mod stress_measure;
+mod style;
 #[cfg(test)]
 mod test_maps;
 mod verbs;
@@ -43,6 +51,17 @@ pub(crate) const HELP: &str = r"Read a TrenchBroom .map file, or edit one in pla
 
 USAGE:
   postretro map <command> <file.map or directory> [<term>…] [--json]
+  postretro map set <file.map> <term>… <key>=<value>… [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map unset <file.map> <term>… <key> [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map add <file.map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]
+      [--into <group or layer>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map remove <file.map> <term>… [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map --agent-guide     print the guide for agents and scripts
 
@@ -64,7 +83,15 @@ folders):
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
-EDIT COMMANDS:
+EDIT COMMANDS (one map each; a selection names one object, or any
+number with --all; --dry-run prints the report and writes nothing):
+  set       set keys: key=value, key*=n, key+=n
+  unset     remove one key
+  add       add a point entity at an origin, or a brush entity around brushes
+  remove    remove entities, brushes, notes, or groups with their members;
+            region:<name> removes every entity of the region
+  move      move entities, brushes or groups by x,y,z, with texture lock;
+            region:<name> moves every entity of the region
   merge-brushes  Merge adjacent brushes whose union is one convex brush and
                  whose faces draw the same afterwards. Fewer brushes compile
                  to fewer cells, portals and faces. Only worldspawn and
@@ -77,18 +104,26 @@ EDIT COMMANDS:
                                     groups, every instance of a link alike
                    --json           print one JSON object on stdout: the
                                     report, or the failure
+                 A run first warns when a save lost part of the last
+                 postretro map write, naming each object; a write warns
+                 while TrenchBroom is running (a note when that cannot be
+                 told). Under --json both are in the report's `warnings`.
 
-An edit changes only the lines it must: comments, key order, number text and
-line endings stay as they were, except that an entity's `// brush N` comments
-are renumbered the way TrenchBroom's next save would. The file is replaced
-atomically; a read-only file is refused. Save and close the map in TrenchBroom
+An edit leaves untouched objects byte for byte; a changed object prints as
+TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do
+`// entity N` comments when the file's were TrenchBroom's exact 0..n sequence
+(a remove or an add shifts them). The file is replaced atomically; a
+read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
   1  refused (nothing matches, a selection names more than one object
      where one is needed, a path step or in: names several groups or
-     regions, or get's key is missing), or --check found changes
+     regions, or get's key is missing), or --check found changes. An edit
+     also refuses for a locked region, a map reference a rename or removal
+     would leave, a light the compiler would refuse, a linked group that
+     cannot be edited alike, or a file that changed on disk or is read-only
   2  bad arguments, or a file that cannot be read as an editable map
      (the format is Standard or Valve 220)
 ";
@@ -106,7 +141,7 @@ fn execute(args: Vec<OsString>) -> Output {
     let usage = |message: String| Output::failure(None, &Failure::Usage(message), false);
     match verb.as_ref().and_then(|verb| verb.to_str()) {
         Some("merge-brushes") => merge::execute(args.collect()),
-        Some(verb) if verbs::VERBS.contains(&verb) => {
+        Some(verb) if verbs::VERBS.contains(&verb) || verbs::edit::EDIT_VERBS.contains(&verb) => {
             let verb = verb.to_string();
             verbs::execute(&verb, args.collect())
         }

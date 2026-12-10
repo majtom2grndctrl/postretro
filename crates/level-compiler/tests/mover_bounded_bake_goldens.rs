@@ -109,18 +109,23 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// v3: the version word, then an absent `corpse_budget`'s five zero bytes
 /// after the AI lead; every other id-52 byte kept). The corrupt-high row was
 /// recaptured but not A/B'd.
+/// Recaptured on `reflection-probe-bake-optimisation` (stable-id capture
+/// ties, content-order facings, capture reach retired) merged with E26: a
+/// section A/B of the closet at low and high against b162312fe moved id 54
+/// alone, and the branch's id 54 is the same at low and high. The two-door
+/// and corrupt-high rows were recaptured but not A/B'd.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "0e55e15f087bb0410d1f71c63a5a56ec7e45d24187d706d3106049e7842d4f67",
-        ("closet", "high") => "f40e9227f3ccd1e3100f664c8e7900d725b7106dce5a638487ec30d09131808b",
+        ("closet", "low") => "259dcaa0ea77a9e63478712317f4b8e72d76ea0162df4b5c8478995f3d804b1b",
+        ("closet", "high") => "69609ec1d64835fbdb48db9a076f9c8c900fd40ff896ed3a229d81e5c3fa262f",
         ("closet-two-doors", "low") => {
-            "08c0b7bf580718cb6833a227e02f3d33052d018d5101c9c56e5fe9fedb0aef77"
+            "777d2e403fc0daf1776b4c482f5f8ee2ba89d9fb6fbb370b1cd1e3d32607262d"
         }
         ("closet-two-doors", "high") => {
-            "f11811a389cf45a4b669351e0c759ec98f178f714a1054772d311f7411fdb90b"
+            "dd8028c76375ecbfbc07ba43f5397f2fb0a17721d0708649cb16fd8242a3fce6"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "9a589dc6f633c9606f4504037754ec00a5e519ced19ca3f42f4966c1ac43e0c2"
+            "3d445e0e4e7bc7b0f307de6271167fb89c9c1e75639212d3737c4064928a03c5"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

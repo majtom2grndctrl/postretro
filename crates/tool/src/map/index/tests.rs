@@ -95,7 +95,6 @@ impl Shuffle {
 /// brushes' old indices.
 fn reordered(document: &Document, seed: u64) -> (String, Vec<(usize, Vec<usize>)>) {
     let mut shuffle = Shuffle(seed | 1);
-    let text = document.text();
     let worldspawn = document
         .entities
         .iter()
@@ -123,7 +122,7 @@ fn reordered(document: &Document, seed: u64) -> (String, Vec<(usize, Vec<usize>)
         let brushes = shuffle.permutation(entity.brushes.len());
         for (position, &brush) in brushes.iter().enumerate() {
             out.push_str(&format!("// brush {position}\n"));
-            out.push_str(&text[entity.brushes[brush].block.clone()]);
+            out.push_str(&document.brush_text(&entity.brushes[brush]));
             if !out.ends_with('\n') {
                 out.push('\n');
             }

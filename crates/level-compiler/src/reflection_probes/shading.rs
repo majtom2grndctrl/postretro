@@ -49,6 +49,68 @@ pub(crate) struct CaptureScene<'a> {
     pub sdf: SdfLights,
     /// Longest ray worth tracing: past the world bounds nothing is hit.
     pub max_distance: f32,
+    /// The tile every probe captures at.
+    pub tile: super::tile::ProbeTile,
+}
+
+impl<'a> CaptureScene<'a> {
+    /// The scene one stage run captures and keys against: every sampler
+    /// over `inputs`, each animated light at its `references` value, rays
+    /// at most `max_distance` long. Built on every build that keeps a probe,
+    /// so a warm build refuses what a cold one does.
+    pub(crate) fn of_stage(
+        inputs: &super::ReflectionProbeInputs<'a>,
+        tracer: SceneTracer<'a>,
+        brushes: CaptureBrushes<'a>,
+        references: &'a [[f32; 3]],
+        max_distance: f32,
+    ) -> anyhow::Result<Self> {
+        let sh = ShVolumeSampler::new(
+            inputs.sh_volume,
+            super::sh_sample::PRODUCTION_PROBE_OCCLUSION,
+        )?
+        .with_depth_tiles(inputs.depth_tiles)?;
+        let deltas = inputs
+            .delta_sh
+            .as_ref()
+            .map(|delta| {
+                DeltaShSampler::new(
+                    delta,
+                    &sh,
+                    inputs.sh_volume.tile_dimension,
+                    inputs.sh_volume.grid_dimensions,
+                    references,
+                )
+            })
+            .transpose()?;
+        let face_count = inputs.geometry.geometry.faces.len();
+        Ok(Self {
+            tracer,
+            brushes,
+            materials: SurfaceMaterials::new(
+                &inputs.geometry.texture_names.names,
+                inputs.texture_keys,
+                inputs.emissive_textures,
+                inputs.prm_root,
+            ),
+            emissive: EmissiveFaceFactors::new(inputs.emissive_volumes, face_count),
+            area_glow: AreaGlowFaces::new(
+                inputs.area_glow,
+                &inputs.sh_volume.animation_descriptors,
+                face_count,
+            ),
+            lightmap: LightmapSampler::new(inputs.lightmap),
+            sh,
+            animated_direct: inputs
+                .animated_weight_maps
+                .as_ref()
+                .map(|maps| AnimatedDirectSampler::new(maps, inputs.lightmap)),
+            deltas,
+            sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
+            max_distance,
+            tile: inputs.tile,
+        })
+    }
 }
 
 /// Each animated light's contribution at one hit, by AnimatedBakedLights
@@ -81,6 +143,10 @@ impl AnimatedTerms {
 pub(crate) struct ShadeScratch {
     /// The animated terms of the last [`CaptureScene::shade`] call.
     pub animated: AnimatedTerms,
+    /// The face the last [`CaptureScene::radiance_of`] call shaded: the hit's,
+    /// the leak guard's, or a fill's lit face; `None` on a miss. Its probe's
+    /// hit-face summary collects it.
+    pub shaded_face: Option<u32>,
     slots: Vec<SlotRead>,
     slot_deltas: Vec<(u32, Vec3)>,
 }
@@ -103,6 +169,7 @@ impl CaptureScene<'_> {
     /// beside it the hit's distance along `direction`. Black with no animated
     /// terms and no distance on a miss. The surface comes from
     /// [`Self::trace`] and shades through [`Self::shade`].
+    #[cfg(test)]
     pub(crate) fn radiance(
         &self,
         origin: Vec3,
@@ -112,10 +179,26 @@ impl CaptureScene<'_> {
         scratch: &mut ShadeScratch,
     ) -> anyhow::Result<(Vec3, Option<f32>)> {
         let outcome = self.trace(origin, direction, exclusion);
-        let Some((surface, distance)) = self.surface_of(&outcome, origin, direction) else {
+        self.radiance_of(&outcome, origin, direction, sample_angle, scratch)
+    }
+
+    /// [`Self::radiance`] for a ray whose `outcome` is known, traced or
+    /// rebuilt from its record: every capture path shades through here, so a
+    /// re-shade cannot drift from a cold capture.
+    pub(crate) fn radiance_of(
+        &self,
+        outcome: &RayOutcome,
+        origin: Vec3,
+        direction: Vec3,
+        sample_angle: f32,
+        scratch: &mut ShadeScratch,
+    ) -> anyhow::Result<(Vec3, Option<f32>)> {
+        let Some((surface, distance)) = self.surface_of(outcome, origin, direction) else {
             scratch.animated.clear();
+            scratch.shaded_face = None;
             return Ok((Vec3::ZERO, None));
         };
+        scratch.shaded_face = Some(surface.face);
         let radiance = self.shade(&surface, distance, sample_angle, scratch)?;
         Ok((radiance, Some(distance)))
     }
@@ -187,13 +270,7 @@ impl CaptureScene<'_> {
             .lightmap
             .irradiance(surface.lightmap_block, surface.lightmap_uv)?;
         if !self.sdf.is_empty() {
-            let selection = self.sdf.select(surface.position);
-            let shadow_origin = surface.position + surface.normal * SDF_SHADOW_NORMAL_OFFSET_M;
-            direct += self
-                .sdf
-                .direct(&selection, surface.position, surface.normal, |light| {
-                    self.tracer.segment_clear(shadow_origin, light)
-                });
+            direct += self.sdf_direct(surface, |from, to| self.tracer.segment_clear(from, to));
         }
         let slots = self.deltas.as_ref().map(|_| &mut scratch.slots);
         let mut indirect = self
@@ -232,6 +309,29 @@ impl CaptureScene<'_> {
             }
         };
         Ok(shade(material.albedo, direct, indirect, emissive))
+    }
+}
+
+impl CaptureScene<'_> {
+    /// The selected sdf lights' direct light at `surface`, each shadow
+    /// segment `from → to` answered by `visible`: shading traces it, and a
+    /// record's judge asks whether an edit crosses it. Both see exactly the
+    /// segments a cold capture traces, as the selection and its culls decide
+    /// them.
+    pub(crate) fn sdf_direct(
+        &self,
+        surface: &SurfacePoint,
+        visible: impl Fn(Vec3, Vec3) -> bool,
+    ) -> Vec3 {
+        if self.sdf.is_empty() {
+            return Vec3::ZERO;
+        }
+        let selection = self.sdf.select(surface.position);
+        let shadow_origin = surface.position + surface.normal * SDF_SHADOW_NORMAL_OFFSET_M;
+        self.sdf
+            .direct(&selection, surface.position, surface.normal, |light| {
+                visible(shadow_origin, light)
+            })
     }
 }
 

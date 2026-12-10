@@ -165,6 +165,7 @@ bullets below are leanings, not decisions.
   below is a later spec. At the default 0.025 m/texel the hallway misses Low at any
   measured lead, so the cell-block findings under Pre-planning measurements, taken before
   that default moved, no longer hold there.
+- **Reflection probes.** `context/plans/ready/reflection-probe-streaming/` streams probes per load in two per-class pools, each sized from a compiled bound plus a shared margin. Both pools register with the tier planner when it builds; per-device sizing is the planner's.
 - **Shape.** Lean: Low, Medium, High, and an auto default. One planner splits the tier into
   per-resource GPU caps and per-drain budgets, replacing both constants. Resource-neutral
   settings key. Options slot, menu control ("Applies after reload") and SDK type follow

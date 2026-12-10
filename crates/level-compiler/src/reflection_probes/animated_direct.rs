@@ -95,6 +95,55 @@ impl<'a> AnimatedDirectSampler<'a> {
         }
     }
 
+    /// Animated blocks in the section.
+    pub(crate) fn block_count(&self) -> usize {
+        self.section.blocks.len()
+    }
+
+    /// What [`Self::accumulate`] reads for a face of animated block
+    /// `animated_block` (vertex value), for a probe cache key: the page
+    /// size, the block's offsets, and each of its chunks' rect and texel
+    /// weights, light-free; beside them the texels' lights in weight order,
+    /// which the key folds by rank. `None` for no block: it reads nothing.
+    pub(crate) fn block_key(&self, animated_block: u16) -> Option<(Vec<u8>, Vec<u32>)> {
+        let block_index = usize::from(animated_block).checked_sub(1)?;
+        let block = self.section.blocks.get(block_index)?;
+        let section = self.section;
+        let mut out = Vec::new();
+        let mut lights = Vec::new();
+        for value in [section.page_size, block.compact_x, block.compact_y] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [block.block_x, block.block_y] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&(self.block_chunks[block_index].len() as u64).to_le_bytes());
+        for &chunk_index in &self.block_chunks[block_index] {
+            let chunk = &section.chunk_rects[chunk_index as usize];
+            for value in [chunk.compact_x, chunk.compact_y, chunk.width, chunk.height] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            let first = chunk.texel_offset as usize;
+            let texels = (chunk.width * chunk.height) as usize;
+            for record in first..first + texels {
+                // A record past the table ends the read, as `add_texel`'s does.
+                let Some(entry) = section.offset_counts.get(record) else {
+                    out.push(0);
+                    break;
+                };
+                out.push(1);
+                let range = entry.offset as usize..(entry.offset + entry.count) as usize;
+                let texel_lights = section.texel_lights.get(range).unwrap_or_default();
+                out.extend_from_slice(&(texel_lights.len() as u32).to_le_bytes());
+                for light in texel_lights {
+                    out.extend_from_slice(&light.weight.to_le_bytes());
+                    lights.push(light.light_index);
+                }
+            }
+        }
+        Some((out, lights))
+    }
+
     /// One compact texel's per-light weights. Chunks lie inside their block
     /// and the block rect includes its chart's padding gutter, so a hit's
     /// bilinear footprint stays on its own block's chunks or zero gutter.

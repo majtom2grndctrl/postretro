@@ -88,19 +88,21 @@ pub(crate) fn world_reflector_faces(
 }
 
 /// The glossy faces placement binds, as reflector faces in id-17 order, each
-/// with its facing ([`Facings`]): floors by water's up-facing test, then
-/// walls, ceilings and slopes, faces within 1° of one another sharing one.
+/// with its facing ([`Facings::assign`], over the faces in content order):
+/// floors by water's up-facing test, then walls, ceilings and slopes, faces
+/// within 1° of one another sharing one.
 pub(crate) fn bound_reflector_faces(reflectors: &WorldReflectors) -> Vec<ReflectorFace> {
-    let mut facings = Facings::default();
+    let geometries: Vec<FaceGeometry> = reflectors.faces.iter().map(|face| face.geometry).collect();
     reflectors
         .faces
         .iter()
-        .map(|face| {
+        .zip(Facings::assign(&geometries))
+        .map(|(face, facing)| {
             let points: Vec<DVec3> = face.outline_points().collect();
             ReflectorFace::new(
                 ReflectorSource::World { face: face.face },
                 face.geometry,
-                facings.facing_of(face.geometry.normal),
+                facing,
                 &points,
             )
         })

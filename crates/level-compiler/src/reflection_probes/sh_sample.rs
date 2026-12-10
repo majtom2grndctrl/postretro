@@ -588,6 +588,10 @@ fn probe_indirection(
     Ok(out)
 }
 
+// Probe cache keys read the sampler's private state, so they are a child.
+#[path = "sh_sample_reads.rs"]
+mod reads;
+
 #[cfg(test)]
 #[path = "sh_sample_tiles_tests.rs"]
 mod tiles_tests;

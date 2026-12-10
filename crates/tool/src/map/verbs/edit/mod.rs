@@ -1,0 +1,180 @@
+//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`. Each opens one
+//! map, resolves its selection once against the file as read, runs its
+//! operations as one transaction, reports every object it changed, and
+//! writes atomically unless `--dry-run`.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+mod add;
+mod light;
+#[cfg(test)]
+mod light_tests;
+mod linked;
+#[cfg(test)]
+mod linked_tests;
+#[cfg(test)]
+mod lock_tests;
+mod moves;
+#[cfg(test)]
+mod moves_tests;
+mod refs;
+#[cfg(test)]
+mod refs_tests;
+mod remove;
+#[cfg(test)]
+mod remove_tests;
+mod session;
+mod set;
+#[cfg(test)]
+mod style_tests;
+#[cfg(test)]
+pub(crate) mod tests;
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use super::args::Args;
+use super::{Input, Loaded, Refusal, exactly_one, find_all, read_words, usage};
+use crate::map::document::{Document, NodeId};
+use crate::map::editor::{self, Detector};
+use crate::map::index::Index;
+use crate::map::lost_write;
+use crate::map::output::{Failure, Output};
+use crate::map::save::{self, Opened};
+use crate::map::view::ObjectId;
+
+use session::check_lock;
+pub(crate) use session::record_write;
+pub(super) use session::{Common, Notes, Session};
+
+/// Every edit verb but `merge-brushes`, for dispatch and help.
+pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove", "move"];
+
+/// What a run reaches outside the map: where lost-write records live, and
+/// how it asks whether TrenchBroom runs. Tests pass their own.
+pub(crate) struct Seams<'a> {
+    pub(crate) cache: Option<PathBuf>,
+    pub(crate) detector: &'a dyn Detector,
+}
+
+impl Seams<'static> {
+    /// The user's cache and the host's process list.
+    pub(crate) fn system() -> Self {
+        Self {
+            cache: lost_write::cache_root(),
+            detector: &editor::System,
+        }
+    }
+}
+
+/// The options each edit verb takes besides `--json`, `--help` and `--all`.
+pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
+    match verb {
+        "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
+        _ => &["--dry-run", "--force-lock", "--with-refs"],
+    }
+}
+
+/// The options each edit verb takes with a value.
+pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
+    match verb {
+        "add" => &["--resolve", "--origin", "--into"],
+        _ => &["--resolve"],
+    }
+}
+
+/// Run one edit verb.
+pub(in crate::map::verbs) fn execute(
+    verb: &str,
+    args: &Args,
+    seams: &Seams<'_>,
+) -> Result<Output, Refusal> {
+    match verb {
+        "set" => set::set(args, seams),
+        "unset" => set::unset(args, seams),
+        "add" => add::add(args, seams),
+        "remove" => remove::remove(args, seams),
+        "move" => moves::move_(args, seams),
+        _ => Err(usage(format!("unknown map command `{verb}`"))),
+    }
+}
+
+/// One map opened for editing, read as an [`Input`] so the read surface's
+/// selection runs on it unchanged.
+pub(super) struct Opening {
+    pub(super) opened: Opened,
+    pub(super) input: Input,
+}
+
+pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
+    let typed = path.to_string();
+    let fail = |failure| Refusal::failure(Some(typed.clone()), failure);
+    if Path::new(path).is_dir() {
+        return Err(fail(Failure::Input(
+            "an edit takes one map, not a directory".to_string(),
+        )));
+    }
+    let opened = save::open(Path::new(path)).map_err(|message| fail(Failure::Input(message)))?;
+    let document = Document::parse(opened.text.clone())
+        .map_err(|error| fail(Failure::Input(error.to_string())))?;
+    Ok(Opening {
+        opened,
+        input: Input {
+            typed: typed.clone(),
+            is_directory: false,
+            maps: vec![Loaded {
+                file: typed,
+                document,
+            }],
+        },
+    })
+}
+
+/// The objects `terms` select: one, or any number with `--all`. `all` is
+/// `None` for an option's value, which `--all` does not reach.
+pub(super) fn select(
+    input: &Input,
+    index: &Index<'_>,
+    terms: &[String],
+    all: Option<bool>,
+) -> Result<Vec<ObjectId>, Refusal> {
+    let indices = std::slice::from_ref(index);
+    let words = read_words(input, indices, terms)?;
+    let found = find_all(input, indices, &words)?;
+    exactly_one(input, indices, &found, terms, all)?;
+    Ok(found
+        .objects
+        .into_iter()
+        .map(|(_, object)| object)
+        .collect())
+}
+
+/// The entity node an object stands for, if it is one entity.
+pub(super) fn entity_node(index: &Index<'_>, object: ObjectId) -> Option<NodeId> {
+    let view = &index.view;
+    let position = match object {
+        ObjectId::Worldspawn => view.worldspawn?,
+        ObjectId::Entity(entity) => view.entities[entity].source,
+        _ => return None,
+    };
+    Some(view.document.entities[position].id)
+}
+
+/// A refusal naming each object's problem, one per line.
+pub(super) fn refused(input: &Input, problems: &[String]) -> Refusal {
+    let mut message = String::from("refused; nothing written");
+    for problem in problems {
+        let _ = write!(message, "\n  {problem}");
+    }
+    Refusal::failure(Some(input.typed.clone()), Failure::Refused(message))
+}
+
+/// The map path and the words after it.
+pub(super) fn path_and_rest(args: &Args, verb: &str) -> Result<(String, Vec<String>), Refusal> {
+    let mut positionals = args.positionals.iter();
+    let path = positionals
+        .next()
+        .ok_or_else(|| usage(format!("{verb} needs a map")))?
+        .clone();
+    Ok((path, positionals.cloned().collect()))
+}

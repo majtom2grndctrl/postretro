@@ -442,22 +442,20 @@ fn assert_digested_once(map: &str, read: &[DigestSubject]) {
 // AC Y1: a cached build digests each section its keys read and each geometry
 // state a key reads exactly once, whether the stages miss or hit; an
 // uncached build digests nothing. The reflection-probe fixture reads every
-// state but the pre-cut copy (no face is cut) and every section but the
-// shipped id 24, which only the mover gate's animated tier reads; the SH
-// analysis memo's key digests the span's inputs, all but id 57 (no mover).
+// state but the pre-cut copy (no face is cut). The probe entries key the
+// lightmap, weight maps, SH, delta and depth-tile sections per block, cell
+// and lattice probe their hit faces read, never whole, so no key digests
+// those; nor the shipped id 24, which only the mover gate's animated tier
+// reads. The SH analysis memo's key digests the span's inputs, all but id 57
+// (no mover).
 #[test]
 fn a_build_digests_each_section_and_geometry_state_once() {
     use DigestSubject::*;
     assert_digested_once(
         REFLECTION_PROBE_LIGHTS,
         &[
-            Lightmap,
-            AnimatedLightWeightMaps,
             PlacedAnimatedLightChunks,
-            DeltaShVolumes,
-            OctahedralShVolume,
             EnvironmentVolumes,
-            ProbeDepthTiles,
             Portals,
             CellLocator,
             Teleporters,

@@ -45,7 +45,12 @@ fn e1m1(lamp_x: f64) -> String {
             ),
             light(
                 [at + 16.0, 616.0, 96.0],
-                &[("_tb_group", id), ("label", "lamp")],
+                &[
+                    ("light", "200"),
+                    ("_falloff_range", "256"),
+                    ("_tb_group", id),
+                    ("label", "lamp"),
+                ],
             ),
         ]
     };
@@ -58,13 +63,30 @@ fn e1m1(lamp_x: f64) -> String {
                 [2048.0, 1024.0, 512.0],
             )],
         ),
-        light([1024.0, 512.0, 304.0], &[("_color", "255 200 160")]),
+        light(
+            [1024.0, 512.0, 304.0],
+            &[
+                ("light", "200"),
+                ("_falloff_range", "256"),
+                ("_light_size", "8"),
+                ("_color", "255 200 160"),
+            ],
+        ),
         light(
             [lamp_x, 64.0, 96.0],
-            &[("label", "east_door_lamp"), ("_color", "255 128 0")],
+            &[
+                ("light", "200"),
+                ("_falloff_range", "256"),
+                ("label", "east_door_lamp"),
+                ("_color", "255 128 0"),
+            ],
         ),
         ent(
-            &[("classname", "func_door"), ("name", "door_east")],
+            &[
+                ("classname", "kinematic_mover"),
+                ("name", "door_east"),
+                ("path", "door_open"),
+            ],
             &[cube([1200.0, 0.0, 16.0], 64.0)],
         ),
         ent(
@@ -243,6 +265,14 @@ fn agent_guide_states_required_facts() {
         "Without one, it is the selection's bounds plus a margin",
         "`--marks` needs a selection, and draws at most 64 marks.",
         "postretro map render maps/e1m1.map class:light in:arrival_hall --plan 64 --marks",
+        // Editing: names over `~N`, the author's flags, warnings, the
+        // friction report.
+        "Address an object by its `name` or `label` where it has one.",
+        "after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again",
+        "Pass `--force-lock` and `--undeclared` only when the author asks for them in this task, never on your own judgment.",
+        "A warning you expected at this stage of the work",
+        "Weigh an unexpected warning against your task before you go on",
+        "copy `docs/map-friction-report.md`",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }
@@ -251,6 +281,44 @@ fn agent_guide_states_required_facts() {
         assert!(
             !line.contains("content/dev"),
             "no content/dev path in the guide: {line}"
+        );
+    }
+}
+
+#[test]
+fn friction_report_template_is_in_docs() {
+    let template = guide_path().with_file_name("map-friction-report.md");
+    let text = std::fs::read_to_string(&template).expect("the friction-report template");
+    for field in ["**The command I wanted:**", "**What I ran instead:**"] {
+        assert!(text.contains(field), "the template asks for {field}");
+    }
+}
+
+#[test]
+fn help_lists_every_edit_verb_and_each_verb_has_help() {
+    let help = run(&["--help".to_string()]);
+    assert_eq!(help.code, 0);
+    let mut verbs: Vec<&str> = super::edit::EDIT_VERBS.to_vec();
+    verbs.push("merge-brushes");
+    for verb in verbs {
+        assert!(
+            help.stdout
+                .lines()
+                .any(|line| line.trim_start().starts_with(&format!("{verb} "))),
+            "map --help lists `{verb}`: {}",
+            help.stdout
+        );
+        assert!(
+            help.stdout
+                .contains(&format!("postretro map {verb} <file.map>")),
+            "map --help gives `{verb}` a usage line"
+        );
+        let own = run(&[verb.to_string(), "--help".to_string()]);
+        assert_eq!(own.code, 0, "{verb} --help");
+        assert!(
+            own.stdout.contains("USAGE:"),
+            "{verb} --help: {}",
+            own.stdout
         );
     }
 }

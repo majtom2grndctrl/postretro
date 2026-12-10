@@ -20,7 +20,7 @@ use super::hit::SceneTracer;
 use super::placement::{PlacedProbe, PlacementScene, ReflectorFace, place_probes};
 use super::placement_test_fixtures::{engine, engine_box, textured_box_brush};
 use super::self_transparency::transparent_faces;
-use super::{ReflectionProbeInputs, STAGE_ID, bake_or_load_under};
+use super::{ReflectionProbeInputs, bake_or_load_under};
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::map_data::ReflectionCapture;
@@ -332,8 +332,11 @@ fn retuning_the_floor_stride_rekeys_floor_captures_and_leaves_water_captures_ide
     let water = CaptureFixture::pool_room(Some(ROOM_MAX[2]));
     let before = bake(&water, &ExclusionConstants::PRODUCTION, Some(&cache));
     let after = bake(&water, &retuned, Some(&cache));
-    let access = cache.test_access(STAGE_ID);
-    assert_eq!((access.writes, access.read_hits), (1, 1), "water hits");
+    assert_eq!(
+        super::probe_cache_test_fixtures::reads_and_writes(&cache, crate::cache::ProbePart::Entry),
+        (1, 1),
+        "water hits"
+    );
     assert_eq!(before.to_bytes(), after.to_bytes());
     assert_eq!(
         after.to_bytes(),
@@ -347,10 +350,9 @@ fn retuning_the_floor_stride_rekeys_floor_captures_and_leaves_water_captures_ide
     bake(&floor, &ExclusionConstants::PRODUCTION, Some(&cache));
     bake(&floor, &retuned, Some(&cache));
     bake(&floor, &retuned, Some(&cache));
-    let access = cache.test_access(STAGE_ID);
     assert_eq!(
-        (access.writes, access.read_hits),
-        (2, 1),
+        super::probe_cache_test_fixtures::reads_and_writes(&cache, crate::cache::ProbePart::Entry),
+        (1, 2),
         "the floor misses on the retune, then hits"
     );
 }

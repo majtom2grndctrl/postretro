@@ -13,10 +13,12 @@ pub struct AllResidentPlan {
     pub slots: usize,
     /// Level probe ids to install, in record order, at most `slots`.
     pub installs: Vec<u32>,
-    /// The class's probe count when it passes the ceiling. Interim until
-    /// streaming lands (reflection-probe-streaming, Task 10): the first
-    /// `ceiling` probes of the class in record order install and the rest
-    /// stay non-resident, drawing as unbound.
+    /// The class's probe count when it passes the ceiling. The loader
+    /// streams such a level whenever its id 51 is usable, so this holds only
+    /// for an all-resident load forced past the ceiling (the mode override,
+    /// no usable id 51, or a hand-built section): the first `ceiling` probes
+    /// of the class in record order install and the rest stay non-resident,
+    /// drawing as unbound.
     pub past_ceiling: Option<usize>,
 }
 

@@ -849,14 +849,14 @@ fn playback_rows_carry_drain_columns_and_absent_cpu_and_gpu_fields_with_timing_o
     let now = Instant::now();
     let app = &mut run.app;
     app.playback_begin_world_frame(now);
-    app.playback.note_streamed(DrainAdmission {
-        lightmap: crate::streaming::shared_drain::ResourceAdmission {
+    let mut admission = DrainAdmission::default();
+    admission[crate::streaming::request::StreamResource::LightmapBlock] =
+        crate::streaming::shared_drain::ResourceAdmission {
             admitted: 2,
             bytes: 4_096,
             left_behind: false,
-        },
-        ..DrainAdmission::default()
-    });
+        };
+    app.playback.note_streamed(admission);
     app.playback.note_presented(true);
     app.playback_finish_frame();
     let record = record(&run);

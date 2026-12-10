@@ -6,11 +6,13 @@
 
 mod labels;
 mod pool;
+mod tiles;
 
 use crate::render::GpuDevice;
 use crate::render::queue_writes::QueueWrites;
 use std::num::NonZeroU64;
 
+use postretro_level_format::reflection_probes::stream_pool_slots;
 use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_LOBE_COUNT, ReflectionProbeClass, ReflectionProbesSection,
 };
@@ -18,7 +20,7 @@ use postretro_level_loader::ReflectionProbeStreamingMode;
 use postretro_render_cpu::fluid_surface::prepared::ProbeArrayFormat;
 use postretro_render_cpu::fluid_surface::reflection::{
     FLUID_PROBE_STRIDE, FLUID_PROBE_SUM_STRIDE, FLUID_PROBE_TABLE_HEADER_BYTES,
-    probe_class_tiles_usable, usable_probe_section,
+    probe_class_layout_usable, probe_class_tiles_usable, usable_probe_section,
 };
 use postretro_render_cpu::reflection_probe_pool::{
     AllResidentPlan, ProbeInstallMode, all_resident_plan, class_ceiling,
@@ -26,6 +28,7 @@ use postretro_render_cpu::reflection_probe_pool::{
 
 use pool::PoolShape;
 pub(crate) use pool::ProbePool;
+pub(crate) use tiles::ProbeRecordTiles;
 
 use super::reflection_probe_residency::ReflectionProbeResidencyReport;
 
@@ -81,11 +84,12 @@ pub(crate) struct ReflectionProbeLevelLayout {
 }
 
 impl ReflectionProbeLevelLayout {
-    /// Build the level's pools and install its probes, all resident: `None`
-    /// (no [`level_probe_section`]) allocates nothing. In this slice both
-    /// modes install every probe of each class within its ceiling at level
-    /// install; `mode` is recorded for the residency report. An install-time
-    /// upload takes the raw queue, as the SH atlases do.
+    /// Build the level's pools: `None` (no [`level_probe_section`])
+    /// allocates nothing. `mode` is the level's resolved residency
+    /// (`LevelWorld::reflection_probe_streaming`): all-resident installs every
+    /// probe of each class within its ceiling here; stream sizes each pool
+    /// from its compiled bound and installs nothing, the probe drain filling
+    /// it. An install-time upload takes the raw queue, as the SH atlases do.
     pub(crate) fn build(
         &self,
         device: &GpuDevice,
@@ -94,8 +98,14 @@ impl ReflectionProbeLevelLayout {
         mode: ReflectionProbeStreamingMode,
     ) -> Option<ReflectionProbeResources> {
         let section = level_probe_section(section)?;
-        let probes =
-            ReflectionProbeResources::all_resident(device, queue, section, mode, &self.sums_layout);
+        let probes = match mode {
+            ReflectionProbeStreamingMode::AllResident => {
+                ReflectionProbeResources::all_resident(device, queue, section, &self.sums_layout)
+            }
+            ReflectionProbeStreamingMode::Stream => {
+                ReflectionProbeResources::stream_pools(device, queue, section, &self.sums_layout)
+            }
+        };
         log::info!("{}", probes.residency_report().log_line());
         Some(probes)
     }
@@ -116,7 +126,9 @@ fn probe_array_format(section: &ReflectionProbesSection) -> Option<wgpu::Texture
 
 /// `class`'s all-resident plan over `section`, or an empty one, logged once,
 /// when the pool cannot install the class's tiles. A class past its ceiling
-/// warns once with its count.
+/// streams (the loader's residency rule), so it reaches here only from a
+/// hand-built section: its first `ceiling` probes in record order install,
+/// warned once, and the rest draw as unbound.
 fn class_plan(section: &ReflectionProbesSection, class: ReflectionProbeClass) -> AllResidentPlan {
     let holds_tiles = section.tile_count(class) > 0;
     if holds_tiles && !probe_class_tiles_usable(section, class) {
@@ -133,17 +145,34 @@ fn class_plan(section: &ReflectionProbesSection, class: ReflectionProbeClass) ->
     }
     let plan = all_resident_plan(section, class);
     if let Some(count) = plan.past_ceiling {
-        // Interim until probe streaming lands (reflection-probe-streaming,
-        // Task 10): the pool holds the first `ceiling` probes of the class
-        // in record order, and the rest draw as unbound.
         log::warn!(
             "[Renderer] Reflection probes: {count} {class} probes pass the {} {class} \
-             ceiling; the first {} in record order are resident and the rest draw as unbound",
+             ceiling in an all-resident load; the first {} in record order are resident and \
+             the rest draw as unbound",
             class_ceiling(class),
             plan.slots,
         );
     }
     plan
+}
+
+/// `class`'s streamed pool size: its compiled bound plus the shared margin,
+/// within its ceiling and its probe count; 0, logged once, when the class's
+/// tile layout cannot be pooled.
+fn stream_slots(section: &ReflectionProbesSection, class: ReflectionProbeClass) -> usize {
+    let count = section.tile_count(class);
+    if count > 0 && !probe_class_layout_usable(section, class) {
+        log::warn!(
+            "[Renderer] Reflection probes: the {class} tile layout cannot be pooled; {count} \
+             {class} probe(s) draw as unbound"
+        );
+        return 0;
+    }
+    let bound = match class {
+        ReflectionProbeClass::Water => section.water_pool_bound,
+        ReflectionProbeClass::World => section.world_pool_bound,
+    };
+    stream_pool_slots(bound, class_ceiling(class), count)
 }
 
 /// One level's probe records: a pool per class, each with the sums pass's
@@ -156,7 +185,8 @@ fn class_plan(section: &ReflectionProbesSection, class: ReflectionProbeClass) ->
 pub(crate) struct ReflectionProbeResources {
     water: ProbePool,
     world: ProbePool,
-    /// How the level's probes reside, `None` for the dummies.
+    /// How the level's probes reside, `None` for the dummies. Only `Stream`
+    /// pools take drains.
     mode: Option<ReflectionProbeStreamingMode>,
 }
 
@@ -169,7 +199,6 @@ impl ReflectionProbeResources {
         device: &GpuDevice,
         queue: &dyn QueueWrites,
         section: &ReflectionProbesSection,
-        mode: ReflectionProbeStreamingMode,
         sums_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let format = probe_array_format(section);
@@ -200,8 +229,43 @@ impl ReflectionProbeResources {
         Self {
             water,
             world,
-            mode: Some(mode),
+            mode: Some(ReflectionProbeStreamingMode::AllResident),
         }
+    }
+
+    /// Each class's pool at its streamed size, every slot free and every map
+    /// entry non-resident: the probe drain installs into it. `section` holds
+    /// records, bindings and each class's tile layout, never a tile byte.
+    fn stream_pools(
+        device: &GpuDevice,
+        queue: &dyn QueueWrites,
+        section: &ReflectionProbesSection,
+        sums_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let format = probe_array_format(section);
+        let pool = |class| {
+            ProbePool::new(
+                device,
+                queue,
+                PoolShape {
+                    section: Some(section),
+                    class,
+                    slots: stream_slots(section, class),
+                    format,
+                },
+                Some(sums_layout),
+            )
+        };
+        Self {
+            water: pool(ReflectionProbeClass::Water),
+            world: pool(ReflectionProbeClass::World),
+            mode: Some(ReflectionProbeStreamingMode::Stream),
+        }
+    }
+
+    /// Whether the probe drain fills these pools.
+    pub(crate) fn is_streamed(&self) -> bool {
+        self.mode == Some(ReflectionProbeStreamingMode::Stream)
     }
 
     /// The dummies a fixed probe layout needs where the level has no probes:
@@ -238,26 +302,28 @@ impl ReflectionProbeResources {
         }
     }
 
-    /// Evict and install probes of `class`'s pool: the install/evict seam
-    /// probe streaming's drain will drive (reflection-probe-streaming, Task
-    /// 9); tests drive it until then. `section` holds the records and tiles;
-    /// `mode` is the installs' fade start: `Play` from the drain in play,
-    /// `Settled` while settling.
-    #[cfg(test)]
+    fn class_mut(&mut self, class: ReflectionProbeClass) -> &mut ProbePool {
+        match class {
+            ReflectionProbeClass::Water => &mut self.water,
+            ReflectionProbeClass::World => &mut self.world,
+        }
+    }
+
+    /// Evict and install probes of `class`'s pool from `records`, a whole
+    /// section here (the probe drain installs read tiles through
+    /// [`Self::drain`]). `mode` is the installs' fade start: `Play` from the
+    /// drain in play, `Settled` while settling.
     pub(crate) fn reside(
         &mut self,
         queue: &dyn QueueWrites,
-        section: &ReflectionProbesSection,
+        records: &dyn ProbeRecordTiles,
         class: ReflectionProbeClass,
         evict: &[u32],
         install: &[u32],
         mode: ProbeInstallMode,
     ) -> postretro_render_cpu::reflection_probe_pool::ProbePoolBatch {
-        match class {
-            ReflectionProbeClass::Water => &mut self.water,
-            ReflectionProbeClass::World => &mut self.world,
-        }
-        .reside(queue, section, evict, install, mode)
+        self.class_mut(class)
+            .reside(queue, records, evict, install, mode)
     }
 
     /// The sums pass's dispatches: each pool with a slot, its group and its

@@ -2,13 +2,13 @@
 // See: context/lib/build_pipeline.md §PRL section IDs
 
 use super::{
-    BindingList, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
-    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBES_VERSION, ReflectionProbeClass,
-    ReflectionProbeClassTiles, ReflectionProbeFluidBinding, ReflectionProbeLightShare,
-    ReflectionProbeRecord, ReflectionProbeRelation, ReflectionProbeWorldBinding,
-    ReflectionProbesError, ReflectionProbesSection, reflection_probe_colour_chain_bytes,
-    reflection_probe_colour_mips_valid, reflection_probe_distance_tile_bytes,
-    reflection_probe_tile_bytes,
+    BindingList, REFLECTION_PROBE_HEADER_BYTES, REFLECTION_PROBE_LIGHTS_PER_PROBE,
+    REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBES_VERSION,
+    ReflectionProbeClass, ReflectionProbeClassTiles, ReflectionProbeFluidBinding,
+    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeRelation,
+    ReflectionProbeWorldBinding, ReflectionProbesError, ReflectionProbesSection,
+    reflection_probe_colour_chain_bytes, reflection_probe_colour_mips_valid,
+    reflection_probe_distance_tile_bytes, reflection_probe_tile_bytes,
 };
 
 type Result<T> = std::result::Result<T, ReflectionProbesError>;
@@ -17,7 +17,7 @@ type Result<T> = std::result::Result<T, ReflectionProbesError>;
 /// for an absurd texture before the payload length check could catch it.
 const MAX_TILE_DIMENSION: u32 = 1024;
 
-const HEADER_SIZE: usize = 2 + 4 * 16;
+const HEADER_SIZE: usize = REFLECTION_PROBE_HEADER_BYTES;
 const SHARE_ENTRY_SIZE: usize = 4 + 12 + REFLECTION_PROBE_LOBE_COUNT * 12;
 const PROBE_SIZE: usize = 4 + 12 * 3 + 4 + 4 + REFLECTION_PROBE_LIGHTS_PER_PROBE * SHARE_ENTRY_SIZE;
 const FLUID_BINDING_SIZE: usize = 12;
@@ -139,98 +139,19 @@ impl ReflectionProbesSection {
     /// Every count is bounded by the bytes left before anything is allocated.
     pub fn from_bytes(data: &[u8]) -> Result<Self> {
         let mut r = Reader { data, offset: 0 };
-        let version = r.u16("version")?;
-        if version != REFLECTION_PROBES_VERSION {
-            return Err(ReflectionProbesError::VersionMismatch {
-                version,
-                expected: REFLECTION_PROBES_VERSION,
-            });
-        }
-        let water_dimension = r.u32("water tile dimension")?;
-        let tile_border = r.u32("tile border")?;
-        let atlas_format = r.u32("atlas format")?;
-        let water_mips = r.u32("water colour mip count")?;
-        let distance_format = r.u32("distance format")?;
-        let lights_per_probe = r.u32("lights per probe")? as usize;
-        let lobe_count = r.u32("lobe count")? as usize;
-        let probe_count = r.bounded_count("probe count", PROBE_SIZE)?;
-        let fluid_binding_count = r.u32("fluid binding count")? as usize;
-        let world_binding_count = r.u32("world binding count")? as usize;
-        let world_dimension = r.u32("world tile dimension")?;
-        let world_mips = r.u32("world colour mip count")?;
-        let water_pool_bound = r.u32("water pool bound")?;
-        let world_pool_bound = r.u32("world pool bound")?;
-        let reflection_distance = r.finite_f32("reflection distance")?;
-        let relation_entries = r.u32("relation entry count")? as usize;
-        if tile_border != REFLECTION_PROBE_TILE_BORDER {
-            return invalid(format!(
-                "tile border {tile_border}; the octahedral convention is {REFLECTION_PROBE_TILE_BORDER}"
-            ));
-        }
-        if reflection_probe_tile_bytes(atlas_format, 4).is_none() {
-            return invalid(format!("unknown atlas format {atlas_format}"));
-        }
-        if reflection_probe_distance_tile_bytes(distance_format, 4).is_none() {
-            return invalid(format!("unknown distance format {distance_format}"));
-        }
-        if lights_per_probe != REFLECTION_PROBE_LIGHTS_PER_PROBE
-            || lobe_count != REFLECTION_PROBE_LOBE_COUNT
-        {
-            return invalid(format!(
-                "{lights_per_probe} lights × {lobe_count} lobes per probe; this engine reads \
-                 {REFLECTION_PROBE_LIGHTS_PER_PROBE} × {REFLECTION_PROBE_LOBE_COUNT}"
-            ));
-        }
-        if reflection_distance < 0.0 {
-            return invalid(format!(
-                "reflection distance {reflection_distance} is negative"
-            ));
-        }
-        let water = ClassHeader::check(ReflectionProbeClass::Water, water_dimension, water_mips)?;
-        let world = ClassHeader::check(ReflectionProbeClass::World, world_dimension, world_mips)?;
-        if probe_count == 0 {
-            return invalid("no probes; a level without probes omits the section".into());
-        }
-        let mut probes = Vec::with_capacity(probe_count);
-        for p in 0..probe_count {
-            probes.push(read_probe(&mut r, p)?);
-        }
-        let water_count = check_tile_indices(&probes, ReflectionProbeClass::Water)?;
-        let world_count = check_tile_indices(&probes, ReflectionProbeClass::World)?;
-        for (class, count, bound, header) in [
-            (
-                ReflectionProbeClass::Water,
-                water_count,
-                water_pool_bound,
-                &water,
-            ),
-            (
-                ReflectionProbeClass::World,
-                world_count,
-                world_pool_bound,
-                &world,
-            ),
-        ] {
-            if bound as usize > count {
-                return invalid(format!(
-                    "{class} pool bound {bound} is past the {count} {class} tiles"
-                ));
-            }
-            if count > 0 && header.dimension == 0 {
-                return invalid(format!(
-                    "{count} {class} tiles in a class with no tile edge"
-                ));
-            }
-        }
-
-        let fluid_bindings = read_fluid_bindings(&mut r, fluid_binding_count, probe_count)?;
-        let world_bindings = read_world_bindings(&mut r, world_binding_count, probe_count)?;
-        check_class_bindings(&probes, &fluid_bindings, &world_bindings)?;
-
-        let relation = read_relation(&mut r, probe_count, relation_entries)?;
-
-        let water = water.read_region(&mut r, water_count, atlas_format, distance_format)?;
-        let world = world.read_region(&mut r, world_count, atlas_format, distance_format)?;
+        let head = decode_head(&mut r)?;
+        let water = head.water.read_region(
+            &mut r,
+            head.water_count,
+            head.atlas_format,
+            head.distance_format,
+        )?;
+        let world = head.world.read_region(
+            &mut r,
+            head.world_count,
+            head.atlas_format,
+            head.distance_format,
+        )?;
         if r.offset != data.len() {
             return invalid(format!(
                 "trailing bytes: expected {}, got {}",
@@ -238,21 +159,231 @@ impl ReflectionProbesSection {
                 data.len()
             ));
         }
-        Ok(Self {
-            tile_border,
-            atlas_format,
-            distance_format,
+        Ok(head.into_section(water, world))
+    }
+}
+
+/// The fixed-size parts of a records prefix: the probe, fluid-binding,
+/// world-binding and relation-entry counts a header names, unbounded.
+pub(super) fn prefix_counts(header: &[u8]) -> Result<[u64; 4]> {
+    let mut r = Reader {
+        data: header,
+        offset: 0,
+    };
+    r.take(2 + 4 * 7, "header")?;
+    let probes = u64::from(r.u32("probe count")?);
+    let fluid = u64::from(r.u32("fluid binding count")?);
+    let world = u64::from(r.u32("world binding count")?);
+    r.take(4 * 5, "header")?;
+    let entries = u64::from(r.u32("relation entry count")?);
+    Ok([probes, fluid, world, entries])
+}
+
+/// Bytes of a records prefix holding these counts, `None` on overflow.
+pub(super) fn prefix_len([probes, fluid, world, entries]: [u64; 4]) -> Option<u64> {
+    (HEADER_SIZE as u64)
+        .checked_add(probes.checked_mul(PROBE_SIZE as u64)?)?
+        .checked_add(fluid.checked_mul(FLUID_BINDING_SIZE as u64)?)?
+        .checked_add(world.checked_mul(WORLD_BINDING_SIZE as u64)?)?
+        .checked_add(probes.checked_add(1)?.checked_mul(4)?)?
+        .checked_add(entries.checked_mul(4)?)
+}
+
+/// Decode exactly `prefix`, a section's header, records, bindings and
+/// relation, with every refusal [`ReflectionProbesSection::from_bytes`]
+/// makes before the tile regions.
+pub(super) fn decode_prefix(prefix: &[u8]) -> Result<Head> {
+    let mut r = Reader {
+        data: prefix,
+        offset: 0,
+    };
+    let head = decode_head(&mut r)?;
+    if r.offset != prefix.len() {
+        return invalid(format!(
+            "records prefix of {} bytes, the header names {}",
+            prefix.len(),
+            r.offset
+        ));
+    }
+    Ok(head)
+}
+
+/// Everything a section holds before its tile regions, checked.
+pub(super) struct Head {
+    tile_border: u32,
+    atlas_format: u32,
+    distance_format: u32,
+    water: ClassHeader,
+    world: ClassHeader,
+    water_count: usize,
+    world_count: usize,
+    water_pool_bound: u32,
+    world_pool_bound: u32,
+    reflection_distance: f32,
+    probes: Vec<ReflectionProbeRecord>,
+    fluid_bindings: Vec<ReflectionProbeFluidBinding>,
+    world_bindings: Vec<ReflectionProbeWorldBinding>,
+    relation: ReflectionProbeRelation,
+}
+
+impl Head {
+    /// `class`'s tile count, one colour chain's bytes and one distance
+    /// tile's bytes; zeros for a class holding no tile.
+    pub(super) fn class_region(&self, class: ReflectionProbeClass) -> (usize, usize, usize) {
+        let (header, count) = match class {
+            ReflectionProbeClass::Water => (&self.water, self.water_count),
+            ReflectionProbeClass::World => (&self.world, self.world_count),
+        };
+        (
+            count,
+            header.chain_bytes(count, self.atlas_format),
+            header.distance_bytes(count, self.distance_format),
+        )
+    }
+
+    /// The section without tile bytes: each class's edge and mip count, no
+    /// colour or distance byte.
+    pub(super) fn into_records_only(self) -> ReflectionProbesSection {
+        let class = |header: &ClassHeader| ReflectionProbeClassTiles {
+            tile_dimension: header.dimension,
+            colour_mip_count: header.mips,
+            colour: Vec::new(),
+            distances: Vec::new(),
+        };
+        let (water, world) = (class(&self.water), class(&self.world));
+        self.into_section(water, world)
+    }
+
+    fn into_section(
+        self,
+        water: ReflectionProbeClassTiles,
+        world: ReflectionProbeClassTiles,
+    ) -> ReflectionProbesSection {
+        ReflectionProbesSection {
+            tile_border: self.tile_border,
+            atlas_format: self.atlas_format,
+            distance_format: self.distance_format,
             water,
             world,
-            water_pool_bound,
-            world_pool_bound,
-            reflection_distance,
-            probes,
-            fluid_bindings,
-            world_bindings,
-            relation,
-        })
+            water_pool_bound: self.water_pool_bound,
+            world_pool_bound: self.world_pool_bound,
+            reflection_distance: self.reflection_distance,
+            probes: self.probes,
+            fluid_bindings: self.fluid_bindings,
+            world_bindings: self.world_bindings,
+            relation: self.relation,
+        }
     }
+}
+
+/// The header, records, bindings and relation, with every refusal
+/// [`ReflectionProbesSection::from_bytes`] lists but the tile regions'.
+fn decode_head(r: &mut Reader<'_>) -> Result<Head> {
+    let version = r.u16("version")?;
+    if version != REFLECTION_PROBES_VERSION {
+        return Err(ReflectionProbesError::VersionMismatch {
+            version,
+            expected: REFLECTION_PROBES_VERSION,
+        });
+    }
+    let water_dimension = r.u32("water tile dimension")?;
+    let tile_border = r.u32("tile border")?;
+    let atlas_format = r.u32("atlas format")?;
+    let water_mips = r.u32("water colour mip count")?;
+    let distance_format = r.u32("distance format")?;
+    let lights_per_probe = r.u32("lights per probe")? as usize;
+    let lobe_count = r.u32("lobe count")? as usize;
+    let probe_count = r.bounded_count("probe count", PROBE_SIZE)?;
+    let fluid_binding_count = r.u32("fluid binding count")? as usize;
+    let world_binding_count = r.u32("world binding count")? as usize;
+    let world_dimension = r.u32("world tile dimension")?;
+    let world_mips = r.u32("world colour mip count")?;
+    let water_pool_bound = r.u32("water pool bound")?;
+    let world_pool_bound = r.u32("world pool bound")?;
+    let reflection_distance = r.finite_f32("reflection distance")?;
+    let relation_entries = r.u32("relation entry count")? as usize;
+    if tile_border != REFLECTION_PROBE_TILE_BORDER {
+        return invalid(format!(
+            "tile border {tile_border}; the octahedral convention is {REFLECTION_PROBE_TILE_BORDER}"
+        ));
+    }
+    if reflection_probe_tile_bytes(atlas_format, 4).is_none() {
+        return invalid(format!("unknown atlas format {atlas_format}"));
+    }
+    if reflection_probe_distance_tile_bytes(distance_format, 4).is_none() {
+        return invalid(format!("unknown distance format {distance_format}"));
+    }
+    if lights_per_probe != REFLECTION_PROBE_LIGHTS_PER_PROBE
+        || lobe_count != REFLECTION_PROBE_LOBE_COUNT
+    {
+        return invalid(format!(
+            "{lights_per_probe} lights × {lobe_count} lobes per probe; this engine reads \
+             {REFLECTION_PROBE_LIGHTS_PER_PROBE} × {REFLECTION_PROBE_LOBE_COUNT}"
+        ));
+    }
+    if reflection_distance < 0.0 {
+        return invalid(format!(
+            "reflection distance {reflection_distance} is negative"
+        ));
+    }
+    let water = ClassHeader::check(ReflectionProbeClass::Water, water_dimension, water_mips)?;
+    let world = ClassHeader::check(ReflectionProbeClass::World, world_dimension, world_mips)?;
+    if probe_count == 0 {
+        return invalid("no probes; a level without probes omits the section".into());
+    }
+    let mut probes = Vec::with_capacity(probe_count);
+    for p in 0..probe_count {
+        probes.push(read_probe(r, p)?);
+    }
+    let water_count = check_tile_indices(&probes, ReflectionProbeClass::Water)?;
+    let world_count = check_tile_indices(&probes, ReflectionProbeClass::World)?;
+    for (class, count, bound, header) in [
+        (
+            ReflectionProbeClass::Water,
+            water_count,
+            water_pool_bound,
+            &water,
+        ),
+        (
+            ReflectionProbeClass::World,
+            world_count,
+            world_pool_bound,
+            &world,
+        ),
+    ] {
+        if bound as usize > count {
+            return invalid(format!(
+                "{class} pool bound {bound} is past the {count} {class} tiles"
+            ));
+        }
+        if count > 0 && header.dimension == 0 {
+            return invalid(format!(
+                "{count} {class} tiles in a class with no tile edge"
+            ));
+        }
+    }
+
+    let fluid_bindings = read_fluid_bindings(r, fluid_binding_count, probe_count)?;
+    let world_bindings = read_world_bindings(r, world_binding_count, probe_count)?;
+    check_class_bindings(&probes, &fluid_bindings, &world_bindings)?;
+
+    let relation = read_relation(r, probe_count, relation_entries)?;
+    Ok(Head {
+        tile_border,
+        atlas_format,
+        distance_format,
+        water,
+        world,
+        water_count,
+        world_count,
+        water_pool_bound,
+        world_pool_bound,
+        reflection_distance,
+        probes,
+        fluid_bindings,
+        world_bindings,
+        relation,
+    })
 }
 
 /// One class's header fields, checked.
@@ -287,6 +418,24 @@ impl ClassHeader {
         })
     }
 
+    /// Bytes of one colour chain; 0 for a class holding no tile.
+    fn chain_bytes(&self, count: usize, atlas_format: u32) -> usize {
+        if count == 0 {
+            return 0;
+        }
+        reflection_probe_colour_chain_bytes(atlas_format, self.dimension, self.mips)
+            .expect("the format and the chain were checked")
+    }
+
+    /// Bytes of one distance tile; 0 for a class holding no tile.
+    fn distance_bytes(&self, count: usize, distance_format: u32) -> usize {
+        if count == 0 {
+            return 0;
+        }
+        reflection_probe_distance_tile_bytes(distance_format, self.dimension)
+            .expect("the distance format was checked")
+    }
+
     /// The class's colour region, then its distance region, `count` tiles
     /// each.
     fn read_region(
@@ -297,27 +446,19 @@ impl ClassHeader {
         distance_format: u32,
     ) -> Result<ReflectionProbeClassTiles> {
         let class = self.class;
-        let (chain_bytes, distance_bytes) = if count == 0 {
-            (0, 0)
-        } else {
-            (
-                reflection_probe_colour_chain_bytes(atlas_format, self.dimension, self.mips)
-                    .expect("the format and the chain were checked"),
-                reflection_probe_distance_tile_bytes(distance_format, self.dimension)
-                    .expect("the distance format was checked"),
-            )
-        };
         let colour = r
-            .take(count * chain_bytes, &format!("{class} colour region"))?
+            .take(
+                count * self.chain_bytes(count, atlas_format),
+                &format!("{class} colour region"),
+            )?
             .to_vec();
         let distances = r
-            .take(count * distance_bytes, &format!("{class} distance region"))?
+            .take(
+                count * self.distance_bytes(count, distance_format),
+                &format!("{class} distance region"),
+            )?
             .to_vec();
-        let (texels, _) = distances.as_chunks::<2>();
-        if let Some(texel) = texels
-            .iter()
-            .position(|bits| !f16_bits_are_finite_non_negative(u16::from_le_bytes(*bits)))
-        {
+        if let Some(texel) = negative_or_non_finite_distance_texel(&distances) {
             return invalid(format!(
                 "{class} distance region holds a negative or non-finite value at texel {texel}"
             ));
@@ -498,6 +639,16 @@ fn check_probe(list: BindingList, index: usize, probe: u32, probe_count: usize) 
 /// Sign bit clear and exponent not all ones: a finite f16 at or above zero.
 fn f16_bits_are_finite_non_negative(bits: u16) -> bool {
     bits & 0x8000 == 0 && bits & 0x7C00 != 0x7C00
+}
+
+/// The first texel of little-endian f16 `distances` that is negative (−0.0
+/// included) or not finite, as the decoder refuses; `None` when every texel
+/// is a stored distance.
+pub(super) fn negative_or_non_finite_distance_texel(distances: &[u8]) -> Option<usize> {
+    let (texels, _) = distances.as_chunks::<2>();
+    texels
+        .iter()
+        .position(|bits| !f16_bits_are_finite_non_negative(u16::from_le_bytes(*bits)))
 }
 
 fn read_probe(r: &mut Reader<'_>, p: usize) -> Result<ReflectionProbeRecord> {

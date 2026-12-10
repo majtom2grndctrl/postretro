@@ -6237,7 +6237,9 @@ fn the_sums_ip_fences_hold() {
             "the pool `{write}` outside its reside writes"
         );
     }
-    assert!(code_only(wgsl_fn(pool, "reside")).contains("self.issue(queue,section,write);"));
+    // The reside source is the record's tiles (the section, or a drain's
+    // read records), uploaded as stored.
+    assert!(code_only(wgsl_fn(pool, "reside")).contains("self.issue(queue,records,write);"));
     let probes = code_only(production(include_str!("reflection_probe_resources.rs")));
     for write in [
         "write_buffer",
@@ -6698,10 +6700,13 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
     assert!(create.contains("letsums_group=sums_layout.filter(|_|slots>0)"));
     let probes = production(include_str!("reflection_probe_resources.rs"));
     let probes_code = code_only(probes);
-    assert_eq!(probes_code.matches("ProbePool::new(").count(), 2);
+    assert_eq!(probes_code.matches("ProbePool::new(").count(), 3);
     assert!(code_only(wgsl_fn(probes, "build")).contains(
-        "letprobes=ReflectionProbeResources::all_resident(device,queue,section,mode,\
-         &self.sums_layout);"
+        "ReflectionProbeStreamingMode::AllResident=>{ReflectionProbeResources::all_resident(\
+         device,queue,section,&self.sums_layout)}"
+    ));
+    assert!(code_only(wgsl_fn(probes, "build")).contains(
+        "ReflectionProbeResources::stream_pools(device,queue,section,&self.sums_layout)"
     ));
     assert!(code_only(wgsl_fn(probes, "build")).starts_with(
         "fnbuild(&self,device:&GpuDevice,\

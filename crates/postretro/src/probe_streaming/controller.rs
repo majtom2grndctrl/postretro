@@ -65,6 +65,9 @@ pub(super) struct ClassResidency {
     miss_epoch: Vec<u32>,
     refusal_warned: bool,
     pub(super) counters: ProbeResidencyCounters,
+    /// The latest drain's evictions, each with when it had left demand, so a
+    /// renderer drain that fails restores them exactly.
+    pub(super) last_evicted: Vec<(u32, Option<f64>)>,
 }
 
 impl ClassResidency {
@@ -78,6 +81,7 @@ impl ClassResidency {
             miss_epoch: vec![0; probe_count],
             refusal_warned: false,
             counters: ProbeResidencyCounters::default(),
+            last_evicted: Vec::new(),
         }
     }
 }

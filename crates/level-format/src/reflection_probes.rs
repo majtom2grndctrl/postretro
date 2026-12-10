@@ -9,6 +9,7 @@ mod error;
 mod pool;
 mod reach;
 mod relation;
+mod stream_layout;
 mod wire;
 
 pub use blur::{
@@ -26,6 +27,10 @@ pub use pool::{
 };
 pub use reach::{CellProbes, ProbeBounds, invert_probe_cells, reflects_within};
 pub use relation::ReflectionProbeRelation;
+pub use stream_layout::{
+    REFLECTION_PROBE_HEADER_BYTES, ReflectionProbeTileLayout, ReflectionProbeTileRegion,
+    reflection_probe_distance_tile_valid,
+};
 
 use crate::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
 

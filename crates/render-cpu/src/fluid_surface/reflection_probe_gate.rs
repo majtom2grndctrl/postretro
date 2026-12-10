@@ -73,15 +73,11 @@ pub fn usable_probe_section(
     })
 }
 
-/// Whether `class`'s pool can install `section`'s tiles of that class: with
-/// no tile, empty regions; else the octahedral border, a colour format the
-/// probe arrays upload (BC6H or RGBA16F), a dimension of whole 4×4 blocks in
-/// the decoder's range (so the tile keeps an interior to map directions
-/// onto), and colour and distance regions of exactly one tile per probe of
-/// the class, each colour tile with its whole mip chain. The world class's
-/// tiles also land on whole blocks in its 2×2 layer at every mip. A class
-/// whose tiles fail installs no probe: its faces draw as unbound. No
-/// allocation.
+/// Whether `class`'s pool can install `section`'s tiles of that class: its
+/// layout ([`probe_class_layout_usable`]) and colour and distance regions of
+/// exactly one tile per probe of the class, each colour tile with its whole
+/// mip chain; with no tile, empty regions. A class whose tiles fail installs
+/// no probe: its faces draw as unbound. No allocation.
 pub fn probe_class_tiles_usable(
     section: &ReflectionProbesSection,
     class: ReflectionProbeClass,
@@ -91,6 +87,31 @@ pub fn probe_class_tiles_usable(
     if count == 0 {
         return tiles.colour.is_empty() && tiles.distances.is_empty();
     }
+    probe_class_layout_usable(section, class)
+        && tiles
+            .colour_chain_bytes(section.atlas_format)
+            .is_some_and(|bytes| bytes * count == tiles.colour.len())
+        && tiles
+            .distance_tile_bytes(section.distance_format)
+            .is_some_and(|bytes| bytes * count == tiles.distances.len())
+}
+
+/// Whether `class`'s pool can hold `section`'s tiles of that class, read
+/// from the header alone, as a streamed level's pool is built before any
+/// tile is read: the octahedral border, a colour format the probe arrays
+/// upload (BC6H or RGBA16F), a dimension of whole 4×4 blocks in the decoder's
+/// range (so the tile keeps an interior to map directions onto), a whole
+/// colour chain and a known distance format. The world class's tiles also
+/// land on whole blocks in its 2×2 layer at every mip. True for a class with
+/// no tile, which needs no pool.
+pub fn probe_class_layout_usable(
+    section: &ReflectionProbesSection,
+    class: ReflectionProbeClass,
+) -> bool {
+    let tiles = section.class_tiles(class);
+    if section.tile_count(class) == 0 {
+        return true;
+    }
     section.tile_border == REFLECTION_PROBE_TILE_BORDER
         && matches!(
             section.atlas_format,
@@ -99,12 +120,8 @@ pub fn probe_class_tiles_usable(
         && (FLUID_PROBE_MIN_TILE_DIMENSION..=FLUID_PROBE_MAX_TILE_DIMENSION)
             .contains(&tiles.tile_dimension)
         && tiles.tile_dimension.is_multiple_of(4)
-        && tiles
-            .colour_chain_bytes(section.atlas_format)
-            .is_some_and(|bytes| bytes * count == tiles.colour.len())
-        && tiles
-            .distance_tile_bytes(section.distance_format)
-            .is_some_and(|bytes| bytes * count == tiles.distances.len())
+        && tiles.colour_chain_bytes(section.atlas_format).is_some()
+        && tiles.distance_tile_bytes(section.distance_format).is_some()
         && (class == ReflectionProbeClass::Water
             || world_tiles_block_aligned(tiles.tile_dimension, tiles.colour_mip_count))
 }

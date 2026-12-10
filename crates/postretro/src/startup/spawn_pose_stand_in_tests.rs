@@ -13,7 +13,7 @@ use super::spawn_pose_stand_in_fixtures::{
     ClientView, OTHER_LEVEL, assert_pose, hint_pose, host_reinstalls, without_hints,
 };
 use super::*;
-use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
+use crate::session::level_streaming::settle::ResourceSettle;
 use crate::spawn_pose::{SpawnPose, UnbackedSpawn};
 use crate::startup::presented_pose::PresentedPose;
 use crate::startup::settling::SETTLE_TIMEOUT;
@@ -307,10 +307,11 @@ fn hint_during_settling_retargets_the_settle_view_without_resetting_the_settling
 
     // The entry's deadline still counts from when it entered Settling: a
     // reset timer would hold this unsettled frame for another 10 s.
-    let unsettled = SettleReport {
-        sh: ResourceSettle::Unsettled(1),
-        lightmap: ResourceSettle::NotStreamed,
-    };
+    let unsettled = crate::streaming::request::PerResource([
+        ResourceSettle::Unsettled(1),
+        ResourceSettle::NotStreamed,
+        ResourceSettle::NotStreamed,
+    ]);
     client
         .app
         .advance_settle(unsettled, started + SETTLE_TIMEOUT);

@@ -275,6 +275,7 @@ pub struct EntitiesHandOut {
     pub environment_push_forces: Vec<f32>,
     pub reflection_probes: Option<ReflectionProbesSection>,
     pub reflection_probe_streaming: crate::ReflectionProbeStreamingMode,
+    pub reflection_probe_stream: Option<Arc<crate::ReflectionProbeStreamSource>>,
     pub fog_volumes: Vec<FogVolumeRecord>,
     pub fog_pixel_scale: u32,
     pub navmesh: Option<NavMeshSection>,
@@ -421,6 +422,10 @@ pub(crate) fn load_prl_staged_from_container(
         &lighting.lights,
         portal_data.as_ref().map(Vec::len),
         geometry.face_meta.len(),
+        spatial
+            .cell_residency_set
+            .as_ref()
+            .is_some_and(|set| set.is_usable(spatial.cells.len())),
     )?;
     // Id 57 settles each mover's light ramp, so it decodes before hand-out 4;
     // the section itself rides hand-out 5 with the rest of the lighting.
@@ -625,6 +630,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         environment_push_forces,
         reflection_probes,
         reflection_probe_streaming,
+        reflection_probe_stream,
         fog_volumes,
         fog_pixel_scale,
         navmesh,
@@ -733,6 +739,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         environment_push_forces,
         reflection_probes,
         reflection_probe_streaming,
+        reflection_probe_stream,
         fog_cell_masks,
         navmesh,
         cell_draw_index,

@@ -224,11 +224,13 @@ fn no_pass_writes_the_probe_arrays_after_install() {
     );
     assert!(squashed(wgsl_function(pool, "write_quarter")).contains("queue.write_texture("));
     // A slot's install writes every mip of its colour chain, then its
-    // distance tile, each as stored.
+    // distance tile, each as stored: the record's chain (from id 54, or a
+    // drain's read of it) cut at mip boundaries, never re-encoded.
     let tiles = squashed(wgsl_function(pool, "write_tiles"));
+    assert!(tiles.contains("letchain=records.colour_chain(self.class,probe);"));
     assert!(tiles.contains("formipin0..self.colour_mip_count{"));
-    assert!(tiles.contains("letdata=section.colour_tile(self.class,tile,mip);"));
-    assert!(tiles.contains("letdata=section.distance_tile(self.class,tile);"));
+    assert!(tiles.contains("letdata=&chain[start..start+len];"));
+    assert!(tiles.contains("records.distance(self.class,probe)"));
     for forbidden in ["write_texture", "copy_texture_to", "copy_buffer_to_texture"] {
         assert!(
             !squashed(include_str!("reflection_probe_resources.rs")).contains(forbidden),

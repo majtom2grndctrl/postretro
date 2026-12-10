@@ -39,7 +39,9 @@ pub use super::reflection_probe_bindings::{fill_probe_indices, volume_has_bound_
 use super::reflection_probe_gate::{
     FLUID_PROBE_MAX_TILE_DIMENSION, FLUID_PROBE_MIN_TILE_DIMENSION,
 };
-pub use super::reflection_probe_gate::{probe_class_tiles_usable, usable_probe_section};
+pub use super::reflection_probe_gate::{
+    probe_class_layout_usable, probe_class_tiles_usable, usable_probe_section,
+};
 pub use super::reflection_probe_table::{
     FLUID_PROBE_LIGHT_STRIDE, FLUID_PROBE_SHARE_WORDS, FLUID_PROBE_STRIDE, FLUID_PROBE_TABLE_BYTES,
     FLUID_PROBE_TABLE_HEADER_BYTES, FluidProbeGpu, FluidProbeLightGpu, FluidProbeTableHeader,

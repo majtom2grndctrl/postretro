@@ -87,21 +87,17 @@ pub(crate) fn decode_push_forces(
         .collect())
 }
 
-/// Decode the optional ReflectionProbes section and check its bindings name
-/// real faces: fluid bindings surface faces of EnvironmentVolumes (id 52),
-/// world bindings faces of Geometry (id 17), `geometry_face_count` of them.
-/// Absent means no probes. The roster references are checked once lighting
+/// Check a decoded ReflectionProbes section's bindings name real faces:
+/// fluid bindings surface faces of EnvironmentVolumes (id 52), world
+/// bindings faces of Geometry (id 17), `geometry_face_count` of them. Reads
+/// records and bindings alone, so a records-only (streamed) section checks
+/// exactly as a whole one. The roster references are checked once lighting
 /// is loaded ([`validate_reflection_probe_lights`]).
-pub(crate) fn decode_reflection_probes(
-    data: Option<Vec<u8>>,
+pub(crate) fn check_reflection_probe_bindings(
+    section: &ReflectionProbesSection,
     environment: &EnvironmentVolumesSection,
     geometry_face_count: usize,
-) -> Result<Option<ReflectionProbesSection>, PrlLoadError> {
-    let Some(data) = data else {
-        return Ok(None);
-    };
-    let section = ReflectionProbesSection::from_bytes(&data)
-        .map_err(|err| section_validation_from_error("ReflectionProbes", err))?;
+) -> Result<(), PrlLoadError> {
     for binding in &section.fluid_bindings {
         let Some(volume) = environment.volumes.get(binding.volume as usize) else {
             return Err(section_validation_from_error(
@@ -147,7 +143,7 @@ pub(crate) fn decode_reflection_probes(
         section.world_pool_bound,
         section.reflection_distance,
     );
-    Ok(Some(section))
+    Ok(())
 }
 
 /// A share entry names a light by its AnimatedBakedLights roster index and

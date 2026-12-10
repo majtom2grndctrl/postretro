@@ -12,6 +12,7 @@ use crate::App;
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
 use crate::startup::BootState;
 use crate::startup::settle_log::SettleLog;
+use crate::streaming::request::PerResource;
 
 /// How long a level entry waits for its settle set before revealing with
 /// each resource's miss fallback.
@@ -70,7 +71,10 @@ fn unsettled_units(report: SettleReport) -> Option<usize> {
         ResourceSettle::NotAsked => None,
         ResourceSettle::Unsettled(count) => Some(count),
     };
-    Some(units(report.sh)? + units(report.lightmap)?)
+    report
+        .0
+        .into_iter()
+        .try_fold(0, |sum, answer| Some(sum + units(answer)?))
 }
 
 impl App {
@@ -126,10 +130,7 @@ impl App {
         // No session means nothing streams.
         let (report, set) = self.session.as_ref().map_or(
             (
-                SettleReport {
-                    sh: ResourceSettle::NotStreamed,
-                    lightmap: ResourceSettle::NotStreamed,
-                },
+                PerResource::from_fn(|_| ResourceSettle::NotStreamed),
                 SettleSetSize::default(),
             ),
             |session| (session.settle_report(), session.settle_set_size()),
@@ -264,10 +265,9 @@ impl App {
     fn reveal_level(&mut self, release: SettleRelease) {
         if let SettleRelease::TimedOut(report) = release {
             log::warn!(
-                "[Loader] revealing the level after the {} s settle timeout: SH {}, lightmap {}",
+                "[Loader] revealing the level after the {} s settle timeout: {}",
                 SETTLE_TIMEOUT.as_secs(),
-                report.sh.describe(),
-                report.lightmap.describe(),
+                report.describe(),
             );
         }
         let mut hold_marked = false;
@@ -339,7 +339,7 @@ mod tests {
     use postretro_level_loader::LoadPhase;
 
     fn report(sh: ResourceSettle, lightmap: ResourceSettle) -> SettleReport {
-        SettleReport { sh, lightmap }
+        PerResource([sh, lightmap, ResourceSettle::NotStreamed])
     }
 
     // A settle on the deadline frame is a settle, not a timeout.
@@ -493,6 +493,8 @@ mod tests {
                     lightmap: None,
                     cluster_directory: world.cluster_directory(),
                     residency_set: None,
+                    probe: None,
+                    probe_set: None,
                 },
                 |manifest, _, hints| ShStreamingSession::from_manifest(manifest, hints.unwrap()),
             )
@@ -506,6 +508,7 @@ mod tests {
                 None,
                 StreamingFrame {
                     visible_cells: &visible,
+                    main_visible_cells: &visible,
                     sh_visible_cells: &visible,
                     camera_cell: Some(0),
                     path: VisibilityPath::PrlPortal { walk_reach: 0 },
@@ -526,7 +529,10 @@ mod tests {
             })
             .unwrap();
         let report = session.settle_report();
-        assert_eq!(report.sh, ResourceSettle::Unsettled(1));
+        assert_eq!(
+            report[crate::streaming::request::StreamResource::Sh],
+            ResourceSettle::Unsettled(1)
+        );
         app.advance_settle(report, started + SETTLE_TIMEOUT - Duration::from_millis(1));
         assert_eq!(release(&app), None);
         assert_eq!(app.boot_state, BootState::Settling);

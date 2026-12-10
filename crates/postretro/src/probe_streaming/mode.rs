@@ -2,10 +2,10 @@
 //! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
-use postretro_level_format::reflection_probes::{
-    ReflectionProbeClass, ReflectionProbesSection, WATER_PROBE_CEILING, WORLD_PROBE_CEILING,
+use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_loader::{
+    ReflectionProbeResidency, ReflectionProbeStreamingMode, select_reflection_probe_residency,
 };
-use postretro_level_loader::ReflectionProbeStreamingMode;
 
 use super::tables::PerClass;
 
@@ -23,43 +23,26 @@ pub(crate) enum ProbeResidencyChoice {
     },
 }
 
-/// The session's one choice. A level without a usable id 51 (its section
-/// carries an empty relation and zero bounds, or the runtime has no id 51
-/// for its cells) loads all-resident in either mode: the compiler kept the
-/// level-wide cap, so every class fits its ceiling. Otherwise `stream`
-/// streams, and `all-resident` loads all-resident unless a class passes its
-/// ceiling.
+/// The session's view of the loader's one residency rule
+/// (`postretro_level_loader::select_reflection_probe_residency`), which chose
+/// the level's residency at load: a level without a usable id 51 (its section
+/// carries an empty relation and zero bounds, or the runtime has no id 51 for
+/// its cells) loads all-resident in either mode, since its compile kept the
+/// level-wide cap; otherwise `stream` streams, and `all-resident` loads
+/// all-resident unless a class passes its ceiling.
 pub(crate) fn choose_probe_residency(
     requested: ReflectionProbeStreamingMode,
     section: &ReflectionProbesSection,
     residency_set: Option<&CellResidencySetSection>,
     cell_count: usize,
 ) -> ProbeResidencyChoice {
-    let streamable = !(section.relation.is_empty()
-        && section.water_pool_bound == 0
-        && section.world_pool_bound == 0)
-        && residency_set.is_some_and(|set| set.is_usable(cell_count));
-    if !streamable {
-        return ProbeResidencyChoice::AllResident;
-    }
-    match requested {
-        ReflectionProbeStreamingMode::Stream => ProbeResidencyChoice::Stream {
-            past_ceiling: PerClass::default(),
+    let usable = residency_set.is_some_and(|set| set.is_usable(cell_count));
+    match select_reflection_probe_residency(requested, section, usable) {
+        ReflectionProbeResidency::AllResident => ProbeResidencyChoice::AllResident,
+        ReflectionProbeResidency::Stream {
+            past_ceiling: [water, world],
+        } => ProbeResidencyChoice::Stream {
+            past_ceiling: PerClass { water, world },
         },
-        ReflectionProbeStreamingMode::AllResident => {
-            let past = |class, ceiling| {
-                let count = section.tile_count(class);
-                if count > ceiling { count } else { 0 }
-            };
-            let past_ceiling = PerClass {
-                water: past(ReflectionProbeClass::Water, WATER_PROBE_CEILING),
-                world: past(ReflectionProbeClass::World, WORLD_PROBE_CEILING),
-            };
-            if past_ceiling == PerClass::default() {
-                ProbeResidencyChoice::AllResident
-            } else {
-                ProbeResidencyChoice::Stream { past_ceiling }
-            }
-        }
     }
 }

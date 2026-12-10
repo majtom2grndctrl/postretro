@@ -9,6 +9,7 @@ use std::time::Duration;
 use postretro_visibility::VisibilityPath;
 
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
+use crate::streaming::request::StreamResource::{LightmapBlock, Sh};
 
 /// One entry's Settling frames, from install to the release decision. A
 /// resource that never answered (it does not stream, or was never asked)
@@ -60,12 +61,12 @@ impl SettleLog {
             Some(VisibilityPath::PortalStepLimitFallback { .. }) => self.step_limit_frames += 1,
             _ => {}
         }
-        raise(&mut self.sh_set_peak, set.sh_targets);
-        raise(&mut self.lightmap_set_peak, set.lightmap_blocks);
-        raise(&mut self.sh_unsettled_peak, unsettled(report.sh));
+        raise(&mut self.sh_set_peak, set[Sh]);
+        raise(&mut self.lightmap_set_peak, set[LightmapBlock]);
+        raise(&mut self.sh_unsettled_peak, unsettled(report[Sh]));
         raise(
             &mut self.lightmap_unsettled_peak,
-            unsettled(report.lightmap),
+            unsettled(report[LightmapBlock]),
         );
     }
 
@@ -170,6 +171,7 @@ mod tests {
     use postretro_test_log_capture::LogCapture;
 
     use super::*;
+    use crate::streaming::request::PerResource;
 
     const WALK: VisibilityPath = VisibilityPath::PrlPortal { walk_reach: 4 };
     const STEP_LIMIT: VisibilityPath = VisibilityPath::PortalStepLimitFallback {
@@ -178,14 +180,11 @@ mod tests {
     };
 
     fn report(sh: ResourceSettle, lightmap: ResourceSettle) -> SettleReport {
-        SettleReport { sh, lightmap }
+        PerResource([sh, lightmap, ResourceSettle::NotStreamed])
     }
 
     fn set(sh: usize, lightmap: usize) -> SettleSetSize {
-        SettleSetSize {
-            sh_targets: Some(sh),
-            lightmap_blocks: Some(lightmap),
-        }
+        PerResource([Some(sh), Some(lightmap), None])
     }
 
     // Only a step-limit frame counts as one; other paths and frames that
@@ -221,10 +220,7 @@ mod tests {
         log.observe_frame(
             Some(WALK),
             report(ResourceSettle::NotAsked, ResourceSettle::Unsettled(40)),
-            SettleSetSize {
-                sh_targets: None,
-                lightmap_blocks: Some(40),
-            },
+            PerResource([None, Some(40), None]),
         );
         log.observe_frame(
             Some(WALK),
@@ -257,10 +253,7 @@ mod tests {
             log.observe_frame(
                 Some(STEP_LIMIT),
                 report(ResourceSettle::Unsettled(2), ResourceSettle::NotStreamed),
-                SettleSetSize {
-                    sh_targets: Some(5),
-                    lightmap_blocks: None,
-                },
+                PerResource([Some(5), None, None]),
             );
         }
         log.finish(true, Duration::from_secs(10)).log(None, None);

@@ -58,10 +58,16 @@ impl DrainClass {
 }
 
 /// Position of one ready item in the merged admission order, compared field
-/// by field: class; at equal class, SH before lightmap blocks; then higher
-/// priority, then lower lead, then lower key. SH items carry lead 0, so SH
-/// keeps its class, priority, cluster-id order. Blocks order by priority
-/// (nonzero only in the band), then lead, then block id.
+/// by field: class; at equal class, the fixed resource order (SH, lightmap
+/// blocks, reflection probes: [`StreamResource`]'s declaration order); then
+/// higher priority, then lower lead, then lower key. SH items carry lead 0,
+/// so SH keeps its class, priority, cluster-id order. Blocks and probes
+/// order by priority (nonzero only in the band), then lead, then key.
+///
+/// The resource order only breaks ties within a class: a mandatory probe
+/// still ranks before every optional SH cluster and lightmap block. SH leads
+/// because a missing cluster darkens every surface it lights; probes trail
+/// because a late reflection fades in rather than pops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct DrainRank {
     class: DrainClass,
@@ -96,6 +102,24 @@ impl DrainRank {
             priority: Reverse(priority),
             lead,
             key: block_id,
+        }
+    }
+
+    /// `lead` is the probe's smallest id-51 lead from the camera cell, in
+    /// id-51 fixed-point units (`u32::MAX` outside the camera cell's list);
+    /// `key` its [`super::request::probe_read_key`].
+    pub(crate) const fn reflection_probe(
+        class: DrainClass,
+        priority: u32,
+        lead: u32,
+        key: u32,
+    ) -> Self {
+        Self {
+            class,
+            resource: StreamResource::ReflectionProbe,
+            priority: Reverse(priority),
+            lead,
+            key,
         }
     }
 
@@ -242,6 +266,65 @@ mod tests {
             items.iter().map(|item| item.rank.class.tier()).is_sorted(),
             "every mandatory item precedes every optional item"
         );
+    }
+
+    fn probe(class: DrainClass, lead: u32, key: u32, bytes: u64) -> DrainItem {
+        DrainItem {
+            rank: DrainRank::reflection_probe(class, 0, lead, key),
+            bytes,
+        }
+    }
+
+    // AC 30: probe items rank with SH and lightmap items by class; at equal
+    // class the fixed resource order holds (SH, lightmap, probe), so a
+    // mandatory probe precedes every optional item of any resource.
+    #[test]
+    fn probe_items_rank_with_sh_and_lightmap_items_by_class() {
+        let mut items = [
+            sh(DrainClass::Prefetch, 9, 1),
+            probe(DrainClass::Prefetch, 2048, 5, 1),
+            pair(DrainClass::Lead, 1024, 51, 1),
+            probe(DrainClass::Lead, 0, 4, 1),
+            probe(DrainClass::Visible, 0, 3, 1),
+            sh(DrainClass::Visible, 3, 1),
+            pair(DrainClass::Visible, 0, 60, 1),
+            pair(DrainClass::Prefetch, 0, 70, 1),
+        ];
+        admit_drain(&mut items, MAX_INSTALL_DECODED_BYTES_PER_DRAIN).unwrap();
+        use StreamResource::{LightmapBlock as Lm, ReflectionProbe as Pr, Sh};
+        assert_eq!(
+            keys(&items),
+            vec![
+                (Sh, 3),
+                (Lm, 60),
+                (Pr, 3),
+                (Lm, 51),
+                (Pr, 4),
+                (Sh, 9),
+                (Lm, 70),
+                (Pr, 5),
+            ]
+        );
+    }
+
+    // AC 30: the per-drain budget is shared: in play a drain admits probe
+    // records up to the play budget, while settling up to the settling
+    // budget, always at least one.
+    #[test]
+    fn probe_records_share_the_play_and_settling_budgets() {
+        let records = || {
+            (0..6)
+                .map(|key| probe(DrainClass::Visible, 0, key, 6 * MIB))
+                .collect::<Vec<_>>()
+        };
+        let mut play = records();
+        let admitted = admit_drain(&mut play, MAX_INSTALL_DECODED_BYTES_PER_DRAIN).unwrap();
+        assert_eq!(admitted.admitted, 1);
+        let mut settling = records();
+        let admitted =
+            admit_drain(&mut settling, SETTLING_INSTALL_DECODED_BYTES_PER_DRAIN).unwrap();
+        assert_eq!(admitted.admitted, 5);
+        assert_eq!(admitted.bytes, 30 * MIB);
     }
 
     #[test]

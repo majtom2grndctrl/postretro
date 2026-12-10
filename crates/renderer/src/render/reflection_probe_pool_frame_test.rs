@@ -146,13 +146,28 @@ impl Scene {
     /// Install on the main thread: the room's geometry and roster, then its
     /// probes and water, `material` on every face, the pool drawn.
     pub(super) fn install(&self, renderer: &mut Renderer, material: &RoomMaterial) {
+        self.install_in(
+            renderer,
+            material,
+            postretro_level_loader::ReflectionProbeStreamingMode::AllResident,
+        );
+    }
+
+    /// [`Self::install`] with the level's resolved probe residency: `Stream`
+    /// builds the pools at their streamed size and installs nothing.
+    pub(super) fn install_in(
+        &self,
+        renderer: &mut Renderer,
+        material: &RoomMaterial,
+        mode: postretro_level_loader::ReflectionProbeStreamingMode,
+    ) {
         let sh = self.room.sh();
         self.room.with_geometry(&self.section, &sh, |geometry| {
             renderer
                 .install_level_geometry(geometry, Default::default())
                 .expect("level resources install");
         });
-        renderer.install_fluid_surfaces(&self.volumes, Some(&self.section));
+        renderer.install_fluid_surfaces_in_mode(&self.volumes, Some(&self.section), mode);
         set_room_material(renderer, material);
         renderer.set_fluid_surface_draws(&[look_draw(0, self.look())]);
     }
@@ -189,7 +204,7 @@ pub(super) struct Frame {
     pub(super) scene: Vec<Vec3>,
 }
 
-fn frame(renderer: &mut Renderer, view: View) -> Frame {
+pub(super) fn frame(renderer: &mut Renderer, view: View) -> Frame {
     frame_at_time(renderer, view, T)
 }
 
@@ -211,7 +226,7 @@ pub(super) fn assert_identical(a: &Frame, b: &Frame, case: &str) {
     assert!(a.pixels == b.pixels, "{case}: presented frames differ");
 }
 
-fn slots(renderer: &Renderer, class: ReflectionProbeClass) -> ProbeSlotMap {
+pub(super) fn slots(renderer: &Renderer, class: ReflectionProbeClass) -> ProbeSlotMap {
     renderer
         .reflection_probes()
         .expect("the level's probes install")

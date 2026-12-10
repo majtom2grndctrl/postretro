@@ -4,6 +4,8 @@
 
 use postretro_visibility::VisibleCells;
 
+use crate::streaming::request::{PerResource, StreamResource};
+
 /// One streamed resource's answer for the settle pose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResourceSettle {
@@ -47,28 +49,38 @@ impl ResourceSettle {
     }
 }
 
-/// Every streamed resource's answer; the level may be revealed once each is
-/// settled or does not stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SettleReport {
-    pub(crate) sh: ResourceSettle,
-    pub(crate) lightmap: ResourceSettle,
-}
+/// Every streamed resource's answer, indexed by [`StreamResource`]; the level
+/// may be revealed once each is settled or does not stream.
+pub(crate) type SettleReport = PerResource<ResourceSettle>;
 
 impl SettleReport {
     pub(crate) fn settled(self) -> bool {
-        self.sh.is_settled() && self.lightmap.is_settled()
+        self.0.iter().all(|answer| answer.is_settled())
+    }
+
+    /// Every resource's answer, for the timeout warning: `SH 3 unsettled,
+    /// lightmap settled, probe not streamed`.
+    pub(crate) fn describe(&self) -> String {
+        self.iter()
+            .map(|(resource, answer)| format!("{} {}", resource_name(resource), answer.describe()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// A resource's short name in settle lines.
+pub(crate) const fn resource_name(resource: StreamResource) -> &'static str {
+    match resource {
+        StreamResource::Sh => "SH",
+        StreamResource::LightmapBlock => "lightmap",
+        StreamResource::ReflectionProbe => "probe",
     }
 }
 
 /// How many units each streamed resource's settle set holds, usable or not:
 /// what the Settling log's peaks read. `None` for a resource that does not
 /// stream or has not derived demand from a view yet.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct SettleSetSize {
-    pub(crate) sh_targets: Option<usize>,
-    pub(crate) lightmap_blocks: Option<usize>,
-}
+pub(crate) type SettleSetSize = PerResource<Option<usize>>;
 
 /// The cells of `mirror_cells` (the mirror's drawable visible cells) that
 /// `main` does not draw: what only the planar mirror adds to the frame's
@@ -88,16 +100,19 @@ impl crate::session::Session {
     /// The settle set's size per resource, from the same demand
     /// [`Self::settle_report`] reads.
     pub(crate) fn settle_set_size(&self) -> SettleSetSize {
-        SettleSetSize {
-            sh_targets: self
+        PerResource::from_fn(|resource| match resource {
+            StreamResource::Sh => self
                 .sh_streaming
                 .as_ref()
                 .and_then(|streaming| streaming.settle_set_targets()),
-            lightmap_blocks: self
+            StreamResource::LightmapBlock => self
                 .level_streaming
                 .lightmap()
                 .and_then(|lightmap| lightmap.settle_set_blocks()),
-        }
+            // The probe settle answer is the next slice's
+            // (reflection-probe-streaming, Task 10).
+            StreamResource::ReflectionProbe => None,
+        })
     }
 
     /// The held pose's lightmap blocks that only the planar mirror draws and
@@ -139,18 +154,22 @@ impl crate::session::Session {
     /// installed. Call only after the level's sessions exist (install creates
     /// them), so a missing session means the resource does not stream.
     pub(crate) fn settle_report(&self) -> SettleReport {
-        SettleReport {
-            sh: ResourceSettle::of(
+        PerResource::from_fn(|resource| match resource {
+            StreamResource::Sh => ResourceSettle::of(
                 self.sh_streaming
                     .as_ref()
                     .map(|streaming| streaming.unsettled_targets()),
             ),
-            lightmap: ResourceSettle::of(
+            StreamResource::LightmapBlock => ResourceSettle::of(
                 self.level_streaming
                     .lightmap()
                     .map(|lightmap| lightmap.unsettled_blocks()),
             ),
-        }
+            // Probes stream through the drain from this slice on; reveal
+            // waiting on them is the next slice's (reflection-probe-streaming,
+            // Task 10), so they answer not streamed until then.
+            StreamResource::ReflectionProbe => ResourceSettle::NotStreamed,
+        })
     }
 }
 
@@ -158,12 +177,13 @@ impl crate::session::Session {
 mod tests {
     use super::*;
 
+    fn report(sh: ResourceSettle, lightmap: ResourceSettle, probe: ResourceSettle) -> SettleReport {
+        PerResource([sh, lightmap, probe])
+    }
+
     #[test]
     fn settle_check_answers_settled_when_no_resource_streams() {
-        let report = SettleReport {
-            sh: ResourceSettle::of(None),
-            lightmap: ResourceSettle::of(None),
-        };
+        let report = PerResource::from_fn(|_| ResourceSettle::of(None));
         assert!(report.settled());
     }
 
@@ -171,31 +191,54 @@ mod tests {
     // asked", whatever the session would count.
     #[test]
     fn settle_check_refuses_before_first_settle_pose_update() {
-        for (sh, lightmap) in [
-            (Some(None), None),
-            (None, Some(None)),
-            (Some(None), Some(Some(0))),
+        for answers in [
+            [Some(None), None, None],
+            [None, Some(None), None],
+            [Some(None), Some(Some(0)), None],
+            [None, None, Some(None)],
         ] {
-            let report = SettleReport {
-                sh: ResourceSettle::of(sh),
-                lightmap: ResourceSettle::of(lightmap),
-            };
+            let report = PerResource(answers.map(ResourceSettle::of));
             assert!(!report.settled(), "{report:?}");
         }
     }
 
     #[test]
     fn settle_check_needs_every_streamed_resource_settled() {
-        let settled = SettleReport {
-            sh: ResourceSettle::of(Some(Some(0))),
-            lightmap: ResourceSettle::of(None),
-        };
+        let settled = report(
+            ResourceSettle::of(Some(Some(0))),
+            ResourceSettle::of(None),
+            ResourceSettle::of(None),
+        );
         assert!(settled.settled());
-        let lightmap_pending = SettleReport {
-            sh: ResourceSettle::of(Some(Some(0))),
-            lightmap: ResourceSettle::of(Some(Some(3))),
-        };
+        let lightmap_pending = report(
+            ResourceSettle::of(Some(Some(0))),
+            ResourceSettle::of(Some(Some(3))),
+            ResourceSettle::of(None),
+        );
         assert!(!lightmap_pending.settled());
-        assert_eq!(lightmap_pending.lightmap.describe(), "3 unsettled");
+        assert_eq!(
+            lightmap_pending[StreamResource::LightmapBlock].describe(),
+            "3 unsettled"
+        );
+        let probe_pending = report(
+            ResourceSettle::Settled,
+            ResourceSettle::Settled,
+            ResourceSettle::Unsettled(2),
+        );
+        assert!(!probe_pending.settled());
+    }
+
+    // The timeout line names every resource, in the fixed resource order.
+    #[test]
+    fn the_settle_description_names_every_resource() {
+        let report = report(
+            ResourceSettle::Unsettled(3),
+            ResourceSettle::Settled,
+            ResourceSettle::NotStreamed,
+        );
+        assert_eq!(
+            report.describe(),
+            "SH 3 unsettled, lightmap settled, probe not streamed"
+        );
     }
 }

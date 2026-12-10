@@ -231,7 +231,8 @@ fn open_load(
     );
     let lightmap_may_stream = matches!(lightmap_mode, Ok(LightmapStreamingMode::Stream))
         && table_may_stream_lightmaps(&metadata);
-    let whole_file = !sh_streams && !lightmap_may_stream;
+    let whole_file =
+        !sh_streams && !lightmap_may_stream && !table_may_stream_reflection_probes(&metadata);
     let planned = planned_section_reads(&metadata, sh_streams);
     let image_len = if whole_file { file.len()? } else { 0 };
     let table_bytes = file.read_counters().total_bytes();
@@ -274,7 +275,8 @@ fn open_load(
         whole_file,
         sh_manifest.is_none()
             && !(lightmap == LightmapStreamingMode::Stream
-                && table_may_stream_lightmaps(&metadata)),
+                && table_may_stream_lightmaps(&metadata))
+            && !table_may_stream_reflection_probes(&metadata),
         "the plan was sized for the backing the modes choose"
     );
     let container = if whole_file {
@@ -380,6 +382,16 @@ pub(crate) fn lightmap_mode_for_table(
     } else {
         Ok(LightmapStreamingMode::Stream)
     }
+}
+
+/// Whether the table could stream reflection probes: id 54 beside an id 51.
+/// Whatever the requested mode (an `all-resident` request past a ceiling
+/// streams too), such a level reads through the retained file, so a streamed
+/// level's tiles stay on disk and are read positionally after load.
+fn table_may_stream_reflection_probes(metadata: &prl_format::ContainerMeta) -> bool {
+    [SectionId::ReflectionProbes, SectionId::CellResidencySet]
+        .into_iter()
+        .all(|section| metadata.find_section(section as u32).is_some())
 }
 
 fn table_may_stream_lightmaps(metadata: &prl_format::ContainerMeta) -> bool {

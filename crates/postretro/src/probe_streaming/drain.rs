@@ -100,7 +100,11 @@ impl ProbeResidencyController {
 
     fn commit(&mut self, class: ReflectionProbeClass, plan: &ProbeDrainPlan) {
         let residency = &mut self.residency[class];
+        residency.last_evicted.clear();
         for &probe in &plan.evict {
+            residency
+                .last_evicted
+                .push((probe, residency.left_demand_at[probe as usize]));
             residency.resident[probe as usize] = false;
             residency.left_demand_at[probe as usize] = None;
             if let Ok(at) = residency.resident_ids.binary_search(&probe) {
@@ -122,6 +126,44 @@ impl ProbeResidencyController {
         counters.evictions += plan.evict.len() as u64;
         counters.dropped += plan.dropped.len() as u64;
         counters.yielded += plan.yielded.len() as u64;
+    }
+
+    /// Takes back `class`'s latest plan, which the renderer refused whole:
+    /// its installs return to non-resident (still targeted, so they are read
+    /// again), its evictions to resident with their hysteresis as it was, and
+    /// its yielded band reads to readable. The controller then believes
+    /// exactly what the pool holds. Call before the next [`Self::plan_drain`]
+    /// of `class`.
+    pub(crate) fn roll_back_drain(&mut self, class: ReflectionProbeClass, plan: &ProbeDrainPlan) {
+        self.roll_back_installs(class, &plan.install);
+        let residency = &mut self.residency[class];
+        for (probe, left) in std::mem::take(&mut residency.last_evicted) {
+            residency.resident[probe as usize] = true;
+            residency.left_demand_at[probe as usize] = left;
+            if let Err(at) = residency.resident_ids.binary_search(&probe) {
+                residency.resident_ids.insert(at, probe);
+            }
+            residency.counters.evictions -= 1;
+        }
+        for &probe in &plan.yielded {
+            residency.suppressed[probe as usize] = false;
+        }
+    }
+
+    /// Takes back installs the renderer did not make (its slot map refused
+    /// them): each returns to non-resident and is read again.
+    pub(crate) fn roll_back_installs(&mut self, class: ReflectionProbeClass, probes: &[u32]) {
+        let residency = &mut self.residency[class];
+        for &probe in probes {
+            if !std::mem::replace(&mut residency.resident[probe as usize], false) {
+                continue;
+            }
+            residency.left_demand_at[probe as usize] = None;
+            if let Ok(at) = residency.resident_ids.binary_search(&probe) {
+                residency.resident_ids.remove(at);
+            }
+            residency.counters.installs -= 1;
+        }
     }
 
     /// Residents the pool's admitted probes may take slots from, in victim

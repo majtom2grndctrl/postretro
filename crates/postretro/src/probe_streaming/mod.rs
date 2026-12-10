@@ -7,6 +7,8 @@ pub(crate) mod controller;
 pub(crate) mod demand;
 pub(crate) mod drain;
 pub(crate) mod mode;
+pub(crate) mod reads;
+pub(crate) mod route;
 pub(crate) mod tables;
 
 #[cfg(test)]
@@ -15,6 +17,8 @@ mod controller_tests;
 mod demand_tests;
 #[cfg(test)]
 mod drain_tests;
+#[cfg(test)]
+mod reads_tests;
 #[cfg(test)]
 mod source_pin_tests;
 #[cfg(test)]

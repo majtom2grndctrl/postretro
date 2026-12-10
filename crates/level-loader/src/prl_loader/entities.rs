@@ -310,6 +310,7 @@ pub(super) struct EntityDecode {
     pub(super) environment_push_forces: Vec<f32>,
     pub(super) reflection_probes: Option<ReflectionProbesSection>,
     pub(super) reflection_probe_streaming: crate::ReflectionProbeStreamingMode,
+    pub(super) reflection_probe_stream: Option<std::sync::Arc<crate::ReflectionProbeStreamSource>>,
     pub(super) fog_volumes: Vec<FogVolumeRecord>,
     pub(super) fog_pixel_scale: u32,
     pub(super) fog_cell_masks: Option<Vec<u32>>,
@@ -336,6 +337,7 @@ impl EntityDecode {
             environment_push_forces,
             reflection_probes,
             reflection_probe_streaming,
+            reflection_probe_stream,
             fog_volumes,
             fog_pixel_scale,
             fog_cell_masks,
@@ -357,6 +359,7 @@ impl EntityDecode {
             environment_push_forces,
             reflection_probes,
             reflection_probe_streaming,
+            reflection_probe_stream,
             fog_volumes,
             fog_pixel_scale,
             navmesh,
@@ -370,12 +373,15 @@ impl EntityDecode {
 /// usable portals): mover sealed-portal ids it cannot address are dropped
 /// here, so the kinematic geometry leaves this decode final.
 /// `geometry_face_count` is Geometry (id 17)'s face count, which reflection
-/// probes' world bindings index.
+/// probes' world bindings index. `probe_residency_usable` is whether the
+/// level's id 51 is usable over its cells, which reflection probes need to
+/// stream.
 pub(super) fn decode_entities(
     container: &PrlContainer,
     lights: &[MapLight],
     usable_portal_count: Option<usize>,
     geometry_face_count: usize,
+    probe_residency_usable: bool,
 ) -> Result<EntityDecode, PrlLoadError> {
     let read_section = |section: SectionId| container.read_section(section as u32);
 
@@ -500,18 +506,30 @@ pub(super) fn decode_entities(
         read_section(SectionId::PushForces)?,
         &environment_volumes,
     )?;
-    let reflection_probes = crate::prl_environment::decode_reflection_probes(
-        read_section(SectionId::ReflectionProbes)?,
-        &environment_volumes,
-        geometry_face_count,
-    )?;
-    // Consulted only for a level with probes, as the lightmap gate is only
-    // for a table that could stream: a bad value cannot fail a probe-less
-    // level.
-    let reflection_probe_streaming = match reflection_probes {
-        Some(_) => crate::requested_reflection_probe_streaming_mode()?,
-        None => crate::ReflectionProbeStreamingMode::default(),
+    // The mode is consulted only for a level with probes, as the lightmap
+    // gate is only for a table that could stream: a bad value cannot fail a
+    // probe-less level.
+    let requested_probe_mode = if container.has_section(SectionId::ReflectionProbes as u32) {
+        crate::requested_reflection_probe_streaming_mode()?
+    } else {
+        crate::ReflectionProbeStreamingMode::default()
     };
+    let crate::reflection_probe_stream::DecodedReflectionProbes {
+        section: reflection_probes,
+        mode: reflection_probe_streaming,
+        stream: reflection_probe_stream,
+    } = crate::reflection_probe_stream::decode_reflection_probes_for_residency(
+        container,
+        requested_probe_mode,
+        probe_residency_usable,
+        |section| {
+            crate::prl_environment::check_reflection_probe_bindings(
+                section,
+                &environment_volumes,
+                geometry_face_count,
+            )
+        },
+    )?;
 
     // Required — carries the worldspawn fog pixel scale even with no fog volumes.
     let (fog_volumes, fog_pixel_scale): (Vec<FogVolumeRecord>, u32) =
@@ -582,6 +600,7 @@ pub(super) fn decode_entities(
         environment_push_forces,
         reflection_probes,
         reflection_probe_streaming,
+        reflection_probe_stream,
         fog_volumes,
         fog_pixel_scale,
         fog_cell_masks,

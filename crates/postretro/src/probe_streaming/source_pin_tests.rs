@@ -54,6 +54,8 @@ fn probe_policy_source_names_no_camera_point_or_eye_type() {
             "drain.rs",
             "mod.rs",
             "mode.rs",
+            "reads.rs",
+            "route.rs",
             "tables.rs"
         ]
     );

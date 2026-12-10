@@ -882,10 +882,17 @@ pub struct LevelWorld {
     #[cfg(feature = "load-prl")]
     pub reflection_probes: Option<ReflectionProbesSection>,
     /// How `reflection_probes` reside, resolved at load from
-    /// `POSTRETRO_REFLECTION_PROBE_STREAMING` when the level has probes; the
-    /// default (stream) without them.
+    /// `POSTRETRO_REFLECTION_PROBE_STREAMING` and the level
+    /// (`select_reflection_probe_residency`): `Stream` exactly when
+    /// `reflection_probe_stream` is present; all-resident otherwise, and
+    /// without probes.
     #[cfg(feature = "load-prl")]
     pub reflection_probe_streaming: crate::ReflectionProbeStreamingMode,
+    /// A streamed level's tile source over the retained file. Its
+    /// `reflection_probes` then holds records, bindings and relation and no
+    /// tile byte. `None` for an all-resident level.
+    #[cfg(feature = "load-prl")]
+    pub reflection_probe_stream: Option<std::sync::Arc<crate::ReflectionProbeStreamSource>>,
     /// `masks[C]` has bit `i` set when fog volume `i` overlaps cell `C`.
     /// `None` only when the map has no canonical fog volumes.
     #[cfg(feature = "load-prl")]
@@ -1062,6 +1069,7 @@ impl LevelWorld {
             #[cfg(feature = "load-prl")]
             reflection_probes: None,
             reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             #[cfg(feature = "load-prl")]
             fog_cell_masks: None,
             #[cfg(feature = "load-prl")]
@@ -2252,6 +2260,7 @@ mod tests {
             environment_push_forces: Vec::new(),
             reflection_probes: None,
             reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,
@@ -2370,6 +2379,7 @@ mod tests {
             environment_push_forces: Vec::new(),
             reflection_probes: None,
             reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,
@@ -2442,6 +2452,7 @@ mod tests {
             environment_push_forces: Vec::new(),
             reflection_probes: None,
             reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,

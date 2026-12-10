@@ -4,20 +4,21 @@
 
 use crate::prl::PrlLoadError;
 
-/// How a level's reflection probes reside, resolved at load from
-/// `POSTRETRO_REFLECTION_PROBE_STREAMING`. Residency is local presentation
-/// state: it reaches no wire or digest.
+/// A reflection-probe residency mode: requested through
+/// `POSTRETRO_REFLECTION_PROBE_STREAMING` (unset resolves to `Stream`), and
+/// resolved per level at load (`select_reflection_probe_residency`), which
+/// is what `LevelWorld::reflection_probe_streaming` holds. Residency is local
+/// presentation state: it reaches no wire or digest.
 ///
-/// Until probe streaming lands (reflection-probe-streaming, Tasks 8–10),
-/// both modes install every probe of each class within its ceiling at level
-/// install; the mode is recorded so the residency report can name it.
+/// The type's `Default` is `AllResident`, the resolved residency of a level
+/// with no stream source; the variable's default is `Stream`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ReflectionProbeStreamingMode {
     /// Pools sized from the compiled bound, probes streamed by demand.
-    #[default]
     Stream,
     /// Every probe of each class within its ceiling resident from install:
     /// the parity baseline, as the lightmap's `all-resident`.
+    #[default]
     AllResident,
 }
 
@@ -104,7 +105,7 @@ mod tests {
                 .to_string();
             assert!(error.contains("not unicode"), "{error}");
         }
-        assert_eq!(ReflectionProbeStreamingMode::default(), Stream);
+        assert_eq!(ReflectionProbeStreamingMode::default(), AllResident);
         assert_eq!(AllResident.to_string(), "all-resident");
     }
 }

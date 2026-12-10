@@ -163,6 +163,10 @@ pub(crate) fn load_prl_from_container(
         &lighting.lights,
         portal_data.as_ref().map(Vec::len),
         geometry.face_meta.len(),
+        spatial
+            .cell_residency_set
+            .as_ref()
+            .is_some_and(|set| set.is_usable(spatial.cells.len())),
     )?;
     let mover_probe_channel = mover_probe_channel::read_mover_probe_channel(
         &container,
@@ -438,6 +442,7 @@ fn assemble_world(
         environment_push_forces,
         reflection_probes,
         reflection_probe_streaming,
+        reflection_probe_stream,
         fog_volumes,
         fog_pixel_scale,
         fog_cell_masks,
@@ -525,6 +530,7 @@ fn assemble_world(
         environment_push_forces,
         reflection_probes,
         reflection_probe_streaming,
+        reflection_probe_stream,
         fog_cell_masks,
         navmesh,
         cell_draw_index,

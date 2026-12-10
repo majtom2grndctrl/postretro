@@ -17,6 +17,7 @@ use super::LevelStreaming;
 use crate::session::lightmap_residency::{
     LightmapLevelView, LightmapStreamingSession, RendererDrainFailure,
 };
+use crate::session::probe_residency::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession};
 use crate::session::sh_residency::ShStreamingSession;
 use crate::streaming::cluster_hints::{ClusterHints, decode_level_hints};
 
@@ -31,6 +32,10 @@ pub(crate) struct WantedStreaming<'a> {
     /// The level's id 51, read directly from the level so a level that
     /// streams SH alone, or declines its lightmap, still has its reach.
     pub(crate) residency_set: Option<&'a CellResidencySetSection>,
+    /// The level's streamed probes, when its load chose to stream them.
+    pub(crate) probe: Option<ProbeLevelView<'a>>,
+    /// The renderer load whose pools a new probe session fills.
+    pub(crate) probe_set: Option<postretro_renderer::LevelSetId>,
 }
 
 impl LevelStreaming {
@@ -51,8 +56,9 @@ impl LevelStreaming {
             hints,
             sh: sh_session,
             lightmap,
+            probe,
         } = prepared;
-        if sh_session.is_none() && lightmap.is_none() {
+        if sh_session.is_none() && lightmap.is_none() && probe.is_none() {
             self.clear(sh);
             return;
         }
@@ -70,6 +76,9 @@ impl LevelStreaming {
         }
         if let Some(session) = lightmap {
             self.install_lightmap(session);
+        }
+        if let Some(session) = probe {
+            self.install_probe(session);
         }
     }
 
@@ -95,7 +104,10 @@ impl LevelStreaming {
         ) -> Result<ShStreamingSession>,
     ) -> Result<bool> {
         let lightmap = wanted.lightmap.filter(|view| !self.declined(view.manifest));
-        if wanted.sh.is_none() && lightmap.is_none() {
+        let probe = wanted
+            .probe
+            .filter(|view| !self.probe_declined(view.source));
+        if wanted.sh.is_none() && lightmap.is_none() && probe.is_none() {
             self.clear(sh);
             return Ok(false);
         }
@@ -118,7 +130,19 @@ impl LevelStreaming {
             }
             _ => false,
         };
-        if sh_current && lightmap_current {
+        let probe_current = match (&probe, &self.probe) {
+            (Some(view), Some(streaming)) => streaming.is_for(view.source),
+            (None, None) => true,
+            // A session parked by a mid-level decline stays for its level.
+            (None, Some(streaming)) => {
+                streaming.is_declined()
+                    && wanted
+                        .probe
+                        .is_some_and(|view| streaming.is_for(view.source))
+            }
+            _ => false,
+        };
+        if sh_current && lightmap_current && probe_current {
             return Ok(true);
         }
         // A declined lightmap is still the same level, so this compares the
@@ -131,11 +155,17 @@ impl LevelStreaming {
             !wanted
                 .sh
                 .is_some_and(|(manifest, _)| streaming.is_for_manifest(manifest))
+        }) || self.probe.as_ref().is_some_and(|streaming| {
+            !wanted
+                .probe
+                .is_some_and(|view| streaming.is_for(view.source))
         });
         // Cancel the old I/O now. Its threads retire off the frame path; the
         // replacement issuer starts only after they have joined.
-        if lightmap_current && self.lightmap.is_some() {
-            self.retire_sh_keep_lightmap(sh);
+        // Only SH changed: the level's other sessions stay, resident set
+        // included, and re-attach to the next issuer.
+        if lightmap_current && probe_current && (self.lightmap.is_some() || self.probe.is_some()) {
+            self.retire_sh_keep_level_sessions(sh);
         } else {
             self.retire(sh);
         }
@@ -167,6 +197,13 @@ impl LevelStreaming {
             let session = LightmapStreamingSession::new(view, self.hints.as_deref())?;
             self.install_lightmap(session);
         }
+        if let Some(view) = probe
+            && self.probe.is_none()
+        {
+            let data = ProbeLevelData::build(view, self.hints.as_deref())?;
+            let session = ProbeStreamingSession::new(data, view.section, wanted.probe_set)?;
+            self.install_probe(session);
+        }
         Ok(true)
     }
 
@@ -182,9 +219,9 @@ impl LevelStreaming {
         self.poll_retirement();
     }
 
-    /// Retires SH's session and the issuer the two sessions share, keeping
-    /// the lightmap session, which re-attaches to the next issuer.
-    fn retire_sh_keep_lightmap(&mut self, sh: &mut Option<ShStreamingSession>) {
+    /// Retires SH's session and the issuer every session shares, keeping the
+    /// lightmap and probe sessions, which re-attach to the next issuer.
+    fn retire_sh_keep_level_sessions(&mut self, sh: &mut Option<ShStreamingSession>) {
         let mut retirement = self.retirement.take().unwrap_or_default();
         if let Some(mut streaming) = sh.take()
             && let Some(workers) = streaming.begin_worker_retirement()
@@ -195,7 +232,11 @@ impl LevelStreaming {
             retirement.add_threads(reads.begin_retirement());
             if let Some(lightmap) = self.lightmap.as_mut() {
                 let completions = lightmap.detach_from_issuer();
-                retirement.drain_lightmap_completions(completions, Arc::clone(lightmap.ledger()));
+                retirement
+                    .drain_completions(Box::new((completions, Arc::clone(lightmap.ledger()))));
+            }
+            if let Some(probe) = self.probe.as_mut() {
+                retirement.drain_completions(Box::new(probe.detach_from_issuer()));
             }
         }
         if !retirement.is_empty() {

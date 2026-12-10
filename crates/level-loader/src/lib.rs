@@ -50,6 +50,8 @@ mod prl_world_probe_stream;
 #[cfg(feature = "load-prl")]
 mod reflection_probe_mode;
 #[cfg(feature = "load-prl")]
+mod reflection_probe_stream;
+#[cfg(feature = "load-prl")]
 mod sh_stream;
 #[cfg(all(test, feature = "load-prl"))]
 mod sh_stream_codec_tests;
@@ -102,6 +104,10 @@ pub use prl_world_probe_stream::{NO_WORLD_PROBE, build_vertex_world_probes};
 pub use reflection_probe_mode::{
     REFLECTION_PROBE_STREAMING_VAR, ReflectionProbeStreamingMode,
     reflection_probe_streaming_mode_from, requested_reflection_probe_streaming_mode,
+};
+#[cfg(feature = "load-prl")]
+pub use reflection_probe_stream::{
+    ReflectionProbeResidency, ReflectionProbeStreamSource, select_reflection_probe_residency,
 };
 #[cfg(feature = "load-prl")]
 pub use sh_stream::{

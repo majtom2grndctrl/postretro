@@ -311,7 +311,7 @@ Build profile `profiling`; mini-glossy pose (16.256, 3.66, 65.024) at 3840×2160
 - The reducer is in session scratch (`mst/reduce.py`). `tools/playback_trace_reduce.py` needs `pr-frame` marks, which capture traces lack.
 
 ### Outstanding
-- 1660 Super fluid-pass and overlay GPU-time delta, stream against all-resident (Windows, `POSTRETRO_GPU_TIMING=1`).
+- None for AC 41: bytes, drain, the GPU-time delta (5300M, and the 1660 Super on DX12 and Vulkan) and stage times are all measured.
 
 ## Census (Task 1)
 

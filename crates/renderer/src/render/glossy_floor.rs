@@ -20,7 +20,7 @@ pub(crate) use targets::{GlossyFloorLayout, GlossyFloorTargets, binds_an_up_faci
 
 use crate::render::SCENE_COLOR_FORMAT;
 use crate::render::gpu_create::GpuCreate;
-use crate::render::{GpuDevice, GpuTexture};
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 
 /// The scene-colour chain's downsample: one full-screen triangle per level.
 pub(crate) const SCENE_COLOUR_CHAIN_SHADER: &str =
@@ -77,6 +77,10 @@ pub(crate) struct GlossyFloorPass {
     /// The layer placeholder `layout` holds a view of, held so its ledger
     /// row lives as long as the view keeps its memory.
     _placeholder: GpuTexture,
+    /// The empty slot map `layout` binds until a level installs, held for
+    /// the same reason: dropping it would drop its ledger row while the
+    /// layout's clone keeps the buffer alive.
+    _empty_slot_map: GpuBuffer,
     /// Chains recorded so far; tests read it.
     #[cfg(test)]
     chains: std::cell::Cell<u32>,
@@ -219,6 +223,7 @@ impl GlossyFloorPass {
                 placeholder_view,
                 (*empty_slot_map).clone(),
             ),
+            _empty_slot_map: empty_slot_map,
             scene_layout,
             scene_group,
             _placeholder: placeholder,

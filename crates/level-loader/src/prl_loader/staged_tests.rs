@@ -206,6 +206,7 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
         environment_volumes,
         environment_push_forces,
         reflection_probes,
+        reflection_probe_streaming,
         fog_cell_masks,
         navmesh,
         cell_draw_index,
@@ -330,6 +331,11 @@ fn assert_worlds_match_as(staged: &LevelWorld, monolithic: &LevelWorld, identity
         &m.environment_push_forces,
     );
     same_debug("reflection_probes", reflection_probes, &m.reflection_probes);
+    same_debug(
+        "reflection_probe_streaming",
+        reflection_probe_streaming,
+        &m.reflection_probe_streaming,
+    );
     same_debug("fog_cell_masks", fog_cell_masks, &m.fog_cell_masks);
     same_debug("navmesh", navmesh, &m.navmesh);
     same_debug("cell_draw_index", cell_draw_index, &m.cell_draw_index);
@@ -403,6 +409,7 @@ fn assert_hand_outs_match(hand_outs: &[HandOut], monolithic: &LevelWorld) {
                     environment_volumes,
                     environment_push_forces,
                     reflection_probes,
+                    reflection_probe_streaming,
                     fog_volumes,
                     fog_pixel_scale,
                     navmesh,

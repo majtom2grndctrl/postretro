@@ -196,6 +196,13 @@ impl GlossyFloorPass {
             view_formats: &[],
         });
         let placeholder_view = placeholder.create_view(&wgpu::TextureViewDescriptor::default());
+        // One zero entry: every probe non-resident, so a march bound to it
+        // before the level's probes install takes no layer anywhere.
+        let empty_slot_map = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Glossy Floor Empty Slot Map"),
+            contents: &[0; 4],
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         let march = GlossyFloorMarchPipelines::new(device, &march_layout);
         let scene_group = march::scene_group(device, &scene_layout, scene_depth);
         Self {
@@ -208,6 +215,7 @@ impl GlossyFloorPass {
                 level_layout,
                 march_sampler,
                 placeholder_view,
+                (*empty_slot_map).clone(),
             ),
             scene_layout,
             scene_group,

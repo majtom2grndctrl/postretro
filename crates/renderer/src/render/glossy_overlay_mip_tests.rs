@@ -132,8 +132,11 @@ fn the_overlay_reads_each_selected_mip_at_its_own_uv() {
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_probe_mip")),
         "fnglossy_overlay_probe_mip(direction:vec3<f32>,layer:u32,mip:u32)->vec3<f32>{\
-         letuv=fluid_reflection_tile_uv(direction,fluid_probes.tile.x>>mip,fluid_probes.tile.y);\
-         returntextureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,f32(mip)).rgb;}"
+         letedge=fluid_probes.tile.x>>mip;\
+         letuv=glossy_probe_slot_uv(fluid_reflection_tile_uv(direction,edge,fluid_probes.tile.y),\
+         edge,layer);\
+         returntextureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,\
+         glossy_probe_slot_layer(layer),f32(mip)).rgb;}"
     );
     // The overlay's only colour-array reads are these.
     let code = squashed(OVERLAY_WGSL);
@@ -193,34 +196,45 @@ fn water_samples_colour_mip_zero_only() {
     assert!(!fluid.contains("reflection_probe_blur.wgsl"));
 }
 
-// Source half: every colour mip uploads once, at install, from id 54;
-// the probe arrays are created in one place, sampled only, and never a
-// render attachment, storage texture or copy destination after their upload.
+// Source half: every colour mip of a probe uploads on its slot's install,
+// from id 54, as stored; the probe arrays are created in one place, sampled
+// only, and never a render attachment, storage texture or copy destination
+// of anything but a slot's install.
 #[test]
 fn no_pass_writes_the_probe_arrays_after_install() {
-    let resources = include_str!("reflection_probe_resources.rs");
-    let code = squashed(resources);
+    let pool = include_str!("reflection_probe_resources/pool.rs");
+    let code = squashed(pool);
     assert!(
         code.contains("usage:wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::COPY_DST,"),
-        "the arrays are sampled and filled once"
+        "the arrays are sampled and filled by installs alone"
     );
     for forbidden in [
         "RENDER_ATTACHMENT",
         "STORAGE_BINDING",
-        "write_texture",
         "copy_texture_to_texture",
         "copy_buffer_to_texture",
         "StorageTexture",
     ] {
+        assert!(!code.contains(forbidden), "pool.rs: {forbidden}");
+    }
+    assert_eq!(
+        code.matches("write_texture(").count(),
+        1,
+        "one array write, a slot's tile at one mip"
+    );
+    assert!(squashed(wgsl_function(pool, "write_quarter")).contains("queue.write_texture("));
+    // A slot's install writes every mip of its colour chain, then its
+    // distance tile, each as stored.
+    let tiles = squashed(wgsl_function(pool, "write_tiles"));
+    assert!(tiles.contains("formipin0..self.colour_mip_count{"));
+    assert!(tiles.contains("letdata=section.colour_tile(self.class,tile,mip);"));
+    assert!(tiles.contains("letdata=section.distance_tile(self.class,tile);"));
+    for forbidden in ["write_texture", "copy_texture_to", "copy_buffer_to_texture"] {
         assert!(
-            !code.contains(forbidden),
+            !squashed(include_str!("reflection_probe_resources.rs")).contains(forbidden),
             "reflection_probe_resources.rs: {forbidden}"
         );
     }
-    // Uploaded whole, every mip of every layer, from each class's tiles.
-    assert!(code.contains("tiles.colour_mip_count,"));
-    assert!(code.contains("wgpu::util::TextureDataOrder::LayerMajor,&tiles.colour,"));
-    assert!(code.contains("wgpu::util::TextureDataOrder::LayerMajor,&tiles.distances,"));
     // The arrays bind as sampled textures in every layout that reads them.
     for (file, source) in [
         (

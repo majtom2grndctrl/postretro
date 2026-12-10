@@ -150,6 +150,7 @@ fn build_floor_off_main(renderer: &mut Renderer) -> super::LevelSetId {
                     super::level_build::GeometryExtras {
                         volumes: &[],
                         reflection_probes: Some(&section),
+                        reflection_probe_mode: Default::default(),
                         fog_pixel_scale: 0,
                         fog_cell_masks: None,
                     },

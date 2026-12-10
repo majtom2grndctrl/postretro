@@ -55,7 +55,7 @@ fn the_overlay_probe_layer_derives_from_the_face_binding_alone() {
     assert!(surface.contains("@location(2)@interpolate(flat)probe:u32,"));
     assert_eq!(surface.matches("probe").count(), 2, "declared, never read");
     let code = squashed(OVERLAY_WGSL);
-    assert!(overlay_fn("vs_main").contains("out.probe=in.probe;"));
+    assert!(overlay_fn("vs_main").contains("out.probe=reflection_probe_slot(in.probe);"));
     assert_eq!(
         code.matches("in.probe").count(),
         4,
@@ -100,18 +100,27 @@ fn the_overlay_probe_layer_derives_from_the_face_binding_alone() {
         3,
         "declaration, level count, tap"
     );
+    assert!(overlay_fn("glossy_overlay_probe_mip").contains(
+        "textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,\
+         glossy_probe_slot_layer(layer),f32(mip))"
+    ));
+    // The slot places a tap within its own quarter: the layer and origin
+    // derive from the slot alone, never from the lookup.
     assert!(
-        overlay_fn("glossy_overlay_probe_mip")
-            .contains("textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,f32(mip))")
+        overlay_fn("glossy_probe_slot_layer").contains("returnslot/GLOSSY_PROBE_SLOTS_PER_LAYER;")
     );
     assert!(
         overlay_fn("glossy_overlay_probe_colour").contains("textureNumLevels(fluid_probe_array)")
     );
     assert_eq!(
         code.matches("fluid_probe_distance").count(),
-        1,
-        "the overlay's own source only declares the distance array"
+        2,
+        "the overlay's own source declares the distance array and places its one tap"
     );
+    assert!(overlay_fn("glossy_probe_distance").contains(
+        "textureSampleLevel(fluid_probe_distance,sh_atlas_sampler,\
+         glossy_probe_slot_uv(uv,edge,slot),glossy_probe_slot_layer(slot),0.0)"
+    ));
     for water in [
         include_str!("../shaders/fluid_reflection.wgsl"),
         include_str!("../shaders/fluid_reflection_ray.wgsl"),

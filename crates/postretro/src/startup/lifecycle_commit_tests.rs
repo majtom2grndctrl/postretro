@@ -1209,7 +1209,7 @@ fn commit_runs_its_checks_before_any_mutation_and_shares_the_install_stages() {
         "install_textures(",
         "normalize_world_uvs(",
         "install_level_geometry(",
-        "install_fluid_surfaces(",
+        "install_fluid_surfaces",
         "commit_render_extents(",
     ] {
         assert!(

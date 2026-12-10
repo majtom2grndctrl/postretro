@@ -6,7 +6,7 @@
 
 use glam::{Vec2, Vec3, Vec4};
 use postretro_level_format::octahedral::encode_unquantized_uv;
-use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
+use postretro_level_format::reflection_probes::ReflectionProbeRecord;
 
 use super::fog::fog_proximity;
 use super::reflection_search::reflection_search;
@@ -21,8 +21,9 @@ use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 #[cfg(test)]
 use postretro_level_format::reflection_probes::{
-    LEVEL_PROBE_CAP, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
-    ReflectionProbeLightShare, ReflectionProbesSection, reflection_probe_lobe_weights,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, ReflectionProbeClass,
+    ReflectionProbeLightShare, ReflectionProbesSection, WATER_PROBE_CEILING,
+    reflection_probe_lobe_weights,
 };
 
 pub use super::reflection_lights::{
@@ -31,18 +32,19 @@ pub use super::reflection_lights::{
     reflection_light_change, reflection_light_present, reflection_light_share,
     reflection_light_value, reflection_probe_sums, reflection_probe_sums_workgroups,
     reflection_ratio, reflection_ratio_from_sums, reflection_ratio_from_up_sums,
-    reflection_unpack_unorm10x3,
+    reflection_unpack_unorm10x3, world_probe_sums_bytes,
 };
 pub use super::reflection_probe_bindings::{fill_probe_indices, volume_has_bound_face};
-pub use super::reflection_probe_gate::usable_probe_section;
 #[cfg(test)]
 use super::reflection_probe_gate::{
     FLUID_PROBE_MAX_TILE_DIMENSION, FLUID_PROBE_MIN_TILE_DIMENSION,
 };
+pub use super::reflection_probe_gate::{probe_class_tiles_usable, usable_probe_section};
 pub use super::reflection_probe_table::{
     FLUID_PROBE_LIGHT_STRIDE, FLUID_PROBE_SHARE_WORDS, FLUID_PROBE_STRIDE, FLUID_PROBE_TABLE_BYTES,
     FLUID_PROBE_TABLE_HEADER_BYTES, FluidProbeGpu, FluidProbeLightGpu, FluidProbeTableHeader,
-    pack_probe_table, pack_unorm10x3, probe_class_first_mip,
+    empty_probe_table, pack_unorm10x3, probe_class_first_mip, probe_table_bytes,
+    probe_table_header, world_probe_table_bytes,
 };
 
 // The shader mirrors each reference function below, `reflection_fragment`
@@ -330,10 +332,7 @@ pub fn reflection_fragment(
     );
     // The sums pass's output for this probe this frame, blended toward the
     // lookup: no fragment evaluates a stored light.
-    let sums = reflection_probe_sums(
-        &FluidProbeGpu::pack(probe, ReflectionProbeClass::Water).lights,
-        lights,
-    );
+    let sums = reflection_probe_sums(&FluidProbeGpu::pack(probe, probe.water_tile).lights, lights);
     let capture = sample(
         probe.water_tile,
         reflection_tile_uv(search.lookup, tile[0], tile[1]),

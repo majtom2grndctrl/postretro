@@ -15,10 +15,12 @@
 // hit and Fresnel it reuses by name, and fluid_reflection_about.wgsl (the
 // search, lookup and live lighting about the face's hemisphere axis).
 
-// --- Group 2: the level's world-face probe records, read only: the
-// world-face class's colour array, share table and distance array, and the
-// live-lighting sums the sums pass wrote this frame. The fluid shader's
-// structs member for member.
+// --- Group 2: the level's world probe pool, read only: its colour array
+// (four slots per layer, a 2x2 grid at every mip), share table and distance
+// array, the live-lighting sums the sums pass wrote this frame, all indexed by
+// world slot, and its level-id -> slot map, which vs_main alone reads. The
+// fluid shader's structs member for member; the table and sums are storage
+// sized to the pool.
 struct FluidProbeLight {
     reference: vec3<f32>,
     roster_index: u32,
@@ -34,21 +36,23 @@ struct FluidProbe {
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
-    // x = the class's tile dimension, y = tile border, z = probe count, w =
-    // the authored colour mip the class's mip 0 holds.
+    // x = the pool's tile dimension (one slot's tile, not the layer), y = tile
+    // border, z = slot count, w = the authored colour mip the pool's mip 0
+    // holds.
     tile: vec4<u32>,
-    probes: array<FluidProbe, 256>,
+    probes: array<FluidProbe>,
 };
 // IP rule (owner review to change, rendering_pipeline.md §7.3a): only
 // probe-bound faces of geometry with fixed position and orientation read the
 // sums; glossy buckets are static world faces.
 struct FluidProbeSums {
-    lobes: array<vec4<f32>, 1536>,
+    lobes: array<vec4<f32>>,
 };
 @group(2) @binding(0) var fluid_probe_array: texture_2d_array<f32>;
-@group(2) @binding(1) var<uniform> fluid_probes: FluidProbeTable;
+@group(2) @binding(1) var<storage, read> fluid_probes: FluidProbeTable;
 @group(2) @binding(2) var fluid_probe_distance: texture_2d_array<f32>;
-@group(2) @binding(3) var<uniform> fluid_probe_sums: FluidProbeSums;
+@group(2) @binding(3) var<storage, read> fluid_probe_sums: FluidProbeSums;
+@group(2) @binding(4) var<storage, read> reflection_probe_slots: array<u32>;
 
 // --- Group 3: the frame's inputs: forward's static diffuse, read at the
 // fragment's own pixel, and the linear-clamp sampler the probe reads take
@@ -92,7 +96,7 @@ fn vs_main(in: GlossyVertexInput) -> GlossyVertexOutput {
     out.clip_position = uniforms.view_proj * vec4<f32>(in.position, 1.0);
     out.world_position = in.position;
     out.world_normal = oct_decode(in.normal_oct);
-    out.probe = in.probe;
+    out.probe = reflection_probe_slot(in.probe);
     out.uv = in.base_uv;
     // forward.wgsl's tangent decode, statement for statement.
     let sign_bit = in.tangent_packed.y & 0x8000u;
@@ -233,10 +237,49 @@ fn glossy_overlay_probe_colour(direction: vec3<f32>, layer: u32, exponent: f32) 
         glossy_overlay_probe_mip(direction, layer, upper), mip - f32(lower));
 }
 
-// Colour mip `mip` toward `direction`, at that mip's own tile UV and level.
+// Colour mip `mip` toward `direction`, at that mip's own tile UV, placed in
+// the slot's quarter of its layer, and level. `layer` is the row's slot.
 fn glossy_overlay_probe_mip(direction: vec3<f32>, layer: u32, mip: u32) -> vec3<f32> {
-    let uv = fluid_reflection_tile_uv(direction, fluid_probes.tile.x >> mip, fluid_probes.tile.y);
-    return textureSampleLevel(fluid_probe_array, sh_atlas_sampler, uv, layer, f32(mip)).rgb;
+    let edge = fluid_probes.tile.x >> mip;
+    let uv = glossy_probe_slot_uv(fluid_reflection_tile_uv(direction, edge, fluid_probes.tile.y),
+        edge, layer);
+    return textureSampleLevel(fluid_probe_array, sh_atlas_sampler, uv,
+        glossy_probe_slot_layer(layer), f32(mip)).rgb;
+}
+
+// World slots per array layer: a 2x2 grid, places in slot order, row-major.
+const GLOSSY_PROBE_SLOTS_PER_LAYER: u32 = 4u;
+// Subdivisions per texel a world tap's tile-local position snaps to, so the
+// snapped position plus the slot's whole-texel origin is exact and a tile
+// reads the same texels and weights at every slot. Mirrors render-cpu
+// `reflection_probe_pool::PROBE_TAP_SNAP`.
+const GLOSSY_PROBE_TAP_SNAP: f32 = 256.0;
+
+// The array layer holding world `slot`'s tiles. Mirrors render-cpu
+// `world_slot_layer`.
+fn glossy_probe_slot_layer(slot: u32) -> u32 {
+    return slot / GLOSSY_PROBE_SLOTS_PER_LAYER;
+}
+
+// World `slot`'s layer UV for tile UV `uv` at a mip whose tile edge is
+// `edge`: the tile-local texel snapped to 1/256 (round half up), moved by the
+// slot's whole-texel origin, over the layer's edge. A tile UV inside the
+// tile's bordered rect keeps every bilinear tap inside the slot's own
+// quarter, whichever probes fill the other three. Mirrors render-cpu
+// `world_slot_uv`.
+fn glossy_probe_slot_uv(uv: vec2<f32>, edge: u32, slot: u32) -> vec2<f32> {
+    let place = slot % GLOSSY_PROBE_SLOTS_PER_LAYER;
+    let origin = vec2<f32>(f32(place % 2u), f32(place / 2u)) * f32(edge);
+    let texel = floor(uv * f32(edge) * GLOSSY_PROBE_TAP_SNAP + vec2<f32>(0.5))
+        / GLOSSY_PROBE_TAP_SNAP;
+    return (texel + origin) / f32(2u * edge);
+}
+
+// World slot `slot`'s stored inverse distance at tile UV `uv`, level 0 of a
+// tile `edge` texels wide: the search's tap, placed as the colour's is.
+fn glossy_probe_distance(uv: vec2<f32>, edge: u32, slot: u32) -> f32 {
+    return textureSampleLevel(fluid_probe_distance, sh_atlas_sampler,
+        glossy_probe_slot_uv(uv, edge, slot), glossy_probe_slot_layer(slot), 0.0).r;
 }
 
 // Forward's D_static at this fragment's own pixel, and in its alpha the

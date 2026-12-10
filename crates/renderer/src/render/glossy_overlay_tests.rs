@@ -96,28 +96,41 @@ fn overlay_vertex_stage_repeats_forwards_invariant_clip_position() {
             "oct_encode_unquantized"
         ))
     );
+    // The row structs are water's; the table and sums are the sums pass's,
+    // storage sized to the world pool.
     let fluid = include_str!("../shaders/fluid_surface.wgsl");
-    for name in [
-        "FluidProbeLight",
-        "FluidProbe",
-        "FluidProbeTable",
-        "FluidProbeSums",
-    ] {
+    for name in ["FluidProbeLight", "FluidProbe"] {
         assert_eq!(
             wgsl_struct(OVERLAY_WGSL, name),
             wgsl_struct(fluid, name),
             "{name} matches the fluid shader's"
         );
     }
+    let sums = squashed(include_str!("../shaders/fluid_reflection_sums.wgsl"));
+    for (name, declared) in [
+        (
+            "FluidProbeTable",
+            "structFluidProbeTable{tile:vec4<u32>,probes:array<FluidProbe>,};",
+        ),
+        (
+            "FluidProbeSums",
+            "structFluidProbeSums{lobes:array<vec4<f32>>,};",
+        ),
+    ] {
+        assert_eq!(squashed(&wgsl_struct(OVERLAY_WGSL, name)), declared);
+        assert!(sums.contains(declared), "{name} matches the sums pass's");
+    }
 }
 
 // Source gate: forward's layout and budget stay
 // untouched, and the overlay's layout refuses every lighting binding: it
 // binds the shared camera group, forward's material group (read for albedo
-// and the specular slot only), and two groups of its own, textures, uniforms
-// and samplers only — no SH, lightmap, animated-weight, shadowmask,
-// shadow-pool, dynamic light, emissive or emissive-volume, or SDF binding, no
-// storage buffer (rendering_pipeline.md §10; brief IP fences).
+// and the specular slot only), and two groups of its own — no SH, lightmap,
+// animated-weight, shadowmask, shadow-pool, dynamic light, emissive or
+// emissive-volume, or SDF binding (rendering_pipeline.md §10; brief IP
+// fences). Its only storage is the world probe pool's: the table and sums
+// sized to the pool, read by the fragment, and the slot map, read by the
+// vertex stage; all read-only.
 #[test]
 fn overlay_layout_binds_only_its_probe_records_and_static_diffuse() {
     assert_eq!(GLOSSY_OVERLAY_BIND_GROUP_COUNT, 4);
@@ -182,12 +195,37 @@ fn overlay_layout_binds_only_its_probe_records_and_static_diffuse() {
             "the overlay declares group {group}"
         );
     }
-    assert!(!groups.contains("var<storage"), "no storage binding");
+    assert_eq!(
+        groups.matches("var<storage").count(),
+        3,
+        "the world pool's table, sums and slot map, and no other storage"
+    );
+    assert_eq!(
+        groups.matches("var<storage,read>").count(),
+        3,
+        "every storage binding read-only"
+    );
     assert!(
         !groups.contains("textureStore"),
         "the overlay writes no tile"
     );
-    for entry in glossy_overlay_probe_layout_entries()
+    let [colour, table, distance, sums, slots] = glossy_overlay_probe_layout_entries();
+    let read_only_storage = |entry: &wgpu::BindGroupLayoutEntry| {
+        matches!(
+            entry.ty,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                ..
+            }
+        )
+    };
+    for entry in [&table, &sums] {
+        assert_eq!(entry.visibility, wgpu::ShaderStages::FRAGMENT);
+        assert!(read_only_storage(entry), "{entry:?}");
+    }
+    assert_eq!(slots.visibility, wgpu::ShaderStages::VERTEX);
+    assert!(read_only_storage(&slots));
+    for entry in [colour, distance]
         .iter()
         .chain(&glossy_overlay_inputs_layout_entries())
     {
@@ -232,7 +270,10 @@ fn overlay_reads_its_probe_from_the_binding_and_lights_through_the_sums() {
     ));
     assert_eq!(term.matches("glossy_overlay_sample(").count(), 1);
     assert!(!squashed(OVERLAY_WGSL).contains("fluid_reflection_sample("));
-    assert!(squashed(wgsl_function(OVERLAY_WGSL, "vs_main")).contains("out.probe=in.probe;"));
+    assert!(
+        squashed(wgsl_function(OVERLAY_WGSL, "vs_main"))
+            .contains("out.probe=reflection_probe_slot(in.probe);")
+    );
     let water = squashed(wgsl_function(
         include_str!("../shaders/fluid_reflection.wgsl"),
         "fluid_reflection_sample",

@@ -735,6 +735,7 @@ mod tests {
             seams: Default::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,

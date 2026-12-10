@@ -206,6 +206,10 @@ mod level_resource_set_tests;
 mod material_plan;
 mod model_cache;
 mod pipeline_layout;
+#[cfg(test)]
+mod reflection_probe_pool_frame_test;
+#[cfg(test)]
+mod reflection_probe_slot_tests;
 mod renderer_capture;
 mod renderer_debug_ui;
 mod renderer_diagnostics;
@@ -339,8 +343,9 @@ pub use model_cache::{
 use promoted_depth_cache::{PromotedDepthCache, PromotedDepthCacheFramePlan};
 pub use reflection_probe_residency::{
     REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_SHARE_TABLE,
-    REFLECTION_PROBE_SUMS, REFLECTION_PROBE_WORLD_COLOUR, REFLECTION_PROBE_WORLD_DISTANCE,
-    REFLECTION_PROBE_WORLD_SHARE_TABLE, ReflectionProbeResidencyReport,
+    REFLECTION_PROBE_SLOT_MAP, REFLECTION_PROBE_SUMS, REFLECTION_PROBE_WORLD_COLOUR,
+    REFLECTION_PROBE_WORLD_DISTANCE, REFLECTION_PROBE_WORLD_SHARE_TABLE,
+    REFLECTION_PROBE_WORLD_SLOT_MAP, REFLECTION_PROBE_WORLD_SUMS, ReflectionProbeResidencyReport,
 };
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::PlaybackDrainCounters;

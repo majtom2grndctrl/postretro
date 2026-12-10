@@ -3,8 +3,8 @@
 
 use glam::Vec3;
 use postretro_level_format::reflection_probes::{
-    LEVEL_PROBE_CAP, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
-    REFLECTION_PROBE_NO_LIGHT, reflection_probe_lobe_weights,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_LIGHT,
+    WATER_PROBE_CEILING, reflection_probe_lobe_weights,
 };
 
 use super::reflection::{FLUID_REFLECTION_REFERENCE_FLOOR, FLUID_REFLECTION_UNORM10_MAX};
@@ -113,11 +113,10 @@ pub fn reflection_ratio(
 
 /// Bytes of one per-probe, per-lobe live-lighting sum: RGB in a `vec4`.
 pub const FLUID_PROBE_SUM_STRIDE: usize = 16;
-/// The live-lighting sums at the level cap: one RGB sum per lobe per probe,
-/// probe-major by level probe id, in one uniform binding both classes'
-/// readers share.
+/// The water pool's live-lighting sums at the water ceiling: one RGB sum per
+/// lobe per slot, slot-major, in one uniform binding fluid fragments read.
 pub const FLUID_PROBE_SUMS_BYTES: usize =
-    LEVEL_PROBE_CAP * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE;
+    WATER_PROBE_CEILING * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE;
 /// Probes one workgroup of the sums pass evaluates, one per invocation.
 pub const FLUID_PROBE_SUMS_WORKGROUP_WIDTH: u32 = 64;
 /// The largest change one light adds to the sums ([`reflection_probe_sums`]):
@@ -128,15 +127,23 @@ const _: () = assert!(FLUID_PROBE_SUMS_BYTES <= 64 * 1024);
 // D3D binds a uniform as a constant buffer in whole 256-byte rows.
 const _: () = assert!(FLUID_PROBE_SUMS_BYTES.is_multiple_of(256));
 
-/// Workgroups the sums pass dispatches over `probe_count` installed probes.
-pub fn reflection_probe_sums_workgroups(probe_count: u32) -> u32 {
-    probe_count.div_ceil(FLUID_PROBE_SUMS_WORKGROUP_WIDTH)
+/// The world pool's live-lighting sums over `slots` slots, slot-major, in
+/// one storage binding the glossy overlay reads; one slot at least, so a
+/// pool of none still binds.
+pub fn world_probe_sums_bytes(slots: usize) -> usize {
+    slots.max(1) * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE
+}
+
+/// Workgroups the sums pass dispatches over a pool of `slot_count` slots:
+/// its work follows the pool, never the level's probe count.
+pub fn reflection_probe_sums_workgroups(slot_count: u32) -> u32 {
+    slot_count.div_ceil(FLUID_PROBE_SUMS_WORKGROUP_WIDTH)
 }
 
 /// A probe's live-lighting sums: per lobe k, `Σ share_k × change` over its
 /// stored lights, the part of [`reflection_ratio`] that does not depend on
-/// the lookup direction. The sums pass writes these for every installed
-/// probe once per dispatching frame. Each change is capped at
+/// the lookup direction. The sums pass writes these for every resident slot
+/// of both pools once per dispatching frame. Each change is capped at
 /// [`FLUID_REFLECTION_CHANGE_CEILING`]: a live value overflowing its
 /// reference to +Inf would turn a zero share, and then a zero lobe weight,
 /// into NaN and blank the whole probe, where the per-fragment ratio blows

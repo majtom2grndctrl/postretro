@@ -327,6 +327,7 @@ fn an_off_main_build_publishes_a_ready_glossy_state() {
                     super::level_build::GeometryExtras {
                         volumes: &[],
                         reflection_probes: Some(&section),
+                        reflection_probe_mode: Default::default(),
                         fog_pixel_scale: 0,
                         fog_cell_masks: None,
                     },

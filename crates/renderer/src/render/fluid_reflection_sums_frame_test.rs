@@ -629,10 +629,10 @@ fn readback_lights(
 // AC row 16 (P3). Every installed probe's sums, read back on two consecutive
 // dispatching frames with a stored light changed between them, match the CPU
 // reference on both, at 1 probe, one more than a workgroup's width, and the
-// cap. One face binds probe 0; every other probe is undrawn.
+// water ceiling. One face binds probe 0; every other probe is undrawn.
 #[test]
 fn every_installed_probes_sums_match_the_cpu_reference_on_consecutive_frames() {
-    use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
+    use postretro_level_format::reflection_probes::WATER_PROBE_CEILING;
     use postretro_render_cpu::fluid_surface::reflection::FLUID_PROBE_SUMS_WORKGROUP_WIDTH;
     let test = "every_installed_probes_sums_match_the_cpu_reference_on_consecutive_frames";
     let Some(mut renderer) = renderer(test) else {
@@ -646,7 +646,7 @@ fn every_installed_probes_sums_match_the_cpu_reference_on_consecutive_frames() {
     for probe_count in [
         1,
         FLUID_PROBE_SUMS_WORKGROUP_WIDTH as usize + 1,
-        LEVEL_PROBE_CAP,
+        WATER_PROBE_CEILING,
     ] {
         let level = SumsLevel {
             roster: roster.clone(),

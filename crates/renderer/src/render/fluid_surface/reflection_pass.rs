@@ -30,6 +30,8 @@ const REFLECTION_SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../../shaders/fluid_reflection_ray.wgsl"),
     "\n",
+    include_str!("../../shaders/reflection_probe_slot.wgsl"),
+    "\n",
     include_str!("../../shaders/screen_march.wgsl"),
     "\n",
 );
@@ -112,10 +114,12 @@ pub(crate) fn fluid_reflection_inputs_bind_group_layout_entries() -> [wgpu::Bind
     ]
 }
 
-/// Group 3: the fluid pass's group 4 entries for the parameter window and the
-/// probe table, at their own bindings, over the same buffers. The probe
-/// colour and distance arrays stay out: the pass reads no capture.
-pub(crate) fn fluid_reflection_probe_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 2]
+/// Group 3: the fluid pass's group 4 entries for the parameter window, the
+/// probe table and the water pool's slot map, at their own bindings, over the
+/// same buffers. The probe colour and distance arrays stay out: the pass
+/// reads no capture. The vertex stage resolves the face's probe through the
+/// map, as the fluid pass's does.
+pub(crate) fn fluid_reflection_probe_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 3]
 {
     let [
         window,
@@ -123,8 +127,9 @@ pub(crate) fn fluid_reflection_probe_bind_group_layout_entries() -> [wgpu::BindG
         probe_table,
         _probe_distance,
         _probe_sums,
+        probe_slots,
     ] = fluid_params_bind_group_layout_entries();
-    [window, probe_table]
+    [window, probe_table, probe_slots]
 }
 
 /// Every BGL entry set the reflection pipeline layout composes, in group
@@ -461,13 +466,14 @@ impl FluidReflectionPass {
     }
 }
 
-/// Group 3 over one level's parameter window and probe table, built at
-/// install for a level with a probe-bound face.
+/// Group 3 over one level's parameter window, probe table and water slot
+/// map, built at install for a level with a probe-bound face.
 pub(super) fn probe_bind_group(
     device: &GpuDevice,
     probe_layout: &wgpu::BindGroupLayout,
     params_buffer: &wgpu::Buffer,
     probe_table: wgpu::BindGroupEntry<'_>,
+    probe_slots: wgpu::BindGroupEntry<'_>,
 ) -> wgpu::BindGroup {
     device.new_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Fluid Reflection Probe Table Bind Group (group 3)"),
@@ -482,6 +488,7 @@ pub(super) fn probe_bind_group(
                 }),
             },
             probe_table,
+            probe_slots,
         ],
     })
 }

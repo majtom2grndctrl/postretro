@@ -9,6 +9,7 @@ pub use postretro_level_format::reflection_probes::{
 };
 
 use crate::fluid_surface::reflection::reflection_tile_uv;
+use crate::reflection_probe_pool::snapped_tile_texel;
 
 /// The two colour mips a texel reads and the blend between them: `lower`
 /// at weight 1 − `blend`, `upper` at `blend`, both levels of the class's own
@@ -66,12 +67,15 @@ pub fn reflection_tile_mip_uv(
     )
 }
 
-/// One colour mip as a linear-filtered, clamp-to-edge sampler reads it at
-/// its own level: bilinear between the four texel centres around `uv`.
-/// `texels` is the mip's tile row-major, border included, decoded.
+/// One colour mip of a world tile as the overlay's linear-filtered tap reads
+/// it at its own level: bilinear between the four texel centres around
+/// `uv`'s tile-local position, snapped as the world pool's tap snaps it
+/// (`reflection_probe_pool::snapped_tile_texel`), so the reference is the
+/// tile alone wherever its slot sits. `texels` is the mip's tile row-major,
+/// border included, decoded.
 pub fn reflection_probe_mip_sample(texels: &[Vec3], dimension: u32, uv: Vec2) -> Vec3 {
     let last = dimension as i32 - 1;
-    let position = uv * dimension as f32 - Vec2::splat(0.5);
+    let position = snapped_tile_texel(uv, dimension) - Vec2::splat(0.5);
     let base = position.floor();
     let fraction = position - base;
     let at = |x: i32, y: i32| {

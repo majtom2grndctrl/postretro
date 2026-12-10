@@ -416,9 +416,10 @@ impl App {
         self.level_timings.record("geometry_upload");
         // Fluid surfaces after textures (their UVs normalize by the
         // installed dimensions) and geometry (which drops the last level's).
-        renderer.install_fluid_surfaces(
+        renderer.install_fluid_surfaces_in_mode(
             &world.environment_volumes.volumes,
             world.reflection_probes.as_ref(),
+            world.reflection_probe_streaming,
         );
 
         Ok(Some(self.install_level_renderer_tail(world)))

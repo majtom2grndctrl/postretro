@@ -11,7 +11,8 @@ use postretro_level_format::reflection_probes::{
     reflection_probe_zero_distances,
 };
 use postretro_render_cpu::fluid_surface::reflection::{
-    FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_TABLE_BYTES,
+    FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_TABLE_BYTES, world_probe_sums_bytes,
+    world_probe_table_bytes,
 };
 
 use super::*;
@@ -25,7 +26,12 @@ use crate::render::fluid_reflection_sums_frame_test_fixtures::{
 use crate::render::fluid_surface_frame_test::look_draw;
 use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::level_resource_set::PreviousLevelSet;
-use crate::render::reflection_probe_residency::ReflectionProbeResidencyReport;
+use crate::render::reflection_probe_residency::{
+    REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_SHARE_TABLE,
+    REFLECTION_PROBE_SLOT_MAP, REFLECTION_PROBE_SUMS, REFLECTION_PROBE_WORLD_COLOUR,
+    REFLECTION_PROBE_WORLD_DISTANCE, REFLECTION_PROBE_WORLD_SHARE_TABLE,
+    REFLECTION_PROBE_WORLD_SLOT_MAP, REFLECTION_PROBE_WORLD_SUMS, ReflectionProbeResidencyReport,
+};
 
 /// `probe_count` probes bound to the fluid faces `fluid` `(volume, face,
 /// probe)` and the id-17 faces `world` `(face, probe)`, as the compiler
@@ -97,33 +103,49 @@ fn level(volumes: Vec<EnvironmentVolumeRecord>, probes: ReflectionProbesSection)
     }
 }
 
-/// The bytes the ledger must meter for `section`, per class (water, then
-/// world-face): the colour chain as stored (every mip) and one distance tile
-/// per tile, or a class's 1×1 dummies (an `Rgba16Float` and an `R16Float`
-/// texel) when it holds no tile, and its table at the cap; then the sums at
-/// the cap.
-fn expected_rows(section: &ReflectionProbesSection) -> [(&'static str, u64); 7] {
-    let class = |class: ReflectionProbeClass| {
+/// The bytes the ledger must meter for `section` installed all-resident,
+/// per pool (water, then world-face): the colour chain of every slot (one
+/// tile per water layer; four per world layer, a 2×2 grid, so a part-filled
+/// world layer meters four tiles) and one distance tile per tile place, or a
+/// pool's 1×1 dummies (an `Rgba16Float` and an `R16Float` texel) when it
+/// holds no tile; its table (water at the ceiling, world at its slots), its
+/// sums (likewise) and its map, a `u32` per level probe.
+fn expected_rows(section: &ReflectionProbesSection) -> [(&'static str, u64); 10] {
+    let pool = |class: ReflectionProbeClass, places_per_slot: fn(usize) -> usize| {
         let tiles = section.class_tiles(class);
-        if section.tile_count(class) > 0 {
-            (tiles.colour.len() as u64, tiles.distances.len() as u64)
+        let count = section.tile_count(class);
+        if count > 0 {
+            let places = places_per_slot(count) as u64;
+            (
+                places * (tiles.colour.len() / count) as u64,
+                places * (tiles.distances.len() / count) as u64,
+            )
         } else {
             (8, 2)
         }
     };
-    let (water_colour, water_distance) = class(ReflectionProbeClass::Water);
-    let (world_colour, world_distance) = class(ReflectionProbeClass::World);
+    let (water_colour, water_distance) = pool(ReflectionProbeClass::Water, |slots| slots);
+    let (world_colour, world_distance) =
+        pool(ReflectionProbeClass::World, |slots| slots.div_ceil(4) * 4);
+    let world_slots = section.tile_count(ReflectionProbeClass::World);
+    let map = (section.probes.len().max(1) * 4) as u64;
     [
         (REFLECTION_PROBE_COLOUR, water_colour),
         (REFLECTION_PROBE_DISTANCE, water_distance),
         (REFLECTION_PROBE_SHARE_TABLE, FLUID_PROBE_TABLE_BYTES as u64),
+        (REFLECTION_PROBE_SUMS, FLUID_PROBE_SUMS_BYTES as u64),
+        (REFLECTION_PROBE_SLOT_MAP, map),
         (REFLECTION_PROBE_WORLD_COLOUR, world_colour),
         (REFLECTION_PROBE_WORLD_DISTANCE, world_distance),
         (
             REFLECTION_PROBE_WORLD_SHARE_TABLE,
-            FLUID_PROBE_TABLE_BYTES as u64,
+            world_probe_table_bytes(world_slots) as u64,
         ),
-        (REFLECTION_PROBE_SUMS, FLUID_PROBE_SUMS_BYTES as u64),
+        (
+            REFLECTION_PROBE_WORLD_SUMS,
+            world_probe_sums_bytes(world_slots) as u64,
+        ),
+        (REFLECTION_PROBE_WORLD_SLOT_MAP, map),
     ]
 }
 
@@ -157,11 +179,16 @@ fn a_level_probe_section_must_be_installable_and_bind_a_face() {
         level_probe_section(Some(&unbound)).is_none(),
         "a section binding no face allocates nothing"
     );
+    // Tiles no pool can install leave the records readable: the level
+    // builds its pools (that class's empty) and the faces draw as unbound.
     let mut torn = world_only.clone();
     torn.world.colour.pop();
+    assert!(level_probe_section(Some(&torn)).is_some());
+    let mut unreadable = world_only.clone();
+    unreadable.probes[1].world_tile = 5;
     assert!(
-        level_probe_section(Some(&torn)).is_none(),
-        "an uninstallable section allocates nothing"
+        level_probe_section(Some(&unreadable)).is_none(),
+        "unreadable records allocate nothing"
     );
 }
 
@@ -183,8 +210,17 @@ fn a_level_with_world_bound_probes_and_no_fluid_installs_and_meters_them() {
         .reflection_probes()
         .expect("the level's probes install without fluid");
     let world = installed.class(ReflectionProbeClass::World);
-    assert_eq!(world.array_size().depth_or_array_layers, 3);
+    assert_eq!(
+        (
+            world.array_size().width,
+            world.array_size().depth_or_array_layers
+        ),
+        (2 * PROBE_TILE, 1),
+        "three world slots in one 2×2 layer"
+    );
     assert_eq!(world.arrays()[0].mip_level_count(), 2);
+    assert_eq!(world.slots().slot_count(), 3);
+    assert_eq!(world.slots().resident(), 3);
     let water = installed.class(ReflectionProbeClass::Water);
     assert_eq!(
         (
@@ -194,24 +230,30 @@ fn a_level_with_world_bound_probes_and_no_fluid_installs_and_meters_them() {
         (1, 1),
         "no water tile: the water class binds its 1×1 dummy"
     );
-    for class in ReflectionProbeClass::ALL {
-        assert_eq!(
-            installed.class(class).table().usage(),
-            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            "the {class} table takes a slot's row by copy"
-        );
-    }
     assert_eq!(
-        installed.sums_dispatch().map(|(_, count)| count),
-        Some(3),
-        "the sums pass would evaluate every installed probe"
+        installed.class(ReflectionProbeClass::Water).buffers()[0].usage(),
+        wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        "the water table: the fluid uniform, the sums pass's storage, a row per install"
+    );
+    assert_eq!(
+        installed.class(ReflectionProbeClass::World).buffers()[0].usage(),
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        "the world table: storage sized to the pool, a row per install"
+    );
+    assert_eq!(
+        installed
+            .sums_dispatches()
+            .map(|(_, count)| count)
+            .collect::<Vec<_>>(),
+        [3],
+        "the sums pass would evaluate the world pool's three slots, and no water pool"
     );
     let oracle = report(&renderer);
     assert_meters(&oracle, &probes);
     assert_eq!(
         oracle.bytes(REFLECTION_PROBE_WORLD_COLOUR),
-        Some(3 * (8 * 8 + 4 * 4) * 8),
-        "both colour mips of every probe's world-face tile"
+        Some(4 * (8 * 8 + 4 * 4) * 8),
+        "both colour mips of one 2×2 layer of world-face tiles"
     );
 
     let before = dispatches(&renderer);
@@ -308,8 +350,8 @@ fn a_level_change_replaces_the_probes_and_an_unload_returns_them_to_zero() {
         renderer.reflection_probes().map(|probes| {
             probes
                 .class(ReflectionProbeClass::World)
-                .array_size()
-                .depth_or_array_layers
+                .slots()
+                .slot_count()
         }),
         Some(1),
         "B's one probe, none of A's three"
@@ -328,4 +370,31 @@ fn a_level_change_replaces_the_probes_and_an_unload_returns_them_to_zero() {
     assert_eq!(report(&renderer), b_report);
     renderer.release_level_resources();
     assert_eq!(report(&renderer), ReflectionProbeResidencyReport::EMPTY);
+}
+
+// The interim over-ceiling rule, until probe streaming lands (Task 10): a
+// class past its ceiling warns once naming the class and its count, and its
+// pool holds the first `ceiling` probes of the class in record order; the
+// rest stay non-resident and draw as unbound.
+#[test]
+fn a_class_past_its_ceiling_warns_once_and_installs_the_first_ceiling_probes() {
+    use postretro_level_format::reflection_probes::WATER_PROBE_CEILING;
+    let count = WATER_PROBE_CEILING as u32 + 1;
+    let fluid: Vec<(u32, u32, u32)> = (0..count).map(|probe| (0, probe, probe)).collect();
+    let section = section(count, &fluid, &[]);
+    let logs = postretro_test_log_capture::LogCapture::start();
+    let plan = class_plan(&section, ReflectionProbeClass::Water);
+    assert_eq!(plan.slots, WATER_PROBE_CEILING);
+    assert_eq!(
+        plan.installs,
+        (0..WATER_PROBE_CEILING as u32).collect::<Vec<_>>(),
+        "the first ceiling probes in record order"
+    );
+    assert_eq!(plan.past_ceiling, Some(count as usize));
+    logs.assert_logged_once(
+        log::Level::Warn,
+        &format!("{count} water probes pass the {WATER_PROBE_CEILING} water ceiling"),
+    );
+    let world = class_plan(&section, ReflectionProbeClass::World);
+    assert_eq!((world.slots, world.past_ceiling), (0, None));
 }

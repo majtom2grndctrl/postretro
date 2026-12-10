@@ -105,10 +105,18 @@ fn the_floor_march_is_waters_and_binds_no_probe_quantity() {
             (3, 0, "floor_chain"),
             (3, 1, "floor_chain_sampler"),
             (3, 2, "floor_march"),
+            (3, 3, "reflection_probe_slots"),
         ]),
         "the march's binding inventory"
     );
     let composed = squashed(GLOSSY_FLOOR_MARCH_SHADER_SOURCE);
+    // Its one storage binding is the world pool's slot map, which the
+    // vertex stage resolves a face's probe through: no probe quantity.
+    assert_eq!(composed.matches("var<storage").count(), 1);
+    assert!(
+        composed
+            .contains("@group(3)@binding(3)var<storage,read>reflection_probe_slots:array<u32>;")
+    );
     for forbidden in [
         "fluid_probe",
         "fluid_probes",
@@ -120,7 +128,6 @@ fn the_floor_march_is_waters_and_binds_no_probe_quantity() {
         "fluid_reflection_layered_composite",
         "glossy_composite",
         "glossy_overlay_probe",
-        "var<storage",
         "textureStore",
     ] {
         assert!(
@@ -145,9 +152,18 @@ fn the_floor_march_is_waters_and_binds_no_probe_quantity() {
             "the march composes {forbidden}"
         );
     }
+    let [chain, sampler, march, slots] = glossy_floor_level_layout_entries();
+    assert_eq!(slots.visibility, wgpu::ShaderStages::VERTEX, "the slot map");
+    assert!(matches!(
+        slots.ty,
+        wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            ..
+        }
+    ));
     for entry in glossy_floor_scene_layout_entries()
         .iter()
-        .chain(&glossy_floor_level_layout_entries())
+        .chain(&[chain, sampler, march])
     {
         assert_eq!(entry.visibility, wgpu::ShaderStages::FRAGMENT);
         assert!(!matches!(
@@ -482,7 +498,7 @@ fn the_floor_march_starts_from_the_probe_terms_point_and_writes_premultiplied() 
 fn only_probe_bound_up_facing_faces_take_the_floor_layer() {
     let vertex = squashed(wgsl_function(MARCH_WGSL, "vs_main"));
     assert!(vertex.contains(
-        "lettakes_layer=in.probe!=FLUID_REFLECTION_NO_PROBE\
+        "lettakes_layer=out.probe!=FLUID_REFLECTION_NO_PROBE\
          &&out.world_normal.y>=REFLECTION_UP_FACING_MIN_COS;\
          out.clip_position=select(GLOSSY_FLOOR_CULLED,\
          uniforms.view_proj*vec4<f32>(in.position,1.0),takes_layer);"
@@ -645,6 +661,7 @@ fn the_overlay_and_the_floor_march_hold_no_history() {
             (2, 1, "fluid_probes"),
             (2, 2, "fluid_probe_distance"),
             (2, 3, "fluid_probe_sums"),
+            (2, 4, "reflection_probe_slots"),
             (3, 0, "static_diffuse"),
             (3, 1, "sh_atlas_sampler"),
             (3, 2, "floor_layer"),

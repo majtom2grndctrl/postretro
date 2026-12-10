@@ -131,10 +131,11 @@ struct FluidVolumeParams {
 };
 @group(4) @binding(0) var<uniform> fluid_volumes: FluidVolumeParams;
 
-// The level's reflection probes: one capture tile per array layer, sampled at
-// level 0 through the SH atlas's linear-clamp sampler, and the share table,
-// written once at install. Mirrors render-cpu `fluid_surface::reflection`'s
-// `FluidProbeLightGpu`, `FluidProbeGpu` and table header.
+// The level's water probe pool: one capture tile per slot's array layer,
+// sampled at level 0 through the SH atlas's linear-clamp sampler, and the
+// share table, one row per slot, written as each slot installs. Mirrors
+// render-cpu `fluid_surface::reflection`'s `FluidProbeLightGpu`,
+// `FluidProbeGpu` and table header.
 struct FluidProbeLight {
     reference: vec3<f32>,
     roster_index: u32,
@@ -151,9 +152,11 @@ struct FluidProbe {
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
-    // The water class: x = tile dimension, y = tile border, z = probe count,
+    // The water pool: x = tile dimension, y = tile border, z = slot count,
     // w = the authored colour mip its mip 0 holds (0; water reads no other).
     tile: vec4<u32>,
+    // Laid out at the water ceiling (render-cpu `FLUID_PROBE_TABLE_BYTES`, a
+    // test pins the literal), indexed by water slot.
     probes: array<FluidProbe, 256>,
 };
 @group(4) @binding(1) var fluid_probe_array: texture_2d_array<f32>;
@@ -162,9 +165,9 @@ struct FluidProbeTable {
 // inverse L1 distance from the capture point to what each texel saw, 0 where
 // it saw nothing. Sampled at level 0 through the same sampler.
 @group(4) @binding(3) var fluid_probe_distance: texture_2d_array<f32>;
-// The probes' live-lighting sums: one RGB sum per lobe per probe, probe-major,
-// written this frame by the sums pass before the fluid pass, read by
-// fs_main_reflecting and the glossy overlay. Laid out at the probe cap; mirrors render-cpu
+// The water pool's live-lighting sums: one RGB sum per lobe per slot,
+// slot-major, written this frame by the sums pass before the fluid pass, read
+// by fs_main_reflecting. Laid out at the water ceiling; mirrors render-cpu
 // `FLUID_PROBE_SUMS_BYTES`.
 // IP rule (owner review to change, rendering_pipeline.md §7.3a): only
 // probe-bound faces of geometry with fixed position and orientation read the
@@ -173,6 +176,10 @@ struct FluidProbeSums {
     lobes: array<vec4<f32>, 1536>,
 };
 @group(4) @binding(4) var<uniform> fluid_probe_sums: FluidProbeSums;
+// The water pool's level-id → slot map, read by vs_main alone
+// (reflection_probe_slot.wgsl): VERTEX-only storage, as the lightmap block
+// table is, so the fragment stage's bindings are unchanged.
+@group(4) @binding(5) var<storage, read> reflection_probe_slots: array<u32>;
 
 // --- Group 5: fluid scene inputs, rebuilt with the scene targets and the reflection target ---
 // Scene depth, loaded under the pass's read-only depth attachment.
@@ -200,8 +207,8 @@ struct VertexInput {
     // Second vertex buffer: the face's drift in texture periods per second,
     // rewritten in place whenever drift re-resolves.
     @location(3) drift_rate: vec2<f32>,
-    // Third vertex buffer: the face's reflection probe, written at install;
-    // FLUID_REFLECTION_NO_PROBE for a face no binding names.
+    // Third vertex buffer: the face's level probe id, written once at
+    // install; FLUID_REFLECTION_NO_PROBE for a face no binding names.
     @location(4) probe: u32,
 };
 
@@ -213,6 +220,8 @@ struct VertexOutput {
     @location(3) @interpolate(flat) slot: u32,
     // The face's drift scroll this frame, texture periods in [-0.5, 0.5).
     @location(4) @interpolate(flat) drift_scroll: vec2<f32>,
+    // The face's probe's water slot, or FLUID_REFLECTION_NO_PROBE: unbound,
+    // or not resident, which the fragment reads exactly as unbound.
     @location(5) @interpolate(flat) probe: u32,
     // Ambient floor, SH indirect and baked direct SH at the vertex, masked and
     // scaled (`fluid_baked_light`), interpolated across the face's grid.
@@ -228,7 +237,7 @@ fn vs_main(in: VertexInput, @builtin(instance_index) slot: u32) -> VertexOutput 
     out.world_position = in.position;
     out.slot = slot;
     out.drift_scroll = fluid_drift_scroll(in.drift_rate, uniforms.time);
-    out.probe = in.probe;
+    out.probe = reflection_probe_slot(in.probe);
     out.baked = fluid_baked_light(in.position, in.normal);
     return out;
 }

@@ -1723,7 +1723,7 @@ fn fluid_surfaces_install_after_level_geometry_on_the_level_and_capture_paths() 
             .next()
             .unwrap();
         let geometry = "renderer.install_level_geometry(";
-        let fluid = "renderer.install_fluid_surfaces(";
+        let fluid = "renderer.install_fluid_surfaces_in_mode(";
         assert_eq!(source.matches(geometry).count(), 1, "{path}");
         assert_eq!(source.matches(fluid).count(), 1, "{path}");
         assert!(

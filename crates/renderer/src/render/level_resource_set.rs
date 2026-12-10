@@ -474,6 +474,26 @@ impl Renderer {
             .and_then(|level| level.reflection_probes.as_ref())
     }
 
+    /// Evict then install probes of `class` in the active level's pool, the
+    /// writes issued through the upload queue as the drain will issue them
+    /// (tests; reflection-probe-streaming Task 9 drives it in production).
+    #[cfg(test)]
+    pub(in crate::render) fn reside_reflection_probes(
+        &mut self,
+        section: &postretro_level_format::reflection_probes::ReflectionProbesSection,
+        class: postretro_level_format::reflection_probes::ReflectionProbeClass,
+        evict: &[u32],
+        install: &[u32],
+    ) -> postretro_render_cpu::reflection_probe_pool::ProbePoolBatch {
+        let queue = self.queue.raw().clone();
+        self.full_mut()
+            .level
+            .as_mut()
+            .and_then(|level| level.reflection_probes.as_mut())
+            .expect("the level's probes installed")
+            .reside(&queue, section, class, evict, install)
+    }
+
     /// Test view over the fluid pass and the active level's surfaces.
     #[cfg(test)]
     pub(in crate::render) fn fluid_test(&self) -> fluid_surface::FluidTestView<'_> {

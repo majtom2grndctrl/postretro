@@ -1,10 +1,11 @@
-// Fluid reflection live-lighting sums: once per frame with a reflecting fluid
-// draw, every installed probe's per-lobe sum of share x (current / reference
-// - 1) over its stored lights, which fs_main_reflecting and the glossy overlay
-// blend by their lobe weights. Concatenated with reflection_probe_lobes.wgsl,
-// fluid_reflection_lights.wgsl and curve_eval.wgsl.
+// Reflection probe live-lighting sums: once per frame with a probe-term draw,
+// every resident slot's per-lobe sum of share x (current / reference - 1)
+// over its stored lights, one dispatch per pool, which fs_main_reflecting
+// (water) and the glossy overlay (world) blend by their lobe weights.
+// Concatenated with reflection_probe_lobes.wgsl, fluid_reflection_lights.wgsl
+// and curve_eval.wgsl.
 // IP rules (owner review to change): the sums live in their own buffer and
-// never write a probe tile or the share table; every installed probe is
+// never write a probe tile or the share table; every resident slot is
 // evaluated every dispatching frame; the coefficient stays current / ref - 1
 // per light.
 // See: context/lib/rendering_pipeline.md §7.3a
@@ -46,7 +47,8 @@ struct AnimationDescriptor {
 @group(1) @binding(11) var<storage, read> anim_descriptors: array<AnimationDescriptor>;
 @group(1) @binding(12) var<storage, read> anim_samples: array<f32>;
 
-// --- Group 2: the level's sums and share table.
+// --- Group 2: one pool's sums and share table, both indexed by slot: the
+// water pool's or the world pool's, one layout for both.
 struct FluidProbeLight {
     reference: vec3<f32>,
     roster_index: u32,
@@ -62,15 +64,21 @@ struct FluidProbe {
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
+    // x = tile dimension, y = tile border, z = the pool's slot count, w = the
+    // first authored mip.
     tile: vec4<u32>,
-    probes: array<FluidProbe, 256>,
+    probes: array<FluidProbe>,
 };
 struct FluidProbeSums {
-    lobes: array<vec4<f32>, 1536>,
+    lobes: array<vec4<f32>>,
 };
 // The one writable binding: this pass writes the sums and nothing else.
 @group(2) @binding(0) var<storage, read_write> fluid_probe_sums: FluidProbeSums;
-@group(2) @binding(1) var<uniform> fluid_probes: FluidProbeTable;
+@group(2) @binding(1) var<storage, read> fluid_probes: FluidProbeTable;
+
+// A free slot's row: no probe installed there. Mirrors render-cpu
+// `FluidProbeGpu::free`'s `REFLECTION_PROBE_NO_TILE`.
+const FLUID_REFLECTION_FREE_SLOT: u32 = 0xFFFFFFFFu;
 
 // The largest change one light adds to the sums: f16's largest finite value,
 // the capture's and the target's format. A live value overflowing its
@@ -102,12 +110,14 @@ fn fluid_reflection_probe_sums(probe: u32) -> array<vec3<f32>, 6> {
     return sums;
 }
 
-// One invocation per installed probe (the table's probe count); invocations
-// past it write nothing.
+// One invocation per slot of the pool (the table's slot count); a free slot
+// and an invocation past the pool write nothing, so the pass covers every
+// resident slot and no other.
 @compute @workgroup_size(64)
 fn fluid_reflection_sums_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let probe = id.x;
-    if probe >= fluid_probes.tile.z {
+    if probe >= fluid_probes.tile.z || probe >= arrayLength(&fluid_probes.probes)
+        || fluid_probes.probes[probe].layer == FLUID_REFLECTION_FREE_SLOT {
         return;
     }
     let sums = fluid_reflection_probe_sums(probe);

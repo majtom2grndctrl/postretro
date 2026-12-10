@@ -17,9 +17,9 @@ use postretro_level_format::octahedral::{
 use postretro_level_format::reflection_probes::{
     REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
     REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_TILE,
-    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass, ReflectionProbeClassTiles,
-    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeRelation,
-    ReflectionProbeWorldBinding, ReflectionProbesSection, reflection_probe_zero_distances,
+    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClassTiles, ReflectionProbeLightShare,
+    ReflectionProbeRecord, ReflectionProbeRelation, ReflectionProbeWorldBinding,
+    ReflectionProbesSection, reflection_probe_zero_distances,
 };
 use postretro_level_format::sh_volume::{AnimationDescriptor, OctahedralShVolumeSection};
 use postretro_level_loader::CellData;
@@ -354,7 +354,7 @@ impl Room {
         }
     }
 
-    fn sh(&self) -> OctahedralShVolumeSection {
+    pub fn sh(&self) -> OctahedralShVolumeSection {
         let mut sh = sh_section(SH_ORIGIN, SH_CELL, [1, 1, 1], |_| Vec3::splat(0.2));
         sh.animation_descriptors = self.roster.clone();
         sh
@@ -379,7 +379,7 @@ impl Room {
         set_room_material(renderer, material);
     }
 
-    fn with_geometry<R>(
+    pub fn with_geometry<R>(
         &self,
         section: &ReflectionProbesSection,
         sh: &OctahedralShVolumeSection,
@@ -509,7 +509,7 @@ impl Room {
             .iter()
             .map(|&face| {
                 reflection_probe_sums(
-                    &FluidProbeGpu::pack(&self.probe(face), ReflectionProbeClass::World).lights,
+                    &FluidProbeGpu::pack(&self.probe(face), face.index() as u32).lights,
                     &lights,
                 )
             })

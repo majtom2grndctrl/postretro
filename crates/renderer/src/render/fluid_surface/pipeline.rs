@@ -18,13 +18,19 @@ pub(crate) fn fluid_fragment_entry_point(variant: FluidShaderVariant) -> &'stati
 }
 
 /// Group 4, level-scoped: one uniform window (at most 64 KiB) of per-volume
-/// rows selected by a dynamic offset, then the reflection probe array, share
-/// table, distance array and live-lighting sums. Textures, samplers and
-/// uniforms only: the shared groups already spend the whole FRAGMENT storage
-/// budget.
-pub(crate) fn fluid_params_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
-    let [probe_array, probe_table, probe_distance, probe_sums] =
-        fluid_probe_bind_group_layout_entries();
+/// rows selected by a dynamic offset, then the water pool's array, share
+/// table, distance array and live-lighting sums, and its slot map. The
+/// fragment stage reads textures, samplers and uniforms only: the shared
+/// groups already spend the whole FRAGMENT storage budget. The slot map is
+/// VERTEX-only storage, as the lightmap block table is.
+pub(crate) fn fluid_params_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
+    let [
+        probe_array,
+        probe_table,
+        probe_distance,
+        probe_sums,
+        probe_slots,
+    ] = fluid_probe_bind_group_layout_entries();
     [
         wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -40,6 +46,7 @@ pub(crate) fn fluid_params_bind_group_layout_entries() -> [wgpu::BindGroupLayout
         probe_table,
         probe_distance,
         probe_sums,
+        probe_slots,
     ]
 }
 

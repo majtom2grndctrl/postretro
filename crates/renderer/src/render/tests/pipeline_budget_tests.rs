@@ -420,8 +420,10 @@ fn fluid_pipeline_vertex_storage_and_sampled_textures_stay_within_limits() {
 
     // Group 2's light/chunk buffers are VERTEX | FRAGMENT for billboards; the
     // fluid vertex stage reads none of them but is still charged for them.
+    // Group 4's water slot map is the one the vertex stage reads: 5 → 6 of 8.
     let vertex_storage = per_group(vertex_storage_buffers);
-    assert_eq!(vertex_storage, [0, 0, 5, 0, 0, 0]);
+    assert_eq!(vertex_storage, [0, 0, 5, 0, 1, 0]);
+    assert_eq!(vertex_storage.iter().sum::<u32>(), 6);
     assert!(vertex_storage.iter().sum::<u32>() <= 8);
 
     // Albedo, emissive, specular and normal (group 1), the SH atlas, depth
@@ -522,7 +524,11 @@ fn fluid_reflection_pipeline_fragment_bindings_stay_within_limits() {
         "fluid reflection FRAGMENT bindings changed"
     );
     let total = |slot: usize| fragment.iter().map(|group| group[slot]).sum::<u32>();
-    assert_eq!(total(1), 0, "the reflection pass binds no storage buffer");
+    assert_eq!(
+        total(1),
+        0,
+        "the reflection pass's fragment binds no storage buffer"
+    );
     let limits = wgpu::Limits::default();
     assert!(total(0) <= limits.max_sampled_textures_per_shader_stage);
     assert!(total(2) <= limits.max_uniform_buffers_per_shader_stage);
@@ -550,9 +556,11 @@ fn reflection_probe_sums_pipeline_compute_bindings_stay_within_limits() {
         &crate::render::sh_volume::sh_bind_group_layout_entries(),
         wgpu::ShaderStages::COMPUTE,
     );
+    // Group 2 is one pool's sums (written) and table (read), both storage
+    // sized to the pool: the world pool's table outgrows a uniform.
     assert_eq!(
         compute,
-        [[0, 0, 1, 0], sh_compute, [0, 1, 1, 0]],
+        [[0, 0, 1, 0], sh_compute, [0, 2, 0, 0]],
         "sums COMPUTE bindings changed"
     );
     let total = |slot: usize| compute.iter().map(|group| group[slot]).sum::<u32>();
@@ -568,7 +576,6 @@ fn reflection_probe_sums_pipeline_compute_bindings_stay_within_limits() {
         postretro_render_cpu::fluid_surface::reflection::FLUID_PROBE_SUMS_BYTES as u64
             <= limits.max_storage_buffer_binding_size
     );
-
     // The shared entries the sums shader reads (group 0 binding 0, SH
     // bindings 11 and 12) carried COMPUTE before it: nothing was widened.
     let camera = &groups[0][0];
@@ -601,7 +608,10 @@ fn reflection_probe_sums_pipeline_compute_bindings_stay_within_limits() {
 
 /// Per-stage binding inventory of one BGL: (sampled textures, storage
 /// buffers, uniform buffers, samplers) visible to `stage`.
-fn stage_inventory(entries: &[wgpu::BindGroupLayoutEntry], stage: wgpu::ShaderStages) -> [u32; 4] {
+pub(super) fn stage_inventory(
+    entries: &[wgpu::BindGroupLayoutEntry],
+    stage: wgpu::ShaderStages,
+) -> [u32; 4] {
     let mut counts = [0; 4];
     for entry in entries
         .iter()

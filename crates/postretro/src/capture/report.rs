@@ -600,10 +600,12 @@ mod tests {
                 },
             }],
             total_bytes: 24_576,
+            mode: Some(postretro_level_loader::ReflectionProbeStreamingMode::AllResident),
         };
         let json = as_json(report().with_reflection_probe_residency(Some(probes)));
         let probes = &json["renderer_accounted_reflection_probes"];
         assert_eq!(probes["total_bytes"], 24_576);
+        assert_eq!(probes["mode"], "all-resident");
         assert_eq!(probes["rows"][0]["name"], "probe_sums");
         assert_eq!(probes["rows"][0]["bytes"], 24_576);
         let empty = as_json(
@@ -612,6 +614,12 @@ mod tests {
         assert_eq!(
             empty["renderer_accounted_reflection_probes"]["total_bytes"],
             0
+        );
+        assert!(
+            empty["renderer_accounted_reflection_probes"]
+                .get("mode")
+                .is_none(),
+            "no probes, no mode"
         );
     }
 

@@ -1,14 +1,12 @@
-// Fluid reflection probe table: the share table's GPU layout and its packing from section 54.
+// Reflection probe share table: its GPU layout, a slot's row packed from section 54's record, and a pool's empty table.
 // See: context/lib/rendering_pipeline.md §7.3a · context/lib/resource_management.md §5
 
 use bytemuck::{Pod, Zeroable};
 use postretro_level_format::reflection_probes::{
-    LEVEL_PROBE_CAP, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
-    REFLECTION_PROBE_NO_TILE, REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass,
-    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbesSection, WATER_PROBE_CEILING,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_TILE,
+    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass, ReflectionProbeLightShare,
+    ReflectionProbeRecord, ReflectionProbesSection, WATER_PROBE_CEILING,
 };
-
-use super::reflection_probe_gate::usable_probe_section;
 
 /// u32 words of one share entry's lobe shares, padded to whole `vec4<u32>`.
 pub const FLUID_PROBE_SHARE_WORDS: usize = REFLECTION_PROBE_LOBE_COUNT.div_ceil(4) * 4;
@@ -25,9 +23,8 @@ pub struct FluidProbeLightGpu {
     pub shares: [u32; FLUID_PROBE_SHARE_WORDS],
 }
 
-/// One probe as the shader's `FluidProbe` reads it: three `vec4` (box min,
-/// box max, capture point with its array layer in `w`), then its K entries.
-/// The layer is the probe's tile in the table's class.
+/// One slot's row as the shader's `FluidProbe` reads it: three `vec4` (box
+/// min, box max, capture point with its slot in `w`), then its K entries.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct FluidProbeGpu {
@@ -36,9 +33,11 @@ pub struct FluidProbeGpu {
     pub box_max: [f32; 3],
     _pad1: u32,
     pub capture_point: [f32; 3],
-    /// Array layer of the probe's tile in the table's class, or
-    /// `REFLECTION_PROBE_NO_TILE` where it holds none (no face of that class
-    /// binds it, so no fragment reads it).
+    /// Where the row's probe sits in its pool's arrays: its slot. For water
+    /// the array layer; for the world pool layer `layer / 4` at 2×2 place
+    /// `layer % 4` (`reflection_probe_pool::world_slot_layer`). A free row
+    /// holds `REFLECTION_PROBE_NO_TILE`, which the sums pass skips; no map
+    /// entry names a free slot, so no fragment reads it.
     pub layer: u32,
     pub lights: [FluidProbeLightGpu; REFLECTION_PROBE_LIGHTS_PER_PROBE],
 }
@@ -51,7 +50,8 @@ pub struct FluidProbeTableHeader {
     /// The class's tile edge, border included.
     pub tile_dimension: u32,
     pub tile_border: u32,
-    pub probe_count: u32,
+    /// The pool's slots, the rows the sums pass may evaluate.
+    pub slot_count: u32,
     /// The authored colour mip the class's mip 0 holds: 0 for water, the
     /// minimum blur for the world-face class, whose blur selection runs
     /// against the authored mip 0 and reads this many mips lower.
@@ -64,10 +64,10 @@ pub const FLUID_PROBE_LIGHT_STRIDE: usize = 48;
 pub const FLUID_PROBE_STRIDE: usize = 240;
 /// Byte size of the table's header.
 pub const FLUID_PROBE_TABLE_HEADER_BYTES: usize = 16;
-/// The whole share table, laid out at the level cap and indexed by level
-/// probe id: one uniform binding, written once at install.
+/// The water pool's share table, laid out at the water ceiling and indexed
+/// by water slot: one uniform binding, a row written per install.
 pub const FLUID_PROBE_TABLE_BYTES: usize =
-    FLUID_PROBE_TABLE_HEADER_BYTES + LEVEL_PROBE_CAP * FLUID_PROBE_STRIDE;
+    FLUID_PROBE_TABLE_HEADER_BYTES + WATER_PROBE_CEILING * FLUID_PROBE_STRIDE;
 
 const _: () = assert!(std::mem::size_of::<FluidProbeLightGpu>() == FLUID_PROBE_LIGHT_STRIDE);
 const _: () = assert!(std::mem::size_of::<FluidProbeGpu>() == FLUID_PROBE_STRIDE);
@@ -75,13 +75,11 @@ const _: () =
     assert!(std::mem::size_of::<FluidProbeTableHeader>() == FLUID_PROBE_TABLE_HEADER_BYTES);
 // Uniform-address-space array elements stride by whole vec4.
 const _: () = assert!(FLUID_PROBE_STRIDE.is_multiple_of(16));
-// The cap fits the portable array-layer floor, and the table at the cap, and
-// the water table at the water pool's ceiling, each fit one 64 KiB uniform
-// binding (the WebGPU default and D3D's constant-buffer ceiling).
-const _: () = assert!(LEVEL_PROBE_CAP <= 256);
+// The water ceiling fits the portable array-layer floor (one tile per layer),
+// and the water table at the ceiling fits one 64 KiB uniform binding (the
+// WebGPU default and D3D's constant-buffer ceiling).
+const _: () = assert!(WATER_PROBE_CEILING <= 256);
 const _: () = assert!(FLUID_PROBE_TABLE_BYTES <= 64 * 1024);
-const _: () =
-    assert!(FLUID_PROBE_TABLE_HEADER_BYTES + WATER_PROBE_CEILING * FLUID_PROBE_STRIDE <= 64 * 1024);
 
 /// RGB in [0, 1] as three 10-bit unorm fields, red lowest. Non-finite
 /// channels pack as 0, so a NaN share never reaches the shader.
@@ -111,16 +109,25 @@ impl FluidProbeLightGpu {
 }
 
 impl FluidProbeGpu {
-    /// `probe`'s row in `class`'s table: its layer is its tile there.
-    pub fn pack(probe: &ReflectionProbeRecord, class: ReflectionProbeClass) -> Self {
+    /// `probe`'s row at `slot`: its record's box, capture point and lights,
+    /// the same in either class's table.
+    pub fn pack(probe: &ReflectionProbeRecord, slot: u32) -> Self {
         Self {
             box_min: probe.box_min,
             _pad0: 0,
             box_max: probe.box_max,
             _pad1: 0,
             capture_point: probe.capture_point,
-            layer: probe.tile(class).unwrap_or(REFLECTION_PROBE_NO_TILE),
+            layer: slot,
             lights: probe.lights.map(|share| FluidProbeLightGpu::pack(&share)),
+        }
+    }
+
+    /// A free slot's row: zeros, with no light and no slot.
+    pub fn free() -> Self {
+        Self {
+            layer: REFLECTION_PROBE_NO_TILE,
+            ..Self::zeroed()
         }
     }
 }
@@ -133,31 +140,40 @@ pub fn probe_class_first_mip(class: ReflectionProbeClass) -> u32 {
     }
 }
 
-/// `class`'s share table bytes, [`FLUID_PROBE_TABLE_BYTES`] long: header,
-/// then every probe in record order (indexed by level probe id), zeros past
-/// the last. Both classes' tables carry every probe's box, capture point and
-/// lights alike; only the header's tile layout and each row's layer differ.
-/// No section packs all zeros, which no fragment reads, since every probe
-/// index is then [`FLUID_REFLECTION_NO_PROBE`].
-pub fn pack_probe_table(
-    section: Option<&ReflectionProbesSection>,
+/// `class`'s table header over a pool of `slot_count` slots of `section`'s
+/// tiles.
+pub fn probe_table_header(
+    section: &ReflectionProbesSection,
     class: ReflectionProbeClass,
-) -> Vec<u8> {
-    let mut bytes = vec![0u8; FLUID_PROBE_TABLE_BYTES];
-    let Some(section) = usable_probe_section(section) else {
-        return bytes;
-    };
-    let header = FluidProbeTableHeader {
+    slot_count: usize,
+) -> FluidProbeTableHeader {
+    FluidProbeTableHeader {
         tile_dimension: section.class_tiles(class).tile_dimension,
         tile_border: section.tile_border,
-        probe_count: section.probes.len() as u32,
+        slot_count: slot_count as u32,
         first_mip: probe_class_first_mip(class),
-    };
-    bytes[..FLUID_PROBE_TABLE_HEADER_BYTES].copy_from_slice(bytemuck::bytes_of(&header));
-    for (index, probe) in section.probes.iter().enumerate() {
-        let start = FLUID_PROBE_TABLE_HEADER_BYTES + index * FLUID_PROBE_STRIDE;
-        bytes[start..start + FLUID_PROBE_STRIDE]
-            .copy_from_slice(bytemuck::bytes_of(&FluidProbeGpu::pack(probe, class)));
+    }
+}
+
+/// Bytes of a table of `rows` rows: header, then the rows.
+pub fn probe_table_bytes(rows: usize) -> usize {
+    FLUID_PROBE_TABLE_HEADER_BYTES + rows * FLUID_PROBE_STRIDE
+}
+
+/// The world pool's table over `slots` slots, one row at least so a pool of
+/// none still binds.
+pub fn world_probe_table_bytes(slots: usize) -> usize {
+    probe_table_bytes(slots.max(1))
+}
+
+/// A table of `rows` rows under `header`, every row free: what a pool's table
+/// holds before its first install. Install writes a slot's row; eviction
+/// writes it free again.
+pub fn empty_probe_table(header: FluidProbeTableHeader, rows: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(probe_table_bytes(rows));
+    bytes.extend_from_slice(bytemuck::bytes_of(&header));
+    for _ in 0..rows {
+        bytes.extend_from_slice(bytemuck::bytes_of(&FluidProbeGpu::free()));
     }
     bytes
 }

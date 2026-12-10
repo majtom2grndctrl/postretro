@@ -1,4 +1,4 @@
-//! Adapter-backed gates for the probe colour mips: upload, per-mip reads, and the overlay's selection at every section shape against render-cpu's reference.
+//! Adapter-backed gates for the probe colour mips: upload into the world pool's 2×2 layers, per-mip reads, and the overlay's selection at every section shape against render-cpu's reference. Five probes fill one whole 2×2 layer and start a second, so every read also proves a slot's taps stay in its own quarter beside its neighbours (AC 18).
 //! See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces, Blur)
 
 use glam::Vec3;
@@ -24,7 +24,9 @@ use super::gpu_test_harness::{offscreen_renderer_or_skip, wgsl_function};
 
 const TILE: u32 = REFLECTION_PROBE_TILE_DIMENSION;
 const BORDER: u32 = REFLECTION_PROBE_TILE_BORDER;
-const LAYERS: u32 = 2;
+/// Probes, one world slot each: a whole 2×2 layer of four, and a fifth alone
+/// on the next layer. A query's `layer` is its probe's slot.
+const LAYERS: u32 = 5;
 
 fn mips() -> u32 {
     reflection_probe_full_colour_mip_count(TILE)
@@ -154,7 +156,7 @@ fn shader() -> String {
          pad0: u32, pad1: u32, }};\n\
          @group(0) @binding(3) var<storage, read> queries: array<Query>;\n\
          @group(0) @binding(4) var<storage, read_write> results: array<vec4<f32>>;\n\
-         {blur}\n{oct}\n{tile_uv}\n{mip}\n{colour}\n\
+         {consts}\n{blur}\n{oct}\n{tile_uv}\n{slot_layer}\n{slot_uv}\n{mip}\n{colour}\n\
          @compute @workgroup_size(1)\n\
          fn main(@builtin(global_invocation_id) id: vec3<u32>) {{\n\
              let q = queries[id.x];\n\
@@ -168,7 +170,14 @@ fn shader() -> String {
          }}\n",
         blur = include_str!("../shaders/reflection_probe_blur.wgsl"),
         oct = wgsl_function(overlay, "oct_encode_unquantized"),
+        consts = overlay
+            .lines()
+            .filter(|line| line.starts_with("const GLOSSY_PROBE_"))
+            .collect::<Vec<_>>()
+            .join("\n"),
         tile_uv = wgsl_function(fluid, "fluid_reflection_tile_uv"),
+        slot_layer = wgsl_function(overlay, "glossy_probe_slot_layer"),
+        slot_uv = wgsl_function(overlay, "glossy_probe_slot_uv"),
         mip = wgsl_function(overlay, "glossy_overlay_probe_mip"),
         colour = wgsl_function(overlay, "glossy_overlay_probe_colour"),
     )
@@ -316,8 +325,10 @@ fn installed(shape: Shape) -> Option<Renderer> {
     Some(renderer)
 }
 
-// GPU half: the installed colour array holds every mip of id 54's
-// chain on every layer, sampled only; its distance array one level.
+// GPU half: the installed world pool holds every mip of id 54's chain for
+// every slot, four slots to a layer in a 2×2 grid at every mip, sampled
+// only; its distance array one level. AC 18: each slot's texel-centre read
+// at every mip returns its own label beside three neighbours.
 #[test]
 fn every_colour_mip_uploads_into_a_sampled_only_array() {
     let Some(renderer) = installed(engine()) else {
@@ -329,8 +340,16 @@ fn every_colour_mip_uploads_into_a_sampled_only_array() {
         .class(ReflectionProbeClass::World)
         .arrays();
     assert_eq!(colour.mip_level_count(), mips());
-    assert_eq!(colour.depth_or_array_layers(), LAYERS);
+    assert_eq!(
+        (colour.width(), colour.depth_or_array_layers()),
+        (2 * TILE, LAYERS.div_ceil(4)),
+        "four slots a layer, the layer twice the tile edge"
+    );
     assert_eq!(distance.mip_level_count(), 1);
+    assert_eq!(
+        (distance.width(), distance.depth_or_array_layers()),
+        (2 * TILE, LAYERS.div_ceil(4))
+    );
     for array in [colour, distance] {
         assert_eq!(
             array.usage(),

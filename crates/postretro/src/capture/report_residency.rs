@@ -91,6 +91,10 @@ impl From<LightmapResidencyReport> for LightmapResidencyReportJson {
 /// rows while they exist. The install log prints the probe rows alone.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct ReflectionProbeResidencyReportJson {
+    /// `stream` or `all-resident` (`POSTRETRO_REFLECTION_PROBE_STREAMING`),
+    /// absent with no probes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<Cow<'static, str>>,
     rows: Vec<ResidencyAllocationJson>,
     total_bytes: u64,
 }
@@ -98,6 +102,7 @@ pub(super) struct ReflectionProbeResidencyReportJson {
 impl From<ReflectionProbeResidencyReport> for ReflectionProbeResidencyReportJson {
     fn from(report: ReflectionProbeResidencyReport) -> Self {
         Self {
+            mode: report.mode.map(|mode| Cow::Borrowed(mode.as_str())),
             rows: report
                 .allocations
                 .into_iter()

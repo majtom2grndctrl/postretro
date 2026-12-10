@@ -881,6 +881,11 @@ pub struct LevelWorld {
     /// when the level has no probes.
     #[cfg(feature = "load-prl")]
     pub reflection_probes: Option<ReflectionProbesSection>,
+    /// How `reflection_probes` reside, resolved at load from
+    /// `POSTRETRO_REFLECTION_PROBE_STREAMING` when the level has probes; the
+    /// default (stream) without them.
+    #[cfg(feature = "load-prl")]
+    pub reflection_probe_streaming: crate::ReflectionProbeStreamingMode,
     /// `masks[C]` has bit `i` set when fog volume `i` overlaps cell `C`.
     /// `None` only when the map has no canonical fog volumes.
     #[cfg(feature = "load-prl")]
@@ -1056,6 +1061,7 @@ impl LevelWorld {
             environment_push_forces: Vec::new(),
             #[cfg(feature = "load-prl")]
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
             #[cfg(feature = "load-prl")]
             fog_cell_masks: None,
             #[cfg(feature = "load-prl")]
@@ -2245,6 +2251,7 @@ mod tests {
             environment_volumes: EnvironmentVolumesSection::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,
@@ -2362,6 +2369,7 @@ mod tests {
             environment_volumes: EnvironmentVolumesSection::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,
@@ -2433,6 +2441,7 @@ mod tests {
             environment_volumes: EnvironmentVolumesSection::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,

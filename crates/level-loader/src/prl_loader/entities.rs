@@ -309,6 +309,7 @@ pub(super) struct EntityDecode {
     pub(super) environment_volumes: EnvironmentVolumesSection,
     pub(super) environment_push_forces: Vec<f32>,
     pub(super) reflection_probes: Option<ReflectionProbesSection>,
+    pub(super) reflection_probe_streaming: crate::ReflectionProbeStreamingMode,
     pub(super) fog_volumes: Vec<FogVolumeRecord>,
     pub(super) fog_pixel_scale: u32,
     pub(super) fog_cell_masks: Option<Vec<u32>>,
@@ -334,6 +335,7 @@ impl EntityDecode {
             environment_volumes,
             environment_push_forces,
             reflection_probes,
+            reflection_probe_streaming,
             fog_volumes,
             fog_pixel_scale,
             fog_cell_masks,
@@ -354,6 +356,7 @@ impl EntityDecode {
             environment_volumes,
             environment_push_forces,
             reflection_probes,
+            reflection_probe_streaming,
             fog_volumes,
             fog_pixel_scale,
             navmesh,
@@ -502,6 +505,13 @@ pub(super) fn decode_entities(
         &environment_volumes,
         geometry_face_count,
     )?;
+    // Consulted only for a level with probes, as the lightmap gate is only
+    // for a table that could stream: a bad value cannot fail a probe-less
+    // level.
+    let reflection_probe_streaming = match reflection_probes {
+        Some(_) => crate::requested_reflection_probe_streaming_mode()?,
+        None => crate::ReflectionProbeStreamingMode::default(),
+    };
 
     // Required — carries the worldspawn fog pixel scale even with no fog volumes.
     let (fog_volumes, fog_pixel_scale): (Vec<FogVolumeRecord>, u32) =
@@ -571,6 +581,7 @@ pub(super) fn decode_entities(
         environment_volumes,
         environment_push_forces,
         reflection_probes,
+        reflection_probe_streaming,
         fog_volumes,
         fog_pixel_scale,
         fog_cell_masks,

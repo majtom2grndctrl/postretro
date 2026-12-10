@@ -318,13 +318,24 @@ fn planar_candidates_count_only_probe_bound_reflecting_faces() {
             .planes
             .is_empty()
     );
-    let mut unusable = section.clone();
-    unusable.water.colour.clear();
+    // Candidacy reads bindings alone, never residency or tiles: a section
+    // whose water tiles no pool can install keeps its planes (its faces then
+    // draw as unbound through the map), while one whose records are
+    // unreadable binds no face.
+    let mut no_tiles = section.clone();
+    no_tiles.water.colour.clear();
+    assert_eq!(
+        PlanarCandidates::from_volumes(&volumes, &[0, 1, 2], Some(&no_tiles)).planes,
+        candidates.planes,
+        "tiles never gate planar candidacy"
+    );
+    let mut unreadable = section.clone();
+    unreadable.probes[0].water_tile = unreadable.probes.len() as u32 + 5;
     assert!(
-        PlanarCandidates::from_volumes(&volumes, &[0, 1, 2], Some(&unusable))
+        PlanarCandidates::from_volumes(&volumes, &[0, 1, 2], Some(&unreadable))
             .planes
             .is_empty(),
-        "a section the renderer cannot install binds no face"
+        "a section whose records are unreadable binds no face"
     );
     let eye = Vec3::new(0.0, 2.0, 2.0);
     let vp = projection() * view(eye);

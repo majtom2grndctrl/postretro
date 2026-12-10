@@ -754,6 +754,16 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             Some("install/commit/tuning refresh (drift re-resolve; never batched)")
         }
         ("lighting/lightmap/pool.rs", "", "upload_static_pool") => Some("install"),
+        // A probe pool's install and eviction writes (tiles, a slot's row, a
+        // probe's map entry), issued in `ProbeSlotMap::plan` order through the
+        // caller's writer: at level install today, the probe drain's later.
+        (
+            "render/reflection_probe_resources/pool.rs",
+            "ProbePool",
+            "issue" | "write_entry" | "write_quarter",
+        ) if site.receiver == Receiver::Named(QUEUE_WRITES.into()) => {
+            Some("install (probe pool install/evict, plan order)")
+        }
         ("render/direct_sh_resources.rs", "DirectShResources", "enable_streamed_atlas") => {
             Some("install (has_direct guards growth)")
         }

@@ -20,6 +20,22 @@ impl Renderer {
         volumes: &[EnvironmentVolumeRecord],
         reflection_probes: Option<&ReflectionProbesSection>,
     ) {
+        self.install_fluid_surfaces_in_mode(
+            volumes,
+            reflection_probes,
+            postretro_level_loader::ReflectionProbeStreamingMode::default(),
+        );
+    }
+
+    /// [`Self::install_fluid_surfaces`] with the level's probe residency mode
+    /// (`LevelWorld::reflection_probe_streaming`), which the residency report
+    /// records.
+    pub fn install_fluid_surfaces_in_mode(
+        &mut self,
+        volumes: &[EnvironmentVolumeRecord],
+        reflection_probes: Option<&ReflectionProbesSection>,
+        probe_mode: postretro_level_loader::ReflectionProbeStreamingMode,
+    ) {
         let Self {
             device,
             queue,
@@ -38,10 +54,12 @@ impl Renderer {
         let lattice = level.sh_sampler_lattice();
         let _set_lifetime = postretro_memory::lifetime(level.id.lifetime());
         let probes = postretro_memory::family(Family::ReflectionProbes);
-        level.reflection_probes =
-            full.reflection_probe_sums
-                .level_layout()
-                .build(device, queue.raw(), reflection_probes);
+        level.reflection_probes = full.reflection_probe_sums.level_layout().build(
+            device,
+            queue.raw(),
+            reflection_probes,
+            probe_mode,
+        );
         drop(probes);
         let _fluid = postretro_memory::family(Family::Fluid);
         if let Some(glossy) = level.glossy.as_mut() {

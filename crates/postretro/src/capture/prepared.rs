@@ -169,9 +169,10 @@ impl PreparedCapture {
             streaming.pool_sizing.first_generation_override = scene.lightmap_first_generation();
         }
         renderer.install_level_geometry(&geometry, gpu_lighting_payloads)?;
-        renderer.install_fluid_surfaces(
+        renderer.install_fluid_surfaces_in_mode(
             &world.environment_volumes.volumes,
             world.reflection_probes.as_ref(),
+            world.reflection_probe_streaming,
         );
         let forced_active_writes = install_forced_active_animation_descriptors(
             &mut renderer,

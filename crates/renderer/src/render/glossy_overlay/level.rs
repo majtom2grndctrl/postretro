@@ -45,11 +45,15 @@ struct StaticDiffuseTarget {
 /// kept resident behind another's publish releases them, so a level change
 /// never holds two sets of targets.
 pub(crate) struct GlossyLevelState {
-    /// One probe index per world vertex, written once at install.
+    /// One level probe id per world vertex, written once at install: no
+    /// `COPY_DST`, so no install or eviction can write it.
     world_probes: GpuBuffer,
     /// The overlay's group over the level's probe records; `None` until the
     /// probes install, or when they do not.
     probe_group: Option<wgpu::BindGroup>,
+    /// The world pool's level-id → slot map, which the floor march's vertex
+    /// stage also resolves through; `None` until the probes install.
+    world_slot_map: Option<wgpu::Buffer>,
     /// Forward's D_static target, at scene extent while the set is published
     /// and the reflection tier is above off; `None` otherwise.
     target: Option<StaticDiffuseTarget>,
@@ -81,6 +85,10 @@ impl GlossyLevelLayout {
             section,
             geometry_face_count,
         } = geometry.reflection_probes?;
+        // The stream reads records and bindings alone, through the same
+        // check the fluid stream reads.
+        let section =
+            postretro_render_cpu::fluid_surface::reflection::usable_probe_section(Some(section))?;
         let stream = postretro_level_loader::build_vertex_world_probes(
             geometry.vertices.len(),
             geometry.indices,
@@ -101,6 +109,7 @@ impl GlossyLevelLayout {
         Some(GlossyLevelState {
             world_probes,
             probe_group: None,
+            world_slot_map: None,
             target: None,
             floor_blur: binds_an_up_facing_face(geometry.vertices, &stream).then(|| {
                 GlossyFloorTermBlur::of_class(
@@ -115,13 +124,21 @@ impl GlossyLevelLayout {
     }
 
     /// Bind the overlay's probe group over the level's installed probes:
-    /// the world-face class's arrays and table, and the shared sums.
+    /// the world pool's arrays, table, sums and slot map.
     pub(crate) fn bind_probes(
         &self,
         device: &GpuDevice,
         state: &mut GlossyLevelState,
         probes: Option<&ReflectionProbeResources>,
     ) {
+        state.world_slot_map = probes.map(|probes| {
+            probes
+                .class(ReflectionProbeClass::World)
+                .map_buffer()
+                .clone()
+        });
+        self.floor
+            .rebind_slot_map(device, &mut state.floor, state.world_slot_map.as_ref());
         state.probe_group = probes.map(|probes| {
             let world = probes.class(ReflectionProbeClass::World);
             device.new_bind_group(&wgpu::BindGroupDescriptor {
@@ -142,7 +159,11 @@ impl GlossyLevelLayout {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: probes.sums_binding(),
+                        resource: world.sums_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: world.map_binding(),
                     },
                 ],
             })
@@ -164,9 +185,14 @@ impl GlossyLevelLayout {
         extent: Extent,
     ) {
         let had_floor = state.floor.is_some();
-        let floor_built =
-            self.floor
-                .sync(device, &mut state.floor, state.floor_blur, quality, extent);
+        let floor_built = self.floor.sync(
+            device,
+            &mut state.floor,
+            state.floor_blur,
+            quality,
+            extent,
+            state.world_slot_map.as_ref(),
+        );
         let floor_moved = floor_built || had_floor != state.floor.is_some();
         let created = if quality == FluidReflectionQuality::Off {
             state.target = None;

@@ -9,6 +9,9 @@
 // fluid_reflection.wgsl; about +Y these return what those return from every
 // origin within FLUID_REFLECTION_SHADOW_PLANE_DEPTH of the capture point's
 // plane. Deeper, the capture-shadow tests read the origin's true position.
+// Throughout, `layer` is the probe row's `layer` word, its world slot;
+// glossy_overlay.wgsl's `glossy_probe_distance` places a tap in that slot's
+// quarter of its layer, the WGSL side of the CPU reference's `distance`.
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces)
 
 // From the capture point to the hit, clamped to the hemisphere about `axis`
@@ -52,7 +55,7 @@ fn fluid_reflection_ratio_from_sums(probe: u32, direction: vec3<f32>) -> vec3<f3
 // h(Q) = |v|1 * w(v) - 1 for v the offset from the capture point to q,
 // clamped to the hemisphere about `axis`: negative in front of the stored
 // surface, at or above 0 behind it; a stored 0 (no surface) gives -1, never a
-// root. `layer` is the face's probe layer, passed through unchanged.
+// root. `layer` is the face's probe slot, passed through unchanged.
 fn fluid_reflection_search_h_about(q: vec3<f32>, capture_point: vec3<f32>, axis: vec3<f32>,
                                    tile: vec2<u32>, layer: u32) -> f32 {
     let level = fluid_reflection_level(q - capture_point, axis);
@@ -60,8 +63,8 @@ fn fluid_reflection_search_h_about(q: vec3<f32>, capture_point: vec3<f32>, axis:
     if l1 < FLUID_REFLECTION_SEARCH_EPSILON {
         return -1.0;
     }
-    return l1 * textureSampleLevel(fluid_probe_distance, sh_atlas_sampler,
-        fluid_reflection_tile_uv(level, tile.x, tile.y), layer, 0.0).r - 1.0;
+    return l1 * glossy_probe_distance(fluid_reflection_tile_uv(level, tile.x, tile.y), tile.x,
+        layer) - 1.0;
 }
 
 // How far behind the capture point's plane, along its axis, a capture-shadow
@@ -87,8 +90,8 @@ fn fluid_reflection_shadow_h_about(q: vec3<f32>, capture_point: vec3<f32>, axis:
     if l1 < FLUID_REFLECTION_SEARCH_EPSILON {
         return -1.0;
     }
-    return l1 * textureSampleLevel(fluid_probe_distance, sh_atlas_sampler,
-        fluid_reflection_tile_uv(level, tile.x, tile.y), layer, 0.0).r - 1.0;
+    return l1 * glossy_probe_distance(fluid_reflection_tile_uv(level, tile.x, tile.y), tile.x,
+        layer) - 1.0;
 }
 
 // The capture-shadow h at the origin turned about the capture point's `axis`

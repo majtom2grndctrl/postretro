@@ -98,6 +98,8 @@ const SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../shaders/fluid_reflection_ray.wgsl"),
     "\n",
+    include_str!("../shaders/reflection_probe_slot.wgsl"),
+    "\n",
     include_str!("../shaders/sh_indirection.wgsl"),
     "\n",
     include_str!("../shaders/sh_sample.wgsl"),

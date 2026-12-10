@@ -12,9 +12,9 @@ use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_RGBA16F, f32_to_f16_bit
 use postretro_level_format::reflection_probes::{
     REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
     REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_TILE,
-    ReflectionProbeClass, ReflectionProbeClassTiles, ReflectionProbeFluidBinding,
-    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeRelation,
-    ReflectionProbesSection, reflection_probe_zero_distances,
+    ReflectionProbeClassTiles, ReflectionProbeFluidBinding, ReflectionProbeLightShare,
+    ReflectionProbeRecord, ReflectionProbeRelation, ReflectionProbesSection,
+    reflection_probe_zero_distances,
 };
 use postretro_level_format::sh_volume::{AnimationDescriptor, OctahedralShVolumeSection};
 use postretro_level_loader::ShDrainBatch;
@@ -227,6 +227,7 @@ impl SumsLevel {
                         GeometryExtras {
                             volumes: &volumes,
                             reflection_probes: Some(&probes),
+                            reflection_probe_mode: Default::default(),
                             fog_pixel_scale: 0,
                             fog_cell_masks: None,
                         },
@@ -262,7 +263,7 @@ impl SumsLevel {
             .iter()
             .map(|probe| {
                 reflection_probe_sums(
-                    &FluidProbeGpu::pack(probe, ReflectionProbeClass::Water).lights,
+                    &FluidProbeGpu::pack(probe, probe.water_tile).lights,
                     &lights,
                 )
             })

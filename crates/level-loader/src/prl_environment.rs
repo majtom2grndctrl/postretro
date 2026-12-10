@@ -5,9 +5,7 @@
 use postretro_level_format::SectionId;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::push_forces::PushForcesSection;
-use postretro_level_format::reflection_probes::{
-    LEVEL_PROBE_CAP, ReflectionProbeClass, ReflectionProbesSection,
-};
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
@@ -149,16 +147,6 @@ pub(crate) fn decode_reflection_probes(
         section.world_pool_bound,
         section.reflection_distance,
     );
-    // Readers still index probes by level probe id within the old level
-    // cap; past it the renderer installs none, until they index by pool
-    // slot (reflection-probe streaming).
-    if section.probes.len() > LEVEL_PROBE_CAP {
-        log::warn!(
-            "[PRL] ReflectionProbes: {} probes exceed the {LEVEL_PROBE_CAP} the renderer \
-             installs whole-resident; this level draws no probe reflection",
-            section.probes.len()
-        );
-    }
     Ok(Some(section))
 }
 

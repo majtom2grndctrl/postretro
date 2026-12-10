@@ -181,7 +181,7 @@ Final gate at 1196ff77c: fmt, clippy (default and `dev-tools,capture` all target
 | 33 | Modes: unset → stream; all-resident sizing; past ceiling warns and streams; unknown errors; capture preload, full weight, parity, refused count in report (S17) | loader mode tests + capture test | achievable as stated | pass (final gate); capture report adds `undemanded_without_cell` (upper bound) |
 | 34 | Grep gate: residency unreachable from snapshot, wire, digest; same digest both modes | new grep-gate test + digest test | achievable as stated | pass (final gate) |
 | 35 | Byte meter: pool, table, map, index bytes; rebuilt on install/unload; load line, Performance tab, capture report | report unit tests + log capture | achievable as stated | pass (final gate) |
-| 36 | Budgets: fluid fragment unchanged; fluid vertex storage +≤1; overlay, reflection pass, floor march within limits; water table one uniform (const assert); DX12 FXC compiles | `pipeline_budget_tests.rs` additions; FXC test ignored-gated, Windows | achievable as stated; FXC run on Windows | pass on Mac (final gate); DX12 FXC compile outstanding: Windows run |
+| 36 | Budgets: fluid fragment unchanged; fluid vertex storage +≤1; overlay, reflection pass, floor march within limits; water table one uniform (const assert); DX12 FXC compiles | `pipeline_budget_tests.rs` additions; FXC test ignored-gated, Windows | achievable as stated; FXC run on Windows | pass: Mac (final gate); Windows 1660 Super at 9fb80af9e: `dx12_fxc_compiles_every_full_init_pipeline` pass (FXC, 66.6 s), plus a DX12 level-install launch of `glossy-reflections-test` (10 world probes) on a 1466-frame route with no FXC or validation error. A Vulkan launch on the same route is also clean |
 | 37 | Fit-set census, first slice | census report from Task 1, owner | manual | done: census recorded (Census section); owner ruled world ceiling 1024, distance 24 m, fade 18–24 m |
 | 38 | Reflection distance walk shows no perceptible pop | owner, in-engine | manual | outstanding: owner, in-engine |
 | 39 | Glossy look A/B at 128 and 512 vs bake-optimisation build | stills + report; owner judges | manual | outstanding: owner, stills A/B |
@@ -255,6 +255,10 @@ Session-side CPU is at most about 1.2–1.6 ms per frame, and the renderer uploa
 
 ### Noticed, for the owner
 - In the capture path, an all-resident request that falls back to stream prints no warning; the report just says `mode: stream`. The play session warns (AC 33).
+
+### Windows (1660 Super, at 9fb80af9e)
+- `glossy-reflections-test`, smoothed route of 1466 frames, GPU frame time: DX12 median 5.62 ms / p95 8.11 ms; Vulkan 4.49 / 6.43 ms. Settled in 3–4 frames, 0 reveal misses.
+- Gap the Windows run found: nothing reports probe installs or evictions. Playback rows carry only lightmap and SH drain columns, and no log line or counter covers the probe drain. This matches the Mac finding that no probe-drain timing scope exists (owner decides).
 
 ### Outstanding
 - 1660 Super fluid-pass and overlay GPU-time delta, stream against all-resident (Windows, `POSTRETRO_GPU_TIMING=1`).

@@ -1,0 +1,95 @@
+# reflection-probe-streaming — plan of record
+
+mode: resumable
+status: proposed
+read at: d1c68c7bd
+
+Runtime crates are unchanged since the brief's runtime read (f3fccfc6f) but for one level-format test; compiler probe code changed only slightly since 374829657 (cache lookup, record snapshot). Every symbol cited by Decisions and Path was re-read at d1c68c7bd. No Decision premise is false.
+
+Every worker brief carries `ip-check.md` §Invariants verbatim, and review checks the diff against them.
+
+## Corrections
+- `research.md` "records 348 B" → a v3 record is 396 B (six lobes; `level-format` `reflection_probes/wire.rs` `PROBE_SIZE`). Planning around it by using 396 B (and v4's size) in CPU-memory figures and the byte meter.
+- `research.md` "`stress-warren-lit-glossy` is unbuilt" → `content/dev/maps/stress-warren-lit-glossy.map` exists with a README. The census uses it as is.
+- Path "the decoder and `probe_layers_distinct` require layers to permute 0..count" → the decoder checks layers inline (`wire.rs` `from_bytes`); `probe_layers_distinct` is render-cpu's private copy behind `usable_probe_section`. Both move: the decoder validates per-class tile indices against their regions, and render-cpu's gate splits into a records-and-bindings check plus per-pool install checks.
+- Path "usable id 51" names no existing predicate → the runtime uses `CellResidencySetSection::has_camera_sets()`; the compiler's SH bound uses `camera_cell_count() == cells.len() && !camera_cells.is_empty()`. Planning around it by adding one level-format predicate, the compiler's stricter form, used by the probe fit and by the loader's empty-relation-and-zero-bounds reading. The meaning is unchanged: a level without that id 51 keeps the level-wide cap.
+- Path "the probe stage already runs after `run_cell_residency_set`; id 51 and the runtime cells are at hand" → they are in scope in `pipeline.rs` (id 51 from `run_cell_residency_set`, cells and partition in `CellPartitionPlan`), but `ReflectionProbeInputs` carries neither. Planning around it by adding both as probe-stage inputs. They fold into `placement_key` as the brief's Path says. `reflection_probes/mod.rs` is at 752 lines and splits first (Task 3).
+- Path "pins come from `CellPartitionPlan` (`pinned_cell_ids`)" → `pinned_cell_ids` lives on `CellPartitionPlan.streaming_hints` (`ResolvedStreamingHints`). Id 49 widens a pin to its cluster through `cluster_id_for_cell` (`cluster_directory_bake.rs`), and members come from `partition`'s `member_start..member_end`. The fit widens pins the same way.
+- Path "`prl_world_probe_stream.rs`" sits in the renderer → it is in `level-loader`. Today the overlay's world probe stream is built from the raw section, not behind `usable_probe_section`, and probes bind only when `level_probe_section` yields resources. Stream mode gates the overlay through the same records-and-bindings check as fluid.
+- Decision "dev Performance tab" (byte meter joins it) → the tab today shows only a "Lightmap memory" header, with no SH row. Planning around it by adding a probe section beside the lightmap one. That fulfils the row as written.
+- Acceptance "Grep gate" and "Budgets" (overlay, floor march) → no precedent test exists for a residency-off-wire grep gate or for overlay and floor-march binding limits. Planning around it by writing them fresh in the shape of `pipeline_budget_tests.rs`.
+- Miss policy, planar probe fill: the mirror's probe fill is not a separate shader gate. The planar layer is read through `fluid_reflection_screen_layer` after `fluid_reflection_gate` in `fluid_surface.wgsl`, so resolving a non-resident probe to the no-probe sentinel before that gate drops probe term, SSR and planar fill together. The brief's claim holds through this route. Planar candidacy (`PlanarCandidates::from_volumes`, `face_binds_probe`) keeps reading bindings.
+- `resolve_lightmap_block` is a WGSL function (`lightmap_sample.wgsl`), not Rust. The probe resolve follows it in the vertex stage.
+
+## Delegated answers
+Provisional until named tasks pin them in tests. Each final value is reported here.
+- **Fade duration**: 0.25 s, 15 frames at 60 Hz. That is "several frames" with margin, and short enough that a teleport's fade-in reads as arrival, not lag. Pinned in Task 7's fade reference.
+- **Probe hysteresis**: 2 s, the SH controller's window, so all three resources age alike. **Optional-band permit share**: half the probe route's permits, as SH's band. Pinned in Task 8.
+- **Reflection-distance fade band**: the last 25% of the distance. Proposed with the census (Task 1) and set at the capacity checkpoint (Task 2), since the band's width and the distance are judged together.
+- **Shared pool margin**: 5/4, rounded up, as a probe constant in level-format beside `LIGHTMAP_POOL_MARGIN`. This is the lightmap's ratio without its byte floor, because the brief rules out a floor. Pinned in Task 4's sizing test.
+- **Relation keying**: world faces by exact face-in-cell, from each `CellRecord`'s `face_start..face_start+face_count` range, already baked. Fluid faces by face AABB against cell bounds, the test the runtime fluid collector culls with. Task 1 first confirms that the cell face ranges are in final id-17 numbering after the oversize-face cut; if they are not, world faces fall back to face AABB against cell bounds, recorded here.
+
+## AC-to-proof
+
+| AC | Row (short) | Proof | Status |
+|---|---|---|---|
+| 1 | Per-cell fit drops smallest first, one warning per class, ties, `--jobs` 1 = 4 | compiler fixture test `per_cell_fit_drops_within_class` + jobs determinism | achievable as stated |
+| 2 | More probes than ceilings, all cells fit, keeps all; authored water over refuses | `per_cell_fit_keeps_all_when_cells_fit`, `authored_water_over_cell_ceiling_refuses` | achievable as stated |
+| 3 | Pools by class; mixed counts in both; mixed-only overfill refuses; world drop only world-only; distance-filtered world sets | `pools_by_class_*` fixture tests (test-set ceiling) | achievable as stated |
+| 4 | No usable id 51: level-wide cap as before, empty relation, zero bounds, all-resident | `no_id51_keeps_level_cap` (compiler, byte-equal to old cap result) + loader test | achievable as stated |
+| 5 | Ceilings ≥ old cap (const assert); no-id-51 level at exactly 256 loads all-resident | const assertion + loader test | achievable as stated |
+| 6 | One-class level with id 51: non-empty relation, zero other bound, streams without warning | compiler + loader test | achievable as stated |
+| 7 | Relation: every kept probe lists ≥1 cell; two-cell probe lists both; moves with face; relation-only change re-captures nothing | relation bake tests + warm-build capture counter | achievable as stated |
+| 8 | Pins count in fit sets and bound, mandatory at runtime; pinned world probe past distance in neither (S16, S19) | compiler pin fixture + controller test | achievable as stated |
+| 9 | Pin-region-only change refits whole cluster; warm equals cold | warm-build test over a multi-cell cluster | achievable as stated |
+| 10 | Pool bound = largest fit set ≤ ceiling; allocation = min(bound+margin, ceiling, count); no world probes → no world pool; Build Summary bytes = runtime bytes at 128 and 512 | sizing unit test + compiler summary test + renderer allocation test sharing the level-format fn | achievable as stated |
+| 11 | 128 vs 512: same bounds and kept probes; world tile edge halved per min-blur mip; water-only probes mip 0 alone | tile-size compiler tests | achievable as stated |
+| 12 | Warm: no-op serves all from cache = cold; distance or ceiling change captures only newly kept = cold | probe-cache warm tests | achievable as stated |
+| 13 | v4 round-trip; bad relation, offsets, tile index, later version fail naming section; v3 refused naming rebuild (S7) | level-format decoder tests | achievable as stated |
+| 14 | Stream mode decode reads no tile bytes; none retained after install, settle, eviction | loader read-range test + `alloc_probe` peak/retained observation | achievable as stated |
+| 15 | Uncapped glossy `stress-warren-mini` packs, decodes, loads streamed; settled pose resident; far walk installs ids > 256 | app-level offscreen test over the built fixture (GPU-gated) | achievable as stated |
+| 16 | Parity stream vs all-resident pixel-exact, 128 and 512, after slot reuse; water, glossy, mixed views | offscreen frame comparison (GPU-gated) | achievable as stated |
+| 17 | Non-resident face renders as unbound (water, wall, floor+SSR); planar selection unchanged | offscreen frame comparison + CPU planar test | achievable as stated |
+| 18 | World-face tile independent of its layer's other three positions; equals CPU reference alone | render-cpu reference + GPU readback | achievable as stated |
+| 19 | Glossy term at world-class edge and mip count = CPU ref at 128, 512; floor blur matches; water at mip 0 | CPU reference tests + GPU readback | achievable as stated |
+| 20 | Mixed probe: each class follows its own slot, fades from own install, pools never block each other (S11) | controller test + shader-weight reference | achievable as stated |
+| 21 | Fade: 0 on install frame, monotone to 1 over duration, never above; probe, SSR, planar fill; S3 S4 S6 S14; all-resident never fades | fade reference + controller pins + GPU readback | achievable as stated |
+| 22 | Slot reuse (S1): no cross-read in any reader; moved probe same ratio | drain ordering test (journal) + sums reference | achievable as stated |
+| 23 | Two installs in one drain resolve; S2; S5; S8 | controller/drain tests | achievable as stated |
+| 24 | Sums cover every resident slot of both pools only; work follows slot count; light switch next frame in both modes | sums dispatch test + GPU readback | achievable as stated |
+| 25 | Fluid and overlay id streams uploaded once at install, never on install/evict; level ids in both modes | upload counter test | achievable as stated |
+| 26 | Reflection distance: weight 1 / band / 0; never demands faces past it; walked path keeps every inside probe demanded (S12); water distance-free; read from section | fade-band reference + controller walk test + section-read test | achievable as stated |
+| 27 | Demand classes, band trimmed first, hysteresis yields (S13), evict after hysteresis even with free slots (S15), runtime overflow refuses only outside fit set (S18) | controller tests | achievable as stated |
+| 28 | Cell-graph only: camera moves within cell change nothing; hysteresis from leaving demand; slot from free slots only (S20) | controller tests | achievable as stated |
+| 29 | Mirror-only cell adds no probe demand or settle, still adds lightmap blocks; mirror fill takes miss | cell-demand + settle tests | achievable as stated |
+| 30 | Shared drain: probe items rank by class; settling budget; mandatory probe read before optional of any resource | issuer/drain tests | achievable as stated |
+| 31 | Settle: waits mandatory + drawn except past-distance (S10); capacity refusal settles with miss, logged once (S17); fit-set first (S18), deterministic; all-resident not streamed; forced timeout names count | settle tests (log capture) | achievable as stated |
+| 32 | Level change: nothing of A in B; unload frees pools; S9 | lifecycle test | achievable as stated |
+| 33 | Modes: unset → stream; all-resident sizing; past ceiling warns and streams; unknown errors; capture preload, full weight, parity, refused count in report (S17) | loader mode tests + capture test | achievable as stated |
+| 34 | Grep gate: residency unreachable from snapshot, wire, digest; same digest both modes | new grep-gate test + digest test | achievable as stated |
+| 35 | Byte meter: pool, table, map, index bytes; rebuilt on install/unload; load line, Performance tab, capture report | report unit tests + log capture | achievable as stated |
+| 36 | Budgets: fluid fragment unchanged; fluid vertex storage +≤1; overlay, reflection pass, floor march within limits; water table one uniform (const assert); DX12 FXC compiles | `pipeline_budget_tests.rs` additions; FXC test ignored-gated, Windows | achievable as stated; FXC run on Windows |
+| 37 | Fit-set census, first slice | census report from Task 1, owner | manual |
+| 38 | Reflection distance walk shows no perceptible pop | owner, in-engine | manual |
+| 39 | Glossy look A/B at 128 and 512 vs bake-optimisation build | stills + report; owner judges | manual |
+| 40 | Interior walks no pop; teleport fades in, never wrong | owner, in-engine | manual |
+| 41 | Measurements per §Resource bounds (bytes, drain, GPU-time delta, stage time) | Mac runs here; 1660 Super run on Windows; 5300M Metal System Trace by owner | manual |
+
+## Tasks
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | **Census slice.** In the compiler, land the pieces the fit needs in their final modules: the shared usable-id-51 predicate (level-format), the cell→probe relation bake (Delegated answers, Relation keying), pin widening to cluster members, and the per-cell fit-set computation per class at a given reflection distance and lead. Expose them through a census report (extend `glossy_census.rs`), not yet through placement. Run on `stress-env-volumes`, `stress-warren-mini-glossy` and `stress-warren-lit-glossy` uncapped, the private project's largest map with `--glossy-reflections` (unnamed in the repo), and the private project's `kit_gallery_low` (vista; named in `research.md` §Fit-set risk). Report per-cell fit-set sizes, max and distribution, at candidate distances (8, 12, 16, 24, 32 m, unbounded), at maximum and default lead; kept and dropped against 256; pool bytes at 128, 256 and 512 per candidate ceiling. Record in this plan. | integrating executor | — | |
+| 2 | **Capacity checkpoint (owner stop).** Present the census. Owner sets the world-face ceiling, the reflection distance and its fade band, or picks a Capacity checkpoint option if a class overfills. Record the ruling here; set status to blocked until then. | owner | 1 | |
+| 3 | **Splits, behaviour-preserving, own commit.** `renderer` `fluid_surface.rs` (919) and `fluid_surface/reflection_pass.rs` (1021); `render-cpu` `fluid_surface/reflection.rs` (765); compiler `reflection_probes/mod.rs` (752). No behaviour change; existing tests pass unchanged. | worker (worktree), concurrent with 4 | — | |
+| 4 | **Section 54 v4.** In level-format: v4 header (per-class edge and mip count, per-class bound, reflection distance, relation entry count), per-class layer-major tile regions with the world region packing four tiles per layer, records gaining the world tile index (`u32::MAX` none), the relation (offset table + sorted deduped cell list), decoder checks (AC 13), v2 and v3 refused naming a rebuild. Ceiling constants (water 256, world from Task 2) and the pool-sizing function with its margin, shared by compiler and renderer. | worker (worktree), concurrent with 3 | 2 | |
+| 5 | **Compiler fit.** Replace `apply_probe_cap`/`world_probes_kept`/`refuse_authored_water_past_cap` in `place_probes` with the per-cell fit, keeping today's level-wide cap where id 51 is unusable. Fold distance, ceilings, id-51 digest and pin cells into `placement_key`. Per-class tiles: water at authored edge mip 0; world at edge halved per min-blur mip with its chain; per-class mip count at serve in `ProbeCache::serve_entry`. Write relation and bounds; Build Summary bounds and bytes. AC 1–12. | integrating executor | 1, 4 | |
+| 6 | **Runtime parity slice, all-resident at pool size.** Records-and-bindings decode; slot-indexed pools per class; level-id→slot+resident map as a vertex-stage storage buffer for fluid (+1 vertex storage) and the overlay; the water table stays the fluid uniform at pool size, now `COPY_DST`; the world table and sums move to storage in the overlay's group 2; the sums pass covers resident slots of both pools; all four `array<FluidProbe, 256>` shaders and the floor march; `usable_probe_section` split (Corrections). Mode env var `POSTRETRO_REFLECTION_PROBE_STREAMING` resolving as the lightmap's does. AC 16–19, 24, 25, 36 in all-resident form. | integrating executor | 3, 5 | |
+| 7 | **Weights.** Install fade (per-slot install time, scene clock) scaling the whole stack; reflection-distance fade on glossy probe term and floor SSR, read from the section; CPU references pinned to shaders. AC 20, 21, 26 (weight half). | integrating executor | 6 | |
+| 8 | **Probe residency controller (wgpu-free).** Demand from `CellDemand`/`PathDemand` through the relation; mirror-only cells excluded; past-distance world probes never demanded; classes, fit-set-first capacity order, band trim, hysteresis and eviction after the SH controller; slot choice from free slots only; refusal-as-miss logged once. Pin-table scenarios as unit tests. AC 20, 23, 26–29 (controller half). | integrating executor | 6 | |
+| 9 | **Third resource.** Generalize `LevelReadIssuer::spawn`, `SettleReport`, `SettleSetSize`, `DrainAdmission`, `prepare_drains`, `StreamingRetirement` and `DrainRank` from two named resources to `StreamResource`-indexed (`COUNT` 3). Probe read route positional from the retained PRL; drain install honouring Install ordering; level-change drop. AC 14, 22, 23, 30, 32. | integrating executor | 8 | |
+| 10 | **Settle, capture, meter, gates.** Settle answer and timeout message; capture preload; byte meter in load line, Performance tab and capture report; grep gate; the uncapped stress-fixture load test; stream-mode parity. AC 15, 16, 31, 33–35. | integrating executor | 9 | |
+| 11 | **Preflight and review loop.** `/preflight`, `/review-panel`, `/fix-review-findings` until clean; full gate once. | integrating executor | 10 | |
+| 12 | **Measurements and manual handoff.** AC 41 Mac figures here, Windows and owner runs listed; AC 38–40 handed to the owner with fixtures and commands. | integrating executor, owner | 11 | |
+
+Tasks 3 and 4 run concurrently in isolated worktrees (disjoint files); the integrating executor merges them and runs `cargo check` and focused tests once. All other tasks run sequentially on the feature branch.

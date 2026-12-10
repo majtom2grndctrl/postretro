@@ -2,10 +2,11 @@
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces)
 
 // R is the bound probe's reflection coloured as the texel's highlight, W its
-// Fresnel x `_s` x sharpness fade x capture-shadow weight, and D_static
-// forward's static diffuse at the same pixel. On up-facing faces at the tiers
-// that run the floor layer, the `_floor` entries composite the floor layer's
-// (c x X, c) over the probe term in water's layered form. Concatenated with
+// Fresnel x `_s` x sharpness fade x the stack's install and reflection-distance
+// fades x capture-shadow weight, and D_static forward's static diffuse at the
+// same pixel. On up-facing faces at the tiers that run the floor layer, the
+// `_floor` entries composite the floor layer's (c x X, c) over the probe term
+// in water's layered form. Concatenated with
 // glossy_surface.wgsl (the camera and world-material groups and the world
 // vertex), glossy_overlay_shading.wgsl (where the fragment reflects from and
 // about which normal), material_shading.wgsl (the tint rule),
@@ -40,6 +41,9 @@ struct FluidProbeTable {
     // border, z = slot count, w = the authored colour mip the pool's mip 0
     // holds.
     tile: vec4<u32>,
+    // x = the section's reflection distance, metres, y = where its fade
+    // begins: a glossy fragment's whole stack fades to 0 across them.
+    reach: vec4<f32>,
     probes: array<FluidProbe>,
 };
 // IP rule (owner review to change, rendering_pipeline.md §7.3a): only
@@ -52,7 +56,7 @@ struct FluidProbeSums {
 @group(2) @binding(1) var<storage, read> fluid_probes: FluidProbeTable;
 @group(2) @binding(2) var fluid_probe_distance: texture_2d_array<f32>;
 @group(2) @binding(3) var<storage, read> fluid_probe_sums: FluidProbeSums;
-@group(2) @binding(4) var<storage, read> reflection_probe_slots: array<u32>;
+@group(2) @binding(4) var<storage, read> reflection_probe_slots: array<ReflectionProbeSlotEntry>;
 
 // --- Group 3: the frame's inputs: forward's static diffuse, read at the
 // fragment's own pixel, and the linear-clamp sampler the probe reads take
@@ -97,6 +101,7 @@ fn vs_main(in: GlossyVertexInput) -> GlossyVertexOutput {
     out.world_position = in.position;
     out.world_normal = oct_decode(in.normal_oct);
     out.probe = reflection_probe_slot(in.probe);
+    out.probe_fade = reflection_probe_fade(in.probe, uniforms.time);
     out.uv = in.base_uv;
     // forward.wgsl's tangent decode, statement for statement.
     let sign_bit = in.tangent_packed.y & 0x8000u;
@@ -162,6 +167,32 @@ fn glossy_composite(static_diffuse: vec3<f32>, probe: vec3<f32>, shadow: f32,
     let reflected = colour * (fresnel * (screen.rgb + probe * probe_share));
     let weight = min(fresnel * (confidence + probe_share), 1.0);
     return reflected - static_diffuse * weight;
+}
+
+// The narrowest fade band the reflection distance divides by. Mirrors
+// render-cpu `GLOSSY_REFLECTION_BAND_EPSILON`.
+const GLOSSY_REFLECTION_BAND_EPSILON: f32 = 1.0e-6;
+
+// The reflection distance's weight at a fragment `camera_distance` metres
+// from the camera, `reach` the world table's (distance, fade start): 1 up to
+// the fade start, a smoothstep down to exactly 0 at the distance, 0 past it.
+// Mirrors render-cpu `glossy_reflection_distance_fade`. IP rule (owner review
+// to change, rendering_pipeline.md §7.3a): it reads the camera-to-fragment
+// distance alone, no view or ray direction, Fresnel, s, distance tile or
+// probe colour, and it weights the stack, never choosing a technique.
+fn glossy_reflection_distance_fade(camera_distance: f32, reach: vec4<f32>) -> f32 {
+    let t = clamp((camera_distance - reach.y) / max(reach.x - reach.y,
+        GLOSSY_REFLECTION_BAND_EPSILON), 0.0, 1.0);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+// The weight on this fragment's whole reflection stack, the probe term and
+// the floor layer together: its probe's install fade times the reflection
+// distance's fade. It multiplies F, so neither layer pops in on an install or
+// crosses the distance alone. Mirrors render-cpu `glossy_stack_weight`.
+fn glossy_overlay_stack(in: GlossyVertexOutput) -> f32 {
+    return in.probe_fade * glossy_reflection_distance_fade(
+        distance(uniforms.camera_position, in.world_position), fluid_probes.reach);
 }
 
 // The texel's material at this fragment, read as forward reads it: albedo and
@@ -303,8 +334,8 @@ fn glossy_overlay_mover_covered(d_static: vec4<f32>) -> bool {
 // target and adds only work no pixel keeps (a covered pixel is rare: a mover
 // face coplanar with the glossy face).
 fn glossy_overlay_delta(in: GlossyVertexOutput, texel: GlossyTexel,
-                        surface: GlossySurface) -> vec3<f32> {
-    let fresnel = glossy_fresnel(texel, dot(surface.view, surface.outward));
+                        surface: GlossySurface, stack: f32) -> vec3<f32> {
+    let fresnel = glossy_fresnel(texel, dot(surface.view, surface.outward)) * stack;
     let probe = glossy_overlay_probe(in, surface, texel.exponent);
     let d_static = glossy_overlay_static_diffuse(in.clip_position.xy);
     if glossy_overlay_mover_covered(d_static) {
@@ -355,8 +386,8 @@ fn glossy_overlay_floor_screen(in: GlossyVertexOutput, surface: GlossySurface,
 // pixel this frame's movers cover takes nothing from either layer; at c = 0
 // it is the probe term's line exactly.
 fn glossy_overlay_floor_delta(in: GlossyVertexOutput, texel: GlossyTexel,
-                              surface: GlossySurface, pixel: bool) -> vec3<f32> {
-    let fresnel = glossy_fresnel(texel, dot(surface.view, surface.outward));
+                              surface: GlossySurface, pixel: bool, stack: f32) -> vec3<f32> {
+    let fresnel = glossy_fresnel(texel, dot(surface.view, surface.outward)) * stack;
     let probe = glossy_overlay_probe(in, surface, texel.exponent);
     let d_static = glossy_overlay_static_diffuse(in.clip_position.xy);
     if glossy_overlay_mover_covered(d_static) {
@@ -369,33 +400,37 @@ fn glossy_overlay_floor_delta(in: GlossyVertexOutput, texel: GlossyTexel,
 
 // One style's overlay addition: forward's march picks the texel (in the
 // pipeline built with it), a texel of zero weight (no `_s`, at or below the
-// sharpness floor) adds nothing and reads nothing more, and the style picks
-// where the reflection starts.
+// sharpness floor, its probe's install frame, or at or past the reflection
+// distance) adds nothing and reads nothing more, and the style picks where
+// the reflection starts.
 fn glossy_overlay_shade(in: GlossyVertexOutput, pixel: bool, march: bool,
                         normal_map: bool) -> vec3<f32> {
     let derivatives = glossy_overlay_derivatives(in);
     let depth = glossy_overlay_depth(in, derivatives, march);
     let texel = glossy_overlay_texel(depth.uv, derivatives.ddx, derivatives.ddy);
-    if texel.mask <= 0.0 {
+    let stack = glossy_overlay_stack(in);
+    if texel.mask * stack <= 0.0 {
         return vec3<f32>(0.0);
     }
     let surface = glossy_overlay_surface(in, derivatives, depth, pixel, normal_map);
-    return glossy_overlay_delta(in, texel, surface);
+    return glossy_overlay_delta(in, texel, surface, stack);
 }
 
 // `glossy_overlay_shade` at a floor tier: the floor layer joins the probe term
 // behind the same zero-weight early-out, so a texel of zero weight reads
-// neither.
+// neither, and under the same stack weight, so the floor layer fades in and
+// out with the probe term.
 fn glossy_overlay_shade_floor(in: GlossyVertexOutput, pixel: bool, march: bool,
                               normal_map: bool) -> vec3<f32> {
     let derivatives = glossy_overlay_derivatives(in);
     let depth = glossy_overlay_depth(in, derivatives, march);
     let texel = glossy_overlay_texel(depth.uv, derivatives.ddx, derivatives.ddy);
-    if texel.mask <= 0.0 {
+    let stack = glossy_overlay_stack(in);
+    if texel.mask * stack <= 0.0 {
         return vec3<f32>(0.0);
     }
     let surface = glossy_overlay_surface(in, derivatives, depth, pixel, normal_map);
-    return glossy_overlay_floor_delta(in, texel, surface, pixel);
+    return glossy_overlay_floor_delta(in, texel, surface, pixel, stack);
 }
 
 // Added over forward's colour (src x 1 + dst x 1): forward + W x (R - D_static),

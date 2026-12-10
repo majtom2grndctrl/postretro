@@ -144,6 +144,7 @@ fn pool_fragment(camera: Vec3, world_position: Vec3) -> FluidReflectionFragment 
         },
         time: 0.0,
         texels_per_pixel: 0.5,
+        probe_fade: 1.0,
     }
 }
 
@@ -175,7 +176,7 @@ fn a_slots_row_packs_its_record_at_the_stride_and_a_pools_table_starts_free() {
     let header = probe_table_header(&section, ReflectionProbeClass::Water, 2);
     let mut bytes = empty_probe_table(header, WATER_PROBE_CEILING);
     assert_eq!(bytes.len(), FLUID_PROBE_TABLE_BYTES);
-    assert_eq!(FLUID_PROBE_TABLE_BYTES, 16 + 256 * 240);
+    assert_eq!(FLUID_PROBE_TABLE_BYTES, 32 + 256 * 240);
     assert_eq!(
         probe_table_bytes(WATER_PROBE_CEILING),
         FLUID_PROBE_TABLE_BYTES
@@ -183,18 +184,24 @@ fn a_slots_row_packs_its_record_at_the_stride_and_a_pools_table_starts_free() {
     assert_eq!(world_probe_table_bytes(0), probe_table_bytes(1));
     // Install the two probes in reverse slot order, as a reuse would.
     for (slot, record) in [(1u32, &probes[0]), (0, &probes[1])] {
-        let start = 16 + slot as usize * FLUID_PROBE_STRIDE;
+        let start = FLUID_PROBE_TABLE_HEADER_BYTES + slot as usize * FLUID_PROBE_STRIDE;
         bytes[start..start + FLUID_PROBE_STRIDE]
             .copy_from_slice(bytemuck::bytes_of(&FluidProbeGpu::pack(record, slot)));
     }
 
-    let header: FluidProbeTableHeader = *bytemuck::from_bytes(&bytes[..16]);
+    let header: FluidProbeTableHeader =
+        *bytemuck::from_bytes(&bytes[..FLUID_PROBE_TABLE_HEADER_BYTES]);
     assert_eq!(header.tile_dimension, REFLECTION_PROBE_TILE_DIMENSION);
     assert_eq!(header.tile_border, REFLECTION_PROBE_TILE_BORDER);
     assert_eq!(header.slot_count, 2);
     assert_eq!(header.first_mip, 0, "water reads the authored mip 0");
+    assert_eq!(
+        (header.reflection_distance, header.reflection_fade_start),
+        (0.0, 0.0),
+        "water has no reflection distance"
+    );
     let row = |slot: usize| -> FluidProbeGpu {
-        let start = 16 + slot * FLUID_PROBE_STRIDE;
+        let start = FLUID_PROBE_TABLE_HEADER_BYTES + slot * FLUID_PROBE_STRIDE;
         *bytemuck::from_bytes(&bytes[start..start + FLUID_PROBE_STRIDE])
     };
     for (slot, record) in [(1usize, &probes[0]), (0, &probes[1])] {

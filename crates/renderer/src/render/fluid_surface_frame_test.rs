@@ -297,6 +297,7 @@ pub(super) fn expected_pixel(
         axes: FluidTexelAxes::default(),
         time: 0.0,
         texels_per_pixel: 0.0,
+        probe_fade: 1.0,
     };
     let out = reflection_fragment(
         surface,
@@ -938,6 +939,7 @@ fn reference_linear(
         axes: FluidTexelAxes::default(),
         time: 0.0,
         texels_per_pixel: 0.0,
+        probe_fade: 1.0,
     };
     let distances = distance_tiles(section);
     let out = reflection_fragment(
@@ -1947,6 +1949,7 @@ fn a_near_wall_distance_tile_samples_the_texel_the_cpu_search_looks_up() {
             axes: FluidTexelAxes::default(),
             time: 0.0,
             texels_per_pixel: 0.0,
+            probe_fade: 1.0,
         };
         let out = reflection_fragment(
             Vec4::ZERO,

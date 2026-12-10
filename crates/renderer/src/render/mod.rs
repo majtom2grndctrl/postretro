@@ -207,9 +207,13 @@ mod material_plan;
 mod model_cache;
 mod pipeline_layout;
 #[cfg(test)]
+mod reflection_probe_fade_frame_test;
+#[cfg(test)]
 mod reflection_probe_pool_frame_test;
 #[cfg(test)]
 mod reflection_probe_slot_tests;
+#[cfg(test)]
+mod reflection_probe_weights_tests;
 mod renderer_capture;
 mod renderer_debug_ui;
 mod renderer_diagnostics;

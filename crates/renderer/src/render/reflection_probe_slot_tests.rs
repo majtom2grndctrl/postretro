@@ -57,15 +57,15 @@ fn the_wgsl_slot_resolve_is_the_cpu_reference() {
         squashed(wgsl_function(SLOT_WGSL, "reflection_probe_slot")),
         "fnreflection_probe_slot(probe:u32)->u32{\
          ifprobe>=arrayLength(&reflection_probe_slots){returnFLUID_REFLECTION_NO_PROBE;}\
-         letentry=reflection_probe_slots[probe];\
+         letentry=reflection_probe_slots[probe].slot;\
          returnselect(FLUID_REFLECTION_NO_PROBE,entry&REFLECTION_PROBE_SLOT_MASK,\
          (entry&REFLECTION_PROBE_SLOT_RESIDENT)!=0u);}"
     );
     assert_eq!(
         squashed(wgsl_function(SLOTS_CPU, "resolve_probe_slot")),
-        "fnresolve_probe_slot(map:&[u32],probe:u32)->u32{\
+        "fnresolve_probe_slot(map:&[ProbeSlotEntry],probe:u32)->u32{\
          matchmap.get(probeasusize){\
-         Some(&entry)ifentry&PROBE_SLOT_RESIDENT!=0=>entry&PROBE_SLOT_MASK,\
+         Some(entry)ifentry.slot&PROBE_SLOT_RESIDENT!=0=>entry.slot&PROBE_SLOT_MASK,\
          _=>FLUID_REFLECTION_NO_PROBE,}}"
     );
 }
@@ -161,8 +161,20 @@ fn every_probe_reader_resolves_its_faces_probe_in_its_vertex_stage_alone() {
         );
         assert_eq!(
             code.matches("reflection_probe_slots").count(),
-            3,
-            "{reader}: declared, and read by the resolve alone"
+            5,
+            "{reader}: declared, and read by the resolve and the install fade alone"
+        );
+        assert!(
+            code.matches("reflection_probe_fade(").count() <= 2,
+            "{reader}: the fade is declared, and called at most once"
+        );
+        let fade_calls = code.matches("reflection_probe_fade(in.probe,").count();
+        let vertex_calls = squashed(wgsl_function(source, vertex))
+            .matches("reflection_probe_fade(in.probe,")
+            .count();
+        assert_eq!(
+            fade_calls, vertex_calls,
+            "{reader}: only its vertex stage reads the fade"
         );
     }
 }

@@ -81,6 +81,9 @@ struct FluidProbe {
 };
 struct FluidProbeTable {
     tile: vec4<u32>,
+    // The world-face class's reflection distance and fade start; 0 for
+    // water. Unread here.
+    reach: vec4<f32>,
     probes: array<FluidProbe, 256>,
 };
 // Read for the box and capture point the pixel style's cell point is held to,
@@ -88,7 +91,7 @@ struct FluidProbeTable {
 @group(3) @binding(2) var<uniform> fluid_probes: FluidProbeTable;
 // The water pool's level-id → slot map, read by vs_reflection alone, as the
 // fluid pass's vertex stage reads it.
-@group(3) @binding(5) var<storage, read> reflection_probe_slots: array<u32>;
+@group(3) @binding(5) var<storage, read> reflection_probe_slots: array<ReflectionProbeSlotEntry>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,

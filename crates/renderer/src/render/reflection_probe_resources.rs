@@ -21,7 +21,7 @@ use postretro_render_cpu::fluid_surface::reflection::{
     probe_class_tiles_usable, usable_probe_section,
 };
 use postretro_render_cpu::reflection_probe_pool::{
-    AllResidentPlan, all_resident_plan, class_ceiling,
+    AllResidentPlan, ProbeInstallMode, all_resident_plan, class_ceiling,
 };
 
 use pool::PoolShape;
@@ -164,7 +164,7 @@ impl ReflectionProbeResources {
     /// Every class's probes within its ceiling resident, installed in one
     /// pass of writes at build: each pool sized to its class's probes
     /// (`all_resident_pool_slots`), each probe's whole record written before
-    /// its map entry.
+    /// its map entry. Settled installs: all-resident mode never fades.
     fn all_resident(
         device: &GpuDevice,
         queue: &dyn QueueWrites,
@@ -186,7 +186,13 @@ impl ReflectionProbeResources {
                 },
                 Some(sums_layout),
             );
-            pool.reside(queue, section, &[], &plan.installs);
+            pool.reside(
+                queue,
+                section,
+                &[],
+                &plan.installs,
+                ProbeInstallMode::Settled,
+            );
             pool
         };
         let water = pool(ReflectionProbeClass::Water);
@@ -234,7 +240,9 @@ impl ReflectionProbeResources {
 
     /// Evict and install probes of `class`'s pool: the install/evict seam
     /// probe streaming's drain will drive (reflection-probe-streaming, Task
-    /// 9); tests drive it until then. `section` holds the records and tiles.
+    /// 9); tests drive it until then. `section` holds the records and tiles;
+    /// `mode` is the installs' fade start: `Play` from the drain in play,
+    /// `Settled` while settling.
     #[cfg(test)]
     pub(crate) fn reside(
         &mut self,
@@ -243,12 +251,13 @@ impl ReflectionProbeResources {
         class: ReflectionProbeClass,
         evict: &[u32],
         install: &[u32],
+        mode: ProbeInstallMode,
     ) -> postretro_render_cpu::reflection_probe_pool::ProbePoolBatch {
         match class {
             ReflectionProbeClass::Water => &mut self.water,
             ReflectionProbeClass::World => &mut self.world,
         }
-        .reside(queue, section, evict, install)
+        .reside(queue, section, evict, install, mode)
     }
 
     /// The sums pass's dispatches: each pool with a slot, its group and its

@@ -150,7 +150,7 @@ fn chain_over_one_bright_texel(renderer: &Renderer, hit: UVec2) -> GlossyFloorTa
     // No probe reads the map here: a one-entry, all-non-resident map.
     let map = renderer.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("floor blur test slot map"),
-        size: 4,
+        size: postretro_render_cpu::reflection_probe_pool::PROBE_SLOT_ENTRY_BYTES as u64,
         usage: wgpu::BufferUsages::STORAGE,
         mapped_at_creation: false,
     });

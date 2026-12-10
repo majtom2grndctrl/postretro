@@ -679,11 +679,10 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
         }
     ));
     let source = FLUID_WGSL;
-    assert!(
-        source.contains(
-            "@group(4) @binding(5) var<storage, read> reflection_probe_slots: array<u32>;"
-        )
-    );
+    assert!(source.contains(
+        "@group(4) @binding(5) var<storage, read> reflection_probe_slots: \
+             array<ReflectionProbeSlotEntry>;"
+    ));
     assert!(source.contains("@group(4) @binding(1) var fluid_probe_array: texture_2d_array<f32>;"));
     assert!(source.contains("@group(4) @binding(2) var<uniform> fluid_probes: FluidProbeTable;"));
     assert!(
@@ -727,6 +726,7 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
             struct_member_offsets(&module, "FluidProbeTable"),
             offsets(&[
                 ("tile", 0),
+                ("reach", 16),
                 ("probes", std::mem::size_of::<FluidProbeTableHeader>()),
             ])
         );
@@ -1794,8 +1794,8 @@ fn fluid_shade_fogs_from_the_outward_normal_and_the_reflecting_entry_returns_the
          letdims=shaded.dims;\
          lettexels_per_pixel=shaded.texels_per_pixel;\
          letreflectivity=shaded.reflectivity;\
-         if!fluid_reflection_gate(in.probe,outward,V,uniforms.light_term_mask,reflectivity){\
-         returnsurface;}\
+         if!fluid_reflection_gate(in.probe,outward,V,uniforms.light_term_mask,reflectivity)\
+         ||in.probe_fade<=0.0{returnsurface;}\
          letaxes=fluid_reflection_texel_axes(shaded.uv_dx_texels,shaded.uv_dy_texels,\
          ddx_world,ddy_world);\
          letstyle=fluid_scene.reflection_style;\
@@ -1806,7 +1806,7 @@ fn fluid_shade_fogs_from_the_outward_normal_and_the_reflecting_entry_returns_the
          letview=normalize(uniforms.camera_position-point.position);\
          letreflection=fluid_reflection_sample(in.probe,point.position,view,point.normal);\
          letband=fluid_fog_proximity(uniforms.camera_position,in.world_position,outward);\
-         letfresnel=fluid_reflection_fresnel(dot(view,outward),reflectivity)*band;\
+         letfresnel=fluid_reflection_fresnel(dot(view,outward),reflectivity)*band*in.probe_fade;\
          letscreen=fluid_reflection_screen_layer(style,in.clip_position.xy,in.uv*dims,\
          in.world_position,axes);\
          returnfluid_reflection_layered_composite(surface,reflection.capture,reflection.weight,\
@@ -2271,7 +2271,7 @@ fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
          letview=(fragment.camera-fragment.world_position).normalize_or_zero();\
          letoutward=fragment.outward.normalize();\
          if!reflection_gate(fragment.probe,outward,view,fragment.light_term_mask,\
-         fragment.reflectivity,){returnsurface;}\
+         fragment.reflectivity,)||fragment.probe_fade<=0.0{returnsurface;}\
          letprobe=&probes[fragment.probeasusize];\
          letpoint=reflection_point(fragment.style,fragment.texel_uv,fragment.world_position,\
          outward,fragment.axes,fragment.time,fragment.texels_per_pixel,\
@@ -2286,7 +2286,8 @@ fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
          letcapture=sample(probe.water_tile,reflection_tile_uv(search.lookup,tile[0],tile[1]),)\
          *reflection_ratio_from_up_sums(&sums,search.lookup);\
          letband=fog_proximity(fragment.camera,fragment.world_position,outward);\
-         letfresnel=reflection_fresnel(view.dot(outward),fragment.reflectivity)*band;\
+         letfresnel=reflection_fresnel(view.dot(outward),fragment.reflectivity)*band\
+         *fragment.probe_fade;\
          reflection_layered_composite(surface,capture,search.weight,screen,fresnel)}"
     );
 }

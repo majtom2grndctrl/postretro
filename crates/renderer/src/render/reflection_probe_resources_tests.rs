@@ -32,6 +32,7 @@ use crate::render::reflection_probe_residency::{
     REFLECTION_PROBE_WORLD_DISTANCE, REFLECTION_PROBE_WORLD_SHARE_TABLE,
     REFLECTION_PROBE_WORLD_SLOT_MAP, REFLECTION_PROBE_WORLD_SUMS, ReflectionProbeResidencyReport,
 };
+use postretro_render_cpu::reflection_probe_pool::PROBE_SLOT_ENTRY_BYTES;
 
 /// `probe_count` probes bound to the fluid faces `fluid` `(volume, face,
 /// probe)` and the id-17 faces `world` `(face, probe)`, as the compiler
@@ -128,7 +129,7 @@ fn expected_rows(section: &ReflectionProbesSection) -> [(&'static str, u64); 10]
     let (world_colour, world_distance) =
         pool(ReflectionProbeClass::World, |slots| slots.div_ceil(4) * 4);
     let world_slots = section.tile_count(ReflectionProbeClass::World);
-    let map = (section.probes.len().max(1) * 4) as u64;
+    let map = (section.probes.len().max(1) * PROBE_SLOT_ENTRY_BYTES) as u64;
     [
         (REFLECTION_PROBE_COLOUR, water_colour),
         (REFLECTION_PROBE_DISTANCE, water_distance),

@@ -255,6 +255,10 @@ pub struct FluidReflectionFragment {
     /// cell's offset is the one its albedo displays.
     pub time: f32,
     pub texels_per_pixel: f32,
+    /// The face's probe's install fade, flat from the vertex stage
+    /// (`reflection_probe_pool::resolve_probe_fade`): 1 for a settled or
+    /// all-resident probe.
+    pub probe_fade: f32,
 }
 
 /// The fragment's output as `fs_main_reflecting`'s tail computes it from
@@ -265,7 +269,10 @@ pub struct FluidReflectionFragment {
 /// search's lookup and scaled by the live-lighting ratio toward that same
 /// direction, with the screen-space layer over it
 /// ([`reflection_layered_composite`]), composited over the surface. F is the
-/// Fresnel weight times the eye's band, unshadowed: an eye within
+/// Fresnel weight times the eye's band times the probe's install fade,
+/// unshadowed: the fade scales the whole stack, probe term, screen-space
+/// layer and planar fill alike, and at 0 the fragment keeps its surface
+/// exactly as an unbound face does. An eye within
 /// [`super::fog::FLUID_FOG_BAND`] above the plane scales both layers by its
 /// height through the band, the fog's own proximity ([`fog_proximity`]),
 /// reaching 0 at the plane, so an eye bobbing there never flips the mirror.
@@ -299,7 +306,8 @@ pub fn reflection_fragment(
         view,
         fragment.light_term_mask,
         fragment.reflectivity,
-    ) {
+    ) || fragment.probe_fade <= 0.0
+    {
         return surface;
     }
     let probe = &probes[fragment.probe as usize];
@@ -338,7 +346,8 @@ pub fn reflection_fragment(
         reflection_tile_uv(search.lookup, tile[0], tile[1]),
     ) * reflection_ratio_from_up_sums(&sums, search.lookup);
     let band = fog_proximity(fragment.camera, fragment.world_position, outward);
-    let fresnel = reflection_fresnel(view.dot(outward), fragment.reflectivity) * band;
+    let fresnel =
+        reflection_fresnel(view.dot(outward), fragment.reflectivity) * band * fragment.probe_fade;
     reflection_layered_composite(surface, capture, search.weight, screen, fresnel)
 }
 

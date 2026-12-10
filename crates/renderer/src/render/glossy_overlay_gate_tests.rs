@@ -53,13 +53,24 @@ fn the_overlay_probe_layer_derives_from_the_face_binding_alone() {
         "the vertex stream"
     );
     assert!(surface.contains("@location(2)@interpolate(flat)probe:u32,"));
-    assert_eq!(surface.matches("probe").count(), 2, "declared, never read");
+    assert!(surface.contains("@location(6)@interpolate(flat)probe_fade:f32,"));
+    assert_eq!(surface.matches("probe").count(), 3, "declared, never read");
     let code = squashed(OVERLAY_WGSL);
     assert!(overlay_fn("vs_main").contains("out.probe=reflection_probe_slot(in.probe);"));
+    assert!(
+        overlay_fn("vs_main")
+            .contains("out.probe_fade=reflection_probe_fade(in.probe,uniforms.time);")
+    );
     assert_eq!(
-        code.matches("in.probe").count(),
-        4,
-        "the vertex stage's copy, the probe term's two reads and the floor layer's gate"
+        code.matches("in.probe").count() - code.matches("in.probe_fade").count(),
+        5,
+        "the vertex stage's slot and fade reads, the probe term's two reads and the floor \
+         layer's gate"
+    );
+    assert_eq!(
+        code.matches("in.probe_fade").count(),
+        1,
+        "the stack weight reads the fade, which picks no probe"
     );
     assert!(
         overlay_fn("glossy_overlay_floor_screen").contains("ifin.probe==FLUID_REFLECTION_NO_PROBE")

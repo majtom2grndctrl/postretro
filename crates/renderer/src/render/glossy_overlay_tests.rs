@@ -110,7 +110,7 @@ fn overlay_vertex_stage_repeats_forwards_invariant_clip_position() {
     for (name, declared) in [
         (
             "FluidProbeTable",
-            "structFluidProbeTable{tile:vec4<u32>,probes:array<FluidProbe>,};",
+            "structFluidProbeTable{tile:vec4<u32>,reach:vec4<f32>,probes:array<FluidProbe>,};",
         ),
         (
             "FluidProbeSums",
@@ -358,15 +358,16 @@ fn overlay_adds_the_weighted_reflection_minus_static_diffuse() {
          letderivatives=glossy_overlay_derivatives(in);\
          letdepth=glossy_overlay_depth(in,derivatives,march);\
          lettexel=glossy_overlay_texel(depth.uv,derivatives.ddx,derivatives.ddy);\
-         iftexel.mask<=0.0{returnvec3<f32>(0.0);}\
+         letstack=glossy_overlay_stack(in);\
+         iftexel.mask*stack<=0.0{returnvec3<f32>(0.0);}\
          letsurface=glossy_overlay_surface(in,derivatives,depth,pixel,normal_map);\
-         returnglossy_overlay_delta(in,texel,surface);}"
+         returnglossy_overlay_delta(in,texel,surface,stack);}"
     );
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_delta")),
         "fnglossy_overlay_delta(in:GlossyVertexOutput,texel:GlossyTexel,\
-         surface:GlossySurface)->vec3<f32>{\
-         letfresnel=glossy_fresnel(texel,dot(surface.view,surface.outward));\
+         surface:GlossySurface,stack:f32)->vec3<f32>{\
+         letfresnel=glossy_fresnel(texel,dot(surface.view,surface.outward))*stack;\
          letprobe=glossy_overlay_probe(in,surface,texel.exponent);\
          letd_static=glossy_overlay_static_diffuse(in.clip_position.xy);\
          ifglossy_overlay_mover_covered(d_static){returnvec3<f32>(0.0);}\

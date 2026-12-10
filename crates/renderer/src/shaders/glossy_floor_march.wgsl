@@ -40,7 +40,7 @@ struct GlossyFloorMarch {
 @group(3) @binding(2) var<uniform> floor_march: GlossyFloorMarch;
 // The world pool's level-id → slot map, read by vs_main alone: a face whose
 // probe is not resident takes no layer, exactly as an unbound face.
-@group(3) @binding(3) var<storage, read> reflection_probe_slots: array<u32>;
+@group(3) @binding(3) var<storage, read> reflection_probe_slots: array<ReflectionProbeSlotEntry>;
 
 // A culled vertex: outside the clip volume, so a face whose vertices all take
 // it clips away whole.
@@ -65,6 +65,7 @@ fn vs_main(in: GlossyVertexInput) -> GlossyVertexOutput {
     out.world_position = in.position;
     out.world_normal = oct_decode(in.normal_oct);
     out.probe = reflection_probe_slot(in.probe);
+    out.probe_fade = reflection_probe_fade(in.probe, uniforms.time);
     out.uv = in.base_uv;
     let sign_bit = in.tangent_packed.y & 0x8000u;
     let v_15bit = in.tangent_packed.y & 0x7FFFu;

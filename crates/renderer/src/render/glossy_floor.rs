@@ -200,7 +200,9 @@ impl GlossyFloorPass {
         // before the level's probes install takes no layer anywhere.
         let empty_slot_map = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Glossy Floor Empty Slot Map"),
-            contents: &[0; 4],
+            contents: bytemuck::bytes_of(
+                &postretro_render_cpu::reflection_probe_pool::ProbeSlotEntry::NON_RESIDENT,
+            ),
             usage: wgpu::BufferUsages::STORAGE,
         });
         let march = GlossyFloorMarchPipelines::new(device, &march_layout);

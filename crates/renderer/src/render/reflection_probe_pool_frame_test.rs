@@ -19,7 +19,7 @@ use postretro_level_format::reflection_probes::{
 };
 use postretro_render_cpu::fluid_surface::FluidSurfaceLook;
 use postretro_render_cpu::fluid_surface::reflection::volume_has_bound_face;
-use postretro_render_cpu::reflection_probe_pool::ProbeSlotMap;
+use postretro_render_cpu::reflection_probe_pool::{ProbeInstallMode, ProbeSlotEntry, ProbeSlotMap};
 
 use super::Renderer;
 use super::fluid_reflection_frame_test_fixtures::{View, mirror, pool, read_scene};
@@ -38,6 +38,7 @@ const POISON: f32 = 1.0e6;
 /// The sums' relative tolerance against the CPU reference.
 const SUMS_TOLERANCE: f32 = 1.0e-4;
 
+use ProbeInstallMode::Settled;
 use ReflectionProbeClass::{Water, World};
 
 fn floor_colour(d: Vec3, mip: u32) -> Vec3 {
@@ -53,16 +54,16 @@ fn ceiling_colour(d: Vec3, mip: u32) -> Vec3 {
 }
 
 /// Rough enough that a face blends two colour mips.
-const SOFT: RoomMaterial = RoomMaterial {
+pub(super) const SOFT: RoomMaterial = RoomMaterial {
     slot: |_, _| [255, 127, 150, 255],
     ..RoomMaterial::WHITE_SHARP
 };
 
 /// The room, its id 54 and its water.
 #[derive(Clone)]
-struct Scene {
-    room: Room,
-    section: ReflectionProbesSection,
+pub(super) struct Scene {
+    pub(super) room: Room,
+    pub(super) section: ReflectionProbesSection,
     volumes: Vec<EnvironmentVolumeRecord>,
 }
 
@@ -71,7 +72,7 @@ impl Scene {
     /// lights of a two-light roster; the floor's and wall's probes also hold
     /// a water tile at the authored edge, and the floor's binds the face of a
     /// pool over the room's middle.
-    fn mixed(authored: u32) -> Self {
+    pub(super) fn mixed(authored: u32) -> Self {
         let first = REFLECTION_PROBE_WORLD_FIRST_MIP;
         let mut room = Room::new([floor_colour, wall_colour, ceiling_colour]);
         room.tile = authored >> first;
@@ -117,7 +118,7 @@ impl Scene {
     }
 
     /// The same scene with face `face`'s world binding removed.
-    fn without_world_binding(&self, face: Face) -> Self {
+    pub(super) fn without_world_binding(&self, face: Face) -> Self {
         let mut scene = self.clone();
         scene
             .section
@@ -144,7 +145,7 @@ impl Scene {
 
     /// Install on the main thread: the room's geometry and roster, then its
     /// probes and water, `material` on every face, the pool drawn.
-    fn install(&self, renderer: &mut Renderer, material: &RoomMaterial) {
+    pub(super) fn install(&self, renderer: &mut Renderer, material: &RoomMaterial) {
         let sh = self.room.sh();
         self.room.with_geometry(&self.section, &sh, |geometry| {
             renderer
@@ -156,7 +157,8 @@ impl Scene {
         renderer.set_fluid_surface_draws(&[look_draw(0, self.look())]);
     }
 
-    /// Evict then install probes in `class`'s pool, as the drain will.
+    /// Evict then install probes in `class`'s pool, as the drain will,
+    /// installs settled.
     fn reside(
         &self,
         renderer: &mut Renderer,
@@ -164,30 +166,47 @@ impl Scene {
         evict: &[u32],
         install: &[u32],
     ) {
-        let batch = renderer.reside_reflection_probes(&self.section, class, evict, install);
+        self.reside_as(renderer, class, evict, install, Settled);
+    }
+
+    /// [`Self::reside`] with the installs' fade start `mode`.
+    pub(super) fn reside_as(
+        &self,
+        renderer: &mut Renderer,
+        class: ReflectionProbeClass,
+        evict: &[u32],
+        install: &[u32],
+        mode: ProbeInstallMode,
+    ) {
+        let batch = renderer.reside_reflection_probes(&self.section, class, evict, install, mode);
         assert!(batch.refused.is_empty(), "{class}: {:?}", batch.refused);
     }
 }
 
 /// A frame's presented bytes and its HDR scene colour.
-struct Frame {
-    pixels: Vec<u8>,
-    scene: Vec<Vec3>,
+pub(super) struct Frame {
+    pub(super) pixels: Vec<u8>,
+    pub(super) scene: Vec<Vec3>,
 }
 
 fn frame(renderer: &mut Renderer, view: View) -> Frame {
-    let pixels = frame_at(renderer, view, T);
+    frame_at_time(renderer, view, T)
+}
+
+/// A frame drawn at scene clock `time`.
+pub(super) fn frame_at_time(renderer: &mut Renderer, view: View, time: f32) -> Frame {
+    let pixels = frame_at(renderer, view, time);
     Frame {
         pixels,
         scene: read_scene(renderer).colour,
     }
 }
 
-fn differing(a: &Frame, b: &Frame) -> usize {
+pub(super) fn differing(a: &Frame, b: &Frame) -> usize {
     a.scene.iter().zip(&b.scene).filter(|(a, b)| a != b).count()
 }
 
-fn assert_identical(a: &Frame, b: &Frame, case: &str) {
+pub(super) fn assert_identical(a: &Frame, b: &Frame, case: &str) {
     assert_eq!(differing(a, b), 0, "{case}: HDR scene pixels differ");
     assert!(a.pixels == b.pixels, "{case}: presented frames differ");
 }
@@ -202,7 +221,7 @@ fn slots(renderer: &Renderer, class: ReflectionProbeClass) -> ProbeSlotMap {
 }
 
 /// `buffer`'s bytes as the GPU holds them.
-fn read_buffer(renderer: &Renderer, buffer: &wgpu::Buffer) -> Vec<u8> {
+pub(super) fn read_buffer(renderer: &Renderer, buffer: &wgpu::Buffer) -> Vec<u8> {
     let size = buffer.size();
     let staging = renderer.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Probe pool proof readback"),
@@ -235,7 +254,11 @@ fn read_buffer(renderer: &Renderer, buffer: &wgpu::Buffer) -> Vec<u8> {
 }
 
 /// `class`'s pool buffer `index` (table, sums, map).
-fn pool_buffer(renderer: &Renderer, class: ReflectionProbeClass, index: usize) -> wgpu::Buffer {
+pub(super) fn pool_buffer(
+    renderer: &Renderer,
+    class: ReflectionProbeClass,
+    index: usize,
+) -> wgpu::Buffer {
     wgpu::Buffer::clone(
         renderer
             .reflection_probes()
@@ -311,12 +334,8 @@ fn assert_sums_by_slot(
 
 /// Assert `class`'s map buffer holds exactly the CPU slot map's entries.
 fn assert_map_matches(renderer: &Renderer, class: ReflectionProbeClass) {
-    let gpu: Vec<u32> = read_buffer(renderer, &pool_buffer(renderer, class, 2))
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|word| u32::from_le_bytes(*word))
-        .collect();
+    let bytes = read_buffer(renderer, &pool_buffer(renderer, class, 2));
+    let gpu: &[ProbeSlotEntry] = bytemuck::cast_slice(&bytes);
     let map = slots(renderer, class);
     assert_eq!(&gpu[..map.entries().len()], map.entries(), "{class} map");
 }

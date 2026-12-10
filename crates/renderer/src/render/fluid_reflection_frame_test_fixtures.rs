@@ -741,6 +741,7 @@ impl Reference<'_> {
             time: CAPTURE_TIME,
             // Every proof cell spans pixels, below the fade threshold.
             texels_per_pixel: 0.0,
+            probe_fade: 1.0,
         }
     }
 

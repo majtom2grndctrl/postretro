@@ -67,6 +67,9 @@ struct FluidProbeTable {
     // x = tile dimension, y = tile border, z = the pool's slot count, w = the
     // first authored mip.
     tile: vec4<u32>,
+    // The world-face class's reflection distance and fade start; 0 for
+    // water. Unread here.
+    reach: vec4<f32>,
     probes: array<FluidProbe>,
 };
 struct FluidProbeSums {

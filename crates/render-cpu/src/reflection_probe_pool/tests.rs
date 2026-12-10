@@ -13,6 +13,15 @@ use postretro_level_format::reflection_probes::{
 
 use super::*;
 use crate::fluid_surface::reflection::FLUID_REFLECTION_NO_PROBE;
+use ProbeInstallMode::Settled;
+
+/// The `SetEntry` a settled install of `probe` into `slot` writes.
+fn set_entry(probe: u32, slot: u32) -> ProbePoolWrite {
+    ProbePoolWrite::SetEntry {
+        probe,
+        entry: ProbeSlotEntry::resident(slot, PROBE_INSTALL_SETTLED_TIME),
+    }
+}
 
 /// What the GPU holds after some prefix of a batch's writes: each slot's
 /// tiles and row, by the probe written there, and the map.
@@ -20,7 +29,7 @@ use crate::fluid_surface::reflection::FLUID_REFLECTION_NO_PROBE;
 struct Gpu {
     tiles: Vec<Option<u32>>,
     rows: Vec<Option<u32>>,
-    map: Vec<u32>,
+    map: Vec<ProbeSlotEntry>,
 }
 
 impl Gpu {
@@ -28,19 +37,19 @@ impl Gpu {
         Self {
             tiles: vec![None; slots],
             rows: vec![None; slots],
-            map: vec![PROBE_SLOT_NON_RESIDENT; probes],
+            map: vec![ProbeSlotEntry::NON_RESIDENT; probes],
         }
     }
 
     fn apply(&mut self, write: ProbePoolWrite) {
         match write {
-            ProbePoolWrite::ClearEntry { probe } => self.map[probe as usize] = 0,
+            ProbePoolWrite::ClearEntry { probe } => {
+                self.map[probe as usize] = ProbeSlotEntry::NON_RESIDENT
+            }
             ProbePoolWrite::FreeRow { slot } => self.rows[slot as usize] = None,
             ProbePoolWrite::Tiles { probe, slot } => self.tiles[slot as usize] = Some(probe),
             ProbePoolWrite::Row { probe, slot } => self.rows[slot as usize] = Some(probe),
-            ProbePoolWrite::SetEntry { probe, slot } => {
-                self.map[probe as usize] = probe_slot_entry(slot)
-            }
+            ProbePoolWrite::SetEntry { probe, entry } => self.map[probe as usize] = entry,
         }
     }
 
@@ -86,7 +95,7 @@ fn apply_checked(gpu: &mut Gpu, batch: &ProbePoolBatch) {
 #[test]
 fn an_install_takes_the_lowest_free_slot_and_a_full_pool_refuses() {
     let mut pool = ProbeSlotMap::new(8, 3);
-    let batch = pool.plan(&[], &[5, 2, 7]);
+    let batch = pool.plan(&[], &[5, 2, 7], Settled);
     assert!(batch.refused.is_empty());
     assert_eq!(pool.slot_of(5), Some(0));
     assert_eq!(pool.slot_of(2), Some(1));
@@ -97,11 +106,11 @@ fn an_install_takes_the_lowest_free_slot_and_a_full_pool_refuses() {
         [
             ProbePoolWrite::Tiles { probe: 5, slot: 0 },
             ProbePoolWrite::Row { probe: 5, slot: 0 },
-            ProbePoolWrite::SetEntry { probe: 5, slot: 0 },
+            set_entry(5, 0),
         ]
     );
 
-    let full = pool.plan(&[], &[1, 5, 99]);
+    let full = pool.plan(&[], &[1, 5, 99], Settled);
     assert_eq!(
         full.refused,
         [1],
@@ -109,7 +118,7 @@ fn an_install_takes_the_lowest_free_slot_and_a_full_pool_refuses() {
     );
     assert!(full.writes.is_empty());
 
-    let reuse = pool.plan(&[2], &[1]);
+    let reuse = pool.plan(&[2], &[1], Settled);
     assert_eq!(pool.slot_of(2), None);
     assert_eq!(
         pool.slot_of(1),
@@ -123,22 +132,22 @@ fn an_install_takes_the_lowest_free_slot_and_a_full_pool_refuses() {
             ProbePoolWrite::FreeRow { slot: 1 },
             ProbePoolWrite::Tiles { probe: 1, slot: 1 },
             ProbePoolWrite::Row { probe: 1, slot: 1 },
-            ProbePoolWrite::SetEntry { probe: 1, slot: 1 },
+            set_entry(1, 1),
         ]
     );
     assert_eq!(pool.holder(1), Some(1));
-    assert_eq!(pool.entries()[2], PROBE_SLOT_NON_RESIDENT);
-    assert_eq!(pool.entries()[1], PROBE_SLOT_RESIDENT | 1);
+    assert_eq!(pool.entries()[2], ProbeSlotEntry::NON_RESIDENT);
+    assert_eq!(pool.entries()[1].slot, PROBE_SLOT_RESIDENT | 1);
 
     // The same free set gives the same slot, whichever probe asks.
     let mut a = ProbeSlotMap::new(8, 4);
     let mut b = ProbeSlotMap::new(8, 4);
-    a.plan(&[], &[0, 1, 2]);
-    b.plan(&[], &[6, 4, 3]);
-    a.plan(&[1], &[]);
-    b.plan(&[4], &[]);
-    a.plan(&[], &[7]);
-    b.plan(&[], &[0]);
+    a.plan(&[], &[0, 1, 2], Settled);
+    b.plan(&[], &[6, 4, 3], Settled);
+    a.plan(&[1], &[], Settled);
+    b.plan(&[4], &[], Settled);
+    a.plan(&[], &[7], Settled);
+    b.plan(&[], &[0], Settled);
     assert_eq!(a.slot_of(7), b.slot_of(0));
 }
 
@@ -166,7 +175,7 @@ fn no_split_of_a_batch_lets_an_entry_name_another_probes_slot() {
         let install: Vec<u32> = (0..1 + next() % 4)
             .map(|_| next() % probes as u32)
             .collect();
-        let batch = pool.plan(&evict, &install);
+        let batch = pool.plan(&evict, &install, Settled);
         apply_checked(&mut gpu, &batch);
         assert_eq!(gpu.map, pool.entries(), "the planned map is what lands");
     }
@@ -178,9 +187,9 @@ fn no_split_of_a_batch_lets_an_entry_name_another_probes_slot() {
 #[test]
 fn a_map_entry_resolves_to_its_slot_only_while_resident() {
     let map = [
-        probe_slot_entry(3),
-        PROBE_SLOT_NON_RESIDENT,
-        probe_slot_entry(0),
+        ProbeSlotEntry::resident(3, 0.0),
+        ProbeSlotEntry::NON_RESIDENT,
+        ProbeSlotEntry::resident(0, 0.0),
     ];
     assert_eq!(resolve_probe_slot(&map, 0), 3);
     assert_eq!(resolve_probe_slot(&map, 2), 0, "slot 0 is a resident slot");

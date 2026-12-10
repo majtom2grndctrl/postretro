@@ -113,10 +113,10 @@ fn the_floor_march_is_waters_and_binds_no_probe_quantity() {
     // Its one storage binding is the world pool's slot map, which the
     // vertex stage resolves a face's probe through: no probe quantity.
     assert_eq!(composed.matches("var<storage").count(), 1);
-    assert!(
-        composed
-            .contains("@group(3)@binding(3)var<storage,read>reflection_probe_slots:array<u32>;")
-    );
+    assert!(composed.contains(
+        "@group(3)@binding(3)var<storage,read>reflection_probe_slots:\
+                       array<ReflectionProbeSlotEntry>;"
+    ));
     for forbidden in [
         "fluid_probe",
         "fluid_probes",
@@ -562,11 +562,13 @@ fn the_floor_composite_is_the_layered_form_behind_both_early_outs() {
         shade
             .replace("fnglossy_overlay_shade(", "fnglossy_overlay_shade_floor(")
             .replace(
-                "returnglossy_overlay_delta(in,texel,surface);",
-                "returnglossy_overlay_floor_delta(in,texel,surface,pixel);"
+                "returnglossy_overlay_delta(in,texel,surface,stack);",
+                "returnglossy_overlay_floor_delta(in,texel,surface,pixel,stack);"
             )
     );
-    assert!(floor_shade.contains("iftexel.mask<=0.0{returnvec3<f32>(0.0);}"));
+    assert!(floor_shade.contains(
+        "letstack=glossy_overlay_stack(in);iftexel.mask*stack<=0.0{returnvec3<f32>(0.0);}"
+    ));
     let delta = squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_delta"));
     let floor_delta = squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_floor_delta"));
     assert_eq!(
@@ -574,9 +576,9 @@ fn the_floor_composite_is_the_layered_form_behind_both_early_outs() {
         delta
             .replace(
                 "fnglossy_overlay_delta(in:GlossyVertexOutput,texel:GlossyTexel,\
-                 surface:GlossySurface)",
+                 surface:GlossySurface,stack:f32)",
                 "fnglossy_overlay_floor_delta(in:GlossyVertexOutput,texel:GlossyTexel,\
-                 surface:GlossySurface,pixel:bool)"
+                 surface:GlossySurface,pixel:bool,stack:f32)"
             )
             .replace(
                 "returnglossy_composite(d_static.rgb,probe.capture,probe.weight,vec4<f32>(0.0),",

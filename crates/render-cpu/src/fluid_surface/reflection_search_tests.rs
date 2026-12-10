@@ -1061,6 +1061,7 @@ fn smooth_fragment(camera: Vec3, world_position: Vec3) -> FluidReflectionFragmen
         },
         time: 0.0,
         texels_per_pixel: 0.5,
+        probe_fade: 1.0,
     }
 }
 

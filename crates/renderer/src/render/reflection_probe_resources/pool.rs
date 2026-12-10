@@ -1,6 +1,8 @@
 // One class's probe pool: its slot-indexed colour and distance arrays, share table and sums, its flat level-id → slot map, and the writes that install or evict a probe's whole record.
 // See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.3a
 
+use bytemuck::Zeroable;
+
 use crate::render::gpu_create::GpuCreate;
 use crate::render::queue_writes::QueueWrites;
 use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
@@ -15,8 +17,8 @@ use postretro_render_cpu::fluid_surface::reflection::{
     FluidProbeTableHeader, empty_probe_table, probe_table_header, world_probe_sums_bytes,
 };
 use postretro_render_cpu::reflection_probe_pool::{
-    PROBE_SLOT_NON_RESIDENT, ProbePoolBatch, ProbePoolWrite, ProbeSlotMap, probe_slot_entry,
-    world_layer_edge, world_pool_layers, world_slot_layer, world_slot_origin,
+    PROBE_SLOT_ENTRY_BYTES, ProbeInstallMode, ProbePoolBatch, ProbePoolWrite, ProbeSlotEntry,
+    ProbeSlotMap, world_layer_edge, world_pool_layers, world_slot_layer, world_slot_origin,
 };
 
 use super::labels::ClassLabels;
@@ -25,8 +27,8 @@ use crate::render::residency::{
 };
 use postretro_level_format::SectionId;
 
-/// Bytes of one map entry: a `u32` per level probe.
-const MAP_ENTRY_BYTES: u64 = 4;
+/// Bytes of one map entry: a slot word and an install time per level probe.
+const MAP_ENTRY_BYTES: u64 = PROBE_SLOT_ENTRY_BYTES as u64;
 
 /// One class's pool. A pool of no slot binds 1×1 one-layer zero arrays, a
 /// free table, zeroed sums and an all-non-resident map, which no face reads
@@ -45,8 +47,9 @@ pub(crate) struct ProbePool {
     /// with a probe-term draw. Water: one uniform at the water ceiling; world:
     /// storage sized to the pool. Never a table or a tile.
     sums: GpuBuffer,
-    /// One entry per level probe: `RESIDENT | slot`, or 0. Readers resolve
-    /// it in their vertex stage, from the face's binding alone.
+    /// One entry per level probe: `RESIDENT | slot` and its install time, or
+    /// zero. Readers resolve it in their vertex stage, from the face's
+    /// binding alone, and the reflecting readers take its install fade there.
     map: GpuBuffer,
     slots: ProbeSlotMap,
     /// The class's tile edge and colour mips, the layout every slot shares.
@@ -131,15 +134,9 @@ impl ProbePool {
         let slots = if tiles.is_some() { slots } else { 0 };
         let colour_view = array_view(&colour, labels.colour);
         let distance_view = array_view(&distance, labels.distance);
-        let header = section.map_or(
-            FluidProbeTableHeader {
-                tile_dimension: 0,
-                tile_border: 0,
-                slot_count: 0,
-                first_mip: 0,
-            },
-            |section| probe_table_header(section, class, slots),
-        );
+        let header = section.map_or(FluidProbeTableHeader::zeroed(), |section| {
+            probe_table_header(section, class, slots)
+        });
         let (rows, table_usage, sums_bytes, sums_usage) = match class {
             ReflectionProbeClass::Water => (
                 WATER_PROBE_CEILING,
@@ -211,15 +208,18 @@ impl ProbePool {
     /// order through `queue`: an eviction's map entry clears before its slot
     /// is reused, and an install's entry is set after its whole record (every
     /// tile at every mip, the distance tile and the row) in the same
-    /// submission or a later one. `section` holds the records and tiles.
+    /// submission or a later one, carrying `mode`'s install time in the same
+    /// write, so the install fade starts in the submission that makes the
+    /// probe readable. `section` holds the records and tiles.
     pub(crate) fn reside(
         &mut self,
         queue: &dyn QueueWrites,
         section: &ReflectionProbesSection,
         evict: &[u32],
         install: &[u32],
+        mode: ProbeInstallMode,
     ) -> ProbePoolBatch {
-        let batch = self.slots.plan(evict, install);
+        let batch = self.slots.plan(evict, install, mode);
         for &write in &batch.writes {
             self.issue(queue, section, write);
         }
@@ -234,7 +234,7 @@ impl ProbePool {
     ) {
         match write {
             ProbePoolWrite::ClearEntry { probe } => {
-                self.write_entry(queue, probe, PROBE_SLOT_NON_RESIDENT)
+                self.write_entry(queue, probe, ProbeSlotEntry::NON_RESIDENT)
             }
             ProbePoolWrite::FreeRow { slot } => queue.write_buffer(
                 &self.table,
@@ -247,17 +247,15 @@ impl ProbePool {
                 row_offset(slot),
                 bytemuck::bytes_of(&FluidProbeGpu::pack(&section.probes[probe as usize], slot)),
             ),
-            ProbePoolWrite::SetEntry { probe, slot } => {
-                self.write_entry(queue, probe, probe_slot_entry(slot))
-            }
+            ProbePoolWrite::SetEntry { probe, entry } => self.write_entry(queue, probe, entry),
         }
     }
 
-    fn write_entry(&self, queue: &dyn QueueWrites, probe: u32, entry: u32) {
+    fn write_entry(&self, queue: &dyn QueueWrites, probe: u32, entry: ProbeSlotEntry) {
         queue.write_buffer(
             &self.map,
             u64::from(probe) * MAP_ENTRY_BYTES,
-            &entry.to_le_bytes(),
+            bytemuck::bytes_of(&entry),
         );
     }
 

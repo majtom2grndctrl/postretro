@@ -94,6 +94,7 @@ fn fragment(style: u32, world: Vec3, dx: Vec3, dy: Vec3, time: f32) -> FluidRefl
         axes: reflection_texel_axes(texel_step(dx), texel_step(dy), dx, dy),
         time,
         texels_per_pixel: NEAR_FOOTPRINT,
+        probe_fade: 1.0,
     }
 }
 

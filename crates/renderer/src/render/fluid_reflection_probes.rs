@@ -14,6 +14,7 @@ use postretro_render_cpu::fluid_surface::reflection::{
 
 use crate::render::reflection_probe_resources::ReflectionProbeResources;
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
+use postretro_render_cpu::reflection_probe_pool::PROBE_SLOT_ENTRY_BYTES;
 
 /// Group 4 binding of the water pool's probe array: one capture tile per
 /// slot's layer, mip 0 alone.
@@ -65,7 +66,8 @@ fn uniform_entry(
     }
 }
 
-/// The water pool's level-id → slot map entry, VERTEX-only.
+/// A pool's level-id → slot map entry, VERTEX-only: one slot word and
+/// install time per level probe (`ProbeSlotEntry`).
 pub(crate) fn probe_slot_map_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
@@ -73,7 +75,7 @@ pub(crate) fn probe_slot_map_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
-            min_binding_size: NonZeroU64::new(4),
+            min_binding_size: NonZeroU64::new(PROBE_SLOT_ENTRY_BYTES as u64),
         },
         count: None,
     }

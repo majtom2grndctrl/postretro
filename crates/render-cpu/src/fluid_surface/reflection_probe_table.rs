@@ -3,9 +3,10 @@
 
 use bytemuck::{Pod, Zeroable};
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_TILE,
-    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass, ReflectionProbeLightShare,
-    ReflectionProbeRecord, ReflectionProbesSection, WATER_PROBE_CEILING,
+    REFLECTION_DISTANCE_FADE_START_FRACTION, REFLECTION_PROBE_LIGHTS_PER_PROBE,
+    REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_TILE, REFLECTION_PROBE_WORLD_FIRST_MIP,
+    ReflectionProbeClass, ReflectionProbeLightShare, ReflectionProbeRecord,
+    ReflectionProbesSection, WATER_PROBE_CEILING,
 };
 
 /// u32 words of one share entry's lobe shares, padded to whole `vec4<u32>`.
@@ -42,8 +43,9 @@ pub struct FluidProbeGpu {
     pub lights: [FluidProbeLightGpu; REFLECTION_PROBE_LIGHTS_PER_PROBE],
 }
 
-/// The table's leading `vec4<u32>`: the tile layout every probe of its
-/// class shares.
+/// The table's two leading `vec4`s: `tile`, the tile layout every probe of
+/// its class shares, then `reach`, the reflection distance its faces' stack
+/// fades out across.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct FluidProbeTableHeader {
@@ -56,6 +58,14 @@ pub struct FluidProbeTableHeader {
     /// minimum blur for the world-face class, whose blur selection runs
     /// against the authored mip 0 and reads this many mips lower.
     pub first_mip: u32,
+    /// The world-face class: the section header's reflection distance,
+    /// metres, where a glossy face's probe and floor screen-space weight
+    /// reaches 0. Water has none and holds 0, which no water reader reads.
+    pub reflection_distance: f32,
+    /// The world-face class: where that fade begins, the distance times
+    /// `REFLECTION_DISTANCE_FADE_START_FRACTION`; 0 for water.
+    pub reflection_fade_start: f32,
+    pub _pad: [u32; 2],
 }
 
 /// Byte stride of one [`FluidProbeLightGpu`].
@@ -63,7 +73,7 @@ pub const FLUID_PROBE_LIGHT_STRIDE: usize = 48;
 /// Byte stride of one [`FluidProbeGpu`].
 pub const FLUID_PROBE_STRIDE: usize = 240;
 /// Byte size of the table's header.
-pub const FLUID_PROBE_TABLE_HEADER_BYTES: usize = 16;
+pub const FLUID_PROBE_TABLE_HEADER_BYTES: usize = 32;
 /// The water pool's share table, laid out at the water ceiling and indexed
 /// by water slot: one uniform binding, a row written per install.
 pub const FLUID_PROBE_TABLE_BYTES: usize =
@@ -141,17 +151,29 @@ pub fn probe_class_first_mip(class: ReflectionProbeClass) -> u32 {
 }
 
 /// `class`'s table header over a pool of `slot_count` slots of `section`'s
-/// tiles.
+/// tiles. The world-face class carries the section header's reflection
+/// distance and its fade start, so a level draws at the distance it was
+/// fitted at; water never gains one.
 pub fn probe_table_header(
     section: &ReflectionProbesSection,
     class: ReflectionProbeClass,
     slot_count: usize,
 ) -> FluidProbeTableHeader {
+    let (reflection_distance, reflection_fade_start) = match class {
+        ReflectionProbeClass::Water => (0.0, 0.0),
+        ReflectionProbeClass::World => (
+            section.reflection_distance,
+            section.reflection_distance * REFLECTION_DISTANCE_FADE_START_FRACTION,
+        ),
+    };
     FluidProbeTableHeader {
         tile_dimension: section.class_tiles(class).tile_dimension,
         tile_border: section.tile_border,
         slot_count: slot_count as u32,
         first_mip: probe_class_first_mip(class),
+        reflection_distance,
+        reflection_fade_start,
+        _pad: [0; 2],
     }
 }
 

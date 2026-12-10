@@ -113,10 +113,12 @@ All at maximum lead; the worst camera cell's fit set, and the bound-sized pool �
 | `stress-warren-lit-glossy` | 0 / 1414 / 0 | 256 | — | 40 / 45 / 45 / 63 / 69 / 188 | 0.74 / 11.87 MiB |
 | private `showcase` (largest; glossy) | 13 / 1891 / 13 | 256 | 18 | 221 / 270 / 350 / 538 / 676 / 1351 | 5.70 / 91.25 MiB |
 | private `kit_gallery_low` (vista) | 0 / 426 / 0 | 256 | — | 107 / 115 / 115 / 136 / 137 / 426 | 1.87 / 30.00 MiB |
+| `reflection-lake-test` (owner-requested) | 1 / 0 / 0 | 1 | 1 | — (no glossy material) | — |
 
 - **Water** fits 256 everywhere. Its worst cell is 101, on the stress map, which keeps all 696 water probes against today's 256. The water pool there is 127 slots: 5.95 MiB at 128, 95.25 MiB at 512.
 - **World** passes 256 only on the showcase: one cell at 12 m, 15 cells at 16 m, 135 at 24 m, 331 at 32 m. A world ceiling of 1024 holds every map at every finite distance tried.
 - **No distance:** the vista map's sets are the whole map (357 of 363 cells over 256), as predicted. Any finite distance cuts its worst cell to 137 or fewer.
+- **Lake:** one water probe binds the whole lake, over 50 m across. Its relation spans 11 cells, so every one of the 86 camera cells' water sets holds it. It has no world-face probe, so it says nothing about the reflection distance. Water has none.
 - **Default lead:** 16 m changes little against maximum lead. The largest change is the showcase at ∞ (1282 against 1351).
 - **Build to placement, cold:** env-volumes 75 min at 16 workers (it resumed a partial cache); showcase 11.5 min; kit_gallery_low 20 min; lit-glossy 3 min (cache resumed). The census itself runs in under a second.
 

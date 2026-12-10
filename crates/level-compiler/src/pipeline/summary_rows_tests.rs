@@ -1,5 +1,6 @@
 // The Build Summary's rows on real builds: the SH rows, Packing's sub-rows,
-// top-level rows that never overlap, and a residual within its bound.
+// top-level rows that never overlap, and, run alone, a residual within its
+// bound.
 // See: context/lib/build_pipeline.md §Progress reporting, controls, and logging
 
 use std::path::Path;
@@ -173,12 +174,37 @@ fn assert_summary_structure(name: &str, built: &Built) {
     let residual = summary
         .residual()
         .unwrap_or_else(|| panic!("{name}: the top-level rows sum past Total: {shape:#?}"));
-    assert!(
-        residual <= SUMMARY_RESIDUAL_BOUND,
-        "{name}: residual {residual:?} over {SUMMARY_RESIDUAL_BOUND:?}: {shape:#?}"
-    );
     eprintln!("{name}: residual {residual:?} of {:?}", summary.total);
 }
+
+/// Assert `built`'s residual is within [`SUMMARY_RESIDUAL_BOUND`]. The
+/// residual is wall time between stages, so a loaded machine stretches it:
+/// only the run-alone test below holds the bound.
+fn assert_residual_within_bound(name: &str, built: &Built) {
+    let summary = &built.summary;
+    let residual = summary
+        .residual()
+        .unwrap_or_else(|| panic!("{name}: the top-level rows sum past Total"));
+    assert!(
+        residual <= SUMMARY_RESIDUAL_BOUND,
+        "{name}: residual {residual:?} over {SUMMARY_RESIDUAL_BOUND:?}: {:#?}",
+        summary.timings
+    );
+}
+
+/// The mover room's map text: a probe grid, a lit room and one mover.
+fn write_mover_room(root: &Path) -> std::path::PathBuf {
+    write_textures(root);
+    write_texture(root, "lift", [40, 160, 40]);
+    std::fs::create_dir_all(root.join("maps")).unwrap();
+    let map = root.join("maps/mover_room.map");
+    let text =
+        without_fluid(room_map(Appearance::RedWall, true, true)) + &mover_entity("bounce/lift");
+    std::fs::write(&map, text).unwrap();
+    map
+}
+
+const MOVER_ROOM_FLAGS: [&str; 4] = ["--sh-probe-spacing", "2", "--lightmap-density", "0.25"];
 
 // Y3 on the fixture with a probe grid and a mover, cold and as a warm
 // no-op over the cold build's cache: the Mover Pose Light row stays its
@@ -186,14 +212,8 @@ fn assert_summary_structure(name: &str, built: &Built) {
 #[test]
 fn a_mover_room_summary_partitions_total_cold_and_warm() {
     let root = tempfile::tempdir().unwrap();
-    write_textures(root.path());
-    write_texture(root.path(), "lift", [40, 160, 40]);
-    std::fs::create_dir_all(root.path().join("maps")).unwrap();
-    let map = root.path().join("maps/mover_room.map");
-    let text =
-        without_fluid(room_map(Appearance::RedWall, true, true)) + &mover_entity("bounce/lift");
-    std::fs::write(&map, text).unwrap();
-    let flags = ["--sh-probe-spacing", "2", "--lightmap-density", "0.25"];
+    let map = write_mover_room(root.path());
+    let flags = MOVER_ROOM_FLAGS;
     let cache = root.path().join("cache");
 
     for (name, cache_dir) in [
@@ -230,5 +250,28 @@ fn gate_fixture_summaries_partition_total() {
             &[],
         );
         assert_summary_structure(name, &built);
+    }
+}
+
+// Y3's residual bound, on the mover room cold and the gate subset. The
+// residual is wall time, which other work on the machine stretches, so this
+// runs on demand and alone:
+// `cargo test -p postretro-level-compiler --bin prl-build summary_residual -- --ignored`.
+#[test]
+#[ignore = "wall-clock bound: run alone"]
+fn summary_residual_stays_within_its_bound() {
+    let root = tempfile::tempdir().unwrap();
+    let map = write_mover_room(root.path());
+    let built = compile(&map, root.path(), None, &MOVER_ROOM_FLAGS);
+    assert_residual_within_bound("mover room cold", &built);
+    for name in ["area-light-panel", "test_animated_weight_maps_single"] {
+        let out = tempfile::tempdir().unwrap();
+        let built = compile(
+            &crate::fixture_pipeline::fixture_path(name),
+            out.path(),
+            None,
+            &[],
+        );
+        assert_residual_within_bound(name, &built);
     }
 }

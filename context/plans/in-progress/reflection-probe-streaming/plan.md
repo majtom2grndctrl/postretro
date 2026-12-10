@@ -187,7 +187,7 @@ Final gate at 1196ff77c: fmt, clippy (default and `dev-tools,capture` all target
 | 38 | Reflection distance walk shows no perceptible pop | owner, in-engine | manual | outstanding: owner, in-engine |
 | 39 | Glossy look A/B at 128 and 512 vs bake-optimisation build | stills + report; owner judges | manual | outstanding: owner, stills A/B |
 | 40 | Interior walks no pop; teleport fades in, never wrong | owner, in-engine | manual | outstanding: owner, in-engine |
-| 41 | Measurements per §Resource bounds (bytes, drain, GPU-time delta, stage time) | Mac runs here; 1660 Super run on Windows; 5300M Metal System Trace by owner | manual | Mac figures and 1660 Super figures: see Measurements. Streaming adds no GPU time beyond noise on DX12 or Vulkan. Outstanding: the 5300M Metal System Trace (owner) and a 1660 fluid-pass figure |
+| 41 | Measurements per §Resource bounds (bytes, drain, GPU-time delta, stage time) | Mac runs here; 1660 Super run on Windows; 5300M Metal System Trace by owner | manual | Mac figures and 1660 Super figures: see Measurements. Streaming adds no GPU time beyond noise on DX12 or Vulkan. Outstanding: the 5300M Metal System Trace, being taken here |
 
 ## Tasks
 
@@ -276,6 +276,20 @@ Session-side CPU is at most about 1.2–1.6 ms per frame, and the renderer uploa
   - DX12 runs about 22% slower than Vulkan on the overlay and about 31% slower on forward, in both modes. That is a backend gap, not an effect of streaming.
   - The probe family's total bytes at this pose are 35.5 MB streamed against 41.4 MB all-resident.
   - The map has no water, so this pose measures no fluid pass.
+- **Fluid GPU-time delta, 1660 Super, `reflection-probes-test`** (3 water probes in 3 slots, so all-resident holds everything). Pose: the start spot at engine (−1.4224, 1.4224, −6.5024), yaw 90, pitch −15, 1080p. Same protocol as above; ms.
+
+| Pass | Vulkan stream | Vulkan all-resident | DX12 stream | DX12 all-resident |
+|---|---|---|---|---|
+| fluid_surface | 0.1521 / 0.1525 | 0.1523 / 0.1527 | 0.1805 / 0.1808 | 0.1807 / 0.1810 |
+| fluid_reflection | 0.5234 / 0.5303 | 0.5244 / 0.5294 | 0.5529 / 0.5578 | 0.5531 / 0.5613 |
+| fluid_reflection_sums | 0.0087 / 0.0088 | 0.0087 / 0.0088 | 0.0078 / 0.0078 | 0.0077 / 0.0078 |
+| forward | 2.2831 / 2.2929 | 2.2856 / 2.2909 | 3.3430 / 3.3506 | 3.3441 / 3.3571 |
+
+  No fluid pass shows a stream-vs-all-resident delta on either backend; every difference is 0.001 ms or less.
+- **Windows full test run at 9fb80af9e:** 20,386 passed, 9 failed, 187 ignored. Two of the failures are this branch's:
+  - `renderer_allocations_all_have_ledger_rows`: the glossy floor's "Empty Slot Map" buffer has no live ledger row. That test skips on Metal, which gives no allocator report, so the Mac never ran it. To fix.
+  - `mover_sections_match_parent_goldens`, closet low cold: the Windows hash differs from the v4 golden recaptured on the Mac. Under investigation for cross-platform probe-encode determinism.
+  - The other seven are pre-existing or environmental: path-separator allowlists in three gate tests, a TrenchBroom-running check, the Windows README variant, and a 6-ULP specular float compare.
 
 ### Outstanding
 - 1660 Super fluid-pass and overlay GPU-time delta, stream against all-resident (Windows, `POSTRETRO_GPU_TIMING=1`).

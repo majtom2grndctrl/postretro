@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 /// The most Total may exceed the top-level rows' sum by on a build: glue
 /// between stages, never a stage's work, so work that grows with the map
-/// takes a row. Checked on fixture builds (`pipeline/summary_rows_tests.rs`).
+/// takes a row. Checked on fixture builds by the run-alone
+/// `summary_residual_stays_within_its_bound` (`pipeline/summary_rows_tests.rs`).
 #[cfg(test)]
 pub(crate) const SUMMARY_RESIDUAL_BOUND: Duration = Duration::from_millis(64);
 

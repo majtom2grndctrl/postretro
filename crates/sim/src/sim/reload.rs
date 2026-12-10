@@ -209,6 +209,7 @@ mod tests {
     fn exact_f32_tick_durations_reach_integer_millisecond_boundaries() {
         for (remaining_ms, tick_dt) in [(10, 0.01), (20, 0.02)] {
             let mut component = WeaponComponent::from_descriptor(&WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 0.0,
@@ -238,6 +239,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             });
             component.state_remaining_ms = remaining_ms;
             component.state_total_ms = remaining_ms;

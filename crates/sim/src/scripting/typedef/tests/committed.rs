@@ -473,16 +473,73 @@ fn sdk_attack_params_discriminate_weapon_and_contact_entries() {
     ))
     .expect("read committed postretro.d.luau");
 
-    let ts_attack_union = "export type AttackParams = { weapon?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: string; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };";
-    let luau_attack_union = "export type AttackParams = { weapon: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: string, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }";
+    let ts_attack_union = "export type AttackParams = { weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };";
+    let luau_attack_union = "export type AttackParams = { weapon: never?, mode: never?, damage: number, damageType: DamageType?, maxRange: number, queueRange: number?, cooldownMs: number, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? } | { weapon: WeaponEntityDescriptor, mode: AttackMode?, damage: never?, damageType: never?, maxRange: never?, queueRange: never?, cooldownMs: never?, engagementRadius: number?, standoffDistance: number?, sound: string?, draws: {AttackToken | AttackTokenRef}? }";
 
     assert!(
         generated_ts.contains(ts_attack_union) && committed_ts.contains(ts_attack_union),
-        "TypeScript must expose mutually exclusive contact and weapon attack entries"
+        "TypeScript must expose mutually exclusive contact and weapon attack entries, the weapon a `defineEntity` value"
     );
     assert!(
         generated_luau.contains(luau_attack_union) && committed_luau.contains(luau_attack_union),
         "Luau must expose mutually exclusive contact and weapon attack entries"
+    );
+}
+
+// E16 attack modes: a weapon lists `defineAttackMode` handles, names its
+// default by handle, takes a route as its secondary, and keys `modeSelect`;
+// both SDKs declare the definer and the `attackMode` routes.
+#[test]
+fn committed_sdk_types_contain_the_attack_mode_surface() {
+    let committed_ts = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../sdk/types/postretro.d.ts"
+    ))
+    .expect("read committed postretro.d.ts");
+    let committed_luau = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../sdk/types/postretro.d.luau"
+    ))
+    .expect("read committed postretro.d.luau");
+    for needle in [
+        "modes?: ReadonlyArray<AttackMode>;",
+        "defaultMode?: AttackMode;",
+        "modeSwitchMs?: number;",
+        "secondary?: WeaponSecondary;",
+        "export type WeaponSecondary = WeaponActivationDescriptor | AttackModeRoute;",
+        "modeSelect?: string;",
+        "export const attackMode: AttackModeRoutes;",
+        "export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;",
+        "export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;",
+    ] {
+        assert!(
+            committed_ts.contains(needle),
+            "postretro.d.ts lacks `{needle}`"
+        );
+    }
+    for needle in [
+        "modes: {AttackMode}?,",
+        "defaultMode: AttackMode?,",
+        "modeSwitchMs: number?,",
+        "secondary: WeaponSecondary?,",
+        "modeSelect: string?,",
+        "declare attackMode: AttackModeRoutes",
+        "declare function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode",
+        "defineAttackMode: typeof(defineAttackMode),",
+    ] {
+        assert!(
+            committed_luau.contains(needle),
+            "postretro.d.luau lacks `{needle}`"
+        );
+    }
+    // The mode condition landed with its interning.
+    assert!(
+        committed_ts.contains("is(mode: AttackMode): BoolRef;"),
+        "postretro.d.ts lacks `attackMode.is`"
+    );
+    assert!(
+        committed_luau.contains("is: (mode: AttackMode) -> BoolRef,"),
+        "postretro.d.luau lacks `attackMode.is`"
     );
 }
 

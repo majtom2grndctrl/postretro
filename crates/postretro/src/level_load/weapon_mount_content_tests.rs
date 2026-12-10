@@ -27,13 +27,14 @@ const BAKE_FILE: &str = "exo_red.gltf";
 const BAKE_BUFFER: &str = "exo_red.bin";
 
 /// The weapons exo_red's table must cover, by canonical name.
-const EXO_RED_TABLE_WEAPONS: [&str; 10] = [
+const EXO_RED_TABLE_WEAPONS: [&str; 11] = [
     "reference_shotgun",
     "reference_pistol",
     "reference_rifle",
     "reference_plasma_bolt",
     "reference_rocket",
     "incendiary_rifle",
+    "selector_rifle",
     "wieldable_fixture_auto",
     "wieldable_fixture_press",
     "coop_health_weapon",
@@ -361,9 +362,10 @@ fn descriptor_named<'a>(
         .unwrap_or_else(|| panic!("the dev mod registers `{name}`"))
 }
 
-// The limitator and the rifle squads mount their rifle through `mesh.mounts`:
-// each composes exactly one `hand_r` attachment, the AR_4 bake named for its
-// own rig, and no dev descriptor names an AR_4 bake as a base attachment.
+// The limitator and the rifle squads mount their one modal rifle through
+// `mesh.mounts`: one entry for the one weapon every attack fires, composing
+// exactly one `hand_r` attachment, the AR_4 bake named for its own rig, and no
+// dev descriptor names an AR_4 bake as a base attachment.
 #[test]
 fn dev_npcs_compose_one_hand_attachment_naming_their_own_rig_ar_4_bake() {
     use postretro_sim::scripting::builtins::npc_mounts::compose_attachments;
@@ -377,6 +379,18 @@ fn dev_npcs_compose_one_hand_attachment_naming_their_own_rig_ar_4_bake() {
             .split('/')
             .nth(1)
             .expect("a rig's model sits in its own folder");
+        let entries: Vec<&str> = mesh
+            .mounts
+            .iter()
+            .flatten()
+            .map(|entry| entry.item.as_str())
+            .collect();
+        assert_eq!(entries, ["squad_rifle"], "{name}: one entry");
+        assert_eq!(
+            descriptor.behavior.as_ref().unwrap().attack_weapons(),
+            ["squad_rifle"],
+            "{name}: every attack fires the modal rifle"
+        );
         assert_eq!(
             compose_attachments(descriptor, mesh),
             vec![("hand_r".to_string(), format!("models/ar_4/{rig}.gltf"))],
@@ -423,9 +437,9 @@ fn every_ar_4_bake_loads_with_a_rigid_muzzle_socket() {
     assert_eq!(checked, 3, "limitator, trooper and warrior bakes");
 }
 
-// The built-in-weapon fixture: `cannon_brute` mounts nothing for its cannon
-// (the entry names a body socket, not a bake), and the muzzle resolver reads
-// that socket on the real, loaded model.
+// The built-in-weapon fixture: `cannon_brute` mounts nothing for its one modal
+// cannon (its one entry names a body socket, not a bake), and the muzzle
+// resolver reads that socket on the real, loaded model.
 #[test]
 fn cannon_brute_mounts_no_attachment_and_resolves_its_muzzle_to_the_body_socket() {
     use crate::scripting_systems::hit_zones::{HitZoneStore, ModelLoadWarningOwner};
@@ -440,7 +454,16 @@ fn cannon_brute_mounts_no_attachment_and_resolves_its_muzzle_to_the_body_socket(
         "a muzzleSocket entry mounts nothing"
     );
     let weapons = brute.behavior.as_ref().unwrap().attack_weapons();
-    assert_eq!(weapons, ["arm_cannon", "arm_cannon_burst"]);
+    assert_eq!(
+        weapons,
+        ["arm_cannon"],
+        "every attack fires the modal cannon"
+    );
+    assert_eq!(
+        mesh.mounts.as_ref().map(Vec::len),
+        Some(1),
+        "one entry for the one cannon"
+    );
 
     let mut store = HitZoneStore::new();
     store.insert_from_load(
@@ -448,13 +471,10 @@ fn cannon_brute_mounts_no_attachment_and_resolves_its_muzzle_to_the_body_socket(
         &dev_content_root(),
         ModelLoadWarningOwner::GameSide,
     );
-    for weapon in ["arm_cannon", "arm_cannon_burst"] {
-        assert_eq!(
-            npc_muzzle_mount(brute, weapon, &store),
-            Some(MuzzleMount::BodySocket("cannon_tip")),
-            "{weapon}"
-        );
-    }
+    assert_eq!(
+        npc_muzzle_mount(brute, "arm_cannon", &store),
+        Some(MuzzleMount::BodySocket("cannon_tip"))
+    );
     assert_eq!(
         npc_muzzle_mount(brute, "arm_cannon", &HitZoneStore::new()),
         None,

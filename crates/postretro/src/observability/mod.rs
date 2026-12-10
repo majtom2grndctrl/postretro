@@ -331,6 +331,9 @@ mod tests {
                     raise_ms: 0,
                     block_during_reload: None,
                     damage_type: None,
+                    modes: Vec::new(),
+                    default_mode: None,
+                    mode_switch_ms: 0,
                 }))
             }
             ComponentKind::DescriptorProvenance => {
@@ -400,6 +403,7 @@ mod tests {
                             queue_range: None,
                             damage_type: None,
                             draws: None,
+                            mode: None,
                         },
                     )]),
                     engagement_radius: None,
@@ -532,6 +536,7 @@ mod tests {
                 source_shot: None,
                 activation: None,
                 source_weapon: None,
+                source_mode: None,
                 knockback_impulse: [0.0; 3],
                 direction: [0.0, 0.0, -1.0],
                 speed: 20.0,

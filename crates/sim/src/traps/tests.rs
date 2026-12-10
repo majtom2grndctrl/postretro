@@ -861,3 +861,68 @@ fn trap_splash_damages_without_an_attacker_and_respects_walls() {
         .unwrap();
     assert_eq!(sheltered.current, sheltered.max, "the wall shelters it");
 }
+
+// L8: a trap fires its weapon's default mode. That default overrides primary
+// (two shots), has its own projectile and a reach scale and deals its own
+// damage type; the weapon's other mode, listed first, never fires.
+#[test]
+fn trap_fires_its_weapons_default_mode() {
+    use postretro_foundation::defense::{DamageTypeDeclaration, DefenseVocabulary, PoolMultiplier};
+    let mut descriptor = bolt(100.0);
+    descriptor.modes = serde_json::from_value(serde_json::json!([
+        { "name": "single" },
+        {
+            "name": "lob",
+            "rangeScale": 2.0,
+            "damageType": { "kind": "damageType", "name": "shock" },
+            "primary": {
+                "trigger": "press", "recoveryMs": 100.0,
+                "steps": [{ "kind": "shot" }, { "kind": "wait", "durationMs": 50.0 }, { "kind": "shot" }],
+            },
+            "projectile": {
+                "speed": 30.0, "radius": 0.0, "lifetimeMs": 5000.0,
+                "visual": { "body": { "kind": "sprite", "sprite": "sprites/projectiles/lob.png", "size": 0.5 } },
+            },
+        },
+    ]))
+    .unwrap();
+    descriptor.default_mode = Some("lob".to_string());
+    let mut rig = Rig::new(vec![entity("modal", descriptor.validate().unwrap())]);
+    rig.registry
+        .set_defense_vocabulary(std::sync::Arc::new(DefenseVocabulary {
+            layers: Vec::new(),
+            damage_types: vec![DamageTypeDeclaration {
+                name: "shock".to_string(),
+                matrix: [("health".to_string(), PoolMultiplier::Scale(1.0))].into(),
+            }],
+            default_damage_type: None,
+            statuses: Vec::new(),
+        }));
+    let trap = rig.trap("modal", 1000.0, 0.0);
+    rig.install();
+    rig.fire(trap);
+    rig.run(20);
+    assert_eq!(
+        rig.shot_ticks(trap),
+        vec![0, activation_duration_ticks(50.0)],
+        "the default mode's two-shot primary"
+    );
+    for (_, _, projectile) in &rig.shots {
+        let component = rig
+            .registry
+            .get_component::<ProjectileComponent>(*projectile)
+            .unwrap();
+        assert_eq!(component.speed, 30.0, "the default mode's projectile");
+        assert_eq!(
+            component.remaining_range, 100.0,
+            "the weapon's range, scaled once"
+        );
+        assert_eq!(
+            component.damage_type,
+            rig.registry.damage_type_index(Some("shock")),
+            "the default mode's damage type"
+        );
+        assert!(component.damage_type.is_some());
+        assert_eq!(component.source_mode.as_deref(), Some("lob"));
+    }
+}

@@ -7,6 +7,9 @@ mod activator;
 mod activator_tests;
 #[cfg(test)]
 mod assist_tests;
+#[cfg(test)]
+mod attack_mode_input_tests;
+mod attack_mode_selection;
 mod author_checks;
 mod author_layer;
 #[cfg(test)]

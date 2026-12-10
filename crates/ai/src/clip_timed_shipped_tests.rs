@@ -1106,14 +1106,15 @@ impl Shipped {
 }
 
 /// One aimed strike from the limitator: every tick's path and turn, the ticks
-/// a shot left the rifle and the weapon each shot came from, and the release's
-/// moment tick.
+/// a shot left the rifle, the weapon each shot came from and the reach it
+/// flies, and the release's moment tick.
 #[derive(Debug)]
 struct AimedStrike {
     paths: Vec<String>,
     turns: Vec<bool>,
     shots: Vec<usize>,
     weapons: Vec<String>,
+    reaches: Vec<f32>,
     moment: usize,
 }
 
@@ -1137,13 +1138,22 @@ fn rifle_strike(
     let release_leaf = format!("{attack}_release");
     let ending_suffix = format!("/{ending}");
     let (mut paths, mut turns) = (Vec::new(), Vec::new());
-    let (mut shots, mut weapons) = (Vec::new(), Vec::new());
+    let (mut shots, mut weapons, mut reaches) = (Vec::new(), Vec::new(), Vec::new());
     for tick in 0..(10.0 / DT) as usize {
         before(shipped);
         let result = shipped.tick();
         for spawn in &result.projectile_spawns {
             shots.push(tick);
             weapons.push(spawn.descriptor_class.clone());
+            reaches.push(
+                shipped
+                    .reg
+                    .get_component::<postretro_entities::components::projectile::ProjectileComponent>(
+                        spawn.projectile,
+                    )
+                    .unwrap()
+                    .remaining_range,
+            );
         }
         paths.push(shipped.path(enemy));
         turns.push(shipped.holds_turn(enemy));
@@ -1155,6 +1165,7 @@ fn rifle_strike(
                 turns,
                 shots,
                 weapons,
+                reaches,
                 moment: release + kick,
             };
         }
@@ -1175,9 +1186,10 @@ fn aimed_strike(shipped: &mut Shipped, enemy: EntityId) -> AimedStrike {
 }
 
 // The strafe's panicked spray: having strafed at least `WAIT_MS` (1,267 ms,
-// the burst rifle's recovery and shot span), the limitator takes `panic`,
-// throws the rifle up exactly 500 ms, then `spray` fires `enemy_rifle_burst`'s
-// three shots, the first at `firing_rifle`'s next `kick` from the drawn phase.
+// the burst's recovery and shot span), the limitator takes `panic`,
+// throws the rifle up exactly 500 ms, then `spray` fires the squad rifle's
+// three `rifleBurst` shots, 12 m each, the first at `firing_rifle`'s next
+// `kick` from the drawn phase.
 // The release leaves on the evaluation after; its recover keeps the turn and
 // the firing loop through the other two shots, then it settles and
 // repositions. At every drawn phase; `rifle_trooper` and `rifle_warrior` run
@@ -1221,11 +1233,12 @@ fn shipped_limitator_panicked_strafe_aims_500_ms_then_sprays_three_shots_at_ever
         );
         assert_eq!(strike.shots.len(), 3, "the whole burst fires: {strike:?}");
         assert!(
-            strike
-                .weapons
-                .iter()
-                .all(|weapon| weapon == "enemy_rifle_burst"),
-            "the spray fires the burst rifle: {strike:?}"
+            strike.weapons.iter().all(|weapon| weapon == "squad_rifle")
+                && strike
+                    .reaches
+                    .iter()
+                    .all(|reach| (reach - 12.0).abs() < 1.0e-4),
+            "the spray fires the rifle's 12 m burst: {strike:?}"
         );
         assert_eq!(
             recover,
@@ -1267,7 +1280,8 @@ fn shipped_limitator_panicked_strafe_aims_500_ms_then_sprays_three_shots_at_ever
 // The careful long shot: a target 15 m off, past the fire range and inside
 // the long range, is run down for `RUN_MS` (2,000 ms) of `close`. Then the
 // limitator takes `sight`, holds the rifle shouldered a drawn 1,000-1,333 ms,
-// and `longshot` fires one `enemy_rifle_long` shot at the loop's next `kick`.
+// and `longshot` fires the squad rifle's one 20 m `rifleLong` shot at the
+// loop's next `kick`.
 // Its recover plays the recoil out and lands in `steady` before the loop's
 // next kick, and `steady` hands it back to `close`. Its turn holds from the
 // hold to `steady`. With no navigation it never closes the gap, so it never
@@ -1276,7 +1290,7 @@ fn shipped_limitator_panicked_strafe_aims_500_ms_then_sprays_three_shots_at_ever
 fn shipped_limitator_far_sight_holds_1000_to_1333_ms_then_fires_one_long_shot() {
     const RUN_MS: f32 = 2000.0;
     const SIGHT_HOLD_MS: [f32; 2] = [1000.0, 1333.0];
-    // `enemy_rifle_long`'s `recoveryMs`, the shot's cooldown.
+    // `rifleLong`'s `recoveryMs`, the rifle's own primary's: the shot's cooldown.
     const LONG_RIFLE_RECOVERY_MS: f32 = 750.0;
     let manifest = dev_manifest();
     for fillers in 0..8 {
@@ -1315,8 +1329,12 @@ fn shipped_limitator_far_sight_holds_1000_to_1333_ms_then_fires_one_long_shot() 
         );
         assert_eq!(
             strike.weapons,
-            vec!["enemy_rifle_long".to_string()],
+            vec!["squad_rifle".to_string()],
             "{strike:?}"
+        );
+        assert!(
+            matches!(strike.reaches[..], [reach] if (reach - 20.0).abs() < 1.0e-4),
+            "the long shot reaches 20 m: {strike:?}"
         );
         assert_eq!(
             recover,
@@ -1334,7 +1352,7 @@ fn shipped_limitator_far_sight_holds_1000_to_1333_ms_then_fires_one_long_shot() 
         let cooldown = shipped.cooldown(limitator, "longshot");
         assert!(
             cooldown > 0.0 && cooldown < LONG_RIFLE_RECOVERY_MS,
-            "the shot starts the long rifle's recovery: {cooldown} ms"
+            "the shot starts the long shot's recovery: {cooldown} ms"
         );
         let mut ran_on = false;
         for _ in 0..(1.0 / DT) as usize {

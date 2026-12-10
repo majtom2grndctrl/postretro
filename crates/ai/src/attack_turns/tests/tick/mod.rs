@@ -131,6 +131,7 @@ fn contact(damage: f32, cooldown_ms: f32) -> AttackParams {
         queue_range: None,
         damage_type: None,
         draws: None,
+        mode: None,
     }
 }
 
@@ -146,6 +147,7 @@ fn weapon(name: &str) -> AttackParams {
         queue_range: None,
         damage_type: None,
         draws: None,
+        mode: None,
     }
 }
 
@@ -457,6 +459,7 @@ fn engaged_outcome(
         graph_reseated: false,
         state_changed: false,
         attack: None,
+        path_attack: None,
         weapon_aim: None,
         entered: None,
         queued_attack: None,

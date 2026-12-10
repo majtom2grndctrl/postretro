@@ -10,8 +10,8 @@
 // The AR_4 rifle (Quaternius "Modular Sci Fi Guns", CC0) mounts through
 // `mesh.mounts` on the `hand_r` socket that mixamo_to_gltf.py tagged on the
 // skeleton, with its grip-relative orientation re-tuned for this skeleton bake
-// so the barrel points forward. Each weapon the attacks name has an entry; both
-// rifles share the one bake, so they may share the socket.
+// so the barrel points forward. The one rifle every attack fires, in either
+// of its modes, has the one entry.
 //
 // In a fight it takes turns with its squad on the `ranged` token. Running a
 // far target down, it stops now and then to sight the rifle and fire one
@@ -26,7 +26,7 @@
 
 import { attackTurnFree, brain, defineAttack, defineEntity, defineStance } from "postretro";
 import { ranged } from "./attack-tokens";
-import { enemyRifleBurstEntity, enemyRifleLongEntity } from "./enemy-rifle";
+import { rifleBurst, rifleLong, squadRifleEntity } from "./enemy-rifle";
 
 // The AR_4 bake fitted to this rig's `hand_r`.
 const LIMITATOR_RIFLE = "models/ar_4/limitator.gltf";
@@ -66,10 +66,11 @@ const RETURN_ARRIVAL_EPSILON = 1;
 // The far long shot. Running the target down beyond FIRE_RANGE, with it in
 // sight within LONG_RANGE and a `ranged` turn free, he stops and sights the
 // rifle (`sight`, shouldered on `idle_aiming`) for a hidden time drawn from
-// SIGHT_HOLD_MS, then fires one `enemy_rifle_long` shot, which reaches 20 m.
+// SIGHT_HOLD_MS, then fires the squad rifle's one `rifleLong` shot, which
+// reaches 20 m.
 // Only after RUN_MS in `close` does he stop: `close` restarts on every entry,
 // so he visibly runs before each stop, the first included. That is his
-// pacing, not the shot's cooldown, which is the weapon's 750 ms recovery and
+// pacing, not the shot's cooldown, which is the mode's 750 ms recovery and
 // long spent by the time RUN_MS has run again. A stop comes about every 4 s:
 // the sight, up to a pass waiting for the kick, the shot's recover, the
 // settle, then RUN_MS of running.
@@ -85,13 +86,14 @@ const LONG_SHOT_RECOVER_MS = 200;
 
 // The panicked spray: strafe at least WAIT_MS, then, when a `ranged` turn is
 // free, throw the rifle up (`panic`) for exactly PANIC_HOLD_MS and fire
-// `enemy_rifle_burst`'s three shots. Then settle and reposition to a slot
-// 60-120 degrees around the target from where it fired, for MOVE_MS.
-// The burst rifle's `recoveryMs`, restarted by each shot, and the span of its
-// three shots on whole 60 Hz ticks: the rifle is ready that long after a
-// burst's first shot. The aim's burst fires the same rifle. Every route into
-// `panic` runs through `wait`, entered after any earlier burst's first shot,
-// so WAIT_MS alone covers both: the spray never waits in line on a cooling
+// the squad rifle's three `rifleBurst` shots. Then settle and reposition to a
+// slot 60-120 degrees around the target from where it fired, for MOVE_MS.
+// The burst's `recoveryMs`, restarted by each shot, and the span of its three
+// shots on whole 60 Hz ticks: the rifle is ready that long after a burst's
+// first shot. The aim's burst fires the same rifle in the same mode, and the
+// long shot shares the rifle's one recovery, its own 750 ms. Every route into
+// `panic` runs through `wait`, entered after any earlier shot's first, so
+// WAIT_MS alone covers them all: the spray never waits in line on a cooling
 // rifle.
 const RIFLE_RECOVERY_MS = 1000;
 const RIFLE_BURST_SPAN_MS = 267;
@@ -141,13 +143,15 @@ const sight = defineStance({
 // The long shot lands here, then runs on.
 const steady = defineStance({ animation: "idle_aiming" });
 
-// Each weapon owns damage, reach, and cooldown; these attacks keep only AI
-// positioning and their draw. Every release fires on `firing_rifle`'s `kick`.
-// The burst rifle's 12 m reach covers the fire band (entered inside
-// FIRE_RANGE and held to BREAK_RANGE) with a small safety margin.
+// The rifle's modes own damage, reach, and cooldown; these attacks keep only
+// AI positioning, their draw and the mode they fire. Every release fires on
+// `firing_rifle`'s `kick`. The burst's 12 m reach covers the fire band
+// (entered inside FIRE_RANGE and held to BREAK_RANGE) with a small safety
+// margin.
 const shoot = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_burst",
+  weapon: squadRifleEntity,
+  mode: rifleBurst,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: aim,
   endingStance: settle,
@@ -156,18 +160,20 @@ const shoot = defineAttack({
 });
 const spray = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_burst",
+  weapon: squadRifleEntity,
+  mode: rifleBurst,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: panic,
   endingStance: settle,
   release: { animation: "shoot", at: "kick" },
   recover: { animation: "shoot", ms: BURST_RECOVER_MS },
 });
-// The long rifle reaches LONG_RANGE, so a target that held still through the
+// The long shot reaches LONG_RANGE, so a target that held still through the
 // sight is in reach at the kick; one that stepped past it is missed.
 const longshot = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_long",
+  weapon: squadRifleEntity,
+  mode: rifleLong,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: sight,
   endingStance: steady,
@@ -197,10 +203,7 @@ export const limitatorEntity = defineEntity({
     tolerance: 4,
     mesh: {
       model: "models/limitator/model.gltf",
-      mounts: [
-        { item: enemyRifleBurstEntity, attachments: { hand_r: LIMITATOR_RIFLE } },
-        { item: enemyRifleLongEntity, attachments: { hand_r: LIMITATOR_RIFLE } },
-      ],
+      mounts: [{ item: squadRifleEntity, attachments: { hand_r: LIMITATOR_RIFLE } }],
       animations: {
         idle: { clip: "idle", loop: true },
         idle_aiming: { clip: "idle_aiming", loop: true },

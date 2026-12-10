@@ -813,6 +813,7 @@ pub(super) fn evaluate(
                                 request: WeaponAttackRequest {
                                     canonical_weapon: resolved.canonical_weapon_name().to_string(),
                                     attack_name: name.clone(),
+                                    mode: resolved.mode(),
                                     clip_moment: moment == clip_clock::Moment::Reached,
                                 },
                             },
@@ -892,13 +893,20 @@ pub(super) fn evaluate(
                 .and_then(|(_, activity)| activity.on_enter.clone()),
             path: brain.active_path().to_vec(),
         });
-        let standoff_distance = programs
+        // The path's action sets the standoff and names the attack the path
+        // fires now, which a burst another attack started does not count for.
+        let (standoff_distance, path_attack) = programs
             .with_entry_scope(snap.id, |bound, scope| {
-                action_for_path(bound, scope, &brain)
-                    .map(|action| brain.graph.standoff_distance_for_action(Some(action)))
+                action_for_path(bound, scope, &brain).map(|action| {
+                    let ActionVerb::Attack { name, .. } = action;
+                    (
+                        brain.graph.standoff_distance_for_action(Some(action)),
+                        attack_turns::attack_index(&brain.graph, name),
+                    )
+                })
             })
             .flatten()
-            .unwrap_or_else(|| brain.graph.standoff_distance_for_action(None));
+            .unwrap_or_else(|| (brain.graph.standoff_distance_for_action(None), None));
         // A strafer re-aims, and a reposition picks its ring, each decide.
         let engaged_ring = decide
             .then(|| {
@@ -932,6 +940,7 @@ pub(super) fn evaluate(
             graph_reseated,
             state_changed,
             attack: attack_outcome,
+            path_attack,
             weapon_aim,
             prior_standoff_distance,
             standoff_distance,

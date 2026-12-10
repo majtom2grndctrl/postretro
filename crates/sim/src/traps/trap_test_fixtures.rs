@@ -55,6 +55,7 @@ pub(crate) fn action(
 
 pub(crate) fn weapon(primary: WeaponActivationDescriptor) -> WeaponDescriptor {
     WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 7.0,
@@ -81,6 +82,9 @@ pub(crate) fn weapon(primary: WeaponActivationDescriptor) -> WeaponDescriptor {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     }
 }
 

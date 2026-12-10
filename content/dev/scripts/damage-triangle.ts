@@ -1,30 +1,37 @@
-// DEV FIXTURE — the damage-triangle playtest: a shock gun, a corrosive gun,
-// and a shielded reference-enemy variant, beside the armored reference enemy.
-// Shock strips shields (×2) and is halved by armor; corrosive eats armor (×2)
-// and is halved by shields. Map-placeable by canonical name.
+// DEV FIXTURE — the damage-triangle playtest: an elemental rifle with a shock
+// mode and a corrosive mode, and a shielded reference-enemy variant, beside
+// the armored reference enemy. Shock strips shields (×2) and is halved by
+// armor; corrosive eats armor (×2) and is halved by shields. Map-placeable by
+// canonical name.
 // See: docs/scripting-reference.md (Defense layers and damage types)
 
-import { defineEntity, defineReaction, npcs } from "postretro";
+import { defineAttackMode, defineEntity, defineReaction, npcs } from "postretro";
 import { corrosive, shock } from "./damage-types";
 import { shield } from "./defenses";
 import { referenceEnemyEntity } from "./reference-enemy";
 import { referenceRifleEntity } from "./reference-rifle";
 
-const rifleWeapon = referenceRifleEntity.components.weapon;
+// The reference rifle less its burst: alt-fire does nothing on this gun, and
+// the mode commands alone select its element.
+const { secondary: _burst, ...rifleWeapon } = referenceRifleEntity.components.weapon;
 
-export const arcRifleEntity = defineEntity({
-  canonicalName: "arc_rifle",
+// Each element types every hit of the rifle's shots; both deal its 12 damage.
+export const shockMode = defineAttackMode({ label: "SHOCK", damageType: shock });
+export const corrosiveMode = defineAttackMode({ label: "CORROSIVE", damageType: corrosive });
+
+// The weapon names shock, as every dev weapon names its type; each mode sets
+// its own.
+export const elementalRifleEntity = defineEntity({
+  canonicalName: "elemental_rifle",
   components: {
     ...referenceRifleEntity.components,
-    weapon: { ...rifleWeapon, damage: 12, damageType: shock },
-  },
-});
-
-export const acidRifleEntity = defineEntity({
-  canonicalName: "acid_rifle",
-  components: {
-    ...referenceRifleEntity.components,
-    weapon: { ...rifleWeapon, damage: 12, damageType: corrosive },
+    weapon: {
+      ...rifleWeapon,
+      damage: 12,
+      damageType: shock,
+      modes: [shockMode, corrosiveMode],
+      defaultMode: shockMode,
+    },
   },
 });
 

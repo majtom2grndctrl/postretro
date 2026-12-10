@@ -56,7 +56,7 @@ the manifest lacks any required field.
 - TypeScript: standard ES module `import` of relative paths. The script compiler bundles all relative imports into `start-script.js` at build time. Bare-specifier imports of `"postretro"`, `"postretro/ui"` and `"postretro/audio"` symbols are stripped (the symbols arrive as runtime globals).
 - Luau: `require("./path")` resolves relative to the mod root. `require("./actors/player")` reads `content/<mod>/actors/player.luau` (the `.luau` extension is appended automatically). `require("postretro")`, `require("postretro/ui")` and `require("postretro/audio")` return engine-owned SDK module tables before file lookup. `..` traversal and absolute paths are rejected. Module caching, init-file conventions, and upward search are not implemented.
 
-**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineStance` and `defineStatus` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineStance` and `defineStatus` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer` and `defineAttackToken` take the binding when called with no arguments or with an object literal, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
+**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer` and `defineAttackToken` take the binding when called with no arguments or with an object literal, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
 
 **Lifecycle.** Entity types returned from `ModManifest.entities` survive level
 loads — they live in the engine-global type registry. Reactions are not
@@ -1130,13 +1130,14 @@ defineEntity({
 | `damageType` | damage-type handle (optional) | The type each hit deals. Omitted, the hit takes the mod's `defaultDamageType`. |
 | `range` | `number` | Maximum hitscan distance in meters, or the second travel cap for a projectile. Must be finite and `> 0.0`. |
 | `primary` | `WeaponActivationDescriptor` | Required primary action: trigger, recovery, and a bounded shot/wait program. |
-| `secondary` | `WeaponActivationDescriptor` (optional) | Alternate-fire action. Both actions share weapon tuning, resource storage, and recovery. |
+| `secondary` | `WeaponActivationDescriptor` or alt-fire route (optional) | Alternate-fire action. Both actions share weapon tuning, resource storage, and recovery. A route from `attackMode.cycle()` or `attackMode.select(mode)` changes the weapon's mode instead; see [Attack modes](#attack-modes). |
 | `resolution` | `"hitscan" \| "projectile"` | Shot resolution mode. A projectile requires the descriptor-owned `projectile` block below. |
 | `projectile` | `ProjectileDescriptor` (conditional) | Required exactly when `resolution` is `"projectile"`; omit it for hitscan. This is descriptor-owned tuning, never an FGD KVP. |
 | `knockback` | `{ speed, upwardBias? }` (optional) | Direct-hit push independent of damage. Applies per pellet or projectile entity contact; composes with `splash.knockback` when both are authored. |
 | `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan weapons must omit it. |
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
+| `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
 
 ### Weapon activations
 
@@ -1283,6 +1284,473 @@ hold action can start when idle. A normal sequence continues after release.
 Reload press, switching, dropping, death, input suspension, disconnect, level
 change, and descriptor replacement cancel charge and remaining steps without
 refunding previous shots or clearing recovery already owed.
+
+### Attack modes
+
+An **attack mode** is one configuration a weapon offers: semi, burst and auto
+on a rifle, or shock and corrosive on an elemental gun. You declare a mode
+once with `defineAttackMode`, list it on every weapon that offers it, and the
+player switches the weapon in hand between its modes. The engine names no
+modes; every mode is your data.
+
+```typescript
+// scripts/modes.ts — each mode is named by its binding when scripts build
+import { activation, defineAttackMode } from "postretro";
+import { shock } from "./damage-types";
+
+const shot = activation.shot();
+const pause = activation.wait; // not `wait`: that name is an SDK global
+
+export const semi = defineAttackMode({ label: "SEMI" }); // the weapon's own actions
+export const burst = defineAttackMode({
+  label: "BURST",
+  primary: { trigger: "press", recoveryMs: 300, steps: [shot, pause(80), shot, pause(80), shot] },
+});
+export const shockMode = defineAttackMode({ label: "SHOCK", damageType: shock });
+export const longShot = defineAttackMode({ label: "LONG", rangeScale: 1.6 });
+```
+
+Luau passes each name first:
+`Postretro.defineAttackMode("burst", { label = "BURST", primary = { … } })`.
+
+- **Names.** In TypeScript the binding names the mode, and the argument must
+  be an object literal (see [Names from `const` bindings](#mod-entry-point)).
+  Otherwise, and always in Luau, pass the name first:
+  `defineAttackMode("burst", { … })`. A name is 1–64 bytes of ASCII letters,
+  digits, `_`, `.`, `:` and `-`.
+- **One name is one mode, game-wide.** Two declarations of one name are the
+  same mode when they declare the same fields, as a re-`require` makes them,
+  and fail load when they differ. A rifle's burst and a cannon's
+  differently tuned burst need two names.
+- **Handles, not strings.** Every reference to a mode takes the handle
+  `defineAttackMode` returned: a weapon's `modes` and `defaultMode`,
+  `attackMode.select` and an attack's `mode`. A bare string (`"burst"`) fails
+  load at its field. `attackMode.is("burst")` throws at the call instead.
+- **No registration.** A weapon that lists the handle offers the mode.
+
+Every field is optional. A field the mode leaves out takes the listing
+weapon's own value:
+
+| Field | Type | While the mode is applied |
+|-------|------|---------------------------|
+| `label` | `string` | The HUD label. Defaults to the mode's name. |
+| `primary` | `WeaponActivationDescriptor` | Replaces the weapon's primary action. |
+| `secondary` | activation or route | Replaces the weapon's whole alt-fire: an activation, or a route from `attackMode.cycle()` or `attackMode.select(mode)` (see [Alt-fire routes](#alt-fire-routes)). |
+| `rangeScale` | `number` | Multiplies the weapon's `range`, then each shot's `range` scale multiplies again. Finite and `> 0`. |
+| `damageType` | damage-type handle | The type every hit of the mode's shots deals, hitscan, projectile and splash alike, so impact policies keyed on that type follow the mode. The handle must be one `defineMod({ damageTypes })` lists. |
+| `projectile` | `ProjectileDescriptor` | Makes every shot of the mode a projectile, shaped as a weapon's `projectile`. It replaces a projectile weapon's own. The weapon must fire one pellet. |
+| `splash` | `SplashDescriptor` | Splash for the mode's projectile shots, shaped as a weapon's `splash`. It needs projectile shots: the mode's `projectile`, or a projectile weapon. |
+
+A mode that sets `projectile` or `splash` replaces the weapon's splash, so a
+mode with its own projectile and no `splash` deals no splash. Like any
+projectile, a mode's projectile shots never use the spread cone or grow bloom;
+a hitscan mode on the same weapon keeps the bloom its own shots left.
+
+Everything else stays weapon-wide: `damage` (scale it per mode with a shot's
+`scale.damage`), pellets, spread, bloom, knockback, placement, reload and the
+weapon's `sounds`. A mode's actions take their own `sounds` and `emits`, as
+any action does. Every mode spends the weapon's one resource and shares its
+one recovery: whichever mode fired last holds the next shot.
+
+#### Offering modes on a weapon
+
+| Weapon field | Type | Description |
+|--------------|------|-------------|
+| `modes` | `AttackMode[]` (optional) | The modes this weapon offers, in order. At most 10, each listed once. A mode's position, counted from 1, is its index: `select_attack_mode_2` reaches the second. An empty list is a weapon without modes. |
+| `defaultMode` | `AttackMode` (optional) | The mode a fresh weapon starts in, a handle `modes` lists. Defaults to the first listed mode. |
+| `modeSwitchMs` | `number` (optional) | How long a selection holds the weapon's next start, in whole milliseconds, from 0 to 60000; a fraction or negative fails load. Defaults to 0. |
+| `sounds.modeSelect` | `string` (optional) | A sound key played once per selection that changes the mode, for the selecting player only. |
+
+One mode may sit on several weapons, at different indices. Each weapon fires
+its own bases under it: a `rangeScale` of 1.6 reaches 1.6 times each weapon's
+own `range`.
+
+#### Alt-fire routes
+
+A weapon's or a mode's `secondary` takes a route in place of an activation:
+
+- `attackMode.cycle()` applies the weapon's next listed mode, wrapping.
+- `attackMode.select(mode)` applies `mode`, which the weapon must list.
+  Pressing it while `mode` is already applied does nothing.
+
+A route changes the mode and fires nothing: it never starts the secondary
+action. It acts only on a weapon listing two or more modes. A `cycle()` route
+on a weapon listing fewer, or a `select(mode)` route on a weapon whose only
+mode is `mode`, installs and does nothing, so one base weapon serves games
+with and without modes. Alt-fire is then unbound and unlisted unless another
+weapon or mode gives it something to do.
+
+A mode's own `secondary` replaces the weapon's, which makes a toggle:
+
+```typescript
+const hip = defineAttackMode({ label: "HIP" });
+const scoped = defineAttackMode({ label: "SCOPED", rangeScale: 1.6, secondary: attackMode.select(hip) });
+
+// On the weapon: in `hip`, alt-fire selects `scoped`; in `scoped`, it selects `hip`.
+secondary: attackMode.select(scoped),
+modes: [hip, scoped],
+```
+
+Leave `secondary` out and alt-fire does nothing on the weapon; the mode
+commands below still select its modes.
+
+#### Selecting a mode
+
+The player selects with engine commands, which act on the weapon in hand:
+
+| Command | Applies | Relevant when | Engine default |
+|---------|---------|---------------|----------------|
+| `cycle_attack_mode_next` | The next listed mode, wrapping | Any weapon lists 2 or more modes | `KeyN`; gamepad `right_shoulder` |
+| `cycle_attack_mode_previous` | The previous listed mode, wrapping | Any weapon lists 2 or more modes | `KeyM`; no gamepad default |
+| `select_attack_mode_1` … `select_attack_mode_10` | The mode at that index | Any weapon lists that many modes or more | Unbound |
+
+The index commands are unbound because every number key and d-pad direction
+already has a default; bind the ones your game uses with `configureCommand`
+(see [Input commands and the `input` block](#input-commands-and-the-input-block)):
+
+```typescript
+// scripts/input.ts
+import { configureCommand } from "postretro";
+export const modeKey = configureCommand("cycle_attack_mode_next", { keyboardMouse: [{ input: "KeyT" }] }); // gamepad keeps the engine default
+export const firstMode = configureCommand("select_attack_mode_1", { keyboardMouse: [{ input: "KeyV" }], gamepad: [{ input: "dpad_left" }] });
+// dpad_left already cycles weapons backward; take it off that command.
+export const freeDpadLeft = configureCommand("cycle_wieldable_previous", { gamepad: [] });
+```
+
+Relevance counts every weapon your mod defines, enemy and other NPC weapons
+included, as `reload` counts any magazine weapon. In co-op, a client's
+relevance also follows the host's weapon tuning.
+
+How a selection plays out:
+
+- **One press, one selection.** Holding a selector never repeats it. Several
+  selector presses on one tick settle on one mode.
+- **No-ops are silent.** Selecting the current mode, an index the weapon in
+  hand lacks, or anything on a weapon without modes does nothing: no sound,
+  no delay, and a trigger pressed on that tick still fires.
+- **It applies on the press,** whatever the weapon is doing: charging, firing
+  a burst, recovering, reloading, raising, lowering or overheated. Work
+  already started finishes in the mode it started in: a burst keeps its
+  program, reach and damage type to its last shot, and a projectile in flight
+  keeps its mode's projectile and splash. The next start uses the new mode.
+  A selection never refunds or clears recovery, and leaves ammo, heat, cell,
+  bloom and reload progress as they were.
+- **It swallows that tick's fresh trigger press.** A trigger pressed on the
+  tick a selection changes the mode fires nothing until it is released and
+  pressed again. Alt-fire held after selecting stays idle until released, so
+  cycling into a mode whose alt-fire is a `hold` activation does not fire it.
+  A trigger already held before the selection keeps firing in the new mode
+  when the new mode's action is `hold`, and waits for a fresh press when it
+  is `press`.
+- **It needs a life state that allows `fire`.** A vault's own fire block does
+  not stop it, and neither does a life state that refuses weapon switching.
+- **The switch delay.** With `modeSwitchMs` above 0, a selection that changes
+  the mode holds every new start, in either lane, until that long after the
+  press. The hold runs beside recovery: the later of the two decides. A second
+  selection during the hold restarts it from its own press. Dropping the
+  weapon clears it.
+- **The select sound** (`sounds.modeSelect`) plays once per change, at the
+  player, for that player only. Other players hear nothing.
+
+#### Hiding the mode commands when only NPCs use modes
+
+Because relevance counts NPC weapons, a game whose only modal weapons belong
+to enemies still shows and binds the mode commands, though no player weapon
+has a mode to select. Hide them with `show: false`. List the cycle commands
+and one index command for each mode the largest modal NPC weapon lists; here
+the enemies' rifle lists two:
+
+```typescript
+// scripts/input.ts — only enemy weapons list modes
+import { configureCommand } from "postretro";
+export const npcOnlyModeCommands = [
+  configureCommand("cycle_attack_mode_next", { show: false }),
+  configureCommand("cycle_attack_mode_previous", { show: false }),
+  configureCommand("select_attack_mode_1", { show: false }),
+  configureCommand("select_attack_mode_2", { show: false }),
+];
+
+// start-script.ts
+import { npcOnlyModeCommands } from "./scripts/input";
+export default defineMod({
+  /* … */
+  input: { commands: [...npcOnlyModeCommands] },
+});
+```
+
+```lua
+local Postretro = require("postretro")
+local npcOnlyModeCommands = {
+  Postretro.configureCommand("cycle_attack_mode_next", { show = false }),
+  Postretro.configureCommand("cycle_attack_mode_previous", { show = false }),
+  Postretro.configureCommand("select_attack_mode_1", { show = false }),
+  Postretro.configureCommand("select_attack_mode_2", { show = false }),
+}
+
+return Postretro.defineMod({
+  -- …
+  input = { commands = npcOnlyModeCommands },
+})
+```
+
+A hidden command is unbound and missing from the controls panel; enemies
+still fire their modes. If an NPC weapon or one of its modes has an alt-fire
+route that can act, `alt_fire` is relevant for the same reason; hide it too
+when no player weapon uses alt-fire.
+
+#### Reading the mode
+
+Scripts read the mode but never select it. `attackMode.is(mode)` is a Boolean
+condition: true while the player's weapon in hand is in `mode`, and false with
+an empty hand or a weapon without modes.
+
+```typescript
+import { attackMode, becomes, players } from "postretro";
+import { onStateCrossing } from "postretro/ui";
+import { burst } from "./scripts/modes";
+
+// On the host, once for each player whose weapon enters `burst`.
+export const onBurst = players().on(becomes(attackMode.is(burst)), ["hud.burstFlash"]);
+
+// On this machine, for its own player, at once.
+export const burstHint = onStateCrossing(attackMode.is(burst), ["hud.burstHint"]);
+```
+
+In a player event (registered in `defineMod({ playerEvents })`) the condition
+reads the player being checked, so it fires once for the player whose mode
+changed. Switching to a weapon already in `burst` fires it; switching
+between two weapons both in `burst` does not. A local crossing reads this
+machine's player and sees a selection from the press. A reaction body cannot
+read it. A mode no weapon lists does not bind: the condition does not
+install, and the log says "cannot bind attackMode.is: no weapon lists attack
+mode `burst`". In Luau, write `Postretro.attackMode.is(burst)`.
+
+`player.attackMode` is an opaque number that can differ between sessions and
+hosts. Never compare, store or display it: use `attackMode.is(mode)` and the
+`player.weapon.mode*` slots below.
+
+For a HUD, three local `player.weapon.*` slots describe the weapon in hand:
+
+| Slot | Type | Value |
+|------|------|-------|
+| `player.weapon.mode` | `string` | The applied mode's name; empty without one. |
+| `player.weapon.modeIndex` | `number` | The applied mode's index, counted from 1; `0` without one. |
+| `player.weapon.modeLabel` | `string` | The applied mode's `label`, or its name when it has none; empty without one. |
+
+```typescript
+import { getGameState } from "postretro";
+import { Text, bindState } from "postretro/ui";
+
+const player = getGameState().player;
+export const modeReadout = Text({ content: "", bind: bindState(player.weapon.modeLabel) });
+```
+
+They show the player's own selection from the press, and follow the weapon
+in hand. A mode icon is your UI content, picked from these slots.
+
+#### NPC attacks
+
+A weapon attack fires one of its weapon's modes:
+
+```typescript
+import { defineAttack } from "postretro";
+import { squadRifle, rifleBurst, rifleLong } from "./weapons";
+
+const spray = defineAttack({ weapon: squadRifle, mode: rifleBurst, standoffDistance: 6 });
+const snipe = defineAttack({ weapon: squadRifle, mode: rifleLong, standoffDistance: 12 });
+const shoot = defineAttack({ weapon: squadRifle, standoffDistance: 6 }); // the default mode
+```
+
+- `mode` must be a mode the weapon lists. Without `mode`, the attack fires
+  the weapon's default mode.
+- An NPC keeps no selection: each start fires its attack's mode. It plays no
+  select sound and waits no `modeSwitchMs`.
+- The mode's `rangeScale` sets how far the attack reaches and how far its
+  shots fly, and its damage type and projectile apply to every shot.
+- NPCs fire only primary, so a mode's `secondary` never fires for one.
+- Attacks on one weapon share its one resource and recovery, whatever their
+  modes. An attack waits for another attack's burst on the same weapon to end.
+- The attack's mode must fire projectiles: on a projectile weapon, or a mode
+  with its own `projectile`.
+- One modal weapon is one weapon: one `mesh.mounts` entry covers all its
+  modes (see `docs/weapon-mounts.md`).
+
+A projectile trap whose weapon lists modes fires the weapon's default mode.
+
+#### Where the mode lives
+
+The applied mode belongs to the weapon itself, not to the player or the slot.
+Two copies of one gun select separately. Holstering, dropping, another
+player's pickup and death keep the mode; a freshly spawned weapon starts in
+its default mode.
+
+The carried loadout keeps each weapon's mode by name, so it rides wherever
+the loadout does: level transitions, checkpoints, disconnect and rejoin, and
+character saves. Where a carried name arrives that the weapon no longer
+lists, because you renamed or removed the mode, the weapon starts in its
+default mode and the log warns once: "[Weapon] `selector_rifle` does not list
+carried attack mode `bolt`; falling back to the default mode". A hot reload
+keeps a mode the weapon still lists and falls back the same way for one it
+dropped. A hot reload or a restore cancels a burst or charge in progress;
+it never resumes.
+
+In co-op the selecting player's machine applies a selection at once and the
+host follows it; nothing extra to author.
+
+#### Recipe: a selector rifle
+
+Four modes cycled on alt-fire: single shots, a three-round burst, full auto
+and a slow explosive bolt. Each selection holds the next shot a quarter
+second and clicks.
+
+```typescript
+// scripts/selector-rifle.ts
+import { activation, attackMode, defineAttackMode, defineEntity } from "postretro";
+
+const shot = activation.shot();
+const pause = activation.wait;
+
+export const semi = defineAttackMode({ label: "SEMI" });
+export const burst = defineAttackMode({
+  label: "BURST",
+  primary: { trigger: "press", recoveryMs: 300, steps: [shot, pause(80), shot, pause(80), shot] },
+});
+export const auto = defineAttackMode({
+  label: "AUTO",
+  primary: { trigger: "hold", recoveryMs: 110, steps: [shot] },
+});
+export const bolt = defineAttackMode({
+  label: "BOLT",
+  projectile: {
+    speed: 30, radius: 0.2, lifetimeMs: 3000,
+    visual: { body: { kind: "sprite", sprite: "plasma_bolt", size: 0.35, emissive: 3 } },
+  },
+  splash: { radius: 4, minFraction: 0.2 },
+  primary: { trigger: "press", recoveryMs: 750, steps: [shot] },
+});
+
+export const selectorRifle = defineEntity({
+  canonicalName: "selector_rifle",
+  components: {
+    weapon: {
+      damage: 12,
+      range: 60,
+      resolution: "hitscan",
+      primary: { trigger: "press", recoveryMs: 120, steps: [shot] }, // semi fires this
+      secondary: attackMode.cycle(),
+      modes: [semi, burst, auto, bolt],
+      defaultMode: semi,
+      modeSwitchMs: 250,
+      sounds: { fire: "weapons/rifle_fire", modeSelect: "weapons/selector_click" },
+      resource: { kind: "ammo", type: "bullets.rifle", magazine: 30, reserve: 120 },
+    },
+  },
+});
+```
+
+```lua
+-- scripts/selector-rifle.luau
+local Postretro = require("postretro")
+local activation = Postretro.activation
+local shot = activation.shot()
+local pause = activation.wait
+
+local M = {}
+
+M.semi = Postretro.defineAttackMode("semi", { label = "SEMI" })
+M.burst = Postretro.defineAttackMode("burst", {
+  label = "BURST",
+  primary = { trigger = "press", recoveryMs = 300, steps = { shot, pause(80), shot, pause(80), shot } },
+})
+M.auto = Postretro.defineAttackMode("auto", {
+  label = "AUTO",
+  primary = { trigger = "hold", recoveryMs = 110, steps = { shot } },
+})
+M.bolt = Postretro.defineAttackMode("bolt", {
+  label = "BOLT",
+  projectile = {
+    speed = 30, radius = 0.2, lifetimeMs = 3000,
+    visual = { body = { kind = "sprite", sprite = "plasma_bolt", size = 0.35, emissive = 3 } },
+  },
+  splash = { radius = 4, minFraction = 0.2 },
+  primary = { trigger = "press", recoveryMs = 750, steps = { shot } },
+})
+
+M.selectorRifle = Postretro.defineEntity({
+  canonicalName = "selector_rifle",
+  components = {
+    weapon = {
+      damage = 12,
+      range = 60,
+      resolution = "hitscan",
+      primary = { trigger = "press", recoveryMs = 120, steps = { shot } },
+      secondary = Postretro.attackMode.cycle(),
+      modes = { M.semi, M.burst, M.auto, M.bolt },
+      defaultMode = M.semi,
+      modeSwitchMs = 250,
+      sounds = { fire = "weapons/rifle_fire", modeSelect = "weapons/selector_click" },
+      resource = { kind = "ammo", type = "bullets.rifle", magazine = 30, reserve = 120 },
+    },
+  },
+})
+
+return M
+```
+
+List `selectorRifle` in `defineMod({ entities })` as you would any weapon. `semi` sets
+nothing, so it fires the weapon's own primary. `bolt` turns this hitscan
+rifle's shots into exploding projectiles; its shots still spend one round
+each. Alt-fire steps semi → burst → auto → bolt → semi; by default `KeyN`
+and `KeyM` step forward and back too.
+
+#### Attack-mode load errors
+
+Each of these fails load with a message that names the field path, such as:
+
+- More than 10 modes: "`components.weapon.modes` lists at most 10 modes,
+  got 11".
+- One mode listed twice: "`components.weapon.modes[2]` lists mode `burst`
+  twice".
+- A string where a handle belongs: "`components.weapon.defaultMode`:
+  `"semi"` is a bare string; pass the attack-mode handle `defineAttackMode`
+  returned". The same holds in `modes`, `attackMode.select` and an attack's
+  `mode`.
+- A default or `select` target the weapon does not list:
+  "`components.weapon.defaultMode` names `bolt`, which
+  `components.weapon.modes` does not list", and "`components.weapon.secondary`
+  selects mode `bolt`, which `components.weapon.modes` does not list" (or
+  `components.weapon.modes[0].secondary` for a mode's own route).
+- A misspelled declaration field: "`components.weapon.modes[0].lable` is not
+  an attack-mode field; `defineAttackMode` declares label, primary,
+  secondary, rangeScale, damageType, projectile, splash".
+- One name declared two ways: "`entities[1].components.weapon.modes[0]`
+  (`carbine`) declares attack mode "burst" differently from
+  `entities[0].components.weapon.modes[0]` (`rifle`); one name is one mode,
+  so every weapon listing it must list the same declaration".
+- A bad name: "`components.weapon.modes[0].name` must be a non-empty ASCII
+  identifier", "… must be at most 64 bytes, got 65", or "… must match
+  [A-Za-z0-9_.:-] and be ASCII".
+- "`components.weapon.modes[1].rangeScale` must be a finite value > 0.0,
+  got 0".
+- "`components.weapon.modes[0].splash` needs projectile shots: set
+  `components.weapon.modes[0].projectile` or list the mode on a projectile
+  weapon".
+- "`components.weapon.modes[3].projectile` needs a weapon firing one pellet;
+  `components.weapon.pelletCount` is 8".
+- "`components.weapon.modeSwitchMs` must be at most 60000, got 90000".
+- An attack mode its weapon does not list:
+  "`components.behavior.attacks[0].mode` names attack mode "auto", which
+  weapon `rifle` does not list in `components.weapon.modes`".
+- An attack's `weapon` given as a name:
+  "`components.behavior.attacks[0].weapon`: `"rifle"` is a bare string; pass
+  the weapon's `defineEntity` value".
+- A mode's `damageType` the mod does not list, named at
+  `entities[0].components.weapon.modes[0].damageType`, as for a weapon's own
+  `damageType`; an invalid mode `primary`, `secondary`, `projectile` or
+  `splash`, named under its mode's path as the weapon's own would be.
+
+`attackMode.is` given anything but a mode handle throws at the call:
+"attackMode.is takes an attack-mode handle from defineAttackMode".
 
 ### Weapon resources
 
@@ -2129,19 +2597,29 @@ Either form may list `draws`, the attack tokens a turn for it takes; omitted,
 it draws `defaultToken`. See [Attack tokens and budgets](#attack-tokens-and-budgets).
 
 Use the weapon form when the attack should use a weapon descriptor, including a
-traveling projectile. `weapon` supplies the damage, range, and cooldown; keep
-only AI positioning (`engagementRadius` and/or `standoffDistance`) on the attack
-entry:
+traveling projectile. `weapon` takes the value `defineEntity` returned for the
+weapon, never its name; a string fails load. The weapon supplies the damage,
+range, and cooldown; keep only AI positioning (`engagementRadius` and/or
+`standoffDistance`) on the attack entry:
 
 ```typescript
-const shoot = defineAttack({ weapon: "enemy_rifle", standoffDistance: 6 });
+import { enemyRifle } from "./weapons"; // the weapon's `defineEntity` value
+
+const shoot = defineAttack({ weapon: enemyRifle, standoffDistance: 6 });
 ```
 
 Do not mix `weapon` with `damage`, `maxRange`, `queueRange`, or `cooldownMs`; the forms are
-mutually exclusive and descriptor validation rejects the combination. A named
-weapon is resolved when the behavior program is built. It must resolve to a
-projectile `WeaponDescriptor` at runtime; an unknown or non-projectile weapon
-does not fire, and the engine reports the invalid attack configuration.
+mutually exclusive and descriptor validation rejects the combination. The
+weapon is resolved when the behavior program is built. It must fire
+projectiles in the attack's mode: a projectile `WeaponDescriptor`, or a mode
+with its own `projectile`. An unknown weapon, or one that fires no projectile
+in that mode, does not fire, and the engine reports the invalid attack
+configuration.
+
+On a weapon that lists attack modes, `mode` names the one the attack fires, a
+handle the weapon lists: `defineAttack({ weapon: squadRifle, mode: rifleBurst,
+standoffDistance: 6 })`. Without `mode`, the attack fires the weapon's default
+mode. See [Attack modes](#attack-modes).
 
 ### Layers, verbs, and animation
 
@@ -2437,8 +2915,9 @@ call. Naming an attack the archetype does not declare fails load (see
 
 ```typescript
 import { attackTurnFree, brain, defineAttack } from "postretro";
+import { enemyRifle } from "./weapons"; // the weapon's `defineEntity` value
 
-const shoot = defineAttack({ weapon: "enemy_rifle", standoffDistance: 6 });
+const shoot = defineAttack({ weapon: enemyRifle, standoffDistance: 6 });
 
 // A waiting activity leaves for the firing one once a `shoot` turn is free.
 const waiting = { animation: "idle", motion: "hold" };
@@ -5722,7 +6201,9 @@ weapon during lowering and changes when the inventory repoints. `switching` is
 true while that inventory has an accepted in-flight target. `pending` is the
 input cursor's selection and is initially the empty string until the input
 producer supplies it. They are readonly from scripts and are published locally
-on every role rather than replicated from the host.
+on every role rather than replicated from the host. `player.weapon.mode`,
+`player.weapon.modeIndex` and `player.weapon.modeLabel` describe the attack
+mode of the weapon in hand the same way (see [Reading the mode](#reading-the-mode)).
 
 ## Fluids and swimming
 
@@ -6200,7 +6681,11 @@ missing from the controls panel, never part of a conflict, and draws no glyph.
 `show` overrides that. `assist` is relevant while any player descriptor
 declares an `assistable` life state, and in co-op while the installed host
 tuning declares one; its engine default is `hold` on `KeyE`
-and gamepad `west` (see *Assisting a teammate*).
+and gamepad `west` (see *Assisting a teammate*). The attack-mode cycle commands are
+relevant while any weapon, NPC weapons included, lists two or more modes, and
+`select_attack_mode_N` while any lists N or more; `alt_fire` is relevant while
+a weapon or mode has a secondary activation or an alt-fire route that can
+act (see [Attack modes](#attack-modes)).
 
 **Validation.** Each command and device class is checked on its own.
 `commands` must be a list: anything else, the retired object keyed by command

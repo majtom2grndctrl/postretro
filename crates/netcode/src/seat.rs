@@ -55,18 +55,20 @@ enum CarriedField<'a> {
     Reserve(&'a mut AmmoReserve),
     Wieldables(&'a mut [Option<String>; WIELDABLE_SLOT_CAPACITY]),
     Magazines(&'a mut [Option<u32>; WIELDABLE_SLOT_CAPACITY]),
+    Modes(&'a mut [Option<String>; WIELDABLE_SLOT_CAPACITY]),
     ActiveSlot(&'a mut usize),
     LifeState(&'a mut Option<String>),
     Layers(&'a mut Vec<(String, f32)>),
 }
 
-fn carried_fields(state: &mut CarriedState) -> [CarriedField<'_>; 7] {
+fn carried_fields(state: &mut CarriedState) -> [CarriedField<'_>; 8] {
     let CarriedState {
         health_current,
         life_state,
         reserve,
         wieldables,
         magazines,
+        modes,
         active_slot,
         layers,
     } = state;
@@ -75,10 +77,19 @@ fn carried_fields(state: &mut CarriedState) -> [CarriedField<'_>; 7] {
         CarriedField::Reserve(reserve),
         CarriedField::Wieldables(wieldables),
         CarriedField::Magazines(magazines),
+        CarriedField::Modes(modes),
         CarriedField::ActiveSlot(active_slot),
         CarriedField::LifeState(life_state),
         CarriedField::Layers(layers),
     ]
+}
+
+/// One inventory slot's weapon as the carry harvests it: its canonical name,
+/// magazine and applied mode name are one record.
+struct HarvestedWeapon {
+    canonical_name: String,
+    magazine: u32,
+    mode: Option<String>,
 }
 
 /// Future rejoin-hold expiry measured against the session's accumulated clock.
@@ -762,7 +773,7 @@ impl SeatTable {
                     .collect::<Vec<_>>()
             });
         let inventory = registry.get_component::<Inventory>(pawn).ok().cloned();
-        let harvested_weapons: Option<[Option<(String, u32)>; WIELDABLE_SLOT_CAPACITY]> =
+        let harvested_weapons: Option<[Option<HarvestedWeapon>; WIELDABLE_SLOT_CAPACITY]> =
             inventory.as_ref().map(|inventory| {
                 std::array::from_fn(|slot| {
                     let weapon = inventory.wieldables[slot]?;
@@ -771,11 +782,17 @@ impl SeatTable {
                         .ok()?
                         .canonical_name
                         .clone();
-                    let magazine = registry
-                        .get_component::<WeaponComponent>(weapon)
-                        .ok()?
-                        .magazine;
-                    Some((canonical_name, magazine))
+                    let component = registry.get_component::<WeaponComponent>(weapon).ok()?;
+                    // The applied mode, not a live execution's captured one:
+                    // the carry never resumes an execution.
+                    let mode = component
+                        .attack_mode(component.applied_mode)
+                        .map(|(_, mode)| mode.name.to_string());
+                    Some(HarvestedWeapon {
+                        canonical_name,
+                        magazine: component.magazine,
+                        mode,
+                    })
                 })
             });
         if health_current.is_none()
@@ -812,9 +829,8 @@ impl SeatTable {
                 CarriedField::Wieldables(carried_wieldables) => {
                     if let Some(harvested_weapons) = harvested_weapons.as_ref() {
                         for (slot, weapon) in harvested_weapons.iter().enumerate() {
-                            carried_wieldables[slot] = weapon
-                                .as_ref()
-                                .map(|(canonical_name, _)| canonical_name.clone());
+                            carried_wieldables[slot] =
+                                weapon.as_ref().map(|weapon| weapon.canonical_name.clone());
                         }
                     }
                 }
@@ -825,8 +841,17 @@ impl SeatTable {
                             // one carried weapon record. A missing component
                             // clears both rather than combining a stale name
                             // with a freshly-read magazine.
-                            carried_magazines[slot] =
-                                weapon.as_ref().map(|(_, magazine)| *magazine);
+                            carried_magazines[slot] = weapon.as_ref().map(|weapon| weapon.magazine);
+                        }
+                    }
+                }
+                CarriedField::Modes(carried_modes) => {
+                    if let Some(harvested_weapons) = harvested_weapons.as_ref() {
+                        for (slot, weapon) in harvested_weapons.iter().enumerate() {
+                            // The mode belongs to the same carried weapon
+                            // record: an emptied slot drops it with the name.
+                            carried_modes[slot] =
+                                weapon.as_ref().and_then(|weapon| weapon.mode.clone());
                         }
                     }
                 }
@@ -1159,6 +1184,7 @@ mod tests {
 
     fn weapon(magazine: u32) -> WeaponComponent {
         let mut weapon = WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -1188,6 +1214,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         });
         weapon.magazine = magazine;
         weapon

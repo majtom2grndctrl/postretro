@@ -54,6 +54,7 @@ pub(crate) enum WeaponCue {
     ReloadShell,
     ReloadComplete,
     Overheat,
+    ModeSelect,
 }
 
 impl WeaponCue {
@@ -68,6 +69,7 @@ impl WeaponCue {
             "reload_shell_loaded" => Some(Self::ReloadShell),
             "reload_completed" => Some(Self::ReloadComplete),
             "overheat" => Some(Self::Overheat),
+            postretro_sim::weapon::MODE_SELECT_ADDRESS => Some(Self::ModeSelect),
             _ => None,
         }
     }
@@ -81,6 +83,7 @@ impl WeaponCue {
             Self::ReloadShell => sounds.reload_shell.as_deref(),
             Self::ReloadComplete => sounds.reload_complete.as_deref(),
             Self::Overheat => sounds.overheat.as_deref(),
+            Self::ModeSelect => sounds.mode_select.as_deref(),
         }
     }
 }
@@ -271,9 +274,24 @@ pub(crate) fn warn_unknown_sound_keys(
             }
         }
         if let Some(weapon) = &descriptor.weapon {
-            for (lane, action) in std::iter::once(("primary", &weapon.primary))
-                .chain(weapon.secondary.as_ref().map(|a| ("secondary", a)))
-            {
+            // The weapon's own lanes, then each mode's overrides.
+            // stat-seam: descriptor walk over every authored action.
+            let lanes = std::iter::once(("primary".to_string(), &weapon.primary))
+                .chain(
+                    weapon
+                        .secondary
+                        .as_ref()
+                        .map(|a| ("secondary".to_string(), a)),
+                )
+                .chain(weapon.modes.iter().flat_map(|mode| {
+                    let at = |lane: &str| format!("modes.{}.{lane}", mode.name);
+                    mode.primary
+                        .as_ref()
+                        .map(|a| (at("primary"), a))
+                        .into_iter()
+                        .chain(mode.secondary.as_ref().map(|a| (at("secondary"), a)))
+                }));
+            for (lane, action) in lanes {
                 if let Some(sounds) = &action.sounds {
                     for (field, key) in [
                         ("fire", sounds.fire.as_deref()),
@@ -398,7 +416,9 @@ fn collect_one_activity(
     }
 }
 
-/// Builtin and authored alias dispatch share one frozen originating action.
+/// The named events a weapon emission fires: its address and any authored
+/// alias. Builtin and authored alias dispatch share one frozen originating
+/// action. The selection cue is presentation only and fires none.
 pub(crate) fn weapon_emission_addresses(emission: &WeaponEmission) -> impl Iterator<Item = &str> {
     let alias = emission
         .action
@@ -409,7 +429,9 @@ pub(crate) fn weapon_emission_addresses(emission: &WeaponEmission) -> impl Itera
             "impact" => emits.impact.as_deref(),
             _ => None,
         });
-    std::iter::once(emission.address).chain(alias)
+    std::iter::once(emission.address)
+        .filter(|address| *address != postretro_sim::weapon::MODE_SELECT_ADDRESS)
+        .chain(alias)
 }
 
 #[cfg(test)]
@@ -465,6 +487,7 @@ mod tests {
             reload_shell: Some("sfx/shell_in".to_string()),
             reload_complete: Some("sfx/shotgun_pump".to_string()),
             overheat: Some("sfx/shotgun_vent".to_string()),
+            mode_select: Some("sfx/shotgun_select".to_string()),
         }
     }
 
@@ -564,6 +587,41 @@ mod tests {
             ])),
             "the impact carries every contact; audio picks the nearest",
         );
+    }
+
+    #[test]
+    fn mode_select_cue_plays_once_for_the_owner() {
+        let mut sounds = shotgun_sounds();
+        sounds.mode_select = Some("sfx/selector".to_string());
+        let unkeyed = WeaponSounds {
+            mode_select: None,
+            ..shotgun_sounds()
+        };
+        let table = DescriptorSoundTable::build(&[
+            weapon_descriptor("selector", sounds),
+            weapon_descriptor("shotgun", unkeyed),
+        ]);
+        let (registry, pawn) = scene_parts(Vec3::new(1.0, 0.0, 2.0));
+        let mut movers = KinematicMoverRenderCollector::new();
+        let mut scene = AnchorScene {
+            registry: &registry,
+            world: None,
+            movers: &mut movers,
+        };
+        let shooter = emitter(&registry, pawn);
+        // The weapon stage's one emission per applied change plays the key at
+        // the pawn and fires no script event.
+        let cue = postretro_sim::weapon::mode_select_emission(&shooter, Some("selector".into()));
+        let request = weapon_emission_sound(&table, &cue, &mut scene).expect("the cue plays");
+        assert_eq!(request.sound, "sfx/selector");
+        assert_eq!(
+            request.anchor,
+            entity_anchor(pawn, Vec3::new(1.0, 0.0, 2.0))
+        );
+        assert_eq!(weapon_emission_addresses(&cue).count(), 0);
+        // A weapon with no `modeSelect` key plays nothing.
+        let silent = postretro_sim::weapon::mode_select_emission(&shooter, Some("shotgun".into()));
+        assert_eq!(weapon_emission_sound(&table, &silent, &mut scene), None);
     }
 
     #[test]
@@ -1228,6 +1286,7 @@ mod tests {
         let ctx = ScriptCtx::new();
         let mut sounds = shotgun_sounds();
         sounds.impact = Some("sfx/missing_hit".to_string());
+        sounds.mode_select = Some("sfx/missing_select".to_string());
         ctx.data_registry.borrow_mut().entities = vec![weapon_descriptor("shotgun", sounds)];
         ctx.data_registry.borrow_mut().fluids = fluid_registry(vec![fluid(
             "water",
@@ -1283,9 +1342,18 @@ mod tests {
         let unknown = warn_unknown_sound_keys(&ctx, |key| known.contains(&key));
         assert_eq!(
             unknown,
-            ["sfx/door_creak", "sfx/missing_hit", "sfx/missing_splash"]
+            [
+                "sfx/door_creak",
+                "sfx/missing_hit",
+                "sfx/missing_select",
+                "sfx/missing_splash"
+            ]
         );
         capture.assert_logged_once(log::Level::Warn, "unknown sound key `sfx/missing_hit`");
+        capture.assert_logged_once(
+            log::Level::Warn,
+            "unknown sound key `sfx/missing_select` (named by `shotgun` weapon.sounds.modeSelect)",
+        );
         capture.assert_logged_once(
             log::Level::Warn,
             "unknown sound key `sfx/missing_splash` (named by fluid `water` enterSound)",

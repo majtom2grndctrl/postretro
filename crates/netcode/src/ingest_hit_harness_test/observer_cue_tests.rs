@@ -552,6 +552,7 @@ fn gameplay_projectile(
                 impact_light: None,
                 splash: None,
                 source_weapon: None,
+                source_mode: None,
                 activation: None,
                 damage_type: None,
             },

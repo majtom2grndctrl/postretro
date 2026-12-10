@@ -310,6 +310,8 @@ impl Level {
         let mut deaths = std::mem::take(&mut session.pending_death_events);
         let use_edges: HashMap<PlayerId, bool> = HashMap::new();
         let command = SimCommand {
+            attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: self.tick,
             movement: MovementInput {

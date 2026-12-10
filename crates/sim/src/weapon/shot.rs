@@ -37,7 +37,9 @@ pub fn freeze_weapon_shot(
     activation: ResolvedActivationShot,
 ) -> ResolvedWeaponShot {
     let values = activation.values;
-    let mut projectile = weapon.projectile.clone();
+    // Every frozen fact comes from the mode the execution started in.
+    let stats = weapon.effective_in(activation.mode);
+    let mut projectile = stats.projectile.cloned();
     let mut model_scale = 1.0;
     if let Some(projectile) = projectile.as_mut() {
         projectile.speed = values.projectile_speed.unwrap_or(projectile.speed);
@@ -51,11 +53,11 @@ pub fn freeze_weapon_shot(
             }
         }
     }
-    let mut knockback = weapon.knockback;
+    let mut knockback = stats.knockback;
     if let Some(knockback) = knockback.as_mut() {
         knockback.speed = values.knockback_speed.unwrap_or(knockback.speed);
     }
-    let mut splash = weapon.splash.clone();
+    let mut splash = stats.splash.cloned();
     if let Some(knockback) = splash.as_mut().and_then(|s| s.knockback.as_mut()) {
         knockback.speed = values.splash_knockback_speed.unwrap_or(knockback.speed);
     }
@@ -76,7 +78,7 @@ pub fn freeze_weapon_shot(
     ResolvedWeaponShot {
         sounds,
         activation,
-        pellet_count: weapon.pellet_count,
+        pellet_count: stats.pellet_count,
         spread_degrees: weapon.spread_degrees,
         bloom_per_shot_degrees: weapon.bloom_per_shot_degrees,
         bloom_max_degrees: weapon.bloom_max_degrees,
@@ -84,13 +86,13 @@ pub fn freeze_weapon_shot(
         bloom_decay_delay_ms: weapon.bloom_decay_delay_ms,
         movement_spread_degrees: weapon.movement_spread_degrees,
         spread_vertical_bias: weapon.spread_vertical_bias,
-        resolution: weapon.resolution,
+        resolution: stats.resolution,
         knockback,
         splash,
         projectile,
-        muzzle_offset: weapon.muzzle_offset,
-        credit_source: weapon.credit_source.clone(),
-        damage_type: weapon.damage_type.clone(),
+        muzzle_offset: stats.muzzle_offset,
+        credit_source: stats.credit_source.to_string(),
+        damage_type: stats.damage_type.map(Arc::from),
         projectile_model_scale: model_scale,
     }
 }
@@ -148,5 +150,8 @@ impl ResolvedWeaponShot {
         component.projectile = self.projectile.clone();
         component.muzzle_offset = self.muzzle_offset;
         component.credit_source = self.credit_source.clone();
+        // The frozen facts already carry the started mode; resolving the
+        // snapshot's applied mode again would scale or replace them twice.
+        component.applied_mode = None;
     }
 }

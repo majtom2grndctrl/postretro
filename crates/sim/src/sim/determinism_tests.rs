@@ -137,6 +137,8 @@ struct RecordedCommand {
 impl RecordedCommand {
     fn to_sim_command(self) -> SimCommand {
         SimCommand {
+            attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: crate::weapon::FireButtonState {
@@ -1529,6 +1531,7 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
         .set_component(
             id,
             WeaponComponent::from_descriptor(&WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 10.0,
@@ -1558,6 +1561,9 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
         )
         .expect("weapon component should attach");
@@ -1973,6 +1979,7 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: None,
@@ -2076,6 +2083,8 @@ pub(super) fn run_driven_agent_sim_tick(
     mover_states: &mut MoverTickStateTable,
 ) {
     let command = SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4587,6 +4596,8 @@ fn simulate_tick_uses_sim_command_fire_button_with_callback_aim() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4671,6 +4682,8 @@ fn simulate_tick_normalizes_callback_aim_direction_before_weapon_fire() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4761,6 +4774,8 @@ fn simulate_tick_noops_weapon_fire_for_invalid_callback_aim_direction() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -4856,6 +4871,8 @@ fn simulate_tick_noops_weapon_fire_for_non_finite_callback_aim_origin() {
     let mover_colliders = Vec::new();
     let mut mover_states = MoverTickStateTable::default();
     let command = SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {

@@ -1685,6 +1685,7 @@ mod tests {
                 "player.ammoReserve",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
                 "player.cell",
                 "player.cellCapacity",
                 "player.health",
@@ -1725,6 +1726,7 @@ mod tests {
                 "player.ammoReserve",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
                 "player.cell",
                 "player.cellCapacity",
                 "player.health",
@@ -2193,6 +2195,12 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    mode_switch_hold_until: None,
+                    primary_held_past_selection: false,
+                    secondary_held_past_selection: false,
+                    host_instance: None,
+                    selection_unanswered: false,
+                    secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(
                         postretro_foundation::WeaponActivationDescriptor::single(
@@ -2201,6 +2209,9 @@ mod tests {
                         ),
                     ),
                     secondary: None,
+                    attack_modes: Default::default(),
+                    applied_mode: None,
+                    mode_switch_ms: 0,
                     descriptor_identity: "weapon.test".into(),
                     activation_clock: 0,
                     last_activation_tick: None,
@@ -2278,6 +2289,12 @@ mod tests {
             .set_component(
                 weapon,
                 WeaponComponent {
+                    mode_switch_hold_until: None,
+                    primary_held_past_selection: false,
+                    secondary_held_past_selection: false,
+                    host_instance: None,
+                    selection_unanswered: false,
+                    secondary_route: None,
                     sounds: None,
                     primary: std::sync::Arc::new(
                         postretro_foundation::WeaponActivationDescriptor::single(
@@ -2286,6 +2303,9 @@ mod tests {
                         ),
                     ),
                     secondary: None,
+                    attack_modes: Default::default(),
+                    applied_mode: None,
+                    mode_switch_ms: 0,
                     descriptor_identity: "weapon.test".into(),
                     activation_clock: 0,
                     last_activation_tick: None,

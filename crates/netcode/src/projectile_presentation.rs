@@ -704,12 +704,16 @@ fn local_projectile_presentation_descriptor_class(
     let projectile = registry
         .get_component::<ProjectileComponent>(projectile_id)
         .ok()?;
-    let descriptor_class = registry
+    let canonical_name = &registry
         .get_component::<DescriptorProvenance>(projectile.owner_weapon)
         .ok()?
-        .canonical_name
-        .clone();
-    (!descriptor_class.is_empty()).then_some(descriptor_class)
+        .canonical_name;
+    (!canonical_name.is_empty()).then(|| {
+        postretro_foundation::projectile_presentation_name(
+            canonical_name,
+            projectile.source_mode.as_deref(),
+        )
+    })
 }
 
 fn gameplay_projectile_transform(
@@ -1013,6 +1017,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 10.0,
@@ -1042,6 +1047,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -1122,12 +1130,49 @@ mod tests {
                     impact_light: None,
                     splash: None,
                     source_weapon: None,
+                    source_mode: None,
                     activation: None,
                     damage_type: None,
                 },
             )
             .expect("gameplay projectile accepts the common component");
         projectile
+    }
+
+    // N5: the host names a player projectile's presentation class from the mode
+    // the projectile was launched in, captured on the projectile, so the
+    // shooter's later selection never changes how a projectile in flight is
+    // presented.
+    #[test]
+    fn host_projectile_class_names_the_mode_it_was_launched_in() {
+        let mut registry = EntityRegistry::new();
+        let weapon = registry.spawn(Transform::default());
+        registry
+            .set_component(
+                weapon,
+                DescriptorProvenance {
+                    canonical_name: "launcher".to_string(),
+                    owned_components: Default::default(),
+                    map_overrides: Default::default(),
+                    spawn_path: postretro_entities::DescriptorSpawnPath::DefaultWeapon,
+                },
+            )
+            .unwrap();
+        let projectile = spawn_enemy_gameplay_projectile(&mut registry, weapon, Vec3::ZERO);
+        assert_eq!(
+            local_projectile_presentation_descriptor_class(&registry, projectile).as_deref(),
+            Some("launcher")
+        );
+        let mut component = registry
+            .get_component::<ProjectileComponent>(projectile)
+            .unwrap()
+            .clone();
+        component.source_mode = Some("grenade".to_string());
+        registry.set_component(projectile, component).unwrap();
+        assert_eq!(
+            local_projectile_presentation_descriptor_class(&registry, projectile).as_deref(),
+            Some("launcher#grenade")
+        );
     }
 
     fn ack_current_entity_baseline(
@@ -1599,6 +1644,7 @@ mod tests {
                     impact_light: None,
                     splash: None,
                     source_weapon: None,
+                    source_mode: None,
                     activation: None,
                     damage_type: None,
                 },
@@ -3024,6 +3070,7 @@ mod tests {
                 impact_light: Some(impact_light),
                 splash: None,
                 source_weapon: None,
+                source_mode: None,
                 activation: None,
                 damage_type: None,
             },
@@ -3171,6 +3218,7 @@ mod tests {
                     impact_light: None,
                     splash: None,
                     source_weapon: None,
+                    source_mode: None,
                     activation: None,
                     damage_type: None,
                 },

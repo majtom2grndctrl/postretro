@@ -22,10 +22,24 @@ fn refusal(descriptors: &[EntityTypeDescriptor], name: &str) -> Result<(), &'sta
     let weapon = find_descriptor(descriptors, name)
         .and_then(|descriptor| descriptor.weapon.as_ref())
         .ok_or("names no weapon descriptor")?;
-    if weapon.resolution != ResolutionMode::Projectile || weapon.projectile.is_none() {
+    // A trap fires its weapon's default mode: judge that mode's reach.
+    // stat-seam: descriptor read, resolving the default mode over the bases.
+    let mode = weapon
+        .default_mode_index()
+        .and_then(|index| weapon.modes.get(usize::from(index)));
+    let resolution = mode.map_or(weapon.resolution, |mode| {
+        mode.resolution_over(weapon.resolution)
+    });
+    let projectile = mode
+        .and_then(|mode| mode.projectile.as_ref())
+        .or(weapon.projectile.as_ref());
+    if resolution != ResolutionMode::Projectile || projectile.is_none() {
         return Err("is not a projectile weapon");
     }
-    if weapon.primary.charge.is_some() {
+    let primary = mode
+        .and_then(|mode| mode.primary.as_ref())
+        .unwrap_or(&weapon.primary);
+    if primary.charge.is_some() {
         return Err("has a charged primary action, which a trap cannot release");
     }
     Ok(())

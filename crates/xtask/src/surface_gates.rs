@@ -299,11 +299,11 @@ fn net_loadout_wire_is_names_only() {
     let source = std::fs::read_to_string(root.join("crates/net/src/wire/control.rs"))
         .expect("net control wire");
     let fields = struct_fields(&source, "CarriedLoadoutWire");
-    // A new field must also be appended in `control.rs` and bump
+    // A new field must also be added in `control.rs` and bump
     // `WIRE_VERSION`.
     assert_eq!(
         fields.len(),
-        7,
+        8,
         "every carried loadout field is checked: {fields:?}"
     );
     let offending: Vec<&(String, String)> = fields
@@ -361,6 +361,120 @@ fn wire_version_matches_main() {
     let on_main = wire_version(&String::from_utf8(output.stdout).expect("utf-8 source"));
     let here = wire_version(&std::fs::read_to_string(root.join(HANDSHAKE)).expect("handshake"));
     assert_eq!(here, on_main, "WIRE_VERSION moved relative to main");
+}
+
+/// Weapon canonical names E16's modal guns retired: the squad rifle replaced
+/// the rifle pair, the modal arm cannon its burst twin, and the elemental rifle
+/// the damage triangle's two guns.
+const RETIRED_WEAPON_NAMES: &[&str] = &[
+    "enemy_rifle_burst",
+    "enemy_rifle_long",
+    "arm_cannon_burst",
+    "arc_rifle",
+    "acid_rifle",
+];
+
+/// Where a retired weapon name may not appear: authored content, every crate
+/// (tests and fixtures included), the SDK, the human docs and the context
+/// library. Plans keep their history, and this file names the names.
+const RETIRED_WEAPON_ROOTS: &[&str] = &["content", "crates", "sdk", "docs", "context/lib"];
+
+/// Byte offsets of each retired weapon name in `text`, standing alone: no
+/// identifier character on either side.
+fn retired_weapon_names(text: &str) -> Vec<(usize, &'static str)> {
+    let mut hits = Vec::new();
+    for name in RETIRED_WEAPON_NAMES {
+        for (at, _) in text.match_indices(name) {
+            let before = text[..at].chars().next_back();
+            let after = text[at + name.len()..].chars().next();
+            if !before.is_some_and(is_identifier_char) && !after.is_some_and(is_identifier_char) {
+                hits.push((at, *name));
+            }
+        }
+    }
+    hits.sort_unstable();
+    hits
+}
+
+/// Byte offsets of a `FireMode` enum definition: the weapon fire-mode enum
+/// attack modes retired. `TriggerFireMode` and other longer names pass.
+fn fire_mode_enums(text: &str) -> Vec<usize> {
+    const DEFINITION: &str = "enum FireMode";
+    text.match_indices(DEFINITION)
+        .filter(|(at, _)| {
+            !text[at + DEFINITION.len()..]
+                .chars()
+                .next()
+                .is_some_and(is_identifier_char)
+        })
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// A `.js` beside a same-stem `.ts` is the `scripts-build` bundle of it, build
+/// output the engine regenerates, so the gate reads its source instead.
+fn is_generated_bundle(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "js") && path.with_extension("ts").is_file()
+}
+
+// No content, crate, SDK file, human doc or context file names a weapon the
+// modal guns retired, and no Rust source brings back the retired weapon
+// fire-mode enum (plans are exempt).
+#[test]
+fn retired_weapon_names_stay_retired() {
+    let root = workspace_root();
+    let mut violations = Vec::new();
+    let mut scanned = 0;
+    for scope in RETIRED_WEAPON_ROOTS {
+        for path in text_files(&root.join(scope)) {
+            if path.ends_with("crates/xtask/src/surface_gates.rs") || is_generated_bundle(&path) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            scanned += 1;
+            let file = relative(&root, &path);
+            for (at, name) in retired_weapon_names(&text) {
+                violations.push(format!("{file}:{}: `{name}`", line_of(&text, at)));
+            }
+            if path.extension().is_some_and(|ext| ext == "rs") {
+                for at in fire_mode_enums(&text) {
+                    violations.push(format!(
+                        "{file}:{}: `enum FireMode` is retired; weapons list attack modes",
+                        line_of(&text, at)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        scanned > 1000,
+        "the gate read the repository ({scanned} files)"
+    );
+    assert!(
+        violations.is_empty(),
+        "retired weapon names or the fire-mode enum remain (entity_model.md §Components, Attack modes):\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn retired_weapon_gate_matches_whole_names_and_the_bare_enum_only() {
+    let source = r#"
+        canonicalName: "enemy_rifle_burst"
+        weapon: "arm_cannon"
+        projectile:arc_rifle#shock
+        "enemy_rifle_longer", "xacid_rifle", "enemy_rifle"
+    "#;
+    let names: Vec<&str> = retired_weapon_names(source)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    assert_eq!(names, ["enemy_rifle_burst", "arc_rifle"]);
+
+    let source = "pub enum FireMode {\nenum TriggerFireMode {}\nenum FireModes {}\nenum FireMode{}";
+    assert_eq!(fire_mode_enums(source).len(), 2);
 }
 
 #[test]

@@ -33,12 +33,8 @@ import {
   incendiaryRifleEntity,
   lava,
 } from "./scripts/status-hazards";
-import {
-  acidRifleEntity,
-  arcRifleEntity,
-  overload,
-  shieldedEnemyEntity,
-} from "./scripts/damage-triangle";
+import { elementalRifleEntity, overload, shieldedEnemyEntity } from "./scripts/damage-triangle";
+import { selectorRifleEntity } from "./scripts/selector-rifle";
 import { playerEntity } from "./scripts/player";
 import { setupPlayerDeath } from "./scripts/player-death";
 import { coopPresentationEntities, coopDummyLifecycle, coopWeaponLifecycle } from "./scripts/coop-presentation-entities";
@@ -59,13 +55,9 @@ import { cyberpunkWarriorEntity } from "./scripts/cyberpunk-warrior";
 import { sciFiTrooperEntity } from "./scripts/sci-fi-trooper";
 import { referenceEnemyEntity } from "./scripts/reference-enemy";
 import { stanceSurfaceEntity } from "./scripts/stance-surface";
-import {
-  enemyRifleBurstEntity,
-  enemyRifleEntity,
-  enemyRifleLongEntity,
-} from "./scripts/enemy-rifle";
+import { enemyRifleEntity, squadRifleEntity } from "./scripts/enemy-rifle";
 import { limitatorEntity } from "./scripts/limitator";
-import { armCannonBurstEntity, armCannonEntity, cannonBruteEntity } from "./scripts/arm-cannon";
+import { armCannonEntity, cannonBruteEntity } from "./scripts/arm-cannon";
 import { shadowHunterEntity } from "./scripts/shadow-hunter";
 import {
   RIFLE_TOLERANCE,
@@ -432,17 +424,17 @@ export default defineMod({
     stanceSurfaceEntity,
     // DEV FIXTURE: the damage-triangle playtest (scripts/damage-triangle.ts).
     shieldedEnemyEntity,
-    arcRifleEntity,
-    acidRifleEntity,
+    elementalRifleEntity,
     // Statuses: fires `fire`, igniting enemies (scripts/status-hazards.ts).
     incendiaryRifleEntity,
+    // DEV FIXTURE: four attack modes cycled on alt-fire (scripts/selector-rifle.ts).
+    selectorRifleEntity,
+    // The traps' single shot, and the limitator's and rifle squads' modal rifle.
     enemyRifleEntity,
-    enemyRifleLongEntity,
-    enemyRifleBurstEntity,
+    squadRifleEntity,
     limitatorEntity,
-    // A mutant with a built-in cannon: `"classname" "cannon_brute"`.
+    // A mutant with a built-in modal cannon: `"classname" "cannon_brute"`.
     armCannonEntity,
-    armCannonBurstEntity,
     cannonBruteEntity,
     // Fast melee skirmisher: `"classname" "shadow_hunter"`.
     shadowHunterEntity,

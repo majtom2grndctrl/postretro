@@ -22,6 +22,7 @@ fn full_carried() -> CarriedState {
     carried.wieldables[2] = Some("rocket_launcher".into());
     carried.magazines[0] = Some(4);
     carried.magazines[2] = Some(1);
+    carried.modes[2] = Some("lob".into());
     carried
 }
 
@@ -315,4 +316,22 @@ fn selection_round_trips_and_defaults_to_none() {
 
     std::fs::write(&path, b"garbage").unwrap();
     assert_eq!(read_selection(&path), Selection::default());
+}
+
+// A character file written before attack modes existed has no `modes`: it
+// reads, and each slot carries no mode, which composition then restores as the
+// weapon's default with one warning per modal weapon.
+#[test]
+fn character_file_without_modes_reads_with_none_carried() {
+    let record: LoadoutRecord = serde_json::from_value(serde_json::json!({
+        "wieldables": ["pistol"],
+        "magazines": [4],
+    }))
+    .unwrap();
+    let mut warnings = Vec::new();
+    let carried = record.to_carried(&mut warnings).unwrap();
+    assert!(carried.modes.iter().all(Option::is_none));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let written = serde_json::to_value(LoadoutRecord::from_carried(Some(&carried))).unwrap();
+    assert!(written.get("modes").is_none(), "no modes write no key");
 }

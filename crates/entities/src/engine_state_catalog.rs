@@ -892,6 +892,19 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         network: ReplicationScope::OwnerPrivatePlayer,
     },
     EngineStateCatalogEntry {
+        wire_name: "player.attackMode",
+        sdk_path: &["player", "attackMode"],
+        value_type: EngineStateValueType::Number,
+        default: EngineStateDefault::Number(0.0),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        // The active weapon's applied mode as its game-wide interned number;
+        // 0 for an empty hand or a modeless weapon. Opaque: compare through
+        // `attackMode.is(mode)`.
+        network: ReplicationScope::OwnerPrivatePlayer,
+    },
+    EngineStateCatalogEntry {
         wire_name: "player.lifeState",
         sdk_path: &["player", "lifeState"],
         value_type: EngineStateValueType::String,
@@ -929,6 +942,39 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         sdk_path: &["player", "weapon", "switching"],
         value_type: EngineStateValueType::Boolean,
         default: EngineStateDefault::Boolean(false),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        network: ReplicationScope::None,
+    },
+    // The active weapon's applied attack mode as local facts: its name, its
+    // 1-based list position (0 with none) and its label. Derived on every role
+    // from the local instance, so the owner sees its prediction at once.
+    EngineStateCatalogEntry {
+        wire_name: "player.weapon.mode",
+        sdk_path: &["player", "weapon", "mode"],
+        value_type: EngineStateValueType::String,
+        default: EngineStateDefault::String(""),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.weapon.modeIndex",
+        sdk_path: &["player", "weapon", "modeIndex"],
+        value_type: EngineStateValueType::Number,
+        default: EngineStateDefault::Number(0.0),
+        range: None,
+        persist: false,
+        capability: EngineStateCapability::Readonly,
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
+        wire_name: "player.weapon.modeLabel",
+        sdk_path: &["player", "weapon", "modeLabel"],
+        value_type: EngineStateValueType::String,
+        default: EngineStateDefault::String(""),
         range: None,
         persist: false,
         capability: EngineStateCapability::Readonly,
@@ -1791,6 +1837,7 @@ mod tests {
                 "player.ammoReserve",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
                 "player.cell",
                 "player.cellCapacity",
                 "player.health",
@@ -1806,6 +1853,9 @@ mod tests {
                 "player.spread",
                 "player.swimming",
                 "player.weapon.current",
+                "player.weapon.mode",
+                "player.weapon.modeIndex",
+                "player.weapon.modeLabel",
                 "player.weapon.pending",
                 "player.weapon.switching",
                 "player.weaponChargeProgress",
@@ -2219,6 +2269,7 @@ mod tests {
             "player.immersion",
             "player.assistProgress",
             "player.assistReceivedProgress",
+            "player.attackMode",
         ] {
             let entry = entries
                 .iter()
@@ -2237,6 +2288,9 @@ mod tests {
             "player.weapon.current",
             "player.weapon.pending",
             "player.weapon.switching",
+            "player.weapon.mode",
+            "player.weapon.modeIndex",
+            "player.weapon.modeLabel",
             "player.weaponCharging",
             "player.weaponChargeProgress",
         ] {
@@ -2271,6 +2325,7 @@ mod tests {
                 "player.lifeStateMs",
                 "player.assistProgress",
                 "player.assistReceivedProgress",
+                "player.attackMode",
             ]
             .contains(&entry.wire_name)
             {

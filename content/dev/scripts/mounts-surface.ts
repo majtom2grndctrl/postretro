@@ -1,5 +1,5 @@
 // The `mesh.mounts` Scripting surface example as dev content: a limitator-shaped
-// archetype mounting both of its rifles on one bake, and a body-built weapon
+// archetype mounting its modal rifle on one bake, and a body-built weapon
 // naming a muzzle socket instead of a bake. Not placed in any map; the canonical
 // names keep it clear of the real `limitator` and `cannon_brute`.
 //
@@ -9,15 +9,16 @@
 
 import { attackTurnFree, brain, defineAttack, defineEntity, defineStance } from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
-import { armCannonEntity as armCannon } from "./arm-cannon";
+import { armCannonEntity as armCannon, cannonShot as cannonShotMode } from "./arm-cannon";
 import { ranged } from "./attack-tokens";
-import { enemyRifleBurstEntity as burstRifle, enemyRifleLongEntity as longRifle } from "./enemy-rifle";
+import { rifleBurst, rifleLong, squadRifleEntity as rifle } from "./enemy-rifle";
 
 const aim = defineStance({ animation: "idle_aiming", holdMs: 500 });
 const settle = defineStance({ animation: "idle_aiming" });
 const burst = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_burst",
+  weapon: rifle,
+  mode: rifleBurst,
   standoffDistance: 6,
   beginningStance: aim,
   endingStance: settle,
@@ -25,7 +26,8 @@ const burst = defineAttack({
 });
 const longshot = defineAttack({
   draws: [ranged],
-  weapon: "enemy_rifle_long",
+  weapon: rifle,
+  mode: rifleLong,
   standoffDistance: 6,
   beginningStance: aim,
   endingStance: settle,
@@ -37,11 +39,8 @@ export const surfaceLimitatorEntity: EntityTypeDescriptor = defineEntity({
   components: {
     mesh: {
       model: "models/limitator/model.gltf",
-      // Both rifles on the one bake: they share `hand_r` with one model.
-      mounts: [
-        { item: burstRifle, attachments: { hand_r: "models/ar_4/limitator.gltf" } },
-        { item: longRifle, attachments: { hand_r: "models/ar_4/limitator.gltf" } },
-      ],
+      // One entry for the one rifle, whichever mode an attack fires.
+      mounts: [{ item: rifle, attachments: { hand_r: "models/ar_4/limitator.gltf" } }],
       animations: {
         idle: { clip: "idle", loop: true },
         idle_aiming: { clip: "idle_aiming", loop: true },
@@ -72,7 +71,8 @@ export const surfaceLimitatorEntity: EntityTypeDescriptor = defineEntity({
 
 const cannonShot = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon",
+  weapon: armCannon,
+  mode: cannonShotMode,
   standoffDistance: 8,
   beginningStance: aim,
   endingStance: settle,

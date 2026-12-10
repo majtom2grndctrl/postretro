@@ -1065,6 +1065,44 @@
   export function defineStance(options: StanceOptions): Stance;
   export function defineStance(name: string, options: StanceOptions): Stance;
 
+  /** What `defineAttackMode` declares: a configuration a weapon offers. Every field is optional; an omitted one falls back to the listing weapon's own value. Any other key rejects load. */
+  export type AttackModeDeclaration = {
+    /** Display label for the HUD; the mode's name when omitted. */
+    readonly label?: string;
+    /** Replaces the weapon's primary action while the mode is applied. */
+    readonly primary?: WeaponActivationDescriptor;
+    /** Replaces the weapon's whole secondary lane: an activation, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)`. A `select` route names a mode the weapon lists. */
+    readonly secondary?: WeaponActivationDescriptor | AttackModeRoute;
+    /** Multiplies the weapon's `range`, beneath every step's range scale. Finite and > 0. */
+    readonly rangeScale?: number;
+    /** The damage type every hit of the mode's shots deals, a handle `defineMod({ damageTypes })` registers; the weapon's when omitted. */
+    readonly damageType?: DamageType;
+    /** Makes every shot of the mode a projectile, a value shaped as a weapon's `projectile`. The weapon must fire one pellet. */
+    readonly projectile?: ProjectileDescriptor;
+    /** Splash for the mode's projectile shots, a value shaped as a weapon's `splash`. Needs projectile shots: the mode's `projectile`, or a projectile weapon. */
+    readonly splash?: SplashDescriptor;
+  };
+  /** An attack-mode handle from `defineAttackMode`. Its name is its identity game-wide: two declarations of one name are one mode when equal and fail load when they differ. It crosses as `{ kind, name, ...declaration }`. Pass it in a weapon's `modes`, as its `defaultMode`, to `attackMode.select` and as an attack's `mode`. */
+  export type AttackMode = { readonly kind: "attackMode"; readonly name: string } & AttackModeDeclaration;
+  /** An alt-fire route in place of a secondary activation, built by `attackMode.cycle()` or `attackMode.select(mode)`. A `cycle()` route, or a `select(mode)` naming a listed mode, installs inert on a weapon listing fewer than two modes; a `select` naming an unlisted mode fails load. */
+  export type AttackModeRoute =
+    | { readonly kind: "attackModeRoute"; readonly route: "cycle" }
+    | { readonly kind: "attackModeRoute"; readonly route: "select"; readonly mode: AttackMode };
+  /** The alt-fire routes a weapon's or mode's `secondary` takes, and the applied-mode test. */
+  export type AttackModeRoutes = Readonly<{
+    /** Apply the weapon's next listed mode, wrapping. */
+    cycle(): AttackModeRoute;
+    /** Apply `mode`, which the weapon must list. Selecting the current mode does nothing. */
+    select(mode: AttackMode): AttackModeRoute;
+    /** Whether the player's active weapon is in `mode`: the evaluated player in a player-event condition, this machine's player in a local read such as a crossing or HUD binding. False with an empty hand or a weapon listing no modes. A condition naming a mode no weapon lists does not install, and the log names the mode. */
+    is(mode: AttackMode): BoolRef;
+  }>;
+  /** Alt-fire routes: `secondary: attackMode.cycle()` or `secondary: attackMode.select(mode)`; `attackMode.is(mode)` in a condition. */
+  export const attackMode: AttackModeRoutes;
+  /** Declare an attack mode. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. A weapon that lists the handle in `modes` offers the mode; no separate registration. Every mode name is nonempty ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`; a binding name becomes the mode name, so `$burst` fails load at `.name`. */
+  export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
+  export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
+
   /** Lift a number or boolean state ref into the fluent impact-expression algebra. */
   export function read(ref: StateRef<number>): NumberRef;
   export function read(ref: StateRef<boolean>): BoolRef;

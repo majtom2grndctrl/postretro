@@ -49,6 +49,8 @@ pub mod defense_vocabulary;
 #[path = "ir/scopes.rs"]
 pub mod ir_scopes;
 
+#[path = "ir/attack_mode_inputs.rs"]
+mod attack_mode_inputs;
 #[path = "ir/life_state_inputs.rs"]
 mod life_state_inputs;
 

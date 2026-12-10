@@ -727,8 +727,8 @@ declare module "postretro" {
     range: number;
     /** Required primary action. Press/hold trigger, recovery, and bounded shot/wait steps; use activation.shot() and activation.wait(). */
     primary: WeaponActivationDescriptor;
-    /** Optional alternate-fire action using the same weapon tuning, resource storage, and recovery. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. */
-    secondary?: WeaponActivationDescriptor;
+    /** Optional alternate-fire action using the same weapon tuning, resource storage, and recovery, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)` that changes the weapon's mode instead. Secondary wins simultaneous fresh starts; both wait until the current execution finishes. A route acts only on a weapon listing two or more modes; a `select` route names a listed mode. */
+    secondary?: WeaponSecondary;
     /** Shot resolution mode. `projectile` requires the descriptor-owned `projectile` block. */
     resolution: ResolutionMode;
     /** Required exactly when `resolution` is `projectile`; omit for hitscan. Projectile tuning is descriptor-owned and never an FGD KVP. */
@@ -753,7 +753,16 @@ declare module "postretro" {
     raiseMs?: number;
     /** Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin. */
     blockDuringReload?: boolean;
+    /** Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes. */
+    modes?: ReadonlyArray<AttackMode>;
+    /** Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode. */
+    defaultMode?: AttackMode;
+    /** Optional hold on new starts after a selection changes this weapon's mode, in whole milliseconds, beside recovery. Range: 0..=60000; defaults to 0. */
+    modeSwitchMs?: number;
   };
+
+  /** A weapon's or attack mode's alt-fire: an activation, or a route from `attackMode.cycle()` or `attackMode.select(mode)`. */
+  export type WeaponSecondary = WeaponActivationDescriptor | AttackModeRoute;
 
   /** Sound keys for a weapon's events. Every field is optional; an absent one plays nothing. Unknown keys are rejected. Fire, dry fire, overheat and reload play at the firing pawn; impact plays once per shot per tick, at the contact nearest the listener. An unknown sound key warns once when the level installs. */
   export type WeaponSounds = {
@@ -771,6 +780,8 @@ declare module "postretro" {
     reloadComplete?: string;
     /** Played on `overheat`, once when a heat weapon's shot overheats it. Pulls during the lockout are silent. */
     overheat?: string;
+    /** Played for the wielding player only, at its pawn, once per selection that changes this weapon's attack mode. */
+    modeSelect?: string;
   };
 
   /** Host-authoritative touch interaction preset for a world-placeable descriptor. Maps choose the placement; this descriptor owns mode and radius tuning. */
@@ -861,8 +872,8 @@ declare module "postretro" {
     at?: string;
   };
 
-  /** An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack names a weapon descriptor and must omit those stats; its effective combat stats resolve later from that descriptor. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once. */
-  export type AttackParams = { weapon?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: string; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };
+  /** An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once. */
+  export type AttackParams = { weapon?: never; mode?: never; damage: number; damageType?: DamageType; maxRange: number; queueRange?: number; cooldownMs: number; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] } | { weapon: WeaponEntityDescriptor; mode?: AttackMode; damage?: never; damageType?: never; maxRange?: never; queueRange?: never; cooldownMs?: never; engagementRadius?: number; standoffDistance?: number; sound?: string; draws?: (AttackToken | AttackTokenRef)[] };
 
   /** How a patrol route continues when it reaches an endpoint. Valid values: `loop`, `pingPong`. */
   export type PatrolMode =
@@ -1521,7 +1532,7 @@ declare module "postretro" {
     ghost?: AudioGhostProfile;
   };
 
-  /** Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`. */
+  /** Stable ID of an engine command that an `input` block can label, show or hide, and bind. The set is engine-closed. Valid values: `move_forward`, `move_back`, `move_left`, `move_right`, `move_up`, `move_down`, `look_x`, `look_y`, `sprint`, `jump`, `dash`, `crouch`, `use`, `assist`, `drop`, `shoot`, `alt_fire`, `reload`, `select_wieldable_1`, `select_wieldable_2`, `select_wieldable_3`, `select_wieldable_4`, `select_wieldable_5`, `select_wieldable_6`, `select_wieldable_7`, `select_wieldable_8`, `select_wieldable_9`, `select_wieldable_10`, `cycle_wieldable_next`, `cycle_wieldable_previous`, `toggle_last_wieldable`, `cycle_attack_mode_next`, `cycle_attack_mode_previous`, `select_attack_mode_1`, `select_attack_mode_2`, `select_attack_mode_3`, `select_attack_mode_4`, `select_attack_mode_5`, `select_attack_mode_6`, `select_attack_mode_7`, `select_attack_mode_8`, `select_attack_mode_9`, `select_attack_mode_10`, `nav_up`, `nav_down`, `nav_left`, `nav_right`, `nav_next`, `nav_prev`, `nav_tab_next`, `nav_tab_prev`, `nav_confirm`, `nav_cancel`, `nav_menu`, `nav_options`, `text_backspace`, `text_space`, `text_commit`. */
   export type CommandId =
     /** Move forward. Digital; a half-axis stick input carries its magnitude. Accepts `press` or `hold`. */
     | "move_forward"
@@ -1555,7 +1566,7 @@ declare module "postretro" {
     | "drop"
     /** Primary fire. Accepts only `press`. */
     | "shoot"
-    /** Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation. */
+    /** Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode. */
     | "alt_fire"
     /** Reload. Relevant only when a weapon uses a magazine resource. */
     | "reload"
@@ -1585,6 +1596,30 @@ declare module "postretro" {
     | "cycle_wieldable_previous"
     /** Switch back to the previously wielded item. */
     | "toggle_last_wieldable"
+    /** Apply the active weapon's next attack mode, wrapping. Relevant only when a weapon lists two or more modes. */
+    | "cycle_attack_mode_next"
+    /** Apply the active weapon's previous attack mode, wrapping. Relevant only when a weapon lists two or more modes. */
+    | "cycle_attack_mode_previous"
+    /** Apply the active weapon's attack mode 1. Relevant only when a weapon lists 1 or more modes; unbound by default. */
+    | "select_attack_mode_1"
+    /** Apply the active weapon's attack mode 2. Relevant only when a weapon lists 2 or more modes; unbound by default. */
+    | "select_attack_mode_2"
+    /** Apply the active weapon's attack mode 3. Relevant only when a weapon lists 3 or more modes; unbound by default. */
+    | "select_attack_mode_3"
+    /** Apply the active weapon's attack mode 4. Relevant only when a weapon lists 4 or more modes; unbound by default. */
+    | "select_attack_mode_4"
+    /** Apply the active weapon's attack mode 5. Relevant only when a weapon lists 5 or more modes; unbound by default. */
+    | "select_attack_mode_5"
+    /** Apply the active weapon's attack mode 6. Relevant only when a weapon lists 6 or more modes; unbound by default. */
+    | "select_attack_mode_6"
+    /** Apply the active weapon's attack mode 7. Relevant only when a weapon lists 7 or more modes; unbound by default. */
+    | "select_attack_mode_7"
+    /** Apply the active weapon's attack mode 8. Relevant only when a weapon lists 8 or more modes; unbound by default. */
+    | "select_attack_mode_8"
+    /** Apply the active weapon's attack mode 9. Relevant only when a weapon lists 9 or more modes; unbound by default. */
+    | "select_attack_mode_9"
+    /** Apply the active weapon's attack mode 10. Relevant only when a weapon lists 10 or more modes; unbound by default. */
+    | "select_attack_mode_10"
     /** Menu: move focus up. UI commands are always shown. */
     | "nav_up"
     /** Menu: move focus down. */
@@ -1999,6 +2034,7 @@ declare module "postretro" {
       readonly ammoReserve: PlayerComputedRef<number>;
       readonly assistProgress: PlayerComputedRef<number>;
       readonly assistReceivedProgress: PlayerComputedRef<number>;
+      readonly attackMode: PlayerComputedRef<number>;
       readonly cell: PlayerComputedRef<number>;
       readonly cellCapacity: PlayerComputedRef<number>;
       readonly health: PlayerComputedRef<number>;
@@ -2015,6 +2051,9 @@ declare module "postretro" {
       readonly swimming: PlayerComputedRef<boolean>;
       readonly weapon: {
         readonly current: ComputedRef<string>;
+        readonly mode: ComputedRef<string>;
+        readonly modeIndex: ComputedRef<number>;
+        readonly modeLabel: ComputedRef<string>;
         readonly pending: ComputedRef<string>;
         readonly switching: ComputedRef<boolean>;
       };
@@ -3154,6 +3193,44 @@ declare module "postretro" {
   /** Declare a stance. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. */
   export function defineStance(options: StanceOptions): Stance;
   export function defineStance(name: string, options: StanceOptions): Stance;
+
+  /** What `defineAttackMode` declares: a configuration a weapon offers. Every field is optional; an omitted one falls back to the listing weapon's own value. Any other key rejects load. */
+  export type AttackModeDeclaration = {
+    /** Display label for the HUD; the mode's name when omitted. */
+    readonly label?: string;
+    /** Replaces the weapon's primary action while the mode is applied. */
+    readonly primary?: WeaponActivationDescriptor;
+    /** Replaces the weapon's whole secondary lane: an activation, or an alt-fire route from `attackMode.cycle()` or `attackMode.select(mode)`. A `select` route names a mode the weapon lists. */
+    readonly secondary?: WeaponActivationDescriptor | AttackModeRoute;
+    /** Multiplies the weapon's `range`, beneath every step's range scale. Finite and > 0. */
+    readonly rangeScale?: number;
+    /** The damage type every hit of the mode's shots deals, a handle `defineMod({ damageTypes })` registers; the weapon's when omitted. */
+    readonly damageType?: DamageType;
+    /** Makes every shot of the mode a projectile, a value shaped as a weapon's `projectile`. The weapon must fire one pellet. */
+    readonly projectile?: ProjectileDescriptor;
+    /** Splash for the mode's projectile shots, a value shaped as a weapon's `splash`. Needs projectile shots: the mode's `projectile`, or a projectile weapon. */
+    readonly splash?: SplashDescriptor;
+  };
+  /** An attack-mode handle from `defineAttackMode`. Its name is its identity game-wide: two declarations of one name are one mode when equal and fail load when they differ. It crosses as `{ kind, name, ...declaration }`. Pass it in a weapon's `modes`, as its `defaultMode`, to `attackMode.select` and as an attack's `mode`. */
+  export type AttackMode = { readonly kind: "attackMode"; readonly name: string } & AttackModeDeclaration;
+  /** An alt-fire route in place of a secondary activation, built by `attackMode.cycle()` or `attackMode.select(mode)`. A `cycle()` route, or a `select(mode)` naming a listed mode, installs inert on a weapon listing fewer than two modes; a `select` naming an unlisted mode fails load. */
+  export type AttackModeRoute =
+    | { readonly kind: "attackModeRoute"; readonly route: "cycle" }
+    | { readonly kind: "attackModeRoute"; readonly route: "select"; readonly mode: AttackMode };
+  /** The alt-fire routes a weapon's or mode's `secondary` takes, and the applied-mode test. */
+  export type AttackModeRoutes = Readonly<{
+    /** Apply the weapon's next listed mode, wrapping. */
+    cycle(): AttackModeRoute;
+    /** Apply `mode`, which the weapon must list. Selecting the current mode does nothing. */
+    select(mode: AttackMode): AttackModeRoute;
+    /** Whether the player's active weapon is in `mode`: the evaluated player in a player-event condition, this machine's player in a local read such as a crossing or HUD binding. False with an empty hand or a weapon listing no modes. A condition naming a mode no weapon lists does not install, and the log names the mode. */
+    is(mode: AttackMode): BoolRef;
+  }>;
+  /** Alt-fire routes: `secondary: attackMode.cycle()` or `secondary: attackMode.select(mode)`; `attackMode.is(mode)` in a condition. */
+  export const attackMode: AttackModeRoutes;
+  /** Declare an attack mode. Omit `name` only in a TypeScript direct top-level binding declaration whose argument is an object literal; scripts-build names it by its binding. A weapon that lists the handle in `modes` offers the mode; no separate registration. Every mode name is nonempty ASCII of at most 64 bytes in `[A-Za-z0-9_.:-]`; a binding name becomes the mode name, so `$burst` fails load at `.name`. */
+  export function defineAttackMode(declaration: AttackModeDeclaration): AttackMode;
+  export function defineAttackMode(name: string, declaration: AttackModeDeclaration): AttackMode;
 
   /** Lift a number or boolean state ref into the fluent impact-expression algebra. */
   export function read(ref: StateRef<number>): NumberRef;

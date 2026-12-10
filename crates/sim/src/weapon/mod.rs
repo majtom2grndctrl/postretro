@@ -2,7 +2,7 @@
 // See: context/lib/entity_model.md §5, §7
 
 #[cfg(test)]
-use postretro_foundation::FireMode;
+use postretro_foundation::ActivationTrigger;
 use std::collections::HashMap;
 
 use glam::Vec3;
@@ -28,13 +28,20 @@ use crate::scripting_systems::hit_zones::{
 use postretro_collision::EnvironmentView;
 
 pub mod activation_prediction;
+#[cfg(test)]
+mod attack_mode_tests;
 pub mod execution;
 #[cfg(test)]
 mod execution_tests;
+pub mod mode_selection;
+#[cfg(test)]
+mod mode_shot_tests;
 #[cfg(test)]
 mod mover_shot_tests;
 pub mod pawn_gate;
 mod shot;
+#[cfg(test)]
+mod stat_seam_gate_tests;
 pub use shot::{ResolvedWeaponShot, freeze_weapon_shot};
 mod client_resolution;
 pub use client_resolution::resolve_client_shot;
@@ -75,6 +82,7 @@ pub mod test_fixtures {
 
     pub fn weapon_component(trigger: ActivationTrigger, cooldown_ms: f32) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 25.0,
@@ -101,6 +109,9 @@ pub mod test_fixtures {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     }
 }
@@ -383,6 +394,8 @@ pub struct ProjectileLaunch {
     /// Impact-composed radial damage snapshot, independent from projectile
     /// travel tuning and retained by the spawned projectile.
     pub splash: Option<SplashDescriptor>,
+    /// The attack mode whose own projectile this is; `None` for the weapon's.
+    pub mode: Option<String>,
 }
 
 impl ProjectileLaunch {
@@ -420,6 +433,7 @@ impl ProjectileLaunch {
             damage_type: None,
             descriptor,
             splash,
+            mode: None,
         }
     }
 }
@@ -491,6 +505,22 @@ impl ClientFireResolution {
             .collect()
     }
 }
+
+/// The owner's cue for an applied attack-mode change, at its pawn. Presentation
+/// only: no script event carries it.
+pub fn mode_select_emission(shooter: &Emitter, weapon: Option<String>) -> WeaponEmission {
+    WeaponEmission {
+        sounds: None,
+        action: None,
+        shot_id: None,
+        address: MODE_SELECT_ADDRESS,
+        emitter: shooter.clone(),
+        weapon,
+    }
+}
+
+/// The weapon event address of [`mode_select_emission`].
+pub const MODE_SELECT_ADDRESS: &str = "mode_select";
 
 impl WeaponFireEvents {
     #[cfg(test)]
@@ -769,11 +799,15 @@ pub fn resolve_activation_shot_owned(
         anim_time,
         WeaponFireAuthorization::Accepted,
     );
+    let projectile_mode = snapshot
+        .projectile_mode_name(shot.activation.mode)
+        .map(str::to_owned);
     for launch in &mut events.projectile_launches {
         launch.sounds = Some(shot.sounds.clone());
         launch.action = Some(shot.activation.action.clone());
         launch.shot_id = Some(shot.activation.shot_id);
         launch.model_scale = shot.projectile_model_scale;
+        launch.mode = projectile_mode.clone();
     }
     events.resolved_shot = Some(shot);
     events
@@ -933,6 +967,7 @@ fn fire_hitscan(
                 damage_type,
                 descriptor: projectile.clone(),
                 splash: splash.cloned(),
+                mode: None,
             });
         }
     }
@@ -1291,8 +1326,12 @@ pub(crate) mod tests {
         impact
     }
 
-    pub(crate) fn weapon_component(fire_mode: FireMode, cooldown_ms: f32) -> WeaponComponent {
+    pub(crate) fn weapon_component(
+        trigger: ActivationTrigger,
+        cooldown_ms: f32,
+    ) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 25.0,
@@ -1305,17 +1344,7 @@ pub(crate) mod tests {
             movement_spread_degrees: 0.0,
             spread_vertical_bias: 0.0,
             range: 10.0,
-            primary: postretro_foundation::WeaponActivationDescriptor::single(
-                match fire_mode {
-                    postretro_foundation::FireMode::Semi => {
-                        postretro_foundation::ActivationTrigger::Press
-                    }
-                    postretro_foundation::FireMode::Auto => {
-                        postretro_foundation::ActivationTrigger::Hold
-                    }
-                },
-                cooldown_ms,
-            ),
+            primary: postretro_foundation::WeaponActivationDescriptor::single(trigger, cooldown_ms),
             secondary: None,
             resolution: ResolutionMode::Hitscan,
             projectile: None,
@@ -1329,16 +1358,19 @@ pub(crate) mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     }
 
     pub(crate) fn ammo_weapon_component(
-        fire_mode: FireMode,
+        trigger: ActivationTrigger,
         cooldown_ms: f32,
         magazine: u32,
         cost_per_shot: u32,
     ) -> WeaponComponent {
-        let mut descriptor = weapon_descriptor(fire_mode, cooldown_ms);
+        let mut descriptor = weapon_descriptor(trigger, cooldown_ms);
         descriptor.resource = Some(WeaponResource::Ammo(AmmoResource {
             ammo_type: "bullets.light".to_string(),
             magazine,
@@ -1350,8 +1382,9 @@ pub(crate) mod tests {
         WeaponComponent::from_descriptor(&descriptor)
     }
 
-    fn weapon_descriptor(fire_mode: FireMode, cooldown_ms: f32) -> WeaponDescriptor {
+    fn weapon_descriptor(trigger: ActivationTrigger, cooldown_ms: f32) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 25.0,
@@ -1364,17 +1397,7 @@ pub(crate) mod tests {
             movement_spread_degrees: 0.0,
             spread_vertical_bias: 0.0,
             range: 10.0,
-            primary: postretro_foundation::WeaponActivationDescriptor::single(
-                match fire_mode {
-                    postretro_foundation::FireMode::Semi => {
-                        postretro_foundation::ActivationTrigger::Press
-                    }
-                    postretro_foundation::FireMode::Auto => {
-                        postretro_foundation::ActivationTrigger::Hold
-                    }
-                },
-                cooldown_ms,
-            ),
+            primary: postretro_foundation::WeaponActivationDescriptor::single(trigger, cooldown_ms),
             secondary: None,
             resolution: ResolutionMode::Hitscan,
             projectile: None,
@@ -1388,11 +1411,14 @@ pub(crate) mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }
     }
 
     pub(crate) fn projectile_weapon_component(muzzle_offset: Option<Vec3>) -> WeaponComponent {
-        let mut descriptor = weapon_descriptor(FireMode::Semi, 100.0);
+        let mut descriptor = weapon_descriptor(ActivationTrigger::Press, 100.0);
         descriptor.resolution = ResolutionMode::Projectile;
         descriptor.muzzle_offset = muzzle_offset.map(|offset| offset.to_array());
         descriptor.projectile = Some(ProjectileDescriptor {
@@ -1886,7 +1912,7 @@ pub(crate) mod tests {
             Vec3::splat(0.5),
             Vec3::ZERO,
         );
-        let mut state = weapon_component(FireMode::Auto, 100.0);
+        let mut state = weapon_component(ActivationTrigger::Hold, 100.0);
         let world = CollisionWorld::new();
         let store = HitZoneStore::new();
         let button = FireButtonState {
@@ -1950,7 +1976,10 @@ pub(crate) mod tests {
     #[test]
     fn hitscan_world_hit_returns_impact_point_normal_and_damage_payload() {
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let camera = TestAim::forward(Vec3::ZERO);
         let world = wall_world();
         let mut input = input_system();
@@ -1982,7 +2011,7 @@ pub(crate) mod tests {
     #[test]
     fn hitscan_knockback_uses_travel_direction_and_authored_upward_bias() {
         let mut registry = EntityRegistry::new();
-        let mut component = weapon_component(FireMode::Semi, 100.0);
+        let mut component = weapon_component(ActivationTrigger::Press, 100.0);
         component.damage = 0.0;
         component.knockback = Some(KnockbackDescriptor {
             speed: 12.0,
@@ -2013,7 +2042,10 @@ pub(crate) mod tests {
     #[test]
     fn legacy_single_pellet_keeps_exact_axis_and_one_impact_event() {
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let camera = TestAim::forward(Vec3::ZERO);
         let (_, aim_direction) = camera.ray();
         let world = wall_world();
@@ -2048,7 +2080,7 @@ pub(crate) mod tests {
     #[test]
     fn multi_pellet_shot_is_one_impact_emission_carrying_every_contact() {
         let mut registry = EntityRegistry::new();
-        let mut component = weapon_component(FireMode::Semi, 100.0);
+        let mut component = weapon_component(ActivationTrigger::Press, 100.0);
         component.pellet_count = 8;
         component.spread_degrees = 0.0;
         let weapon_id = spawn_weapon(&mut registry, component);
@@ -2107,7 +2139,10 @@ pub(crate) mod tests {
     #[test]
     fn shot_with_no_contact_emits_no_impact() {
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let mut input = input_system();
         let pressed = shoot_snapshot(&mut input, true);
 
@@ -2136,7 +2171,7 @@ pub(crate) mod tests {
     // contact and its normal, so it hears (and declares) its own impact.
     #[test]
     fn client_hitscan_into_a_wall_keeps_the_world_contact_and_its_normal() {
-        let mut weapon = weapon_component(FireMode::Semi, 100.0);
+        let mut weapon = weapon_component(ActivationTrigger::Press, 100.0);
         let resolution = resolve_test_client_shot(
             None,
             &mut weapon,
@@ -2224,7 +2259,7 @@ pub(crate) mod tests {
     // A connected client presents a dry fire from the replicated magazine.
     #[test]
     fn client_dry_fire_follows_the_replicated_magazine() {
-        let weapon = ammo_weapon_component(FireMode::Semi, 100.0, 8, 1);
+        let weapon = ammo_weapon_component(ActivationTrigger::Press, 100.0, 8, 1);
         assert_eq!(
             client_pull_presentation(&weapon, 0, &idle_magazine(0.0)),
             ClientPullPresentation::DryFire,
@@ -2261,7 +2296,7 @@ pub(crate) mod tests {
             ClientPullPresentation::Fire,
             "the host names this slot resourceless: no magazine to run dry",
         );
-        let unlimited = weapon_component(FireMode::Semi, 100.0);
+        let unlimited = weapon_component(ActivationTrigger::Press, 100.0);
         assert_eq!(
             client_pull_presentation(&unlimited, 0, &idle_magazine(0.0)),
             ClientPullPresentation::Fire,
@@ -2271,7 +2306,7 @@ pub(crate) mod tests {
 
     #[test]
     fn client_pull_presentation_follows_the_host_reload_rules() {
-        let magazine = ammo_weapon_component(FireMode::Semi, 100.0, 8, 1);
+        let magazine = ammo_weapon_component(ActivationTrigger::Press, 100.0, 8, 1);
         for rounds in [0.0, 5.0] {
             assert_eq!(
                 client_pull_presentation(&magazine, 0, &reloading_magazine(rounds, 0.4)),
@@ -2292,7 +2327,7 @@ pub(crate) mod tests {
             "a reload that completed with an empty reserve leaves an idle, empty weapon",
         );
 
-        let shell = per_shell(ammo_weapon_component(FireMode::Semi, 100.0, 8, 2));
+        let shell = per_shell(ammo_weapon_component(ActivationTrigger::Press, 100.0, 8, 2));
         assert_eq!(
             client_pull_presentation(&shell, 0, &reloading_magazine(2.0, 0.3)),
             ClientPullPresentation::Fire,
@@ -2312,7 +2347,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_projection_of_another_weapon_predicts_a_fire() {
-        let weapon = ammo_weapon_component(FireMode::Semi, 100.0, 8, 1);
+        let weapon = ammo_weapon_component(ActivationTrigger::Press, 100.0, 8, 1);
         assert_eq!(
             client_pull_presentation(&weapon, 1, &projection(0, 0.0, false, 0.0)),
             ClientPullPresentation::Fire,
@@ -2414,7 +2449,7 @@ pub(crate) mod tests {
             Vec3::splat(0.5),
             Vec3::ZERO,
         );
-        let mut weapon = ammo_weapon_component(FireMode::Semi, 100.0, 8, 1);
+        let mut weapon = ammo_weapon_component(ActivationTrigger::Press, 100.0, 8, 1);
         let presentation = client_pull_presentation(&weapon, 0, &idle_magazine(0.0));
         assert_eq!(presentation, ClientPullPresentation::DryFire);
         let resolution = resolve_test_client_shot(
@@ -2494,7 +2529,7 @@ pub(crate) mod tests {
     #[test]
     fn eight_zero_spread_pellets_resolve_eight_exact_axis_impacts() {
         let mut registry = EntityRegistry::new();
-        let mut component = weapon_component(FireMode::Semi, 100.0);
+        let mut component = weapon_component(ActivationTrigger::Press, 100.0);
         component.pellet_count = 8;
         component.spread_degrees = 0.0;
         let weapon_id = spawn_weapon(&mut registry, component);
@@ -2533,7 +2568,7 @@ pub(crate) mod tests {
     #[test]
     fn client_all_pellets_miss_returns_valid_empty_declaration_and_advances_once() {
         let registry = EntityRegistry::new();
-        let mut weapon = weapon_component(FireMode::Auto, 100.0);
+        let mut weapon = weapon_component(ActivationTrigger::Hold, 100.0);
         weapon.pellet_count = 8;
         weapon.spread_degrees = 4.0;
 
@@ -2577,7 +2612,7 @@ pub(crate) mod tests {
             Vec3::splat(0.5),
             Vec3::ZERO,
         );
-        let mut weapon = weapon_component(FireMode::Auto, 100.0);
+        let mut weapon = weapon_component(ActivationTrigger::Hold, 100.0);
         weapon.pellet_count = 8;
         weapon.spread_degrees = 0.0;
         let legacy = nearest_entity_hit(
@@ -2666,7 +2701,7 @@ pub(crate) mod tests {
             aim_direction: Vec3::NEG_Z,
             can_fire: true,
         };
-        let mut authoritative_hitscan = weapon_component(FireMode::Auto, 0.0);
+        let mut authoritative_hitscan = weapon_component(ActivationTrigger::Hold, 0.0);
         authoritative_hitscan.pellet_count = 8;
         let authoritative_events = tick_resolved_component(
             &registry,
@@ -2690,7 +2725,7 @@ pub(crate) mod tests {
                 .all(|impact| impact.target == Some(target))
         );
 
-        let mut hitscan = weapon_component(FireMode::Auto, 0.0);
+        let mut hitscan = weapon_component(ActivationTrigger::Hold, 0.0);
         hitscan.pellet_count = 8;
         let hits = resolve_test_client_shot(
             Some(player),
@@ -2753,7 +2788,7 @@ pub(crate) mod tests {
     #[test]
     fn client_fire_gate_does_not_advance_shell_counter_without_a_resolved_shell() {
         let registry = EntityRegistry::new();
-        let mut weapon = weapon_component(FireMode::Auto, 100.0);
+        let mut weapon = weapon_component(ActivationTrigger::Hold, 100.0);
         weapon.shells_fired = 9;
         weapon.cooldown_remaining_ms = 1.0;
 
@@ -2788,7 +2823,7 @@ pub(crate) mod tests {
     fn pellet_salt_name_prefers_provenance_then_credit_source_then_unknown() {
         let mut registry = EntityRegistry::new();
 
-        let mut provenance_component = weapon_component(FireMode::Semi, 100.0);
+        let mut provenance_component = weapon_component(ActivationTrigger::Press, 100.0);
         provenance_component.credit_source = "weapon.credit".to_string();
         let provenance_weapon = spawn_weapon(&mut registry, provenance_component);
         registry
@@ -2803,11 +2838,11 @@ pub(crate) mod tests {
             )
             .expect("weapon provenance attaches");
 
-        let mut credit_component = weapon_component(FireMode::Semi, 100.0);
+        let mut credit_component = weapon_component(ActivationTrigger::Press, 100.0);
         credit_component.credit_source = "weapon.credit".to_string();
         let credit_weapon = spawn_weapon(&mut registry, credit_component);
 
-        let mut unknown_component = weapon_component(FireMode::Semi, 100.0);
+        let mut unknown_component = weapon_component(ActivationTrigger::Press, 100.0);
         unknown_component.credit_source.clear();
         let unknown_weapon = spawn_weapon(&mut registry, unknown_component);
 
@@ -2880,7 +2915,10 @@ pub(crate) mod tests {
     #[test]
     fn entity_hit_reported_through_weapon_impact() {
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let target = spawn_hitbox_entity(
             &mut registry,
             Vec3::new(0.0, 0.0, -4.0),
@@ -2925,7 +2963,10 @@ pub(crate) mod tests {
         // Wall sits at z = -5; entity box behind it at z = -8. The wall is
         // nearer, so it is selected and no entity target is reported.
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         spawn_hitbox_entity(
             &mut registry,
             Vec3::new(0.0, 0.0, -8.0),
@@ -2956,7 +2997,10 @@ pub(crate) mod tests {
         // Entity box at z = -3, in front of the wall at z = -5. The entity is
         // nearer and is selected over the wall.
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let target = spawn_hitbox_entity(
             &mut registry,
             Vec3::new(0.0, 0.0, -3.0),
@@ -2987,7 +3031,10 @@ pub(crate) mod tests {
         // Weapon range is 10.0 (see `weapon_component`). The entity sits at
         // z = -12, beyond range, and there is no wall: nothing is hit.
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         spawn_hitbox_entity(
             &mut registry,
             Vec3::new(0.0, 0.0, -12.0),
@@ -3019,7 +3066,10 @@ pub(crate) mod tests {
         // A hitbox entity sits just off the ray (a near miss) while the wall
         // lies behind it; the shot passes the entity and strikes the wall.
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         spawn_hitbox_entity(
             &mut registry,
             Vec3::new(2.0, 0.0, -3.0),
@@ -3053,7 +3103,10 @@ pub(crate) mod tests {
         // Entity with current == 0.0 sits directly on the ray in front of the
         // wall. Zero HP alone does not let the wall win the ray.
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let corpse = spawn_hitbox_entity(
             &mut registry,
             Vec3::new(0.0, 0.0, -3.0),
@@ -3210,7 +3263,7 @@ pub(crate) mod tests {
         let mut registry = EntityRegistry::new();
         let store = head_zone_store("mob", 0.5);
         let target = spawn_mesh_only_zone_entity(&mut registry, "mob", Vec3::new(5.0, 0.0, -4.0));
-        let mut state = weapon_component(FireMode::Semi, 100.0);
+        let mut state = weapon_component(ActivationTrigger::Press, 100.0);
 
         // Remote interpolation has already sampled the network buffer and written the
         // rendered pose into the registry before the client fire path runs. The host's
@@ -3275,7 +3328,10 @@ pub(crate) mod tests {
     #[test]
     fn zone_hit_reports_zone_tag_through_weapon_impact() {
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         // Head sphere (r=0.5) at the entity, placed on the -Z ray at z=-4.
         let store = head_zone_store("mob", 0.5);
         let target = spawn_zone_entity(&mut registry, "mob", Vec3::new(0.0, 0.0, -4.0));
@@ -3309,7 +3365,10 @@ pub(crate) mod tests {
     #[test]
     fn wall_in_front_of_zone_still_wins() {
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let store = head_zone_store("mob", 0.5);
         // Zone entity BEHIND the wall (wall at z=-5; entity at z=-8).
         spawn_zone_entity(&mut registry, "mob", Vec3::new(0.0, 0.0, -8.0));
@@ -3341,7 +3400,10 @@ pub(crate) mod tests {
     #[test]
     fn facility_direct_call_matches_weapon_entity_hit() {
         let mut registry = EntityRegistry::new();
-        let weapon_id = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon_id = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         let store = head_zone_store("mob", 0.5);
         let target = spawn_zone_entity(&mut registry, "mob", Vec3::new(0.0, 0.0, -4.0));
 
@@ -3378,7 +3440,10 @@ pub(crate) mod tests {
 
     fn client_weapon_registry() -> (EntityRegistry, EntityId) {
         let mut registry = EntityRegistry::new();
-        let weapon = spawn_weapon(&mut registry, weapon_component(FireMode::Semi, 100.0));
+        let weapon = spawn_weapon(
+            &mut registry,
+            weapon_component(ActivationTrigger::Press, 100.0),
+        );
         (registry, weapon)
     }
 
@@ -3670,6 +3735,7 @@ pub(crate) mod tests {
                         impact_light: None,
                         splash: None,
                         source_weapon: None,
+                        source_mode: None,
                         activation: None,
                         damage_type: None,
                     },
@@ -3799,6 +3865,7 @@ pub(crate) mod tests {
                         impact_light: None,
                         splash: None,
                         source_weapon: None,
+                        source_mode: None,
                         activation: None,
                         damage_type: None,
                     },

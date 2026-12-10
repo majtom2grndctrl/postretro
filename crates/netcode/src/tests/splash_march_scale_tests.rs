@@ -138,6 +138,7 @@ fn host_rocket(registry: &mut EntityRegistry, owner: EntityId, origin: Vec3) {
                     self_damage: true,
                 }),
                 source_weapon: None,
+                source_mode: None,
                 activation: None,
                 damage_type: None,
             },

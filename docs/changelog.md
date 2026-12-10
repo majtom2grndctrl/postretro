@@ -51,9 +51,26 @@ someone holding the previous version's bundle takes.
    `Postretro.configureCommand`. List order now decides conflicts and
    controls-panel ties in Luau too. See "Input commands and the `input` block"
    in `docs/scripting-reference.md`.
+6. **Pass the weapon's value to `defineAttack`,** if an enemy attack names its
+   weapon. `weapon` now takes the weapon's `defineEntity` value, and a name
+   string fails load: `defineAttack({ weapon: "rifle" })` becomes
+   `defineAttack({ weapon: rifleEntity })`, importing the value from the file
+   that defines the weapon. Luau takes the value `Postretro.defineEntity`
+   returned the same way. See "Attack modes" in `docs/scripting-reference.md`.
 
 ### Added
 
+- Attack modes: `defineAttackMode` declares a configuration a weapon offers,
+  such as semi, burst and auto, or shock and corrosive. A weapon lists its
+  modes in `modes` and may set `defaultMode`, `modeSwitchMs` and
+  `sounds.modeSelect`. The player switches the weapon in hand with the new
+  `cycle_attack_mode_next`, `cycle_attack_mode_previous` and
+  `select_attack_mode_1` … `_10` commands, or on alt-fire with
+  `attackMode.cycle()` or `attackMode.select(mode)`. An enemy attack fires a
+  mode with `defineAttack({ weapon, mode })`; `weapon` takes the weapon's
+  `defineEntity` value, and a name string now fails load. Read the mode with
+  `attackMode.is(mode)` and the `player.weapon.mode`, `modeIndex` and
+  `modeLabel` slots. See "Attack modes" in `docs/scripting-reference.md`.
 - `configureCommand(command, settings)` configures one engine command's
   default bindings and controls-panel row, from any file. Both SDKs type the
   command as `CommandId`, so an editor that reads the SDK types flags a

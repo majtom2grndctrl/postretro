@@ -35,6 +35,7 @@ pub fn loadout_record_to_wire(record: &LoadoutRecord) -> CarriedLoadoutWire {
             .collect(),
         wieldables: record.wieldables.clone(),
         magazines: record.magazines.clone(),
+        modes: record.modes.clone(),
         active_slot: u32::try_from(record.active_slot).unwrap_or(u32::MAX),
         layers: record
             .layers
@@ -54,6 +55,7 @@ pub fn loadout_record_from_wire(wire: &CarriedLoadoutWire) -> LoadoutRecord {
         reserve: wire.reserve.iter().cloned().collect(),
         wieldables: wire.wieldables.clone(),
         magazines: wire.magazines.clone(),
+        modes: wire.modes.clone(),
         active_slot: usize::try_from(wire.active_slot).unwrap_or(usize::MAX),
         layers: wire
             .layers
@@ -221,6 +223,20 @@ pub fn check_join_loadout(
             ));
             *magazine = Some(size);
         }
+    }
+
+    // A mode the weapon does not list falls back at composition, with that
+    // path's one warning; only a mode in a slot that holds no weapon drops here.
+    for (slot, mode) in record.modes.iter_mut().enumerate() {
+        if mode.is_none() || record.wieldables.get(slot).is_some_and(Option::is_some) {
+            continue;
+        }
+        if wire.wieldables.get(slot).is_none_or(Option::is_none) {
+            warnings.push(format!(
+                "dropped the attack mode in slot {slot}: the slot holds no weapon"
+            ));
+        }
+        *mode = None;
     }
 
     if let Some(health) = record.health {

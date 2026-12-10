@@ -207,10 +207,17 @@ fn engine_defaults_keep_every_legacy_key_mouse_and_button_read() {
         );
     }
     // `assist` had no pre-command default; its engine default shares Use's
-    // inputs and is not an extra read of the legacy table.
+    // inputs and is not an extra read of the legacy table. Nor had the attack
+    // mode cycle commands, which arrived after it.
     let current_non_stick = current
         .iter()
         .filter(|binding| binding.action != Action::Assist)
+        .filter(|binding| {
+            !matches!(
+                binding.action,
+                Action::CycleAttackModeNext | Action::CycleAttackModePrevious
+            )
+        })
         .filter(|binding| !matches!(binding.input, PhysicalInput::GamepadAxisHalf(..)))
         .filter(|binding| !is_stick_axis(binding.input))
         .count();
@@ -293,15 +300,20 @@ fn engine_defaults_bind_every_gameplay_command_but_pad_wieldable_slots() {
         if command.context() != CommandContext::Gameplay {
             continue;
         }
-        assert!(
-            !engine_default_inputs(command, DeviceClass::KeyboardMouse).is_empty(),
-            "{} has no keyboard/mouse default",
+        // Index mode commands are each game's choice on both classes.
+        let is_mode_index = command.id().starts_with("select_attack_mode_");
+        assert_eq!(
+            engine_default_inputs(command, DeviceClass::KeyboardMouse).is_empty(),
+            is_mode_index,
+            "{} keyboard/mouse default",
             command.id()
         );
-        let is_slot = command.id().starts_with("select_wieldable_");
+        let unbound_on_pad = command.id().starts_with("select_wieldable_")
+            || is_mode_index
+            || command == Command::CycleAttackModePrevious;
         assert_eq!(
             engine_default_inputs(command, DeviceClass::Gamepad).is_empty(),
-            is_slot,
+            unbound_on_pad,
             "{} gamepad default",
             command.id()
         );

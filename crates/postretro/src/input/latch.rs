@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use super::activation::ActivationInputCapture;
+use super::attack_mode_selection::AttackModeSelection;
 use super::snapshot::ActionSnapshot;
 use super::types::{Action, ButtonState};
 use super::wieldable_selection::WieldableSelection;
@@ -18,6 +19,7 @@ pub struct GameplayInputLatch {
     pub activation: ActivationInputCapture,
     pressed_buttons: HashSet<Action>,
     wieldable_selection: WieldableSelection,
+    attack_mode_selection: AttackModeSelection,
 }
 
 impl GameplayInputLatch {
@@ -29,6 +31,14 @@ impl GameplayInputLatch {
         self.activation.suspend();
         self.pressed_buttons.clear();
         self.wieldable_selection.clear();
+        self.attack_mode_selection.clear();
+    }
+
+    /// Selector presses gathered since the last real fixed tick took them.
+    pub fn take_attack_mode_selection(
+        &mut self,
+    ) -> postretro_sim::weapon::mode_selection::AttackModeSelectorInput {
+        self.attack_mode_selection.take()
     }
 
     pub fn wieldable_selection_mut(&mut self) -> &mut WieldableSelection {
@@ -45,6 +55,7 @@ impl GameplayInputLatch {
         ticks: u32,
     ) -> Option<ActionSnapshot> {
         self.activation.observe(frame_snapshot);
+        self.attack_mode_selection.observe(frame_snapshot);
         for (&action, &state) in &frame_snapshot.button_states {
             if state == ButtonState::Pressed {
                 self.pressed_buttons.insert(action);

@@ -3425,21 +3425,29 @@ mod tests {
     // wire-40 peer the carried loadout, a wire-41 peer the status-presence
     // component payload, a wire-42 peer the emissive presentation record,
     // a wire-43 peer the observer weapon cue's host tick, a wire-44 peer the
-    // entity record's rays-pass bit, and a wire-45 peer the snapshot's
-    // input-playout record.
+    // entity record's rays-pass bit, a wire-45 peer the snapshot's
+    // input-playout record, and a wire-46 peer the attack-mode selection press.
     // The admission gate refuses each declaration with a typed cause, logging
-    // the protocol mismatch, and admits a PRLG / 46 one.
+    // the protocol mismatch, and admits a PRLH / 47 one; a PRLG peer predates
+    // the selection acknowledgement.
     #[test]
-    fn admission_refuses_prlb_to_prlf_or_wire_32_to_45_and_admits_prlg_46() {
+    fn admission_refuses_prlb_to_prlg_or_wire_32_to_46_and_admits_prlh_47() {
         let current = wire::ProtocolVersion {
-            app_protocol_id: 0x_5052_4C47,
-            wire_version: 46,
+            app_protocol_id: 0x_5052_4C48,
+            wire_version: 47,
         };
         assert_eq!(protocol_version(), current);
         let cases = [
             (
                 wire::ProtocolVersion {
                     wire_version: 41,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    app_protocol_id: 0x_5052_4C47,
                     ..current
                 },
                 false,
@@ -3566,6 +3574,13 @@ mod tests {
             (
                 wire::ProtocolVersion {
                     wire_version: 45,
+                    ..current
+                },
+                false,
+            ),
+            (
+                wire::ProtocolVersion {
+                    wire_version: 46,
                     ..current
                 },
                 false,

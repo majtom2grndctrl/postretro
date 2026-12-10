@@ -1,21 +1,21 @@
 // DEMO CONTENT — rifle squads on the shared Mixamo clip library.
 //
-// Two enemies that reuse the limitator's statechart and burst rifle, each with
+// Two enemies that reuse the limitator's statechart and modal rifle, each with
 // a faction of its own, so a dev map can stage groups that hold separate ground
 // and then meet. A squad on one target takes turns on the `ranged` token: two
 // fire while the rest strafe. Their models ship with no clips; the animations
 // they inherit from the limitator, the directional walks included, bind from
 // `models/clip_libraries/mixamo_rifle/library.gltf` at load.
 //
-// Each carries its own AR_4 bake, mounted through `mesh.mounts` for both rifles
-// its attacks name: a rigid mount is solved against one character's `hand_r`
-// frame, and these rigs differ from the limitator's.
+// Each carries its own AR_4 bake, mounted through `mesh.mounts` for the one
+// rifle its attacks fire: a rigid mount is solved against one character's
+// `hand_r` frame, and these rigs differ from the limitator's.
 //
 // Map-placeable via `"classname" "rifle_trooper"` / `"rifle_warrior"`.
 
 import { defineEntity } from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
-import { enemyRifleBurstEntity, enemyRifleLongEntity } from "./enemy-rifle";
+import { squadRifleEntity } from "./enemy-rifle";
 import { limitatorEntity } from "./limitator";
 
 export const RIFLE_TROOPERS_FACTION = "rifle.troopers";
@@ -58,10 +58,7 @@ function rifleEnemy(
       mesh: {
         ...limitatorMesh,
         model,
-        mounts: [
-          { item: enemyRifleBurstEntity, attachments: { hand_r: rifle } },
-          { item: enemyRifleLongEntity, attachments: { hand_r: rifle } },
-        ],
+        mounts: [{ item: squadRifleEntity, attachments: { hand_r: rifle } }],
       },
     },
   });

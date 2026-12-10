@@ -60,6 +60,7 @@ pub use super::components::mesh::DEFAULT_CROSSFADE_MS;
 pub use super::conv;
 
 mod attack_budgets;
+mod attack_mode_lowering;
 mod audio_profile;
 mod behavior_lowering;
 mod charge_interrupts;
@@ -125,6 +126,7 @@ mod lua {
 // `data_descriptors::Item` keep resolving and submodules can reach each other
 // (top-level files via `use super::*`, nested files via `use super::super::*`).
 pub use attack_budgets::{drain_attack_budgets_js, drain_attack_budgets_lua};
+pub(crate) use attack_mode_lowering::{lower_attack_weapon_and_mode, lower_weapon_attack_modes};
 pub(crate) use audio_profile::*;
 #[cfg(test)]
 pub(crate) use behavior_lowering::lowering_runs;

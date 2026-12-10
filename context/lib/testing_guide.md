@@ -155,6 +155,8 @@ Game engine code is full of floating-point math (positions, UVs, colors, interpo
 
 Game logic tests must control time. Inject a fixed delta time rather than reading wall-clock time. This makes tests reproducible and eliminates timing-dependent flakiness.
 
+A test outside game logic that bounds wall time, such as a build's untimed glue between stages, is `#[ignore]`-gated and run alone. Other tests in a parallel `cargo test` stretch wall time, so the bound fails under load and passes alone.
+
 ### Concurrent order
 
 A test that depends on the order of work across threads fixes that order with a handshake, never with timing. A stand-in job signals that it has started, then blocks on a channel until the test releases it. In between, the test queues or triggers the competing work. A sleep guesses the order, and so does assuming a thread already picked up work: both pass on one machine and fail on another. Polling waits for a result to appear; it holds no work back, so it cannot keep one job in flight while the test queues the next. When order is not the contract, assert on the final state, not the sequence it arrived in.
@@ -166,6 +168,8 @@ Resource proof covers the full lifetime in [Development Guide](./development_gui
 Zero-allocation assertions use `postretro_sim::alloc_probe` (`AllocSnapshot::arm` / `allocs_since`). The probe counts only when `alloc_probe::CountingAllocator` is the test binary's `#[global_allocator]`, and that attribute must sit on a crate-root static. Every crate whose tests arm the probe installs it under `#[cfg(test)]` at its own root. `arm` panics when the allocator is missing; each such crate also carries a positive-control test asserting a real heap allocation is counted.
 
 Peak-byte assertions use the same allocator's process-wide counters of live bytes, peak and largest allocation: atomics beside the calls to the system allocator, so they add no unsafe operation. `PeakWindow::open` resets peak and largest; assert on `peak_above_open` (peak above the live bytes at open) and `largest_since_open`. A realloc counts the old and new block together. A process-wide counter sees every test thread, so each peak test runs alone in its process: its body goes through `alloc_probe::run_alone_in_process`, which re-runs the test binary on that one test with one test thread. `PeakWindow::open` panics outside such a run or while another window is open.
+
+A prediction that reads the current pool's width, as `rayon::current_num_threads()` does, is computed inside a pool as wide as the measured work's. On the test thread it reads the global pool, whose width is the host's core count, so the bound holds on one machine and fails on another.
 
 Manual stress and performance runs pin the fixture, inputs, machine class, worker count, cache mode, metric, baseline, and cleanup. Name upstream limits that could stop the run before the target stage. Any measurement override must preserve the target workload. A performance ceiling is the chosen design's measured cost plus a stated margin (default 25%), citing the run that measured it. A build over its ceiling stops for the owner; it never starts a tuning loop.
 

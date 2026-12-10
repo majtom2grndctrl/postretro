@@ -467,6 +467,8 @@ mod tests {
                 "defaultToken",
                 "defineAttack",
                 "defineStance",
+                "defineAttackMode",
+                "attackMode",
                 "read",
                 "fromRuntime",
                 "set",

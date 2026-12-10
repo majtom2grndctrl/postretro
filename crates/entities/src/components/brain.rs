@@ -896,6 +896,16 @@ impl BrainComponent {
         }
     }
 
+    /// Count a held shot at every active depth but the leaf: a burst shot of
+    /// an attack the leaf does not fire, which must not count for the leaf's
+    /// own attack.
+    pub fn record_held_shot_above_leaf(&mut self) {
+        let above_leaf = self.active_depth().saturating_sub(1);
+        for count in self.attacks_held_in_activity[..above_leaf].iter_mut() {
+            *count = count.saturating_add(1);
+        }
+    }
+
     /// Record the hold of `attack`, an attack with no clip moment: each
     /// active scope that has not yet counted this attack's hold counts it once,
     /// so a hold across many ticks counts once, and a scope entered afresh
@@ -954,6 +964,16 @@ impl BrainComponent {
     pub fn record_successful_attack_fire(&mut self) {
         let active_depth = self.active_depth();
         for count in self.attacks_fired_in_activity[..active_depth].iter_mut() {
+            *count = count.saturating_add(1);
+        }
+    }
+
+    /// Count a shot at every active depth but the leaf: a burst shot of an
+    /// attack the leaf does not fire, which must not close the leaf's own
+    /// first-fire latch.
+    pub fn record_attack_fire_above_leaf(&mut self) {
+        let above_leaf = self.active_depth().saturating_sub(1);
+        for count in self.attacks_fired_in_activity[..above_leaf].iter_mut() {
             *count = count.saturating_add(1);
         }
     }
@@ -1758,6 +1778,7 @@ mod tests {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             )]),
             engagement_radius: None,
@@ -1940,6 +1961,18 @@ mod tests {
             Some(0),
             "a left depth reads clean"
         );
+    }
+
+    // A held shot of an attack the leaf does not fire counts above the leaf
+    // only, as a fired one does.
+    #[test]
+    fn a_held_shot_of_another_attack_counts_above_the_leaf_only() {
+        let graph = authored_graph();
+        let mut brain = BrainComponent::from_graph(&graph);
+        brain.active_activity_path_len = 2;
+        brain.record_held_shot_above_leaf();
+        assert_eq!(brain.activity_held_count(0), Some(1));
+        assert_eq!(brain.activity_held_count(1), Some(0), "the leaf is spared");
     }
 
     // A hold with no clip moment counts once per hold, not once per tick; the

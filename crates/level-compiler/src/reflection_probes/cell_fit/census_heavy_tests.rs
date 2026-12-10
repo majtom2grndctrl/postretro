@@ -1,5 +1,5 @@
 // Probe-fit census runner, heavy: for each map in `POSTRETRO_PROBE_FIT_CENSUS_MAPS` (comma-separated absolute `.map` paths), an in-process build with `--glossy-reflections` and the cap raised, stopped after placement, then the census as markdown on stdout.
-// The probe stage files its placement and captures no tile; every other stage runs as production. `POSTRETRO_PROBE_FIT_CENSUS_WORK` names a directory kept between runs (cache, baked materials, output), else a temporary one. `#[ignore]`d; run on demand with
+// The probe stage files its placement and captures no tile; every other stage runs as production. `POSTRETRO_PROBE_FIT_CENSUS_WORK` names a directory kept between runs (cache, baked materials, output); `POSTRETRO_PROBE_FIT_CENSUS_JOBS` sets the worker count (default 6), else a temporary one. `#[ignore]`d; run on demand with
 // `POSTRETRO_PROBE_FIT_CENSUS_MAPS=<abs.map,…> nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored probe_fit_census --nocapture --test-threads=1`
 // See: context/lib/resource_management.md §5.3
 
@@ -14,8 +14,18 @@ const MAPS_VAR: &str = "POSTRETRO_PROBE_FIT_CENSUS_MAPS";
 const WORK_VAR: &str = "POSTRETRO_PROBE_FIT_CENSUS_WORK";
 /// Past every probe a census map derives, so the level cap drops none.
 const RAISED_CAP: usize = 1 << 20;
-/// The owner's machine runs heavy work at six workers.
-const WORKERS: usize = 6;
+const JOBS_VAR: &str = "POSTRETRO_PROBE_FIT_CENSUS_JOBS";
+/// The owner's machine runs heavy work at six workers while they are at it;
+/// `POSTRETRO_PROBE_FIT_CENSUS_JOBS` raises it when they are away.
+const DEFAULT_WORKERS: usize = 6;
+
+fn workers() -> usize {
+    std::env::var(JOBS_VAR)
+        .ok()
+        .and_then(|jobs| jobs.parse().ok())
+        .filter(|&jobs| jobs > 0)
+        .unwrap_or(DEFAULT_WORKERS)
+}
 
 /// One in-process build of `map` under `work`, its probe stage stopped after
 /// placement: the census inputs it filed, `None` when it placed no probe.
@@ -31,7 +41,7 @@ fn place(map: &Path, work: &Path) -> Option<FitCensusInputs> {
         path("cache"),
         "--glossy-reflections".to_owned(),
         "--jobs".to_owned(),
-        WORKERS.to_string(),
+        workers().to_string(),
     ];
     let mut args = crate::parse_args_from(argv.into_iter()).expect("arguments parse");
     args.reflection_probe_cap = RAISED_CAP;
@@ -46,7 +56,7 @@ fn place(map: &Path, work: &Path) -> Option<FitCensusInputs> {
             Some(cache),
             Instant::now(),
             reporter,
-            Arc::new(crate::governor::Governor::new(WORKERS, false)),
+            Arc::new(crate::governor::Governor::new(workers(), false)),
         )
     });
     let filed = take_fit_census();

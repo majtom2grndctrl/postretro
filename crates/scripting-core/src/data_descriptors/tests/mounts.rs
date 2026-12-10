@@ -336,13 +336,15 @@ fn an_entry_takes_exactly_one_of_attachments_and_muzzle_socket_in_both_runtimes(
     assert_eq!(mesh.mount_models().collect::<Vec<_>>(), vec![model]);
 }
 
-/// An NPC whose attacks name `rifle` and `pistol`, with `mounts` as its table.
+/// An NPC whose attacks fire `rifle` and `pistol`, by value, with `mounts` as its table.
 fn js_npc(mounts: &str) -> String {
     format!(
         r#"(() => {{
             const aim = {{ kind: "stance", name: "aim", animation: "aim" }};
-            const shoot = {{ kind: "attack", name: "shoot", weapon: "rifle", beginningStance: aim, release: {{ animation: "fire" }} }};
-            const alt = {{ kind: "attack", name: "alt", weapon: "pistol", beginningStance: aim, release: {{ animation: "fire" }} }};
+            const rifle = {{ canonicalName: "rifle", components: {{ weapon: {{}} }} }};
+            const pistol = {{ canonicalName: "pistol", components: {{ weapon: {{}} }} }};
+            const shoot = {{ kind: "attack", name: "shoot", weapon: rifle, beginningStance: aim, release: {{ animation: "fire" }} }};
+            const alt = {{ kind: "attack", name: "alt", weapon: pistol, beginningStance: aim, release: {{ animation: "fire" }} }};
             return {{ canonicalName: "trooper", components: {{
                 mesh: {{ model: "models/trooper/model.gltf", mounts: {mounts} }},
                 behavior: {{
@@ -358,8 +360,10 @@ fn js_npc(mounts: &str) -> String {
 fn lua_npc(mounts: &str) -> String {
     format!(
         r#"local aim = {{ kind = "stance", name = "aim", animation = "aim" }}
-        local shoot = {{ kind = "attack", name = "shoot", weapon = "rifle", beginningStance = aim, release = {{ animation = "fire" }} }}
-        local alt = {{ kind = "attack", name = "alt", weapon = "pistol", beginningStance = aim, release = {{ animation = "fire" }} }}
+        local rifle = {{ canonicalName = "rifle", components = {{ weapon = {{}} }} }}
+        local pistol = {{ canonicalName = "pistol", components = {{ weapon = {{}} }} }}
+        local shoot = {{ kind = "attack", name = "shoot", weapon = rifle, beginningStance = aim, release = {{ animation = "fire" }} }}
+        local alt = {{ kind = "attack", name = "alt", weapon = pistol, beginningStance = aim, release = {{ animation = "fire" }} }}
         return {{ canonicalName = "trooper", components = {{
             mesh = {{ model = "models/trooper/model.gltf", mounts = {mounts} }},
             behavior = {{
@@ -502,8 +506,10 @@ const MOUNTS_SURFACE_LUAU_SRC: &str =
 
 // U1/S3: the `mesh.mounts` Scripting surface example, shipped as `content/dev`
 // content, lowers to identical descriptors from TypeScript and Luau: a
-// limitator-shaped entity mounting both rifles on one bake, and a body-built
-// weapon naming a muzzle socket, with the held-shot guard in its rows.
+// limitator-shaped entity mounting its one modal rifle on one bake, its attacks
+// firing the rifle's two modes, and a body-built weapon naming a muzzle socket,
+// its attack firing the cannon's single-shot mode, with the held-shot guard in
+// its rows.
 #[test]
 fn the_mounts_surface_example_lowers_identically_in_both_authorings() {
     use super::behavior::{
@@ -539,19 +545,22 @@ fn the_mounts_surface_example_lowers_identically_in_both_authorings() {
     let mesh = limitator.mesh.as_ref().expect("a mesh");
     let table = mesh.mounts.as_ref().expect("a mount table");
     let items: Vec<&str> = table.iter().map(|entry| entry.item.as_str()).collect();
-    assert_eq!(items, ["enemy_rifle_burst", "enemy_rifle_long"]);
-    for entry in table {
-        assert_eq!(
-            entry.attachments,
-            Some(std::collections::HashMap::from([(
-                "hand_r".to_string(),
-                "models/ar_4/limitator.gltf".to_string()
-            )])),
-            "both rifles share one bake on `hand_r`"
-        );
-        assert_eq!(entry.muzzle_socket, None);
-    }
+    assert_eq!(items, ["squad_rifle"], "one entry for the one modal rifle");
+    assert_eq!(
+        table[0].attachments,
+        Some(std::collections::HashMap::from([(
+            "hand_r".to_string(),
+            "models/ar_4/limitator.gltf".to_string()
+        )])),
+        "the rifle mounts its bake on `hand_r`"
+    );
+    assert_eq!(table[0].muzzle_socket, None);
     let behavior = limitator.behavior.as_ref().expect("a behavior");
+    for (attack, mode) in [("burst", "rifleBurst"), ("longshot", "rifleLong")] {
+        let params = &behavior.attacks[attack];
+        assert_eq!(params.weapon.as_deref(), Some("squad_rifle"), "{attack}");
+        assert_eq!(params.mode.as_deref(), Some(mode), "{attack}");
+    }
     assert!(
         format!("{:?}", behavior.envelope.transitions)
             .contains(postretro_foundation::BRAIN_ATTACKS_HELD_IN_ACTIVITY_INPUT),
@@ -568,4 +577,7 @@ fn the_mounts_surface_example_lowers_identically_in_both_authorings() {
     assert_eq!(table[0].item, "arm_cannon");
     assert_eq!(table[0].attachments, None);
     assert_eq!(table[0].muzzle_socket.as_deref(), Some("cannon_tip"));
+    let shot = &cannon.behavior.as_ref().expect("a behavior").attacks["cannonShot"];
+    assert_eq!(shot.weapon.as_deref(), Some("arm_cannon"));
+    assert_eq!(shot.mode.as_deref(), Some("cannonShot"));
 }

@@ -175,6 +175,10 @@ impl From<ActionVerb> for RawActionVerb {
 pub struct AttackParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon: Option<String>,
+    /// The attack mode a weapon attack fires, by name; its weapon's default
+    /// mode when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -8,7 +8,7 @@ use crate::collision::CollisionWorld;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::collision::test_movers::{DoorPoses, door_slab};
 use glam::Quat;
-use postretro_foundation::FireMode;
+use postretro_foundation::ActivationTrigger;
 
 const DOOR: u32 = 3;
 /// The door's near face sits at x = 4.75, exact in binary so a tie is a tie.
@@ -32,7 +32,7 @@ fn fire_along_x(
     registry: &mut EntityRegistry,
     world: &CombinedCollisionWorld<'_>,
 ) -> WeaponFireEvents {
-    let mut weapon = weapon_component(FireMode::Semi, 0.0);
+    let mut weapon = weapon_component(ActivationTrigger::Press, 0.0);
     tick_resolved_component(
         registry,
         None,

@@ -33,6 +33,8 @@ use crate::sim::{RemoteEquipGate, RemotePawnCommand, SimCommand, TickEvents};
 
 fn command(assist_held: bool) -> SimCommand {
     SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held,
         input_tick: 0,
         movement: crate::movement::MovementInput {

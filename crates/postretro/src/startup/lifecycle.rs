@@ -3,6 +3,9 @@
 //! See: context/lib/boot_sequence.md §1 · §4
 
 #[cfg(test)]
+#[path = "attack_mode_content_tests.rs"]
+mod attack_mode_content_tests;
+#[cfg(test)]
 #[path = "character_loadout_wire_tests.rs"]
 mod character_loadout_wire_tests;
 #[path = "host_named_level.rs"]

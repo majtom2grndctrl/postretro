@@ -492,7 +492,7 @@ const COMMAND_IDS: &[(&str, &str)] = &[
     ("shoot", "Primary fire. Accepts only `press`."),
     (
         "alt_fire",
-        "Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation.",
+        "Secondary fire. Accepts only `press`. Relevant only when a weapon declares a secondary activation or an alt-fire selection route that can change its mode.",
     ),
     (
         "reload",
@@ -519,6 +519,54 @@ const COMMAND_IDS: &[(&str, &str)] = &[
     (
         "toggle_last_wieldable",
         "Switch back to the previously wielded item.",
+    ),
+    (
+        "cycle_attack_mode_next",
+        "Apply the active weapon's next attack mode, wrapping. Relevant only when a weapon lists two or more modes.",
+    ),
+    (
+        "cycle_attack_mode_previous",
+        "Apply the active weapon's previous attack mode, wrapping. Relevant only when a weapon lists two or more modes.",
+    ),
+    (
+        "select_attack_mode_1",
+        "Apply the active weapon's attack mode 1. Relevant only when a weapon lists 1 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_2",
+        "Apply the active weapon's attack mode 2. Relevant only when a weapon lists 2 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_3",
+        "Apply the active weapon's attack mode 3. Relevant only when a weapon lists 3 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_4",
+        "Apply the active weapon's attack mode 4. Relevant only when a weapon lists 4 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_5",
+        "Apply the active weapon's attack mode 5. Relevant only when a weapon lists 5 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_6",
+        "Apply the active weapon's attack mode 6. Relevant only when a weapon lists 6 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_7",
+        "Apply the active weapon's attack mode 7. Relevant only when a weapon lists 7 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_8",
+        "Apply the active weapon's attack mode 8. Relevant only when a weapon lists 8 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_9",
+        "Apply the active weapon's attack mode 9. Relevant only when a weapon lists 9 or more modes; unbound by default.",
+    ),
+    (
+        "select_attack_mode_10",
+        "Apply the active weapon's attack mode 10. Relevant only when a weapon lists 10 or more modes; unbound by default.",
     ),
     (
         "nav_up",

@@ -15,6 +15,7 @@ use serde_json::json;
 
 pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
     WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 48.0,
@@ -44,6 +45,9 @@ pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     }
 }
 

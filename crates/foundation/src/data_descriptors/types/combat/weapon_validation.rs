@@ -165,6 +165,15 @@ impl WeaponDescriptor {
         if let Some(WeaponResource::Cell(cell)) = self.resource.as_ref() {
             cell.validate()?;
         }
+        super::attack_mode::validate_weapon_modes(
+            &self.modes,
+            self.default_mode.as_deref(),
+            self.mode_switch_ms,
+            self.resolution,
+            self.pellet_count,
+            self.secondary_route.as_ref(),
+            self.secondary.is_some(),
+        )?;
         Ok(self)
     }
 }

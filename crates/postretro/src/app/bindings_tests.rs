@@ -138,10 +138,8 @@ fn host_tuning_makes_dash_relevant_for_a_client_registry_without_it() {
     assert!(local.union(tuning_facts(&tuning_with_dash())).dash);
 }
 
-#[test]
-fn host_tuning_wieldables_carry_magazine_and_secondary() {
-    let mut slots: [Option<WieldableTuningPayload>; _] = std::array::from_fn(|_| None);
-    let rifle = WieldableTuningPayload {
+fn rifle_row() -> WieldableTuningPayload {
+    WieldableTuningPayload {
         canonical_name: "rifle".to_string(),
         placement: postretro_foundation::LEGACY_WEAPON_PLACEMENT,
         muzzle_offset: None,
@@ -168,7 +166,28 @@ fn host_tuning_wieldables_carry_magazine_and_secondary() {
         lower_ms: 0,
         raise_ms: 0,
         block_during_reload: None,
-    };
+        secondary_route: None,
+        modes: Vec::new(),
+        mode_numbers: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
+        instance: 0,
+        applied_mode: 0,
+    }
+}
+
+fn environment() -> EnvironmentTuning {
+    EnvironmentTuning {
+        level_gravity: -9.81,
+        fluids: Default::default(),
+        status_names: Vec::new(),
+    }
+}
+
+#[test]
+fn host_tuning_wieldables_carry_magazine_and_secondary() {
+    let mut slots: [Option<WieldableTuningPayload>; _] = std::array::from_fn(|_| None);
+    let rifle = rifle_row();
     slots[0] = Some(rifle);
     let facts = tuning_facts(&TuningPayload::new(
         None,
@@ -367,4 +386,43 @@ fn relevant_assist_session_lists_assist_and_holds_it_on_key_e() {
     let held = input.snapshot_at(t + 0.3);
     assert!(held.button(Action::Assist).is_active());
     assert_eq!(held.button(Action::Use), ButtonState::Inactive);
+}
+
+// I9: on a client the host's modal row decides the selector commands and
+// alt-fire, as local content's would; a client holding no modes locally still
+// binds them once the host's tuning lists modes.
+#[test]
+fn mode_relevance_follows_host_tuning() {
+    let mut modal = rifle_row();
+    modal.secondary = None;
+    modal.resource = None;
+    let plain = tuning_facts(&TuningPayload::new(
+        None,
+        std::array::from_fn(|slot| (slot == 0).then(|| modal.clone())),
+        environment(),
+    ));
+    assert_eq!(plain.attack_modes, 0);
+    assert!(
+        !plain.secondary,
+        "a row with no modes and no secondary leaves alt-fire unbound"
+    );
+
+    modal.secondary_route = Some(postretro_foundation::AttackModeRoute::Cycle);
+    modal.modes = vec![
+        serde_json::from_value(serde_json::json!({ "name": "semi" })).unwrap(),
+        serde_json::from_value(serde_json::json!({ "name": "burst" })).unwrap(),
+        serde_json::from_value(serde_json::json!({ "name": "auto" })).unwrap(),
+    ];
+    modal.mode_numbers = vec![1, 2, 3];
+    modal.default_mode = Some("semi".to_string());
+    let facts = tuning_facts(&TuningPayload::new(
+        None,
+        std::array::from_fn(|slot| (slot == 0).then(|| modal.clone())),
+        environment(),
+    ));
+    assert_eq!(facts.attack_modes, 3);
+    assert!(
+        facts.secondary,
+        "a cycle route over two or more modes binds alt-fire"
+    );
 }

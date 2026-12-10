@@ -210,9 +210,10 @@ with the same entry shape. The differences are what mounts and when:
   nothing.
 - An entry's sockets win over `mesh.attachments` on a socket both name.
 - Two attack weapons may share a socket only if they name the **same model**
-  there, as the Limitator's two rifles share one bake on `hand_r`. Different
-  models on one socket fail the load, naming the character and the socket.
-  Entries on different sockets are always fine.
+  there. Different models on one socket fail the load, naming the character
+  and the socket. Entries on different sockets are always fine.
+- A weapon with attack modes is one weapon: its modes share its one entry,
+  whichever mode an attack fires.
 - An NPC with a `mounts` table that lacks an entry for an attack weapon mounts
   nothing for that weapon. An NPC with no table mounts no weapon.
 
@@ -222,12 +223,9 @@ export const limitator = defineEntity({
   components: {
     mesh: {
       model: "models/limitator/model.gltf",
-      mounts: [
-        { item: burstRifle, attachments: { hand_r: "models/ar_4/limitator.gltf" } },
-        { item: longRifle, attachments: { hand_r: "models/ar_4/limitator.gltf" } },
-      ],
+      mounts: [{ item: squadRifle, attachments: { hand_r: "models/ar_4/limitator.gltf" } }],
     },
-    // behavior: its attacks name burstRifle's and longRifle's weapons
+    // behavior: its attacks name squadRifle, each with the mode it fires
   },
 });
 ```

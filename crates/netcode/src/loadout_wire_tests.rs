@@ -97,6 +97,7 @@ fn full_carry() -> CarriedState {
     carried.wieldables[2] = Some("shotgun".to_string());
     carried.magazines[0] = Some(0);
     carried.magazines[2] = Some(4);
+    carried.modes[2] = Some("choke".to_string());
     carried.reserve.set_exact("shells", 19);
     carried
 }
@@ -116,6 +117,11 @@ fn carried_loadout_crosses_the_wire_as_names_and_hundredths() {
             Some("shotgun".to_string())
         ],
         "trailing empty slots are omitted"
+    );
+    assert_eq!(
+        wire.modes,
+        vec![None, None, Some("choke".to_string())],
+        "a mode crosses as its name, paired with its slot"
     );
     let mut warnings = Vec::new();
     assert_eq!(carried_from_wire(&wire, &mut warnings), Some(carried));
@@ -163,6 +169,14 @@ fn join_loadout_check_drops_and_clamps_what_the_host_mod_lacks() {
             Some("plasma".to_string()),
         ],
         magazines: vec![Some(40), Some(3), None, Some(2), Some(9)],
+        // Slot 0's name is checked against the weapon at composition; slot 1's
+        // goes with its dropped weapon; slot 3 holds no weapon.
+        modes: vec![
+            Some("choke".to_string()),
+            Some("rail".to_string()),
+            None,
+            Some("wide".to_string()),
+        ],
         active_slot: 1,
         layers: vec![("armor".to_string(), 5_000), ("shield".to_string(), 2_000)],
     };
@@ -180,6 +194,7 @@ fn join_loadout_check_drops_and_clamps_what_the_host_mod_lacks() {
     expected.wieldables[4] = Some("plasma".to_string());
     expected.magazines[0] = Some(6);
     expected.magazines[4] = Some(0);
+    expected.modes[0] = Some("choke".to_string());
     expected.reserve.set_exact("shells", 30);
     assert_eq!(checked, expected);
 
@@ -189,6 +204,7 @@ fn join_loadout_check_drops_and_clamps_what_the_host_mod_lacks() {
         "dropped weapon `scout` in slot 2",
         "clamped weapon `shotgun` magazine in slot 0 from 40 to its magazine size 6",
         "dropped the magazine in slot 3: the slot holds no weapon",
+        "dropped the attack mode in slot 3: the slot holds no weapon",
         "clamped weapon `plasma` magazine in slot 4 from 9 to its magazine size 0",
         "clamped health from 250 to the player's maximum 100",
         "life state `downed` arrives as the initial state",

@@ -83,6 +83,7 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
     let slot_c = host_registry.spawn(Transform::default());
     let test_weapon = || {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -112,6 +113,9 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
             raise_ms: 0,
             block_during_reload: Some(true),
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     };
     let mut slot_b_weapon = test_weapon();

@@ -531,6 +531,7 @@ pub(crate) mod tests {
 
         let mut weapon = entity_descriptor();
         weapon.weapon = Some(WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -560,6 +561,9 @@ pub(crate) mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         });
 
         let mut inventory = entity_descriptor();
@@ -1071,6 +1075,7 @@ pub(crate) mod tests {
             sound: None,
             damage_type: None,
             draws,
+            mode: None,
         };
         let mut behavior = behavior_descriptor();
         behavior.attacks.insert(

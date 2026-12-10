@@ -17,7 +17,9 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::{MAX_EFFECTIVE_SPREAD_DEGREES, WeaponComponent};
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-use postretro_entities::registry::{ComponentKind, EntityId, EntityRegistry, Transform};
+use postretro_entities::registry::{
+    ComponentKind, ComponentValue, EntityId, EntityRegistry, Transform,
+};
 use postretro_foundation::{MAX_PELLET_COUNT, NavAgentParams};
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 
@@ -294,13 +296,53 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
                     );
                     continue;
                 }
-                apply_net_wieldable_tuning(registry, weapon_id, tuning);
+                if apply_net_wieldable_tuning(registry, weapon_id, tuning) {
+                    adopt_host_attack_mode(registry, weapon_id, tuning);
+                }
             }
             (None, None) => {}
         };
     }
 
     true
+}
+
+/// Take the host's applied mode for an instance this client has not seen in
+/// the slot, as on a pickup or a join, and drop the switch hold and the
+/// held-input latches, which the host clears when an instance leaves an
+/// inventory. A row naming the instance already adopted leaves the owner's
+/// prediction alone: the host resends the whole payload on any change, its own
+/// selections included, and a host mode from before it processed the owner's
+/// newest press must never rewind the owner; the selection acknowledgement
+/// settles that instead. For the same reason a new instance only records
+/// itself while the owner's press on this local instance is unanswered, as
+/// after a same-weapon pickup the owner did not see: the host applies that
+/// press to the new instance and answers with the result.
+fn adopt_host_attack_mode(
+    registry: &mut EntityRegistry,
+    weapon_id: EntityId,
+    tuning: &WieldableTuningPayload,
+) {
+    let Ok(ComponentValue::Weapon(weapon)) =
+        registry.get_component_value_mut(weapon_id, ComponentKind::Weapon)
+    else {
+        return;
+    };
+    if weapon.host_instance == Some(tuning.instance) {
+        return;
+    }
+    weapon.host_instance = Some(tuning.instance);
+    if weapon.selection_unanswered {
+        return;
+    }
+    weapon.mode_switch_hold_until = None;
+    weapon.primary_held_past_selection = false;
+    weapon.secondary_held_past_selection = false;
+    if let Some(index) =
+        crate::weapon::mode_selection::listed_attack_mode(weapon, tuning.applied_mode)
+    {
+        weapon.apply_attack_mode(index);
+    }
 }
 
 fn materialize_net_local_wieldable_at_slot(
@@ -342,7 +384,9 @@ fn materialize_net_local_wieldable_at_slot(
         let _ = registry.despawn(weapon_id);
         return false;
     }
-    apply_net_wieldable_tuning(registry, weapon_id, tuning);
+    if apply_net_wieldable_tuning(registry, weapon_id, tuning) {
+        adopt_host_attack_mode(registry, weapon_id, tuning);
+    }
     true
 }
 
@@ -378,6 +422,17 @@ fn net_wieldable_gameplay_matches(
         lower_ms,
         raise_ms,
         block_during_reload,
+        secondary_route,
+        modes: _,
+        mode_numbers: _,
+        // Read only at install: a fresh instance's mode and an unlisted
+        // mode's fallback. The host's own instance mode follows through
+        // `applied_mode`.
+        default_mode: _,
+        mode_switch_ms,
+        // Host instance identity and its mode: never gameplay tuning.
+        instance: _,
+        applied_mode: _,
     } = tuning;
     let activation_matches =
         |installed: &postretro_foundation::WeaponActivationDescriptor,
@@ -458,20 +513,92 @@ fn net_wieldable_gameplay_matches(
             (Some(installed), Some(incoming)) => activation_matches(installed, incoming),
             _ => false,
         }
+        && &weapon.secondary_route == secondary_route
+        && weapon.mode_switch_ms == *mode_switch_ms
+        && attack_modes_match(weapon, tuning, activation_matches)
 }
 
+/// The installed modes against the row's, number included, ignoring the
+/// local presentation each peer resolves itself: sound keys and the
+/// projectile `ghost` opt-in. Mode damage types stay on the host. Compared in
+/// place against the row's descriptors: an unchanged resend allocates nothing.
+fn attack_modes_match(
+    weapon: &WeaponComponent,
+    tuning: &WieldableTuningPayload,
+    activation_matches: impl Fn(
+        &postretro_foundation::WeaponActivationDescriptor,
+        &postretro_foundation::WeaponActivationDescriptor,
+    ) -> bool,
+) -> bool {
+    let lane_matches =
+        |installed: Option<&std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>>,
+         incoming: Option<&postretro_foundation::WeaponActivationDescriptor>| {
+            match (installed, incoming) {
+                (None, None) => true,
+                (Some(installed), Some(incoming)) => activation_matches(installed, incoming),
+                _ => false,
+            }
+        };
+    let projectile_matches =
+        |installed: &Option<postretro_foundation::ProjectileDescriptor>,
+         incoming: &Option<postretro_foundation::ProjectileDescriptor>| {
+            match (installed, incoming) {
+                (None, None) => true,
+                (Some(installed), Some(incoming)) => {
+                    // Exhaustive, so a new projectile field joins the compare.
+                    let postretro_foundation::ProjectileDescriptor {
+                        speed,
+                        radius,
+                        lifetime_ms,
+                        visual,
+                        ghost: _,
+                    } = incoming;
+                    installed.speed == *speed
+                        && installed.radius == *radius
+                        && installed.lifetime_ms == *lifetime_ms
+                        && installed.visual == *visual
+                }
+                _ => false,
+            }
+        };
+    weapon.attack_modes.len() == tuning.modes.len()
+        && weapon
+            .attack_modes
+            .iter()
+            .zip(&tuning.modes)
+            .enumerate()
+            .all(|(index, (installed, incoming))| {
+                let number = tuning.mode_numbers.get(index).copied().unwrap_or(0);
+                *installed.name == *incoming.name
+                    && *installed.label == *incoming.label.as_deref().unwrap_or(&incoming.name)
+                    && installed.number == number
+                    && lane_matches(installed.primary.as_ref(), incoming.primary.as_ref())
+                    && lane_matches(installed.secondary.as_ref(), incoming.secondary.as_ref())
+                    && installed.secondary_route == incoming.secondary_route
+                    && installed.overrides_secondary == incoming.overrides_secondary()
+                    && installed.range_scale == incoming.range_scale.unwrap_or(1.0)
+                    && installed.damage_type.is_none()
+                    && projectile_matches(&installed.projectile, &incoming.projectile)
+                    && installed.overrides_splash == incoming.overrides_splash()
+                    && installed.splash == incoming.splash
+            })
+}
+
+/// Install the host row on this instance. `false` when the row is rejected:
+/// the instance then keeps this client's tuning, and no host mode or instance
+/// is adopted against it.
 fn apply_net_wieldable_tuning(
     registry: &mut EntityRegistry,
     weapon_id: EntityId,
     tuning: &WieldableTuningPayload,
-) {
+) -> bool {
     let Ok(weapon) = registry.get_component::<WeaponComponent>(weapon_id) else {
-        return;
+        return false;
     };
     // Ordinary owner snapshots revisit every slot. An unchanged row must leave
     // captured activation work and installed programs on this instance intact.
     if net_wieldable_gameplay_matches(weapon, tuning) {
-        return;
+        return true;
     }
     let mut weapon = weapon.clone();
     weapon.cancel_activation();
@@ -509,6 +636,23 @@ fn apply_net_wieldable_tuning(
             .as_ref()
             .and_then(|local| local.sounds.clone());
     }
+    // Each mode's action sounds are this client's own, by mode name.
+    for mode in &mut descriptor.modes {
+        let local = weapon
+            .attack_modes
+            .iter()
+            .find(|local| *local.name == mode.name);
+        if let Some(primary) = &mut mode.primary {
+            primary.sounds = local
+                .and_then(|local| local.primary.as_ref())
+                .and_then(|local| local.sounds.clone());
+        }
+        if let Some(secondary) = &mut mode.secondary {
+            secondary.sounds = local
+                .and_then(|local| local.secondary.as_ref())
+                .and_then(|local| local.sounds.clone());
+        }
+    }
     // Keep the established clamp boundary for spread while validating new action/stat data.
     descriptor.pellet_count = weapon.pellet_count;
     descriptor.spread_degrees = weapon.spread_degrees;
@@ -522,11 +666,21 @@ fn apply_net_wieldable_tuning(
         Ok(descriptor) => descriptor,
         Err(error) => {
             log::warn!("[Net] rejected weapon activation tuning: {error}");
-            return;
+            // The kept modes carry numbers the host may not have interned:
+            // with none, a selection press names no mode and the host
+            // ignores it rather than apply another.
+            if let Ok(ComponentValue::Weapon(installed)) =
+                registry.get_component_value_mut(weapon_id, ComponentKind::Weapon)
+                && !installed.attack_modes.is_empty()
+            {
+                installed.stamp_attack_mode_numbers(&Default::default());
+            }
+            return false;
         }
     };
     weapon.refresh_from_descriptor(&descriptor);
     let _ = registry.set_component(weapon_id, weapon);
+    true
 }
 
 fn clamp_tuning_degrees(value: f32) -> f32 {
@@ -1419,6 +1573,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 10.0,
@@ -1448,6 +1603,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -1842,6 +2000,13 @@ mod tests {
             lower_ms,
             raise_ms,
             block_during_reload: None,
+            secondary_route: None,
+            modes: Vec::new(),
+            mode_numbers: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
+            instance: 0,
+            applied_mode: 0,
         });
         TuningPayload::new(None, wieldables, test_environment())
     }
@@ -2546,6 +2711,13 @@ mod tests {
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
+            secondary_route: None,
+            modes: Vec::new(),
+            mode_numbers: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
+            instance: 0,
+            applied_mode: 0,
         });
         assert!(materialize_net_local_wieldable_inventory_from_tuning(
             "player",
@@ -2658,6 +2830,13 @@ mod tests {
             lower_ms: tuning_weapon.lower_ms,
             raise_ms: tuning_weapon.raise_ms,
             block_during_reload: tuning_weapon.block_during_reload,
+            secondary_route: None,
+            modes: Vec::new(),
+            mode_numbers: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
+            instance: 0,
+            applied_mode: 0,
         });
         let tuning = TuningPayload::new(None, wieldables, test_environment());
         assert!(materialize_net_local_wieldable_inventory_from_tuning(
@@ -2679,6 +2858,211 @@ mod tests {
                 .magazine,
             3,
             "the tuning merge never transfers host instance state"
+        );
+    }
+
+    /// A modal pistol row: semi and burst under the host numbers 4 and 2, the
+    /// host instance `instance` applying the mode numbered `applied_mode`.
+    fn modal_pistol_tuning(instance: u32, applied_mode: u32) -> TuningPayload {
+        let mut tuning = tuning_for_slot(0, "reference_pistol", 128.0, 125.0, 40, 60);
+        let row = tuning.wieldables[0].as_mut().unwrap();
+        row.secondary_route = Some(postretro_foundation::AttackModeRoute::Cycle);
+        row.modes = vec![
+            serde_json::from_value(serde_json::json!({ "name": "semi" })).unwrap(),
+            serde_json::from_value(serde_json::json!({ "name": "burst" })).unwrap(),
+        ];
+        row.mode_numbers = vec![4, 2];
+        row.default_mode = Some("semi".to_string());
+        row.instance = instance;
+        row.applied_mode = applied_mode;
+        tuning
+    }
+
+    fn applied_mode_at_slot_0(reg: &EntityRegistry, pawn: EntityId) -> Option<u8> {
+        let weapon_id = reg.get_component::<Inventory>(pawn).unwrap().wieldables[0]
+            .expect("slot 0 holds the pistol");
+        reg.get_component::<WeaponComponent>(weapon_id)
+            .unwrap()
+            .applied_mode
+    }
+
+    // O17: the host resends a modal row on every change, its own selections
+    // included. A resend for the instance the owner already holds must leave the
+    // owner's predicted mode alone; a new instance in the slot (a pickup, a
+    // join) takes the host's applied mode by its number.
+    #[test]
+    fn tuning_resend_keeps_the_predicted_mode() {
+        let mut reg = EntityRegistry::new();
+        let pawn = reg.spawn(Transform::default());
+        let descriptors = vec![
+            player_with_default_weapon("player", "reference_pistol"),
+            weapon_descriptor("reference_pistol"),
+        ];
+        let install = |reg: &mut EntityRegistry, tuning: &TuningPayload| {
+            assert!(materialize_net_local_wieldable_inventory_from_tuning(
+                "player",
+                &descriptors,
+                reg,
+                pawn,
+                Some(tuning),
+            ));
+        };
+
+        install(&mut reg, &modal_pistol_tuning(7, 2));
+        assert_eq!(
+            applied_mode_at_slot_0(&reg, pawn),
+            Some(1),
+            "a first install applies the host's mode numbered 2, burst"
+        );
+        let weapon_id = reg.get_component::<Inventory>(pawn).unwrap().wieldables[0].unwrap();
+        let mut weapon = reg
+            .get_component::<WeaponComponent>(weapon_id)
+            .unwrap()
+            .clone();
+        assert!(weapon.apply_attack_mode(0), "the owner predicts semi");
+        reg.set_component(weapon_id, weapon).unwrap();
+
+        let mut resend = modal_pistol_tuning(7, 2);
+        resend.wieldables[0].as_mut().unwrap().range = 96.0;
+        install(&mut reg, &resend);
+        assert_eq!(
+            applied_mode_at_slot_0(&reg, pawn),
+            Some(0),
+            "a resend for the same host instance never rewinds the owner's selection"
+        );
+        // An unchanged modal row leaves the installed modes alone and
+        // allocates nothing.
+        let row = resend.wieldables[0].as_ref().unwrap();
+        let probe = crate::alloc_probe::AllocSnapshot::arm();
+        apply_net_wieldable_tuning(&mut reg, weapon_id, row);
+        assert_eq!(
+            probe.allocs_since(),
+            0,
+            "an unchanged modal row must not rebuild installed data"
+        );
+
+        install(&mut reg, &modal_pistol_tuning(9, 2));
+        assert_eq!(
+            reg.get_component::<Inventory>(pawn).unwrap().wieldables[0],
+            Some(weapon_id),
+            "the same descriptor retunes in place"
+        );
+        assert_eq!(
+            applied_mode_at_slot_0(&reg, pawn),
+            Some(1),
+            "a new host instance in the slot adopts the host's applied mode"
+        );
+    }
+
+    /// A client registry whose pawn holds the reference pistol, installed from
+    /// `modal_pistol_tuning(7, 2)`, and an install of a later payload.
+    fn modal_pistol_client() -> (
+        EntityRegistry,
+        EntityId,
+        impl Fn(&mut EntityRegistry, &TuningPayload),
+    ) {
+        let mut reg = EntityRegistry::new();
+        let pawn = reg.spawn(Transform::default());
+        let descriptors = vec![
+            player_with_default_weapon("player", "reference_pistol"),
+            weapon_descriptor("reference_pistol"),
+        ];
+        let install = move |reg: &mut EntityRegistry, tuning: &TuningPayload| {
+            assert!(materialize_net_local_wieldable_inventory_from_tuning(
+                "player",
+                &descriptors,
+                reg,
+                pawn,
+                Some(tuning),
+            ));
+        };
+        install(&mut reg, &modal_pistol_tuning(7, 2));
+        (reg, pawn, install)
+    }
+
+    // O16, O18: a new host instance arrives free of the previous holder's
+    // switch hold and held-input latches, which the host clears on a drop. While
+    // the owner's press on its local instance is unanswered, a new instance is
+    // only recorded: the host applies that press to it, and its answer, not the
+    // row's older mode, settles the owner.
+    #[test]
+    fn new_host_instance_waits_for_an_unanswered_press() {
+        let (mut reg, pawn, install) = modal_pistol_client();
+        let weapon_id = reg.get_component::<Inventory>(pawn).unwrap().wieldables[0].unwrap();
+        let mut weapon = reg
+            .get_component::<WeaponComponent>(weapon_id)
+            .unwrap()
+            .clone();
+        assert!(weapon.apply_attack_mode(0), "the owner selects semi");
+        weapon.mode_switch_hold_until = Some(40);
+        weapon.primary_held_past_selection = true;
+        assert!(crate::weapon::mode_selection::attack_mode_press(&mut weapon, 30).is_some());
+        reg.set_component(weapon_id, weapon).unwrap();
+
+        install(&mut reg, &modal_pistol_tuning(9, 2));
+        let weapon = reg.get_component::<WeaponComponent>(weapon_id).unwrap();
+        assert_eq!(
+            weapon.host_instance,
+            Some(9),
+            "the new instance is recorded"
+        );
+        assert_eq!(
+            (
+                weapon.applied_mode,
+                weapon.mode_switch_hold_until,
+                weapon.primary_held_past_selection
+            ),
+            (Some(0), Some(40), true),
+            "the row's older mode never rewinds an unanswered selection"
+        );
+
+        // The host answered: the next new instance takes the host's mode.
+        let mut weapon = weapon.clone();
+        weapon.selection_unanswered = false;
+        reg.set_component(weapon_id, weapon).unwrap();
+        install(&mut reg, &modal_pistol_tuning(11, 2));
+        let weapon = reg.get_component::<WeaponComponent>(weapon_id).unwrap();
+        assert_eq!(
+            (weapon.host_instance, weapon.applied_mode),
+            (Some(11), Some(1))
+        );
+        assert_eq!(weapon.mode_switch_hold_until, None);
+        assert!(!weapon.primary_held_past_selection);
+        assert!(!weapon.secondary_held_past_selection);
+    }
+
+    // A row the client rejects leaves the instance on its own tuning, so no
+    // host instance or mode is adopted against it, and its modes carry no
+    // number: a selection press names no mode rather than one the host never
+    // interned. The next accepted row adopts.
+    #[test]
+    fn rejected_row_adopts_no_host_mode() {
+        let (mut reg, pawn, install) = modal_pistol_client();
+        let weapon_id = reg.get_component::<Inventory>(pawn).unwrap().wieldables[0].unwrap();
+        let mut rejected = modal_pistol_tuning(9, 4);
+        let row = rejected.wieldables[0].as_mut().unwrap();
+        row.range = 96.0;
+        row.default_mode = Some("missing".to_string());
+        install(&mut reg, &rejected);
+        let mut weapon = reg
+            .get_component::<WeaponComponent>(weapon_id)
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (weapon.host_instance, weapon.applied_mode, weapon.range),
+            (Some(7), Some(1), 128.0)
+        );
+        assert_eq!(
+            crate::weapon::mode_selection::attack_mode_press(&mut weapon, 3)
+                .map(|press| press.mode),
+            Some(postretro_foundation::NO_ATTACK_MODE)
+        );
+
+        install(&mut reg, &modal_pistol_tuning(9, 4));
+        assert_eq!(
+            applied_mode_at_slot_0(&reg, pawn),
+            Some(0),
+            "the next accepted row adopts the host's mode"
         );
     }
 

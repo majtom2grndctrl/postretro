@@ -15,59 +15,16 @@ use postretro_foundation::attack_budget::AttackBudgetVocabulary;
 use postretro_foundation::{
     AwarenessDescriptor, BakedIr, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
     BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram, CURRENT_IR_VERSION, GuardedRow,
-    IrType, ResolutionMode, bind,
+    IrType, bind,
 };
 
 use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
-/// Descriptor-owned projectile tuning resolved once for a weapon-referencing
-/// attack. This stays beside bound programs rather than on `BrainComponent` so
-/// it is derived-only and never serialized with the retained graph.
-/// Evaluator-owned derived state keeps the tick path from re-resolving weapon
-/// descriptor data for each firing attempt.
-#[derive(Debug, Clone)]
-pub(crate) struct ResolvedProjectileAttack {
-    canonical_weapon_name: String,
-    descriptor: Arc<postretro_foundation::WeaponDescriptor>,
-}
-
-impl ResolvedProjectileAttack {
-    pub(crate) fn canonical_weapon_name(&self) -> &str {
-        &self.canonical_weapon_name
-    }
-
-    pub(crate) fn range(&self) -> f32 {
-        self.descriptor.range
-    }
-
-    #[cfg(test)]
-    pub(crate) fn damage(&self) -> f32 {
-        self.descriptor.damage
-    }
-
-    pub(crate) fn cooldown_ms(&self) -> f32 {
-        self.descriptor.primary.recovery_ms
-    }
-
-    #[cfg(test)]
-    pub(crate) fn credit_source(&self) -> Option<&str> {
-        self.descriptor.credit_source.as_deref()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn projectile(&self) -> &postretro_foundation::ProjectileDescriptor {
-        self.descriptor
-            .projectile
-            .as_ref()
-            .expect("resolved projectile weapon")
-    }
-
-    pub(crate) fn descriptor(&self) -> &Arc<postretro_foundation::WeaponDescriptor> {
-        &self.descriptor
-    }
-}
+mod projectile_attacks;
+pub(crate) use projectile_attacks::ResolvedProjectileAttack;
+use projectile_attacks::resolve_projectile_attacks;
 
 /// Guards for one descriptor envelope. `wildcard` and every activity's `rows`
 /// remain in their authored declaration order. `None` is a disabled edge.
@@ -419,54 +376,6 @@ fn tactical_range_m(
     line.metres
 }
 
-fn resolve_projectile_attacks(
-    graph: &BehaviorGraphDescriptor,
-    descriptors: &[EntityTypeDescriptor],
-    warned: &mut HashSet<String>,
-) -> HashMap<String, ResolvedProjectileAttack> {
-    // Several named graph attacks may reference one physical weapon. Share
-    // its retained descriptor identity so controller sync sees replacement
-    // only when the descriptor generation changes, never when the alias does.
-    let mut weapons = HashMap::<&str, Arc<postretro_foundation::WeaponDescriptor>>::new();
-    graph
-        .attacks
-        .iter()
-        .filter_map(|(attack_name, attack)| {
-            let weapon_name = attack.weapon.as_deref()?;
-            let resolved = crate::scripting::builtins::data_archetype::find_descriptor(
-                descriptors,
-                weapon_name,
-            )
-            .and_then(|descriptor| descriptor.weapon.as_ref())
-            .filter(|weapon| weapon.resolution == ResolutionMode::Projectile)
-            .and_then(|weapon| {
-                weapon.projectile.as_ref()?;
-                let descriptor = weapons.entry(weapon_name)
-                    .or_insert_with(|| Arc::new(weapon.clone()));
-                Some(ResolvedProjectileAttack {
-                    canonical_weapon_name: weapon_name.to_string(),
-                    descriptor: Arc::clone(descriptor),
-                })
-            });
-
-            match resolved {
-                Some(resolved) => Some((attack_name.clone(), resolved)),
-                None => {
-                    let warning_key = format!("brain-attack-weapon:{attack_name}:{weapon_name}");
-                    if warned.insert(warning_key) {
-                        log::warn!(
-                            "[AI] behavior attack `{attack_name}` references weapon `{weapon_name}` \
-                             that is missing, has no weapon descriptor, or is not a projectile weapon; \
-                             attack disabled"
-                        );
-                    }
-                    None
-                }
-            }
-        })
-        .collect()
-}
-
 fn bind_envelope(
     scope: &BrainScope,
     envelope: &BehaviorGraphEnvelope,
@@ -609,6 +518,7 @@ fn bind_candidate_filter(
 
 #[cfg(test)]
 mod tests {
+    use postretro_foundation::ResolutionMode;
     use std::collections::BTreeMap;
 
     use log::Level;
@@ -643,6 +553,7 @@ mod tests {
             queue_range: None,
             damage_type: None,
             draws: None,
+            mode: None,
         }
     }
 
@@ -721,6 +632,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage,
@@ -750,6 +662,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -867,6 +782,82 @@ mod tests {
                 .any(|record| record.message.contains("tacticalRange")),
             "an unauthored field is never named"
         );
+    }
+
+    #[test]
+    fn npc_attack_resolution_matches_instance_resolution() {
+        let bolt = |speed: f32| {
+            serde_json::json!({
+                "speed": speed, "radius": 0.1, "lifetimeMs": 1000.0,
+                "visual": {"body": {"kind": "sprite", "sprite": "fx/bolt.png", "size": 0.2}},
+            })
+        };
+        let mut launcher = weapon_descriptor("enemy-launcher", 24.0, 13.0, 350.0);
+        launcher.weapon.as_mut().unwrap().modes = serde_json::from_value(serde_json::json!([
+            {"name": "plain"},
+            {"name": "long", "rangeScale": 1.5,
+             "primary": {"trigger": "press", "recoveryMs": 600.0, "steps": [{"kind": "shot"}]}},
+            {"name": "swap", "projectile": bolt(40.0)},
+        ]))
+        .unwrap();
+        // A hitscan weapon resolves for an attack only in its projectile mode.
+        let mut rifle = weapon_descriptor("enemy-hitscan", 30.0, 9.0, 200.0);
+        let weapon = rifle.weapon.as_mut().unwrap();
+        weapon.resolution = ResolutionMode::Hitscan;
+        weapon.projectile = None;
+        weapon.modes = serde_json::from_value(serde_json::json!([
+            {"name": "semi"},
+            {"name": "bolt", "rangeScale": 0.5, "projectile": bolt(25.0)},
+        ]))
+        .unwrap();
+        let attack = |weapon: &str, mode: Option<&str>| {
+            let mut attack = weapon_attack(weapon);
+            attack.mode = mode.map(str::to_string);
+            attack
+        };
+        let attacks = [
+            ("plain", "enemy-launcher", None, Some(0)),
+            ("long", "enemy-launcher", Some("long"), Some(1)),
+            ("swap", "enemy-launcher", Some("swap"), Some(2)),
+            ("bolt", "enemy-hitscan", Some("bolt"), Some(1)),
+            ("semi", "enemy-hitscan", None, None),
+        ];
+        let graph = graph_with_attacks(
+            attacks
+                .iter()
+                .map(|(name, weapon, mode, _)| (name.to_string(), attack(weapon, *mode)))
+                .collect(),
+        );
+        let (registry, enemy) = registry_with_brain(&graph);
+        let descriptors = [launcher, rifle];
+        let mut programs = BrainPrograms::new();
+        let mut warned = HashSet::new();
+        programs.sync(&registry, &descriptors, 1, &mut warned);
+        let entry = programs.get(enemy).unwrap();
+        for (name, weapon, _, mode) in attacks {
+            let resolved = entry.resolved_projectile_attack(name);
+            let Some(mode) = mode else {
+                assert!(
+                    resolved.is_none(),
+                    "`{name}` fires hitscan, which an NPC cannot"
+                );
+                continue;
+            };
+            let resolved = resolved.unwrap_or_else(|| panic!("`{name}` resolves"));
+            let descriptor = descriptors
+                .iter()
+                .find(|d| d.canonical_name.as_deref() == Some(weapon))
+                .and_then(|d| d.weapon.as_ref())
+                .unwrap();
+            let instance = postretro_entities::components::weapon::WeaponComponent::from_descriptor(
+                descriptor,
+            );
+            let stats = instance.effective_in(Some(mode));
+            assert_eq!(resolved.mode(), Some(mode), "`{name}`");
+            assert_float_eq(resolved.range(), stats.range);
+            assert_float_eq(resolved.cooldown_ms(), stats.primary.recovery_ms);
+            assert_float_eq(resolved.projectile().speed, stats.projectile.unwrap().speed);
+        }
     }
 
     #[test]

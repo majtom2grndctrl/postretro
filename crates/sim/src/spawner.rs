@@ -938,6 +938,7 @@ mod tests {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         );
         behavior

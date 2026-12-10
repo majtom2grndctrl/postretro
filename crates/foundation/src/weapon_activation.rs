@@ -1,7 +1,11 @@
 //! Stable activation identities and input facts; no execution policy or VM types.
 mod compiled;
+mod mode_numbers;
+mod modes;
 mod scaled;
 pub use compiled::*;
+pub use mode_numbers::*;
+pub use modes::*;
 pub use scaled::*;
 
 #[derive(
@@ -100,6 +104,12 @@ pub struct ActivationCursor {
     pub ordinal: u8,
     pub due_tick: u32,
     pub charge: f32,
+    /// The attack mode this execution started in, an index into the instance's
+    /// installed mode table; `None` on a weapon without modes. Every replacement
+    /// of that table cancels execution, so the index keeps naming the action,
+    /// reach, damage type and projectile the start resolved.
+    #[serde(default)]
+    pub mode: Option<u8>,
 }
 
 use std::sync::Arc;

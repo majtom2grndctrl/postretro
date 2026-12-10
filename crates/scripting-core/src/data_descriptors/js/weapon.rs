@@ -9,9 +9,11 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         validate_optional_weapon_model_paths_js(weapon)?;
         validate_optional_weapon_placement_shape_js(weapon)?;
         validate_optional_projectile_shapes_js(weapon)?;
-        validate_activation_shapes(weapon)?;
+        validate_activation_shapes(weapon, "components.weapon")?;
+        validate_mode_activation_shapes(weapon)?;
     }
     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
+    lower_weapon_attack_modes(&mut json)?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
     // covers only a missing key.
     if let Some(projectile) = json.get_mut("projectile").and_then(|p| p.as_object_mut())
@@ -119,12 +121,36 @@ fn optional_object_field_js<'js>(
     Ok(raw.as_object().cloned())
 }
 
-fn validate_activation_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
+/// Each listed mode handle's lanes get the weapon's raw-value checks; anything
+/// else in `modes` is left to lowering, which names it.
+fn validate_mode_activation_shapes(weapon: &Object<'_>) -> Result<(), DescriptorError> {
+    let raw: JsValue = weapon.get("modes").map_err(js_err)?;
+    let Some(modes) = raw.as_array() else {
+        return Ok(());
+    };
+    for index in 0..modes.len() {
+        let raw: JsValue = modes.get(index).map_err(js_err)?;
+        if raw.type_of() == rquickjs::Type::Object
+            && let Some(mode) = raw.as_object()
+        {
+            validate_activation_shapes(mode, &format!("components.weapon.modes[{index}]"))?;
+        }
+    }
+    Ok(())
+}
+
+/// `parent` is a weapon or a mode handle; `prefix` names it.
+fn validate_activation_shapes(parent: &Object<'_>, prefix: &str) -> Result<(), DescriptorError> {
     for lane in ["primary", "secondary"] {
-        let path = format!("components.weapon.{lane}");
-        let Some(action) = optional_object_field_js(weapon, lane, &path, true)? else {
+        let path = format!("{prefix}.{lane}");
+        let Some(action) = optional_object_field_js(parent, lane, &path, true)? else {
             continue;
         };
+        // An alt-fire route (or a misplaced handle) is lowering's to judge.
+        let kind: JsValue = action.get("kind").map_err(js_err)?;
+        if kind.as_string().is_some() {
+            continue;
+        }
         if let Some(charge) =
             optional_object_field_js(&action, "charge", &format!("{path}.charge"), true)?
         {

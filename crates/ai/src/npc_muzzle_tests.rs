@@ -236,6 +236,7 @@ fn rifle_attack() -> AttackParams {
         queue_range: None,
         damage_type: None,
         draws: None,
+        mode: None,
     }
 }
 
@@ -880,14 +881,14 @@ fn arm_shipped(shipped: &mut Shipped, enemy: EntityId, name: &str) -> Vec3 {
 
 /// `name`'s first `count` shots of `weapon` with the player at `player_at`:
 /// each origin, with its weapon's mount posed on the tracked state after the
-/// shot's tick. Also its eye.
+/// shot's tick, and the reach its shot flies. Also its eye.
 fn shipped_shots(
     manifest: &ModManifestResult,
     name: &str,
     player_at: Vec3,
     weapon: &str,
     count: usize,
-) -> (Vec<(Vec3, Vec3)>, Vec3) {
+) -> (Vec<(Vec3, Vec3, f32)>, Vec3) {
     let (mut shipped, enemy) = rifle_scene_at(manifest.clone(), name, 0, player_at);
     let eye = arm_shipped(&mut shipped, enemy, name);
     let shipped_descriptor = descriptor(&shipped.manifest, name).clone();
@@ -907,7 +908,14 @@ fn shipped_shots(
                 .position;
             let muzzle = tracked_in(&shipped.reg, &shipped.clips, enemy, mount)
                 .unwrap_or_else(|| panic!("`{name}`'s tracked state poses its muzzle"));
-            shots.push((origin, muzzle));
+            let reach = shipped
+                .reg
+                .get_component::<postretro_entities::components::projectile::ProjectileComponent>(
+                    spawn.projectile,
+                )
+                .unwrap()
+                .remaining_range;
+            shots.push((origin, muzzle, reach));
         }
         if shots.len() >= count {
             return (shots, eye);
@@ -916,12 +924,12 @@ fn shipped_shots(
     panic!("`{name}` fires {count} `{weapon}` shots within 12 s: {shots:?}");
 }
 
-// S1 (content), S2: the limitator and each rifle squad carry both their rifles
-// on one rig bake on `hand_r`, and both rifles' shots, the burst's and the long
-// shot's, leave that bake's `muzzle` posed at the brain's clip time: at the
-// barrel tip, below the head top and well below the eye.
+// S1 (content), S2: the limitator and each rifle squad carry their one modal
+// rifle on one rig bake on `hand_r`, and both modes' shots, the burst's near
+// and the long shot's far, leave that bake's `muzzle` posed at the brain's clip
+// time: at the barrel tip, below the head top and well below the eye.
 #[test]
-fn shipped_rifle_enemies_fire_both_rifles_from_their_one_bakes_muzzle_below_the_head() {
+fn shipped_rifle_enemies_fire_both_modes_from_their_one_bakes_muzzle_below_the_head() {
     let manifest = dev_manifest();
     for (name, head_top) in HEAD_TOPS {
         let shipped_descriptor = descriptor(&manifest, name);
@@ -939,36 +947,41 @@ fn shipped_rifle_enemies_fire_both_rifles_from_their_one_bakes_muzzle_below_the_
                 }
             }
         }
-        let burst_mount = npc_muzzle_mount(shipped_descriptor, "enemy_rifle_burst", &store);
-        let long_mount = npc_muzzle_mount(shipped_descriptor, "enemy_rifle_long", &store);
+        assert_eq!(
+            mesh.mounts.as_ref().map(Vec::len),
+            Some(1),
+            "{name}: one entry for the one rifle"
+        );
+        let mount = npc_muzzle_mount(shipped_descriptor, "squad_rifle", &store);
         assert!(
             matches!(
-                burst_mount,
+                mount,
                 Some(MuzzleMount::Mounted {
                     holder_socket: "hand_r",
                     ..
                 })
             ),
-            "{name}: the burst rifle's muzzle is a bake on `hand_r`: {burst_mount:?}"
-        );
-        assert_eq!(
-            burst_mount, long_mount,
-            "{name}: both rifles share the one bake's muzzle"
+            "{name}: the rifle's muzzle is a bake on `hand_r`: {mount:?}"
         );
 
-        for (weapon, player_at, count) in [
-            ("enemy_rifle_burst", Vec3::new(6.0, 0.0, 0.0), 3),
-            ("enemy_rifle_long", Vec3::new(15.0, 0.0, 0.0), 1),
+        // A near target draws the burst (12 m), a far one the long shot (20 m).
+        for (mode, player_at, count, reach) in [
+            ("rifleBurst", Vec3::new(6.0, 0.0, 0.0), 3, 12.0),
+            ("rifleLong", Vec3::new(15.0, 0.0, 0.0), 1, 20.0),
         ] {
-            let (shots, eye) = shipped_shots(&manifest, name, player_at, weapon, count);
-            for (origin, muzzle) in &shots {
+            let (shots, eye) = shipped_shots(&manifest, name, player_at, "squad_rifle", count);
+            for (origin, muzzle, flies) in &shots {
+                assert!(
+                    (flies - reach).abs() < 1.0e-4,
+                    "{name} {mode}: the shot flies {reach} m: {flies}"
+                );
                 assert!(
                     origin.distance(*muzzle) < 1.0e-4,
-                    "{name} {weapon}: the shot leaves the bake's posed muzzle {muzzle}: {origin}"
+                    "{name} {mode}: the shot leaves the bake's posed muzzle {muzzle}: {origin}"
                 );
                 assert!(
                     origin.y < head_top && origin.y < eye.y - 0.1,
-                    "{name} {weapon}: below the head top {head_top} and the eye {eye}: {origin}"
+                    "{name} {mode}: below the head top {head_top} and the eye {eye}: {origin}"
                 );
             }
         }

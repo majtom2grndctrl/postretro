@@ -225,6 +225,7 @@ fn host_rocket(registry: &mut EntityRegistry, radius: f32) -> EntityId {
                 impact_light: None,
                 splash: None,
                 source_weapon: None,
+                source_mode: None,
                 activation: None,
                 damage_type: None,
             },

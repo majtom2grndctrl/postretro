@@ -1,6 +1,6 @@
 // The dev mod's shipped enemies under its own attack budget (row S1): the
 // `content/dev` start script initialized as at boot, its reference enemy, rifle
-// troopers and burst rifle spawned from the committed descriptors, meshed with
+// troopers and modal rifle spawned from the committed descriptors, meshed with
 // their models' clips, and its tokens and `arena` profile installed as the
 // manifest commits them.
 // See: context/lib/entity_model.md §7c (Attack budget, Attack pools)

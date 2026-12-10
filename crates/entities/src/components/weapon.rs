@@ -3,7 +3,6 @@
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
 #[cfg(debug_assertions)]
 use std::sync::Once;
 
@@ -15,6 +14,16 @@ use crate::data_descriptors::{
     KnockbackDescriptor, ProjectileDescriptor, ReloadStyle, ResolutionMode, SplashDescriptor,
     WeaponDescriptor, WeaponResource,
 };
+pub use attack_modes::EffectiveMode;
+#[cfg(test)]
+use reload_feedback::RELOAD_FEEDBACK_STREAM_CAPACITY;
+pub use reload_feedback::{
+    ReloadFeedback, ReloadFeedbackConsumer, ReloadFeedbackObservation, ReloadFeedbackSample,
+    ReloadFeedbackStream,
+};
+
+mod attack_modes;
+mod reload_feedback;
 
 pub const UNKNOWN_WEAPON_CREDIT_SOURCE: &str = "weapon.unknown";
 /// Engine ceiling for the composed hitscan cone half-angle.
@@ -40,6 +49,11 @@ pub struct EffectiveStats<'a> {
     pub spread_degrees: f32,
     pub range: f32,
     pub primary: &'a postretro_foundation::WeaponActivationDescriptor,
+    pub secondary: Option<&'a postretro_foundation::WeaponActivationDescriptor>,
+    /// The alt-fire selection route the resolved mode, else the weapon, sets.
+    pub secondary_route: Option<&'a postretro_foundation::AttackModeRoute>,
+    /// The attack mode these stats resolve, `None` on a weapon without modes.
+    pub mode: Option<EffectiveMode<'a>>,
     pub resolution: ResolutionMode,
     pub projectile: Option<&'a ProjectileDescriptor>,
     pub splash: Option<&'a SplashDescriptor>,
@@ -68,203 +82,6 @@ pub struct WeaponAmmoTuning {
     pub reload_style: ReloadStyle,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReloadFeedback {
-    Started,
-    Completed,
-}
-
-const RELOAD_FEEDBACK_STREAM_CAPACITY: usize = 32;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReloadFeedbackConsumer {
-    Hud,
-    OwnerProjection,
-}
-
-/// Endpoint metadata exposed to frame-rate consumers.
-///
-/// Consecutive equal endpoints produced in one simulation tick share one
-/// observation. `occurrences` reports how many endpoints it represents.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReloadFeedbackObservation {
-    pub feedback: ReloadFeedback,
-    pub producer_tick: u64,
-    pub occurrences: u32,
-    pub coalesced: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ReloadFeedbackSample {
-    pub progress: f32,
-    pub active: bool,
-    pub endpoint: Option<ReloadFeedbackObservation>,
-    /// Endpoints evicted before this consumer acknowledged them.
-    pub lost_endpoints: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ReloadFeedbackEntry {
-    sequence: u64,
-    feedback: ReloadFeedback,
-    producer_tick: u64,
-    occurrences: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-struct ReloadFeedbackCursor {
-    next_sequence: u64,
-    lost_endpoints: u64,
-    last_endpoint: Option<ReloadFeedback>,
-}
-
-/// One bounded endpoint stream shared by HUD and owner-private projection.
-///
-/// Equal adjacent endpoints coalesce only when one machine tick produced them
-/// and neither consumer has consumed the run. When 32 retained runs are full,
-/// the oldest run is evicted; affected cursors report its occurrence count as
-/// loss. Retained runs always remain FIFO, so a new endpoint never bypasses an
-/// older separator or endpoint. Occurrence and loss counters saturate at their
-/// integer maxima. Consumers acknowledge independently.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ReloadFeedbackStream {
-    entries: VecDeque<ReloadFeedbackEntry>,
-    next_sequence: u64,
-    producer_tick: u64,
-    hud: ReloadFeedbackCursor,
-    owner_projection: ReloadFeedbackCursor,
-}
-
-impl ReloadFeedbackStream {
-    fn begin_producer_tick(&mut self) -> u64 {
-        self.producer_tick = self.producer_tick.wrapping_add(1);
-        self.producer_tick
-    }
-
-    fn push(&mut self, feedback: ReloadFeedback, producer_tick: u64) {
-        let tail_is_unread = self.entries.back().is_some_and(|tail| {
-            self.hud.next_sequence <= tail.sequence
-                && self.owner_projection.next_sequence <= tail.sequence
-        });
-        if tail_is_unread
-            && let Some(tail) = self.entries.back_mut()
-            && tail.feedback == feedback
-            && tail.producer_tick == producer_tick
-        {
-            tail.occurrences = tail.occurrences.saturating_add(1);
-            return;
-        }
-
-        if self.entries.len() == RELOAD_FEEDBACK_STREAM_CAPACITY {
-            self.evict_oldest();
-        }
-        if self.entries.is_empty() {
-            self.entries.reserve(RELOAD_FEEDBACK_STREAM_CAPACITY);
-        }
-        let sequence = self.next_sequence;
-        self.next_sequence = self.next_sequence.wrapping_add(1);
-        self.entries.push_back(ReloadFeedbackEntry {
-            sequence,
-            feedback,
-            producer_tick,
-            occurrences: 1,
-        });
-    }
-
-    fn evict_oldest(&mut self) {
-        let Some(entry) = self.entries.pop_front() else {
-            return;
-        };
-        Self::record_eviction(&mut self.hud, entry);
-        Self::record_eviction(&mut self.owner_projection, entry);
-    }
-
-    fn record_eviction(cursor: &mut ReloadFeedbackCursor, entry: ReloadFeedbackEntry) {
-        if cursor.next_sequence <= entry.sequence {
-            cursor.next_sequence = entry.sequence.wrapping_add(1);
-            cursor.lost_endpoints = cursor
-                .lost_endpoints
-                .saturating_add(u64::from(entry.occurrences));
-        }
-    }
-
-    fn cursor(&self, consumer: ReloadFeedbackConsumer) -> &ReloadFeedbackCursor {
-        match consumer {
-            ReloadFeedbackConsumer::Hud => &self.hud,
-            ReloadFeedbackConsumer::OwnerProjection => &self.owner_projection,
-        }
-    }
-
-    fn cursor_mut(&mut self, consumer: ReloadFeedbackConsumer) -> &mut ReloadFeedbackCursor {
-        match consumer {
-            ReloadFeedbackConsumer::Hud => &mut self.hud,
-            ReloadFeedbackConsumer::OwnerProjection => &mut self.owner_projection,
-        }
-    }
-
-    fn next_entry(&self, consumer: ReloadFeedbackConsumer) -> Option<ReloadFeedbackEntry> {
-        let next_sequence = self.cursor(consumer).next_sequence;
-        self.entries
-            .iter()
-            .copied()
-            .find(|entry| entry.sequence >= next_sequence)
-    }
-
-    fn retain_same_tick_completion(&mut self, producer_tick: u64) {
-        self.entries.retain(|entry| {
-            entry.feedback == ReloadFeedback::Completed && entry.producer_tick == producer_tick
-        });
-        self.reseat_after_filter(ReloadFeedbackConsumer::Hud);
-        self.reseat_after_filter(ReloadFeedbackConsumer::OwnerProjection);
-    }
-
-    fn reseat_after_filter(&mut self, consumer: ReloadFeedbackConsumer) {
-        let current = self.cursor(consumer).next_sequence;
-        let next = self
-            .entries
-            .iter()
-            .find(|entry| entry.sequence >= current)
-            .map_or(self.next_sequence, |entry| entry.sequence);
-        self.cursor_mut(consumer).next_sequence = next;
-    }
-
-    fn acknowledge(&mut self, consumer: ReloadFeedbackConsumer) -> bool {
-        let next = self.next_entry(consumer);
-        let cursor = self.cursor_mut(consumer);
-        let had_last_endpoint = cursor.last_endpoint.is_some();
-        if let Some(entry) = next {
-            if cursor.last_endpoint == Some(entry.feedback) {
-                // A consumed endpoint value needs a live-state separator before an
-                // identical endpoint can be consumed. Wait for the next publication.
-                cursor.last_endpoint = None;
-            } else {
-                cursor.next_sequence = entry.sequence.wrapping_add(1);
-                cursor.last_endpoint = Some(entry.feedback);
-            }
-        } else {
-            cursor.last_endpoint = None;
-        }
-        let advanced = next.is_some() || cursor.lost_endpoints > 0 || had_last_endpoint;
-        cursor.lost_endpoints = 0;
-        self.discard_fully_consumed();
-        advanced
-    }
-
-    fn discard_fully_consumed(&mut self) {
-        let consumed_before = self
-            .hud
-            .next_sequence
-            .min(self.owner_projection.next_sequence);
-        while self
-            .entries
-            .front()
-            .is_some_and(|entry| entry.sequence < consumed_before)
-        {
-            self.entries.pop_front();
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WeaponComponent {
     /// Canonical installed descriptor identity, distinct from authored damage credit.
@@ -282,8 +99,43 @@ pub struct WeaponComponent {
     pub sounds: Option<std::sync::Arc<postretro_foundation::WeaponSounds>>,
     pub primary: std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>,
     pub secondary: Option<std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>>,
+    /// An alt-fire selection route in place of `secondary`.
+    #[serde(default)]
+    pub secondary_route: Option<postretro_foundation::AttackModeRoute>,
     #[serde(skip)]
     pub activation_programs: postretro_foundation::WeaponActivationPrograms,
+    /// The attack modes this weapon lists, in index order; empty lists none.
+    #[serde(default)]
+    pub attack_modes: std::sync::Arc<[postretro_foundation::InstalledAttackMode]>,
+    /// This instance's applied mode, an index into `attack_modes`; `None` exactly
+    /// when the weapon lists no modes.
+    #[serde(default)]
+    pub applied_mode: Option<u8>,
+    #[serde(default)]
+    pub mode_switch_ms: u32,
+    /// The client tick from which starts may begin again after an applied mode
+    /// change with a positive `mode_switch_ms`; cleared when the instance leaves
+    /// its holder's inventory.
+    #[serde(default)]
+    pub mode_switch_hold_until: Option<u32>,
+    /// A held primary or secondary input that a mode selection consumed or made:
+    /// inert until released or pressed again. It follows its holder's switch to
+    /// the incoming weapon.
+    #[serde(default)]
+    pub primary_held_past_selection: bool,
+    #[serde(default)]
+    pub secondary_held_past_selection: bool,
+    /// On a connected client, the host instance (its tuning row's `instance`)
+    /// this local instance last took its mode from; a row naming another
+    /// instance hands it the host's mode. `None` elsewhere. Never persisted.
+    #[serde(skip)]
+    pub host_instance: Option<u32>,
+    /// On a connected client, the owner pressed a selection on this instance
+    /// that the host has not answered yet. A row naming a new host instance
+    /// then records it but leaves the mode to the answer, which the host gives
+    /// after applying the press to that instance. Never persisted.
+    #[serde(skip)]
+    pub selection_unanswered: bool,
     pub damage: f32,
     #[serde(default)]
     pub knockback: Option<KnockbackDescriptor>,
@@ -389,14 +241,22 @@ impl WeaponComponent {
         Some(cursor.token)
     }
 
-    /// The generic attachment boundary reinstalls serde-skipped caches after a
-    /// component restore. Normal tick-time component clones already share them.
+    /// The generic attachment boundary reinstalls the serde-skipped activation
+    /// programs after a component restore. Normal tick-time component clones
+    /// already share them. A restore keeps the applied mode, whose index the
+    /// serialized mode table names, and never resumes a serialized execution.
+    /// The modes' interned numbers are not reachable from here: the restorer
+    /// re-stamps them from the data registry's table
+    /// ([`Self::stamp_attack_mode_numbers`]).
     pub fn ensure_activation_programs(&mut self) {
         if !self.activation_programs.is_installed() {
-            self.activation_programs = postretro_foundation::WeaponActivationPrograms::install(
-                &self.primary,
-                self.secondary.as_deref(),
-            );
+            self.cancel_activation();
+            self.activation_programs =
+                postretro_foundation::WeaponActivationPrograms::install_with_modes(
+                    &self.primary,
+                    self.secondary.as_deref(),
+                    &self.attack_modes,
+                );
         }
     }
     pub fn from_descriptor(desc: &WeaponDescriptor) -> Self {
@@ -410,7 +270,13 @@ impl WeaponComponent {
         let ammo = ammo_tuning(desc);
         let magazine = ammo.as_ref().map_or(0, |ammo| ammo.capacity);
         let (heat, cell) = fresh_heat_cell(desc);
+        let attack_modes = postretro_foundation::InstalledAttackMode::table(desc);
         Self {
+            mode_switch_hold_until: None,
+            primary_held_past_selection: false,
+            secondary_held_past_selection: false,
+            host_instance: None,
+            selection_unanswered: false,
             descriptor_identity: canonical_name.unwrap_or("weapon.unknown").into(),
             activation_clock: 0,
             last_activation_tick: None,
@@ -418,10 +284,15 @@ impl WeaponComponent {
             sounds: desc.sounds.clone().map(std::sync::Arc::new),
             primary: std::sync::Arc::new(desc.primary.clone()),
             secondary: desc.secondary.clone().map(std::sync::Arc::new),
-            activation_programs: postretro_foundation::WeaponActivationPrograms::install(
+            secondary_route: desc.secondary_route.clone(),
+            activation_programs: postretro_foundation::WeaponActivationPrograms::install_with_modes(
                 &desc.primary,
                 desc.secondary.as_ref(),
+                &attack_modes,
             ),
+            attack_modes,
+            applied_mode: desc.default_mode_index(),
+            mode_switch_ms: desc.mode_switch_ms,
             damage: desc.damage,
             pellet_count: desc.pellet_count,
             spread_degrees: desc.spread_degrees,
@@ -447,11 +318,7 @@ impl WeaponComponent {
             secondary_press_held_over_gate: false,
             release_held_over_gate: None,
             credit_source: resolve_credit_source(desc, canonical_name),
-            damage_type: desc
-                .damage_type
-                .as_ref()
-                .and_then(|handle| handle.handle("weapon.damageType").ok())
-                .map(|handle| std::sync::Arc::from(handle.name())),
+            damage_type: weapon_damage_type(desc),
             ammo,
             magazine,
             heat,
@@ -468,23 +335,40 @@ impl WeaponComponent {
         }
     }
 
+    /// Stats resolved in this instance's applied mode.
     pub fn effective(&self) -> EffectiveStats<'_> {
+        self.effective_in(self.applied_mode)
+    }
+
+    /// Stats resolved in `mode`, an index into `attack_modes`: the mode's lane
+    /// actions, reach scale, damage type and projectile over the weapon's own.
+    /// Augments, when built, compose on these mode-resolved stats.
+    pub fn effective_in(&self, mode: Option<u8>) -> EffectiveStats<'_> {
+        let installed = self.attack_mode(mode);
+        let resolved = attack_modes::resolve(self, installed);
         EffectiveStats {
             damage: self.damage,
             pellet_count: self.pellet_count,
             spread_degrees: self.spread_degrees,
-            range: self.range,
-            primary: &self.primary,
-            resolution: self.resolution,
-            projectile: self.projectile.as_ref(),
-            splash: self.splash.as_ref(),
+            range: self.range * resolved.range_scale,
+            primary: resolved.primary,
+            secondary: resolved.secondary,
+            secondary_route: resolved.secondary_route,
+            mode: installed.map(|(index, mode)| EffectiveMode {
+                index,
+                name: &mode.name,
+                label: &mode.label,
+            }),
+            resolution: resolved.resolution,
+            projectile: resolved.projectile,
+            splash: resolved.splash,
             knockback: self.knockback,
             muzzle_offset: self.muzzle_offset,
             lower_ms: self.lower_ms,
             raise_ms: self.raise_ms,
             block_during_reload: self.block_during_reload,
             credit_source: &self.credit_source,
-            damage_type: self.damage_type.as_deref(),
+            damage_type: resolved.damage_type,
             ammo: self.ammo.as_ref().map(|ammo| EffectiveAmmoStats {
                 ammo_type: &ammo.ammo_type,
                 capacity: ammo.capacity,
@@ -542,10 +426,21 @@ impl WeaponComponent {
         self.sounds = desc.sounds.clone().map(std::sync::Arc::new);
         self.primary = std::sync::Arc::new(desc.primary.clone());
         self.secondary = desc.secondary.clone().map(std::sync::Arc::new);
-        self.activation_programs = postretro_foundation::WeaponActivationPrograms::install(
-            &desc.primary,
-            desc.secondary.as_ref(),
-        );
+        self.secondary_route = desc.secondary_route.clone();
+        let previous_mode = self
+            .attack_mode(self.applied_mode)
+            .map(|(_, mode)| mode.name.clone());
+        self.attack_modes = postretro_foundation::InstalledAttackMode::table(desc);
+        self.applied_mode =
+            attack_modes::keep_listed_mode(desc, &self.attack_modes, previous_mode.as_deref());
+        self.mode_switch_ms = desc.mode_switch_ms;
+        self.damage_type = weapon_damage_type(desc);
+        self.activation_programs =
+            postretro_foundation::WeaponActivationPrograms::install_with_modes(
+                &desc.primary,
+                desc.secondary.as_ref(),
+                &self.attack_modes,
+            );
         self.resolution = desc.resolution;
         self.projectile = desc.projectile.clone();
         self.splash = desc.splash.clone();
@@ -563,97 +458,6 @@ impl WeaponComponent {
         // absent `creditSource` also keeps the already-resolved spawn-time default so
         // canonical defaults do not regress to `weapon.unknown` on reload.
     }
-
-    pub fn reload_status(&self) -> (f32, bool) {
-        let sample = self.reload_feedback_sample(ReloadFeedbackConsumer::Hud);
-        (sample.progress, sample.active)
-    }
-
-    pub fn owner_reload_status(&self) -> (f32, bool) {
-        let sample = self.reload_feedback_sample(ReloadFeedbackConsumer::OwnerProjection);
-        (sample.progress, sample.active)
-    }
-
-    pub fn begin_reload_feedback_tick(&mut self) -> u64 {
-        self.reload_feedback.begin_producer_tick()
-    }
-
-    pub fn publish_reload_feedback(&mut self, feedback: ReloadFeedback, producer_tick: u64) {
-        self.reload_feedback.push(feedback, producer_tick);
-    }
-
-    pub fn acknowledge_reload_feedback(&mut self, consumer: ReloadFeedbackConsumer) -> bool {
-        self.reload_feedback.acknowledge(consumer)
-    }
-
-    pub fn clear_cancelled_reload_feedback(&mut self, producer_tick: u64) {
-        self.reload_feedback
-            .retain_same_tick_completion(producer_tick);
-    }
-
-    /// Discard every reload endpoint when an equip transition takes ownership
-    /// of this instance. Unlike cancellation, a switch must not preserve a
-    /// same-tick completion: the next active weapon needs a fresh endpoint
-    /// observation even when it publishes the same value.
-    pub fn clear_equip_reload_feedback(&mut self) {
-        self.reload_feedback.entries.clear();
-        self.reload_feedback
-            .reseat_after_filter(ReloadFeedbackConsumer::Hud);
-        self.reload_feedback
-            .reseat_after_filter(ReloadFeedbackConsumer::OwnerProjection);
-        self.reload_feedback.hud.last_endpoint = None;
-        self.reload_feedback.owner_projection.last_endpoint = None;
-        self.reload_feedback.hud.lost_endpoints = 0;
-        self.reload_feedback.owner_projection.lost_endpoints = 0;
-    }
-
-    /// The weapon's reload progress and flag right now, from its state timer
-    /// alone. Frame-rate consumers read [`Self::reload_feedback_sample`]
-    /// instead, so an endpoint shorter than their cadence still shows; a
-    /// per-tick reader such as a player-event condition reads this.
-    pub fn reload_state(&self) -> (f32, bool) {
-        if !self.state.is_reload_activity() {
-            return (0.0, false);
-        }
-        if self.state_remaining_ms > 0 && self.state_total_ms > 0 {
-            let progress =
-                (1.0 - self.state_remaining_ms as f32 / self.state_total_ms as f32).clamp(0.0, 1.0);
-            return (progress, true);
-        }
-        (0.0, true)
-    }
-
-    pub fn reload_feedback_sample(&self, consumer: ReloadFeedbackConsumer) -> ReloadFeedbackSample {
-        let cursor = self.reload_feedback.cursor(consumer);
-        let endpoint = self.reload_feedback.next_entry(consumer);
-        if let Some(entry) = endpoint
-            && cursor.last_endpoint != Some(entry.feedback)
-        {
-            let (progress, active) = match entry.feedback {
-                ReloadFeedback::Started => (0.0, true),
-                ReloadFeedback::Completed => (1.0, true),
-            };
-            return ReloadFeedbackSample {
-                progress,
-                active,
-                endpoint: Some(ReloadFeedbackObservation {
-                    feedback: entry.feedback,
-                    producer_tick: entry.producer_tick,
-                    occurrences: entry.occurrences,
-                    coalesced: entry.occurrences > 1,
-                }),
-                lost_endpoints: cursor.lost_endpoints,
-            };
-        }
-
-        let (progress, active) = self.reload_state();
-        ReloadFeedbackSample {
-            progress,
-            active,
-            endpoint: None,
-            lost_endpoints: cursor.lost_endpoints,
-        }
-    }
 }
 
 pub(super) fn ammo_tuning(desc: &WeaponDescriptor) -> Option<WeaponAmmoTuning> {
@@ -667,6 +471,13 @@ pub(super) fn ammo_tuning(desc: &WeaponDescriptor) -> Option<WeaponAmmoTuning> {
         }),
         WeaponResource::Heat(_) | WeaponResource::Cell(_) => None,
     }
+}
+
+fn weapon_damage_type(desc: &WeaponDescriptor) -> Option<std::sync::Arc<str>> {
+    desc.damage_type
+        .as_ref()
+        .and_then(|handle| handle.handle("weapon.damageType").ok())
+        .map(|handle| std::sync::Arc::from(handle.name()))
 }
 
 fn resolve_credit_source(desc: &WeaponDescriptor, canonical_name: Option<&str>) -> String {
@@ -707,6 +518,7 @@ mod tests {
 
     fn descriptor(damage: f32, range: f32, cooldown_ms: f32) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage,
@@ -736,6 +548,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }
     }
 

@@ -4,9 +4,9 @@
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 use postretro_foundation::{
-    KnockbackDescriptor, LifeStateProfile, PlayerMovementDescriptor, ProjectileDescriptor,
-    ResolutionMode, SplashDescriptor, WeaponActivationDescriptor, WeaponDescriptor,
-    WeaponPlacementDescriptor, WeaponResource,
+    AttackModeDescriptor, AttackModeRoute, KnockbackDescriptor, LifeStateProfile,
+    PlayerMovementDescriptor, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
+    WeaponActivationDescriptor, WeaponDescriptor, WeaponPlacementDescriptor, WeaponResource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,9 @@ pub struct CarriedState {
     pub reserve: AmmoReserve,
     pub wieldables: [Option<String>; WIELDABLE_SLOT_CAPACITY],
     pub magazines: [Option<u32>; WIELDABLE_SLOT_CAPACITY],
+    /// Each slot's applied attack-mode name, paired with `wieldables`; `None`
+    /// for a slot whose weapon lists no modes. Names, never interned numbers.
+    pub modes: [Option<String>; WIELDABLE_SLOT_CAPACITY],
     pub active_slot: usize,
     /// Each defense layer's value by layer name. The last-hit stamp is not
     /// carried, so a carried layer recharges from its first tick.
@@ -37,6 +40,7 @@ impl Default for CarriedState {
             reserve: AmmoReserve::new(),
             wieldables: std::array::from_fn(|_| None),
             magazines: [None; WIELDABLE_SLOT_CAPACITY],
+            modes: std::array::from_fn(|_| None),
             active_slot: 0,
             layers: Vec::new(),
         }
@@ -116,8 +120,12 @@ pub fn restore_carried_layers(
 /// reader rejects the unknown profile key. 18: the environment gains
 /// `statusNames`, the host's status kinds in declaration order, which name the
 /// bits of each entity's status presence. 19: the life-state name table
-/// carries explicit ids so the payload can omit host-only NPC names.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 19;
+/// carries explicit ids so the payload can omit host-only NPC names. 20: a
+/// wieldable row gains its attack modes with the host's interned numbers, the
+/// default mode, the alt-fire route, `mode_switch_ms`, and the host instance
+/// and the mode it applies; an epoch-19 client would predict every weapon in
+/// its own primary and send numbers the host never interned.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 20;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///
@@ -152,6 +160,23 @@ pub struct WieldableTuningPayload {
     pub lower_ms: u32,
     pub raise_ms: u32,
     pub block_during_reload: Option<bool>,
+    /// The alt-fire selection route in place of `secondary`.
+    pub secondary_route: Option<AttackModeRoute>,
+    /// The listed attack modes, in list order, as the host resolved them. Hits
+    /// are the host's, so no mode names a damage type here.
+    pub modes: Vec<AttackModeDescriptor>,
+    /// Each listed mode's host-interned number, parallel to `modes`: the number
+    /// a client's selection press sends and the host's conditions compare.
+    pub mode_numbers: Vec<u32>,
+    pub default_mode: Option<String>,
+    pub mode_switch_ms: u32,
+    /// The host instance in this slot (its raw entity id) and the number of
+    /// the mode it applies, 0 for none. Not gameplay tuning: a client adopts the
+    /// mode only for an instance it has not seen, as on a pickup or a join, and
+    /// otherwise keeps its own prediction, which the host's acknowledgement
+    /// settles.
+    pub instance: u32,
+    pub applied_mode: u32,
 }
 
 impl WieldableTuningPayload {
@@ -173,9 +198,52 @@ impl WieldableTuningPayload {
             weapon.cell.map(|cell| WeaponResource::Cell(cell.tuning))
         }
     }
+    /// The modes `weapon` lists, in list order, with their interned numbers.
+    /// Hits are the host's, so each mode's damage type stays behind.
+    pub fn modes_from_weapon(
+        weapon: &postretro_entities::components::weapon::WeaponComponent,
+    ) -> (Vec<AttackModeDescriptor>, Vec<u32>) {
+        weapon
+            .attack_modes
+            .iter()
+            .map(|mode| {
+                (
+                    AttackModeDescriptor {
+                        name: mode.name.to_string(),
+                        label: (mode.label != mode.name).then(|| mode.label.to_string()),
+                        primary: mode.primary.as_deref().cloned(),
+                        secondary: mode.secondary.as_deref().cloned(),
+                        secondary_route: mode.secondary_route.clone(),
+                        range_scale: (mode.range_scale != 1.0).then_some(mode.range_scale),
+                        damage_type: None,
+                        projectile: mode.projectile.clone(),
+                        splash: mode.splash.clone(),
+                        number: mode.number,
+                    },
+                    mode.number,
+                )
+            })
+            .unzip()
+    }
+
     /// Project host-owned gameplay bases and expressions into a validated descriptor.
     pub fn weapon_descriptor(&self) -> WeaponDescriptor {
+        let modes = self
+            .modes
+            .iter()
+            .zip(
+                self.mode_numbers
+                    .iter()
+                    .copied()
+                    .chain(std::iter::repeat(0)),
+            )
+            .map(|(mode, number)| AttackModeDescriptor {
+                number,
+                ..mode.clone()
+            })
+            .collect();
         WeaponDescriptor {
+            secondary_route: self.secondary_route.clone(),
             damage: self.damage,
             knockback: self.knockback,
             range: self.range,
@@ -202,6 +270,9 @@ impl WieldableTuningPayload {
             muzzle_offset: self.muzzle_offset,
             block_during_reload: self.block_during_reload,
             damage_type: None,
+            modes,
+            default_mode: self.default_mode.clone(),
+            mode_switch_ms: self.mode_switch_ms,
         }
     }
 
@@ -217,10 +288,110 @@ impl WieldableTuningPayload {
         if let Some(projectile) = &mut self.projectile {
             projectile.ghost = false;
         }
+        for mode in &mut self.modes {
+            for action in [&mut mode.primary, &mut mode.secondary]
+                .into_iter()
+                .flatten()
+            {
+                action.sounds = None;
+            }
+            if let Some(projectile) = &mut mode.projectile {
+                projectile.ghost = false;
+            }
+        }
     }
 
+    /// Whether `other` carries the same tuning, its host `instance` and
+    /// `applied_mode` aside: neither is gameplay tuning, so a resend for a host
+    /// selection or a pickup rebuilds nothing on the client. Compared in place.
+    pub fn same_tuning(&self, other: &Self) -> bool {
+        // Exhaustive, so a new field joins the compare.
+        let Self {
+            canonical_name,
+            placement,
+            muzzle_offset,
+            range,
+            primary,
+            secondary,
+            damage,
+            knockback,
+            projectile,
+            splash,
+            resource,
+            pellet_count,
+            spread_degrees,
+            bloom_per_shot_degrees,
+            bloom_max_degrees,
+            bloom_decay_degrees_per_second,
+            bloom_decay_delay_ms,
+            movement_spread_degrees,
+            spread_vertical_bias,
+            resolution,
+            lower_ms,
+            raise_ms,
+            block_during_reload,
+            secondary_route,
+            modes,
+            mode_numbers,
+            default_mode,
+            mode_switch_ms,
+            instance: _,
+            applied_mode: _,
+        } = other;
+        self.canonical_name == *canonical_name
+            && self.placement == *placement
+            && self.muzzle_offset == *muzzle_offset
+            && self.range == *range
+            && self.primary == *primary
+            && self.secondary == *secondary
+            && self.damage == *damage
+            && self.knockback == *knockback
+            && self.projectile == *projectile
+            && self.splash == *splash
+            && self.resource == *resource
+            && self.pellet_count == *pellet_count
+            && self.spread_degrees == *spread_degrees
+            && self.bloom_per_shot_degrees == *bloom_per_shot_degrees
+            && self.bloom_max_degrees == *bloom_max_degrees
+            && self.bloom_decay_degrees_per_second == *bloom_decay_degrees_per_second
+            && self.bloom_decay_delay_ms == *bloom_decay_delay_ms
+            && self.movement_spread_degrees == *movement_spread_degrees
+            && self.spread_vertical_bias == *spread_vertical_bias
+            && self.resolution == *resolution
+            && self.lower_ms == *lower_ms
+            && self.raise_ms == *raise_ms
+            && self.block_during_reload == *block_during_reload
+            && self.secondary_route == *secondary_route
+            && self.modes == *modes
+            && self.mode_numbers == *mode_numbers
+            && self.default_mode == *default_mode
+            && self.mode_switch_ms == *mode_switch_ms
+    }
+
+    /// Validate the row as the client installs it. `mode_numbers` must name
+    /// one distinct, nonzero number per listed mode: the client stamps them
+    /// on its instance, and a selection press sends them back.
     pub fn validate(&self) -> Result<(), postretro_foundation::DescriptorError> {
         self.placement.validate()?;
+        let invalid =
+            |reason: String| postretro_foundation::DescriptorError::InvalidShape { reason };
+        if self.mode_numbers.len() != self.modes.len() {
+            return Err(invalid(format!(
+                "`mode_numbers` lists {} numbers for {} modes",
+                self.mode_numbers.len(),
+                self.modes.len()
+            )));
+        }
+        for (index, number) in self.mode_numbers.iter().enumerate() {
+            if *number == postretro_foundation::NO_ATTACK_MODE {
+                return Err(invalid(format!("`mode_numbers[{index}]` is zero")));
+            }
+            if self.mode_numbers[..index].contains(number) {
+                return Err(invalid(format!(
+                    "`mode_numbers[{index}]` repeats number {number}"
+                )));
+            }
+        }
         self.weapon_descriptor().validate().map(|_| ())
     }
 }
@@ -313,10 +484,20 @@ impl TuningPayload {
     /// Whether `other` carries the same pawn-scoped tuning (movement,
     /// wieldables and life-state names/profiles/revision), whatever its
     /// environment. A client keeps its live
-    /// descriptor-derived pawn state across an environment-only change.
+    /// descriptor-derived pawn state across an environment-only change, and
+    /// across a resend that moves only a slot's host instance or applied mode
+    /// ([`WieldableTuningPayload::same_tuning`]).
     pub fn same_pawn_tuning(&self, other: &Self) -> bool {
         self.movement == other.movement
-            && self.wieldables == other.wieldables
+            && self
+                .wieldables
+                .iter()
+                .zip(&other.wieldables)
+                .all(|(row, other)| match (row, other) {
+                    (None, None) => true,
+                    (Some(row), Some(other)) => row.same_tuning(other),
+                    _ => false,
+                })
             && self.life_state_names == other.life_state_names
             && self.life_state_profiles == other.life_state_profiles
             && self.life_state_table_revision == other.life_state_table_revision

@@ -54,6 +54,7 @@ pub fn start_activation(
         ordinal: 0,
         due_tick: host_tick,
         charge: if program.charge.is_some() { 0.0 } else { 1.0 },
+        mode: None,
     }
 }
 /// One call per fixed tick. Holds/jumps of movement time never change authored waits.

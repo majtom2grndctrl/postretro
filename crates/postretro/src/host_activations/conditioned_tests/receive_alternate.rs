@@ -702,6 +702,7 @@ fn receive_shipped_plasma_secondary_keeps_charge_hud_and_original_release_across
                 .borrow()
                 .get_component::<WeaponComponent>(fixture.local_actors.weapon)
                 .unwrap(),
+            None,
             ActivationLane::Secondary,
         )
         .unwrap()

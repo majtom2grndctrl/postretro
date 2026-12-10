@@ -31,6 +31,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: Some(WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -60,6 +61,9 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }),
         touchable: None,
         mesh: None,
@@ -537,6 +541,71 @@ fn later_payload_dropping_the_active_weapon_lands_where_the_host_does() {
         !registry.exists(plasma),
         "the released instance is despawned"
     );
+}
+
+fn tuning_generation(endpoint: &NetEndpoint) -> u64 {
+    match endpoint {
+        NetEndpoint::Client {
+            tuning_generation, ..
+        } => *tuning_generation,
+        NetEndpoint::Host { .. } => unreachable!(),
+    }
+}
+
+// O17: a host selection resends the payload with only the slot's applied
+// mode changed, and a same-weapon pickup with only its host instance and mode
+// changed. Neither is pawn tuning: the generation holds, so the pawn's
+// movement and bindings are not rebuilt, and the compare allocates nothing.
+// The pickup's row still reaches the slot on arrival.
+#[test]
+fn host_instance_and_mode_resends_keep_the_tuning_generation() {
+    let mut registry = EntityRegistry::new();
+    let mut endpoint = client_endpoint();
+    let pawn = arm(&mut endpoint, &mut registry);
+    let first = host_payload(&HOST_SLOTS, 0, 96.0);
+    install(&mut endpoint, &mut registry, &bytes(&first));
+    let generation = tuning_generation(&endpoint);
+    let shotgun = inventory(&registry, pawn).unwrap().wieldables[0].unwrap();
+    let host_instance = first.wieldables[0].as_ref().unwrap().instance;
+    assert_eq!(
+        registry
+            .get_component::<WeaponComponent>(shotgun)
+            .unwrap()
+            .host_instance,
+        Some(host_instance)
+    );
+
+    let mut selected = first.clone();
+    selected.wieldables[0].as_mut().unwrap().applied_mode = 7;
+    let probe = postretro_sim::alloc_probe::AllocSnapshot::arm();
+    let same = first.same_pawn_tuning(&selected);
+    assert_eq!(probe.allocs_since(), 0, "the compare allocates nothing");
+    assert!(same);
+    install(&mut endpoint, &mut registry, &bytes(&selected));
+    assert_eq!(tuning_generation(&endpoint), generation, "a host selection");
+
+    let mut picked_up = selected.clone();
+    picked_up.wieldables[0].as_mut().unwrap().instance = host_instance.wrapping_add(1);
+    install(&mut endpoint, &mut registry, &bytes(&picked_up));
+    assert_eq!(tuning_generation(&endpoint), generation, "a pickup");
+    assert_eq!(
+        inventory(&registry, pawn).unwrap().wieldables[0],
+        Some(shotgun),
+        "the same weapon keeps its local instance"
+    );
+    assert_eq!(
+        registry
+            .get_component::<WeaponComponent>(shotgun)
+            .unwrap()
+            .host_instance,
+        Some(host_instance.wrapping_add(1)),
+        "the pickup reaches the slot without a rebuild"
+    );
+
+    let mut retuned = picked_up.clone();
+    retuned.wieldables[0].as_mut().unwrap().range = 140.0;
+    install(&mut endpoint, &mut registry, &bytes(&retuned));
+    assert_ne!(tuning_generation(&endpoint), generation, "gameplay tuning");
 }
 
 #[test]

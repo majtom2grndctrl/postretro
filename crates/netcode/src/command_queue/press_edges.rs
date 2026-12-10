@@ -1,5 +1,5 @@
-// Reload, use and drop presses retained beside movement playout, and their
-// delivery in the client's order.
+// Reload, use, drop and attack-mode selection presses retained beside movement
+// playout, and their delivery in the client's order.
 // See: context/lib/networking.md §Host input command queue
 //
 // Use and drop arrive as one-tick edges on the wire, so a catch-up trim or
@@ -21,6 +21,25 @@ use postretro_foundation::ActivationToken;
 
 /// Per-lane bound, the same as the retained activation start and edge lanes.
 const MAX_RETAINED_PRESSES: usize = MAX_RETAINED_ACTIVATION_EDGES;
+
+/// A retained attack-mode selection press: the mode's interned number beside
+/// the press's tick and firing slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SelectionPress {
+    press: Press,
+    mode: u32,
+}
+
+/// A selection press an advancing resolution delivered, and the client tick
+/// the host's acknowledgement names: the press's own, or, once the lane runs
+/// empty, the newest selection tick intake observed, so a press the bound
+/// dropped is answered too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeliveredSelection {
+    pub press: crate::weapon::mode_selection::AttackModePress,
+    pub slot: u8,
+    pub acknowledged_tick: u32,
+}
 
 /// A retained press: its command's client tick and the firing slot that
 /// command named, the weapon the client held when it pressed.
@@ -83,6 +102,11 @@ fn serial_oldest(ticks: impl IntoIterator<Item = u32>) -> Option<u32> {
 pub(super) struct PressEdges {
     use_presses: VecDeque<Press>,
     drop_presses: VecDeque<Press>,
+    /// Bounded like the other lanes: a press past the bound is dropped, newest
+    /// first, and the owner converges on the host's mode at the acknowledgement.
+    selection_presses: VecDeque<SelectionPress>,
+    /// Newest selection press tick observed, retained or dropped.
+    latest_selection: Option<u32>,
     /// Newest command tick observed. Only strictly newer commands contribute an
     /// edge, so duplicate or stale retransmits cannot add a press.
     latest_observed: Option<u32>,
@@ -109,6 +133,47 @@ impl PressEdges {
                 presses.push_back(press);
             }
         }
+        let mode = command.activation.attack_mode_press;
+        if mode != postretro_foundation::NO_ATTACK_MODE {
+            self.latest_selection = Some(command.client_tick);
+            if self.selection_presses.len() < MAX_RETAINED_PRESSES {
+                self.selection_presses
+                    .push_back(SelectionPress { press, mode });
+            }
+        }
+    }
+
+    /// Replace the resolved command's selection with the retained press at the
+    /// front of the lane stamped at `tick`.
+    fn deliver_selection(
+        &mut self,
+        tick: Option<u32>,
+        command: &mut SimCommand,
+    ) -> Option<DeliveredSelection> {
+        let delivered = if self.selection_presses.front().map(|press| press.press.tick) == tick
+            && tick.is_some()
+        {
+            self.selection_presses.pop_front()
+        } else {
+            None
+        };
+        command.attack_mode_press = None;
+        let delivered = delivered?;
+        let press = crate::weapon::mode_selection::AttackModePress {
+            tick: delivered.press.tick,
+            mode: delivered.mode,
+        };
+        command.attack_mode_press = Some(press);
+        let acknowledged_tick = if self.selection_presses.is_empty() {
+            self.latest_selection.unwrap_or(press.tick)
+        } else {
+            press.tick
+        };
+        Some(DeliveredSelection {
+            press,
+            slot: delivered.press.slot,
+            acknowledged_tick,
+        })
     }
 
     /// Replace the resolved command's use and drop bits with the retained press
@@ -125,10 +190,14 @@ impl PressEdges {
     }
 
     fn fronts(&self) -> impl Iterator<Item = u32> + '_ {
-        [self.use_presses.front(), self.drop_presses.front()]
-            .into_iter()
-            .flatten()
-            .map(|press| press.tick)
+        [
+            self.use_presses.front(),
+            self.drop_presses.front(),
+            self.selection_presses.front().map(|press| &press.press),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|press| press.tick)
     }
 }
 
@@ -141,7 +210,7 @@ fn take_at(presses: &mut VecDeque<Press>, tick: Option<u32>) -> Option<Press> {
 }
 
 impl ClientCommandState {
-    /// Oldest reload, use, or drop press whose tick has resolved.
+    /// Oldest reload, use, drop or selection press whose tick has resolved.
     pub(super) fn oldest_due_press(&self, resolved_tick: u32) -> Option<u32> {
         serial_oldest(
             self.pending_reload_presses
@@ -175,8 +244,18 @@ impl ClientCommandState {
             .filter(|tick| gate.admits(*tick));
         let reloaded = self.deliver_reload_press(resolved_tick, tick, command);
         let dropped = self.press_edges.deliver(tick, command);
-        if let Some(slot) = reloaded.or(dropped) {
+        let selected = self.press_edges.deliver_selection(tick, command);
+        // Presses of one tick share the slot the client fired from then.
+        if let Some(slot) = reloaded
+            .or(dropped)
+            .or(selected.map(|selection| selection.slot))
+        {
             command.firing_slot = slot;
+        }
+        if let Some(selection) = selected {
+            // A later delivery in the same drain replaces an earlier one: its
+            // acknowledgement names the newer tick, which answers both presses.
+            self.delivered_selection = Some(selection);
         }
     }
 

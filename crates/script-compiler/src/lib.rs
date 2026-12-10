@@ -532,7 +532,7 @@ fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
         };
 
         // The arity-keyed definers take one argument fewer than their named
-        // form. The defense, attack-token, attack and stance definers end in
+        // form. The defense, attack-token, attack, stance and attack-mode definers end in
         // an object, so arity cannot tell `(matrix, options)` from
         // `(name, matrix)`; they key on an object-literal first argument
         // instead, and any other first argument is the explicit form.
@@ -547,7 +547,7 @@ fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
                 call.args.is_empty()
                     || (call.args.len() == 1 && first_arg_is_object_literal(&call.args))
             }
-            "defineAttack" | "defineStance" => {
+            "defineAttack" | "defineStance" | "defineAttackMode" => {
                 call.args.len() == 1 && first_arg_is_object_literal(&call.args)
             }
             _ => continue,
@@ -1543,12 +1543,19 @@ mod tests {
             const declaration = { damage: 1, maxRange: 1, cooldownMs: 1 };
             const held = defineAttack(declaration);
             const nested = { inline: defineAttack({ damage: 1, maxRange: 1, cooldownMs: 1 }) };
+            export const burst = defineAttackMode({ label: "BURST" });
+            const explicitMode = defineAttackMode("semi", { label: "SEMI" });
             "#,
         )
         .unwrap();
 
         let js = bundle_entry(&fs::canonicalize(&entry).unwrap()).expect("bundle should succeed");
-        for (call, name) in [("defineStance", "overhead"), ("defineAttack", "slam")] {
+        for (call, name) in [
+            ("defineStance", "overhead"),
+            ("defineAttack", "slam"),
+            ("defineAttackMode", "burst"),
+            ("defineAttackMode", "semi"),
+        ] {
             assert!(
                 js.contains(&format!("{call}(\"{name}\"")),
                 "bundle should name `{name}` by its binding: {js}"
@@ -1565,6 +1572,7 @@ mod tests {
         for name in [
             "explicitAttack",
             "explicitStance",
+            "explicitMode",
             "held",
             "nested",
             "inline",

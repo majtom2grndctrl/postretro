@@ -131,6 +131,8 @@ impl HostSimulation {
 
 fn neutral_command() -> SimCommand {
     SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
@@ -266,6 +268,7 @@ fn target(registry: &mut EntityRegistry, position: Vec3, half_extents: Vec3) -> 
 
 fn projectile_weapon(source: &str) -> WeaponComponent {
     WeaponComponent::from_descriptor(&WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 10.0,
@@ -314,6 +317,9 @@ fn projectile_weapon(source: &str) -> WeaponComponent {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     })
 }
 
@@ -341,6 +347,7 @@ fn descriptor(name: &str, placement: WeaponPlacementDescriptor) -> EntityTypeDes
 
 fn projectile_descriptor() -> WeaponDescriptor {
     WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 10.0,
@@ -370,6 +377,9 @@ fn projectile_descriptor() -> WeaponDescriptor {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     }
 }
 

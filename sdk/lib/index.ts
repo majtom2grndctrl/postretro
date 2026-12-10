@@ -173,6 +173,8 @@ export {
   defaultToken,
   defineAttack,
   defineStance,
+  defineAttackMode,
+  attackMode,
   read,
   fromRuntime,
   set,

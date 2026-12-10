@@ -190,6 +190,7 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
                 queue_range: None,
                 damage_type: None,
                 draws: None,
+                mode: None,
             },
         )]),
         engagement_radius: None,

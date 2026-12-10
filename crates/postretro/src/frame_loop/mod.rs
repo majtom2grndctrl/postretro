@@ -698,6 +698,16 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 },
             );
             command.select_slot = select_slot;
+            // Selector presses ride the first real tick a frame runs, as a
+            // number-row selection does.
+            if tick_index == 0 {
+                command.attack_mode_selector = app
+                    .session
+                    .as_mut()
+                    .expect("running session installed")
+                    .gameplay_input_latch
+                    .take_attack_mode_selection();
+            }
             let input_tick = netcode::client_peek_next_command_tick(
                 app.session.as_ref().and_then(|s| s.net_endpoint.as_ref()),
             );

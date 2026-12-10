@@ -40,6 +40,18 @@ pub enum Command {
     CycleWieldableNext,
     CycleWieldablePrevious,
     ToggleLastWieldable,
+    CycleAttackModeNext,
+    CycleAttackModePrevious,
+    SelectAttackMode1,
+    SelectAttackMode2,
+    SelectAttackMode3,
+    SelectAttackMode4,
+    SelectAttackMode5,
+    SelectAttackMode6,
+    SelectAttackMode7,
+    SelectAttackMode8,
+    SelectAttackMode9,
+    SelectAttackMode10,
     NavUp,
     NavDown,
     NavLeft,
@@ -78,7 +90,7 @@ pub enum CommandKind {
 }
 
 impl Command {
-    pub const ALL: [Command; 46] = [
+    pub const ALL: [Command; 58] = [
         Command::MoveForward,
         Command::MoveBack,
         Command::MoveLeft,
@@ -110,6 +122,18 @@ impl Command {
         Command::CycleWieldableNext,
         Command::CycleWieldablePrevious,
         Command::ToggleLastWieldable,
+        Command::CycleAttackModeNext,
+        Command::CycleAttackModePrevious,
+        Command::SelectAttackMode1,
+        Command::SelectAttackMode2,
+        Command::SelectAttackMode3,
+        Command::SelectAttackMode4,
+        Command::SelectAttackMode5,
+        Command::SelectAttackMode6,
+        Command::SelectAttackMode7,
+        Command::SelectAttackMode8,
+        Command::SelectAttackMode9,
+        Command::SelectAttackMode10,
         Command::NavUp,
         Command::NavDown,
         Command::NavLeft,
@@ -163,6 +187,18 @@ impl Command {
             Command::CycleWieldableNext => "cycle_wieldable_next",
             Command::CycleWieldablePrevious => "cycle_wieldable_previous",
             Command::ToggleLastWieldable => "toggle_last_wieldable",
+            Command::CycleAttackModeNext => "cycle_attack_mode_next",
+            Command::CycleAttackModePrevious => "cycle_attack_mode_previous",
+            Command::SelectAttackMode1 => "select_attack_mode_1",
+            Command::SelectAttackMode2 => "select_attack_mode_2",
+            Command::SelectAttackMode3 => "select_attack_mode_3",
+            Command::SelectAttackMode4 => "select_attack_mode_4",
+            Command::SelectAttackMode5 => "select_attack_mode_5",
+            Command::SelectAttackMode6 => "select_attack_mode_6",
+            Command::SelectAttackMode7 => "select_attack_mode_7",
+            Command::SelectAttackMode8 => "select_attack_mode_8",
+            Command::SelectAttackMode9 => "select_attack_mode_9",
+            Command::SelectAttackMode10 => "select_attack_mode_10",
             Command::NavUp => "nav_up",
             Command::NavDown => "nav_down",
             Command::NavLeft => "nav_left",
@@ -218,7 +254,19 @@ impl Command {
             | Command::SelectWieldable10
             | Command::CycleWieldableNext
             | Command::CycleWieldablePrevious
-            | Command::ToggleLastWieldable => CommandContext::Gameplay,
+            | Command::ToggleLastWieldable
+            | Command::CycleAttackModeNext
+            | Command::CycleAttackModePrevious
+            | Command::SelectAttackMode1
+            | Command::SelectAttackMode2
+            | Command::SelectAttackMode3
+            | Command::SelectAttackMode4
+            | Command::SelectAttackMode5
+            | Command::SelectAttackMode6
+            | Command::SelectAttackMode7
+            | Command::SelectAttackMode8
+            | Command::SelectAttackMode9
+            | Command::SelectAttackMode10 => CommandContext::Gameplay,
             Command::NavUp
             | Command::NavDown
             | Command::NavLeft
@@ -270,6 +318,18 @@ impl Command {
             | Command::SelectWieldable9
             | Command::SelectWieldable10
             | Command::ToggleLastWieldable
+            | Command::CycleAttackModeNext
+            | Command::CycleAttackModePrevious
+            | Command::SelectAttackMode1
+            | Command::SelectAttackMode2
+            | Command::SelectAttackMode3
+            | Command::SelectAttackMode4
+            | Command::SelectAttackMode5
+            | Command::SelectAttackMode6
+            | Command::SelectAttackMode7
+            | Command::SelectAttackMode8
+            | Command::SelectAttackMode9
+            | Command::SelectAttackMode10
             | Command::NavUp
             | Command::NavDown
             | Command::NavLeft
@@ -352,6 +412,18 @@ impl Command {
             | Command::CycleWieldableNext
             | Command::CycleWieldablePrevious
             | Command::ToggleLastWieldable
+            | Command::CycleAttackModeNext
+            | Command::CycleAttackModePrevious
+            | Command::SelectAttackMode1
+            | Command::SelectAttackMode2
+            | Command::SelectAttackMode3
+            | Command::SelectAttackMode4
+            | Command::SelectAttackMode5
+            | Command::SelectAttackMode6
+            | Command::SelectAttackMode7
+            | Command::SelectAttackMode8
+            | Command::SelectAttackMode9
+            | Command::SelectAttackMode10
             | Command::NavUp
             | Command::NavDown
             | Command::NavLeft
@@ -408,6 +480,18 @@ impl Command {
             Command::CycleWieldableNext => (Action::CycleWieldableNext, 1.0),
             Command::CycleWieldablePrevious => (Action::CycleWieldablePrevious, 1.0),
             Command::ToggleLastWieldable => (Action::ToggleLastWieldable, 1.0),
+            Command::CycleAttackModeNext => (Action::CycleAttackModeNext, 1.0),
+            Command::CycleAttackModePrevious => (Action::CycleAttackModePrevious, 1.0),
+            Command::SelectAttackMode1 => (Action::SelectAttackMode1, 1.0),
+            Command::SelectAttackMode2 => (Action::SelectAttackMode2, 1.0),
+            Command::SelectAttackMode3 => (Action::SelectAttackMode3, 1.0),
+            Command::SelectAttackMode4 => (Action::SelectAttackMode4, 1.0),
+            Command::SelectAttackMode5 => (Action::SelectAttackMode5, 1.0),
+            Command::SelectAttackMode6 => (Action::SelectAttackMode6, 1.0),
+            Command::SelectAttackMode7 => (Action::SelectAttackMode7, 1.0),
+            Command::SelectAttackMode8 => (Action::SelectAttackMode8, 1.0),
+            Command::SelectAttackMode9 => (Action::SelectAttackMode9, 1.0),
+            Command::SelectAttackMode10 => (Action::SelectAttackMode10, 1.0),
             Command::NavUp
             | Command::NavDown
             | Command::NavLeft

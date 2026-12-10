@@ -924,14 +924,19 @@ alone. Landing while a lower or raise runs, it cancels that switch and resets th
 selection to the restored slot, as any refusal does. Each declaration restarts the
 window, so a refusal retries after another full second.
 
-**Attack-mode selection follows switches.** Decided, not yet built. The client owns a
-weapon's mode selection and the host converges to it. A selection rides the input
-command's press lane carrying the resulting mode, and the host applies it to the
-instance the owner wielded at that client tick, ignoring only a mode that instance no
-longer lists. The owner keeps its prediction until the host has processed its latest
-selection press, and adopts a host mode only when the host names a different instance in
-that slot. Modes reach a client only through host tuning; a HIT declaration never
-chooses shot tuning.
+**Attack-mode selection follows switches.** The client owns a weapon's mode selection
+and the host converges to it. A selection rides the input command's press lane carrying
+the resulting mode, bounded with use and drop, and the host applies it to the instance
+the owner wielded at that client tick, ignoring only a mode that instance no longer
+lists. The host acknowledges each selection press it processes and, on the delivery
+that empties the lane, the newest press it observed, so presses the bound dropped are
+answered too and an overflow converges a round trip after the lane drains.
+The owner keeps its prediction until that acknowledgement covers its latest press, and
+adopts a host mode only when the host names a different instance in that slot. Modes and
+their interned numbers reach a client only through host tuning, and a resend that only
+moves the instance or mode never retunes or cancels. A HIT declaration never chooses
+shot tuning. A selection's switch hold is judged on the client tick of the start, so
+host and owner hold to the same tick.
 
 **A late start fires along its own aim, once.** A retained start keeps the aim of the
 command that carried it at intake. That captured aim applies only to an uncharged
@@ -1445,6 +1450,8 @@ NPC body replication advances `WIRE_VERSION` to 45 and `SNAPSHOT_VERSION` to 28.
 
 The per-recipient input-playout record on the snapshot envelope (§Host input command queue, Lead control) advances `WIRE_VERSION` to 46 and `SNAPSHOT_VERSION` to 29, and wire 45 is refused at handshake. The record is optional. Depth is fixed-point ticks and saturates; a target outside the host's floor and ceiling fails validation.
 
+Attack modes advance `WIRE_VERSION` to 47, the application protocol to 17, `PRLH`, and the tuning epoch to 20. The press lane gains the selection press and the carried loadout each slot's mode name. The appended `AttackModeAcknowledged` server message moves the protocol. The tuning payload gains each weapon's modes, routes, `modeSwitchMs` and interned mode numbers, and each slot's host instance and applied mode. The owner-private `player.attackMode` slot changes only the state-schema fingerprint, and `SNAPSHOT_VERSION` holds at 29. Peers on PRLG or at 46 are refused at handshake.
+
 ## Current contract
 
 Authoritative client-server co-op provides entity baseline, delta, and despawn replication; state-slot replication; snapshot interpolation; client input streaming; prediction; and reconciliation.
@@ -1478,7 +1485,7 @@ Trap-pool arming follows the same host-only shape: at level install a seeded pas
 
 **Enemy behavior draws are a second carved exception (decided, not yet built).** An enemy draws `activityRoll` on entering an activity or pose, and a hidden release time on entering an attack's hold. Both run on the host only, from separate streams of one per-instance seed that is independent of spawn order (`entity_model.md` §7c). The evaluator still holds no RNG: guards read the stored roll wherever it is in scope. No roll, draw or seed crosses the wire; clients see only the animation states and sounds that follow.
 
-Projectile traps (`entity_model.md` §Components) fire only on the host, and trap state never crosses the wire. Clients see each shot through the host projectile presentation mirror, classed by the trap weapon's descriptor, and hear it through observer fire and impact cues carrying its shot id. Neither changes `WIRE_VERSION` or `SNAPSHOT_VERSION`.
+Projectile traps (`entity_model.md` §Components) fire only on the host, and trap state never crosses the wire. Clients see each shot through the host projectile presentation mirror, classed by the trap weapon's descriptor, or `<weapon>#<mode>` when the shot's mode supplies the projectile, and hear it through observer fire and impact cues carrying its shot id. Neither changes `WIRE_VERSION` or `SNAPSHOT_VERSION`.
 
 **Connected-client spawn suppression.** A connected client does not spawn local authoritative copies of networked descriptor entities, whether map-placed or runtime-spawned (e.g. via a `spawnFromSpawner` reaction fired through the client's own trigger/named-reaction drain paths). Both are host-authoritative: the client receives them solely as host snapshots, runtime spawns arriving `RuntimeSpawn`-classified. A `SpawnContext` runtime-spawn authority flag, set false for a connected client, enforces suppression for the runtime-spawn path (see `spawner.rs`, `session/mod.rs`). Client-side materialization builds a display copy with the descriptor's mesh, light and emitter, plus a non-damageable hit volume from an authored `health.hitbox`, so a client can hit a mesh-less target. `Brain`, `Agent`, `Health`, `Weapon`, and `Touchable` are never attached on the client. Display copies are presentation-only — they carry no local simulation state.
 

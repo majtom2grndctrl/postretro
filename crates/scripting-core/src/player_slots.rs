@@ -15,7 +15,7 @@ use crate::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 use crate::ir::IrType;
 use crate::registry::{EntityId, EntityRegistry};
 use crate::slot_table::SlotValue;
-use postretro_foundation::MovementStateKind;
+use postretro_foundation::{MovementStateKind, NO_ATTACK_MODE};
 
 /// An owner-private engine player slot. The engine-state catalog marks
 /// exactly these (`ReplicationScope::OwnerPrivatePlayer`); a catalog test
@@ -39,6 +39,7 @@ pub enum PlayerSlot {
     LifeStateMs,
     AssistProgress,
     AssistReceivedProgress,
+    AttackMode,
 }
 
 impl PlayerSlot {
@@ -60,6 +61,7 @@ impl PlayerSlot {
         PlayerSlot::LifeStateMs,
         PlayerSlot::AssistProgress,
         PlayerSlot::AssistReceivedProgress,
+        PlayerSlot::AttackMode,
     ];
 
     /// The stable dotted wire name.
@@ -82,6 +84,7 @@ impl PlayerSlot {
             PlayerSlot::LifeStateMs => "player.lifeStateMs",
             PlayerSlot::AssistProgress => "player.assistProgress",
             PlayerSlot::AssistReceivedProgress => "player.assistReceivedProgress",
+            PlayerSlot::AttackMode => "player.attackMode",
         }
     }
 
@@ -104,12 +107,14 @@ impl PlayerSlot {
             | PlayerSlot::Immersion
             | PlayerSlot::LifeStateMs
             | PlayerSlot::AssistProgress
-            | PlayerSlot::AssistReceivedProgress => IrType::Number,
+            | PlayerSlot::AssistReceivedProgress
+            | PlayerSlot::AttackMode => IrType::Number,
         }
     }
 
     /// Whether the slot reads the pawn's active weapon. The others read the
-    /// pawn's own components, so an unarmed pawn has them.
+    /// pawn's own components, so an unarmed pawn has them: `attackMode` reads
+    /// the inventory and holds 0 with no live, modal active weapon.
     pub const fn reads_active_weapon(self) -> bool {
         match self {
             PlayerSlot::Health
@@ -118,7 +123,8 @@ impl PlayerSlot {
             | PlayerSlot::Immersion
             | PlayerSlot::LifeStateMs
             | PlayerSlot::AssistProgress
-            | PlayerSlot::AssistReceivedProgress => false,
+            | PlayerSlot::AssistReceivedProgress
+            | PlayerSlot::AttackMode => false,
             PlayerSlot::Ammo
             | PlayerSlot::AmmoReserve
             | PlayerSlot::Heat
@@ -233,6 +239,8 @@ pub fn player_slot_value(
 /// - `swimming` needs a `PlayerMovementComponent` (true in its `Swim` state),
 ///   and `immersion` the output-only `ImmersionComponent` host movement writes;
 /// - every weapon slot needs a live weapon in the active wieldable slot;
+/// - `attackMode` needs an `Inventory`, and reads the active weapon's applied
+///   mode number, or 0 for an empty hand or a weapon listing no modes;
 /// - ammo and reserve need an ammo weapon, heat numbers a heat weapon, cell
 ///   numbers a cell weapon. `overheated` is false for any other weapon;
 /// - a non-finite cooldown is absent.
@@ -285,6 +293,13 @@ pub fn player_slot_value_with(
             let immersion = registry.get_component::<ImmersionComponent>(pawn).ok()?;
             return Some(SlotValue::Number(immersion.immersion));
         }
+        PlayerSlot::AttackMode => {
+            registry.get_component::<Inventory>(pawn).ok()?;
+            let number = active_weapon(registry, pawn).map_or(NO_ATTACK_MODE, |active| {
+                applied_attack_mode_number(active.weapon)
+            });
+            return Some(SlotValue::Number(number as f32));
+        }
         _ => {}
     }
 
@@ -310,7 +325,8 @@ pub fn weapon_slot_value(
         | PlayerSlot::Immersion
         | PlayerSlot::LifeStateMs
         | PlayerSlot::AssistProgress
-        | PlayerSlot::AssistReceivedProgress => None,
+        | PlayerSlot::AssistReceivedProgress
+        | PlayerSlot::AttackMode => None,
         PlayerSlot::Ammo => weapon
             .effective()
             .ammo
@@ -345,6 +361,14 @@ pub fn weapon_slot_value(
             .is_finite()
             .then_some(SlotValue::Number(weapon.cooldown_remaining_ms)),
     }
+}
+
+/// The interned number of `weapon`'s applied mode: the per-player
+/// `player.attackMode` value. [`NO_ATTACK_MODE`] for a weapon listing none.
+pub fn applied_attack_mode_number(weapon: &WeaponComponent) -> u32 {
+    weapon
+        .attack_mode(weapon.applied_mode)
+        .map_or(NO_ATTACK_MODE, |(_, mode)| mode.number)
 }
 
 /// Floor once after multiplying ticks, preserving the exact fixed-step duration.

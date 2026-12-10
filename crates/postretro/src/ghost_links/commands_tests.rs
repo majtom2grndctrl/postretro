@@ -250,6 +250,7 @@ impl Host {
                     impact_light: None,
                     splash: None,
                     source_weapon: Some("launcher".to_string()),
+                    source_mode: None,
                     activation: None,
                     damage_type: None,
                 },

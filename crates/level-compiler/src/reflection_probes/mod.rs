@@ -14,6 +14,11 @@ mod capture_exclusion;
 mod capture_fill;
 mod capture_point;
 mod capture_visibility;
+// The per-cell fit's pieces. Placement takes them up when the fit replaces
+// the level-wide cap (reflection-probe streaming, Task 5); until then only
+// the census reads them.
+#[cfg_attr(not(test), allow(dead_code))]
+mod cell_fit;
 mod delta_sample;
 mod derived;
 mod emissive_factor;
@@ -161,6 +166,8 @@ use capture_brushes::{BrushFaces, CaptureBrushes};
 use capture_exclusion::ProbeExclusion;
 use capture_point::PointClassifier;
 use capture_visibility::warn_hidden_reflectors;
+#[cfg(test)]
+pub(crate) use cell_fit::census_tap::{CensusWorld, file_fit_census_world};
 use exclusion::{ExclusionConstants, ExclusionScene, classify_probes_within_boxes};
 pub(crate) use hit::SceneTracer;
 #[cfg(test)]
@@ -556,9 +563,19 @@ fn bake_or_load_with(
             )
         },
     )?;
+    // The fit census stops after placement: no capture, so no capture unit.
+    #[cfg(test)]
+    let census_stop = cell_fit::census_tap::file_placement(&probes);
+    #[cfg(not(test))]
+    let census_stop = false;
     // One unit for placement, then each probe's capture rows and prefilter,
     // cached or fresh.
-    control.publish_total(1 + capture_units(probes.len(), inputs.tile));
+    let capture = if census_stop {
+        0
+    } else {
+        capture_units(probes.len(), inputs.tile)
+    };
+    control.publish_total(1 + capture);
     control.advance(
         if placement == MemoUse::Hit {
             UnitKind::Cached
@@ -567,7 +584,7 @@ fn bake_or_load_with(
         },
         1,
     );
-    if probes.is_empty() {
+    if probes.is_empty() || census_stop {
         return Ok(ReflectionProbeOutcome {
             placement,
             ..ReflectionProbeOutcome::default()

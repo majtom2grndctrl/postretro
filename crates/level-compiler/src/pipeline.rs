@@ -841,6 +841,15 @@ fn run_after_parsing(
     )?;
     #[cfg(test)]
     reflection_probes::tap_section(reflection_probes.section.as_ref());
+    #[cfg(test)]
+    reflection_probes::file_fit_census_world(reflection_probes::CensusWorld {
+        residency: cell_residency_set_section.as_ref(),
+        cells: &cell_partition.cells,
+        pinned_cell_ids: &cell_partition.streaming_hints.pinned_cell_ids,
+        partition: &cell_partition.partition,
+        geometry: &geo_result,
+        environment: &environment_volumes_section,
+    })?;
     finish_stage(
         &mut timings,
         reporter.as_ref(),

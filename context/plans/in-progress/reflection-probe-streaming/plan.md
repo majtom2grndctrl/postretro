@@ -54,7 +54,7 @@ Every worker brief carries `ip-check.md` §Invariants verbatim, and review check
   - Paste `ip-check.md` §Invariants verbatim into every worker brief.
   - A sweep worker must be told to stay in this brief's files: a regex sweep once stripped other plans' P/AC tags, and those hunks were reverted.
   - Staged wiring left a module-wide `allow(dead_code)`. Removing it exposed about 20 items, now gated by `#[cfg(test)]` or `capture`, or deleted. Do not reintroduce a blanket allow.
-- **Process memory.** `memory`/agents: one writer on the tree at a time worked well. Tasks ran sequentially on the branch, because cold worktree builds cost too much disk.
+- **One writer at a time.** Exactly one writer on the tree at a time worked well. Tasks ran sequentially on the branch, because cold worktree builds cost too much disk.
 
 ## Owner rulings
 - **Capacity checkpoint (2026-12-09):** world-face ceiling 1024 (one array at four tiles per layer); water ceiling 256; reflection distance 24 m "for the start", fading over 18–24 m. On the census maps every class's fit set fits its ceiling at 24 m (worst: showcase world 538), so no probe drops. The distance gets re-judged by the manual walk (AC 38).

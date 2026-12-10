@@ -181,7 +181,11 @@ fn water_samples_colour_mip_zero_only() {
             );
         }
     }
-    let fluid = include_str!("fluid_surface.rs");
+    let fluid = concat!(
+        include_str!("fluid_surface/pipeline.rs"),
+        include_str!("fluid_surface/api.rs"),
+        include_str!("fluid_surface.rs"),
+    );
     assert!(!fluid.contains("reflection_probe_blur.wgsl"));
 }
 

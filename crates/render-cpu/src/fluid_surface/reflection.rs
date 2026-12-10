@@ -1,27 +1,49 @@
-// Fluid reflection probes: probe table GPU layout, per-vertex probe index, and
-// the CPU reference for `fluid_reflection.wgsl`'s probe term and layered
-// composite and `fluid_reflection_ray.wgsl`'s gate and ray (search:
-// `reflection_search`).
+// Fluid reflection probes: the CPU reference for `fluid_reflection.wgsl`'s
+// probe term and layered composite and `fluid_reflection_ray.wgsl`'s gate and
+// ray (search: `reflection_search`). The probe table, gate, per-vertex probe
+// index and live lighting live beside it and are re-exported here.
 // See: context/lib/rendering_pipeline.md §7.3a · context/lib/resource_management.md §5
 
-use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, Vec4};
-use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
-use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
 use postretro_level_format::octahedral::encode_unquantized_uv;
-use postretro_level_format::reflection_probes::{
-    MAX_REFLECTION_PROBES, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
-    REFLECTION_PROBE_NO_LIGHT, REFLECTION_PROBE_TILE_BORDER, ReflectionProbeLightShare,
-    ReflectionProbeRecord, ReflectionProbesSection, reflection_probe_colour_chain_bytes,
-    reflection_probe_distance_tile_bytes, reflection_probe_lobe_weights,
-};
+use postretro_level_format::reflection_probes::ReflectionProbeRecord;
 
-use super::FluidFaceDriftMap;
 use super::fog::fog_proximity;
 use super::reflection_search::reflection_search;
 use super::reflection_style::{FluidTexelAxes, reflection_point};
 use crate::frame_uniforms::LightTermMask;
+// The reference tests read these through `super::*`.
+#[cfg(test)]
 use crate::sh_compose::{AnimatedLightScaleDescriptor, animated_light_scale};
+#[cfg(test)]
+use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
+#[cfg(test)]
+use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
+#[cfg(test)]
+use postretro_level_format::reflection_probes::{
+    MAX_REFLECTION_PROBES, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
+    ReflectionProbeLightShare, ReflectionProbesSection, reflection_probe_lobe_weights,
+};
+
+pub use super::reflection_lights::{
+    FLUID_PROBE_SUM_STRIDE, FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_SUMS_WORKGROUP_WIDTH,
+    FLUID_REFLECTION_CHANGE_CEILING, FluidReflectionLights, pack_probe_sums,
+    reflection_light_change, reflection_light_present, reflection_light_share,
+    reflection_light_value, reflection_probe_sums, reflection_probe_sums_workgroups,
+    reflection_ratio, reflection_ratio_from_sums, reflection_ratio_from_up_sums,
+    reflection_unpack_unorm10x3,
+};
+pub use super::reflection_probe_bindings::{fill_probe_indices, volume_has_bound_face};
+pub use super::reflection_probe_gate::usable_probe_section;
+#[cfg(test)]
+use super::reflection_probe_gate::{
+    FLUID_PROBE_MAX_TILE_DIMENSION, FLUID_PROBE_MIN_TILE_DIMENSION,
+};
+pub use super::reflection_probe_table::{
+    FLUID_PROBE_LIGHT_STRIDE, FLUID_PROBE_SHARE_WORDS, FLUID_PROBE_STRIDE, FLUID_PROBE_TABLE_BYTES,
+    FLUID_PROBE_TABLE_HEADER_BYTES, FluidProbeGpu, FluidProbeLightGpu, FluidProbeTableHeader,
+    pack_probe_table, pack_unorm10x3,
+};
 
 // The shader mirrors each reference function below, `reflection_fragment`
 // inlined as `fs_main_reflecting`'s tail after the fog composite, and each
@@ -53,258 +75,6 @@ pub const FLUID_REFLECTION_UNORM10_MAX: u32 = 1023;
 /// search, about 0.06°: a pixel-style cell's tilted normal can mirror a
 /// grazing view below the water, where the probe reflects nothing.
 pub const FLUID_REFLECTION_RAY_MIN_Y: f32 = 1.0e-3;
-
-/// u32 words of one share entry's lobe shares, padded to whole `vec4<u32>`.
-pub const FLUID_PROBE_SHARE_WORDS: usize = REFLECTION_PROBE_LOBE_COUNT.div_ceil(4) * 4;
-
-/// One share entry as the shader's `FluidProbeLight` reads it: the RGB
-/// reference beside the roster index, then one unorm10×3 word per lobe.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-pub struct FluidProbeLightGpu {
-    pub reference: [f32; 3],
-    /// Animated-light roster index; `REFLECTION_PROBE_NO_LIGHT` is unused.
-    pub roster_index: u32,
-    /// Per lobe, RGB share as unorm10×3 ([`pack_unorm10x3`]); the tail pads.
-    pub shares: [u32; FLUID_PROBE_SHARE_WORDS],
-}
-
-/// One probe as the shader's `FluidProbe` reads it: three `vec4` (box min,
-/// box max, capture point with its array layer in `w`), then its K entries.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-pub struct FluidProbeGpu {
-    pub box_min: [f32; 3],
-    _pad0: u32,
-    pub box_max: [f32; 3],
-    _pad1: u32,
-    pub capture_point: [f32; 3],
-    /// Array layer of the probe's tile.
-    pub layer: u32,
-    pub lights: [FluidProbeLightGpu; REFLECTION_PROBE_LIGHTS_PER_PROBE],
-}
-
-/// The table's leading `vec4<u32>`: the tile layout every probe shares.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-pub struct FluidProbeTableHeader {
-    pub tile_dimension: u32,
-    pub tile_border: u32,
-    pub probe_count: u32,
-    _pad: u32,
-}
-
-/// Byte stride of one [`FluidProbeLightGpu`].
-pub const FLUID_PROBE_LIGHT_STRIDE: usize = 48;
-/// Byte stride of one [`FluidProbeGpu`].
-pub const FLUID_PROBE_STRIDE: usize = 240;
-/// Byte size of the table's header.
-pub const FLUID_PROBE_TABLE_HEADER_BYTES: usize = 16;
-/// The whole share table, laid out at the probe cap: one uniform binding,
-/// written once at install.
-pub const FLUID_PROBE_TABLE_BYTES: usize =
-    FLUID_PROBE_TABLE_HEADER_BYTES + MAX_REFLECTION_PROBES * FLUID_PROBE_STRIDE;
-
-const _: () = assert!(std::mem::size_of::<FluidProbeLightGpu>() == FLUID_PROBE_LIGHT_STRIDE);
-const _: () = assert!(std::mem::size_of::<FluidProbeGpu>() == FLUID_PROBE_STRIDE);
-const _: () =
-    assert!(std::mem::size_of::<FluidProbeTableHeader>() == FLUID_PROBE_TABLE_HEADER_BYTES);
-// Uniform-address-space array elements stride by whole vec4.
-const _: () = assert!(FLUID_PROBE_STRIDE.is_multiple_of(16));
-// The cap fits the portable array-layer floor, and the table at the cap fits
-// one 64 KiB uniform binding (the WebGPU default and D3D's constant-buffer
-// ceiling).
-const _: () = assert!(MAX_REFLECTION_PROBES <= 256);
-const _: () = assert!(FLUID_PROBE_TABLE_BYTES <= 64 * 1024);
-
-/// RGB in [0, 1] as three 10-bit unorm fields, red lowest. Non-finite
-/// channels pack as 0, so a NaN share never reaches the shader.
-pub fn pack_unorm10x3(rgb: [f32; 3]) -> u32 {
-    let quantize = |channel: f32| -> u32 {
-        if channel.is_finite() {
-            (channel.clamp(0.0, 1.0) * 1023.0 + 0.5) as u32
-        } else {
-            0
-        }
-    };
-    quantize(rgb[0]) | (quantize(rgb[1]) << 10) | (quantize(rgb[2]) << 20)
-}
-
-impl FluidProbeLightGpu {
-    pub fn pack(share: &ReflectionProbeLightShare) -> Self {
-        let mut shares = [0; FLUID_PROBE_SHARE_WORDS];
-        for (word, lobe) in shares.iter_mut().zip(&share.shares) {
-            *word = pack_unorm10x3(*lobe);
-        }
-        Self {
-            reference: share.reference,
-            roster_index: share.roster_index,
-            shares,
-        }
-    }
-}
-
-impl FluidProbeGpu {
-    pub fn pack(probe: &ReflectionProbeRecord) -> Self {
-        Self {
-            box_min: probe.box_min,
-            _pad0: 0,
-            box_max: probe.box_max,
-            _pad1: 0,
-            capture_point: probe.capture_point,
-            layer: probe.layer,
-            lights: probe.lights.map(|share| FluidProbeLightGpu::pack(&share)),
-        }
-    }
-}
-
-/// Smallest and largest tile dimension the section 54 decoder accepts:
-/// one 4×4 block, and level-format's bound (private there; a test pins this
-/// copy to the decoder's refusals). Packing-only.
-const FLUID_PROBE_MIN_TILE_DIMENSION: u32 = 4;
-const FLUID_PROBE_MAX_TILE_DIMENSION: u32 = 1024;
-
-/// Whether the probe array can upload `section`'s colour tiles: BC6H or
-/// RGBA16F (the header check holds every dimension to whole 4×4 blocks).
-fn probe_tile_format_usable(section: &ReflectionProbesSection) -> bool {
-    matches!(
-        section.atlas_format,
-        IRRADIANCE_FORMAT_BC6H | IRRADIANCE_FORMAT_RGBA16F
-    )
-}
-
-/// Whether `section`'s tile header is one the decoder accepts and the
-/// shader can map: a dimension of whole 4×4 blocks in the decoder's range,
-/// whatever the colour format, and the octahedral border, so the tile keeps
-/// an interior to map directions onto.
-fn probe_tile_header_usable(section: &ReflectionProbesSection) -> bool {
-    (FLUID_PROBE_MIN_TILE_DIMENSION..=FLUID_PROBE_MAX_TILE_DIMENSION)
-        .contains(&section.tile_dimension)
-        && section.tile_dimension.is_multiple_of(4)
-        && section.tile_border == REFLECTION_PROBE_TILE_BORDER
-}
-
-/// Whether every probe names its own array layer, below the probe count:
-/// each layer is one probe's tile in the arrays install builds. At most
-/// [`MAX_REFLECTION_PROBES`] probes, checked first; no allocation.
-fn probe_layers_distinct(section: &ReflectionProbesSection) -> bool {
-    let mut taken = [false; MAX_REFLECTION_PROBES];
-    let count = section.probes.len();
-    section.probes.iter().all(|probe| {
-        let layer = probe.layer as usize;
-        layer < count && !std::mem::replace(&mut taken[layer], true)
-    })
-}
-
-/// Whether the renderer can install `section`'s probes: some probe, no more
-/// than the cap, a tile dimension and border the decoder accepts, every
-/// probe on its own layer below the probe count, a colour format the probe
-/// array uploads, and colour and distance payloads of exactly one tile per
-/// probe, the colour tile with its whole mip chain. The loader already
-/// refuses anything else; a hand-built section past it reflects nothing
-/// rather than overrunning the table or failing texture creation. Every consumer reads this one answer (the table, the
-/// probe indices, the draw predicate's bound face, and the renderer's
-/// install), so no face draws or samples a probe that is not there.
-pub fn usable_probe_section(
-    section: Option<&ReflectionProbesSection>,
-) -> Option<&ReflectionProbesSection> {
-    section.filter(|section| {
-        let probes = section.probes.len();
-        probes > 0
-            && probes <= MAX_REFLECTION_PROBES
-            && probe_tile_header_usable(section)
-            && probe_layers_distinct(section)
-            && probe_tile_format_usable(section)
-            && reflection_probe_colour_chain_bytes(
-                section.atlas_format,
-                section.tile_dimension,
-                section.colour_mip_count,
-            )
-            .is_some_and(|bytes| bytes * probes == section.tiles.len())
-            && reflection_probe_distance_tile_bytes(section.distance_format, section.tile_dimension)
-                .is_some_and(|bytes| bytes * probes == section.distances.len())
-    })
-}
-
-/// The share table's bytes, [`FLUID_PROBE_TABLE_BYTES`] long: header, then
-/// every probe in record order, zeros past the last. No section packs all
-/// zeros, which no fragment reads, since every probe index is then
-/// [`FLUID_REFLECTION_NO_PROBE`].
-pub fn pack_probe_table(section: Option<&ReflectionProbesSection>) -> Vec<u8> {
-    let mut bytes = vec![0u8; FLUID_PROBE_TABLE_BYTES];
-    let Some(section) = usable_probe_section(section) else {
-        return bytes;
-    };
-    let header = FluidProbeTableHeader {
-        tile_dimension: section.tile_dimension,
-        tile_border: section.tile_border,
-        probe_count: section.probes.len() as u32,
-        _pad: 0,
-    };
-    bytes[..FLUID_PROBE_TABLE_HEADER_BYTES].copy_from_slice(bytemuck::bytes_of(&header));
-    for (index, probe) in section.probes.iter().enumerate() {
-        let start = FLUID_PROBE_TABLE_HEADER_BYTES + index * FLUID_PROBE_STRIDE;
-        bytes[start..start + FLUID_PROBE_STRIDE]
-            .copy_from_slice(bytemuck::bytes_of(&FluidProbeGpu::pack(probe)));
-    }
-    bytes
-}
-
-/// Per-vertex probe indices for the mesh `face_maps` describe (one map per
-/// surface face of every volume, in record order, as
-/// [`super::FluidSurfaceMesh::face_drift_maps`]). Every vertex a bound face
-/// owns, grid crossings included, takes its binding's probe; every other
-/// vertex takes [`FLUID_REFLECTION_NO_PROBE`]. A binding naming a face or
-/// probe that does not exist binds nothing.
-pub fn fill_probe_indices(
-    volumes: &[EnvironmentVolumeRecord],
-    face_maps: &[Option<FluidFaceDriftMap>],
-    section: Option<&ReflectionProbesSection>,
-    indices: &mut [u32],
-) {
-    indices.fill(FLUID_REFLECTION_NO_PROBE);
-    let Some(section) = usable_probe_section(section) else {
-        return;
-    };
-    let mut face_start = Vec::with_capacity(volumes.len());
-    let mut faces = 0usize;
-    for volume in volumes {
-        face_start.push(faces);
-        faces += volume.surface_faces.len();
-    }
-    for binding in &section.fluid_bindings {
-        let volume = binding.volume as usize;
-        let face = binding.face as usize;
-        let (Some(&start), Some(record)) = (face_start.get(volume), volumes.get(volume)) else {
-            continue;
-        };
-        if face >= record.surface_faces.len() || binding.probe as usize >= section.probes.len() {
-            continue;
-        }
-        let Some(Some(map)) = face_maps.get(start + face) else {
-            continue;
-        };
-        let first = map.vertex_start as usize;
-        if let Some(vertices) = indices.get_mut(first..first + map.vertex_count as usize) {
-            vertices.fill(binding.probe);
-        }
-    }
-}
-
-/// Whether any surface face of installed volume `volume` binds a probe.
-/// Bindings ascend by (volume, face), so this is one binary search.
-pub fn volume_has_bound_face(section: Option<&ReflectionProbesSection>, volume: usize) -> bool {
-    let Some(section) = usable_probe_section(section) else {
-        return false;
-    };
-    let first = section
-        .fluid_bindings
-        .partition_point(|binding| (binding.volume as usize) < volume);
-    section
-        .fluid_bindings
-        .get(first)
-        .is_some_and(|binding| binding.volume as usize == volume)
-}
 
 /// Whether the frame's lighting mask draws either reflection layer (the probe
 /// term and the screen-space layer share this gate): every lighting bit on,
@@ -456,196 +226,6 @@ pub fn reflection_layered_composite(
     let rgb = (reflected + surface.truncate() * ((1.0 - weight) * surface.w))
         / coverage.max(FLUID_REFLECTION_COVERAGE_EPSILON);
     rgb.extend(coverage)
-}
-
-/// The animated lights' compose descriptors as the fluid pass binds them
-/// (group 3 binding 11, `anim_descriptors`), roster-indexed, and the frame's
-/// animation clock (`uniforms.time`).
-#[derive(Debug, Clone, Copy)]
-pub struct FluidReflectionLights<'a> {
-    pub descriptors: &'a [AnimatedLightScaleDescriptor<'a>],
-    pub time: f32,
-}
-
-impl FluidReflectionLights<'_> {
-    /// No animated lights: every share entry indexes nothing.
-    pub const NONE: FluidReflectionLights<'static> = FluidReflectionLights {
-        descriptors: &[],
-        time: 0.0,
-    };
-}
-
-/// Whether a share entry's roster index names a descriptor: the reserved
-/// value, and any index past the bound descriptors, indexes nothing, so the
-/// entry adds no term.
-pub fn reflection_light_present(lights: &FluidReflectionLights<'_>, roster_index: u32) -> bool {
-    roster_index != REFLECTION_PROBE_NO_LIGHT && (roster_index as usize) < lights.descriptors.len()
-}
-
-/// A present light's live RGB value, as SH compose evaluates it:
-/// `sh_compose.wgsl`'s `animated_light_scale` read straight from descriptor
-/// `roster_index`, the roster→descriptor table being identity whenever
-/// section 54 loads. Clamped colour × clamped brightness, 0 while
-/// inactive; no promotion weight, lighting mask or debug override.
-pub fn reflection_light_value(lights: &FluidReflectionLights<'_>, roster_index: u32) -> Vec3 {
-    Vec3::from(animated_light_scale(
-        Some(lights.descriptors[roster_index as usize]),
-        lights.time,
-    ))
-}
-
-/// One lobe word's RGB share: three 10-bit unorm fields, red lowest.
-pub fn reflection_unpack_unorm10x3(word: u32) -> Vec3 {
-    let field = FLUID_REFLECTION_UNORM10_MAX;
-    Vec3::new(
-        (word & field) as f32,
-        ((word >> 10) & field) as f32,
-        ((word >> 20) & field) as f32,
-    ) / field as f32
-}
-
-/// A stored light's RGB share toward a lookup direction: its lobe shares
-/// blended by that direction's lobe weights (`reflection_probe_lobe_weights`,
-/// the function the compiler split the capture's light by).
-pub fn reflection_light_share(
-    shares: &[u32; FLUID_PROBE_SHARE_WORDS],
-    lobes: &[f32; REFLECTION_PROBE_LOBE_COUNT],
-) -> Vec3 {
-    let mut share = Vec3::ZERO;
-    for (word, weight) in shares.iter().zip(lobes) {
-        share += reflection_unpack_unorm10x3(*word) * *weight;
-    }
-    share
-}
-
-/// A light's live change against the reference its share entry stores, per
-/// channel: `current / reference − 1`. A channel the reference holds no
-/// light in adds no term, so a pure-red light's green never divides by zero.
-pub fn reflection_light_change(current: Vec3, reference: Vec3) -> Vec3 {
-    Vec3::select(
-        reference.cmpgt(Vec3::ZERO),
-        current / reference.max(Vec3::splat(FLUID_REFLECTION_REFERENCE_FLOOR)) - Vec3::ONE,
-        Vec3::ZERO,
-    )
-}
-
-/// The capture's live-lighting scale toward `direction`, the tile lookup
-/// direction, per RGB channel: `1 + Σ share(direction) × change`, clamped at
-/// 0, over the probe's stored lights. A light past the stored K has no entry,
-/// so it holds its reference. Reads no SH and no promotion weight: a function
-/// of the probe, the direction and the live descriptors alone. The
-/// per-fragment form the sums replace ([`reflection_probe_sums`],
-/// [`reflection_ratio_from_sums`]), kept as the sums' parity oracle and as
-/// the fallback for a reflector the IP rules return to per-fragment.
-pub fn reflection_ratio(
-    probe_lights: &[FluidProbeLightGpu; REFLECTION_PROBE_LIGHTS_PER_PROBE],
-    direction: Vec3,
-    lights: &FluidReflectionLights<'_>,
-) -> Vec3 {
-    let lobes = reflection_probe_lobe_weights(direction.to_array());
-    let mut ratio = Vec3::ONE;
-    for light in probe_lights {
-        if !reflection_light_present(lights, light.roster_index) {
-            continue;
-        }
-        let current = reflection_light_value(lights, light.roster_index);
-        ratio += reflection_light_share(&light.shares, &lobes)
-            * reflection_light_change(current, Vec3::from(light.reference));
-    }
-    ratio.max(Vec3::ZERO)
-}
-
-/// Bytes of one per-probe, per-lobe live-lighting sum: RGB in a `vec4`.
-pub const FLUID_PROBE_SUM_STRIDE: usize = 16;
-/// The live-lighting sums at the probe cap: one RGB sum per lobe per probe,
-/// probe-major, in one uniform binding.
-pub const FLUID_PROBE_SUMS_BYTES: usize =
-    MAX_REFLECTION_PROBES * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE;
-/// Probes one workgroup of the sums pass evaluates, one per invocation.
-pub const FLUID_PROBE_SUMS_WORKGROUP_WIDTH: u32 = 64;
-/// The largest change one light adds to the sums ([`reflection_probe_sums`]):
-/// f16's largest finite value, the capture's and the target's format.
-pub const FLUID_REFLECTION_CHANGE_CEILING: f32 = 65504.0;
-
-const _: () = assert!(FLUID_PROBE_SUMS_BYTES <= 64 * 1024);
-// D3D binds a uniform as a constant buffer in whole 256-byte rows.
-const _: () = assert!(FLUID_PROBE_SUMS_BYTES.is_multiple_of(256));
-
-/// Workgroups the sums pass dispatches over `probe_count` installed probes.
-pub fn reflection_probe_sums_workgroups(probe_count: u32) -> u32 {
-    probe_count.div_ceil(FLUID_PROBE_SUMS_WORKGROUP_WIDTH)
-}
-
-/// A probe's live-lighting sums: per lobe k, `Σ share_k × change` over its
-/// stored lights, the part of [`reflection_ratio`] that does not depend on
-/// the lookup direction. The sums pass writes these for every installed
-/// probe once per dispatching frame. Each change is capped at
-/// [`FLUID_REFLECTION_CHANGE_CEILING`]: a live value overflowing its
-/// reference to +Inf would turn a zero share, and then a zero lobe weight,
-/// into NaN and blank the whole probe, where the per-fragment ratio blows
-/// out only the directions the light reaches. IP rule (owner review to
-/// change, rendering_pipeline.md §7.3a): the coefficient stays
-/// `current / ref − 1` per light, with no SH basis, transform or
-/// virtual-light projection.
-pub fn reflection_probe_sums(
-    probe_lights: &[FluidProbeLightGpu; REFLECTION_PROBE_LIGHTS_PER_PROBE],
-    lights: &FluidReflectionLights<'_>,
-) -> [Vec3; REFLECTION_PROBE_LOBE_COUNT] {
-    let mut sums = [Vec3::ZERO; REFLECTION_PROBE_LOBE_COUNT];
-    for light in probe_lights {
-        if !reflection_light_present(lights, light.roster_index) {
-            continue;
-        }
-        let change = reflection_light_change(
-            reflection_light_value(lights, light.roster_index),
-            Vec3::from(light.reference),
-        )
-        .min(Vec3::splat(FLUID_REFLECTION_CHANGE_CEILING));
-        for (sum, word) in sums.iter_mut().zip(&light.shares) {
-            *sum += reflection_unpack_unorm10x3(*word) * change;
-        }
-    }
-    sums
-}
-
-/// The capture's live-lighting scale toward `direction` from its probe's
-/// sums: `1 + Σ weight_k × S_k`, clamped at 0. Equal to [`reflection_ratio`]
-/// over the same lights up to float reassociation.
-pub fn reflection_ratio_from_sums(
-    sums: &[Vec3; REFLECTION_PROBE_LOBE_COUNT],
-    direction: Vec3,
-) -> Vec3 {
-    let lobes = reflection_probe_lobe_weights(direction.to_array());
-    let mut ratio = Vec3::ONE;
-    for (sum, weight) in sums.iter().zip(lobes) {
-        ratio += *sum * weight;
-    }
-    ratio.max(Vec3::ZERO)
-}
-
-/// Water's live-lighting scale: [`reflection_ratio_from_sums`] over the first
-/// five lobes, at the six-lobe stride. Water binds only up-facing probes,
-/// whose −Y share the compiler leaves 0, so the −Y sum is exactly 0 and its
-/// term adds exactly 0: the two return the same bits whenever `sums`' last
-/// lobe is 0.
-pub fn reflection_ratio_from_up_sums(
-    sums: &[Vec3; REFLECTION_PROBE_LOBE_COUNT],
-    direction: Vec3,
-) -> Vec3 {
-    let lobes = reflection_probe_lobe_weights(direction.to_array());
-    let mut ratio = Vec3::ONE;
-    for (sum, weight) in sums.iter().zip(lobes).take(REFLECTION_PROBE_LOBE_COUNT - 1) {
-        ratio += *sum * weight;
-    }
-    ratio.max(Vec3::ZERO)
-}
-
-/// One probe's sums as the sums buffer stores them: each lobe's RGB in a
-/// `vec4`, the fourth lane 0.
-pub fn pack_probe_sums(
-    sums: &[Vec3; REFLECTION_PROBE_LOBE_COUNT],
-) -> [[f32; 4]; REFLECTION_PROBE_LOBE_COUNT] {
-    sums.map(|sum| sum.extend(0.0).to_array())
 }
 
 /// Everything one fluid fragment's probe term reads besides its surface.

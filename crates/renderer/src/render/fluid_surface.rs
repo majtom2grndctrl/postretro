@@ -1,7 +1,8 @@
 // Fluid surface pass: environment-volume surface faces drawn translucent,
 // two-sided and moving in whole texels, after skinned meshes and before billboards.
-// Submodules: the level install (`fluid_surface/install.rs`), the screen-space
-// reflection pass (`fluid_surface/reflection_pass.rs`) and
+// Submodules: the pipeline state (`fluid_surface/pipeline.rs`), the renderer
+// API (`fluid_surface/api.rs`), the level install (`fluid_surface/install.rs`),
+// the screen-space reflection pass (`fluid_surface/reflection_pass.rs`) and
 // planar routing (`fluid_surface/planar_routing.rs`: per-draw plane split, planar group 5).
 // The live-lighting sums pass and the probes it reads are the level's
 // (`reflection_probe_sums.rs`, `reflection_probe_resources.rs`).
@@ -38,16 +39,29 @@ use super::*;
 
 // The submodules reach the installed level's buffers, so they live beneath
 // this module.
+mod api;
 mod install;
 mod planar_routing;
 // The per-fragment oracle: the reflecting variant with the kept per-fragment
 // ratio, for the sums pass's GPU gates.
 #[cfg(test)]
 pub(crate) mod per_fragment_oracle;
+mod pipeline;
 mod reflection_pass;
 #[cfg(test)]
 mod register_screen_capture;
 pub(crate) use install::{FluidLevelLayout, FluidLevelTargets, InstalledFluidSurfaces};
+#[cfg(debug_assertions)]
+pub(crate) use pipeline::fluid_pipeline_stage_count;
+#[cfg(test)]
+use pipeline::{DRIFT_ATTRIBUTES, PROBE_INDEX_ATTRIBUTES, VERTEX_ATTRIBUTES};
+use pipeline::{create_fluid_pipeline, fluid_vertex_buffer_layouts};
+#[cfg(test)]
+pub(crate) use pipeline::{
+    fluid_blend_state, fluid_depth_stencil_state, fluid_fragment_entry_point,
+    fluid_pipeline_bind_group_layout_entries,
+};
+pub(crate) use pipeline::{fluid_params_bind_group_layout_entries, fluid_primitive_state};
 pub(crate) use reflection_pass::FluidReflectionMarchTuning;
 #[cfg(test)]
 pub(crate) use reflection_pass::{
@@ -96,168 +110,6 @@ const SHADER_SOURCE: &str = concat!(
     include_str!("../shaders/material_shading.wgsl"),
     "\n",
 );
-
-/// The fragment entry point for `variant`. Each variant is its own entry
-/// point so naga's per-entry compaction leaves the reflection globals out of
-/// the reflection-free entry's signature; an override constant would not.
-pub(crate) fn fluid_fragment_entry_point(variant: FluidShaderVariant) -> &'static str {
-    if variant.reflections() {
-        "fs_main_reflecting"
-    } else {
-        "fs_main"
-    }
-}
-
-/// Group 4, level-scoped: one uniform window (at most 64 KiB) of per-volume
-/// rows selected by a dynamic offset, then the reflection probe array, share
-/// table, distance array and live-lighting sums. Textures, samplers and
-/// uniforms only: the shared groups already spend the whole FRAGMENT storage
-/// budget.
-pub(crate) fn fluid_params_bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
-    let [probe_array, probe_table, probe_distance, probe_sums] =
-        fluid_probe_bind_group_layout_entries();
-    [
-        wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: true,
-                min_binding_size: NonZeroU64::new(FLUID_PARAMS_WINDOW_BYTES),
-            },
-            count: None,
-        },
-        probe_array,
-        probe_table,
-        probe_distance,
-        probe_sums,
-    ]
-}
-
-/// Every BGL entry set the fluid pipeline layout composes, in group order.
-/// GPU-free, so the budget tests and the init-time debug assert derive the
-/// per-stage inventory from the same builders the layout is created from.
-#[cfg(any(test, debug_assertions))]
-pub(crate) fn fluid_pipeline_bind_group_layout_entries()
--> [Vec<wgpu::BindGroupLayoutEntry>; FLUID_BIND_GROUP_COUNT] {
-    [
-        uniform_bind_group_layout_entries().to_vec(),
-        material_bind_group_layout_entries().to_vec(),
-        lighting_bind_group_layout_entries().to_vec(),
-        sh_volume::sh_bind_group_layout_entries(),
-        fluid_params_bind_group_layout_entries().to_vec(),
-        fluid_scene_inputs_bind_group_layout_entries().to_vec(),
-    ]
-}
-
-/// Sum one per-stage binding count over the fluid pipeline's groups.
-#[cfg(debug_assertions)]
-pub(crate) fn fluid_pipeline_stage_count(count: fn(&[wgpu::BindGroupLayoutEntry]) -> u32) -> u32 {
-    fluid_pipeline_bind_group_layout_entries()
-        .iter()
-        .map(|entries| count(entries))
-        .sum()
-}
-
-/// Straight alpha over the scene. The fragment's alpha is the composite's
-/// coverage: the surface over fog, plus the reflection's union coverage
-/// W + (1 - W)·a from `fluid_reflection_layered_composite`. Murk alone still
-/// hides the scene.
-pub(crate) fn fluid_blend_state() -> wgpu::BlendState {
-    wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::SrcAlpha,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        },
-    }
-}
-
-/// Depth tested like the billboard pass and never written: a fluid face hides
-/// nothing drawn after it, so smoke above the water stays undimmed and fog
-/// composites over it. Never writing is also what lets the pass open depth
-/// read-only and load it in group 5.
-pub(crate) fn fluid_depth_stencil_state(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
-    wgpu::DepthStencilState {
-        format,
-        depth_write_enabled: Some(false),
-        depth_compare: Some(wgpu::CompareFunction::Less),
-        stencil: wgpu::StencilState::default(),
-        bias: wgpu::DepthBiasState::default(),
-    }
-}
-
-/// Two-sided: a fluid face is seen from inside the volume as well as outside.
-pub(crate) fn fluid_primitive_state() -> wgpu::PrimitiveState {
-    wgpu::PrimitiveState {
-        topology: wgpu::PrimitiveTopology::TriangleList,
-        front_face: wgpu::FrontFace::Ccw,
-        cull_mode: None,
-        ..Default::default()
-    }
-}
-
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] = [
-    wgpu::VertexAttribute {
-        offset: 0,
-        shader_location: 0,
-        format: wgpu::VertexFormat::Float32x3,
-    },
-    wgpu::VertexAttribute {
-        offset: 12,
-        shader_location: 1,
-        format: wgpu::VertexFormat::Float32x3,
-    },
-    wgpu::VertexAttribute {
-        offset: 24,
-        shader_location: 2,
-        format: wgpu::VertexFormat::Float32x2,
-    },
-];
-
-/// The second vertex buffer: one drift rate per vertex, texture periods per
-/// second, rewritten in place whenever drift re-resolves.
-const DRIFT_ATTRIBUTES: [wgpu::VertexAttribute; 1] = [wgpu::VertexAttribute {
-    offset: 0,
-    shader_location: 3,
-    format: wgpu::VertexFormat::Float32x2,
-}];
-
-/// The third vertex buffer: the face's reflection probe index, written once
-/// at install. Bindings are per face and rows per volume, so the index rides
-/// the vertex stream, never a row.
-const PROBE_INDEX_ATTRIBUTES: [wgpu::VertexAttribute; 1] = [wgpu::VertexAttribute {
-    offset: 0,
-    shader_location: 4,
-    format: wgpu::VertexFormat::Uint32,
-}];
-
-/// The three vertex streams, at locations 0–4: position, normal and UV;
-/// drift; probe index. The fluid and reflection pipelines both read them.
-fn fluid_vertex_buffer_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
-    [
-        Some(wgpu::VertexBufferLayout {
-            array_stride: FLUID_SURFACE_VERTEX_STRIDE as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &VERTEX_ATTRIBUTES,
-        }),
-        Some(wgpu::VertexBufferLayout {
-            array_stride: FLUID_DRIFT_RATE_STRIDE as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &DRIFT_ATTRIBUTES,
-        }),
-        Some(wgpu::VertexBufferLayout {
-            array_stride: FLUID_PROBE_INDEX_STRIDE as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &PROBE_INDEX_ATTRIBUTES,
-        }),
-    ]
-}
 
 pub(crate) struct FluidSurfacePass {
     /// One pipeline per `FluidShaderVariant`, in `FluidShaderVariant::ALL`
@@ -632,280 +484,6 @@ impl FluidTestView<'_> {
                 .map(|(_, variant)| variant)
                 .collect()
         })
-    }
-}
-
-/// One fluid pipeline: `variant` picks the fragment entry point. Everything
-/// else is shared, so both variants draw under one layout, vertex layout,
-/// blend and depth state.
-fn create_fluid_pipeline(
-    device: &GpuDevice,
-    layout: &wgpu::PipelineLayout,
-    shader: &wgpu::ShaderModule,
-    depth_format: wgpu::TextureFormat,
-    variant: FluidShaderVariant,
-) -> wgpu::RenderPipeline {
-    device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(match variant {
-            FluidShaderVariant::ReflectionFree => "Fluid Surface Pipeline (reflection-free)",
-            FluidShaderVariant::Reflecting => "Fluid Surface Pipeline (reflecting)",
-        }),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            buffers: &fluid_vertex_buffer_layouts(),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        },
-        primitive: fluid_primitive_state(),
-        depth_stencil: Some(fluid_depth_stencil_state(depth_format)),
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(fluid_fragment_entry_point(variant)),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: SCENE_COLOR_FORMAT,
-                blend: Some(fluid_blend_state()),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
-impl Renderer {
-    /// Install the level's reflection probes, then its fluid surfaces over
-    /// them: the main-thread oracle's half of what a level build's geometry
-    /// part does. Call after `install_textures` and `install_level_geometry`
-    /// (which drops the previous level's and installs its SH volume): UVs
-    /// normalize by the installed diffuse dimensions, as `normalize_world_uvs`
-    /// does for world faces, and faces are cut along the lattice the SH
-    /// sampler now reads. `reflection_probes` is the level's section 54: it
-    /// uploads when it binds any face, fluid or world, whether or not the
-    /// level has fluid. Volumes without surface faces allocate no fluid
-    /// resource; a level without any never opens the pass.
-    pub fn install_fluid_surfaces(
-        &mut self,
-        volumes: &[EnvironmentVolumeRecord],
-        reflection_probes: Option<&ReflectionProbesSection>,
-    ) {
-        let Self {
-            device,
-            queue,
-            full,
-            ..
-        } = self;
-        let full = full
-            .as_mut()
-            .expect("renderer full-init must complete before full-ready paths run");
-        let Some(level) = full.level.as_mut() else {
-            return;
-        };
-        let texture_dimensions =
-            super::renderer_models::loaded_texture_dimensions(&level.loaded_textures);
-        let material_count = level.gpu_textures.len();
-        let lattice = level.sh_sampler_lattice();
-        let _set_lifetime = postretro_memory::lifetime(level.id.lifetime());
-        let probes = postretro_memory::family(Family::ReflectionProbes);
-        level.reflection_probes =
-            full.reflection_probe_sums
-                .level_layout()
-                .build(device, queue.raw(), reflection_probes);
-        drop(probes);
-        let _fluid = postretro_memory::family(Family::Fluid);
-        if let Some(glossy) = level.glossy.as_mut() {
-            full.glossy_overlay.level_layout().bind_probes(
-                device,
-                glossy,
-                level.reflection_probes.as_ref(),
-            );
-        }
-        level.fluid_surfaces = full.fluid_surface.install(
-            device,
-            queue,
-            volumes,
-            reflection_probes,
-            level.reflection_probes.as_ref(),
-            &texture_dimensions,
-            material_count,
-            lattice.as_ref(),
-        );
-        // A candidate plane at a planar tier holds the planar layer from install.
-        self.sync_planar_layer();
-    }
-
-    /// Every installed fluid face's world drift, one per surface face of every
-    /// volume in record order (`EnvironmentVolumeRecord::surface_faces`). Call
-    /// after `install_fluid_surfaces` and whenever drift re-resolves; a slice
-    /// of the wrong length draws every face still.
-    pub fn set_fluid_surface_drift(&mut self, drifts: &[glam::Vec3]) {
-        let Self { queue, full, .. } = self;
-        let full = full
-            .as_mut()
-            .expect("renderer full-init must complete before full-ready paths run");
-        if let Some(surfaces) = full
-            .level
-            .as_mut()
-            .and_then(|level| level.fluid_surfaces.as_mut())
-        {
-            surfaces.set_drift(queue, drifts);
-        }
-    }
-
-    /// This frame's visible fluid draws, far to near, from
-    /// `FluidSurfaceRenderCollector`. Call before `render_frame_indirect`; an
-    /// empty slice closes the pass.
-    pub fn set_fluid_surface_draws(&mut self, draws: &[FluidSurfaceDraw]) {
-        let Self { queue, full, .. } = self;
-        let full = full
-            .as_mut()
-            .expect("renderer full-init must complete before full-ready paths run");
-        if let Some(surfaces) = full
-            .level
-            .as_mut()
-            .and_then(|level| level.fluid_surfaces.as_mut())
-        {
-            surfaces.set_draws(queue, draws);
-        }
-    }
-
-    /// Store the frame's eye fog weight (0..1): 0 while the eye is inside any
-    /// fluid, else one minus the view tint's ramp. Send it every presented
-    /// frame beside `set_fluid_view_tint`. Held until replaced; before the
-    /// first write it is 1, so a renderer recreated mid-level still fogs.
-    pub fn set_fluid_fog_weight(&mut self, weight: f32) {
-        self.full_mut().fluid_surface.set_fog_weight(weight);
-    }
-
-    /// Commit the mod's fluid reflection style (`render.reflections.style`).
-    /// Retained in boot state, so a full init after surface recovery keeps it,
-    /// and safe before full init; it uploads before the next fluid pass, and
-    /// only when it changed. A renderer never told draws pixel, the default,
-    /// as frame capture does.
-    pub fn set_fluid_reflection_style(
-        &mut self,
-        style: postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle,
-    ) {
-        self.fluid_reflection_style = style;
-        if let Some(full) = self.full.as_mut() {
-            full.fluid_surface.set_reflection_style(style);
-        }
-    }
-
-    /// The reflection style the next fluid pass draws.
-    pub fn fluid_reflection_style(
-        &self,
-    ) -> postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle {
-        self.fluid_reflection_style
-    }
-
-    /// Apply the player's reflection tier (`reflection_quality`). Kept in
-    /// boot state, like Surface Depth, so it works before full init and with
-    /// no level: the next full init and fluid install consult it. The tier it
-    /// already holds builds nothing. On a full renderer the fluid pass's
-    /// reflection target follows the tier at once: created, resized or
-    /// released at the tier's fraction of the current scene extent on a
-    /// level with a probe-bound fluid face, with group 5 and the reflection
-    /// inputs' scale rebuilt around it; Off and Low release it. The march
-    /// resets to the tier's preset, any dev override dropped, and reaches
-    /// the reflection uniform alone: two screen-space tiers with one
-    /// fraction rebuild neither the target nor group 5. Off also turns every
-    /// draw reflection-free; Low keeps the reflecting variant over the
-    /// placeholder, the probe term alone. Compiles nothing: the reflection
-    /// pipeline is built at full init, at every tier.
-    pub fn set_reflection_quality(&mut self, quality: FluidReflectionQuality) {
-        if self.reflection_quality == quality {
-            return;
-        }
-        self.reflection_quality = quality;
-        let Self { device, full, .. } = self;
-        // The reflection targets are lent to the active set.
-        let set_lifetime = full
-            .as_ref()
-            .and_then(|full| full.level.as_ref())
-            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
-        if let Some(full) = full.as_mut() {
-            full.fluid_surface.set_reflection_quality(
-                full.level
-                    .as_ref()
-                    .and_then(|level| level.fluid_surfaces.as_ref()),
-                device,
-                quality,
-            );
-        }
-        drop(set_lifetime);
-        // The planar layer follows the tier: allocated at very high and ultra
-        // on a level with a candidate plane, released below. Compiles nothing.
-        self.sync_planar_layer();
-        // D_static follows the tier: allocated above off, released at off.
-        self.sync_glossy_target();
-        log::info!("[Renderer] Reflection quality: {quality:?}");
-    }
-
-    /// Bring the published set's lent reflection targets in line with the
-    /// kept tier and the current scene: `extent_changed` (the set was built
-    /// at another extent) recreates its reflection target, planar layer and
-    /// mirror targets over the current scene targets; otherwise only a tier
-    /// that moved while the set was resident creates, resizes or releases
-    /// them, and the extent they already have builds nothing.
-    pub(in crate::render) fn reconcile_published_fluid_targets(&mut self, extent_changed: bool) {
-        let Self { device, full, .. } = self;
-        let full = full
-            .as_mut()
-            .expect("renderer full-init must complete before full-ready paths run");
-        if extent_changed {
-            full.fluid_surface.rebuild_lent_reflection_target(device);
-        }
-        full.fluid_surface.reconcile_reflection_target(
-            full.level
-                .as_ref()
-                .and_then(|level| level.fluid_surfaces.as_ref()),
-            device,
-        );
-        if extent_changed {
-            self.rebuild_planar_layer();
-        } else {
-            self.sync_planar_layer();
-        }
-    }
-
-    /// The reflection tier the next frame draws at.
-    pub fn reflection_quality(&self) -> FluidReflectionQuality {
-        self.reflection_quality
-    }
-
-    /// Override the active tier's reflection target fraction per axis until
-    /// the next tier change or full init resets it: the target is created,
-    /// resized or released as a tier's would be (rounded up, at least 1×1).
-    /// A measurement hook, never player-facing. Returns false, changing
-    /// nothing, without a full renderer, at a tier that runs no screen-space
-    /// layer (Off, Low), or for a fraction outside (0, 1].
-    pub fn set_reflection_target_fraction(&mut self, fraction: f32) -> bool {
-        let Self { device, full, .. } = self;
-        // The reflection target is lent to the active set.
-        let _set_lifetime = full
-            .as_ref()
-            .and_then(|full| full.level.as_ref())
-            .map(|level| postretro_memory::lifetime(level.id.lifetime()));
-        full.as_mut().is_some_and(|full| {
-            full.fluid_surface.set_reflection_target_fraction(
-                full.level
-                    .as_ref()
-                    .and_then(|level| level.fluid_surfaces.as_ref()),
-                device,
-                fraction,
-            )
-        })
-    }
-
-    /// The active tier's reflection target fraction, with any override;
-    /// `None` at Off and Low or without a full renderer.
-    pub fn reflection_target_fraction(&self) -> Option<f32> {
-        self.full
-            .as_ref()
-            .and_then(|full| full.fluid_surface.reflection_target_fraction())
     }
 }
 

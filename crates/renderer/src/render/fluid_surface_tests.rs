@@ -30,6 +30,39 @@ const FLUID_WGSL: &str = concat!(
 /// which only the overlay composes.
 const ABOUT_WGSL: &str = include_str!("../shaders/fluid_reflection_about.wgsl");
 
+/// `fluid_surface.rs` with the files split out of it, the root last so
+/// [`production`] keeps every file.
+const FLUID_SURFACE_RS: &str = concat!(
+    include_str!("fluid_surface/pipeline.rs"),
+    "\n",
+    include_str!("fluid_surface/api.rs"),
+    "\n",
+    include_str!("fluid_surface.rs"),
+);
+
+/// `fluid_surface/reflection_pass.rs` with its submodules.
+const REFLECTION_PASS_RS: &str = concat!(
+    include_str!("fluid_surface/reflection_pass.rs"),
+    "\n",
+    include_str!("fluid_surface/reflection_pass/target.rs"),
+    "\n",
+    include_str!("fluid_surface/reflection_pass/frame.rs"),
+);
+
+/// render-cpu's `fluid_surface/reflection.rs` with the files split out of it,
+/// the root last.
+const CPU_REFLECTION_RS: &str = concat!(
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_lights.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_probe_table.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_probe_gate.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_probe_bindings.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection.rs"),
+);
+
 fn validated_module() -> naga::Module {
     validated_module_and_info().0
 }
@@ -881,7 +914,7 @@ fn fluid_pass_records_between_skinned_meshes_and_billboards_on_its_own_gate() {
         ),
         "{reflection_gate}"
     );
-    let pass = include_str!("fluid_surface/reflection_pass.rs");
+    let pass = REFLECTION_PASS_RS;
     assert!(pass.contains("label: Some(\"Fluid Reflection Pass\")"));
 
     let gate_start = frame[..fluid]
@@ -1136,7 +1169,7 @@ fn fluid_probe_index_rides_a_third_vertex_buffer_at_location_four_read_flat() {
     assert!(code_only(wgsl_fn(source, "vs_main")).contains("out.probe=in.probe;"));
     // Written once at install and bound beside the drift buffer; nothing
     // rewrites it.
-    let pass = include_str!("fluid_surface.rs");
+    let pass = FLUID_SURFACE_RS;
     assert!(
         code_only(wgsl_fn(pass, "record_draws"))
             .contains("pass.set_vertex_buffer(2,installed.probe_index_buffer.slice(..));")
@@ -2038,7 +2071,7 @@ fn fluid_reflection_shader_constants_match_the_cpu_reference() {
 #[test]
 fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
     let wgsl = FLUID_WGSL;
-    let cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let cpu = CPU_REFLECTION_RS;
     let pinned: [(&str, &str, &str, &str); 9] = [
         (
             "fluid_reflection_mask_on",
@@ -2303,10 +2336,7 @@ fn fluid_reflection_hemisphere_wgsl_bodies_match_the_cpu_reference() {
          dot(level,level)<FLUID_REFLECTION_DIRECTION_EPSILON);}"
     );
     assert_eq!(
-        code_only(wgsl_fn(
-            include_str!("../../../render-cpu/src/fluid_surface/reflection.rs"),
-            "reflection_lookup"
-        )),
+        code_only(wgsl_fn(CPU_REFLECTION_RS, "reflection_lookup")),
         "fnreflection_lookup(hit:Vec3,capture_point:Vec3,ray:Vec3)->Vec3{\
          lettoward=hit-capture_point;letlevel=Vec3::new(toward.x,toward.y.max(0.0),toward.z);\
          iflevel.dot(level)<FLUID_REFLECTION_DIRECTION_EPSILON{\
@@ -2919,7 +2949,7 @@ fn fluid_pixel_reflection_reads_the_unwarped_cell_and_no_drift_or_wave() {
 #[test]
 fn fluid_reflection_live_lighting_wgsl_bodies_match_the_cpu_reference() {
     let wgsl = FLUID_WGSL;
-    let cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let cpu = CPU_REFLECTION_RS;
     let format = include_str!("../../../level-format/src/reflection_probes.rs");
     let compose = include_str!("../../../render-cpu/src/sh_compose.rs");
     let pinned: [(&str, &str, &str, &str, &str); 7] = [
@@ -3513,8 +3543,8 @@ fn fluid_pass_picks_variants_by_the_frames_group_0_mask() {
     // verdict and the glossy overlay.
     assert_eq!(frame.matches("frame_reflection_quality").count(), 8);
 
-    let source = include_str!("fluid_surface.rs");
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = FLUID_SURFACE_RS;
+    let reflection_source = REFLECTION_PASS_RS;
     let pass = code_only(reflection_source);
     assert!(pass.contains(
         "fluid.record_reflection_draws(&mutpass,level.fluid_surfaces.as_ref(),&level.gpu_textures,light_term_mask,quality,);"
@@ -3617,8 +3647,8 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
         .expect("reflection pass in the fluid gate");
     assert!(upload < reflection, "{frame_block}");
 
-    let source = include_str!("fluid_surface.rs");
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = FLUID_SURFACE_RS;
+    let reflection_source = REFLECTION_PASS_RS;
     let record = code_only(wgsl_fn(source, "record_draws"));
     assert!(!record.contains("create_bind_group"));
     assert!(!record.contains("new_bind_group"));
@@ -3758,7 +3788,7 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
     // after group 5 holds its successor or the placeholder (P6).
     let change = code_only(wgsl_fn(reflection_source, "set_reflection_target"));
     assert!(change.starts_with(
-        "fnset_reflection_target(&mutself,device:&GpuDevice,wanted:Option<(u32,u32)>){\
+        "fnset_reflection_target(&mutself,device:&GpuDevice,wanted:Option<(u32,u32)>,){\
          ifwanted==self.reflection.live_target_extent(){return;}"
     ));
     let created = change
@@ -4156,7 +4186,7 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
     }
     for (file, source) in [
         ("fluid_surface.wgsl", FLUID_WGSL),
-        ("fluid_surface.rs", include_str!("fluid_surface.rs")),
+        ("fluid_surface.rs", FLUID_SURFACE_RS),
         (
             "fluid_reflection_probes.rs",
             include_str!("fluid_reflection_probes.rs"),
@@ -4170,10 +4200,7 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
             "fluid_scene_inputs.rs",
             include_str!("fluid_scene_inputs.rs"),
         ),
-        (
-            "fluid_surface/reflection_pass.rs",
-            include_str!("fluid_surface/reflection_pass.rs"),
-        ),
+        ("fluid_surface/reflection_pass.rs", REFLECTION_PASS_RS),
         (
             "fluid_reflection_pass.wgsl",
             composed_reflection_shader_source(),
@@ -4751,7 +4778,7 @@ fn fluid_reflection_pass_clears_its_target_and_orders_fluid_by_its_own_depth() {
         FLUID_REFLECTION_TARGET_FORMAT,
         wgpu::TextureFormat::Rgba16Float
     );
-    let pass = include_str!("fluid_surface/reflection_pass.rs");
+    let pass = REFLECTION_PASS_RS;
     let code = code_only(pass);
     assert!(code.contains("primitive:fluid_primitive_state(),"));
     assert!(code.contains("format:FLUID_REFLECTION_TARGET_FORMAT,blend:None,"));
@@ -4778,7 +4805,7 @@ fn fluid_reflection_pass_clears_its_target_and_orders_fluid_by_its_own_depth() {
 #[test]
 fn the_reflection_target_sizes_by_the_render_cpu_tier_rule_alone() {
     use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
-    let source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = REFLECTION_PASS_RS;
     let pass = code_only(source);
     // One call of the rule; the other match is the test accessor of the same name.
     assert_eq!(pass.matches("reflection_target_extent(").count(), 2);
@@ -4813,7 +4840,7 @@ fn the_reflection_target_sizes_by_the_render_cpu_tier_rule_alone() {
                 .as_str()
         )
     );
-    assert!(!code_only(include_str!("fluid_surface.rs")).contains("ceil("));
+    assert!(!code_only(FLUID_SURFACE_RS).contains("ceil("));
     assert_eq!(
         FluidReflectionQuality::Medium.target_extent((1921, 1081)),
         Some((961, 541))
@@ -4835,8 +4862,8 @@ fn raising_the_reflection_tier_compiles_nothing() {
         "create_shader_module(",
         "create_pipeline_layout(",
     ];
-    let source = include_str!("fluid_surface.rs");
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = FLUID_SURFACE_RS;
+    let reflection_source = REFLECTION_PASS_RS;
     let inputs = include_str!("fluid_scene_inputs.rs");
     let target_impl = {
         let start = reflection_source
@@ -5441,7 +5468,7 @@ fn the_target_holds_colour_and_confidence_and_no_probe_lookup_reaches_it() {
         FLUID_REFLECTION_TARGET_FORMAT,
         wgpu::TextureFormat::Rgba16Float
     );
-    let pass = code_only(include_str!("fluid_surface/reflection_pass.rs"));
+    let pass = code_only(REFLECTION_PASS_RS);
     assert_eq!(pass.matches("RenderPassColorAttachment{").count(), 1);
     assert!(pass.contains(
         "targets:&[Some(wgpu::ColorTargetState{format:FLUID_REFLECTION_TARGET_FORMAT,\
@@ -5640,7 +5667,7 @@ fn the_fluid_screen_layer_samples_smooth_bilinear_and_pixel_at_its_cell_centre()
 fn the_ip_rules_are_commented_beside_the_march_the_composite_and_the_probe_lookup() {
     let rule = "IP rule (owner review to change, rendering_pipeline.md §7.3a)";
     let reflection_wgsl = include_str!("../shaders/fluid_reflection.wgsl");
-    let reflection_cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let reflection_cpu = CPU_REFLECTION_RS;
     let fluid_wgsl = include_str!("../shaders/fluid_surface.wgsl");
     // Each rule's comment, the code it guards, and the most lines between.
     for (file, what, guarded, within) in [
@@ -5949,7 +5976,7 @@ fn the_sums_pass_records_after_the_flush_and_before_the_fluid_pass() {
     // descriptor or sample buffer: queue writes there land ahead of the
     // submission, and nothing there records a copy, clear or compute pass.
     let between = &scene[sums..fluid];
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let reflection_source = REFLECTION_PASS_RS;
     let reflection_recorder = code_only(wgsl_fn(reflection_source, "record_fluid_reflection_pass"));
     let reflection_draws = code_only(wgsl_fn(reflection_source, "record_reflection_draws"));
     for (what, code) in [
@@ -6018,7 +6045,7 @@ fn the_sums_pass_owns_a_labelled_timing_pair() {
 // screen-space pass's gate: Low and the planar layer's plane dispatch too.
 #[test]
 fn the_sums_dispatch_reads_the_fluid_passs_own_reflecting_draws() {
-    let source = include_str!("fluid_surface.rs");
+    let source = FLUID_SURFACE_RS;
     let condition = code_only(wgsl_fn(source, "has_probe_term_draws"));
     assert!(
         condition.contains(
@@ -6208,9 +6235,9 @@ fn the_sums_ip_fences_hold() {
          usage:wgpu::BufferUsages::VERTEX,"
     ));
     let renderer_sources = [
-        include_str!("fluid_surface.rs"),
+        FLUID_SURFACE_RS,
         include_str!("fluid_surface/install.rs"),
-        include_str!("fluid_surface/reflection_pass.rs"),
+        REFLECTION_PASS_RS,
         include_str!("fluid_surface/planar_routing.rs"),
         include_str!("reflection_probe_sums.rs"),
         include_str!("renderer_fluid_frame.rs"),
@@ -6328,7 +6355,7 @@ fn the_sums_pass_and_blend_wgsl_match_the_cpu_references() {
         FLUID_PROBE_SUM_STRIDE, FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_SUMS_WORKGROUP_WIDTH,
         FLUID_REFLECTION_CHANGE_CEILING,
     };
-    let cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let cpu = CPU_REFLECTION_RS;
     let pinned: [(&str, &str, &str, &str, &str); 3] = [
         (
             SUMS_WGSL,
@@ -6609,7 +6636,7 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
         );
         // The level's probe build: the set build and the oracle's install.
         let expected_builds =
-            usize::from(file == "render/level_build.rs" || file == "render/fluid_surface.rs");
+            usize::from(file == "render/level_build.rs" || file == "render/fluid_surface/api.rs");
         assert_eq!(builds, expected_builds, "{file} builds a level's probes");
     }
     assert!(
@@ -6623,18 +6650,14 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
         )
     );
     assert!(
-        code_only(wgsl_fn(
-            include_str!("fluid_surface.rs"),
-            "install_fluid_surfaces"
-        ))
-        .contains(
+        code_only(wgsl_fn(FLUID_SURFACE_RS, "install_fluid_surfaces")).contains(
             "level.reflection_probes=full.reflection_probe_sums.level_layout().build(device,\
              queue.raw(),reflection_probes"
         )
     );
     // The fluid pass's own state names no sums pass, buffer or group, and
     // the fluid install holds only its dummies.
-    let fluid_code = code_only(production(include_str!("fluid_surface.rs")));
+    let fluid_code = code_only(production(FLUID_SURFACE_RS));
     let pass_struct = {
         let start = fluid_code
             .find("pub(crate)structFluidSurfacePass{")

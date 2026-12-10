@@ -431,7 +431,7 @@ fn a_glossy_world_probe_never_takes_a_water_probe_slot_at_the_cap() {
                     governor: control.governor(),
                     log: &super::placement_log::PlacementLog::default(),
                 },
-                cap,
+                &super::placement::ProbeLimit::LevelCap(cap),
             )
             .unwrap()
         };

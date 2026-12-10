@@ -420,6 +420,7 @@ impl CaptureFixture {
             prm_root: self.prm_dir.path(),
             glossy_reflections: self.glossy_reflections,
             probe_cap: postretro_level_format::reflection_probes::LEVEL_PROBE_CAP,
+            fit: super::ProbeFitInputs::level_cap(),
             tile: super::tile::ProbeTile::DEFAULT,
         })
     }

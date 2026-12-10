@@ -117,7 +117,7 @@ fn place(inputs: &ReflectionProbeInputs<'_>) -> (Vec<PlacedProbe>, Vec<Reflector
             governor: control.governor(),
             log: &super::placement_log::PlacementLog::default(),
         },
-        LEVEL_PROBE_CAP,
+        &super::placement::ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
     )
     .unwrap();
     (probes, world_faces)

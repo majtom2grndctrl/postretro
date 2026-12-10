@@ -111,10 +111,19 @@ pub(crate) struct Args {
     /// layout: −Y share zero, one colour mip, no world binding. A probe-stage
     /// input, so it keys that stage.
     pub(crate) glossy_reflections: bool,
-    /// The reflection-probe cap placement keeps within: the format's
-    /// `LEVEL_PROBE_CAP`. No flag sets it; an in-process test lowers it
-    /// below a map's probe count to change which probes the cap keeps.
+    /// The reflection-probe cap placement keeps within on a level without a
+    /// usable id 51: the format's `LEVEL_PROBE_CAP`. No flag sets it; an
+    /// in-process test lowers it below a map's probe count to change which
+    /// probes the cap keeps.
     pub(crate) reflection_probe_cap: usize,
+    /// Each probe class's slot ceiling the per-cell fit holds every camera
+    /// cell's fit set within: the pools' ceilings. No flag sets them; an
+    /// in-process test lowers them to make the fit drop.
+    pub(crate) reflection_probe_ceilings: crate::reflection_probes::ClassCeilings,
+    /// The engine's reflection distance the fit and the section header
+    /// carry: `REFLECTION_DISTANCE_METRES`. No flag sets it; an in-process
+    /// test moves it.
+    pub(crate) reflection_distance: f32,
     /// `--reflection-probe-tile`: the tile edge every reflection probe
     /// captures at, one of [`ProbeTile::AUTHORED`]. Interactive and
     /// `--release` builds both honour it, so a recipe sets a game's ship
@@ -683,6 +692,8 @@ where
         whole_load_sh,
         glossy_reflections,
         reflection_probe_cap: postretro_level_format::reflection_probes::LEVEL_PROBE_CAP,
+        reflection_probe_ceilings: crate::reflection_probes::ClassCeilings::PRODUCTION,
+        reflection_distance: postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES,
         reflection_probe_tile,
         reflection_probe_cache_max_bytes,
         probe_depth_tile_cap,

@@ -195,7 +195,7 @@ pub(super) fn segment_oracle(
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            LEVEL_PROBE_CAP,
+            &super::placement::ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
         )
         .unwrap();
         let brush_faces = BrushFaces::new(inputs.face_brushes, 0);

@@ -163,7 +163,7 @@ impl PlacementFixture {
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            cap,
+            &super::placement::ProbeLimit::LevelCap(cap),
         )
     }
 

@@ -31,7 +31,7 @@ pub(crate) fn placed_bindings(
             governor: control.governor(),
             log: &PlacementLog::default(),
         },
-        LEVEL_PROBE_CAP,
+        &ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
     )
     .expect("placement keeps within the cap");
     fluid_bindings(&probes)
@@ -217,6 +217,12 @@ fn bake_or_load_with(
         }
         _ => inputs,
     };
+    // A usable id 51 replaces the level-wide cap with the per-cell fit.
+    let fit = CellFitScene::of(inputs)?;
+    let limit = match &fit {
+        Some(fit) => ProbeLimit::CellFit(fit),
+        None => ProbeLimit::LevelCap(inputs.probe_cap),
+    };
     let placement_memo = stage_cache
         .map(|cache| {
             let key = placement_key(
@@ -225,7 +231,7 @@ fn bake_or_load_with(
                 &world_faces,
                 inputs.tree,
                 inputs.exterior_leaves,
-                inputs.probe_cap,
+                &limit,
             );
             anyhow::Ok((cache, key))
         })
@@ -244,7 +250,7 @@ fn bake_or_load_with(
                     governor: control.governor(),
                     log,
                 },
-                inputs.probe_cap,
+                &limit,
             )
         },
     )?;
@@ -391,7 +397,7 @@ fn bake_or_load_with(
         )
     });
     let tally_before = stage_cache.map(PartTally::of);
-    let captured = capture_probes(
+    let mut captured = capture_probes(
         &scene,
         &probes,
         &exclusions,
@@ -399,6 +405,12 @@ fn bake_or_load_with(
         probe_cache.as_ref(),
         control,
     )?;
+    // The relation and bounds derive from the kept probes each build, cached
+    // placement or not; no probe's capture reads them.
+    captured.section.reflection_distance = inputs.fit.reflection_distance;
+    if let Some(fit) = &fit {
+        section_fit(&probes, fit)?.write_into(&mut captured.section);
+    }
     let CapturedSection {
         section,
         reports,

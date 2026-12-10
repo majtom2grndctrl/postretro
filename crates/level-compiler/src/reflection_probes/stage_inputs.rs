@@ -71,10 +71,59 @@ pub(crate) struct ReflectionProbeInputs<'a> {
     /// derived or authored. Off, every map bakes as it did before glossy
     /// placement, its glossy materials included.
     pub glossy_reflections: bool,
-    /// The most probes placement keeps: `LEVEL_PROBE_CAP`, which the
-    /// id-54 format and the runtime's texture array bound; tests lower it.
+    /// The most probes placement keeps on a level without a usable id 51:
+    /// `LEVEL_PROBE_CAP`, the whole-resident limit; tests lower it.
     pub probe_cap: usize,
+    /// What the per-cell fit reads where id 51 is usable.
+    pub fit: ProbeFitInputs<'a>,
     /// `prl-build --reflection-probe-tile`: the tile edge every probe
     /// captures at, which the section header carries.
     pub tile: ProbeTile,
+}
+
+/// What the per-cell fit reads beside the faces placement reads: the cell
+/// graph, the reflection distance and the class ceilings. Where `residency`
+/// is usable for `cells` the fit replaces the level-wide cap; elsewhere the
+/// cap stays and only `reflection_distance` reaches the section.
+#[derive(Clone, Copy)]
+pub(crate) struct ProbeFitInputs<'a> {
+    /// Id 51 as baked, absent without usable portals.
+    pub residency: Option<&'a CellResidencySetSection>,
+    /// The runtime cells (id 2): bounds, flags and face ranges.
+    pub cells: &'a CellsSection,
+    /// The canonical cluster partition a pin widens through.
+    pub partition: &'a CanonicalCellPartition,
+    /// The resolved streaming hints' pinned cells, before widening.
+    pub pinned_cell_ids: &'a [u32],
+    /// `REFLECTION_DISTANCE_METRES`; the section header carries it.
+    pub reflection_distance: f32,
+    /// `ClassCeilings::PRODUCTION`; tests lower them.
+    pub ceilings: ClassCeilings,
+}
+
+#[cfg(test)]
+static NO_CELLS: CellsSection = CellsSection {
+    cells: Vec::new(),
+    portal_refs: Vec::new(),
+};
+#[cfg(test)]
+static NO_PARTITION: CanonicalCellPartition = CanonicalCellPartition {
+    clusters: Vec::new(),
+    members: Vec::new(),
+};
+
+#[cfg(test)]
+impl ProbeFitInputs<'static> {
+    /// No id 51: the level-wide cap, at the engine's reflection distance.
+    pub(crate) fn level_cap() -> Self {
+        Self {
+            residency: None,
+            cells: &NO_CELLS,
+            partition: &NO_PARTITION,
+            pinned_cell_ids: &[],
+            reflection_distance:
+                postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES,
+            ceilings: ClassCeilings::PRODUCTION,
+        }
+    }
 }

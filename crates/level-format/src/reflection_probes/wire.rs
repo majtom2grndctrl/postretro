@@ -2,13 +2,13 @@
 // See: context/lib/build_pipeline.md §PRL section IDs
 
 use super::{
-    BindingList, LEVEL_PROBE_CAP, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
+    BindingList, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
     REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBES_VERSION, ReflectionProbeClass,
     ReflectionProbeClassTiles, ReflectionProbeFluidBinding, ReflectionProbeLightShare,
     ReflectionProbeRecord, ReflectionProbeRelation, ReflectionProbeWorldBinding,
-    ReflectionProbesError, ReflectionProbesSection, WATER_PROBE_CEILING, WORLD_PROBE_CEILING,
-    reflection_probe_colour_chain_bytes, reflection_probe_colour_mips_valid,
-    reflection_probe_distance_tile_bytes, reflection_probe_tile_bytes,
+    ReflectionProbesError, ReflectionProbesSection, reflection_probe_colour_chain_bytes,
+    reflection_probe_colour_mips_valid, reflection_probe_distance_tile_bytes,
+    reflection_probe_tile_bytes,
 };
 
 type Result<T> = std::result::Result<T, ReflectionProbesError>;
@@ -111,10 +111,12 @@ impl ReflectionProbesSection {
     ///   4..=`MAX_TILE_DIMENSION`, or whose colour mip count is 0 or stops
     ///   being whole 4×4 blocks (`ColourMipCount`); a class holding no tile
     ///   may instead write 0 and 0;
-    /// - a probe count of 0, or over the level cap readers index within;
+    /// - a probe count of 0 (any other count decodes: a level may hold more
+    ///   probes of a class than its pool's slot ceiling, which streaming
+    ///   serves);
     /// - a probe whose tile index is past its class's tile count
-    ///   (`TileIndexPastRegion`) or reused (`TileIndexReused`), a class past
-    ///   its slot ceiling, or a pool bound past its class's tile count;
+    ///   (`TileIndexPastRegion`) or reused (`TileIndexReused`), or a pool
+    ///   bound past its class's tile count;
     /// - a probe whose box min exceeds its max or whose capture point lies
     ///   outside it; a non-finite box, capture point, reference or share, a
     ///   negative reference, or a share outside 0..=1;
@@ -189,40 +191,26 @@ impl ReflectionProbesSection {
         if probe_count == 0 {
             return invalid("no probes; a level without probes omits the section".into());
         }
-        // Readers index the share table and arrays by level probe id until
-        // they index by pool slot, so the level cap still bounds the count.
-        if probe_count > LEVEL_PROBE_CAP {
-            return invalid(format!(
-                "{probe_count} probes exceed the {LEVEL_PROBE_CAP}-probe level cap"
-            ));
-        }
         let mut probes = Vec::with_capacity(probe_count);
         for p in 0..probe_count {
             probes.push(read_probe(&mut r, p)?);
         }
         let water_count = check_tile_indices(&probes, ReflectionProbeClass::Water)?;
         let world_count = check_tile_indices(&probes, ReflectionProbeClass::World)?;
-        for (class, count, ceiling, bound, header) in [
+        for (class, count, bound, header) in [
             (
                 ReflectionProbeClass::Water,
                 water_count,
-                WATER_PROBE_CEILING,
                 water_pool_bound,
                 &water,
             ),
             (
                 ReflectionProbeClass::World,
                 world_count,
-                WORLD_PROBE_CEILING,
                 world_pool_bound,
                 &world,
             ),
         ] {
-            if count > ceiling {
-                return invalid(format!(
-                    "{count} {class} tiles exceed the {ceiling}-slot {class} ceiling"
-                ));
-            }
             if bound as usize > count {
                 return invalid(format!(
                     "{class} pool bound {bound} is past the {count} {class} tiles"

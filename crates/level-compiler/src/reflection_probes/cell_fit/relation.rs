@@ -3,6 +3,7 @@
 
 use postretro_level_format::cells::CellsSection;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
+use postretro_level_format::reflection_probes::ReflectionProbeRelation;
 
 use super::super::placement::PlacedProbe;
 use super::face_bounds::{FaceBounds, fluid_face_bounds};
@@ -22,6 +23,7 @@ impl ProbeCellRelation {
     }
 
     /// Cell ids summed over probes: the stored list's length.
+    #[cfg(test)]
     pub(crate) fn entry_count(&self) -> usize {
         self.cells.len()
     }
@@ -29,6 +31,14 @@ impl ProbeCellRelation {
     /// `probe`'s cells, ascending.
     pub(crate) fn cells_of(&self, probe: usize) -> &[u32] {
         &self.cells[self.offsets[probe] as usize..self.offsets[probe + 1] as usize]
+    }
+
+    /// The relation as section 54 stores it.
+    pub(crate) fn into_section(self) -> ReflectionProbeRelation {
+        ReflectionProbeRelation {
+            offsets: self.offsets,
+            cells: self.cells,
+        }
     }
 
     /// The relation inverted over `cell_count` cells: each cell's probes,

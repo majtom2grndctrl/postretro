@@ -14,10 +14,6 @@ mod capture_exclusion;
 mod capture_fill;
 mod capture_point;
 mod capture_visibility;
-// The per-cell fit's pieces. Placement takes them up when the fit replaces
-// the level-wide cap (reflection-probe streaming, Task 5); until then only
-// the census reads them.
-#[cfg_attr(not(test), allow(dead_code))]
 mod cell_fit;
 mod delta_sample;
 mod derived;
@@ -36,6 +32,7 @@ pub(crate) mod placement;
 mod placement_log;
 mod placement_memo;
 mod plane_basis;
+mod pool_report;
 mod prefilter;
 mod prefilter_blocks;
 mod probe_cache;
@@ -108,6 +105,8 @@ mod probe_cap_warm_tests;
 #[cfg(test)]
 mod probe_fidelity_tests;
 #[cfg(test)]
+mod probe_fit_pipeline_tests;
+#[cfg(test)]
 mod probe_identity_tests;
 #[cfg(test)]
 mod probe_invalidation_tests;
@@ -140,7 +139,10 @@ use postretro_level_format::alpha_lights::AlphaLightsSection;
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use postretro_level_format::area_glow::AreaGlowSection;
+use postretro_level_format::cell_residency_set::CellResidencySetSection;
+use postretro_level_format::cells::CellsSection;
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
+use postretro_level_format::cluster_directory::CanonicalCellPartition;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
 use postretro_level_format::emissive::{EmissiveTexture, EmissiveVolumeRecord};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
@@ -169,17 +171,20 @@ use capture_brushes::{BrushFaces, CaptureBrushes};
 use capture_exclusion::ProbeExclusion;
 use capture_point::PointClassifier;
 use capture_visibility::warn_hidden_reflectors;
+pub(crate) use cell_fit::ClassCeilings;
 #[cfg(test)]
 pub(crate) use cell_fit::census_tap::{CensusWorld, file_fit_census_world};
+use cell_fit::{CellFitScene, section_fit};
 use exclusion::{ExclusionConstants, ExclusionScene, classify_probes_within_boxes};
 pub(crate) use hit::SceneTracer;
 #[cfg(test)]
 use placement::fluid_bindings;
-use placement::{PlacedProbe, PlacementScene, place_probes, up_facing_faces};
+use placement::{PlacedProbe, PlacementScene, ProbeLimit, place_probes, up_facing_faces};
 #[cfg(test)]
 use placement_log::PlacementLog;
 pub(crate) use placement_memo::MemoUse;
 use placement_memo::{place_or_replay, placement_key, placement_prefix};
+pub(crate) use pool_report::ProbePoolReport;
 use prefilter::colour_mip_count;
 use probe_cache::{DerivedScene, IdentityScene, ProbeCache, entry_bytes};
 pub(crate) use probe_capture::CapturePhaseTimes;
@@ -200,7 +205,7 @@ pub(crate) use stage::{
     ReflectionProbeOutcome, Reflectors, bake_or_load_under, bake_or_load_unfiltered,
     bake_or_load_with_reflectors, placed_bindings,
 };
-pub(crate) use stage_inputs::ReflectionProbeInputs;
+pub(crate) use stage_inputs::{ProbeFitInputs, ReflectionProbeInputs};
 pub(crate) use tile::ProbeTile;
 
 /// Cache stage identity of every probe's entry and summary.

@@ -1,4 +1,4 @@
-// Probe-fit census runner, heavy: for each map in `POSTRETRO_PROBE_FIT_CENSUS_MAPS` (comma-separated absolute `.map` paths), an in-process build with `--glossy-reflections` and the cap raised, stopped after placement, then the census as markdown on stdout.
+// Probe-fit census runner, heavy: for each map in `POSTRETRO_PROBE_FIT_CENSUS_MAPS` (comma-separated absolute `.map` paths), an in-process build with `--glossy-reflections`, the level cap and the class ceilings raised, stopped after placement, then the census as markdown on stdout.
 // The probe stage files its placement and captures no tile; every other stage runs as production. `POSTRETRO_PROBE_FIT_CENSUS_WORK` names a directory kept between runs (cache, baked materials, output); `POSTRETRO_PROBE_FIT_CENSUS_JOBS` sets the worker count (default 6), else a temporary one. `#[ignore]`d; run on demand with
 // `POSTRETRO_PROBE_FIT_CENSUS_MAPS=<abs.map,…> nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored probe_fit_census --nocapture --test-threads=1`
 // See: context/lib/resource_management.md §5.3
@@ -12,7 +12,8 @@ use super::census_tap::{arm_fit_census, take_fit_census};
 
 const MAPS_VAR: &str = "POSTRETRO_PROBE_FIT_CENSUS_MAPS";
 const WORK_VAR: &str = "POSTRETRO_PROBE_FIT_CENSUS_WORK";
-/// Past every probe a census map derives, so the level cap drops none.
+/// Past every probe a census map derives, so neither the level cap nor the
+/// per-cell fit drops one: the census reads placement uncapped.
 const RAISED_CAP: usize = 1 << 20;
 const JOBS_VAR: &str = "POSTRETRO_PROBE_FIT_CENSUS_JOBS";
 /// The owner's machine runs heavy work at six workers while they are at it;
@@ -45,6 +46,10 @@ fn place(map: &Path, work: &Path) -> Option<FitCensusInputs> {
     ];
     let mut args = crate::parse_args_from(argv.into_iter()).expect("arguments parse");
     args.reflection_probe_cap = RAISED_CAP;
+    args.reflection_probe_ceilings = crate::reflection_probes::ClassCeilings {
+        water: RAISED_CAP,
+        world: RAISED_CAP,
+    };
     let cache = crate::construct_stage_cache(&args).expect("a cache directory is named");
     let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
         crate::reporter::PlainReporter::new(Instant::now(), crate::logger::LogSink::default()),

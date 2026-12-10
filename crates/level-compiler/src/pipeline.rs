@@ -802,7 +802,9 @@ fn run_after_parsing(
     // id 45's descriptor table (checked for identity), the runtime lights
     // (id 18) and their chunk windows (id 23), and the baked `.prm`
     // sidecars, with the BVH still in scope; the full BSP and its exterior
-    // leaves drop capture points in solid or outside the hull.
+    // leaves drop capture points in solid or outside the hull. The per-cell
+    // fit reads id 51, the runtime cells and the partition's pins; id 49 is
+    // built after, so the pins come from the partition plan.
     let stage_start = begin_stage(reporter.as_ref(), StageId::ReflectionProbes);
     let reflection_progress = stage_units::declare(reporter.as_ref(), StageId::ReflectionProbes);
     let reflection_control = BakeControl::new(Arc::clone(&governor), &reflection_progress);
@@ -834,6 +836,14 @@ fn run_after_parsing(
             prm_root: &prm_root,
             glossy_reflections: args.glossy_reflections,
             probe_cap: args.reflection_probe_cap,
+            fit: reflection_probes::ProbeFitInputs {
+                residency: cell_residency_set_section.as_ref(),
+                cells: &cell_partition.cells,
+                partition: &cell_partition.partition,
+                pinned_cell_ids: &cell_partition.streaming_hints.pinned_cell_ids,
+                reflection_distance: args.reflection_distance,
+                ceilings: args.reflection_probe_ceilings,
+            },
             tile: args.reflection_probe_tile,
         },
         stage_cache.as_ref(),

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use glam::DVec3;
 use log::Level;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 use postretro_test_log_capture::LogCapture;
 
 use crate::bake_control::BakeControl;
@@ -57,7 +58,7 @@ fn place(
             governor: control.governor(),
             log: &super::placement_log::PlacementLog::default(),
         },
-        cap,
+        &super::placement::ProbeLimit::LevelCap(cap),
     )
 }
 
@@ -299,4 +300,33 @@ fn authored_water_probes_past_the_cap_refuse_and_authored_world_only_ones_drop_f
          their faces reflect nothing: entity 51 'reflection_volume' probe facing up (glossy \
          world face 1)",
     );
+}
+
+// ---------------------------------------------------------------------------
+// The old cap at its limit
+// ---------------------------------------------------------------------------
+
+/// `count` 0.4 m pools, fluid entities `10..`, on a 0.9 m grid across the
+/// room's floor: each its own derived probe.
+fn pool_grid(count: usize) -> EnvironmentVolumesSection {
+    volumes(
+        (0..count)
+            .map(|i| {
+                let (x, z) = (-7.5 + 0.9 * (i % 17) as f32, -7.5 + 0.9 * (i / 17) as f32);
+                fluid_volume(10 + i as u32, &[up_rect(x, z, x + 0.4, z + 0.4, 0.2)])
+            })
+            .collect(),
+    )
+}
+
+// AC 5, compiler side: a level without a usable id 51 keeps the level cap,
+// which every class's ceiling holds whole: exactly 256 probes keep, and one
+// more drops one.
+#[test]
+fn the_level_cap_keeps_exactly_its_256_probes() {
+    assert_eq!(LEVEL_PROBE_CAP, 256);
+    let at = place(&pool_grid(LEVEL_PROBE_CAP), &[], &[], LEVEL_PROBE_CAP).unwrap();
+    assert_eq!(at.len(), LEVEL_PROBE_CAP);
+    let past = place(&pool_grid(LEVEL_PROBE_CAP + 1), &[], &[], LEVEL_PROBE_CAP).unwrap();
+    assert_eq!(past.len(), LEVEL_PROBE_CAP);
 }

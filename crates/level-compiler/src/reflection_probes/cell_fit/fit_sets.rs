@@ -2,7 +2,6 @@
 // See: context/lib/resource_management.md §5.3
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
-use postretro_level_format::cell_visibility::CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE;
 use postretro_level_format::cells::CellsSection;
 
 use super::super::placement::PlacedProbe;
@@ -65,8 +64,11 @@ impl FitReach {
     pub(crate) const EVERY_LEAD: u32 = u32::MAX;
 
     /// `metres` of lead in id-46 fixed point, id 51's unit.
+    #[cfg(test)]
     pub(crate) fn lead_from_metres(metres: u32) -> u32 {
-        metres.saturating_mul(CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE)
+        metres.saturating_mul(
+            postretro_level_format::cell_visibility::CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE,
+        )
     }
 }
 
@@ -124,6 +126,7 @@ impl<'a> FitScene<'a> {
     }
 
     /// Cells the camera can stand in, ascending: the fit's domain.
+    #[cfg(test)]
     pub(crate) fn camera_cells(&self) -> &[u32] {
         &self.camera_cells
     }

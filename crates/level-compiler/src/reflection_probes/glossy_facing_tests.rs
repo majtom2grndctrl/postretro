@@ -197,7 +197,7 @@ fn place(room: &LitFloorRoom, water: &EnvironmentVolumesSection) -> Vec<PlacedPr
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            LEVEL_PROBE_CAP,
+            &super::placement::ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
         )
         .unwrap()
     })

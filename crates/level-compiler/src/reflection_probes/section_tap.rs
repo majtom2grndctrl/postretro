@@ -1,4 +1,4 @@
-// Test tap on the probe stage's in-memory id 54, encoded before pack writes it: a scale run raises the cap past what `from_bytes` accepts, so the section is compared before any decode.
+// Test tap on the probe stage's in-memory id 54, encoded before pack writes it, so a scale run compares the stage's own bytes.
 // See: context/lib/build_pipeline.md §Compiler pipeline step 14 · resource_management.md §5
 
 use std::cell::RefCell;

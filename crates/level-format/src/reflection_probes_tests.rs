@@ -775,3 +775,48 @@ fn reflection_distance_holds_its_pinned_value() {
         18.0
     );
 }
+
+// A level may hold any number of probes: streaming serves a class past its
+// pool's slot ceiling, so the decoder bounds neither the probe count by the
+// old level cap nor a class's tiles by its ceiling (reflection-probe
+// streaming, AC 15).
+#[test]
+fn more_probes_than_the_level_cap_and_each_ceiling_decode() {
+    let water = WATER_PROBE_CEILING + 1;
+    let world = WORLD_PROBE_CEILING + 1;
+    assert!(water + world > LEVEL_PROBE_CAP);
+    let probes: Vec<ReflectionProbeRecord> = (0..water)
+        .map(|i| probe(1, i as u32, REFLECTION_PROBE_NO_TILE))
+        .chain((0..world).map(|i| probe(0, REFLECTION_PROBE_NO_TILE, i as u32)))
+        .collect();
+    let section = ReflectionProbesSection {
+        water: class_tiles(4, 1, water, 0),
+        world: class_tiles(4, 1, world, 3),
+        water_pool_bound: 3,
+        world_pool_bound: 5,
+        fluid_bindings: (0..water as u32)
+            .map(|probe| ReflectionProbeFluidBinding {
+                volume: 0,
+                face: probe,
+                probe,
+            })
+            .collect(),
+        world_bindings: (0..world as u32)
+            .map(|i| ReflectionProbeWorldBinding {
+                face: i,
+                probe: water as u32 + i,
+            })
+            .collect(),
+        relation: ReflectionProbeRelation {
+            offsets: (0..=(water + world) as u32).collect(),
+            cells: vec![0; water + world],
+        },
+        probes,
+        ..section()
+    };
+    let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
+        .expect("a section past the level cap and both ceilings decodes");
+    assert_eq!(decoded.probes.len(), water + world);
+    assert_eq!(decoded.tile_count(ReflectionProbeClass::Water), water);
+    assert_eq!(decoded.tile_count(ReflectionProbeClass::World), world);
+}

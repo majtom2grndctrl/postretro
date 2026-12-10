@@ -1,4 +1,4 @@
-// Reflection-probe placement: reflector faces, authored and derived probes, drops, binding and the cap.
+// Reflection-probe placement: reflector faces, authored and derived probes, drops, binding, and the level cap or per-cell fit.
 // See: context/lib/resource_management.md §5.1, §5.4
 
 use glam::{DVec2, DVec3, Vec3};
@@ -13,18 +13,17 @@ use crate::map_data::MapReflectionVolume;
 use super::authored::place_authored;
 use super::box_fit::WorldBounds;
 use super::capture_point::PointClassifier;
+use super::cell_fit::{CellFitScene, fit_probes};
 use super::derived::derive_probes;
 use super::facing::Facing;
 use super::hit::SceneTracer;
 use super::placement_log::PlacementLog;
-use cap::{
-    apply_probe_cap, binds_water, refuse_authored_water_past_cap, retain, world_probes_kept,
-};
+use cap::{apply_probe_cap, binds_water, keep_world_within_cap, refuse_authored_water_past_cap};
 
 // The cap reads placement's probe records alone; a child keeps this file to
 // faces, groups and binding.
 #[path = "placement_cap.rs"]
-mod cap;
+pub(super) mod cap;
 
 /// A face is up-facing when its outward normal is within 1° of up. Water is
 /// authored flat; a brush top a degree off still mirrors the room with at most
@@ -290,30 +289,43 @@ pub(crate) struct PlacementScene<'a> {
     pub log: &'a PlacementLog,
 }
 
+/// What bounds the probes placement keeps.
+pub(crate) enum ProbeLimit<'a> {
+    /// A level without a usable id 51: at most this many probes level-wide,
+    /// as before per-cell fits existed.
+    LevelCap(usize),
+    /// Every camera cell's fit set within its class's ceiling.
+    CellFit(&'a CellFitScene<'a>),
+}
+
 /// Every kept probe: authored probes in map entity order (one per facing of
 /// each box), then derived water probes in fluid entity order, then derived
 /// world probes over the `world_faces` no box claimed (glossy world faces
 /// in id-17 order). In order: authored capture points and their drops,
 /// binding among the kept boxes, dropping boxes that bind nothing, derived
-/// probes for the unclaimed faces and their drops, then the cap of `cap`
-/// probes. Probes binding water come first under the cap: authored ones
-/// past it alone refuse the build, and water's derived probes take the room
-/// they leave, so world faces never cost water a probe. Probes binding
-/// world faces alone, authored or derived, take what water leaves, the
-/// smallest bound area dropping first.
+/// probes for the unclaimed faces and their drops, then `limit`, so a
+/// dropped probe never counts against it. Under the level cap, probes binding
+/// water come first: authored ones past it alone refuse the build, and
+/// water's derived probes take the room they leave, so world faces never
+/// cost water a probe; probes binding world faces alone, authored or
+/// derived, take what water leaves, the smallest bound area dropping first.
+/// Under the per-cell fit, each class drops within itself
+/// ([`fit_probes`]).
 pub(crate) fn place_probes(
     volumes: &EnvironmentVolumesSection,
     authored: &[MapReflectionVolume],
     world_faces: &[ReflectorFace],
     scene: &PlacementScene<'_>,
-    cap: usize,
+    limit: &ProbeLimit<'_>,
 ) -> anyhow::Result<Vec<PlacedProbe>> {
     let mut faces = up_facing_faces(volumes);
     let fluid_count = faces.len();
     faces.extend(world_faces.iter().cloned());
     let volumes_authored = authored;
     let authored = place_authored(&faces, authored, scene.classifier, scene.log)?;
-    refuse_authored_water_past_cap(&authored.probes, volumes_authored, cap)?;
+    if let ProbeLimit::LevelCap(cap) = limit {
+        refuse_authored_water_past_cap(&authored.probes, volumes_authored, *cap)?;
+    }
     let unclaimed = |range: std::ops::Range<usize>| -> Vec<&ReflectorFace> {
         faces[range.clone()]
             .iter()
@@ -321,37 +333,31 @@ pub(crate) fn place_probes(
             .filter_map(|(face, &claimed)| (!claimed).then_some(face))
             .collect()
     };
-    let authored_water = authored.probes.iter().filter(|p| binds_water(p)).count();
     let derived = derive_probes(&unclaimed(0..fluid_count), volumes, scene);
-    let derived = apply_probe_cap(derived, cap - authored_water, cap, scene.log);
-    let world = unclaimed(fluid_count..faces.len());
-    let derived_world = derive_probes(&world, volumes, scene);
-    // Authored probes binding world faces alone, then derived world probes:
-    // one pool under the room water leaves.
-    let pool: Vec<&PlacedProbe> = authored
-        .probes
-        .iter()
-        .filter(|p| !binds_water(p))
-        .chain(&derived_world)
-        .collect();
-    let keep = world_probes_kept(
-        &pool,
-        volumes_authored,
-        cap - authored_water - derived.len(),
-        cap,
-        scene.log,
-    );
-    let (authored_world_keep, derived_world_keep) = keep.split_at(pool.len() - derived_world.len());
-    let mut authored_world_keep = authored_world_keep.iter().copied();
-    let authored_keep: Vec<bool> = authored
-        .probes
-        .iter()
-        .map(|p| binds_water(p) || authored_world_keep.next().expect("one flag per pool probe"))
-        .collect();
-    let mut probes = retain(authored.probes, &authored_keep);
-    probes.extend(derived);
-    probes.extend(retain(derived_world, derived_world_keep));
-    Ok(probes)
+    let derived = match limit {
+        ProbeLimit::LevelCap(cap) => {
+            let authored_water = authored.probes.iter().filter(|p| binds_water(p)).count();
+            apply_probe_cap(derived, cap - authored_water, *cap, scene.log)
+        }
+        ProbeLimit::CellFit(_) => derived,
+    };
+    let derived_world = derive_probes(&unclaimed(fluid_count..faces.len()), volumes, scene);
+    match limit {
+        ProbeLimit::LevelCap(cap) => Ok(keep_world_within_cap(
+            authored.probes,
+            derived,
+            derived_world,
+            volumes_authored,
+            *cap,
+            scene.log,
+        )),
+        ProbeLimit::CellFit(fit) => {
+            let mut probes = authored.probes;
+            probes.extend(derived);
+            probes.extend(derived_world);
+            fit_probes(probes, fit, volumes_authored, scene.log)
+        }
+    }
 }
 
 /// Every kept probe's fluid faces as bindings, ascending by `(volume, face)`.

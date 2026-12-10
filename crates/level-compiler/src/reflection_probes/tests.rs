@@ -291,6 +291,7 @@ pub(super) fn with_inputs_at<R>(
         prm_root: room.prm_dir.path(),
         glossy_reflections: extras.glossy_reflections,
         probe_cap: LEVEL_PROBE_CAP,
+        fit: super::ProbeFitInputs::level_cap(),
         tile,
     })
 }
@@ -686,7 +687,7 @@ fn identity_keys_under(
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            LEVEL_PROBE_CAP,
+            &super::placement::ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
         )
         .unwrap();
         let brush_faces = BrushFaces::new(inputs.face_brushes, 0);

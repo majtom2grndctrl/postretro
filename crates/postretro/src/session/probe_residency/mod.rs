@@ -199,8 +199,7 @@ impl ProbeStreamingSession {
     /// First half of this frame's drain: demand from `frame` (the main view's
     /// cells, never the planar mirror's alone), completed reads taken, and
     /// ready records offered to `drain`. `None` without a camera cell: demand
-    /// holds. While settling, every drawn probe is demanded as visible and
-    /// no miss counts.
+    /// holds. While settling, every drawn probe is demanded as visible.
     pub(crate) fn begin_drain(
         &mut self,
         frame: Option<ProbeDemandFrame<'_>>,

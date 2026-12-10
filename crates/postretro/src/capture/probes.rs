@@ -26,10 +26,10 @@ impl CaptureProbeResidency {
         self.streamed.map(|summary| summary.total_refused())
     }
 
-    /// Drawn world probes left undemanded because the captured pose has no
-    /// camera cell (solid or exterior), which draw unbound; `None` where
-    /// probes do not stream. Stream/all-resident probe parity holds only for
-    /// poses inside a camera cell.
+    /// World probes in drawn cells left undemanded because the captured pose
+    /// has no camera cell (solid or exterior): an upper bound on those
+    /// drawing unbound, since the reflection-distance test needs the cell's
+    /// bounds. `None` where probes do not stream.
     pub(super) fn undemanded_without_cell(&self) -> Option<usize> {
         self.streamed.map(|summary| summary.undemanded_without_cell)
     }

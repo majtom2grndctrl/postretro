@@ -165,7 +165,7 @@ impl ProbeResidencyController {
     }
 
     /// While true (Settling, capture's preload) every visibility path
-    /// demands the main view's drawn probes as `Visible`, and no miss counts.
+    /// demands the main view's drawn probes as `Visible`.
     pub(crate) fn set_full_demand(&mut self, full_demand: bool) {
         self.full_demand = full_demand;
     }
@@ -337,9 +337,10 @@ impl ProbeResidencyController {
                     if undemanded > 0 {
                         log::warn!(
                             "[Probe streaming] with no camera cell yet (solid or exterior), \
-                             {undemanded} drawn {class} probe(s) are not demanded: the \
-                             reflection distance needs a camera cell's bounds, so they draw \
-                             unbound until the camera enters a cell"
+                             {undemanded} drawn {class} probe(s) are not demanded (an upper \
+                             bound on those drawing unbound: the reflection distance needs a \
+                             camera cell's bounds); they stay undemanded until the camera \
+                             enters a cell"
                         );
                     }
                 }
@@ -539,10 +540,10 @@ impl ProbeResidencyController {
         })
     }
 
-    /// Drawn world probes the latest recompute left undemanded because no
-    /// camera cell was in force yet (a first frame in a solid or exterior
-    /// cell): they draw unbound, where all-resident draws them. So stream and
-    /// all-resident probe parity holds only for poses inside a camera cell.
+    /// World probes in drawn cells the latest recompute left undemanded for
+    /// want of a camera cell (a first frame in a solid or exterior cell): an
+    /// upper bound on those drawing unbound where all-resident draws them,
+    /// since the reflection-distance test needs the cell's bounds.
     #[cfg(any(test, feature = "capture"))]
     pub(crate) fn undemanded_without_cell(&self) -> usize {
         self.demand[ReflectionProbeClass::World].undemanded_without_cell()

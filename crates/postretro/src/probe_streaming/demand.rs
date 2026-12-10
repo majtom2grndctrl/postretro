@@ -197,8 +197,10 @@ pub(crate) struct ClassDemand {
     /// Probes of the class in drawn cells, ascending; world probes only where
     /// they reflect from the camera cell.
     drawn: Vec<u32>,
-    /// Drawn world probes the latest recompute left undemanded because no
-    /// camera cell's bounds were in force; 0 for water and inside a cell.
+    /// World probes in drawn cells the latest recompute left undemanded for
+    /// want of a camera cell's bounds; an upper bound on those drawing
+    /// unbound (the reflection-distance test needs the bounds). 0 for water
+    /// and inside a cell.
     undemanded_without_cell: usize,
 }
 
@@ -335,8 +337,8 @@ impl ClassDemand {
         &self.drawn
     }
 
-    /// Drawn world probes left undemanded for want of a camera cell: they
-    /// draw unbound.
+    /// World probes in drawn cells left undemanded for want of a camera cell;
+    /// an upper bound on those drawing unbound.
     pub(crate) fn undemanded_without_cell(&self) -> usize {
         self.undemanded_without_cell
     }

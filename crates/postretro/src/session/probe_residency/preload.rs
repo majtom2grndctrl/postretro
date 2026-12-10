@@ -31,10 +31,10 @@ pub(crate) struct ProbePreloadSummary {
     /// Drawn probes the pool refused for capacity: they draw unbound, the
     /// miss policy, and the capture report names them.
     pub(crate) refused: PerClass<usize>,
-    /// Drawn world probes left undemanded because the view has no camera
-    /// cell yet (a solid or exterior pose): they draw unbound where
-    /// all-resident draws them, so stream/all-resident probe parity holds
-    /// only for poses inside a camera cell.
+    /// World probes in drawn cells left undemanded because the view has no
+    /// camera cell yet (a solid or exterior pose): an upper bound on those
+    /// drawing unbound where all-resident draws them, since the
+    /// reflection-distance test needs the cell's bounds.
     pub(crate) undemanded_without_cell: usize,
 }
 

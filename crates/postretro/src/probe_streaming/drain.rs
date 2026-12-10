@@ -23,6 +23,7 @@ pub(crate) struct ProbeDrainPlan {
     pub(crate) install: Vec<u32>,
     /// Ready reads to discard: left the targets before their drain, or
     /// already resident. Nothing installs, no slot is taken, no entry set.
+    #[cfg(test)]
     pub(crate) dropped: Vec<u32>,
     /// Ready band reads with no free slot: discarded and untargeted until the
     /// camera cell or L changes. Band never evicts.
@@ -60,7 +61,10 @@ impl ProbeResidencyController {
                     && !installs.iter().any(|&(_, queued)| queued == probe);
                 match admitted_at.then(|| demand.admitted_at(probe)).flatten() {
                     Some(at) => installs.push((at, probe)),
+                    #[cfg(test)]
                     None => plan.dropped.push(probe),
+                    #[cfg(not(test))]
+                    None => {}
                 }
             }
             installs.sort_unstable();
@@ -90,6 +94,7 @@ impl ProbeResidencyController {
                     // Unreachable: admitted probes never outnumber the
                     // slots, so a full pool holding an unadmitted install
                     // holds an unadmitted resident. Discard; it reads again.
+                    #[cfg(test)]
                     plan.dropped.push(probe);
                 }
             }

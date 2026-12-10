@@ -77,7 +77,7 @@ impl ProbeStreamingSession {
                             self.missing_record_warned = true;
                             log::warn!(
                                 "[Probe streaming] {class} probe {probe} has no record; its \
-                                 install is taken back (warned once per level)"
+                                 install is taken back (warned once per session)"
                             );
                         }
                         self.controller.roll_back_installs(class, &[probe]);

@@ -1,0 +1,176 @@
+//! One drain's plan per class: departures past hysteresis, then capacity
+//! victims, then installs in capacity order, evictions before installs.
+//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+
+use std::cmp::{Ordering, Reverse};
+
+use postretro_level_format::reflection_probes::ReflectionProbeClass;
+
+use super::controller::{ProbeResidencyController, hysteresis_expired};
+use super::demand::ProbeTier;
+
+/// What one drain does to one class's pool. Hand `evict` and `install` to
+/// the class's slot map in that order (`ProbeSlotMap::plan`): every eviction
+/// clears its entry before an install reuses its slot, and an install takes
+/// the lowest free slot. The plan never installs more than the pool has room
+/// for, so the slot map refuses nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ProbeDrainPlan {
+    /// Residents to evict: departures past hysteresis, ascending, then
+    /// capacity victims in victim order.
+    pub(crate) evict: Vec<u32>,
+    /// Ready probes to install, in capacity order.
+    pub(crate) install: Vec<u32>,
+    /// Ready reads to discard: left the targets before their drain, or
+    /// already resident. Nothing installs, no slot is taken, no entry set.
+    pub(crate) dropped: Vec<u32>,
+    /// Ready band reads with no free slot: discarded and untargeted until the
+    /// camera cell or L changes. Band never evicts.
+    pub(crate) yielded: Vec<u32>,
+}
+
+impl ProbeResidencyController {
+    /// Plans one drain of `class` over the probes whose reads are ready and
+    /// admitted to this drain, and commits it: the controller's residency is
+    /// the pool's once the plan's writes land. Call on every drain, ready
+    /// work or not, so departed probes evict when their hysteresis runs out,
+    /// whether or not the pool needs the room.
+    pub(crate) fn plan_drain(
+        &mut self,
+        class: ReflectionProbeClass,
+        ready: &[u32],
+    ) -> ProbeDrainPlan {
+        let mut plan = ProbeDrainPlan::default();
+        let probe_count = self.tables.probe_count();
+        {
+            let demand = &self.demand[class];
+            let residency = &self.residency[class];
+            for &probe in &residency.resident_ids {
+                if demand.directive(probe).is_none()
+                    && hysteresis_expired(residency.left_demand_at[probe as usize], self.now)
+                {
+                    plan.evict.push(probe);
+                }
+            }
+            let mut installs: Vec<(u32, u32)> = Vec::with_capacity(ready.len());
+            for &probe in ready {
+                let admitted_at = (probe as usize) < probe_count
+                    && !residency.resident[probe as usize]
+                    && !residency.suppressed[probe as usize]
+                    && !installs.iter().any(|&(_, queued)| queued == probe);
+                match admitted_at.then(|| demand.admitted_at(probe)).flatten() {
+                    Some(at) => installs.push((at, probe)),
+                    None => plan.dropped.push(probe),
+                }
+            }
+            installs.sort_unstable();
+            let mut free = self
+                .tables
+                .slots(class)
+                .saturating_sub(residency.resident_ids.len() - plan.evict.len());
+            // Built on the first install that needs one, from the residents
+            // before this drain's capacity evictions.
+            let mut victims: Option<std::vec::IntoIter<u32>> = None;
+            for (_, probe) in installs {
+                let mandatory = demand
+                    .directive(probe)
+                    .is_some_and(|directive| directive.tier.is_mandatory());
+                if free > 0 {
+                    free -= 1;
+                    plan.install.push(probe);
+                } else if !mandatory {
+                    plan.yielded.push(probe);
+                } else if let Some(victim) = victims
+                    .get_or_insert_with(|| self.capacity_victims(class, &plan.evict).into_iter())
+                    .next()
+                {
+                    plan.evict.push(victim);
+                    plan.install.push(probe);
+                } else {
+                    // Unreachable: admitted probes never outnumber the
+                    // slots, so a full pool holding an unadmitted install
+                    // holds an unadmitted resident. Discard; it reads again.
+                    plan.dropped.push(probe);
+                }
+            }
+        }
+        self.commit(class, &plan);
+        plan
+    }
+
+    fn commit(&mut self, class: ReflectionProbeClass, plan: &ProbeDrainPlan) {
+        let residency = &mut self.residency[class];
+        for &probe in &plan.evict {
+            residency.resident[probe as usize] = false;
+            residency.left_demand_at[probe as usize] = None;
+            if let Ok(at) = residency.resident_ids.binary_search(&probe) {
+                residency.resident_ids.remove(at);
+            }
+        }
+        for &probe in &plan.install {
+            residency.resident[probe as usize] = true;
+            residency.left_demand_at[probe as usize] = None;
+            if let Err(at) = residency.resident_ids.binary_search(&probe) {
+                residency.resident_ids.insert(at, probe);
+            }
+        }
+        for &probe in &plan.yielded {
+            residency.suppressed[probe as usize] = true;
+        }
+        let counters = &mut residency.counters;
+        counters.installs += plan.install.len() as u64;
+        counters.evictions += plan.evict.len() as u64;
+        counters.dropped += plan.dropped.len() as u64;
+        counters.yielded += plan.yielded.len() as u64;
+    }
+
+    /// Residents the pool's admitted probes may take slots from, in victim
+    /// order: band probes the capacity order trims (lowest priority, then
+    /// farthest lead, then least recently drawn), then hysteresis (earliest
+    /// departure first), then `Held`, then mandatory probes the order no
+    /// longer reaches (last in the order first). An admitted probe is never
+    /// a victim, so a camera-cell fit-set probe never evicts for a lower
+    /// one. Ties break by probe id.
+    fn capacity_victims(&self, class: ReflectionProbeClass, evicting: &[u32]) -> Vec<u32> {
+        let demand = &self.demand[class];
+        let residency = &self.residency[class];
+        let mut victims: Vec<u32> = residency
+            .resident_ids
+            .iter()
+            .copied()
+            .filter(|&probe| demand.admitted_at(probe).is_none() && !evicting.contains(&probe))
+            .collect();
+        let group = |probe: u32| match demand.directive(probe).map(|d| d.tier) {
+            Some(ProbeTier::Band) => 0u8,
+            None => 1,
+            Some(ProbeTier::Held) => 2,
+            Some(_) => 3,
+        };
+        victims.sort_by(|&left, &right| {
+            group(left).cmp(&group(right)).then_with(|| {
+                let l = left as usize;
+                let r = right as usize;
+                match (demand.directive(left), demand.directive(right)) {
+                    (Some(a), Some(b)) if a.tier == ProbeTier::Band => {
+                        (a.priority, Reverse(a.lead))
+                            .cmp(&(b.priority, Reverse(b.lead)))
+                            .then_with(|| {
+                                residency.last_drawn_at[l].total_cmp(&residency.last_drawn_at[r])
+                            })
+                    }
+                    (None, None) => {
+                        let at = |p: usize| residency.left_demand_at[p].unwrap_or(self.now);
+                        at(l).total_cmp(&at(r))
+                    }
+                    (Some(a), Some(_)) if a.tier == ProbeTier::Held => {
+                        residency.last_drawn_at[l].total_cmp(&residency.last_drawn_at[r])
+                    }
+                    (Some(a), Some(b)) => b.order_key(right).cmp(&a.order_key(left)),
+                    _ => Ordering::Equal,
+                }
+                .then(left.cmp(&right))
+            })
+        });
+        victims
+    }
+}

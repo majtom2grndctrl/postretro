@@ -7,6 +7,7 @@ mod blur;
 mod class_tiles;
 mod error;
 mod pool;
+mod reach;
 mod relation;
 mod wire;
 
@@ -23,6 +24,7 @@ pub use pool::{
     WORLD_PROBE_TILES_PER_LAYER, all_resident_pool_slots, stream_pool_slots,
     water_probe_slot_bytes, world_probe_slot_bytes,
 };
+pub use reach::{CellProbes, ProbeBounds, invert_probe_cells, reflects_within};
 pub use relation::ReflectionProbeRelation;
 
 use crate::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};

@@ -3,7 +3,8 @@
 
 use postretro_level_format::cells::CellsSection;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
-use postretro_level_format::reflection_probes::ReflectionProbeRelation;
+pub(crate) use postretro_level_format::reflection_probes::CellProbes;
+use postretro_level_format::reflection_probes::{ReflectionProbeRelation, invert_probe_cells};
 
 use super::super::placement::PlacedProbe;
 use super::face_bounds::{FaceBounds, fluid_face_bounds};
@@ -42,52 +43,13 @@ impl ProbeCellRelation {
     }
 
     /// The relation inverted over `cell_count` cells: each cell's probes,
-    /// ascending.
+    /// ascending. Level-format inverts it, as the runtime's demand does.
     pub(crate) fn probes_by_cell(&self, cell_count: usize) -> anyhow::Result<CellProbes> {
-        let mut counts = vec![0u32; cell_count + 1];
-        for &cell in &self.cells {
-            anyhow::ensure!(
-                (cell as usize) < cell_count,
-                "the probe relation names cell {cell}, past the level's {cell_count}"
-            );
-            counts[cell as usize + 1] += 1;
-        }
-        for i in 1..counts.len() {
-            counts[i] += counts[i - 1];
-        }
-        let mut cursor = counts.clone();
-        let mut probes = vec![0u32; self.cells.len()];
-        // Probes ascend in the outer loop, so each cell's list ascends.
-        for probe in 0..self.probe_count() {
-            for &cell in self.cells_of(probe) {
-                probes[cursor[cell as usize] as usize] = probe as u32;
-                cursor[cell as usize] += 1;
-            }
-        }
-        Ok(CellProbes {
-            offsets: counts,
-            probes,
+        invert_probe_cells(&self.offsets, &self.cells, cell_count).map_err(|error| {
+            anyhow::anyhow!(
+                "the probe relation does not fit the level's {cell_count} cells: {error}"
+            )
         })
-    }
-}
-
-/// The relation inverted: each runtime cell's probes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CellProbes {
-    offsets: Vec<u32>,
-    probes: Vec<u32>,
-}
-
-impl CellProbes {
-    /// `cell`'s probes, ascending; empty past the cell count.
-    pub(crate) fn probes_in(&self, cell: u32) -> &[u32] {
-        match (
-            self.offsets.get(cell as usize),
-            self.offsets.get(cell as usize + 1),
-        ) {
-            (Some(&start), Some(&end)) => &self.probes[start as usize..end as usize],
-            _ => &[],
-        }
     }
 }
 

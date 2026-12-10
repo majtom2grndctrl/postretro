@@ -1,0 +1,469 @@
+//! Session-local reflection-probe residency policy, one state per class:
+//! demand, hysteresis, refusal and the settle answer. Reads cell-graph facts
+//! only; it never sees a camera point.
+//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+
+use postretro_level_format::reflection_probes::ReflectionProbeClass;
+use postretro_visibility::VisibleCells;
+
+use super::demand::{ClassDemand, DemandInputs, DemandScratch, DrawnDemand, ProbeTier};
+use super::tables::{PerClass, ProbeLevelTables};
+use super::{PROBE_HYSTERESIS_SECONDS, ProbeStreamingError};
+use crate::streaming::cell_demand::{DemandFrame, PathDemand};
+use crate::streaming::drain_budget::DrainClass;
+
+/// One frame's demand input.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ProbeDemandFrame<'a> {
+    /// The level's cell-demand frame: id 51, the camera cell, the visibility
+    /// path and lead L. Its `visible_cells` holds the planar mirror's cells
+    /// too and is never read here: cells only the mirror reaches add no
+    /// probe demand.
+    pub(crate) cells: DemandFrame<'a>,
+    /// The cells the main view draws.
+    pub(crate) main_view_cells: &'a VisibleCells,
+}
+
+/// An admitted target's rank inputs on the shared drain scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProbeTarget {
+    pub(crate) drain_class: DrainClass,
+    pub(crate) priority: u32,
+    pub(crate) lead: u32,
+}
+
+/// Per class; cumulative since the controller was built except the gauges.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ProbeResidencyCounters {
+    pub(crate) installs: u64,
+    pub(crate) evictions: u64,
+    /// Ready reads a drain discarded: no longer targeted, or already resident.
+    pub(crate) dropped: u64,
+    /// Ready band reads a drain found no free slot for.
+    pub(crate) yielded: u64,
+    /// Drawn-not-resident episodes, counted once per continuous episode in
+    /// play.
+    pub(crate) misses: u64,
+    /// Gauge: drawn probes the latest play update found not resident.
+    pub(crate) last_frame_drawn_not_resident: u32,
+    /// Gauge: mandatory probes the pool's slots do not reach.
+    pub(crate) refused: u32,
+}
+
+#[derive(Debug)]
+pub(super) struct ClassResidency {
+    pub(super) resident: Vec<bool>,
+    /// Resident probes, ascending: what departures and victims scan, so a
+    /// drain's work follows the pool's slots, not the level's probe count.
+    pub(super) resident_ids: Vec<u32>,
+    /// When a resident left demand; `None` while demanded.
+    pub(super) left_demand_at: Vec<Option<f64>>,
+    pub(super) last_drawn_at: Vec<f64>,
+    /// Band probes a drain had no room for: untargeted until the camera cell
+    /// or L changes, so they cannot thrash.
+    pub(super) suppressed: Vec<bool>,
+    miss_epoch: Vec<u32>,
+    refusal_warned: bool,
+    pub(super) counters: ProbeResidencyCounters,
+}
+
+impl ClassResidency {
+    fn new(probe_count: usize) -> Self {
+        Self {
+            resident: vec![false; probe_count],
+            resident_ids: Vec::new(),
+            left_demand_at: vec![None; probe_count],
+            last_drawn_at: vec![f64::NEG_INFINITY; probe_count],
+            suppressed: vec![false; probe_count],
+            miss_epoch: vec![0; probe_count],
+            refusal_warned: false,
+            counters: ProbeResidencyCounters::default(),
+        }
+    }
+}
+
+/// The baked part's key: the cell whose id-51 set is in force, lead L and
+/// how drawn cells demand.
+type DemandKey = (u32, u32, DrawnDemand);
+
+/// A streamed level's probe residency. Wgpu-free: it decides which probes
+/// each pool holds and in what order they evict; slot choice stays with the
+/// slot map, which takes the lowest free slot.
+#[derive(Debug)]
+pub(crate) struct ProbeResidencyController {
+    pub(super) tables: ProbeLevelTables,
+    scratch: DemandScratch,
+    pub(super) demand: PerClass<ClassDemand>,
+    pub(super) residency: PerClass<ClassResidency>,
+    key: Option<DemandKey>,
+    /// The main view's drawn cells at the latest recompute; `None` before
+    /// the first, an empty list for `DrawAll` with `last_draw_all` set.
+    last_drawn: Option<Vec<u32>>,
+    last_draw_all: bool,
+    recomputes: u64,
+    pub(super) now: f64,
+    last_time: Option<f64>,
+    miss_epoch: u32,
+    full_demand: bool,
+    demand_updated: bool,
+}
+
+impl ProbeResidencyController {
+    pub(crate) fn new(tables: ProbeLevelTables) -> Self {
+        let probe_count = tables.probe_count();
+        Self {
+            scratch: DemandScratch::new(probe_count),
+            demand: PerClass {
+                water: ClassDemand::new(probe_count),
+                world: ClassDemand::new(probe_count),
+            },
+            residency: PerClass {
+                water: ClassResidency::new(probe_count),
+                world: ClassResidency::new(probe_count),
+            },
+            tables,
+            key: None,
+            last_drawn: None,
+            last_draw_all: false,
+            recomputes: 0,
+            now: 0.0,
+            last_time: None,
+            // Per-probe epochs start at 0, so a first miss never reads as
+            // continuing an episode from the epoch before.
+            miss_epoch: 1,
+            full_demand: false,
+            demand_updated: false,
+        }
+    }
+
+    pub(crate) fn tables(&self) -> &ProbeLevelTables {
+        &self.tables
+    }
+
+    /// While true (Settling, capture's preload) every visibility path
+    /// demands the main view's drawn probes as `Visible`, and no miss counts.
+    pub(crate) fn set_full_demand(&mut self, full_demand: bool) {
+        self.full_demand = full_demand;
+    }
+
+    /// Applies one frame. Demand recomputes only when the cell whose id-51
+    /// set is in force, L, the path's drawn rule or the main view's drawn
+    /// cells change; time alone moves only hysteresis, which runs from when
+    /// a probe left demand.
+    pub(crate) fn update(
+        &mut self,
+        frame: ProbeDemandFrame<'_>,
+        monotonic_seconds: f64,
+    ) -> Result<(), ProbeStreamingError> {
+        if !monotonic_seconds.is_finite()
+            || monotonic_seconds < 0.0
+            || self.last_time.is_some_and(|last| monotonic_seconds < last)
+        {
+            return Err(ProbeStreamingError::NonMonotonicTime);
+        }
+        self.last_time = Some(monotonic_seconds);
+        self.now = monotonic_seconds;
+        let cells = frame.cells;
+        let cell_count = self.tables.cell_count();
+        if cells.residency_set.camera_cell_count() != cell_count {
+            return Err(ProbeStreamingError::Frame(format!(
+                "id 51 covers {} cells, the level {cell_count}",
+                cells.residency_set.camera_cell_count()
+            )));
+        }
+        if cells.camera_cell as usize >= cell_count {
+            return Err(ProbeStreamingError::Frame(format!(
+                "camera cell {} is past the {cell_count} cells",
+                cells.camera_cell
+            )));
+        }
+        let path = cells.path_demand();
+        if path == PathDemand::Hold {
+            // An empty world draws nothing and reads nothing.
+            for class in ReflectionProbeClass::ALL {
+                self.residency[class].counters.last_frame_drawn_not_resident = 0;
+            }
+            self.demand_updated = true;
+            return Ok(());
+        }
+        let baked_cell = match (path, self.key) {
+            (PathDemand::CameraSetOrHold, Some((held, _, _)))
+                if cells
+                    .residency_set
+                    .entries_for(cells.camera_cell as usize)
+                    .is_empty() =>
+            {
+                held
+            }
+            _ => cells.camera_cell,
+        };
+        let drawn_demand = if self.full_demand || path == PathDemand::PortalWalk {
+            DrawnDemand::Visible
+        } else {
+            DrawnDemand::Held
+        };
+        let key = (baked_cell, cells.lead, drawn_demand);
+        if self.key != Some(key) || self.drawn_changed(frame.main_view_cells) {
+            let horizon_changed = self
+                .key
+                .is_none_or(|(cell, lead, _)| (cell, lead) != (baked_cell, cells.lead));
+            self.key = Some(key);
+            self.remember_drawn(frame.main_view_cells);
+            self.recompute(
+                &DemandInputs {
+                    residency_set: cells.residency_set,
+                    baked_cell,
+                    lead: cells.lead,
+                    drawn: frame.main_view_cells,
+                    drawn_demand,
+                },
+                horizon_changed,
+            );
+        }
+        self.count_drawn();
+        self.demand_updated = true;
+        Ok(())
+    }
+
+    fn drawn_changed(&self, drawn: &VisibleCells) -> bool {
+        match (&self.last_drawn, drawn) {
+            (None, _) => true,
+            (Some(_), VisibleCells::DrawAll) => !self.last_draw_all,
+            (Some(last), VisibleCells::Culled(cells)) => self.last_draw_all || last != cells,
+        }
+    }
+
+    /// Keeps the drawn cells for the next comparison, reusing the buffer.
+    fn remember_drawn(&mut self, drawn: &VisibleCells) {
+        let last = self.last_drawn.get_or_insert_with(Vec::new);
+        last.clear();
+        self.last_draw_all = match drawn {
+            VisibleCells::DrawAll => true,
+            VisibleCells::Culled(cells) => {
+                last.extend_from_slice(cells);
+                false
+            }
+        };
+    }
+
+    fn recompute(&mut self, inputs: &DemandInputs<'_>, horizon_changed: bool) {
+        self.recomputes += 1;
+        self.scratch.gather(&self.tables, inputs);
+        for class in ReflectionProbeClass::ALL {
+            let demand = &mut self.demand[class];
+            let residency = &mut self.residency[class];
+            demand.rebuild(
+                &self.tables,
+                class,
+                &self.scratch,
+                inputs,
+                &residency.resident,
+            );
+            demand.admit(self.tables.slots(class));
+            if horizon_changed {
+                residency.suppressed.fill(false);
+            }
+            for &probe in &residency.resident_ids {
+                let left = &mut residency.left_demand_at[probe as usize];
+                if demand.directive(probe).is_some() {
+                    *left = None;
+                } else if left.is_none() {
+                    *left = Some(self.now);
+                }
+            }
+            let refused = demand.refused().count();
+            residency.counters.refused = refused as u32;
+            if refused > 0 && !residency.refusal_warned {
+                residency.refusal_warned = true;
+                let slots = self.tables.slots(class);
+                let cell = inputs.baked_cell;
+                let in_fit = demand
+                    .refused()
+                    .filter(|&probe| demand.directive(probe).is_some_and(|d| d.in_fit))
+                    .count();
+                if in_fit > 0 {
+                    log::warn!(
+                        "[Probe streaming] the {class} pool's {slots} slots cannot hold camera \
+                         cell {cell}'s fit set: {refused} probe(s) refused as misses, {in_fit} \
+                         of them in the fit set; the level's {class} bound is past its pool"
+                    );
+                } else {
+                    log::warn!(
+                        "[Probe streaming] the {class} pool's {slots} slots refuse {refused} \
+                         drawn probe(s) outside camera cell {cell}'s fit set; they draw unbound"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Stamps drawn probes' recency and, in play, counts misses: a drawn
+    /// probe of its class not resident. A world probe past the reflection
+    /// distance is not drawn at weight, so it never misses.
+    fn count_drawn(&mut self) {
+        let counting = !self.full_demand;
+        if counting {
+            self.miss_epoch = self.miss_epoch.wrapping_add(1);
+        }
+        for class in ReflectionProbeClass::ALL {
+            let residency = &mut self.residency[class];
+            let mut not_resident = 0u32;
+            for &probe in self.demand[class].drawn() {
+                let probe = probe as usize;
+                residency.last_drawn_at[probe] = self.now;
+                if !counting || residency.resident[probe] {
+                    continue;
+                }
+                not_resident += 1;
+                if residency.miss_epoch[probe] != self.miss_epoch.wrapping_sub(1) {
+                    residency.counters.misses += 1;
+                }
+                residency.miss_epoch[probe] = self.miss_epoch;
+            }
+            residency.counters.last_frame_drawn_not_resident = not_resident;
+        }
+    }
+
+    /// The class's read targets with their live drain class, for the
+    /// resource's target set: every admitted probe not yielded, resident or
+    /// not.
+    pub(crate) fn target_classes(
+        &self,
+        class: ReflectionProbeClass,
+    ) -> impl Iterator<Item = (u32, DrainClass)> + '_ {
+        self.demand[class]
+            .admitted()
+            .iter()
+            .filter_map(move |&probe| Some((probe, self.target(class, probe)?.drain_class)))
+    }
+
+    /// An admitted, unyielded probe's rank inputs; `None` for any other.
+    pub(crate) fn target(&self, class: ReflectionProbeClass, probe: u32) -> Option<ProbeTarget> {
+        let demand = &self.demand[class];
+        demand.admitted_at(probe)?;
+        if self.residency[class].suppressed[probe as usize] {
+            return None;
+        }
+        let directive = demand.directive(probe)?;
+        Some(ProbeTarget {
+            drain_class: directive.tier.drain_class()?,
+            priority: u32::from(directive.priority),
+            lead: directive.lead,
+        })
+    }
+
+    /// Targets still to read, in capacity order: what the session requests.
+    pub(crate) fn wanted(&self, class: ReflectionProbeClass) -> impl Iterator<Item = u32> + '_ {
+        let residency = &self.residency[class];
+        self.demand[class]
+            .admitted()
+            .iter()
+            .copied()
+            .filter(|&probe| {
+                !residency.resident[probe as usize] && !residency.suppressed[probe as usize]
+            })
+    }
+
+    pub(crate) fn is_resident(&self, class: ReflectionProbeClass, probe: u32) -> bool {
+        self.residency[class]
+            .resident
+            .get(probe as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn resident_count(&self, class: ReflectionProbeClass) -> usize {
+        self.residency[class].resident_ids.len()
+    }
+
+    /// The class's probe tier as of the latest recompute.
+    pub(crate) fn tier(&self, class: ReflectionProbeClass, probe: u32) -> Option<ProbeTier> {
+        self.demand[class]
+            .directive(probe)
+            .map(|directive| directive.tier)
+    }
+
+    /// Mandatory probes the pool refuses as misses, in capacity order.
+    pub(crate) fn refused(&self, class: ReflectionProbeClass) -> Vec<u32> {
+        self.demand[class].refused().collect()
+    }
+
+    /// The class's settle set, ascending: the presented pose's mandatory
+    /// probes, every drawn probe among them; world probes past the
+    /// reflection distance are never in it.
+    pub(crate) fn settle_set(&self, class: ReflectionProbeClass) -> Vec<u32> {
+        let demand = &self.demand[class];
+        let mut set: Vec<u32> = demand
+            .demanded()
+            .iter()
+            .copied()
+            .filter(|&probe| {
+                demand
+                    .directive(probe)
+                    .is_some_and(|d| d.tier.is_mandatory())
+            })
+            .collect();
+        set.sort_unstable();
+        set
+    }
+
+    /// Settle-set probes of both classes, resident or not; `None` before the
+    /// first update.
+    pub(crate) fn settle_set_size(&self) -> Option<usize> {
+        self.demand_updated.then(|| {
+            ReflectionProbeClass::ALL
+                .into_iter()
+                .map(|class| {
+                    let demand = &self.demand[class];
+                    demand
+                        .demanded()
+                        .iter()
+                        .filter(|&&probe| {
+                            demand
+                                .directive(probe)
+                                .is_some_and(|d| d.tier.is_mandatory())
+                        })
+                        .count()
+                })
+                .sum()
+        })
+    }
+
+    /// Settle-set probes not yet resident, both classes; `None` before the
+    /// first update. A probe its pool refuses counts as settled: it reveals
+    /// with the miss policy.
+    pub(crate) fn unsettled(&self) -> Option<usize> {
+        self.demand_updated.then(|| {
+            ReflectionProbeClass::ALL
+                .into_iter()
+                .map(|class| {
+                    let demand = &self.demand[class];
+                    demand
+                        .admitted()
+                        .iter()
+                        .filter(|&&probe| {
+                            demand
+                                .directive(probe)
+                                .is_some_and(|d| d.tier.is_mandatory())
+                                && !self.residency[class].resident[probe as usize]
+                        })
+                        .count()
+                })
+                .sum()
+        })
+    }
+
+    pub(crate) fn counters(&self, class: ReflectionProbeClass) -> ProbeResidencyCounters {
+        self.residency[class].counters
+    }
+
+    /// Demand recomputes since the controller was built.
+    pub(crate) fn recomputes(&self) -> u64 {
+        self.recomputes
+    }
+}
+
+/// A resident's hysteresis has run out at `now`.
+pub(super) fn hysteresis_expired(left_demand_at: Option<f64>, now: f64) -> bool {
+    left_demand_at.is_some_and(|left| now - left >= PROBE_HYSTERESIS_SECONDS)
+}

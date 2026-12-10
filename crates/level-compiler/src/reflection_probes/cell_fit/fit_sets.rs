@@ -3,6 +3,7 @@
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::cells::CellsSection;
+use postretro_level_format::reflection_probes::reflects_within;
 
 use super::super::placement::PlacedProbe;
 use super::face_bounds::{FaceBounds, world_face_bounds};
@@ -40,10 +41,7 @@ impl FitProbe {
     fn reflects_within(&self, cell: &FaceBounds, distance: Option<f32>) -> bool {
         match distance {
             None => self.binds_world(),
-            Some(d) => self
-                .world_faces
-                .iter()
-                .any(|face| cell.distance_to(face) <= d),
+            Some(d) => reflects_within(cell, &self.world_faces, d),
         }
     }
 }

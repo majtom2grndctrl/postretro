@@ -111,6 +111,13 @@ pub(super) struct ReflectionProbeResidencyReportJson {
     /// pose: they draw unbound. Absent where probes do not stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refused_probes: Option<usize>,
+    /// Drawn world probes the streamed pools never demanded because the
+    /// captured pose has no camera cell (solid or exterior): they draw
+    /// unbound where all-resident draws them, so stream/all-resident probe
+    /// parity holds only for poses inside a camera cell. Absent where probes
+    /// do not stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    undemanded_without_cell: Option<usize>,
 }
 
 /// One class pool at the captured instant.
@@ -158,6 +165,7 @@ impl ReflectionProbeResidencyReportJson {
                 .collect(),
             index_stream_bytes,
             refused_probes: preload.refused(),
+            undemanded_without_cell: preload.undemanded_without_cell(),
         }
     }
 }

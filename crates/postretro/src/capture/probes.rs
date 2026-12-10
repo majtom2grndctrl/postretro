@@ -25,6 +25,14 @@ impl CaptureProbeResidency {
     pub(super) fn refused(&self) -> Option<usize> {
         self.streamed.map(|summary| summary.total_refused())
     }
+
+    /// Drawn world probes left undemanded because the captured pose has no
+    /// camera cell (solid or exterior), which draw unbound; `None` where
+    /// probes do not stream. Stream/all-resident probe parity holds only for
+    /// poses inside a camera cell.
+    pub(super) fn undemanded_without_cell(&self) -> Option<usize> {
+        self.streamed.map(|summary| summary.undemanded_without_cell)
+    }
 }
 
 /// Make the captured view's probes resident before any captured frame, as

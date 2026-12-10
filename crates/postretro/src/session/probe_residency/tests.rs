@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use log::Level;
 use postretro_level_format::SectionId;
 use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
 use postretro_level_loader::LevelWorld;
@@ -419,7 +420,8 @@ fn a_refused_renderer_drain_rolls_back_and_repeated_refusals_decline() {
 
 // Regression: an install whose record was missing was skipped while the
 // controller kept it resident, so no slot held it and it was never read
-// again. It is taken back and read again once its record is there.
+// again. It is taken back and read again once its record is there. The
+// take-back repeats on every drain that meets one but warns once.
 #[test]
 fn an_install_with_no_record_is_taken_back_and_read_again() {
     let capture = LogCapture::start();
@@ -431,6 +433,12 @@ fn an_install_with_no_record_is_taken_back_and_read_again() {
             .iter()
             .any(|record| record.message.contains("has no record"))
     });
+    // A drain parks only with work: here, installs that again find no record.
+    let drains = harness.pools.drains;
+    harness.run_until(2, true, "two more drains with no record", |h| {
+        h.pools.drains >= drains + 2
+    });
+    capture.assert_logged_once(Level::Warn, "has no record; its install is taken back");
     assert!(harness.resident().is_empty(), "{:?}", harness.resident());
     assert!(harness.pools.resident(Water).is_empty());
     harness.hide_records = false;

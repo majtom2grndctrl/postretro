@@ -13,11 +13,12 @@ Every worker brief carries `ip-check.md` §Invariants verbatim, and review check
 ### Where things stand
 - Tasks 1–10 are built and committed. Task 11's review loop is running.
   - Review round 1: nine reviewers. Fixes are in 77663c762 (logic), e11986d65 (mover goldens recaptured) and 9b48c8219 (comments, changelog, dead code).
-  - Review round 2: one solo reviewer on those fix commits. No must-fix. Its findings below are NOT yet fixed.
+  - Review round 2: one solo reviewer on those fix commits. No must-fix. Its findings below are fixed in the commit after 69c80ba5b: B1 counts drawn world probes undemanded without a camera cell (warn once; capture report `undemanded_without_cell`), B2 gives the no-cell warnings their own flag, B4 removes the read counters and gates the miss/yield counting to tests (a capture's preload never counts misses, so a report field would always read 0), B5 warns once.
+  - Full preflight after round 1 (before the round-2 fixes): fmt, clippy, release, crate graph and both reducers pass; tests 20,407 passed, 1 failed: `telemetry_run::an_engine_run_writes_the_sink_and_brackets_its_exit` hit its 30 s exit timeout under full-suite load and passes alone (2/2).
 - A full preflight was running at the time of writing. Script: `/private/tmp/claude-501/s/352286250511/scratchpad/preflight.sh`; its summary is in `…/scratchpad/preflight/summary.txt`, and each step writes `<step>.txt`. fmt and clippy had passed; test (`--no-fail-fast`), release, crate-graph and the reducers were pending. The scratchpad can vanish on reboot, so rerun if it is gone.
 - Then: fix round 2 → rerun focused tests and the full gate → add a result column to the AC-to-proof table → Task 12 measurements and manual handoff → report and wait for "land the plane".
 
-### Round-2 findings to fix
+### Round-2 findings (fixed)
 - 🟡 **B1.** When a session or capture starts outside any camera cell (exterior or solid, no held cell yet), `probe_streaming/controller.rs` `update` gives `baked_cell = None`. `demand.rs` `ClassDemand::rebuild` then skips EVERY world probe, drawn ones included.
   - Effect: an exterior capture pose draws glossy faces unbound in stream mode, while all-resident draws them, and nothing reports it. Before fix 7 this case over-demanded from the exterior cell's huge box.
   - Using the camera point is forbidden (IP invariant 4).

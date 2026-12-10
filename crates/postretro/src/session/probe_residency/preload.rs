@@ -31,6 +31,11 @@ pub(crate) struct ProbePreloadSummary {
     /// Drawn probes the pool refused for capacity: they draw unbound, the
     /// miss policy, and the capture report names them.
     pub(crate) refused: PerClass<usize>,
+    /// Drawn world probes left undemanded because the view has no camera
+    /// cell yet (a solid or exterior pose): they draw unbound where
+    /// all-resident draws them, so stream/all-resident probe parity holds
+    /// only for poses inside a camera cell.
+    pub(crate) undemanded_without_cell: usize,
 }
 
 impl ProbePreloadSummary {
@@ -62,7 +67,10 @@ pub(crate) fn preload_probes(
         .update(frame, 0.0)
         .map_err(anyhow::Error::new)
         .context("[Probe streaming] capture preload demand")?;
-    let mut summary = ProbePreloadSummary::default();
+    let mut summary = ProbePreloadSummary {
+        undemanded_without_cell: controller.undemanded_without_cell(),
+        ..ProbePreloadSummary::default()
+    };
     let mut classes = Vec::new();
     for class in ReflectionProbeClass::ALL {
         summary.slots[class] = controller.tables().slots(class);

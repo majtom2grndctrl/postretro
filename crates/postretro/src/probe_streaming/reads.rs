@@ -65,16 +65,6 @@ pub(crate) fn key_of(class: ReflectionProbeClass, probe: u32) -> u32 {
     probe_read_key(probe, class == ReflectionProbeClass::World)
 }
 
-/// Counters across the session's life.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ProbeReadCounters {
-    pub(crate) requested: u64,
-    pub(crate) failed: u64,
-    /// Completions or ready records dropped because their probe left the
-    /// targets or was already resident.
-    pub(crate) dropped: u64,
-}
-
 /// The session's reads. Every record in flight or ready holds one permit
 /// until a drain installs it or it is dropped, so permits bound the tile
 /// bytes in hand: at most [`super::MAX_PROBE_STREAM_PERMITS`] records.
@@ -89,7 +79,6 @@ pub(crate) struct ProbeReads {
     permits: usize,
     identity: ReadIdentity,
     failure_warned: bool,
-    counters: ProbeReadCounters,
 }
 
 impl ProbeReads {
@@ -112,7 +101,6 @@ impl ProbeReads {
             permits: 0,
             identity,
             failure_warned: false,
-            counters: ProbeReadCounters::default(),
         }
     }
 
@@ -173,11 +161,9 @@ impl ProbeReads {
                 });
             }
             ProbeReadResult::Read { .. } | ProbeReadResult::Cancelled => {
-                self.counters.dropped += 1;
                 self.release(key);
             }
             ProbeReadResult::Failed(error) => {
-                self.counters.failed += 1;
                 self.failures[key as usize] = self.failures[key as usize].saturating_add(1);
                 if !self.failure_warned {
                     self.failure_warned = true;
@@ -218,7 +204,6 @@ impl ProbeReads {
                 }
                 None => {
                     let key = self.ready.swap_remove(index).key;
-                    self.counters.dropped += 1;
                     self.release(key);
                 }
             }
@@ -283,7 +268,6 @@ impl ProbeReads {
                     })?;
                     self.phase[key as usize] = Phase::InFlight;
                     self.permits += 1;
-                    self.counters.requested += 1;
                 }
             }
         }

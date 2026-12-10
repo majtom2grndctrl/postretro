@@ -35,6 +35,9 @@ pub(crate) struct ProbeTarget {
 }
 
 /// Per class; cumulative since the controller was built except the gauges.
+/// Test-only: no build reads them, and capture's preload runs under full
+/// demand with no later drain, so its misses and yields are always 0.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ProbeResidencyCounters {
     pub(crate) installs: u64,
@@ -65,8 +68,14 @@ pub(super) struct ClassResidency {
     /// until the camera cell or L changes, so they cannot thrash. A recompute
     /// that makes one mandatory clears it.
     pub(super) suppressed: Vec<bool>,
+    #[cfg(test)]
     miss_epoch: Vec<u32>,
+    /// A camera cell's refusal has been logged.
     refusal_warned: bool,
+    /// What no camera cell yet (solid or exterior) costs has been logged:
+    /// apart from `refusal_warned`, so a later cell's overflow still logs.
+    no_cell_warned: bool,
+    #[cfg(test)]
     pub(super) counters: ProbeResidencyCounters,
     /// The latest drain's evictions, each with when it had left demand, so a
     /// renderer drain that fails restores them exactly.
@@ -81,8 +90,11 @@ impl ClassResidency {
             left_demand_at: vec![None; probe_count],
             last_drawn_at: vec![f64::NEG_INFINITY; probe_count],
             suppressed: vec![false; probe_count],
+            #[cfg(test)]
             miss_epoch: vec![0; probe_count],
             refusal_warned: false,
+            no_cell_warned: false,
+            #[cfg(test)]
             counters: ProbeResidencyCounters::default(),
             last_evicted: Vec::new(),
         }
@@ -107,9 +119,11 @@ pub(crate) struct ProbeResidencyController {
     /// the first, an empty list for `DrawAll` with `last_draw_all` set.
     last_drawn: Option<Vec<u32>>,
     last_draw_all: bool,
+    #[cfg(test)]
     recomputes: u64,
     pub(super) now: f64,
     last_time: Option<f64>,
+    #[cfg(test)]
     miss_epoch: u32,
     full_demand: bool,
     demand_updated: bool,
@@ -132,11 +146,13 @@ impl ProbeResidencyController {
             key: None,
             last_drawn: None,
             last_draw_all: false,
+            #[cfg(test)]
             recomputes: 0,
             now: 0.0,
             last_time: None,
             // Per-probe epochs start at 0, so a first miss never reads as
             // continuing an episode from the epoch before.
+            #[cfg(test)]
             miss_epoch: 1,
             full_demand: false,
             demand_updated: false,
@@ -188,6 +204,7 @@ impl ProbeResidencyController {
         let path = cells.path_demand();
         if path == PathDemand::Hold {
             // An empty world draws nothing and reads nothing.
+            #[cfg(test)]
             for class in ReflectionProbeClass::ALL {
                 self.residency[class].counters.last_frame_drawn_not_resident = 0;
             }
@@ -230,7 +247,7 @@ impl ProbeResidencyController {
                 horizon_changed,
             );
         }
-        self.count_drawn();
+        self.stamp_drawn();
         self.demand_updated = true;
         Ok(())
     }
@@ -257,7 +274,10 @@ impl ProbeResidencyController {
     }
 
     fn recompute(&mut self, inputs: &DemandInputs<'_>, horizon_changed: bool) {
-        self.recomputes += 1;
+        #[cfg(test)]
+        {
+            self.recomputes += 1;
+        }
         self.scratch.gather(&self.tables, inputs);
         for class in ReflectionProbeClass::ALL {
             let demand = &mut self.demand[class];
@@ -293,20 +313,40 @@ impl ProbeResidencyController {
                 }
             }
             let refused = demand.refused().count();
-            residency.counters.refused = refused as u32;
+            #[cfg(test)]
+            {
+                residency.counters.refused = refused as u32;
+            }
+            let slots = self.tables.slots(class);
+            let Some(cell) = inputs.baked_cell else {
+                // No camera cell's fit set is in force, so the bound is not
+                // what overflowed; and with no cell's bounds for the
+                // reflection distance, no world probe is demanded (never the
+                // camera point). Water refuses or world goes undemanded,
+                // never both in one class.
+                let undemanded = demand.undemanded_without_cell();
+                if (refused > 0 || undemanded > 0) && !residency.no_cell_warned {
+                    residency.no_cell_warned = true;
+                    if refused > 0 {
+                        log::warn!(
+                            "[Probe streaming] with no camera cell yet (solid or exterior), the \
+                             {class} pool's {slots} slots refuse {refused} probe(s); they draw \
+                             unbound"
+                        );
+                    }
+                    if undemanded > 0 {
+                        log::warn!(
+                            "[Probe streaming] with no camera cell yet (solid or exterior), \
+                             {undemanded} drawn {class} probe(s) are not demanded: the \
+                             reflection distance needs a camera cell's bounds, so they draw \
+                             unbound until the camera enters a cell"
+                        );
+                    }
+                }
+                continue;
+            };
             if refused > 0 && !residency.refusal_warned {
                 residency.refusal_warned = true;
-                let slots = self.tables.slots(class);
-                let Some(cell) = inputs.baked_cell else {
-                    // No camera cell's fit set is in force, so the bound is
-                    // not what overflowed.
-                    log::warn!(
-                        "[Probe streaming] with no camera cell yet (solid or exterior), the \
-                         {class} pool's {slots} slots refuse {refused} probe(s); they draw \
-                         unbound"
-                    );
-                    continue;
-                };
                 let in_fit = demand
                     .refused()
                     .filter(|&probe| demand.directive(probe).is_some_and(|d| d.in_fit))
@@ -327,10 +367,23 @@ impl ProbeResidencyController {
         }
     }
 
-    /// Stamps drawn probes' recency and, in play, counts misses: a drawn
-    /// probe of its class not resident. A world probe past the reflection
-    /// distance is not drawn at weight, so it never misses.
-    fn count_drawn(&mut self) {
+    /// Stamps drawn probes' recency for eviction order.
+    fn stamp_drawn(&mut self) {
+        for class in ReflectionProbeClass::ALL {
+            let residency = &mut self.residency[class];
+            for &probe in self.demand[class].drawn() {
+                residency.last_drawn_at[probe as usize] = self.now;
+            }
+        }
+        #[cfg(test)]
+        self.count_misses();
+    }
+
+    /// In play, counts misses: a drawn probe of its class not resident. A
+    /// world probe past the reflection distance is not drawn at weight, so
+    /// it never misses.
+    #[cfg(test)]
+    fn count_misses(&mut self) {
         let counting = !self.full_demand;
         if counting {
             self.miss_epoch = self.miss_epoch.wrapping_add(1);
@@ -340,7 +393,6 @@ impl ProbeResidencyController {
             let mut not_resident = 0u32;
             for &probe in self.demand[class].drawn() {
                 let probe = probe as usize;
-                residency.last_drawn_at[probe] = self.now;
                 if !counting || residency.resident[probe] {
                     continue;
                 }
@@ -485,6 +537,15 @@ impl ProbeResidencyController {
                 })
                 .sum()
         })
+    }
+
+    /// Drawn world probes the latest recompute left undemanded because no
+    /// camera cell was in force yet (a first frame in a solid or exterior
+    /// cell): they draw unbound, where all-resident draws them. So stream and
+    /// all-resident probe parity holds only for poses inside a camera cell.
+    #[cfg(any(test, feature = "capture"))]
+    pub(crate) fn undemanded_without_cell(&self) -> usize {
+        self.demand[ReflectionProbeClass::World].undemanded_without_cell()
     }
 
     #[cfg(test)]

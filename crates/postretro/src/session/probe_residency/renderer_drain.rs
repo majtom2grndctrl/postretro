@@ -73,10 +73,13 @@ impl ProbeStreamingSession {
                     let Some(stored) = records.get(probe as usize) else {
                         // The controller committed it resident; no slot
                         // will hold it, so it returns to non-resident.
-                        log::warn!(
-                            "[Probe streaming] {class} probe {probe} has no record; its \
-                             install is taken back"
-                        );
+                        if !self.missing_record_warned {
+                            self.missing_record_warned = true;
+                            log::warn!(
+                                "[Probe streaming] {class} probe {probe} has no record; its \
+                                 install is taken back (warned once per level)"
+                            );
+                        }
                         self.controller.roll_back_installs(class, &[probe]);
                         continue;
                     };

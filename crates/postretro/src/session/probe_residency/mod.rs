@@ -79,6 +79,9 @@ pub(crate) struct ProbeStreamingSession {
     awaiting_renderer: Option<PendingProbeDrain>,
     rolled_back_drains: u64,
     consecutive_rolled_back_drains: u32,
+    /// An install with no record has been logged: it is taken back on every
+    /// drain that meets one, but warns once per session.
+    missing_record_warned: bool,
     /// The level declined probe streaming while the issuer still delivers
     /// into this session: it stays parked, inert, for the rest of the level.
     declined: bool,
@@ -146,6 +149,7 @@ impl ProbeStreamingSession {
             awaiting_renderer: None,
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
+            missing_record_warned: false,
             declined: false,
         })
     }

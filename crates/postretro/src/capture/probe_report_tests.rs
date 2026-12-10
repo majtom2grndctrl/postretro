@@ -50,7 +50,8 @@ fn streamed_report() -> ReflectionProbeResidencyReport {
 }
 
 // A streamed capture names its refused probes, per pool
-// and in all, beside each pool's slots, resident count and bound; the
+// and in all, beside each pool's slots, resident count and bound, and the
+// drawn world probes a pose outside any camera cell leaves undemanded; the
 // level-id streams appear with their bytes, outside the total.
 #[test]
 fn a_streamed_capture_reports_pools_refused_probes_and_index_streams() {
@@ -73,6 +74,7 @@ fn a_streamed_capture_reports_pools_refused_probes_and_index_streams() {
                 world: 110,
             },
             refused: PerClass { water: 0, world: 7 },
+            undemanded_without_cell: 3,
         }),
     };
     let json = serde_json::to_value(ReflectionProbeResidencyReportJson::new(
@@ -83,6 +85,7 @@ fn a_streamed_capture_reports_pools_refused_probes_and_index_streams() {
     assert_eq!(json["mode"], "stream");
     assert_eq!(json["total_bytes"], 1000);
     assert_eq!(json["refused_probes"], 7);
+    assert_eq!(json["undemanded_without_cell"], 3);
     assert_eq!(json["index_stream_bytes"], 440);
     assert_eq!(json["index_streams"][1]["name"], "probe_world_index");
     let world = &json["pools"][1];
@@ -109,5 +112,6 @@ fn a_streamed_capture_reports_pools_refused_probes_and_index_streams() {
     ))
     .unwrap();
     assert!(resident.get("refused_probes").is_none());
+    assert!(resident.get("undemanded_without_cell").is_none());
     assert!(resident["pools"][1].get("refused").is_none());
 }

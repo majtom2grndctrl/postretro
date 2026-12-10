@@ -502,6 +502,10 @@ fn misses_count_drawn_probes_not_resident_once_per_episode_in_play() {
 // box spanning the map, and the refusal warning blamed the level's bound.
 // Before any camera cell with a set, water demands pins and world nothing;
 // once one is held, a later exterior frame keeps it.
+//
+// Regressions: the drawn world probes that gap leaves undemanded were
+// counted nowhere, and the no-cell warning spent the refusal warning's flag,
+// so a later camera cell's fit-set overflow never logged its bound.
 #[test]
 fn a_first_exterior_frame_demands_water_pins_only_and_blames_no_bound() {
     let capture = LogCapture::start();
@@ -530,16 +534,40 @@ fn a_first_exterior_frame_demands_water_pins_only_and_blames_no_bound() {
     assert_eq!(controller.tier(WORLD, 0), None);
     assert_eq!(controller.tier(WORLD, 4), None);
     assert_eq!(controller.refused(WATER), [3]);
+    // World probe 0 is drawn in cell 3 and left undemanded.
+    assert_eq!(controller.undemanded_without_cell(), 1);
+    // A recompute still with no cell (more drawn cells) recounts, warns no
+    // more.
+    let mut wider = view(3, &[0, 3]);
+    wider.path = postretro_visibility::VisibilityPath::ExteriorCellFallback;
+    step(&mut controller, &set, &wider, 0.5);
+    assert_eq!(controller.undemanded_without_cell(), 2);
     capture.assert_logged_once(
         Level::Warn,
         "[Probe streaming] with no camera cell yet (solid or exterior), the water pool's 2 \
          slots refuse 1 probe(s)",
     );
+    capture.assert_logged_once(
+        Level::Warn,
+        "[Probe streaming] with no camera cell yet (solid or exterior), 1 drawn world probe(s) \
+         are not demanded",
+    );
+    capture.assert_not_logged(Level::Warn, "2 drawn world probe(s) are not demanded");
     capture.assert_not_logged(Level::Warn, "bound is past its pool");
 
-    // A real camera cell, then the exterior again: cell 0 stays in force.
+    // A real camera cell, whose water fit set (the three pinned probes)
+    // overflows two slots: the bound warning still logs, and nothing is
+    // undemanded for want of a cell. Then the exterior again: cell 0 stays in
+    // force.
     step(&mut controller, &set, &view(0, &[0]), 1.0);
+    assert_eq!(controller.undemanded_without_cell(), 0);
+    capture.assert_logged_once(
+        Level::Warn,
+        "camera cell 0's fit set: 1 probe(s) refused as misses, 1 of them in the fit set; the \
+         level's water bound is past its pool",
+    );
     step(&mut controller, &set, &exterior, 2.0);
+    assert_eq!(controller.undemanded_without_cell(), 0);
     assert_eq!(controller.tier(WORLD, 0), Some(ProbeTier::Pinned));
     assert_eq!(controller.tier(WORLD, 4), Some(ProbeTier::Lead));
 }

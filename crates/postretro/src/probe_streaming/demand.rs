@@ -197,6 +197,9 @@ pub(crate) struct ClassDemand {
     /// Probes of the class in drawn cells, ascending; world probes only where
     /// they reflect from the camera cell.
     drawn: Vec<u32>,
+    /// Drawn world probes the latest recompute left undemanded because no
+    /// camera cell's bounds were in force; 0 for water and inside a cell.
+    undemanded_without_cell: usize,
 }
 
 const NOT_ADMITTED: u32 = u32::MAX;
@@ -212,8 +215,9 @@ impl ClassDemand {
 
     /// Rebuilds from `scratch`'s gathered facts. A world probe reflecting not
     /// from the baked cell, or with no baked cell, is never demanded, drawn or
-    /// not. `resident` is the
-    /// class's residency, read only to hold drawn residents.
+    /// not: the reflection distance needs the camera cell's bounds, never the
+    /// camera point. Drawn ones skipped for want of a cell are counted.
+    /// `resident` is the class's residency, read only to hold drawn residents.
     pub(crate) fn rebuild(
         &mut self,
         tables: &ProbeLevelTables,
@@ -229,16 +233,21 @@ impl ClassDemand {
         self.demanded.clear();
         self.order.clear();
         self.drawn.clear();
+        self.undemanded_without_cell = 0;
         for &probe in &scratch.touched {
-            if !tables.in_class(probe, class)
-                || (class == ReflectionProbeClass::World
-                    && !inputs
-                        .baked_cell
-                        .is_some_and(|cell| tables.reflects_from(probe, cell)))
-            {
+            if !tables.in_class(probe, class) {
                 continue;
             }
             let facts = scratch.facts[probe as usize];
+            if class == ReflectionProbeClass::World {
+                let Some(cell) = inputs.baked_cell else {
+                    self.undemanded_without_cell += usize::from(facts.drawn);
+                    continue;
+                };
+                if !tables.reflects_from(probe, cell) {
+                    continue;
+                }
+            }
             if facts.drawn {
                 self.drawn.push(probe);
             }
@@ -324,5 +333,11 @@ impl ClassDemand {
 
     pub(crate) fn drawn(&self) -> &[u32] {
         &self.drawn
+    }
+
+    /// Drawn world probes left undemanded for want of a camera cell: they
+    /// draw unbound.
+    pub(crate) fn undemanded_without_cell(&self) -> usize {
+        self.undemanded_without_cell
     }
 }

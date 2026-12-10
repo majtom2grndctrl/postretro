@@ -121,11 +121,14 @@ impl ProbeResidencyController {
         for &probe in &plan.yielded {
             residency.suppressed[probe as usize] = true;
         }
-        let counters = &mut residency.counters;
-        counters.installs += plan.install.len() as u64;
-        counters.evictions += plan.evict.len() as u64;
-        counters.dropped += plan.dropped.len() as u64;
-        counters.yielded += plan.yielded.len() as u64;
+        #[cfg(test)]
+        {
+            let counters = &mut residency.counters;
+            counters.installs += plan.install.len() as u64;
+            counters.evictions += plan.evict.len() as u64;
+            counters.dropped += plan.dropped.len() as u64;
+            counters.yielded += plan.yielded.len() as u64;
+        }
     }
 
     /// Takes back `class`'s latest plan, which the renderer refused whole:
@@ -143,7 +146,10 @@ impl ProbeResidencyController {
             if let Err(at) = residency.resident_ids.binary_search(&probe) {
                 residency.resident_ids.insert(at, probe);
             }
-            residency.counters.evictions -= 1;
+            #[cfg(test)]
+            {
+                residency.counters.evictions -= 1;
+            }
         }
         for &probe in &plan.yielded {
             residency.suppressed[probe as usize] = false;
@@ -162,7 +168,10 @@ impl ProbeResidencyController {
             if let Ok(at) = residency.resident_ids.binary_search(&probe) {
                 residency.resident_ids.remove(at);
             }
-            residency.counters.installs -= 1;
+            #[cfg(test)]
+            {
+                residency.counters.installs -= 1;
+            }
         }
     }
 

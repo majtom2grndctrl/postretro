@@ -207,6 +207,58 @@ Final gate at 1196ff77c: fmt, clippy (default and `dev-tools,capture` all target
 
 All tasks run sequentially on the feature branch (Corrections, Path order).
 
+## Measurements (Task 12, Mac, at 1196ff77c)
+
+Intel Mac, 5300M, 14 jobs. Byte figures come from the capture report's probe block, which matches the load log line. Scripts and outputs are in `/private/tmp/claude-501/s/352286250511/scratchpad/measure/`, which is session scratch.
+
+### Probe family bytes
+| Map | Tile | Mode | World pool | Water pool | Tables (world + water) | Maps | Total probe rows | Build Summary pool line equals the runtime pool |
+|---|---|---|---|---|---|---|---|---|
+| mini-glossy (532 world) | 128 | stream: 110 slots | 1.53 MB | 10 B | 123 KB | 8.5 KB | 1.66 MB | yes |
+| mini-glossy | 128 | all-resident: 532 | 7.26 MB | 10 B | 265 KB | 8.5 KB | 7.53 MB | — |
+| mini-glossy | 512 | stream | 24.47 MB | 10 B | 123 KB | 8.5 KB | 24.60 MB | yes |
+| mini-glossy | 512 | all-resident | 116.21 MB | 10 B | 265 KB | 8.5 KB | 116.49 MB | — |
+| env-volumes (696 water) | 128 | stream: 127 slots | — | 6.24 MB | 86 KB | 11 KB | 6.34 MB | yes |
+| env-volumes | 512 | stream | — | 99.88 MB | 86 KB | 11 KB | 99.97 MB | yes |
+
+- Streaming cuts the world pool's bytes 4.75× on mini-glossy. env-volumes has no all-resident figure: 696 water probes are past the 256 ceiling, so a request for all-resident streams, by design.
+- Index streams sit outside the total: `probe_world_index` 27 KB, `probe_fluid_index` 410 KB.
+- Per-probe record: world 13,648 B at 128 and 218,448 B at 512; water 49,152 B and 786,432 B.
+- Distance tiles (R16F) weigh 1.5× the colour bytes for world and 2× for water.
+- A class with no probes still carries its table at the ceiling (water: 86 KB) and its own slot map.
+
+### Per-drain install bytes and drain time
+Nothing reports probe drain time or bytes per drain: there is no CPU scope around the probe drain, and the playback `RowDrain` has only lightmap and SH columns. The figures below come from the heavy walk's CPU pool stand-in, which uses the real issuer and drain budget.
+
+| Map | Tile | Installs | Mean bytes per frame | Max per drain | Settle wall |
+|---|---|---|---|---|---|
+| mini-glossy | 128 | settle 75 in 10 frames; walk 47 in 5 | about 102 KB settle, 128 KB walk | 218 KB (16 permits × record) | 22 ms (including a 1 ms test sleep per frame) |
+| mini-glossy | 512 | settle 75 in 18; walk 47 in 10 | about 0.91 MB / 1.03 MB | 3.50 MB | 28 ms |
+| env-volumes | 128 / 512 | no harness (the heavy test asserts world only) | — | settle 0.79 / 12.58 MB; play is held to 7.86 MB by the 8 MiB budget | — |
+
+Session-side CPU is at most about 1.2–1.6 ms per frame, and the renderer upload is not included. A per-drain median needs a probe-drain timing scope that does not exist yet (owner decides).
+
+### Probe stage time, default tile, census caches
+| Map | Probes | Cold probe stage | Warm probe stage | Build wall cold / warm |
+|---|---|---|---|---|
+| stress-env-volumes | 696 water | 32.8 s | 2.5 s | 155.5 / 104.5 s |
+| stress-warren-mini-glossy | 532 world | 17.8 s | 1.3 s | 31.3 / 13.3 s |
+| stress-warren-lit-glossy | 1414 world | 54.7 s | 4.6 s | 88.6 / 30.3 s |
+| private showcase | 26 water + 1904 world | 87.5 s | 8.5 s | 147.2 / 63.8 s |
+| private kit_gallery_low | 426 world | 20.5 s | 4.3 s | 48.8 / 26.0 s |
+
+- Each warm PRL was byte-identical to its cold one.
+- World bounds came out at 88, 63, 136 and 538, matching the census at 24 m.
+- At 512 the probe stage took 328 s (mini-glossy) and 528 s (env-volumes), untimed.
+- On warm env-volumes, about 100 s is spent outside the probe stage, and showcase parses for about 22 s on every build. Both are outside this brief.
+
+### Noticed, for the owner
+- In the capture path, an all-resident request that falls back to stream prints no warning; the report just says `mode: stream`. The play session warns (AC 33).
+
+### Outstanding
+- 1660 Super fluid-pass and overlay GPU-time delta, stream against all-resident (Windows, `POSTRETRO_GPU_TIMING=1`).
+- 5300M Metal System Trace (owner).
+
 ## Census (Task 1)
 
 Runner: `POSTRETRO_PROBE_FIT_CENSUS_MAPS=<abs.map,…> nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored probe_fit_census --nocapture --test-threads=1` (optional `POSTRETRO_PROBE_FIT_CENSUS_WORK` keeps caches). It builds with `--glossy-reflections` and an unlimited cap, and stops the probe stage after placement.

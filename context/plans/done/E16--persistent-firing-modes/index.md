@@ -49,7 +49,7 @@ import { activation, attackMode, becomes, defineAttack, defineAttackMode, define
 import { corrosive, shock } from "./damage-types"; // defineDamageType handles the mod lists
 
 const shot = activation.shot();
-const wait = activation.wait;
+const pause = activation.wait;
 
 // Shared across weapons, named by binding. Luau passes the name: defineAttackMode("burst", { … }).
 // Identity is the handle; index is the position in a weapon's `modes`.
@@ -74,7 +74,7 @@ export const elementalRifle = defineEntity({
 export const semi = defineAttackMode({ label: "SEMI" }); // the weapon's own lanes
 export const burst = defineAttackMode({
   label: "BURST",
-  primary: { trigger: "press", recoveryMs: 400, steps: [shot, wait(60), shot, wait(60), shot] },
+  primary: { trigger: "press", recoveryMs: 400, steps: [shot, pause(60), shot, pause(60), shot] },
 });
 export const auto = defineAttackMode({ label: "AUTO", primary: { trigger: "hold", recoveryMs: 90, steps: [shot] } });
 export const bolt = defineAttackMode({

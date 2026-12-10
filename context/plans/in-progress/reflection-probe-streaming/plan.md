@@ -42,6 +42,7 @@ Every worker brief carries `ip-check.md` §Invariants verbatim, and review check
   - On the probe frame fixture the renderer's FIRST level install draws 752 px differently from later installs, on both paths. It predates this branch; tests warm up with one install.
   - `uploads::tests::two_frames_in_flight_reach_a_bounded_staging_steady_state` is load-flaky in the full suite and passes alone (3/3).
   - The windowed `telemetry_run` tests time out while the display sleeps.
+  - The mover goldens have always been Mac-only: closet low cold fails on Windows at d1c68c7bd, so the whole-PRL hash differs by platform in sections this branch does not touch. Windows also has path-separator allowlist bugs in three gate tests (`no_prl_writer_reads_ray_records`, `probe_tile_constant_gate`, xtask `mover_shot_gates`).
   - The W14 heavy test's `assert_ne!` was removed, because its fixture's step never changed the smallest probe (fails on main too).
   - `playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu` needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`, which this Mac lacks.
 
@@ -286,9 +287,9 @@ Session-side CPU is at most about 1.2–1.6 ms per frame, and the renderer uploa
 | forward | 2.2831 / 2.2929 | 2.2856 / 2.2909 | 3.3430 / 3.3506 | 3.3441 / 3.3571 |
 
   No fluid pass shows a stream-vs-all-resident delta on either backend; every difference is 0.001 ms or less.
-- **Windows full test run at 9fb80af9e:** 20,386 passed, 9 failed, 187 ignored. Two of the failures are this branch's:
+- **Windows full test run at 9fb80af9e:** 20,386 passed, 9 failed, 187 ignored. One failure is this branch's (the ledger row); the golden failure is pre-existing:
   - `renderer_allocations_all_have_ledger_rows`: the glossy floor's "Empty Slot Map" buffer has no live ledger row. That test skips on Metal, which gives no allocator report, so the Mac never ran it. To fix.
-  - `mover_sections_match_parent_goldens`, closet low cold: the Windows hash differs from the v4 golden recaptured on the Mac. Under investigation for cross-platform probe-encode determinism.
+  - `mover_sections_match_parent_goldens` (closet low cold) fails, but not because of this branch: it fails the same way on Windows at d1c68c7bd. The mover goldens have always been Mac-only, which is a question for main. On Windows this branch moves id 54 alone (v3 `bbe1fc42…` → v4 `e9098a97…`), and every other section keeps its digest, matching the Mac A/B.
   - The other seven are pre-existing or environmental: path-separator allowlists in three gate tests, a TrenchBroom-running check, the Windows README variant, and a 6-ULP specular float compare.
 
 ### Outstanding

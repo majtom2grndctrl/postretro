@@ -156,6 +156,12 @@ Owner rulings of 2026-12-09, adding weapon switching to this brief (goal: compan
 - A switch takes the weapon's `lowerMs` and `raiseMs`, with an optional clip; the hand swaps at the clip's `swap` event, else at the lower/raise boundary.
 - Drafter's choices, for the owner's API review: a set's `wield` key, defaulting to the first listed weapon; an archetype without `equipment` may name only one attack weapon, since nothing would say which is in hand; graph checks run per wielded weapon. Precedents: `ActionVerb` has one variant (`Attack`); `WeaponDescriptor` carries `lower_ms` and `raise_ms`; pawn mounts already swap at a switch (`entity_model.md` §2, Weapon mounts); the passive update covers holstered instances (§2). Re-validation is due: this swaps a shape earlier rounds rejected.
 
+Owner rulings of 2026-12-10 on the `/validate-plan` Reshape of 2026-12-09 (narrow: placement of the switch, not its shape):
+- Switching runs on the shared weapon state machine (`entity_model.md` §2, Weapon state; `done/E16--wieldable-switching-inventory/`), not a separate NPC clock. The swap is the lower's named ending. This answers the delegated mid-switch retarget question with the machine's existing rows, and corrects the brief's unwitting divergence from "Timed weapon states live in one component-level state machine". The one reason left against `Inventory` is registry cost.
+- Built-in weapons (a mount entry with `muzzleSocket` and no `attachments`) are always ready and never wielded or holstered, so multi-gun bosses and the arm-cannon brute with a rifle need no `wield` steps.
+- An NPC with one wieldable weapon can never holster it.
+- Without `equipment`, two attack weapons not built in still reject load (owner kept the drafted rule over the reviewer's first-attack default).
+
 ## Rivals weighed
 - Set identity as the state. Rejected: later single-weapon changes would need an authored set for every combination, and graphs would branch on set names.
 - Give and take first: single-weapon `npcs().give` / `take` as the first runtime step. Rejected: sets bound every carried state an NPC can reach, so load checks each for a stuck rest; give and take reach states no declaration lists.

@@ -188,7 +188,7 @@ Final gate at 1196ff77c: fmt, clippy (default and `dev-tools,capture` all target
 | 38 | Reflection distance walk shows no perceptible pop | owner, in-engine | manual | outstanding: owner, in-engine |
 | 39 | Glossy look A/B at 128 and 512 vs bake-optimisation build | stills + report; owner judges | manual | outstanding: owner, stills A/B |
 | 40 | Interior walks no pop; teleport fades in, never wrong | owner, in-engine | manual | outstanding: owner, in-engine |
-| 41 | Measurements per §Resource bounds (bytes, drain, GPU-time delta, stage time) | Mac runs here; 1660 Super run on Windows; 5300M Metal System Trace by owner | manual | Mac figures and 1660 Super figures: see Measurements. Streaming adds no GPU time beyond noise on DX12 or Vulkan. Outstanding: the 5300M Metal System Trace, being taken here |
+| 41 | Measurements per §Resource bounds (bytes, drain, GPU-time delta, stage time) | Mac runs here; 1660 Super run on Windows; 5300M Metal System Trace by owner | manual | Mac figures and 1660 Super figures: see Measurements. Streaming adds no GPU time beyond noise on DX12 or Vulkan. Measured: no delta on the 5300M (Metal System Trace), the 1660 Super on DX12 and Vulkan, or the fluid passes |
 
 ## Tasks
 
@@ -292,9 +292,26 @@ Session-side CPU is at most about 1.2–1.6 ms per frame, and the renderer uploa
   - `mover_sections_match_parent_goldens` (closet low cold) fails, but not because of this branch: it fails the same way on Windows at d1c68c7bd. The mover goldens have always been Mac-only, which is a question for main. On Windows this branch moves id 54 alone (v3 `bbe1fc42…` → v4 `e9098a97…`), and every other section keeps its digest, matching the Mac A/B.
   - The other seven are pre-existing or environmental: path-separator allowlists in three gate tests, a TrenchBroom-running check, the Windows README variant, and a 6-ULP specular float compare.
 
+
+### Mac 5300M GPU-time delta (Metal System Trace, at 5e02f7b59)
+Build profile `profiling`; mini-glossy pose (16.256, 3.66, 65.024) at 3840×2160. Four traces in alternating order (stream, all-resident, stream, all-resident), each 300 sample frames. Figures are the median (p95) of per-frame values, in ms.
+
+| Pass (Metal label) | Stream | All-resident |
+|---|---|---|
+| fluid_reflection_sums ("Reflection Probe Sums Pass") | 0.0217 (0.034) | 0.0203 (0.037) |
+| glossy_overlay | 8.362 (8.634) | 8.361 (8.550) |
+| glossy_scene_colour_chain | 0.457 (0.629) | 0.457 (0.627) |
+| glossy_floor_march | 3.356 (3.561) | 3.355 (3.561) |
+| forward ("Textured Pass") | 31.42 (33.02) | 31.22 (32.53) |
+| Frame total | 49.54 (51.91) | 49.30 (51.32) |
+
+- Streaming changes no pass beyond noise. The forward gap comes from the first stream run alone: 31.63 ms, taken at 70–75 °C against 80–82 °C for the others. The second stream run (31.20) equals all-resident (31.25 / 31.19).
+- Machine state: core clock median 1215 MHz at 100% utilisation, memory clock 1346–1394 MHz, no paging in any sample window.
+- Probe bytes match the Mac byte table. The whole probe block, with the glossy 4K targets, is 137.1 MB streamed against 143.0 MB all-resident.
+- The reducer is in session scratch (`mst/reduce.py`). `tools/playback_trace_reduce.py` needs `pr-frame` marks, which capture traces lack.
+
 ### Outstanding
 - 1660 Super fluid-pass and overlay GPU-time delta, stream against all-resident (Windows, `POSTRETRO_GPU_TIMING=1`).
-- 5300M Metal System Trace (owner).
 
 ## Census (Task 1)
 

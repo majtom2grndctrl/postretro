@@ -173,3 +173,8 @@ Each task lands as its own commit with this plan's row update. A file this exten
   - A weapon with zeroed numbers settles only when a valid row arrives.
 - **AC audit.** It added `shared_mode_scales_each_weapons_own_bases`, `step_range_scale_composes_with_mode_reach` and `npc_attack_mode_deals_its_damage_type`, and named the shipped tests for A5, E7 and P7. C1's correction half stays partial.
 - **Gate after the fixes.** fmt, clippy and the dev-tools clippy passed. `cargo test`: 3252 passed, 1 failed. The failure was `a_mover_room_summary_partitions_total_cold_and_warm`, which fails under full-workspace load and passes alone (see the Environment note). `summary_rows_tests` passed run alone.
+- **Merge of main (2026-12-10).** The only file both sides changed was `docs/changelog.md`, and it merged cleanly. The two level-compiler failures that followed were already failing on main, and both were in the tests:
+  - The working-set test priced the gate on the global pool but baked on 8 threads.
+  - The summary test held a wall-clock bound under load.
+
+  Both were fixed in 345117b5. After the fix, preflight passed everything: 20,204 tests passed, 0 failed.

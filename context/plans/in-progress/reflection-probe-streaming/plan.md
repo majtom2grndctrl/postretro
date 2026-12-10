@@ -186,7 +186,7 @@ Final gate at 1196ff77c: fmt, clippy (default and `dev-tools,capture` all target
 | 38 | Reflection distance walk shows no perceptible pop | owner, in-engine | manual | outstanding: owner, in-engine |
 | 39 | Glossy look A/B at 128 and 512 vs bake-optimisation build | stills + report; owner judges | manual | outstanding: owner, stills A/B |
 | 40 | Interior walks no pop; teleport fades in, never wrong | owner, in-engine | manual | outstanding: owner, in-engine |
-| 41 | Measurements per §Resource bounds (bytes, drain, GPU-time delta, stage time) | Mac runs here; 1660 Super run on Windows; 5300M Metal System Trace by owner | manual | Mac figures: see Measurements; 1660 Super GPU timing (Windows) and 5300M Metal System Trace (owner) outstanding |
+| 41 | Measurements per §Resource bounds (bytes, drain, GPU-time delta, stage time) | Mac runs here; 1660 Super run on Windows; 5300M Metal System Trace by owner | manual | Mac figures and 1660 Super figures: see Measurements. Streaming adds no GPU time beyond noise on DX12 or Vulkan. Outstanding: the 5300M Metal System Trace (owner) and a 1660 fluid-pass figure |
 
 ## Tasks
 
@@ -259,6 +259,22 @@ Session-side CPU is at most about 1.2–1.6 ms per frame, and the renderer uploa
 ### Windows (1660 Super, at 9fb80af9e)
 - `glossy-reflections-test`, smoothed route of 1466 frames, GPU frame time: DX12 median 5.62 ms / p95 8.11 ms; Vulkan 4.49 / 6.43 ms. Settled in 3–4 frames, 0 reveal misses.
 - Gap the Windows run found: nothing reports probe installs or evictions. Playback rows carry only lightmap and SH drain columns, and no log line or counter covers the probe drain. This matches the Mac finding that no probe-drain timing scope exists (owner decides).
+
+- **Cross-backend parity (AC 16), stress-warren-mini-glossy at 128, built on Windows** (bound 88, 110 slots, 1,528,576 B, matching the Mac). Streamed capture against all-resident: **0 px at all four yaws under both DX12 and Vulkan**. Reflected-pixel controls: 26,985–53,397 on DX12 and 27,813–54,344 on Vulkan. The DX12 stress walk also passes: 75 resident after 6 settling frames, 0 refused, and 47 installs past id 256.
+- **GPU-time delta (AC 41), 1660 Super, mini-glossy pose (16.256, 3.66, 65.024), 1080p.** Optimized dev build; 3 runs per mode in alternating order; 30 windows of 120 readbacks per figure; median / p95 of the window averages, in ms.
+
+| Pass | Vulkan stream | Vulkan all-resident | DX12 stream | DX12 all-resident |
+|---|---|---|---|---|
+| fluid_reflection_sums | 0.0082 / 0.0102 | 0.0087 / 0.0099 | 0.0081 / 0.0082 | 0.0089 / 0.0090 |
+| glossy_overlay | 0.5300 / 0.5399 | 0.5301 / 0.5413 | 0.6472 / 0.6489 | 0.6475 / 0.6477 |
+| glossy_scene_colour_chain | 0.0520 / 0.0579 | 0.0525 / 0.0588 | 0.0532 / 0.0544 | 0.0532 / 0.0546 |
+| glossy_floor_march | 0.4004 / 0.4230 | 0.4003 / 0.4241 | 0.4286 / 0.4305 | 0.4286 / 0.4307 |
+| forward | 2.4497 / 2.4651 | 2.4545 / 2.4692 | 3.2194 / 3.2288 | 3.2182 / 3.2323 |
+
+  - Streaming changes no pass beyond noise. The sums pass drops by about 0.0005–0.0008 ms with 60 resident slots against 532.
+  - DX12 runs about 22% slower than Vulkan on the overlay and about 31% slower on forward, in both modes. That is a backend gap, not an effect of streaming.
+  - The probe family's total bytes at this pose are 35.5 MB streamed against 41.4 MB all-resident.
+  - The map has no water, so this pose measures no fluid pass.
 
 ### Outstanding
 - 1660 Super fluid-pass and overlay GPU-time delta, stream against all-resident (Windows, `POSTRETRO_GPU_TIMING=1`).

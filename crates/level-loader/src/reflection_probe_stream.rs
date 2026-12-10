@@ -320,3 +320,7 @@ fn stream_error(message: String) -> PrlLoadError {
 #[cfg(test)]
 #[path = "reflection_probe_stream_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reflection_probe_mode_load_tests.rs"]
+mod mode_load_tests;

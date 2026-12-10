@@ -3,11 +3,24 @@
 //! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
 
 mod level;
+#[cfg(test)]
+mod mode_tests;
+// Capture's synchronous preload; tests drive it too.
+#[cfg(any(test, feature = "capture"))]
+mod preload;
+#[cfg(test)]
+mod preload_tests;
 mod renderer_drain;
+#[cfg(test)]
+mod settle_tests;
+#[cfg(test)]
+pub(crate) mod stress_heavy_tests;
 #[cfg(test)]
 mod test_fixture;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wire_gate_tests;
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Weak};
@@ -19,6 +32,8 @@ use postretro_render_cpu::reflection_probe_pool::{ProbeInstallMode, class_ceilin
 use postretro_renderer::LevelSetId;
 
 pub(crate) use level::{ProbeLevelData, ProbeLevelView};
+#[cfg(any(test, feature = "capture"))]
+pub(crate) use preload::{ProbePreloadSummary, preload_probes};
 pub(crate) use renderer_drain::ProbeRendererFailure;
 
 use crate::probe_streaming::ProbeStreamingError;
@@ -313,7 +328,6 @@ impl ProbeStreamingSession {
         self.declined
     }
 
-    #[cfg(test)]
     pub(crate) fn controller(&self) -> &ProbeResidencyController {
         &self.controller
     }

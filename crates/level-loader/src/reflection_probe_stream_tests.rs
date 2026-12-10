@@ -23,9 +23,9 @@ use super::*;
 use crate::load_prl;
 use crate::prl_load_test_fixtures::write_prl_load_fixture;
 
-const EDGE: u32 = 8;
+pub(super) const EDGE: u32 = 8;
 
-fn record(water_tile: u32) -> ReflectionProbeRecord {
+pub(super) fn record(water_tile: u32) -> ReflectionProbeRecord {
     ReflectionProbeRecord {
         source_entity: 1,
         box_min: [0.0; 3],
@@ -86,7 +86,7 @@ fn streamable() -> ReflectionProbesSection {
     )
 }
 
-fn environment() -> EnvironmentVolumesSection {
+pub(super) fn environment() -> EnvironmentVolumesSection {
     let vertex = |x: f32, z: f32| EnvironmentSurfaceVertex {
         position: [x, 0.5, z],
         uv: [x, z],
@@ -129,7 +129,7 @@ fn unit_brush() -> EnvironmentBrush {
 }
 
 /// Every camera cell sees both cells: a usable id 51 over the fixture's two.
-fn residency_set() -> CellResidencySetSection {
+pub(super) fn residency_set() -> CellResidencySetSection {
     let entry = |cell_id, lead| ResidencyEntry { lead, cell_id };
     CellResidencySetSection {
         max_lead: 32 * 1024,
@@ -138,7 +138,7 @@ fn residency_set() -> CellResidencySetSection {
     }
 }
 
-fn blob(id: SectionId, data: Vec<u8>) -> SectionBlob {
+pub(super) fn blob(id: SectionId, data: Vec<u8>) -> SectionBlob {
     SectionBlob {
         section_id: id as u32,
         version: 1,

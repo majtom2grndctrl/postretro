@@ -37,6 +37,10 @@ pub(crate) enum ModeSource {
     /// SH's mode named by the caller; the lightmap's from the environment.
     /// Lets one process load a level under two SH modes and compare them.
     ShMode(ShStreamingMode),
+    /// The reflection-probe residency request named by the caller; SH's and
+    /// the lightmap's from the environment. Lets one process load a level
+    /// streamed and all-resident and compare them.
+    ProbeMode(crate::ReflectionProbeStreamingMode),
     /// Test-only injection that keeps the production ordering without
     /// process-global environment mutation, so tests stay parallel-safe.
     #[cfg(test)]
@@ -67,6 +71,23 @@ pub fn load_prl_with_sh_streaming(
     load_prl_with_modes(
         path,
         ModeSource::ShMode(sh),
+        MAX_DELTA_SECTION_BINDING_BYTES,
+        MAX_ANIMATED_BILLBOARD_DIRECT_SCATTER_SECTION_BYTES,
+        &Arc::new(LoadProgress::new()),
+    )
+}
+
+/// [`load_prl`] under reflection-probe residency request `probes` instead of
+/// `POSTRETRO_REFLECTION_PROBE_STREAMING`, so one process can load a level
+/// streamed and all-resident and compare the two. The level's own residency
+/// rule still decides (`select_reflection_probe_residency`).
+pub fn load_prl_with_reflection_probe_streaming(
+    path: &str,
+    probes: crate::ReflectionProbeStreamingMode,
+) -> Result<LevelWorld, PrlLoadError> {
+    load_prl_with_modes(
+        path,
+        ModeSource::ProbeMode(probes),
         MAX_DELTA_SECTION_BINDING_BYTES,
         MAX_ANIMATED_BILLBOARD_DIRECT_SCATTER_SECTION_BYTES,
         &Arc::new(LoadProgress::new()),
@@ -221,6 +242,10 @@ fn open_load(
             has_id50.then_some(Ok(sh)),
             lightmap_mode_for_table(&metadata, requested_lightmap_streaming_mode),
         ),
+        ModeSource::ProbeMode(_) => (
+            has_id50.then(requested_streaming_mode),
+            lightmap_mode_for_table(&metadata, requested_lightmap_streaming_mode),
+        ),
         #[cfg(test)]
         ModeSource::Injected { sh, lightmap } => (has_id50.then_some(Ok(sh)), Ok(lightmap)),
     };
@@ -295,8 +320,14 @@ fn open_load(
     } else {
         PrlContainer::from_positional(file, metadata, sh_streams)
     };
+    let probe_mode = match modes {
+        ModeSource::ProbeMode(mode) => Some(mode),
+        _ => None,
+    };
     Ok(OpenedLoad {
-        container: container.with_progress(progress.clone(), planned),
+        container: container
+            .with_progress(progress.clone(), planned)
+            .with_probe_mode(probe_mode),
         manifests: LoadManifests {
             streaming: sh_manifest,
             id50: manifest,

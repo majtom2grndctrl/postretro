@@ -388,21 +388,19 @@ impl Renderer {
     /// or a set with neither. `None` only before full init.
     pub fn reflection_probe_residency_report(&self) -> Option<ReflectionProbeResidencyReport> {
         let full = self.full.as_ref()?;
-        let Some(level) = full.level.as_ref() else {
-            return Some(ReflectionProbeResidencyReport::EMPTY);
-        };
-        let report = level
-            .reflection_probes
-            .as_ref()
-            .map_or(ReflectionProbeResidencyReport::EMPTY, |probes| {
-                probes.residency_report()
-            });
         Some(
-            level
-                .glossy
-                .iter()
-                .flat_map(|glossy| glossy.residency_rows())
-                .fold(report, ReflectionProbeResidencyReport::with_row),
+            full.level
+                .as_ref()
+                .map_or(ReflectionProbeResidencyReport::EMPTY, |level| {
+                    level
+                        .glossy
+                        .iter()
+                        .flat_map(|glossy| glossy.residency_rows())
+                        .fold(
+                            super::reflection_probe_residency::level_probe_report(level),
+                            ReflectionProbeResidencyReport::with_row,
+                        )
+                }),
         )
     }
 

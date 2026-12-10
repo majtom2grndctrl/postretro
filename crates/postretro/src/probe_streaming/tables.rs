@@ -86,6 +86,7 @@ pub(crate) struct ProbeLevelTables {
     pinned_cells: Vec<u32>,
     cell_priority: Vec<u8>,
     slots: PerClass<usize>,
+    bounds: PerClass<u32>,
     class_counts: PerClass<usize>,
     reflection_distance: f32,
 }
@@ -144,6 +145,7 @@ impl ProbeLevelTables {
             pinned_cells,
             cell_priority: parts.cell_priority,
             slots,
+            bounds: parts.bounds,
             class_counts,
             reflection_distance: parts.reflection_distance,
         })
@@ -216,6 +218,11 @@ impl ProbeLevelTables {
     /// its ceiling and its probe count.
     pub(crate) fn slots(&self, class: ReflectionProbeClass) -> usize {
         self.slots[class]
+    }
+
+    /// The class's compiled pool bound: its largest camera-cell fit set.
+    pub(crate) fn bound(&self, class: ReflectionProbeClass) -> u32 {
+        self.bounds[class]
     }
 
     pub(crate) fn class_count(&self, class: ReflectionProbeClass) -> usize {

@@ -326,6 +326,10 @@ impl App {
 mod planar_tests;
 
 #[cfg(test)]
+#[path = "settling_probe_tests.rs"]
+mod probe_tests;
+
+#[cfg(test)]
 mod tests {
     use postretro_entities::slot_table::SlotValue;
     use postretro_scripting_core::store_bridge::read_store_slot;
@@ -621,9 +625,9 @@ mod tests {
         capture.assert_logged_once(
             log::Level::Info,
             "[Settling] entry outcome=timed_out hold_ms=10000 frames=2 walk_frames=1 \
-             step_limit_frames=1 sh_set_peak=n/a lightmap_set_peak=n/a sh_unsettled_peak=3 \
-             lightmap_unsettled_peak=n/a reveal_misses=n/a planar_held=none \
-             planar_reveal=none mirror_only_blocks=n/a",
+             step_limit_frames=1 sh_set_peak=n/a lightmap_set_peak=n/a probe_set_peak=n/a \
+             sh_unsettled_peak=3 lightmap_unsettled_peak=n/a probe_unsettled_peak=n/a \
+             reveal_misses=n/a planar_held=none planar_reveal=none mirror_only_blocks=n/a",
         );
     }
 

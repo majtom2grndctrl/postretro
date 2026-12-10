@@ -45,9 +45,10 @@ pub(super) fn stored_tiles(probe: u32) -> (Vec<u8>, Vec<u8>) {
     (colour, distance)
 }
 
-/// The fixture's section 54, its water pool bound `bound`.
-pub(super) fn section(bound: u32) -> ReflectionProbesSection {
-    let tiles: Vec<_> = (0..PROBES).map(stored_tiles).collect();
+/// `count` water probes: probe p binds fluid face p and sits in cell
+/// p mod the fixture's cells, so the first [`PROBES`] are one per cell.
+pub(super) fn section_of(count: u32, bound: u32) -> ReflectionProbesSection {
+    let tiles: Vec<_> = (0..count).map(stored_tiles).collect();
     ReflectionProbesSection {
         tile_border: REFLECTION_PROBE_TILE_BORDER,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
@@ -68,7 +69,7 @@ pub(super) fn section(bound: u32) -> ReflectionProbesSection {
         water_pool_bound: bound,
         world_pool_bound: 0,
         reflection_distance: REFLECTION_DISTANCE_METRES,
-        probes: (0..PROBES)
+        probes: (0..count)
             .map(|probe| ReflectionProbeRecord {
                 source_entity: 1,
                 box_min: [probe as f32, 0.0, 0.0],
@@ -79,7 +80,7 @@ pub(super) fn section(bound: u32) -> ReflectionProbesSection {
                 lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
             })
             .collect(),
-        fluid_bindings: (0..PROBES)
+        fluid_bindings: (0..count)
             .map(|probe| ReflectionProbeFluidBinding {
                 volume: 0,
                 face: probe,
@@ -88,13 +89,13 @@ pub(super) fn section(bound: u32) -> ReflectionProbesSection {
             .collect(),
         world_bindings: Vec::new(),
         relation: ReflectionProbeRelation {
-            offsets: (0..=PROBES).collect(),
-            cells: (0..PROBES).collect(),
+            offsets: (0..=count).collect(),
+            cells: (0..count).map(|probe| probe % FIXTURE_CELLS).collect(),
         },
     }
 }
 
-fn environment() -> EnvironmentVolumesSection {
+fn environment(faces: u32) -> EnvironmentVolumesSection {
     let plane = |normal: [f32; 3], distance: f32| EnvironmentPlane { normal, distance };
     let extent = FIXTURE_CELLS as f32;
     let face = |x: f32| EnvironmentSurfaceFace {
@@ -128,7 +129,9 @@ fn environment() -> EnvironmentVolumesSection {
                     plane([0.0, 0.0, -1.0], 0.0),
                 ],
             }],
-            surface_faces: (0..PROBES).map(|probe| face(probe as f32)).collect(),
+            surface_faces: (0..faces)
+                .map(|face_index| face((face_index % FIXTURE_CELLS) as f32))
+                .collect(),
         }],
     }
 }
@@ -139,11 +142,19 @@ pub(super) struct StreamedProbePrl(StreamedLightmapPrl);
 
 impl StreamedProbePrl {
     pub(super) fn write(bound: u32) -> Self {
+        Self::write_of(PROBES, bound)
+    }
+
+    /// The fixture with [`section_of`]'s `count` probes.
+    pub(super) fn write_of(count: u32, bound: u32) -> Self {
         Self(StreamedLightmapPrl::write_edited(|sections| {
             sections.retain(|blob| blob.section_id != SectionId::EnvironmentVolumes as u32);
             for (id, data) in [
-                (SectionId::EnvironmentVolumes, environment().to_bytes()),
-                (SectionId::ReflectionProbes, section(bound).to_bytes()),
+                (SectionId::EnvironmentVolumes, environment(count).to_bytes()),
+                (
+                    SectionId::ReflectionProbes,
+                    section_of(count, bound).to_bytes(),
+                ),
             ] {
                 sections.push(postretro_level_format::SectionBlob {
                     section_id: id as u32,
@@ -161,6 +172,16 @@ impl StreamedProbePrl {
             "the fixture streams its probes"
         );
         world
+    }
+
+    /// The fixture loaded under probe residency request `mode`.
+    pub(super) fn load_in(
+        &self,
+        mode: postretro_level_loader::ReflectionProbeStreamingMode,
+    ) -> LevelWorld {
+        let path = self.0.path().to_str().expect("a utf-8 path");
+        postretro_level_loader::load_prl_with_reflection_probe_streaming(path, mode)
+            .expect("the fixture loads")
     }
 }
 
@@ -189,15 +210,22 @@ pub(super) struct PoolStandIn {
     /// Set to make the next drain fail whole.
     pub(super) refuse_next: Option<ReflectionProbeDrainError>,
     pub(super) drains: u32,
+    probes: u32,
 }
 
 impl PoolStandIn {
     pub(super) fn new(set: LevelSetId, slots: PerClass<usize>) -> Self {
+        Self::with_probes(set, slots, PROBES)
+    }
+
+    /// The stand-in over a level of `probes` probes.
+    pub(super) fn with_probes(set: LevelSetId, slots: PerClass<usize>, probes: u32) -> Self {
         Self {
+            probes,
             set,
             maps: PerClass {
-                water: ProbeSlotMap::new(PROBES as usize, slots.water),
-                world: ProbeSlotMap::new(PROBES as usize, slots.world),
+                water: ProbeSlotMap::new(probes as usize, slots.water),
+                world: ProbeSlotMap::new(probes as usize, slots.world),
             },
             slot_tiles: PerClass {
                 water: vec![None; slots.water],
@@ -228,7 +256,7 @@ impl PoolStandIn {
             let class = drain.class;
             let install: Vec<u32> = drain.installs.iter().map(|install| install.probe).collect();
             let planned = self.maps[class].plan(&drain.evict, &install, batch.mode);
-            let mut held: Vec<ProbeSlotMapEntry> = (0..PROBES)
+            let mut held: Vec<ProbeSlotMapEntry> = (0..self.probes)
                 .map(|probe| ProbeSlotMapEntry { slot: None, probe })
                 .collect();
             // The entries as they stood before this class's writes.
@@ -306,7 +334,7 @@ impl PoolStandIn {
 
     /// `class`'s resident probes and the stored bytes their slots hold.
     pub(super) fn resident(&self, class: ReflectionProbeClass) -> Vec<SlotTiles> {
-        let mut resident: Vec<_> = (0..PROBES)
+        let mut resident: Vec<_> = (0..self.probes)
             .filter_map(|probe| {
                 let slot = self.maps[class].slot_of(probe)?;
                 let (holder, colour, distance) = self.slot_tiles[class][slot as usize]

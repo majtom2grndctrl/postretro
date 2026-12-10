@@ -14,8 +14,8 @@ pub(crate) enum ResourceSettle {
     /// A session exists but has not derived demand from a view yet. An empty
     /// target set here means "not yet asked", never "nothing to hold".
     NotAsked,
-    /// This many settle-set units (SH clusters, lightmap blocks) are not yet
-    /// usable.
+    /// This many settle-set units (SH clusters, lightmap blocks, probe-class
+    /// records) are not yet usable.
     Unsettled(usize),
     Settled,
 }
@@ -109,9 +109,7 @@ impl crate::session::Session {
                 .level_streaming
                 .lightmap()
                 .and_then(|lightmap| lightmap.settle_set_blocks()),
-            // The probe settle answer is the next slice's
-            // (reflection-probe-streaming, Task 10).
-            StreamResource::ReflectionProbe => None,
+            StreamResource::ReflectionProbe => self.level_streaming.probe_settle_set_size(),
         })
     }
 
@@ -151,8 +149,9 @@ impl crate::session::Session {
 
     /// The one settle chokepoint. Asks each streamed resource whether the
     /// settle pose's set is usable: SH clusters Sampleable, lightmap blocks
-    /// installed. Call only after the level's sessions exist (install creates
-    /// them), so a missing session means the resource does not stream.
+    /// and reflection probes installed. Call only after the level's sessions
+    /// exist (install creates them), so a missing session means the resource
+    /// does not stream.
     pub(crate) fn settle_report(&self) -> SettleReport {
         PerResource::from_fn(|resource| match resource {
             StreamResource::Sh => ResourceSettle::of(
@@ -165,10 +164,7 @@ impl crate::session::Session {
                     .lightmap()
                     .map(|lightmap| lightmap.unsettled_blocks()),
             ),
-            // Probes stream through the drain from this slice on; reveal
-            // waiting on them is the next slice's (reflection-probe-streaming,
-            // Task 10), so they answer not streamed until then.
-            StreamResource::ReflectionProbe => ResourceSettle::NotStreamed,
+            StreamResource::ReflectionProbe => self.level_streaming.probe_settle(),
         })
     }
 }

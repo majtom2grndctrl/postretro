@@ -101,14 +101,15 @@ pub(super) fn measurement_report(
 }
 
 impl MeasurementReport {
-    /// Attach the probe rows; `None` (before full init) leaves the report
-    /// without them.
+    /// Attach the probe rows and the probe preload's refusals; `None`
+    /// (before full init) leaves the report without them.
     pub(super) fn with_reflection_probe_residency(
         mut self,
         residency: Option<ReflectionProbeResidencyReport>,
+        preload: super::probes::CaptureProbeResidency,
     ) -> Self {
         self.renderer_accounted_reflection_probes =
-            residency.map(ReflectionProbeResidencyReportJson::from);
+            residency.map(|report| ReflectionProbeResidencyReportJson::new(report, preload));
         self
     }
 
@@ -583,7 +584,9 @@ mod tests {
                 ),
             )
         };
-        let before_full_init = as_json(report().with_reflection_probe_residency(None));
+        use super::super::probes::CaptureProbeResidency;
+        let resident = CaptureProbeResidency::default();
+        let before_full_init = as_json(report().with_reflection_probe_residency(None, resident));
         assert!(
             before_full_init
                 .get("renderer_accounted_reflection_probes")
@@ -601,16 +604,22 @@ mod tests {
             }],
             total_bytes: 24_576,
             mode: Some(postretro_level_loader::ReflectionProbeStreamingMode::AllResident),
+            ..ReflectionProbeResidencyReport::EMPTY
         };
-        let json = as_json(report().with_reflection_probe_residency(Some(probes)));
+        let json = as_json(report().with_reflection_probe_residency(Some(probes), resident));
         let probes = &json["renderer_accounted_reflection_probes"];
         assert_eq!(probes["total_bytes"], 24_576);
         assert_eq!(probes["mode"], "all-resident");
         assert_eq!(probes["rows"][0]["name"], "probe_sums");
         assert_eq!(probes["rows"][0]["bytes"], 24_576);
-        let empty = as_json(
-            report().with_reflection_probe_residency(Some(ReflectionProbeResidencyReport::EMPTY)),
+        assert!(
+            probes.get("refused_probes").is_none(),
+            "all-resident refuses nothing"
         );
+        let empty = as_json(report().with_reflection_probe_residency(
+            Some(ReflectionProbeResidencyReport::EMPTY),
+            resident,
+        ));
         assert_eq!(
             empty["renderer_accounted_reflection_probes"]["total_bytes"],
             0

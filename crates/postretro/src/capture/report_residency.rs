@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 
 use super::lightmap::CaptureLightmapResidency;
+use super::probes::CaptureProbeResidency;
 use crate::render::{
     LightmapResidencyReport, ReflectionProbeResidencyReport, ResidencyAllocation,
     ResidencyAllocationShape, ResidencyAllocationState, ResidencySource, ShResidencyReport,
@@ -88,7 +89,9 @@ impl From<LightmapResidencyReport> for LightmapResidencyReportJson {
 }
 
 /// Reflection probe rows, then the glossy overlay's and floor layer's target
-/// rows while they exist. The install log prints the probe rows alone.
+/// rows while they exist, each pool's occupancy, and the level-id streams the
+/// pools' readers resolve, which `total_bytes` leaves out because the fluid
+/// and glossy meters count them. The install log prints the probe rows alone.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct ReflectionProbeResidencyReportJson {
     /// `stream` or `all-resident` (`POSTRETRO_REFLECTION_PROBE_STREAMING`),
@@ -97,10 +100,38 @@ pub(super) struct ReflectionProbeResidencyReportJson {
     mode: Option<Cow<'static, str>>,
     rows: Vec<ResidencyAllocationJson>,
     total_bytes: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pools: Vec<ProbePoolJson>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    index_streams: Vec<ResidencyAllocationJson>,
+    /// Bytes of `index_streams`, outside `total_bytes`.
+    #[serde(default)]
+    index_stream_bytes: u64,
+    /// Drawn probes the streamed pools refused for capacity at the captured
+    /// pose: they draw unbound. Absent where probes do not stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refused_probes: Option<usize>,
 }
 
-impl From<ReflectionProbeResidencyReport> for ReflectionProbeResidencyReportJson {
-    fn from(report: ReflectionProbeResidencyReport) -> Self {
+/// One class pool at the captured instant.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct ProbePoolJson {
+    class: Cow<'static, str>,
+    slots: u32,
+    resident: u32,
+    bound: u32,
+    /// The preload's refusals in this pool; absent where probes do not
+    /// stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refused: Option<usize>,
+}
+
+impl ReflectionProbeResidencyReportJson {
+    pub(super) fn new(
+        report: ReflectionProbeResidencyReport,
+        preload: CaptureProbeResidency,
+    ) -> Self {
+        let index_stream_bytes = report.index_stream_bytes();
         Self {
             mode: report.mode.map(|mode| Cow::Borrowed(mode.as_str())),
             rows: report
@@ -109,6 +140,24 @@ impl From<ReflectionProbeResidencyReport> for ReflectionProbeResidencyReportJson
                 .map(ResidencyAllocationJson::from)
                 .collect(),
             total_bytes: report.total_bytes,
+            pools: report
+                .pools
+                .iter()
+                .map(|pool| ProbePoolJson {
+                    class: Cow::Owned(pool.class.to_string()),
+                    slots: pool.slots,
+                    resident: pool.resident,
+                    bound: pool.bound,
+                    refused: preload.streamed.map(|summary| summary.refused[pool.class]),
+                })
+                .collect(),
+            index_streams: report
+                .index_streams
+                .into_iter()
+                .map(ResidencyAllocationJson::from)
+                .collect(),
+            index_stream_bytes,
+            refused_probes: preload.refused(),
         }
     }
 }

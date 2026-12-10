@@ -423,6 +423,13 @@ fn build_geometry_set(
         extras.reflection_probes,
         set.reflection_probes.as_ref(),
     );
+    // The probe load line, once the readers' level-id streams exist.
+    if set.reflection_probes.is_some() {
+        log::info!(
+            "{}",
+            super::reflection_probe_residency::level_probe_report(&set).log_line()
+        );
+    }
     let (fluid_targets, planar_extent) = context.fluid.build_targets(
         &upload.device,
         set.fluid_surfaces.as_ref(),
@@ -1287,7 +1294,8 @@ pub(in crate::render) fn level_resource_summary(level: &LevelResourceSet) -> Str
         "textures={textures:?} gpu_textures={} materials={:?} buffers={buffers:?} \
          indices=({}, {}) geometry={} leaves={} cull={} lights=({}, {}, {}, {}) \
          shadow=({}, {}, {}, {}) extent=({:?}, {}, {:?}) sh=({}, {:?}, {:?}) \
-         lightmap=({}, {}) shadowmask={} fluid={fluid:?} fog_masks={:?} models={:?} smoke={:?}",
+         lightmap=({}, {}) probes=({}) shadowmask={} fluid={fluid:?} fog_masks={:?} models={:?} \
+         smoke={:?}",
         level.gpu_textures.len(),
         level.stored_texture_materials,
         level.index_count,
@@ -1314,6 +1322,7 @@ pub(in crate::render) fn level_resource_summary(level: &LevelResourceSet) -> Str
             .map(super::sh_streaming::ShResidencyState::plan_summary),
         level.lightmap_residency_report.log_line(),
         level.animated_lightmap.plan_summary(),
+        super::reflection_probe_residency::level_probe_report(level).log_line(),
         level.shadowmask_present,
         level.fog_cell_masks,
         level.models.handles(),

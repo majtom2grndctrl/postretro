@@ -66,8 +66,8 @@ pub(crate) struct InstalledFluidSurfaces {
 }
 
 impl InstalledFluidSurfaces {
-    /// The per-vertex level probe id stream (tests).
-    #[cfg(test)]
+    /// The per-vertex level probe id stream: tests, and the probe report's
+    /// index-stream row.
     pub(crate) fn probe_index_buffer(&self) -> &GpuBuffer {
         &self.probe_index_buffer
     }

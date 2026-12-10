@@ -29,22 +29,29 @@ use crate::streaming::request::StreamResource;
 
 /// A streamed-probe level on the level-scope streaming owner, its renderer
 /// pools stood in for on CPU.
-struct Harness {
+pub(super) struct Harness {
     _prl: StreamedProbePrl,
-    world: LevelWorld,
-    level: LevelStreaming,
-    pools: PoolStandIn,
-    slots: usize,
-    time: f64,
+    pub(super) world: LevelWorld,
+    pub(super) level: LevelStreaming,
+    pub(super) pools: PoolStandIn,
+    pub(super) slots: usize,
+    pub(super) time: f64,
     cpu: StageFrame<StreamingStage>,
 }
 
 impl Harness {
     /// The fixture at water pool bound `bound`, its session filling load
     /// `set`'s pools.
-    fn new(bound: u32, set: u64) -> Self {
+    pub(super) fn new(bound: u32, set: u64) -> Self {
         let prl = StreamedProbePrl::write(bound);
         let world = prl.load();
+        Self::over(prl, world, set)
+    }
+
+    /// The harness over `world`, loaded from `prl`, its session filling load
+    /// `set`'s pools.
+    pub(super) fn over(prl: StreamedProbePrl, world: LevelWorld, set: u64) -> Self {
+        let probes = world.reflection_probes.as_ref().unwrap().probes.len() as u32;
         let mut level = LevelStreaming::default();
         let session = session(&world, set);
         let slots = session.controller().tables().slots(Water);
@@ -56,12 +63,13 @@ impl Harness {
             _prl: prl,
             world,
             level,
-            pools: PoolStandIn::new(
+            pools: PoolStandIn::with_probes(
                 LevelSetId::for_test(set),
                 PerClass {
                     water: slots,
                     world: 0,
                 },
+                probes,
             ),
             slots,
             time: 0.0,
@@ -71,7 +79,7 @@ impl Harness {
 
     /// One frame's streaming step and renderer probe drain, the camera in
     /// `camera` seeing `visible`.
-    fn frame_seeing(
+    pub(super) fn frame_seeing(
         &mut self,
         camera: u32,
         visible: VisibleCells,
@@ -101,12 +109,18 @@ impl Harness {
         admission
     }
 
-    fn frame(&mut self, camera: u32, settling: bool) -> DrainAdmission {
+    pub(super) fn frame(&mut self, camera: u32, settling: bool) -> DrainAdmission {
         self.frame_seeing(camera, VisibleCells::Culled(vec![camera]), settling)
     }
 
     /// Frames at `camera` until `done`, the clock moving 1 ms a frame.
-    fn run_until(&mut self, camera: u32, settling: bool, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(super) fn run_until(
+        &mut self,
+        camera: u32,
+        settling: bool,
+        what: &str,
+        done: impl Fn(&Self) -> bool,
+    ) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !done(self) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -116,18 +130,18 @@ impl Harness {
         }
     }
 
-    fn probe(&self) -> &ProbeStreamingSession {
+    pub(super) fn probe(&self) -> &ProbeStreamingSession {
         self.level.probe().expect("the probe session streams")
     }
 
-    fn resident(&self) -> Vec<u32> {
+    pub(super) fn resident(&self) -> Vec<u32> {
         (0..PROBES)
             .filter(|&probe| self.probe().controller().is_resident(Water, probe))
             .collect()
     }
 }
 
-fn session(world: &LevelWorld, set: u64) -> ProbeStreamingSession {
+pub(super) fn session(world: &LevelWorld, set: u64) -> ProbeStreamingSession {
     let view = ProbeLevelView::of(world).expect("a streamed probe level");
     let data = ProbeLevelData::build(view, None).unwrap();
     ProbeStreamingSession::new(data, view.section, Some(LevelSetId::for_test(set))).unwrap()
@@ -142,7 +156,7 @@ fn assert_slots_hold_stored_tiles(pools: &PoolStandIn) {
     }
 }
 
-fn set_entries(pools: &PoolStandIn) -> impl Iterator<Item = (u32, f32)> + '_ {
+pub(super) fn set_entries(pools: &PoolStandIn) -> impl Iterator<Item = (u32, f32)> + '_ {
     pools
         .journal
         .iter()

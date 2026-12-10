@@ -1,0 +1,87 @@
+//! Capture's synchronous probe preload over a real streamed PRL: the view's
+//! settle set installs in one settled batch, and drawn probes past the pool
+//! are counted as refused (AC 33, S17).
+//! See: context/lib/rendering_pipeline.md §4, §7.8
+
+use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
+use postretro_render_cpu::reflection_probe_pool::{PROBE_INSTALL_SETTLED_TIME, ProbeInstallMode};
+use postretro_renderer::LevelSetId;
+use postretro_visibility::VisibleCells;
+
+use super::test_fixture::{PROBES, PoolStandIn, StreamedProbePrl, stored_tiles};
+use super::tests::set_entries;
+use super::{ProbeLevelData, ProbeLevelView, ProbePreloadSummary, preload_probes};
+use crate::lightmap_streaming::test_fixtures::PORTAL;
+use crate::probe_streaming::controller::ProbeDemandFrame;
+use crate::probe_streaming::tables::PerClass;
+use crate::streaming::cell_demand::CellDemand;
+
+/// Preloads the fixture (water bound 2: three slots) at camera cell 0 seeing
+/// `visible`, into a stand-in for load 31's pools.
+fn preload(visible: VisibleCells) -> (ProbePreloadSummary, PoolStandIn) {
+    let prl = StreamedProbePrl::write(2);
+    let world = prl.load();
+    let view = ProbeLevelView::of(&world).expect("a streamed probe level");
+    let data = ProbeLevelData::build(view, None).unwrap();
+    let set = LevelSetId::for_test(31);
+    let mut pools = PoolStandIn::new(set, PerClass { water: 3, world: 0 });
+    let residency_set = world.cell_residency_set.as_ref().unwrap();
+    let cells = CellDemand::new(residency_set.max_lead).frame(residency_set, 0, PORTAL, &visible);
+    let mut modes = Vec::new();
+    let summary = preload_probes(
+        data,
+        &view.section.probes,
+        set,
+        ProbeDemandFrame {
+            cells,
+            main_view_cells: &visible,
+        },
+        |batch| {
+            modes.push(batch.mode);
+            pools.drain(batch)
+        },
+    )
+    .expect("the preload installs");
+    assert_eq!(
+        modes,
+        [ProbeInstallMode::Settled],
+        "one settled batch: full weight from the first captured frame"
+    );
+    (summary, pools)
+}
+
+// The captured view's settle set (its mandatory probes, every drawn one
+// among them) is resident before the first frame, each slot holding its
+// probe's stored record, every entry at full weight.
+#[test]
+fn the_capture_preload_makes_the_views_settle_set_resident_at_full_weight() {
+    let (summary, pools) = preload(VisibleCells::Culled(vec![0]));
+    assert_eq!(summary.slots.water, 3);
+    assert_eq!(summary.bounds.water, 2);
+    assert_eq!(summary.refused, PerClass::default());
+    assert_eq!(summary.installed.water, summary.settle_set.water);
+    let resident = pools.resident(Water);
+    assert_eq!(resident.len(), summary.installed.water);
+    for (probe, colour, distance) in resident {
+        assert_eq!((colour, distance), stored_tiles(probe));
+    }
+    assert!(set_entries(&pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME));
+}
+
+// S17: a view drawing all five probes into three slots installs the camera
+// cell's fit set and counts the two drawn probes outside it as refused, for
+// the capture report; the capture still renders, with them unbound.
+#[test]
+fn the_capture_preload_counts_drawn_probes_past_the_pool_as_refused() {
+    let (summary, pools) = preload(VisibleCells::Culled((0..PROBES).collect()));
+    assert_eq!(summary.settle_set.water, PROBES as usize);
+    assert_eq!(summary.refused.water, 2);
+    assert_eq!(summary.total_refused(), 2);
+    assert_eq!(summary.installed.water, 3);
+    let resident: Vec<u32> = pools
+        .resident(Water)
+        .into_iter()
+        .map(|(probe, _, _)| probe)
+        .collect();
+    assert_eq!(resident, [0, 1, 2]);
+}

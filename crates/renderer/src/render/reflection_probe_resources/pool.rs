@@ -24,6 +24,7 @@ use postretro_render_cpu::reflection_probe_pool::{
 
 use super::labels::ClassLabels;
 use super::tiles::ProbeRecordTiles;
+use crate::render::reflection_probe_residency::ReflectionProbePoolOccupancy;
 use crate::render::residency::{
     ResidencyAllocation, ResidencyAllocationShape, ResidencyAllocationState, sources, texture_row,
 };
@@ -54,6 +55,8 @@ pub(crate) struct ProbePool {
     /// binding alone, and the reflecting readers take its install fade there.
     map: GpuBuffer,
     slots: ProbeSlotMap,
+    /// The class's compiled pool bound (section 54), 0 for the dummies.
+    bound: u32,
     /// The class's tile edge and colour mips and the section's colour
     /// format, the layout every slot shares.
     tile_dimension: u32,
@@ -201,6 +204,10 @@ impl ProbePool {
             sums,
             map,
             slots: ProbeSlotMap::new(probe_count, slots),
+            bound: section.map_or(0, |section| match class {
+                ReflectionProbeClass::Water => section.water_pool_bound,
+                ReflectionProbeClass::World => section.world_pool_bound,
+            }),
             tile_dimension,
             colour_mip_count,
             atlas_format: section.map_or(IRRADIANCE_FORMAT_BC6H, |section| section.atlas_format),
@@ -405,6 +412,17 @@ impl ProbePool {
         &self.slots
     }
 
+    /// The pool's slots, resident slots and compiled bound, read now: an
+    /// install or eviction moves the resident count.
+    pub(super) fn occupancy(&self) -> ReflectionProbePoolOccupancy {
+        ReflectionProbePoolOccupancy {
+            class: self.class,
+            slots: self.slots.slot_count() as u32,
+            resident: self.slots.resident() as u32,
+            bound: self.bound,
+        }
+    }
+
     /// The sums pass's group and the pool's slot count, or `None` for a pool
     /// of no slot.
     pub(crate) fn sums_dispatch(&self) -> Option<(&wgpu::BindGroup, u32)> {
@@ -455,7 +473,7 @@ impl ProbePool {
     }
 }
 
-pub(super) fn buffer_row(
+pub(crate) fn buffer_row(
     name: &'static str,
     buffer: &wgpu::Buffer,
     section_ids: &[u16],

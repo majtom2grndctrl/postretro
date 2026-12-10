@@ -34,7 +34,7 @@ fn streamed_scene() -> Scene {
 
 /// `class`'s drain evicting `evict` and installing `install`, each install
 /// carrying its record and stored tiles cut from `section`, as a read does.
-fn class_drain(
+pub(super) fn class_drain(
     section: &ReflectionProbesSection,
     class: ReflectionProbeClass,
     evict: &[u32],

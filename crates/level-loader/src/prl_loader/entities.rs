@@ -510,7 +510,7 @@ pub(super) fn decode_entities(
     // gate is only for a table that could stream: a bad value cannot fail a
     // probe-less level.
     let requested_probe_mode = if container.has_section(SectionId::ReflectionProbes as u32) {
-        crate::requested_reflection_probe_streaming_mode()?
+        container.requested_probe_mode()?
     } else {
         crate::ReflectionProbeStreamingMode::default()
     };

@@ -79,6 +79,13 @@ impl Renderer {
             material_count,
             lattice.as_ref(),
         );
+        // The probe load line, once the readers' level-id streams exist.
+        if level.reflection_probes.is_some() {
+            log::info!(
+                "{}",
+                crate::render::reflection_probe_residency::level_probe_report(level).log_line()
+            );
+        }
         // A candidate plane at a planar tier holds the planar layer from install.
         self.sync_planar_layer();
     }

@@ -27,6 +27,7 @@ use super::lightmap::{
     CaptureLightmapResidency, preload_capture_lightmap, validate_lightmap_overrides,
 };
 use super::planar::{CapturePlanar, CapturePlanarReport};
+use super::probes::{CaptureProbeResidency, preload_capture_probes};
 use super::receivers::{
     CaptureCullViews, capture_mesh_models, collect_capture_receiver_draws_with_mirror,
     spawn_capture_receiver_registry,
@@ -87,6 +88,7 @@ pub(super) struct PreparedCapture {
     measurement_animation: CaptureMeasurementAnimationClock,
     resolution: [u32; 2],
     lightmap_residency: CaptureLightmapResidency,
+    probe_residency: CaptureProbeResidency,
 }
 
 impl PreparedCapture {
@@ -104,9 +106,46 @@ impl PreparedCapture {
         scene: &CaptureScene,
         before_install: impl FnOnce(&mut Renderer),
     ) -> Result<Self> {
+        Self::prepare_from(scene, None, true, before_install)
+    }
+
+    /// [`Self::prepare`] under reflection-probe residency request `mode`
+    /// instead of the environment's, so one test process captures a level
+    /// streamed and all-resident.
+    #[cfg(test)]
+    pub(super) fn prepare_in_probe_mode(
+        scene: &CaptureScene,
+        mode: postretro_level_loader::ReflectionProbeStreamingMode,
+    ) -> Result<Self> {
+        Self::prepare_from(scene, Some(mode), true, |_| {})
+    }
+
+    /// A streamed capture whose probe preload never runs: every probe-bound
+    /// face draws unbound, the control a probe parity proof compares against.
+    #[cfg(test)]
+    pub(super) fn prepare_streamed_without_probes(scene: &CaptureScene) -> Result<Self> {
+        Self::prepare_from(
+            scene,
+            Some(postretro_level_loader::ReflectionProbeStreamingMode::Stream),
+            false,
+            |_| {},
+        )
+    }
+
+    fn prepare_from(
+        scene: &CaptureScene,
+        probe_mode: Option<postretro_level_loader::ReflectionProbeStreamingMode>,
+        preload_probes: bool,
+        before_install: impl FnOnce(&mut Renderer),
+    ) -> Result<Self> {
         // Load synchronously: capture creates no worker thread or event loop.
-        let mut world = postretro_level_loader::load_prl(&scene.map)
-            .with_context(|| format!("failed to load `{}`", scene.map))?;
+        let mut world = match probe_mode {
+            Some(mode) => {
+                postretro_level_loader::load_prl_with_reflection_probe_streaming(&scene.map, mode)
+            }
+            None => postretro_level_loader::load_prl(&scene.map),
+        }
+        .with_context(|| format!("failed to load `{}`", scene.map))?;
         // Check before renderer construction/setters or the first texture upload.
         // Capture's geometry adapter and UV normalization preserve these slices.
         crate::render::validate_level_geometry_ranges(&world.bvh.leaves, world.indices.len())
@@ -225,6 +264,11 @@ impl PreparedCapture {
             scene,
             hints.as_deref(),
         )?;
+        let probe_residency = if preload_probes {
+            preload_capture_probes(&world, &mut renderer, &visible_render, hints.as_deref())?
+        } else {
+            CaptureProbeResidency::default()
+        };
         let sh_streaming = world
             .sh_stream_manifest()
             .cloned()
@@ -338,6 +382,7 @@ impl PreparedCapture {
             measurement_animation: CaptureMeasurementAnimationClock::default(),
             resolution: [width, height],
             lightmap_residency,
+            probe_residency,
         };
         prepared.preload_visible_sh(max_preload_frames, world.cell_residency_set.as_ref())?;
         Ok(prepared)
@@ -592,6 +637,10 @@ impl PreparedCapture {
 
     pub(super) const fn lightmap_streaming(&self) -> CaptureLightmapResidency {
         self.lightmap_residency
+    }
+
+    pub(super) const fn probe_residency(&self) -> CaptureProbeResidency {
+        self.probe_residency
     }
 
     pub(super) const fn resolution(&self) -> [u32; 2] {

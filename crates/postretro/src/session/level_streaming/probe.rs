@@ -9,16 +9,33 @@ use postretro_level_loader::ReflectionProbeStreamSource;
 use postretro_renderer::{ReflectionProbeDrainError, ReflectionProbeDrainOutcome};
 
 use super::sessions::MAX_CONSECUTIVE_ROLLED_BACK_DRAINS;
+use super::settle::ResourceSettle;
 use super::{LevelReadIssuer, LevelStreaming, StreamingFrame};
 use crate::probe_streaming::controller::ProbeDemandFrame;
 use crate::session::probe_residency::{ProbeRendererFailure, ProbeStreamingSession};
 
 impl LevelStreaming {
-    /// The level's probe session; `None` once the level declined it. The
-    /// settle answer and byte meter read it from the next slice on.
-    #[cfg(test)]
+    /// The level's probe session; `None` once the level declined it, so a
+    /// declined level's probes answer the settle check as not streamed.
     pub(crate) fn probe(&self) -> Option<&ProbeStreamingSession> {
         self.probe.as_ref().filter(|session| !session.is_declined())
+    }
+
+    /// The probes' settle answer: the presented pose's mandatory probes and
+    /// every probe it draws, world probes past the reflection distance never
+    /// among them, resident in their pools. A probe its pool refuses for
+    /// capacity counts as settled and reveals unbound. All-resident, or
+    /// declined, answers not streamed.
+    pub(crate) fn probe_settle(&self) -> ResourceSettle {
+        ResourceSettle::of(self.probe().map(|probe| probe.controller().unsettled()))
+    }
+
+    /// The probes' settle set in probe-class units (a probe binding water
+    /// and world faces counts once per pool); `None` when probes do not
+    /// stream or have not derived demand yet.
+    pub(crate) fn probe_settle_set_size(&self) -> Option<usize> {
+        self.probe()
+            .and_then(|probe| probe.controller().settle_set_size())
     }
 
     pub(crate) fn probe_mut(&mut self) -> Option<&mut ProbeStreamingSession> {

@@ -216,6 +216,8 @@ mod reflection_probe_pool_frame_test;
 #[cfg(test)]
 mod reflection_probe_slot_tests;
 #[cfg(test)]
+mod reflection_probe_stream_parity_frame_test;
+#[cfg(test)]
 mod reflection_probe_weights_tests;
 mod renderer_capture;
 mod renderer_debug_ui;
@@ -349,10 +351,12 @@ pub use model_cache::{
 };
 use promoted_depth_cache::{PromotedDepthCache, PromotedDepthCacheFramePlan};
 pub use reflection_probe_residency::{
-    REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_SHARE_TABLE,
-    REFLECTION_PROBE_SLOT_MAP, REFLECTION_PROBE_SUMS, REFLECTION_PROBE_WORLD_COLOUR,
-    REFLECTION_PROBE_WORLD_DISTANCE, REFLECTION_PROBE_WORLD_SHARE_TABLE,
-    REFLECTION_PROBE_WORLD_SLOT_MAP, REFLECTION_PROBE_WORLD_SUMS, ReflectionProbeResidencyReport,
+    REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_FLUID_INDEX,
+    REFLECTION_PROBE_SHARE_TABLE, REFLECTION_PROBE_SLOT_MAP, REFLECTION_PROBE_SUMS,
+    REFLECTION_PROBE_WORLD_COLOUR, REFLECTION_PROBE_WORLD_DISTANCE, REFLECTION_PROBE_WORLD_INDEX,
+    REFLECTION_PROBE_WORLD_SHARE_TABLE, REFLECTION_PROBE_WORLD_SLOT_MAP,
+    REFLECTION_PROBE_WORLD_SUMS, ReflectionProbePoolOccupancy, ReflectionProbeResidencyReport,
+    pool_label as reflection_probe_pool_label,
 };
 pub use reflection_probe_streaming::{
     ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainError,

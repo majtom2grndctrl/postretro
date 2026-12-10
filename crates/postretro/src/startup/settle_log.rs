@@ -9,7 +9,7 @@ use std::time::Duration;
 use postretro_visibility::VisibilityPath;
 
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
-use crate::streaming::request::StreamResource::{LightmapBlock, Sh};
+use crate::streaming::request::StreamResource::{LightmapBlock, ReflectionProbe, Sh};
 
 /// One entry's Settling frames, from install to the release decision. A
 /// resource that never answered (it does not stream, or was never asked)
@@ -21,8 +21,12 @@ pub(crate) struct SettleLog {
     step_limit_frames: u32,
     sh_set_peak: Option<usize>,
     lightmap_set_peak: Option<usize>,
+    /// Probe-class units: a probe binding water and world faces counts once
+    /// per pool.
+    probe_set_peak: Option<usize>,
     sh_unsettled_peak: Option<usize>,
     lightmap_unsettled_peak: Option<usize>,
+    probe_unsettled_peak: Option<usize>,
     /// The height of the plane the latest held frame's mirror drew, `None`
     /// with no mirror view.
     planar_held: Option<f32>,
@@ -63,10 +67,15 @@ impl SettleLog {
         }
         raise(&mut self.sh_set_peak, set[Sh]);
         raise(&mut self.lightmap_set_peak, set[LightmapBlock]);
+        raise(&mut self.probe_set_peak, set[ReflectionProbe]);
         raise(&mut self.sh_unsettled_peak, unsettled(report[Sh]));
         raise(
             &mut self.lightmap_unsettled_peak,
             unsettled(report[LightmapBlock]),
+        );
+        raise(
+            &mut self.probe_unsettled_peak,
+            unsettled(report[ReflectionProbe]),
         );
     }
 
@@ -138,9 +147,9 @@ impl SettleSummary {
         let log = &self.log;
         format!(
             "[Settling] entry outcome={} hold_ms={} frames={} walk_frames={} \
-             step_limit_frames={} sh_set_peak={} lightmap_set_peak={} \
-             sh_unsettled_peak={} lightmap_unsettled_peak={} reveal_misses={} \
-             planar_held={} planar_reveal={} mirror_only_blocks={}",
+             step_limit_frames={} sh_set_peak={} lightmap_set_peak={} probe_set_peak={} \
+             sh_unsettled_peak={} lightmap_unsettled_peak={} probe_unsettled_peak={} \
+             reveal_misses={} planar_held={} planar_reveal={} mirror_only_blocks={}",
             if self.timed_out {
                 "timed_out"
             } else {
@@ -152,8 +161,10 @@ impl SettleSummary {
             log.step_limit_frames,
             Count(log.sh_set_peak),
             Count(log.lightmap_set_peak),
+            Count(log.probe_set_peak),
             Count(log.sh_unsettled_peak),
             Count(log.lightmap_unsettled_peak),
+            Count(log.probe_unsettled_peak),
             Count(reveal_misses),
             PlaneHeight(log.planar_held),
             PlaneHeight(planar_reveal),
@@ -237,9 +248,9 @@ mod tests {
         capture.assert_logged_once(
             log::Level::Info,
             "[Settling] entry outcome=settled hold_ms=742 frames=3 walk_frames=3 \
-             step_limit_frames=0 sh_set_peak=9 lightmap_set_peak=52 sh_unsettled_peak=7 \
-             lightmap_unsettled_peak=40 reveal_misses=3 planar_held=none planar_reveal=none \
-             mirror_only_blocks=n/a",
+             step_limit_frames=0 sh_set_peak=9 lightmap_set_peak=52 probe_set_peak=n/a \
+             sh_unsettled_peak=7 lightmap_unsettled_peak=40 probe_unsettled_peak=n/a \
+             reveal_misses=3 planar_held=none planar_reveal=none mirror_only_blocks=n/a",
         );
     }
 
@@ -260,9 +271,38 @@ mod tests {
         capture.assert_logged_once(
             log::Level::Info,
             "[Settling] entry outcome=timed_out hold_ms=10000 frames=4 walk_frames=0 \
-             step_limit_frames=4 sh_set_peak=5 lightmap_set_peak=n/a sh_unsettled_peak=2 \
-             lightmap_unsettled_peak=n/a reveal_misses=n/a planar_held=none \
-             planar_reveal=none mirror_only_blocks=n/a",
+             step_limit_frames=4 sh_set_peak=5 lightmap_set_peak=n/a probe_set_peak=n/a \
+             sh_unsettled_peak=2 lightmap_unsettled_peak=n/a probe_unsettled_peak=n/a \
+             reveal_misses=n/a planar_held=none planar_reveal=none mirror_only_blocks=n/a",
+        );
+    }
+
+    // AC 31: streamed probes report their own settle-set and unsettled
+    // peaks; a level whose probes do not stream reads n/a.
+    #[test]
+    fn settle_line_reports_probe_peaks_when_probes_stream() {
+        let mut log = SettleLog::default();
+        let probes = |unsettled| {
+            PerResource([
+                ResourceSettle::NotStreamed,
+                ResourceSettle::NotStreamed,
+                unsettled,
+            ])
+        };
+        log.observe_frame(
+            Some(WALK),
+            probes(ResourceSettle::Unsettled(6)),
+            PerResource([None, None, Some(9)]),
+        );
+        log.observe_frame(
+            Some(WALK),
+            probes(ResourceSettle::Settled),
+            PerResource([None, None, Some(11)]),
+        );
+        let line = log.finish(false, Duration::ZERO).line(None, None);
+        assert!(
+            line.contains(" probe_set_peak=11 ") && line.contains(" probe_unsettled_peak=6 "),
+            "{line}"
         );
     }
 
@@ -285,9 +325,9 @@ mod tests {
         capture.assert_logged_once(
             log::Level::Info,
             "[Settling] entry outcome=settled hold_ms=80 frames=2 walk_frames=2 \
-             step_limit_frames=0 sh_set_peak=4 lightmap_set_peak=12 sh_unsettled_peak=0 \
-             lightmap_unsettled_peak=0 reveal_misses=0 planar_held=-16.000 \
-             planar_reveal=-16.000 mirror_only_blocks=3",
+             step_limit_frames=0 sh_set_peak=4 lightmap_set_peak=12 probe_set_peak=n/a \
+             sh_unsettled_peak=0 lightmap_unsettled_peak=0 probe_unsettled_peak=n/a \
+             reveal_misses=0 planar_held=-16.000 planar_reveal=-16.000 mirror_only_blocks=3",
         );
 
         let mut log = SettleLog::default();

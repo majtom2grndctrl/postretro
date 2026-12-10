@@ -5919,10 +5919,10 @@ fn assert_the_sums_are_reached_only_by_their_owners() {
 // writing a descriptor or sample buffer.
 #[test]
 fn the_sums_pass_records_after_the_flush_and_before_the_fluid_pass() {
-    // Capture: forced writes in `prepare_with`, before its first frame (the
+    // Capture: forced writes in `prepare_from`, before its first frame (the
     // SH preload), and every frame entry flushes before it records.
     let prepared = production(include_str!("../../../postretro/src/capture/prepared.rs"));
-    let prepare = code_only(wgsl_fn(prepared, "prepare_with"));
+    let prepare = code_only(wgsl_fn(prepared, "prepare_from"));
     let first_frame = prepare
         .find("prepared.preload_visible_sh(")
         .expect("capture's first frame is its SH preload");

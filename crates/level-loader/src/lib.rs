@@ -94,7 +94,8 @@ pub use prl_loader::{
 };
 #[cfg(feature = "load-prl")]
 pub use prl_streaming::{
-    load_prl, load_prl_staged, load_prl_with_progress, load_prl_with_sh_streaming,
+    load_prl, load_prl_staged, load_prl_with_progress, load_prl_with_reflection_probe_streaming,
+    load_prl_with_sh_streaming,
 };
 #[cfg(feature = "load-prl")]
 pub use prl_world_face_bounds::reflection_world_face_bounds;

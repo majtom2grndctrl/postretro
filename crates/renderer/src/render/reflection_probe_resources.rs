@@ -27,7 +27,7 @@ use postretro_render_cpu::reflection_probe_pool::{
 };
 
 use pool::PoolShape;
-pub(crate) use pool::ProbePool;
+pub(crate) use pool::{ProbePool, buffer_row};
 pub(crate) use tiles::ProbeRecordTiles;
 
 use super::reflection_probe_residency::ReflectionProbeResidencyReport;
@@ -98,16 +98,14 @@ impl ReflectionProbeLevelLayout {
         mode: ReflectionProbeStreamingMode,
     ) -> Option<ReflectionProbeResources> {
         let section = level_probe_section(section)?;
-        let probes = match mode {
+        Some(match mode {
             ReflectionProbeStreamingMode::AllResident => {
                 ReflectionProbeResources::all_resident(device, queue, section, &self.sums_layout)
             }
             ReflectionProbeStreamingMode::Stream => {
                 ReflectionProbeResources::stream_pools(device, queue, section, &self.sums_layout)
             }
-        };
-        log::info!("{}", probes.residency_report().log_line());
-        Some(probes)
+        })
     }
 }
 
@@ -336,13 +334,15 @@ impl ReflectionProbeResources {
 
     /// The memory ledger's probe rows: per class (water, then world-face)
     /// its colour array with every mip, distance array, share table, sums
-    /// and slot map, read back from what is bound.
+    /// and slot map, read back from what is bound, and each pool's slots,
+    /// resident slots and bound as they stand now.
     pub(crate) fn residency_report(&self) -> ReflectionProbeResidencyReport {
         let rows = [&self.water, &self.world]
             .into_iter()
             .flat_map(ProbePool::residency_rows)
             .collect();
         ReflectionProbeResidencyReport::new(rows, self.mode)
+            .with_pools(vec![self.water.occupancy(), self.world.occupancy()])
     }
 
     /// The water pool's sums, for readback and prefill (tests).

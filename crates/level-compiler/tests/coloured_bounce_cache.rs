@@ -87,8 +87,13 @@ fn run_with(fixture: &Fixture, compiler: &Path, cache: bool, workers: u32, extra
     fixture.run(compiler, LABEL, TALLY_LOG, &flags)
 }
 
+/// The current compiler with the SH bodies kept (`--whole-load-sh`). A build
+/// that writes id 50 otherwise omits the bodies of ids 27 and 34, which
+/// [`lighting`] compares, and every bounce assertion would hold vacuously.
 fn run(fixture: &Fixture, cache: bool, workers: u32, extra: &[&str]) -> Run {
-    run_with(fixture, &current_compiler(), cache, workers, extra)
+    let mut flags = vec!["--whole-load-sh"];
+    flags.extend(extra);
+    run_with(fixture, &current_compiler(), cache, workers, &flags)
 }
 
 fn bake(fixture: &Fixture, cache: bool, workers: u32) -> Bake {

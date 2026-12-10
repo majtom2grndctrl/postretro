@@ -242,7 +242,10 @@ pub(super) fn fit_keep(
             droppable: &droppable,
             area: &area,
         })
-        .map_err(|overfull| refusal(class, &overfull, ceiling, probes, volumes))?;
+        .map_err(|overfull| {
+            let pinned = held_through_pins(&overfull.held, relation, graph.pinned);
+            refusal(class, &overfull, ceiling, pinned, probes, volumes)
+        })?;
         warn_drops(class, &drops, ceiling, probes, volumes, log);
         for &probe in &drops.dropped {
             keep[probe as usize] = false;
@@ -296,10 +299,24 @@ fn warn_drops(
     );
 }
 
+/// How many of `held` bind a face in a pinned cell: those count in every
+/// camera cell's fit set, whatever its id-51 list reaches.
+fn held_through_pins(held: &[u32], relation: &ProbeCellRelation, pinned: &[u32]) -> usize {
+    held.iter()
+        .filter(|&&probe| {
+            relation
+                .cells_of(probe as usize)
+                .iter()
+                .any(|cell| pinned.contains(cell))
+        })
+        .count()
+}
+
 fn refusal(
     class: ReflectionProbeClass,
     overfull: &Overfull,
     ceiling: usize,
+    pinned: usize,
     probes: &[PlacedProbe],
     volumes: &[MapReflectionVolume],
 ) -> anyhow::Error {
@@ -319,8 +336,16 @@ fn refusal(
         ReflectionProbeClass::World => "reflection volume probe(s) binding water and glossy faces",
     };
     let name = class_name(class);
+    let pins = if pinned == 0 {
+        String::new()
+    } else {
+        format!(
+            " ({pinned} of them bound in cells a stream_resident_volume pins, so counted from \
+             every camera cell)"
+        )
+    };
     anyhow::anyhow!(
-        "camera cell {}'s {name} fit set holds {} {held}, past the {ceiling}-probe {name} \
+        "camera cell {}'s {name} fit set holds {} {held}{pins}, past the {ceiling}-probe {name} \
          ceiling: {}; remove, shrink or merge reflection volumes until every camera cell \
          reaches at most {ceiling} of them",
         overfull.camera_cell,

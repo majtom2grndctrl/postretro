@@ -54,3 +54,27 @@ fn slot_bytes_follow_the_budget_by_tile_size() {
     );
     assert!(world_probe_slot_bytes(512) > 15 * world_probe_slot_bytes(128));
 }
+
+// AC 9: a world pool allocates whole 2×2 layers, so the bytes the Build
+// Summary reports for a slot count off a multiple of four are its layers'
+// tiles, not its slots'; water allocates one tile per slot.
+#[test]
+fn pool_tile_bytes_count_whole_world_layers_and_one_water_tile_per_slot() {
+    use ReflectionProbeClass::{Water, World};
+    assert_eq!(probe_pool_layers(World, 5), 2);
+    assert_eq!(probe_pool_layers(World, 8), 2);
+    assert_eq!(probe_pool_layers(Water, 5), 5);
+    assert_eq!(
+        probe_pool_tile_bytes(World, 5, 128),
+        8 * world_probe_slot_bytes(128)
+    );
+    assert_eq!(
+        probe_pool_tile_bytes(World, 8, 128),
+        8 * world_probe_slot_bytes(128)
+    );
+    assert_eq!(
+        probe_pool_tile_bytes(Water, 5, 128),
+        5 * water_probe_slot_bytes(128)
+    );
+    assert_eq!(probe_pool_tile_bytes(World, 0, 128), 0);
+}

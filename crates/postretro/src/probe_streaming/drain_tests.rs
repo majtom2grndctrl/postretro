@@ -9,6 +9,7 @@ use postretro_render_cpu::reflection_probe_pool::{
 };
 use postretro_test_log_capture::LogCapture;
 
+use super::demand::ProbeTier;
 use super::test_fixtures::*;
 
 // AC 23: two probes installed in one drain both resolve, each to its own
@@ -254,4 +255,59 @@ fn a_band_install_with_no_free_slot_yields_until_the_horizon_changes() {
     assert_eq!(controller.wanted(WATER).count(), 0);
     step(&mut controller, &set, &view(3, &[3]), 4.0);
     assert_eq!(controller.wanted(WATER).collect::<Vec<_>>(), [2]);
+}
+
+// Regression: a yielded band probe stayed suppressed after it turned
+// mandatory within the same camera cell and L, so it was never read and its
+// faces drew unbound.
+#[test]
+fn a_yielded_band_probe_that_turns_visible_is_read_and_installed() {
+    let fixture = Fixture::new(3, vec![water(&[0]), water(&[2]), water(&[1])])
+        .rows(&[(0, 0, 0), (0, 1, 24)])
+        .pools(2, 0);
+    let set = fixture.residency_set();
+    let mut controller = fixture.controller();
+    assert_eq!(controller.tables().slots(WATER), 2);
+    let mut pools = Pools::new(&controller, 3);
+    step(&mut controller, &set, &view(0, &[0, 2]), 0.0);
+    pools.fill(&mut controller);
+    assert_eq!(residents(&controller, WATER), [0, 1]);
+    step(&mut controller, &set, &view(0, &[0]), 1.0);
+    assert_eq!(pools.drain(&mut controller, WATER, &[2]).yielded, [2]);
+    // A turn within cell 0 draws cell 1: probe 2 is visible and in the fit
+    // set, so it is wanted again and takes the hysteresis resident's slot.
+    step(&mut controller, &set, &view(0, &[0, 1]), 1.5);
+    assert_eq!(controller.tier(WATER, 2), Some(ProbeTier::Visible));
+    assert!(controller.target(WATER, 2).is_some());
+    assert_eq!(controller.wanted(WATER).collect::<Vec<_>>(), [2]);
+    let plan = pools.drain(&mut controller, WATER, &[2]);
+    assert_eq!(
+        (plan.install.as_slice(), plan.evict.as_slice()),
+        (&[2][..], &[1][..])
+    );
+    assert_eq!(controller.unsettled(), Some(0));
+}
+
+// Regression: a band probe yielded off the portal path (drawn cells held,
+// not read) stayed suppressed when the portal walk resumed in the same cell
+// and made it visible.
+#[test]
+fn a_yielded_band_probe_is_read_when_the_portal_walk_resumes_in_the_same_cell() {
+    let fixture = Fixture::new(3, vec![water(&[0]), water(&[2]), water(&[1])])
+        .rows(&[(0, 0, 0), (0, 1, 24)])
+        .pools(2, 0);
+    let set = fixture.residency_set();
+    let mut controller = fixture.controller();
+    let mut pools = Pools::new(&controller, 3);
+    step(&mut controller, &set, &view(0, &[0, 2]), 0.0);
+    pools.fill(&mut controller);
+    let mut held = view(0, &[0, 1]);
+    held.path = STEP_LIMIT;
+    step(&mut controller, &set, &held, 1.0);
+    assert_eq!(controller.tier(WATER, 2), Some(ProbeTier::Band));
+    assert_eq!(pools.drain(&mut controller, WATER, &[2]).yielded, [2]);
+    step(&mut controller, &set, &view(0, &[0, 1]), 1.5);
+    assert_eq!(controller.tier(WATER, 2), Some(ProbeTier::Visible));
+    assert_eq!(controller.wanted(WATER).collect::<Vec<_>>(), [2]);
+    assert_eq!(pools.drain(&mut controller, WATER, &[2]).install, [2]);
 }

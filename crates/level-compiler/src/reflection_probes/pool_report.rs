@@ -1,10 +1,10 @@
 // The reflection-probe pools as the Build Summary names them: each class's compiled bound and the bytes its pool allocates at the authored tile, from the same sizing the runtime allocates with.
 // See: context/lib/resource_management.md §5.3 · build_pipeline.md §PRL section IDs (id 54)
 
+use postretro_level_format::reflection_probes::ReflectionProbeClass::{Water, World};
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass, ReflectionProbesSection,
-    WATER_PROBE_CEILING, WORLD_PROBE_CEILING, all_resident_pool_slots, stream_pool_slots,
-    water_probe_slot_bytes, world_probe_slot_bytes,
+    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbesSection, WATER_PROBE_CEILING,
+    WORLD_PROBE_CEILING, all_resident_pool_slots, probe_pool_tile_bytes, stream_pool_slots,
 };
 
 /// One class's pool: its probes, compiled bound, slots and bytes.
@@ -29,7 +29,8 @@ pub(crate) enum ProbePoolReport {
         water: ClassPool,
         world: ClassPool,
     },
-    /// An empty relation and zero bounds: every probe resident.
+    /// An empty relation and zero bounds (no usable id 51): every probe
+    /// resident.
     AllResident {
         edge: u32,
         water: ClassPool,
@@ -43,8 +44,8 @@ impl ProbePoolReport {
         let Some(section) = section else {
             return Self::None;
         };
-        let water_probes = section.tile_count(ReflectionProbeClass::Water);
-        let world_probes = section.tile_count(ReflectionProbeClass::World);
+        let water_probes = section.tile_count(Water);
+        let world_probes = section.tile_count(World);
         // The world class stores the authored edge halved per minimum-blur
         // mip; the water class stores it whole.
         let edge = if world_probes > 0 {
@@ -52,31 +53,29 @@ impl ProbePoolReport {
         } else {
             section.water.tile_dimension
         };
-        let pool =
-            |probes: usize, bound: u32, slots: usize, slot_bytes: fn(u32) -> usize| ClassPool {
-                probes,
-                bound,
-                slots,
-                bytes: if slots == 0 {
-                    0
-                } else {
-                    slots * slot_bytes(edge)
-                },
-            };
-        if section.relation.is_empty() {
+        // The bytes the renderer allocates: a world pool's partly used last
+        // 2×2 layer counts whole.
+        let pool = |class, probes: usize, bound: u32, slots: usize| ClassPool {
+            probes,
+            bound,
+            slots,
+            bytes: probe_pool_tile_bytes(class, slots, edge),
+        };
+        // The loader's rule, so the report names the mode the level loads in.
+        if section.compiled_without_usable_id51() {
             return Self::AllResident {
                 edge,
                 water: pool(
+                    Water,
                     water_probes,
                     0,
                     all_resident_pool_slots(water_probes, WATER_PROBE_CEILING),
-                    water_probe_slot_bytes,
                 ),
                 world: pool(
+                    World,
                     world_probes,
                     0,
                     all_resident_pool_slots(world_probes, WORLD_PROBE_CEILING),
-                    world_probe_slot_bytes,
                 ),
             };
         }
@@ -84,16 +83,16 @@ impl ProbePoolReport {
         Self::Streamed {
             edge,
             water: pool(
+                Water,
                 water_probes,
                 water_bound,
                 stream_pool_slots(water_bound, WATER_PROBE_CEILING, water_probes),
-                water_probe_slot_bytes,
             ),
             world: pool(
+                World,
                 world_probes,
                 world_bound,
                 stream_pool_slots(world_bound, WORLD_PROBE_CEILING, world_probes),
-                world_probe_slot_bytes,
             ),
         }
     }

@@ -8,9 +8,10 @@ use std::ops::{Index, IndexMut};
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::reflection_probes::{
     CellProbes, ProbeBounds, ReflectionProbeClass, ReflectionProbeRelation,
-    ReflectionProbesSection, WATER_PROBE_CEILING, WORLD_PROBE_CEILING, reflects_within,
-    stream_pool_slots,
+    ReflectionProbesSection, reflects_within,
 };
+use postretro_render_cpu::fluid_surface::reflection::probe_class_layout_usable;
+use postretro_render_cpu::reflection_probe_pool::stream_class_slots;
 
 use super::ProbeStreamingError;
 use crate::streaming::cluster_hints::ClusterHints;
@@ -55,7 +56,8 @@ fn class_bit(class: ReflectionProbeClass) -> u8 {
 #[derive(Debug, Clone)]
 pub(crate) struct ProbeTableParts {
     /// Per probe in record order: whether it holds a water tile and a world
-    /// tile. A probe binding both is in both classes.
+    /// tile its class's pool can hold. A probe binding both is in both
+    /// classes.
     pub(crate) classes: Vec<(bool, bool)>,
     /// Section 54's cell→probe relation.
     pub(crate) relation: ReflectionProbeRelation,
@@ -69,6 +71,10 @@ pub(crate) struct ProbeTableParts {
     pub(crate) cell_priority: Vec<u8>,
     /// Section 54's compiled bound per class.
     pub(crate) bounds: PerClass<u32>,
+    /// Each class's streamed pool slots, as the renderer allocates them
+    /// (`stream_class_slots`): 0 for a class whose tile layout cannot be
+    /// pooled, so nothing of it is demanded or read.
+    pub(crate) slots: PerClass<usize>,
     /// Section 54's reflection distance, metres.
     pub(crate) reflection_distance: f32,
 }
@@ -129,10 +135,14 @@ impl ProbeLevelTables {
             water: classes.iter().filter(|&&c| c & WATER_BIT != 0).count(),
             world: classes.iter().filter(|&&c| c & WORLD_BIT != 0).count(),
         };
-        let slots = PerClass {
-            water: stream_pool_slots(parts.bounds.water, WATER_PROBE_CEILING, class_counts.water),
-            world: stream_pool_slots(parts.bounds.world, WORLD_PROBE_CEILING, class_counts.world),
-        };
+        for class in ReflectionProbeClass::ALL {
+            if parts.slots[class] > class_counts[class] {
+                return invalid(format!(
+                    "{} {class} slot(s) for {} {class} probe(s)",
+                    parts.slots[class], class_counts[class]
+                ));
+            }
+        }
         let mut pinned_cells = parts.pinned_cells;
         pinned_cells.sort_unstable();
         pinned_cells.dedup();
@@ -144,7 +154,7 @@ impl ProbeLevelTables {
             cell_bounds: parts.cell_bounds,
             pinned_cells,
             cell_priority: parts.cell_priority,
-            slots,
+            slots: parts.slots,
             bounds: parts.bounds,
             class_counts,
             reflection_distance: parts.reflection_distance,
@@ -173,14 +183,21 @@ impl ProbeLevelTables {
             Some(hints) => pins_and_priorities(hints, cell_count)?,
             None => (Vec::new(), vec![0; cell_count]),
         };
+        // A class whose tile layout its pool cannot hold loads empty, as the
+        // renderer builds it with no slot: none of its probes is demanded,
+        // read or counted as a miss, and the other class streams unaffected.
+        let pooled = PerClass {
+            water: probe_class_layout_usable(section, ReflectionProbeClass::Water),
+            world: probe_class_layout_usable(section, ReflectionProbeClass::World),
+        };
         Self::new(ProbeTableParts {
             classes: section
                 .probes
                 .iter()
                 .map(|probe| {
                     (
-                        probe.tile(ReflectionProbeClass::Water).is_some(),
-                        probe.tile(ReflectionProbeClass::World).is_some(),
+                        pooled.water && probe.tile(ReflectionProbeClass::Water).is_some(),
+                        pooled.world && probe.tile(ReflectionProbeClass::World).is_some(),
                     )
                 })
                 .collect(),
@@ -197,6 +214,10 @@ impl ProbeLevelTables {
             bounds: PerClass {
                 water: section.water_pool_bound,
                 world: section.world_pool_bound,
+            },
+            slots: PerClass {
+                water: stream_class_slots(section, ReflectionProbeClass::Water),
+                world: stream_class_slots(section, ReflectionProbeClass::World),
             },
             reflection_distance: section.reflection_distance,
         })
@@ -215,7 +236,8 @@ impl ProbeLevelTables {
     }
 
     /// The class's streamed pool: its bound plus the shared margin, within
-    /// its ceiling and its probe count.
+    /// its ceiling and its probe count; 0 when its tile layout cannot be
+    /// pooled.
     pub(crate) fn slots(&self, class: ReflectionProbeClass) -> usize {
         self.slots[class]
     }

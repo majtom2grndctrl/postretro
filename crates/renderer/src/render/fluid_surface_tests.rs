@@ -741,7 +741,7 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
                     "capture_point",
                     std::mem::offset_of!(FluidProbeGpu, capture_point)
                 ),
-                ("layer", std::mem::offset_of!(FluidProbeGpu, layer)),
+                ("slot", std::mem::offset_of!(FluidProbeGpu, slot)),
                 ("lights", std::mem::offset_of!(FluidProbeGpu, lights)),
             ])
         );
@@ -2254,12 +2254,12 @@ fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
         "fnfluid_reflection_sample(probe:u32,world_position:vec3<f32>,view:vec3<f32>,\
          outward:vec3<f32>)->FluidReflectionSample{\
          letray=fluid_reflection_above_horizon(fluid_reflection_mirror(view,outward));\
-         letlayer=fluid_probes.probes[probe].layer;\
+         letslot=fluid_probes.probes[probe].slot;\
          letsearch=fluid_reflection_search(world_position,ray,fluid_probes.probes[probe].box_min,\
          fluid_probes.probes[probe].box_max,fluid_probes.probes[probe].capture_point,\
-         fluid_probes.tile.xy,layer);\
+         fluid_probes.tile.xy,slot);\
          letuv=fluid_reflection_tile_uv(search.lookup,fluid_probes.tile.x,fluid_probes.tile.y);\
-         letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,0.0).rgb;\
+         letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,slot,0.0).rgb;\
          returnFluidReflectionSample(\
          capture*fluid_reflection_ratio_from_up_sums(probe,search.lookup),search.weight);}"
     );
@@ -4331,10 +4331,11 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
 // `fs_main_reflecting` passes on or reads the table by (its tail reads the face's box for the
 // pixel-style cell); every other probe-table read indexes by that `probe`
 // parameter; the
-// one probe-array tap reads `fluid_probes.probes[probe].layer`, and no
-// lookup-direction value (the lookup, box hit, reflected ray, tile UV or
-// view) reaches that expression. The distance search takes that same layer
-// as a parameter and only passes it on, unchanged, to its one distance tap.
+// one probe-array tap reads `fluid_probes.probes[probe].slot` (a water slot
+// is its array layer), and no lookup-direction value (the lookup, box hit,
+// reflected ray, tile UV or view) reaches that expression. The distance
+// search takes that same slot as its `layer` parameter and only passes it
+// on, unchanged, to its one distance tap.
 // The lookup reaches only the tile UV and the ratio, and the ratio's
 // direction only its lobe weights.
 #[test]
@@ -4387,17 +4388,17 @@ fn fluid_probe_layer_derives_from_the_face_binding_alone() {
         assert!(!body.contains("letprobe") && !body.contains("varprobe"));
     }
 
-    // The single array tap, and the layer it reads.
+    // The single array tap, and the slot it reads.
     assert_eq!(
         code.matches("fluid_probe_array").count(),
         2,
         "declaration + one tap"
     );
     let sample = code_only(wgsl_fn(source, "fluid_reflection_sample"));
-    assert!(sample.contains("textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,0.0)"));
-    let layer_at = sample.find("letlayer=").expect("layer binding");
-    let layer = &sample[layer_at..layer_at + sample[layer_at..].find(';').expect(";") + 1];
-    assert_eq!(layer, "letlayer=fluid_probes.probes[probe].layer;");
+    assert!(sample.contains("textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,slot,0.0)"));
+    let slot_at = sample.find("letslot=").expect("slot binding");
+    let slot = &sample[slot_at..slot_at + sample[slot_at..].find(';').expect(";") + 1];
+    assert_eq!(slot, "letslot=fluid_probes.probes[probe].slot;");
     for direction_value in [
         "lookup",
         "hit",
@@ -4408,13 +4409,13 @@ fn fluid_probe_layer_derives_from_the_face_binding_alone() {
         "outward",
     ] {
         assert!(
-            !layer.contains(direction_value),
-            "the layer must not read `{direction_value}`"
+            !slot.contains(direction_value),
+            "the slot must not read `{direction_value}`"
         );
     }
-    // The layer binding, the colour tap, and the search it is handed to.
-    assert_eq!(sample.matches("layer").count(), 4, "{sample}");
-    assert!(sample.contains("fluid_probes.tile.xy,layer);"), "{sample}");
+    // The slot binding, the colour tap, and the search it is handed to.
+    assert_eq!(sample.matches("slot").count(), 4, "{sample}");
+    assert!(sample.contains("fluid_probes.tile.xy,slot);"), "{sample}");
     assert_eq!(
         sample.matches("lookup").count() - sample.matches("_lookup").count(),
         2,
@@ -6527,14 +6528,14 @@ fn the_sums_pass_and_blend_wgsl_match_the_cpu_references() {
     assert!(
         main.contains(
             "letprobe=id.x;ifprobe>=fluid_probes.tile.z||probe>=arrayLength(&fluid_probes.probes)\
-             ||fluid_probes.probes[probe].layer==FLUID_REFLECTION_FREE_SLOT{return;}"
+             ||fluid_probes.probes[probe].slot==FLUID_REFLECTION_FREE_SLOT{return;}"
         ),
         "{main}"
     );
     assert!(main.contains("FLUID_REFLECTION_FREE_SLOT"));
     assert!(code_only(SUMS_WGSL).contains("constFLUID_REFLECTION_FREE_SLOT:u32=0xFFFFFFFFu;"));
     assert_eq!(
-        postretro_render_cpu::fluid_surface::reflection::FluidProbeGpu::free().layer,
+        postretro_render_cpu::fluid_surface::reflection::FluidProbeGpu::free().slot,
         0xFFFF_FFFF,
         "a free row's layer word"
     );

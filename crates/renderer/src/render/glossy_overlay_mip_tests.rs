@@ -109,7 +109,7 @@ fn the_shaders_exponent_mip_function_is_the_pinned_reference() {
 
 // Shader half: the overlay reads the two mips the function selects,
 // each at its own tile's UV and level, blended as render-cpu
-// `reflection_probe_mip_colour` does; the probe's layer and the colour mip
+// `reflection_probe_mip_colour` does; the probe's slot and the colour mip
 // count (the installed array's own), the tile dimension and the authored mip
 // the class's mip 0 holds (the probe table's, the section's own) are its only
 // other inputs. The selection runs at the authored α₀ and chain length and
@@ -118,7 +118,7 @@ fn the_shaders_exponent_mip_function_is_the_pinned_reference() {
 fn the_overlay_reads_each_selected_mip_at_its_own_uv() {
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_probe_colour")),
-        "fnglossy_overlay_probe_colour(direction:vec3<f32>,layer:u32,exponent:f32)->vec3<f32>{\
+        "fnglossy_overlay_probe_colour(direction:vec3<f32>,slot:u32,exponent:f32)->vec3<f32>{\
          letcount=textureNumLevels(fluid_probe_array);\
          letfirst=fluid_probes.tile.w;\
          letmip=reflection_probe_exponent_mip(exponent,\
@@ -126,17 +126,17 @@ fn the_overlay_reads_each_selected_mip_at_its_own_uv() {
          -f32(first);\
          letlower=u32(mip);\
          letupper=min(lower+1u,count-1u);\
-         returnmix(glossy_overlay_probe_mip(direction,layer,lower),\
-         glossy_overlay_probe_mip(direction,layer,upper),mip-f32(lower));}"
+         returnmix(glossy_overlay_probe_mip(direction,slot,lower),\
+         glossy_overlay_probe_mip(direction,slot,upper),mip-f32(lower));}"
     );
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_probe_mip")),
-        "fnglossy_overlay_probe_mip(direction:vec3<f32>,layer:u32,mip:u32)->vec3<f32>{\
+        "fnglossy_overlay_probe_mip(direction:vec3<f32>,slot:u32,mip:u32)->vec3<f32>{\
          letedge=fluid_probes.tile.x>>mip;\
          letuv=glossy_probe_slot_uv(fluid_reflection_tile_uv(direction,edge,fluid_probes.tile.y),\
-         edge,layer);\
+         edge,slot);\
          returntextureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,\
-         glossy_probe_slot_layer(layer),f32(mip)).rgb;}"
+         glossy_probe_slot_layer(slot),f32(mip)).rgb;}"
     );
     // The overlay's only colour-array reads are these.
     let code = squashed(OVERLAY_WGSL);
@@ -158,7 +158,7 @@ fn water_samples_colour_mip_zero_only() {
         "fluid_reflection_sample",
     ));
     assert!(water.contains(
-        "letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,0.0).rgb;"
+        "letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,slot,0.0).rgb;"
     ));
     for (name, source) in shaders() {
         if name == "glossy_overlay.wgsl" {

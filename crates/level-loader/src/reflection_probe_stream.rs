@@ -44,10 +44,7 @@ pub fn select_reflection_probe_residency(
     section: &ReflectionProbesSection,
     residency_usable: bool,
 ) -> ReflectionProbeResidency {
-    let compiled_without_id51 = section.relation.is_empty()
-        && section.water_pool_bound == 0
-        && section.world_pool_bound == 0;
-    if compiled_without_id51 || !residency_usable {
+    if section.compiled_without_usable_id51() || !residency_usable {
         return ReflectionProbeResidency::AllResident;
     }
     match requested {

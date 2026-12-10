@@ -209,7 +209,7 @@ fn a_slots_row_packs_its_record_at_the_stride_and_a_pools_table_starts_free() {
         assert_eq!(gpu.box_min, record.box_min);
         assert_eq!(gpu.box_max, record.box_max);
         assert_eq!(gpu.capture_point, record.capture_point);
-        assert_eq!(gpu.layer, slot as u32, "a row names its own slot");
+        assert_eq!(gpu.slot, slot as u32, "a row names its own slot");
     }
     let entry = row(0).lights[0];
     assert_eq!(entry.roster_index, 3);
@@ -229,7 +229,7 @@ fn a_slots_row_packs_its_record_at_the_stride_and_a_pools_table_starts_free() {
     // Every other row is free: no slot, no light, zeros.
     for slot in 2..WATER_PROBE_CEILING {
         let free = row(slot);
-        assert_eq!(free.layer, REFLECTION_PROBE_NO_TILE, "slot {slot}");
+        assert_eq!(free.slot, REFLECTION_PROBE_NO_TILE, "slot {slot}");
         assert_eq!(free, FluidProbeGpu::free(), "slot {slot}");
     }
     assert_eq!(FluidProbeGpu::free().lights[0].roster_index, 0);
@@ -2204,7 +2204,7 @@ fn each_class_table_names_its_tile_layout_and_a_row_carries_its_record() {
         (a.box_min, a.box_max, a.capture_point, a.lights),
         (b.box_min, b.box_max, b.capture_point, b.lights)
     );
-    assert_eq!((a.layer, b.layer), (1, 0));
+    assert_eq!((a.slot, b.slot), (1, 0));
 }
 
 // A hand-built section whose world tile indices are malformed, or whose

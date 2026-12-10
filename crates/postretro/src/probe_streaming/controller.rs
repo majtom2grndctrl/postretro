@@ -59,8 +59,9 @@ pub(super) struct ClassResidency {
     /// When a resident left demand; `None` while demanded.
     pub(super) left_demand_at: Vec<Option<f64>>,
     pub(super) last_drawn_at: Vec<f64>,
-    /// Band probes a drain had no room for: untargeted until the camera cell
-    /// or L changes, so they cannot thrash.
+    /// Band probes a drain had no room for: untargeted while they stay band,
+    /// until the camera cell or L changes, so they cannot thrash. A recompute
+    /// that makes one mandatory clears it.
     pub(super) suppressed: Vec<bool>,
     miss_epoch: Vec<u32>,
     refusal_warned: bool,
@@ -86,9 +87,9 @@ impl ClassResidency {
     }
 }
 
-/// The baked part's key: the cell whose id-51 set is in force, lead L and
-/// how drawn cells demand.
-type DemandKey = (u32, u32, DrawnDemand);
+/// The baked part's key: the cell whose id-51 set is in force (`None` before
+/// any camera cell with a set), lead L and how drawn cells demand.
+type DemandKey = (Option<u32>, u32, DrawnDemand);
 
 /// A streamed level's probe residency. Wgpu-free: it decides which probes
 /// each pool holds and in what order they evict; slot choice stays with the
@@ -190,16 +191,18 @@ impl ProbeResidencyController {
             self.demand_updated = true;
             return Ok(());
         }
-        let baked_cell = match (path, self.key) {
-            (PathDemand::CameraSetOrHold, Some((held, _, _)))
-                if cells
-                    .residency_set
-                    .entries_for(cells.camera_cell as usize)
-                    .is_empty() =>
-            {
-                held
-            }
-            _ => cells.camera_cell,
+        // A solid or exterior camera cell with no baked set keeps the held
+        // cell; before any is held there is none, never the solid cell itself,
+        // whose box would make every world probe reflect.
+        let baked_cell = if path == PathDemand::CameraSetOrHold
+            && cells
+                .residency_set
+                .entries_for(cells.camera_cell as usize)
+                .is_empty()
+        {
+            self.key.and_then(|(held, _, _)| held)
+        } else {
+            Some(cells.camera_cell)
         };
         let drawn_demand = if self.full_demand || path == PathDemand::PortalWalk {
             DrawnDemand::Visible
@@ -266,6 +269,17 @@ impl ProbeResidencyController {
             demand.admit(self.tables.slots(class));
             if horizon_changed {
                 residency.suppressed.fill(false);
+            } else {
+                // Suppression holds the band only: a yielded probe that turns
+                // mandatory (drawn, pinned or within L) is read again at once.
+                for &probe in demand.demanded() {
+                    if demand
+                        .directive(probe)
+                        .is_some_and(|d| d.tier.is_mandatory())
+                    {
+                        residency.suppressed[probe as usize] = false;
+                    }
+                }
             }
             for &probe in &residency.resident_ids {
                 let left = &mut residency.left_demand_at[probe as usize];
@@ -280,7 +294,16 @@ impl ProbeResidencyController {
             if refused > 0 && !residency.refusal_warned {
                 residency.refusal_warned = true;
                 let slots = self.tables.slots(class);
-                let cell = inputs.baked_cell;
+                let Some(cell) = inputs.baked_cell else {
+                    // No camera cell's fit set is in force, so the bound is
+                    // not what overflowed.
+                    log::warn!(
+                        "[Probe streaming] with no camera cell yet (solid or exterior), the \
+                         {class} pool's {slots} slots refuse {refused} probe(s); they draw \
+                         unbound"
+                    );
+                    continue;
+                };
                 let in_fit = demand
                     .refused()
                     .filter(|&probe| demand.directive(probe).is_some_and(|d| d.in_fit))

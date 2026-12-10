@@ -1,14 +1,15 @@
 //! Reflection-probe pools, wgpu-free: each class's slots, the flat level-id →
 //! slot map readers resolve in their vertex stage, the ordered writes an
 //! install or eviction issues, the install fade each entry's install time
-//! drives, the world pool's 2×2 tile placement, and which probes an
-//! all-resident load installs.
+//! drives, the world pool's 2×2 tile placement, which probes an all-resident
+//! load installs, and a streamed pool's slots.
 //! See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.3a
 
 mod all_resident;
 mod fade;
 mod placement;
 mod slots;
+mod stream_slots;
 
 pub use all_resident::{AllResidentPlan, all_resident_plan, class_ceiling};
 pub use fade::{
@@ -25,6 +26,7 @@ pub use slots::{
     ProbePoolBatch, ProbePoolWrite, ProbeSlotEntry, ProbeSlotMap, probe_slot_entry,
     resolve_probe_slot,
 };
+pub use stream_slots::stream_class_slots;
 
 #[cfg(test)]
 mod tests;

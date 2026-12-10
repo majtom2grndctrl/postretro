@@ -186,6 +186,30 @@ fn an_empty_relation_round_trips_as_a_table_of_zeros() {
     assert_eq!(decoded.relation, ReflectionProbeRelation::default());
 }
 
+// Only an empty relation with both bounds 0 means a level without a usable
+// id 51; an empty relation beside any bound is refused, naming the section,
+// rather than streamed against a relation that names no cell.
+#[test]
+fn an_empty_relation_with_a_non_zero_bound_is_refused_naming_the_section() {
+    for (water, world) in [(2, 0), (0, 1), (2, 1)] {
+        let mut section = section();
+        section.relation = ReflectionProbeRelation::default();
+        section.water_pool_bound = water;
+        section.world_pool_bound = world;
+        let error = refusal_error(&section);
+        assert_eq!(
+            error,
+            ReflectionProbesError::EmptyRelationWithBound { water, world }
+        );
+        assert!(
+            error
+                .to_string()
+                .starts_with("ReflectionProbesEmptyRelationWithBound: "),
+            "{error}"
+        );
+    }
+}
+
 // A section whose probes are all of one class writes the other class's edge
 // and mip count as 0 and 0, with empty regions.
 #[test]
@@ -201,7 +225,10 @@ fn a_one_class_section_round_trips_with_the_other_class_empty() {
     section.world_bindings.clear();
     section.world = ReflectionProbeClassTiles::EMPTY;
     section.world_pool_bound = 0;
-    section.relation = ReflectionProbeRelation::default();
+    section.relation = ReflectionProbeRelation {
+        offsets: vec![0, 1, 2],
+        cells: vec![2, 5],
+    };
     let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
         .expect("a water-only section decodes");
     assert_eq!(decoded, section);
@@ -232,16 +259,29 @@ fn versions_two_and_three_are_refused_naming_a_rebuild() {
     }
 }
 
+// An ancient version names a re-bake; a later one names an engine older
+// than the file, never a re-bake.
 #[test]
 fn a_later_or_ancient_version_is_refused_with_the_named_version_error() {
-    for version in [1u16, REFLECTION_PROBES_VERSION + 1] {
+    for (version, remedy) in [
+        (1u16, "re-bake the level"),
+        (
+            REFLECTION_PROBES_VERSION + 1,
+            "this engine is older than the file; update the engine",
+        ),
+    ] {
         let message = ReflectionProbesSection::from_bytes(&with_version(version))
             .expect_err("another version is refused")
             .to_string();
         assert!(
             message.starts_with(&format!(
                 "ReflectionProbesVersionMismatch: version {version}, expected 4"
-            )),
+            )) && message.ends_with(remedy),
+            "{message}"
+        );
+        assert_eq!(
+            message.contains("re-bake"),
+            version < REFLECTION_PROBES_VERSION,
             "{message}"
         );
     }

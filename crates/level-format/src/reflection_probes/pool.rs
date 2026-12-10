@@ -3,8 +3,9 @@
 
 use super::{
     REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_WORLD_FIRST_MIP,
-    reflection_probe_colour_chain_bytes, reflection_probe_distance_tile_bytes,
-    reflection_probe_full_colour_mip_count, reflection_probe_tile_bytes,
+    ReflectionProbeClass, reflection_probe_colour_chain_bytes,
+    reflection_probe_distance_tile_bytes, reflection_probe_full_colour_mip_count,
+    reflection_probe_tile_bytes,
 };
 use crate::lightmap_pool::PoolMargin;
 use crate::prm::PORTABLE_MAX_TEXTURE_ARRAY_LAYERS;
@@ -74,6 +75,39 @@ pub fn world_probe_slot_bytes(authored_edge: u32) -> usize {
     )
     .expect("a whole chain of an authored edge")
         + distance_bytes(edge)
+}
+
+/// Array layers a `class` pool of `slots` slots takes: one water tile per
+/// layer, four world tiles per layer, so a world pool rounds up to whole 2×2
+/// layers.
+pub fn probe_pool_layers(class: ReflectionProbeClass, slots: usize) -> usize {
+    match class {
+        ReflectionProbeClass::Water => slots,
+        ReflectionProbeClass::World => slots.div_ceil(WORLD_PROBE_TILES_PER_LAYER),
+    }
+}
+
+/// The colour and distance array bytes a `class` pool of `slots` slots
+/// allocates for an `authored_edge` capture: every tile place in every layer
+/// it takes, a world pool's partly used last layer whole. The Build Summary
+/// reports these bytes and the renderer allocates them; the slots the pool
+/// admits stay `slots`.
+pub fn probe_pool_tile_bytes(
+    class: ReflectionProbeClass,
+    slots: usize,
+    authored_edge: u32,
+) -> usize {
+    if slots == 0 {
+        return 0;
+    }
+    match class {
+        ReflectionProbeClass::Water => slots * water_probe_slot_bytes(authored_edge),
+        ReflectionProbeClass::World => {
+            probe_pool_layers(class, slots)
+                * WORLD_PROBE_TILES_PER_LAYER
+                * world_probe_slot_bytes(authored_edge)
+        }
+    }
 }
 
 fn distance_bytes(edge: u32) -> usize {

@@ -60,7 +60,7 @@ struct FluidProbe {
     box_max: vec3<f32>,
     _pad1: u32,
     capture_point: vec3<f32>,
-    layer: u32,
+    slot: u32,
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
@@ -120,7 +120,7 @@ fn fluid_reflection_probe_sums(probe: u32) -> array<vec3<f32>, 6> {
 fn fluid_reflection_sums_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let probe = id.x;
     if probe >= fluid_probes.tile.z || probe >= arrayLength(&fluid_probes.probes)
-        || fluid_probes.probes[probe].layer == FLUID_REFLECTION_FREE_SLOT {
+        || fluid_probes.probes[probe].slot == FLUID_REFLECTION_FREE_SLOT {
         return;
     }
     let sums = fluid_reflection_probe_sums(probe);

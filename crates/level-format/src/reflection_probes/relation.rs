@@ -14,6 +14,17 @@ pub struct ReflectionProbeRelation {
     pub cells: Vec<u32>,
 }
 
+impl super::ReflectionProbesSection {
+    /// Whether the section was compiled without a usable id 51: an empty
+    /// relation and both pool bounds 0. Such a level kept the level-wide cap
+    /// and loads all-resident; the decoder refuses an empty relation beside
+    /// any bound. The loader's residency choice and the compiler's Build
+    /// Summary read this one rule.
+    pub fn compiled_without_usable_id51(&self) -> bool {
+        self.relation.is_empty() && self.water_pool_bound == 0 && self.world_pool_bound == 0
+    }
+}
+
 impl ReflectionProbeRelation {
     /// Whether no probe lists a cell: the form a level without a usable id 51
     /// writes.

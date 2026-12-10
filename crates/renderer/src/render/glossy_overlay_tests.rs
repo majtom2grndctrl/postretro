@@ -279,9 +279,9 @@ fn overlay_reads_its_probe_from_the_binding_and_lights_through_the_sums() {
         "fluid_reflection_sample",
     ));
     let sample = squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_sample"));
-    assert!(sample.contains("letlayer=fluid_probes.probes[probe].layer;"));
+    assert!(sample.contains("letslot=fluid_probes.probes[probe].slot;"));
     assert!(sample.contains("fluid_reflection_ratio_from_sums(probe,search.lookup)"));
-    // Water's sample up to its colour tap: the same ray, layer and search,
+    // Water's sample up to its colour tap: the same ray, slot and search,
     // statement for statement, with the ray kept in the face's hemisphere and
     // the search run about the face's axis where water floors the ray above
     // the horizon and searches up-only, so the binding and search fences
@@ -318,7 +318,7 @@ fn overlay_reads_its_probe_from_the_binding_and_lights_through_the_sums() {
         .contains("select(normal,FLUID_REFLECTION_UP,normal.y>=REFLECTION_UP_FACING_MIN_COS)")
     );
     assert!(
-        sample.contains("letcapture=glossy_overlay_probe_colour(search.lookup,layer,exponent);")
+        sample.contains("letcapture=glossy_overlay_probe_colour(search.lookup,slot,exponent);")
     );
     let composed = squashed(GLOSSY_OVERLAY_SHADER_SOURCE);
     assert!(!composed.contains("fnfluid_reflection_ratio("));
@@ -802,11 +802,11 @@ fn overlay_probe_term_mirrors_the_cpu_reference() {
         "fnglossy_overlay_sample(probe:u32,origin:vec3<f32>,view:vec3<f32>,normal:vec3<f32>,\
          axis:vec3<f32>,exponent:f32)->FluidReflectionSample{\
          letray=fluid_reflection_above_hemisphere(fluid_reflection_mirror(view,normal),axis);\
-         letlayer=fluid_probes.probes[probe].layer;\
+         letslot=fluid_probes.probes[probe].slot;\
          letsearch=fluid_reflection_search_about(origin,ray,fluid_probes.probes[probe].box_min,\
          fluid_probes.probes[probe].box_max,fluid_probes.probes[probe].capture_point,axis,\
-         fluid_probes.tile.xy,layer);\
-         letcapture=glossy_overlay_probe_colour(search.lookup,layer,exponent);\
+         fluid_probes.tile.xy,slot);\
+         letcapture=glossy_overlay_probe_colour(search.lookup,slot,exponent);\
          returnFluidReflectionSample(\
          capture*fluid_reflection_ratio_from_sums(probe,search.lookup),search.weight);}"
     );

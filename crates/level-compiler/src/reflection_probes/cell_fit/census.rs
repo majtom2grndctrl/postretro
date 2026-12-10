@@ -6,9 +6,10 @@ use std::fmt::Write;
 use postretro_level_format::cell_residency_set::{CellResidencySetSection, DEFAULT_LEAD_METRES};
 use postretro_level_format::cell_visibility::CELL_VISIBILITY_DISTANCE_FIXED_POINT_SCALE;
 use postretro_level_format::cells::CellsSection;
+use postretro_level_format::reflection_probes::ReflectionProbeClass::{Water, World};
 use postretro_level_format::reflection_probes::{
-    LEVEL_PROBE_CAP, WATER_PROBE_CEILING, WORLD_PROBE_CEILING, stream_pool_slots,
-    water_probe_slot_bytes, world_probe_slot_bytes,
+    LEVEL_PROBE_CAP, WATER_PROBE_CEILING, WORLD_PROBE_CEILING, probe_pool_tile_bytes,
+    stream_pool_slots, water_probe_slot_bytes, world_probe_slot_bytes,
 };
 
 use super::super::tile::ProbeTile;
@@ -271,10 +272,14 @@ impl FitCensus {
             let (water, world) = (water_probe_slot_bytes(edge), world_probe_slot_bytes(edge));
             let mut row = format!(
                 "| {edge} | {water} B | {world} B | {} |",
-                mib(water * WATER_CEILING)
+                mib(probe_pool_tile_bytes(Water, WATER_CEILING, edge))
             );
             for ceiling in WORLD_CEILINGS {
-                let _ = write!(row, " {} |", mib(world * ceiling));
+                let _ = write!(
+                    row,
+                    " {} |",
+                    mib(probe_pool_tile_bytes(World, ceiling, edge))
+                );
             }
             let _ = writeln!(out, "{row}");
         }
@@ -296,7 +301,7 @@ impl FitCensus {
             let slots = stream_pool_slots(bound(stats.max), WATER_CEILING, self.classes.water());
             let mut row = format!("| water | {} ({}) | {slots} |", stats.max, stats.worst_cell);
             for edge in edges {
-                let _ = write!(row, " {} |", mib(slots * water_probe_slot_bytes(edge)));
+                let _ = write!(row, " {} |", mib(probe_pool_tile_bytes(Water, slots, edge)));
             }
             let _ = writeln!(out, "{row}");
         }
@@ -310,7 +315,7 @@ impl FitCensus {
                 stats.worst_cell
             );
             for edge in edges {
-                let _ = write!(row, " {} |", mib(slots * world_probe_slot_bytes(edge)));
+                let _ = write!(row, " {} |", mib(probe_pool_tile_bytes(World, slots, edge)));
             }
             let _ = writeln!(out, "{row}");
         }

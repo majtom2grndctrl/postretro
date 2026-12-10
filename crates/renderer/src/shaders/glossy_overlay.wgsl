@@ -33,7 +33,7 @@ struct FluidProbe {
     box_max: vec3<f32>,
     _pad1: u32,
     capture_point: vec3<f32>,
-    layer: u32,
+    slot: u32,
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
@@ -212,7 +212,7 @@ fn glossy_overlay_texel(uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> Glossy
 // own, from its flat normal: up-facing faces read above the horizon as water
 // does, walls, ceilings and slopes about their normal.
 // IP rule (owner review to change, rendering_pipeline.md §7.3a): the probe
-// comes from the face's binding alone, by position; the layer derives from
+// comes from the face's binding alone, by position; the slot derives from
 // it inside `glossy_overlay_sample`, and no lookup-direction value picks a
 // probe or its hemisphere. No history, no precomputed intersection, and no
 // tile is written.
@@ -230,16 +230,17 @@ fn glossy_overlay_probe(in: GlossyVertexOutput, surface: GlossySurface,
 // Water's `fluid_reflection_sample` with the ray kept in the face's
 // hemisphere and the colour tap blurred by the texel's exponent: the search
 // runs first and ends; only its lookup and weight reach the colour mips and
-// the sums blend. The layer comes from the face's probe index alone. Mirrors
-// render-cpu `glossy_probe_term`.
+// the sums blend. The slot comes from the face's probe index alone; the array
+// layer and 2x2 quarter come from the slot. Mirrors render-cpu
+// `glossy_probe_term`.
 fn glossy_overlay_sample(probe: u32, origin: vec3<f32>, view: vec3<f32>, normal: vec3<f32>,
                          axis: vec3<f32>, exponent: f32) -> FluidReflectionSample {
     let ray = fluid_reflection_above_hemisphere(fluid_reflection_mirror(view, normal), axis);
-    let layer = fluid_probes.probes[probe].layer;
+    let slot = fluid_probes.probes[probe].slot;
     let search = fluid_reflection_search_about(origin, ray, fluid_probes.probes[probe].box_min,
         fluid_probes.probes[probe].box_max, fluid_probes.probes[probe].capture_point, axis,
-        fluid_probes.tile.xy, layer);
-    let capture = glossy_overlay_probe_colour(search.lookup, layer, exponent);
+        fluid_probes.tile.xy, slot);
+    let capture = glossy_overlay_probe_colour(search.lookup, slot, exponent);
     return FluidReflectionSample(capture * fluid_reflection_ratio_from_sums(probe, search.lookup),
         search.weight);
 }
@@ -256,7 +257,7 @@ fn glossy_overlay_sample(probe: u32, origin: vec3<f32>, view: vec3<f32>, normal:
 // rendering_pipeline.md §7.3a): the mips were prefiltered at compile time and
 // are only sampled here; the exponent picks a mip, never a probe, and the blur
 // reads no capture-shadow weight or distance tile.
-fn glossy_overlay_probe_colour(direction: vec3<f32>, layer: u32, exponent: f32) -> vec3<f32> {
+fn glossy_overlay_probe_colour(direction: vec3<f32>, slot: u32, exponent: f32) -> vec3<f32> {
     let count = textureNumLevels(fluid_probe_array);
     let first = fluid_probes.tile.w;
     let mip = reflection_probe_exponent_mip(exponent,
@@ -264,18 +265,18 @@ fn glossy_overlay_probe_colour(direction: vec3<f32>, layer: u32, exponent: f32) 
         - f32(first);
     let lower = u32(mip);
     let upper = min(lower + 1u, count - 1u);
-    return mix(glossy_overlay_probe_mip(direction, layer, lower),
-        glossy_overlay_probe_mip(direction, layer, upper), mip - f32(lower));
+    return mix(glossy_overlay_probe_mip(direction, slot, lower),
+        glossy_overlay_probe_mip(direction, slot, upper), mip - f32(lower));
 }
 
 // Colour mip `mip` toward `direction`, at that mip's own tile UV, placed in
-// the slot's quarter of its layer, and level. `layer` is the row's slot.
-fn glossy_overlay_probe_mip(direction: vec3<f32>, layer: u32, mip: u32) -> vec3<f32> {
+// the slot's quarter of its layer, and level.
+fn glossy_overlay_probe_mip(direction: vec3<f32>, slot: u32, mip: u32) -> vec3<f32> {
     let edge = fluid_probes.tile.x >> mip;
     let uv = glossy_probe_slot_uv(fluid_reflection_tile_uv(direction, edge, fluid_probes.tile.y),
-        edge, layer);
+        edge, slot);
     return textureSampleLevel(fluid_probe_array, sh_atlas_sampler, uv,
-        glossy_probe_slot_layer(layer), f32(mip)).rgb;
+        glossy_probe_slot_layer(slot), f32(mip)).rgb;
 }
 
 // World slots per array layer: a 2x2 grid, places in slot order, row-major.

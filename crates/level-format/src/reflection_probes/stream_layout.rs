@@ -8,7 +8,8 @@ use super::wire::{
 };
 use super::{ReflectionProbeClass, ReflectionProbesError, ReflectionProbesSection};
 
-/// Bytes of a version-4 header: the version and sixteen `u32` fields.
+/// Bytes of a version-4 header: the `u16` version, fifteen `u32` fields and
+/// the `f32` reflection distance.
 pub const REFLECTION_PROBE_HEADER_BYTES: usize = 2 + 4 * 16;
 
 /// One class's tiles as stored: a colour region of `count` chains, then a

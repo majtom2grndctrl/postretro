@@ -491,3 +491,50 @@ fn misses_count_drawn_probes_not_resident_once_per_episode_in_play() {
     step(&mut controller, &set, &view(0, &[0]), 3.1);
     assert_eq!(controller.counters(WATER).misses, 2);
 }
+
+// Regression: a first frame in an exterior cell with no baked set used that
+// cell as the reflection-distance reference, so world pins reflected from a
+// box spanning the map, and the refusal warning blamed the level's bound.
+// Before any camera cell with a set, water demands pins and world nothing;
+// once one is held, a later exterior frame keeps it.
+#[test]
+fn a_first_exterior_frame_demands_water_pins_only_and_blames_no_bound() {
+    let capture = LogCapture::start();
+    let mut fixture = Fixture::new(
+        4,
+        vec![
+            world(&[3]),
+            water(&[3]),
+            water(&[3]),
+            water(&[3]),
+            world(&[0]),
+        ],
+    )
+    .rows(&[(0, 0, 0), (1, 1, 0), (2, 2, 0)])
+    .pools(2, 2);
+    fixture.pinned_cells = vec![3];
+    let set = fixture.residency_set();
+    let mut controller = fixture.controller();
+    assert_eq!(controller.tables().slots(WATER), 2);
+    let mut exterior = view(3, &[3]);
+    exterior.path = postretro_visibility::VisibilityPath::ExteriorCellFallback;
+    step(&mut controller, &set, &exterior, 0.0);
+    for probe in [1, 2, 3] {
+        assert_eq!(controller.tier(WATER, probe), Some(ProbeTier::Pinned));
+    }
+    assert_eq!(controller.tier(WORLD, 0), None);
+    assert_eq!(controller.tier(WORLD, 4), None);
+    assert_eq!(controller.refused(WATER), [3]);
+    capture.assert_logged_once(
+        Level::Warn,
+        "[Probe streaming] with no camera cell yet (solid or exterior), the water pool's 2 \
+         slots refuse 1 probe(s)",
+    );
+    capture.assert_not_logged(Level::Warn, "bound is past its pool");
+
+    // A real camera cell, then the exterior again: cell 0 stays in force.
+    step(&mut controller, &set, &view(0, &[0]), 1.0);
+    step(&mut controller, &set, &exterior, 2.0);
+    assert_eq!(controller.tier(WORLD, 0), Some(ProbeTier::Pinned));
+    assert_eq!(controller.tier(WORLD, 4), Some(ProbeTier::Lead));
+}

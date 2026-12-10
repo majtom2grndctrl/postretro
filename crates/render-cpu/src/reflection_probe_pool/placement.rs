@@ -3,8 +3,8 @@
 
 use glam::Vec2;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_MIN_MIP_DIMENSION, WORLD_PROBE_TILES_PER_LAYER,
-    reflection_probe_colour_mip_dimension,
+    REFLECTION_PROBE_MIN_MIP_DIMENSION, ReflectionProbeClass, WORLD_PROBE_TILES_PER_LAYER,
+    probe_pool_layers, reflection_probe_colour_mip_dimension,
 };
 
 /// World slots per array layer: a 2×2 grid of tiles.
@@ -41,9 +41,10 @@ pub fn world_layer_edge(edge: u32) -> u32 {
     2 * edge
 }
 
-/// Layers a world pool of `slots` slots takes.
+/// Layers a world pool of `slots` slots takes: the level format's count,
+/// the one the Build Summary's pool bytes are measured over.
 pub fn world_pool_layers(slots: usize) -> u32 {
-    slots.div_ceil(WORLD_SLOTS_PER_LAYER as usize) as u32
+    probe_pool_layers(ReflectionProbeClass::World, slots) as u32
 }
 
 /// Whether every one of `mip_count` mips of a `tile_edge` world tile lands

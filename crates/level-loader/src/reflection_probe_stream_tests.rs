@@ -147,6 +147,14 @@ pub(super) fn blob(id: SectionId, data: Vec<u8>) -> SectionBlob {
 }
 
 fn load(section: &ReflectionProbesSection, with_id51: bool, name: &str) -> crate::LevelWorld {
+    try_load(section, with_id51, name).expect("the fixture loads")
+}
+
+fn try_load(
+    section: &ReflectionProbesSection,
+    with_id51: bool,
+    name: &str,
+) -> Result<crate::LevelWorld, crate::PrlLoadError> {
     let mut sections = vec![
         blob(SectionId::EnvironmentVolumes, environment().to_bytes()),
         blob(SectionId::ReflectionProbes, section.to_bytes()),
@@ -160,7 +168,61 @@ fn load(section: &ReflectionProbesSection, with_id51: bool, name: &str) -> crate
     let path = write_prl_load_fixture(sections, name);
     let world = load_prl(path.to_str().unwrap());
     std::fs::remove_file(&path).ok();
-    world.expect("the fixture loads")
+    world
+}
+
+/// The section a refused load names, and its message.
+fn refusal(section: &ReflectionProbesSection, name: &str) -> (String, String) {
+    match try_load(section, true, name) {
+        Err(crate::PrlLoadError::SectionValidation { section, message }) => {
+            (section.to_string(), message)
+        }
+        other => panic!("{name}: expected a section refusal, got {other:?}"),
+    }
+}
+
+// AC 13 through the stream path (a retained file and a usable id 51, so the
+// load decodes the records prefix alone): a relation naming a cell past the
+// level's cells, and an empty relation beside a pool bound, each fail the
+// load naming ReflectionProbes.
+#[test]
+fn a_streamed_load_refuses_a_bad_relation_naming_the_section() {
+    let world = load(
+        &streamable(),
+        true,
+        "postretro_test_probe_stream_relation_ok.prl",
+    );
+    assert_eq!(
+        world.reflection_probe_streaming,
+        ReflectionProbeStreamingMode::Stream,
+        "the fixture takes the stream path"
+    );
+    assert_eq!(world.cells.len(), 2);
+    let past = section(
+        ReflectionProbeRelation {
+            offsets: vec![0, 1, 2],
+            cells: vec![0, 2],
+        },
+        1,
+    );
+    let (named, message) = refusal(&past, "postretro_test_probe_stream_relation_past.prl");
+    assert_eq!(named, "ReflectionProbes", "{message}");
+    assert!(
+        message.starts_with(
+            "ReflectionProbesRelationCellPastCount: probe 1 names cell 2, past the 2 cells"
+        ),
+        "{message}"
+    );
+    let empty_with_bound = section(ReflectionProbeRelation::default(), 1);
+    let (named, message) = refusal(
+        &empty_with_bound,
+        "postretro_test_probe_stream_empty_relation_bound.prl",
+    );
+    assert_eq!(named, "ReflectionProbes", "{message}");
+    assert!(
+        message.starts_with("ReflectionProbesEmptyRelationWithBound: "),
+        "{message}"
+    );
 }
 
 // AC 14, load half (byte-range observation on the reader): a streamed level

@@ -62,8 +62,9 @@ fn section(
         tile_border: REFLECTION_PROBE_TILE_BORDER,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
         distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        water: ReflectionProbeClassTiles::EMPTY,
-        world: ReflectionProbeClassTiles::EMPTY,
+        // Records only: each class's layout, no tile byte.
+        water: layout(8, 1),
+        world: layout(8, 2),
         water_pool_bound: bounds.0,
         world_pool_bound: bounds.1,
         reflection_distance: 24.0,
@@ -71,6 +72,14 @@ fn section(
         fluid_bindings: Vec::new(),
         world_bindings: Vec::new(),
         relation,
+    }
+}
+
+fn layout(tile_dimension: u32, colour_mip_count: u32) -> ReflectionProbeClassTiles {
+    ReflectionProbeClassTiles {
+        tile_dimension,
+        colour_mip_count,
+        ..ReflectionProbeClassTiles::EMPTY
     }
 }
 
@@ -130,6 +139,49 @@ fn tables_from_a_section_read_membership_faces_pins_and_priorities() {
     // Pools at the bound plus the shared margin, within each class's count.
     assert_eq!((tables.slots(WATER), tables.slots(WORLD)), (2, 2));
     assert!(tables.heap_bytes() > 0);
+}
+
+// Regression: a class whose tile layout its pool cannot hold got slots
+// from its bound alone, so the controller planned installs the renderer's
+// empty pool refused whole, rolling back both classes until the level
+// declined. Its probes now load out of the class: the other class streams.
+#[test]
+fn a_class_whose_layout_cannot_be_pooled_loads_empty_and_the_other_streams() {
+    let mut section = section(
+        &[(true, false), (true, true), (false, true)],
+        ReflectionProbeRelation {
+            offsets: vec![0, 1, 2, 3],
+            cells: vec![0, 0, 0],
+        },
+        (2, 2),
+    );
+    section.world_bindings = vec![
+        ReflectionProbeWorldBinding { face: 3, probe: 1 },
+        ReflectionProbeWorldBinding { face: 4, probe: 2 },
+    ];
+    // A world edge off whole 4×4 blocks fails the renderer's layout gate.
+    section.world = layout(6, 1);
+    let tables = ProbeLevelTables::from_section(
+        &section,
+        &[face_in(0), face_in(0)],
+        (0..2).map(cell_box).collect(),
+        None,
+    )
+    .unwrap();
+    assert_eq!((tables.slots(WATER), tables.slots(WORLD)), (2, 0));
+    assert_eq!(tables.class_count(WORLD), 0);
+    let mut controller = super::controller::ProbeResidencyController::new(tables);
+    let set = usable_set(2);
+    let mut pools = Pools::new(&controller, 3);
+    step(&mut controller, &set, &view(0, &[0]), 0.0);
+    assert_eq!(controller.wanted(WATER).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(controller.wanted(WORLD).count(), 0);
+    assert!(controller.refused(WORLD).is_empty());
+    pools.fill(&mut controller);
+    assert!(controller.is_resident(WATER, 0) && controller.is_resident(WATER, 1));
+    let world = pools.drain(&mut controller, WORLD, &[1, 2]);
+    assert!(world.install.is_empty(), "{world:?}");
+    assert_eq!(controller.unsettled(), Some(0));
 }
 
 #[test]

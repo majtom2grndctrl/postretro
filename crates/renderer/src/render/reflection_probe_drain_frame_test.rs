@@ -107,9 +107,19 @@ fn a_drain_reusing_a_slot_in_one_batch_draws_as_all_resident_with_the_evicted_pr
             class_drain(&scene.section, World, &[], &[floor, wall]),
         ],
     );
+    // The drain writes through the frame writer, as the lightmap drain does:
+    // every tile, row and entry staged in issue order into the frame's one
+    // batch, none direct on the raw queue.
+    let before = renderer.queue.counts();
     let outcome = renderer
         .drain_reflection_probe_residency(&first)
         .expect("the drain installs");
+    let after = renderer.queue.counts();
+    assert!(after.writes > before.writes, "the drain stages its writes");
+    assert_eq!(
+        after.direct_writes, before.direct_writes,
+        "no drain write bypasses the frame writer"
+    );
     assert_eq!(outcome.installed, 4);
     assert!(outcome.refused.is_empty());
     let floor_slot = slots(&renderer, World).slot_of(floor).expect("resident");

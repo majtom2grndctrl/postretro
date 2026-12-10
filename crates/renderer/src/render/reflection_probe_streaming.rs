@@ -243,7 +243,10 @@ impl Renderer {
         let Some(probes) = level.reflection_probes.as_mut() else {
             return Err(ReflectionProbeDrainError::NotStreaming);
         };
-        let queue = queue.raw().clone();
-        probes.drain(&queue, batch)
+        // The frame writer, as the lightmap drain's: staged into the frame's
+        // one batch in issue order, so each eviction's entry clears before
+        // its slot is reused and an install's tiles and row land before its
+        // entry, all ahead of the frame's own commands.
+        probes.drain(&*queue, batch)
     }
 }

@@ -39,12 +39,15 @@ pub(crate) struct Overfull {
 
 /// Drop droppable probes until every set fits `sets.ceiling`. Each step
 /// drops, among the droppable probes still in an over-full cell's set, the
-/// one of smallest bound area; areas within the placement tie tolerance
-/// tie, and a tie drops the later probe in record order, so the earlier
-/// (fluid entity, then face order) keeps its slot, as the level-wide cap
-/// keeps it. Only the cells holding a dropped probe change. A cell whose
-/// kept-by-rule probes alone pass the ceiling refuses, the lowest such cell
-/// first. Sequential and over a total order: independent of worker count.
+/// one of smallest bound area. A tie is an area within the placement tie
+/// tolerance of that step's smallest, never a chain of areas each within it
+/// of the next; among tied probes the later in record order drops, so the
+/// earlier (fluid entity, then face order) keeps its slot. That is the fit's
+/// own tie rule (AC 1); on such a chain it can keep other probes than the
+/// level-wide cap would. Only the cells holding a dropped probe change. A
+/// cell whose kept-by-rule probes alone pass the ceiling refuses, the lowest
+/// such cell first. Sequential and over a total order: independent of worker
+/// count.
 pub(crate) fn drop_to_ceiling(sets: &ClassSets<'_>) -> Result<ClassDrops, Overfull> {
     let ceiling = sets.ceiling;
     for &(camera_cell, set) in &sets.sets {

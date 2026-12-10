@@ -1,4 +1,4 @@
-//! Source pin (AC 28, ip-check invariants 3–5): the controller's policy code
+//! Source pin (AC 28, ip-check invariants 3–5): the probe residency code
 //! names no camera point, eye or position type, so demand, ranking and
 //! eviction can read only cell-graph facts and cell and face boxes.
 
@@ -22,16 +22,41 @@ const FORBIDDEN: &[&str] = &[
     "LocalEye",
 ];
 
+/// Whether `name` is a test file the scan skips.
+fn is_test_file(name: &str) -> bool {
+    name.ends_with("_tests.rs")
+        || name == "tests.rs"
+        || name == "test_fixtures.rs"
+        || name == "test_fixture.rs"
+}
+
+/// Every non-test `.rs` file directly in `dir`, as `dir/name` under `src`.
+fn module_files(src: &Path, dir: &str) -> Vec<String> {
+    std::fs::read_dir(src.join(dir))
+        .expect("the module directory reads")
+        .map(|entry| {
+            let path = entry.expect("a directory entry").path();
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        })
+        .filter(|name| name.ends_with(".rs") && !is_test_file(name))
+        .map(|name| format!("{dir}/{name}"))
+        .collect()
+}
+
+// AC 28: the controller, the session that feeds it frames and drains its
+// plans, the level-streaming hook that drives it, and capture's preload that
+// settles it name no camera point, eye or position type.
 #[test]
 fn probe_policy_source_names_no_camera_point_or_eye_type() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/probe_streaming");
-    let mut checked = Vec::new();
-    for entry in std::fs::read_dir(&dir).expect("the module directory reads") {
-        let path = entry.expect("a directory entry").path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.ends_with("_tests.rs") || name == "test_fixtures.rs" {
-            continue;
-        }
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut checked = module_files(&src, "probe_streaming");
+    checked.extend(module_files(&src, "session/probe_residency"));
+    checked.extend(["session/level_streaming/probe.rs", "capture/probes.rs"].map(String::from));
+    checked.sort();
+    for name in &checked {
+        let path = name
+            .split('/')
+            .fold(src.clone(), |path, part| path.join(part));
         let source = std::fs::read_to_string(&path).expect("a source file reads");
         for (line_number, line) in source.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
@@ -43,20 +68,24 @@ fn probe_policy_source_names_no_camera_point_or_eye_type() {
                 );
             }
         }
-        checked.push(name);
     }
-    checked.sort();
     assert_eq!(
         checked,
         [
-            "controller.rs",
-            "demand.rs",
-            "drain.rs",
-            "mod.rs",
-            "mode.rs",
-            "reads.rs",
-            "route.rs",
-            "tables.rs"
+            "capture/probes.rs",
+            "probe_streaming/controller.rs",
+            "probe_streaming/demand.rs",
+            "probe_streaming/drain.rs",
+            "probe_streaming/mod.rs",
+            "probe_streaming/mode.rs",
+            "probe_streaming/reads.rs",
+            "probe_streaming/route.rs",
+            "probe_streaming/tables.rs",
+            "session/level_streaming/probe.rs",
+            "session/probe_residency/level.rs",
+            "session/probe_residency/mod.rs",
+            "session/probe_residency/preload.rs",
+            "session/probe_residency/renderer_drain.rs",
         ]
     );
 }

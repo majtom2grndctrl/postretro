@@ -5,8 +5,9 @@ use glam::Vec3;
 use postretro_level_format::cell_residency_set::{CellResidencySetSection, ResidencyEntry};
 use postretro_level_format::reflection_probes::{
     PROBE_POOL_MARGIN, ProbeBounds, ReflectionProbeClass, ReflectionProbeRelation,
+    stream_pool_slots,
 };
-use postretro_render_cpu::reflection_probe_pool::{ProbeInstallMode, ProbeSlotMap};
+use postretro_render_cpu::reflection_probe_pool::{ProbeInstallMode, ProbeSlotMap, class_ceiling};
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
 use super::controller::{ProbeDemandFrame, ProbeResidencyController};
@@ -185,9 +186,26 @@ impl Fixture {
             pinned_cells: self.pinned_cells.clone(),
             cell_priority: self.priority.clone(),
             bounds: self.bounds,
+            slots: PerClass {
+                water: self.stream_slots(WATER),
+                world: self.stream_slots(WORLD),
+            },
             reflection_distance: self.reflection_distance,
         })
         .expect("a fixture's tables are valid")
+    }
+
+    /// The class's stream pool as the renderer sizes a usable layout.
+    fn stream_slots(&self, class: ReflectionProbeClass) -> usize {
+        let members = self
+            .probes
+            .iter()
+            .filter(|probe| match class {
+                ReflectionProbeClass::Water => probe.water,
+                ReflectionProbeClass::World => !probe.world_faces.is_empty(),
+            })
+            .count();
+        stream_pool_slots(self.bounds[class], class_ceiling(class), members)
     }
 
     pub(super) fn controller(&self) -> ProbeResidencyController {

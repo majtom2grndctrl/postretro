@@ -94,7 +94,10 @@ pub(crate) enum DrawnDemand {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DemandInputs<'a> {
     pub(crate) residency_set: &'a CellResidencySetSection,
-    pub(crate) baked_cell: u32,
+    /// `None` before any camera cell with a baked set has been seen (a first
+    /// frame in a solid or exterior cell): no baked set and no
+    /// reflection-distance reference, so no world probe is demanded.
+    pub(crate) baked_cell: Option<u32>,
     pub(crate) lead: u32,
     pub(crate) drawn: &'a VisibleCells,
     pub(crate) drawn_demand: DrawnDemand,
@@ -146,7 +149,11 @@ impl DemandScratch {
     pub(crate) fn gather(&mut self, tables: &ProbeLevelTables, inputs: &DemandInputs<'_>) {
         self.stamp = self.stamp.wrapping_add(1).max(1);
         self.touched.clear();
-        for entry in inputs.residency_set.entries_for(inputs.baked_cell as usize) {
+        let baked_entries = match inputs.baked_cell {
+            Some(cell) => inputs.residency_set.entries_for(cell as usize),
+            None => &[],
+        };
+        for entry in baked_entries {
             let priority = tables.cell_priority(entry.cell_id);
             for &probe in tables.probes_in(entry.cell_id) {
                 let facts = self.touch(probe);
@@ -204,7 +211,8 @@ impl ClassDemand {
     }
 
     /// Rebuilds from `scratch`'s gathered facts. A world probe reflecting not
-    /// from the baked cell is never demanded, drawn or not. `resident` is the
+    /// from the baked cell, or with no baked cell, is never demanded, drawn or
+    /// not. `resident` is the
     /// class's residency, read only to hold drawn residents.
     pub(crate) fn rebuild(
         &mut self,
@@ -224,7 +232,9 @@ impl ClassDemand {
         for &probe in &scratch.touched {
             if !tables.in_class(probe, class)
                 || (class == ReflectionProbeClass::World
-                    && !tables.reflects_from(probe, inputs.baked_cell))
+                    && !inputs
+                        .baked_cell
+                        .is_some_and(|cell| tables.reflects_from(probe, cell)))
             {
                 continue;
             }

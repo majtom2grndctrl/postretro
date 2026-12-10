@@ -22,8 +22,8 @@ pub use class_tiles::{ReflectionProbeClass, ReflectionProbeClassTiles};
 pub use error::{BindingList, ReflectionProbesError};
 pub use pool::{
     LEVEL_PROBE_CAP, PROBE_POOL_MARGIN, WATER_PROBE_CEILING, WORLD_PROBE_CEILING,
-    WORLD_PROBE_TILES_PER_LAYER, all_resident_pool_slots, stream_pool_slots,
-    water_probe_slot_bytes, world_probe_slot_bytes,
+    WORLD_PROBE_TILES_PER_LAYER, all_resident_pool_slots, probe_pool_layers, probe_pool_tile_bytes,
+    stream_pool_slots, water_probe_slot_bytes, world_probe_slot_bytes,
 };
 pub use reach::{CellProbes, ProbeBounds, invert_probe_cells, reflects_within};
 pub use relation::ReflectionProbeRelation;

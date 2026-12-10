@@ -399,3 +399,108 @@ fn a_class_past_its_ceiling_warns_once_and_installs_the_first_ceiling_probes() {
     let world = class_plan(&section, ReflectionProbeClass::World);
     assert_eq!((world.slots, world.past_ceiling), (0, None));
 }
+
+// AC 9: a stream pool allocates the colour and distance bytes the Build
+// Summary reports (level-format `probe_pool_tile_bytes`), at a world slot
+// count off a multiple of four, whose last 2×2 layer is allocated whole.
+// Records only: a streamed level's section holds no tile byte.
+#[test]
+fn a_stream_pool_allocates_the_tile_bytes_the_build_summary_reports() {
+    use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
+    use postretro_level_format::reflection_probes::{
+        REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeFluidBinding, probe_pool_tile_bytes,
+        reflection_probe_full_colour_mip_count, stream_pool_slots,
+    };
+    use postretro_level_loader::ReflectionProbeStreamingMode;
+    let test = "a_stream_pool_allocates_the_tile_bytes_the_build_summary_reports";
+    let Some(renderer) = offscreen_renderer_or_skip(test, FRAME, FRAME) else {
+        return;
+    };
+    const AUTHORED: u32 = 128;
+    let world_edge = AUTHORED >> REFLECTION_PROBE_WORLD_FIRST_MIP;
+    // Three water probes, then six world probes; bounds of 2 and 4.
+    let (water, world) = (3u32, 6u32);
+    let mut section = probe_section(
+        (0..water + world).map(|index| probe(index, &[])).collect(),
+        &(0..water)
+            .map(|probe| (0, probe, probe))
+            .collect::<Vec<_>>(),
+    );
+    for (index, record) in (0u32..).zip(section.probes.iter_mut()) {
+        (record.water_tile, record.world_tile) = if index < water {
+            (index, REFLECTION_PROBE_NO_TILE)
+        } else {
+            (REFLECTION_PROBE_NO_TILE, index - water)
+        };
+    }
+    section.fluid_bindings = (0..water)
+        .map(|probe| ReflectionProbeFluidBinding {
+            volume: 0,
+            face: probe,
+            probe,
+        })
+        .collect();
+    section.world_bindings = (water..water + world)
+        .map(|probe| ReflectionProbeWorldBinding { face: probe, probe })
+        .collect();
+    section.atlas_format = IRRADIANCE_FORMAT_BC6H;
+    section.water = ReflectionProbeClassTiles {
+        tile_dimension: AUTHORED,
+        colour_mip_count: 1,
+        ..ReflectionProbeClassTiles::EMPTY
+    };
+    section.world = ReflectionProbeClassTiles {
+        tile_dimension: world_edge,
+        colour_mip_count: reflection_probe_full_colour_mip_count(world_edge),
+        ..ReflectionProbeClassTiles::EMPTY
+    };
+    (section.water_pool_bound, section.world_pool_bound) = (2, 4);
+    let slots = |class, bound| {
+        stream_pool_slots(
+            bound,
+            postretro_render_cpu::reflection_probe_pool::class_ceiling(class),
+            section.tile_count(class),
+        )
+    };
+    let (water_slots, world_slots) = (
+        slots(ReflectionProbeClass::Water, 2),
+        slots(ReflectionProbeClass::World, 4),
+    );
+    assert_eq!((water_slots, world_slots), (3, 5));
+
+    let pools = renderer
+        .full()
+        .reflection_probe_sums
+        .level_layout()
+        .build(
+            &renderer.device,
+            renderer.queue.raw(),
+            Some(&section),
+            ReflectionProbeStreamingMode::Stream,
+        )
+        .expect("the section builds pools");
+    assert!(pools.is_streamed());
+    assert_eq!(
+        pools
+            .class(ReflectionProbeClass::World)
+            .slots()
+            .slot_count(),
+        world_slots
+    );
+    let report = pools.residency_report();
+    let allocated = |colour, distance| {
+        report.bytes(colour).expect("colour row") + report.bytes(distance).expect("distance row")
+    };
+    assert_eq!(
+        allocated(
+            REFLECTION_PROBE_WORLD_COLOUR,
+            REFLECTION_PROBE_WORLD_DISTANCE
+        ),
+        probe_pool_tile_bytes(ReflectionProbeClass::World, world_slots, AUTHORED) as u64,
+        "five world slots allocate two whole 2×2 layers, as the Build Summary reports"
+    );
+    assert_eq!(
+        allocated(REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE),
+        probe_pool_tile_bytes(ReflectionProbeClass::Water, water_slots, AUTHORED) as u64
+    );
+}

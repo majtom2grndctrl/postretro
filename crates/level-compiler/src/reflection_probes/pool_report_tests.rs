@@ -6,7 +6,7 @@ use postretro_level_format::reflection_probes::{
     PROBE_POOL_MARGIN, REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
     REFLECTION_PROBE_NO_TILE, REFLECTION_PROBE_TILE_BORDER, ReflectionProbeClassTiles,
     ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeRelation,
-    reflection_probe_full_colour_mip_count,
+    reflection_probe_full_colour_mip_count, water_probe_slot_bytes, world_probe_slot_bytes,
 };
 
 use super::*;
@@ -71,8 +71,9 @@ fn section(
 }
 
 // AC 10: each class's pool is its bound plus the shared margin, within its
-// ceiling and its class's probe count, at the slot bytes the runtime
-// allocates with; the line names each bound and its bytes, at 128 and 512.
+// ceiling and its class's probe count, at the bytes the runtime allocates
+// (a world pool's partly used last layer whole); the line names each bound
+// and its bytes, at 128 and 512.
 #[test]
 fn a_streamed_level_reports_each_class_bound_and_the_pool_bytes_the_runtime_allocates() {
     for edge in [128, 512] {
@@ -105,7 +106,8 @@ fn a_streamed_level_reports_each_class_bound_and_the_pool_bytes_the_runtime_allo
                 probes: 300,
                 bound: 88,
                 slots: world_slots,
-                bytes: world_slots * world_probe_slot_bytes(edge),
+                // 110 slots take 28 whole 2×2 layers: 112 tiles allocated.
+                bytes: 112 * world_probe_slot_bytes(edge),
             }
         );
         let line = report.lines().join("\n");
@@ -144,7 +146,18 @@ fn an_empty_relation_reports_every_probe_resident() {
         panic!("all-resident: {report:?}");
     };
     assert_eq!(water.slots, 5);
-    assert_eq!(world.bytes, 7 * world_probe_slot_bytes(128));
+    assert_eq!(world.slots, 7);
+    assert_eq!(
+        world.bytes,
+        8 * world_probe_slot_bytes(128),
+        "two whole layers"
+    );
     assert!(report.lines()[0].contains("every probe resident"));
     assert!(ProbePoolReport::of(None).lines().is_empty());
+    // The loader's rule: an empty relation beside a bound is not a level
+    // without a usable id 51 (the decoder refuses it).
+    assert!(matches!(
+        ProbePoolReport::of(Some(&section(128, 5, 7, (2, 0), false))),
+        ProbePoolReport::Streamed { .. }
+    ));
 }

@@ -34,12 +34,12 @@ pub struct FluidProbeGpu {
     pub box_max: [f32; 3],
     _pad1: u32,
     pub capture_point: [f32; 3],
-    /// Where the row's probe sits in its pool's arrays: its slot. For water
-    /// the array layer; for the world pool layer `layer / 4` at 2×2 place
-    /// `layer % 4` (`reflection_probe_pool::world_slot_layer`). A free row
-    /// holds `REFLECTION_PROBE_NO_TILE`, which the sums pass skips; no map
-    /// entry names a free slot, so no fragment reads it.
-    pub layer: u32,
+    /// The row's probe's slot in its pool. A water slot is its array layer;
+    /// a world slot sits in layer `slot / 4` at 2×2 place `slot % 4`
+    /// (`reflection_probe_pool::world_slot_layer`). A free row holds
+    /// `REFLECTION_PROBE_NO_TILE`, which the sums pass skips; no map entry
+    /// names a free slot, so no fragment reads it.
+    pub slot: u32,
     pub lights: [FluidProbeLightGpu; REFLECTION_PROBE_LIGHTS_PER_PROBE],
 }
 
@@ -128,7 +128,7 @@ impl FluidProbeGpu {
             box_max: probe.box_max,
             _pad1: 0,
             capture_point: probe.capture_point,
-            layer: slot,
+            slot,
             lights: probe.lights.map(|share| FluidProbeLightGpu::pack(&share)),
         }
     }
@@ -136,7 +136,7 @@ impl FluidProbeGpu {
     /// A free slot's row: zeros, with no light and no slot.
     pub fn free() -> Self {
         Self {
-            layer: REFLECTION_PROBE_NO_TILE,
+            slot: REFLECTION_PROBE_NO_TILE,
             ..Self::zeroed()
         }
     }

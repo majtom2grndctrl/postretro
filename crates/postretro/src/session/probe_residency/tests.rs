@@ -12,6 +12,7 @@ use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::reflection_probe_pool::{PROBE_INSTALL_SETTLED_TIME, ProbePoolWrite};
 use postretro_renderer::{LevelSetId, ReflectionProbeDrainError};
 use postretro_stage_timing::StageFrame;
+use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
 
 use super::test_fixture::{PROBES, PoolStandIn, StreamedProbePrl, stored_tiles};
@@ -36,6 +37,8 @@ pub(super) struct Harness {
     pub(super) pools: PoolStandIn,
     pub(super) slots: usize,
     pub(super) time: f64,
+    /// Set to hand the renderer drain no section records.
+    pub(super) hide_records: bool,
     cpu: StageFrame<StreamingStage>,
 }
 
@@ -73,6 +76,7 @@ impl Harness {
             ),
             slots,
             time: 0.0,
+            hide_records: false,
             cpu: StageFrame::default(),
         }
     }
@@ -99,7 +103,16 @@ impl Harness {
             .prepare_drains(&mut None, self.world.cell_residency_set.as_ref(), frame)
             .unwrap();
         let admission = self.level.admission();
-        let records = &self.world.reflection_probes.as_ref().unwrap().probes;
+        let records = match self.hide_records {
+            false => self
+                .world
+                .reflection_probes
+                .as_ref()
+                .unwrap()
+                .probes
+                .as_slice(),
+            true => &[],
+        };
         let pools = &mut self.pools;
         let result = self
             .level
@@ -402,6 +415,29 @@ fn a_refused_renderer_drain_rolls_back_and_repeated_refusals_decline() {
         resident,
         "a declined level keeps its resident records"
     );
+}
+
+// Regression: an install whose record was missing was skipped while the
+// controller kept it resident, so no slot held it and it was never read
+// again. It is taken back and read again once its record is there.
+#[test]
+fn an_install_with_no_record_is_taken_back_and_read_again() {
+    let capture = LogCapture::start();
+    let mut harness = Harness::new(5, 11);
+    harness.hide_records = true;
+    harness.run_until(2, true, "an install with no record", |_| {
+        capture
+            .records()
+            .iter()
+            .any(|record| record.message.contains("has no record"))
+    });
+    assert!(harness.resident().is_empty(), "{:?}", harness.resident());
+    assert!(harness.pools.resident(Water).is_empty());
+    harness.hide_records = false;
+    harness.run_until(2, true, "the records read again", |h| {
+        h.resident().len() == PROBES as usize
+    });
+    assert_slots_hold_stored_tiles(&harness.pools);
 }
 
 // A renderer without streamed pools declines at once.

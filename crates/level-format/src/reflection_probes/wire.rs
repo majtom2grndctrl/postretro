@@ -102,8 +102,8 @@ impl ReflectionProbesSection {
 
     /// Decode untrusted section bytes. Refused, each with a named
     /// [`ReflectionProbesError`]:
-    /// - another version, versions 2 and 3 included (`VersionMismatch`,
-    ///   naming a re-bake);
+    /// - another version (`VersionMismatch`): versions 2 and 3 name a
+    ///   re-bake, a later one an engine older than the file;
     /// - a header off the engine's contract: a border other than 1, an
     ///   unknown atlas or distance format, another K or lobe count, a
     ///   non-finite or negative reflection distance;
@@ -131,6 +131,9 @@ impl ReflectionProbesSection {
     /// - a relation offset table not starting at 0, falling, or not ending at
     ///   the entry count (`RelationOffsets`), or a probe's cells not strictly
     ///   ascending (`RelationCellOrder`);
+    /// - an empty relation beside a non-zero pool bound
+    ///   (`EmptyRelationWithBound`): only both together mean a level without
+    ///   a usable id 51, which the loader keeps all-resident;
     /// - a colour or distance region of the wrong length, or trailing bytes;
     /// - a negative or non-finite distance texel. −0.0 is refused too, by
     ///   choice: the compiler never writes it, and refusing it keeps one bit
@@ -368,6 +371,12 @@ fn decode_head(r: &mut Reader<'_>) -> Result<Head> {
     check_class_bindings(&probes, &fluid_bindings, &world_bindings)?;
 
     let relation = read_relation(r, probe_count, relation_entries)?;
+    if relation.is_empty() && (water_pool_bound, world_pool_bound) != (0, 0) {
+        return Err(ReflectionProbesError::EmptyRelationWithBound {
+            water: water_pool_bound,
+            world: world_pool_bound,
+        });
+    }
     Ok(Head {
         tile_border,
         atlas_format,

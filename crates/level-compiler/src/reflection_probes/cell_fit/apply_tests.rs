@@ -228,6 +228,32 @@ fn authored_water_past_a_cells_ceiling_refuses_naming_the_cell_and_ceiling() {
     }
 }
 
+// A refusal held by pinned probes says so: they count from every camera
+// cell, so the pin, not the camera cell's id-51 list, holds them there.
+#[test]
+fn a_refusal_held_by_pinned_probes_names_the_pin() {
+    let mut fit = Fit::new(&[&[(0, 0)], &[(1, 0)]], ceilings(1, 4));
+    fit.pinned = vec![1];
+    let (keep, _) = fit.keep(&[authored(water(0, 1.0)), authored(water(2, 1.0))]);
+    let refused = refusal(keep);
+    for part in [
+        "camera cell 0's water fit set holds 2 reflection volume probe(s) binding water (1 of \
+         them bound in cells a stream_resident_volume pins, so counted from every camera cell)",
+        "past the 1-probe water ceiling",
+    ] {
+        assert!(refused.contains(part), "{part}: {refused}");
+    }
+    // Without a pin nothing names one.
+    let fit = Fit::new(&[&[(0, 0), (1, 0)], &[(1, 0)]], ceilings(1, 4));
+    let (keep, _) = fit.keep(&[authored(water(0, 1.0)), authored(water(2, 1.0))]);
+    let refused = refusal(keep);
+    assert!(
+        refused.contains("camera cell 0's water fit set holds 2"),
+        "{refused}"
+    );
+    assert!(!refused.contains("stream_resident_volume"), "{refused}");
+}
+
 // AC 3: a world-only probe never takes a water slot: one water probe fills
 // a water ceiling of one beside three world-only probes, and nothing drops.
 #[test]

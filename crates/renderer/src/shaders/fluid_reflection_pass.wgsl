@@ -76,7 +76,7 @@ struct FluidProbe {
     box_max: vec3<f32>,
     _pad1: u32,
     capture_point: vec3<f32>,
-    layer: u32,
+    slot: u32,
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {

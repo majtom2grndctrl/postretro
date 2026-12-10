@@ -12,7 +12,6 @@ use crate::render::GpuDevice;
 use crate::render::queue_writes::QueueWrites;
 use std::num::NonZeroU64;
 
-use postretro_level_format::reflection_probes::stream_pool_slots;
 use postretro_level_format::reflection_probes::{
     REFLECTION_PROBE_LOBE_COUNT, ReflectionProbeClass, ReflectionProbesSection,
 };
@@ -23,7 +22,7 @@ use postretro_render_cpu::fluid_surface::reflection::{
     probe_class_layout_usable, probe_class_tiles_usable, usable_probe_section,
 };
 use postretro_render_cpu::reflection_probe_pool::{
-    AllResidentPlan, ProbeInstallMode, all_resident_plan, class_ceiling,
+    AllResidentPlan, ProbeInstallMode, all_resident_plan, class_ceiling, stream_class_slots,
 };
 
 use pool::PoolShape;
@@ -154,9 +153,9 @@ fn class_plan(section: &ReflectionProbesSection, class: ReflectionProbeClass) ->
     plan
 }
 
-/// `class`'s streamed pool size: its compiled bound plus the shared margin,
-/// within its ceiling and its probe count; 0, logged once, when the class's
-/// tile layout cannot be pooled.
+/// `class`'s streamed pool size ([`stream_class_slots`], the count the probe
+/// controller admits against); 0, logged once, when the class's tile layout
+/// cannot be pooled.
 fn stream_slots(section: &ReflectionProbesSection, class: ReflectionProbeClass) -> usize {
     let count = section.tile_count(class);
     if count > 0 && !probe_class_layout_usable(section, class) {
@@ -164,13 +163,8 @@ fn stream_slots(section: &ReflectionProbesSection, class: ReflectionProbeClass) 
             "[Renderer] Reflection probes: the {class} tile layout cannot be pooled; {count} \
              {class} probe(s) draw as unbound"
         );
-        return 0;
     }
-    let bound = match class {
-        ReflectionProbeClass::Water => section.water_pool_bound,
-        ReflectionProbeClass::World => section.world_pool_bound,
-    };
-    stream_pool_slots(bound, class_ceiling(class), count)
+    stream_class_slots(section, class)
 }
 
 /// One level's probe records: a pool per class, each with the sums pass's

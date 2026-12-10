@@ -834,10 +834,13 @@ fn run_after_parsing(
             prm_root: &prm_root,
             glossy_reflections: args.glossy_reflections,
             probe_cap: args.reflection_probe_cap,
+            tile: args.reflection_probe_tile,
         },
         stage_cache.as_ref(),
         &reflection_control,
     )?;
+    #[cfg(test)]
+    reflection_probes::tap_section(reflection_probes.section.as_ref());
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -845,6 +848,17 @@ fn run_after_parsing(
         stage_start,
         reflection_probes.section.is_some(),
     );
+    // Summed over workers, so they can exceed the stage's own row; listed
+    // only when the stage captured.
+    let phases = reflection_probes.phase_times;
+    if phases != reflection_probes::CapturePhaseTimes::default() {
+        let label = StageId::ReflectionProbes.label();
+        timings.sub_row(label, "Capture", phases.capture);
+        timings.sub_row(label, "Judge", phases.judge);
+        timings.sub_row(label, "Re-shade", phases.reshade);
+        timings.sub_row(label, "Prefilter", phases.prefilter);
+        timings.sub_row(label, "Encode", phases.encode);
+    }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::ClusterDirectory);
     let finalized_cluster_metadata =

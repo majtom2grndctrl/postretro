@@ -11,6 +11,16 @@ use postretro_level_format::texture_names::TextureNamesSection;
 
 use crate::geometry::{FaceIndexRange, GeometryResult};
 
+/// Interior texels per edge of the default tile, for tests written at it.
+pub(crate) const TILE_INTERIOR: u32 =
+    postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION
+        - 2 * postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_BORDER;
+/// α₀ of the default tile, for tests written at it.
+pub(crate) const CAPTURE_MIP0_TEXEL_ANGLE: f32 =
+    postretro_level_format::reflection_probes::reflection_probe_mip0_texel_angle(
+        postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_DIMENSION,
+    );
+
 /// Texels per meter on every fixture face.
 pub(crate) const FIXTURE_TEXELS_PER_METER: f32 = 32.0;
 
@@ -286,4 +296,55 @@ pub(crate) fn dense_sh_volume(
         animation_descriptors: Vec::new(),
         slot_for_map_light: Vec::new(),
     }
+}
+
+/// UV units per metre of x on [`triangle_faces`] geometry.
+pub(crate) const UV_PER_METER: f32 = 100.0;
+
+/// Geometry with one face per triangle, each wound as given. A corner's UV
+/// is `(x, z)` at [`UV_PER_METER`] and its lightmap UV is `(x, 0)` clamped
+/// to `[0, 1]`, so an interpolated attribute names the point it was read at.
+pub(crate) fn triangle_faces(triangles: &[[Vec3; 3]]) -> GeometryResult {
+    let mut vertices = Vec::with_capacity(triangles.len() * 3);
+    let mut faces = Vec::with_capacity(triangles.len());
+    let mut face_index_ranges = Vec::with_capacity(triangles.len());
+    for (i, &[a, b, c]) in triangles.iter().enumerate() {
+        let normal = (b - a).cross(c - a).normalize_or(Vec3::Y);
+        vertices.extend([a, b, c].map(|p| {
+            Vertex::new(
+                p.to_array(),
+                [p.x * UV_PER_METER, p.z * UV_PER_METER],
+                normal.to_array(),
+                [1.0, 0.0, 0.0],
+                true,
+                [p.x.clamp(0.0, 1.0), 0.0],
+                1,
+            )
+        }));
+        faces.push(FaceMeta {
+            leaf_index: 0,
+            texture_index: 0,
+        });
+        face_index_ranges.push(FaceIndexRange {
+            index_offset: (i * 3) as u32,
+            index_count: 3,
+        });
+    }
+    GeometryResult {
+        geometry: GeometrySection {
+            vertices,
+            indices: (0..triangles.len() as u32 * 3).collect(),
+            faces,
+        },
+        texture_names: TextureNamesSection { names: Vec::new() },
+        face_index_ranges,
+        face_ids: Vec::new(),
+    }
+}
+
+/// Two triangles facing up on y = 0 that share their hypotenuse x + z = 1:
+/// the one holding the origin corner, and the one holding (1, 0, 1).
+pub(crate) fn seam_triangles() -> [[Vec3; 3]; 2] {
+    let (x, z) = (Vec3::X, Vec3::Z);
+    [[Vec3::ZERO, z, x], [x, z, x + z]]
 }

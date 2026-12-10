@@ -55,26 +55,6 @@ impl EmissiveFaceFactors {
             _ => Vec3::ONE,
         }
     }
-
-    /// The capture cache key's share: each volume that holds faces, by its
-    /// factor and face list. What the capture never reads (`min`, tags, an
-    /// emptied volume's values) stays out, so editing it keeps the key.
-    pub(crate) fn key_bytes(volumes: &[EmissiveVolumeRecord]) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for volume in volumes {
-            if volume.faces.is_empty() {
-                continue;
-            }
-            for value in (Vec3::from(volume.color) * volume.max).to_array() {
-                bytes.extend_from_slice(&value.to_le_bytes());
-            }
-            bytes.extend_from_slice(&(volume.faces.len() as u64).to_le_bytes());
-            for face in &volume.faces {
-                bytes.extend_from_slice(&face.to_le_bytes());
-            }
-        }
-        bytes
-    }
 }
 
 /// How reflection capture shades one `light_area` face: its `_e` texel,
@@ -135,14 +115,6 @@ impl AreaGlowFaces {
 
     pub(crate) fn of(&self, face: u32) -> Option<AreaGlowTerm> {
         self.terms.get(face as usize).copied().flatten()
-    }
-
-    /// The capture cache key's share: the whole section, which is what the
-    /// capture reads besides the descriptors, which the key already holds.
-    /// A map with no area light adds nothing, so its key is what it was
-    /// before area glow existed.
-    pub(crate) fn key_bytes(section: &AreaGlowSection) -> Vec<u8> {
-        section.to_bytes()
     }
 }
 

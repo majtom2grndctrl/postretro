@@ -328,7 +328,9 @@ pub fn byte_report(log: &str) -> Vec<String> {
 /// entries log at debug, so runs that read them set
 /// `prl_build::delta_sh_cache=debug`. A per-light memo logs one summary line,
 /// `hit (N light(s))` or `miss (k of N light(s) …)`, for one entry per light:
-/// it counts N hits, or k misses and N − k hits.
+/// it counts N hits, or k misses and N − k hits. The per-probe reflection
+/// stage logs one line, `hit: h of N probe(s) hit …` or `miss: …`, for one
+/// entry per probe: it counts h hits and N − h misses.
 pub fn cache_tally(log: &str) -> BTreeMap<String, (usize, usize)> {
     let mut tally: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for line in log.lines() {
@@ -342,6 +344,17 @@ pub fn cache_tally(log: &str) -> BTreeMap<String, (usize, usize)> {
         let count = |word: Option<&str>| {
             word.and_then(|word| word.trim_start_matches('(').parse::<usize>().ok())
         };
+        if let Some(outcome @ ("hit" | "miss")) = outcome.strip_suffix(':') {
+            let served = words.next().and_then(|word| word.parse::<usize>().ok());
+            let probes = words.nth(1).and_then(|word| word.parse::<usize>().ok());
+            let (Some(served), Some(probes)) = (served, probes) else {
+                panic!("a probe count in a `{outcome}:` line: {line}");
+            };
+            let entry = tally.entry(stage.to_owned()).or_default();
+            entry.0 += served;
+            entry.1 += probes - served;
+            continue;
+        }
         let share = words.next().filter(|word| word.starts_with('('));
         let entry = tally.entry(stage.to_owned()).or_default();
         match (outcome, share) {

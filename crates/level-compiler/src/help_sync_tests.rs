@@ -58,7 +58,7 @@ fn help_lists_every_flag_the_parser_accepts() {
     let help = help_text();
     let exempt = |flag: &String| flag != "-h" && flag != "--help";
     let parsed: std::collections::BTreeSet<_> =
-        parser_flags(include_str!("main.rs"), "fn parse_args_from")
+        parser_flags(include_str!("args.rs"), "fn parse_args_from")
             .into_iter()
             .filter(exempt)
             .collect();

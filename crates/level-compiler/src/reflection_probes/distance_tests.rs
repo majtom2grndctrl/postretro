@@ -1,6 +1,7 @@
 // Distance tile and capture-visibility tests: the stored inverse L1 hit distance per texel, the miss encoding (0 = nothing hit), and the hidden-water warning.
 // See: context/lib/resource_management.md §5 · rendering_pipeline.md §7.3a
 
+use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
 use glam::Vec3;
 use log::Level as LogLevel;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
@@ -14,7 +15,7 @@ use postretro_level_format::reflection_probes::{
 use postretro_test_log_capture::LogCapture;
 
 use super::capture::{
-    F16_MIN_POSITIVE, SUPERSAMPLE_OFFSETS, TILE_INTERIOR, distance_bits, encode_distance_tile,
+    F16_MIN_POSITIVE, SUPERSAMPLE_OFFSETS, distance_bits, encode_distance_tile,
     inverse_l1_distance, octahedral_direction,
 };
 use super::capture_visibility::{

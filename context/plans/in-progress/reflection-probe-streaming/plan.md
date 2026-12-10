@@ -8,6 +8,54 @@ Runtime crates are unchanged since the brief's runtime read (f3fccfc6f) but for 
 
 Every worker brief carries `ip-check.md` §Invariants verbatim, and review checks the diff against them.
 
+## Resume notes (updated 2026-12-10, Task 11 in progress)
+
+### Where things stand
+- Tasks 1–10 are built and committed. Task 11's review loop is running.
+  - Review round 1: nine reviewers. Fixes are in 77663c762 (logic), e11986d65 (mover goldens recaptured) and 9b48c8219 (comments, changelog, dead code).
+  - Review round 2: one solo reviewer on those fix commits. No must-fix. Its findings below are NOT yet fixed.
+- A full preflight was running at the time of writing. Script: `/private/tmp/claude-501/s/352286250511/scratchpad/preflight.sh`; its summary is in `…/scratchpad/preflight/summary.txt`, and each step writes `<step>.txt`. fmt and clippy had passed; test (`--no-fail-fast`), release, crate-graph and the reducers were pending. The scratchpad can vanish on reboot, so rerun if it is gone.
+- Then: fix round 2 → rerun focused tests and the full gate → add a result column to the AC-to-proof table → Task 12 measurements and manual handoff → report and wait for "land the plane".
+
+### Round-2 findings to fix
+- 🟡 **B1.** When a session or capture starts outside any camera cell (exterior or solid, no held cell yet), `probe_streaming/controller.rs` `update` gives `baked_cell = None`. `demand.rs` `ClassDemand::rebuild` then skips EVERY world probe, drawn ones included.
+  - Effect: an exterior capture pose draws glossy faces unbound in stream mode, while all-resident draws them, and nothing reports it. Before fix 7 this case over-demanded from the exterior cell's huge box.
+  - Using the camera point is forbidden (IP invariant 4).
+  - Planned fix: keep "no world demand without a camera cell". Count the drawn world probes left undemanded for that reason, log it once, and put the count in the capture report's probe block. Record this as a known limit: probe parity holds only for poses inside a camera cell.
+- 🟡 **B2.** `controller.rs` `recompute` (~294-306) sets `refusal_warned = true` before the "no camera cell yet" warning branch. A later real-cell overflow ("the level's {class} bound is past its pool") then never logs.
+  - Fix: a separate flag for the no-cell message.
+  - Test: an exterior first frame, then a real-cell overflow, must still warn.
+- 🟢 **B4.** State that is written but never read in non-test builds:
+  - `ProbeReads.counters` (`reads.rs` ~70-92, incremented at ~176, 180, 221, 286): its reader was deleted. Remove it.
+  - `ProbeResidencyCounters` (controller): updated every frame, but `counters()` is `#[cfg(test)]`. Surface the miss and yield counts in the capture report's probe block (cheap and useful), or gate the counting to tests.
+- 🟢 **B5.** `session/probe_residency/renderer_drain.rs`: the no-record rollback warns on every drain with no throttle. Warn once.
+- Noted, no change: a probe flipping between mandatory and band before its read drains costs one discarded read per flip, bounded by permits. The probe drain now stages through the frame uploads pool, which keeps at most 4 MiB, so 8–32 MiB drains at 512 allocate one-off staging buffers. Capture both in the Task 12 drain measurements.
+
+### For the owner at report time
+- **Docs at landing (step 1).** `resource_management.md` §5.1, §5.3 (five ledger rows per pool, now slot-sized; the streamed-probes paragraph becomes built), §5.4 (Cap and Colour mips); `rendering_pipeline.md` §4 ("Planned reflection-probe residency" becomes built; a third streamed family), §7.3a (table header 32 B with `reach`; the slot map; fades; IP rules), §7.8, §10; `build_pipeline.md` id 54 v4 (66 B header, 400 B record; world region in TILE-INDEX order, packed 2×2 only in the runtime pool, per the Corrections), the stage list, PLACEMENT_VERSION 5, and the resident-edit refit; `boot_sequence.md` §1 (probe settle answer, Settling line fields, timeout text); `large-map-spatial-residency.md`.
+- **IP wording.** Invariant 4's list of allowed inputs omits the main view's visible cells, which demand reads, as the signed-off design intends. Restate it when §7.3a's IP rules are written. Phrase the sums pass's bounded cost as a RESULT of streaming, never its criterion (invariant 14).
+- **Outside this brief:**
+  - PR #743 (E16) broke the `observability` feature, because `observability/driver.rs` builds a `SimCommand` without `attack_mode_press` and `attack_mode_selector`. This blocks `headless_byte_identity`.
+  - On the probe frame fixture the renderer's FIRST level install draws 752 px differently from later installs, on both paths. It predates this branch; tests warm up with one install.
+  - `uploads::tests::two_frames_in_flight_reach_a_bounded_staging_steady_state` is load-flaky in the full suite and passes alone (3/3).
+  - The windowed `telemetry_run` tests time out while the display sleeps.
+  - The W14 heavy test's `assert_ne!` was removed, because its fixture's step never changed the smallest probe (fails on main too).
+  - `playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu` needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`, which this Mac lacks.
+
+### Lessons for whoever resumes
+- **Never share `CARGO_TARGET_DIR` between two checkouts of this workspace.** Workspace crates collide, and a later build hit stale `foundation`/`entities` artifacts. Give a worktree its own target, and delete it afterwards.
+- **Copied test binaries fail.** `prl-build` finds its helper binaries beside its own executable, so a copied test binary fails at data-script compilation. Run test binaries from `target/debug/deps`.
+- **`cargo test` stops at the first failing test binary.** Use `--no-fail-fast` in the gate, or later crates never run.
+- **Disk.** `target/debug/incremental` grew to about 32 GB over a few tasks. Clear it whenever free space is under 15 GB. The census work dir `…/scratchpad/fit-census` (21 GB; per-map caches stopped after placement, so its `out.prl` files carry no probe tiles) is reusable for the Task 12 cold and warm stage-time runs; delete it at landing.
+- **Built stress PRL.** `content/dev/maps/stress-warren-mini-glossy.prl` is untracked, built with `--glossy-reflections`, and has 532 world probes. Heavy tests take `GLOSSY_STRESS_PRL=<its absolute path>`. Session walk: `cargo test -p postretro-engine --bin postretro-engine -- --ignored stress_heavy_tests`. GPU capture parity: add `POSTRETRO_SH_STREAMING=sync-proof POSTRETRO_REQUIRE_GPU=1`, `--features capture -- --ignored probe_stream_heavy_tests --test-threads=1`.
+- **Census and fit heavy tests.** Census: `POSTRETRO_PROBE_FIT_CENSUS_MAPS=<abs.map,…> POSTRETRO_PROBE_FIT_CENSUS_JOBS=16 POSTRETRO_PROBE_FIT_CENSUS_WORK=<dir> cargo test -p postretro-level-compiler --bin prl-build -- --ignored probe_fit_census --nocapture --test-threads=1`. Fit determinism (18 min): `… -- --ignored jobs_determinism_over_cap`.
+- **Mover goldens.** They hash the whole PRL. Recapture (`POSTRETRO_CAPTURE_MOVER_GOLDENS=1`) only after a per-section A/B shows the intended section alone moved, and note the recapture in the file's history comment.
+- **Worker briefs.**
+  - Paste `ip-check.md` §Invariants verbatim into every worker brief.
+  - A sweep worker must be told to stay in this brief's files: a regex sweep once stripped other plans' P/AC tags, and those hunks were reverted.
+  - Staged wiring left a module-wide `allow(dead_code)`. Removing it exposed about 20 items, now gated by `#[cfg(test)]` or `capture`, or deleted. Do not reintroduce a blanket allow.
+- **Process memory.** `memory`/agents: one writer on the tree at a time worked well. Tasks ran sequentially on the branch, because cold worktree builds cost too much disk.
+
 ## Owner rulings
 - **Capacity checkpoint (2026-12-09):** world-face ceiling 1024 (one array at four tiles per layer); water ceiling 256; reflection distance 24 m "for the start", fading over 18–24 m. On the census maps every class's fit set fits its ceiling at 24 m (worst: showcase world 538), so no probe drops. The distance gets re-judged by the manual walk (AC 38).
 

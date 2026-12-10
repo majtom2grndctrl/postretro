@@ -142,7 +142,7 @@ Provisional until named tasks pin them in tests. Each final value is reported he
 
 ## AC-to-proof
 
-Final gate at 1196ff77c: fmt, clippy (default and `dev-tools,capture` all targets), `cargo test --no-fail-fast` 20,408 passed / 0 failed / 186 ignored, release check, crate graph, both reducers, and the four heavy tests, all pass.
+Final gate at 1196ff77c: fmt, clippy (default and `dev-tools,capture` all targets), `cargo test --no-fail-fast` 20,408 passed / 0 failed / 186 ignored, release check, crate graph, both reducers, and the four heavy tests, all pass. Rerun at 9fb80af9e, after the glossy-default change (Task 12b): all green, with tests at 20,409 passed / 0 failed; the streamed capture is still 0 px against all-resident.
 
 | AC | Row (short) | Proof | Status | Result |
 |---|---|---|---|---|

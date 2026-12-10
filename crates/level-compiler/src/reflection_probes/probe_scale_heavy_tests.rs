@@ -1,4 +1,4 @@
-// Reflection probes past the old level cap, heavy (bake optimisation AC 30; streaming AC 1): the glossy routine fixture has a usable id 51, so the per-cell fit at the production ceilings and reflection distance keeps all 532 probes, and its id 54 is byte-identical at one worker and at four.
+// Reflection probes past the old level cap, heavy: the glossy routine fixture has a usable id 51, so the per-cell fit at the production ceilings and reflection distance keeps all 532 probes, and its id 54 is byte-identical at one worker and at four.
 // In process through the production pipeline, the stage's output tapped before pack writes it. `#[ignore]`d; run on demand with
 // `nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored jobs_determinism_over_cap --nocapture`
 // See: context/lib/build_pipeline.md §Compiler pipeline step 14 · resource_management.md §5

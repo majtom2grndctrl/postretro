@@ -12,7 +12,7 @@ use crate::startup::BootState;
 use crate::startup::lifecycle::tests::test_app;
 use crate::streaming::request::PerResource;
 
-// AC 31: probes still unsettled at the deadline release the level with the
+// Probes still unsettled at the deadline release the level with the
 // miss policy, and the one timeout warning names their count; a level whose
 // only unsettled answer was probes, settled on the deadline frame, warns
 // nothing.
@@ -48,7 +48,7 @@ fn a_forced_timeout_reveals_and_names_the_unsettled_probe_count() {
     );
 }
 
-// S4, S14: a Settling frame drains with `settling: true`, the play frame
+// A Settling frame drains with `settling: true`, the play frame
 // with `settling: false`, and a revealing redraw reveals before it prepares
 // any held frame, so the reveal frame runs as Running and its drain installs
 // fading while every earlier install was settled.

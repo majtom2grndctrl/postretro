@@ -1,5 +1,6 @@
 //! Demand, classes, refusal, settle and the reflection distance, against
-//! the pin table (`reflection-probe-streaming` research.md §Pin table).
+//! the rules the controller keeps (demand tiers, slot choice that never reads
+//! history, pinned probes, the reflection distance).
 
 use log::Level;
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
@@ -9,7 +10,7 @@ use super::demand::ProbeTier;
 use super::test_fixtures::*;
 use crate::streaming::drain_budget::DrainClass;
 
-// AC 27: visible cells and id-51 cells within L are mandatory, the band past
+// Visible cells and id-51 cells within L are mandatory, the band past
 // L optional; reads go fit-set mandatory first, then other drawn probes, then
 // the band.
 #[test]
@@ -39,7 +40,7 @@ fn visible_and_lead_within_l_probes_are_mandatory_and_the_band_is_optional() {
     assert_eq!(tier(&controller, 2), Some(ProbeTier::Lead));
 }
 
-// AC 27: under pressure the band is trimmed first and never takes a slot a
+// Under pressure the band is trimmed first and never takes a slot a
 // mandatory probe needs.
 #[test]
 fn band_is_trimmed_first_and_never_displaces_a_mandatory_probe() {
@@ -74,7 +75,7 @@ fn band_is_trimmed_first_and_never_displaces_a_mandatory_probe() {
     assert_eq!(residents(&controller, WATER), [0, 1, 3, 4]);
 }
 
-// AC 27 / AC 31, S18: demand past the pool refuses only drawn probes outside
+// Demand past the pool refuses only drawn probes outside
 // the camera cell's fit set, as misses, logged once per level; refused probes
 // count as settled and are never read.
 #[test]
@@ -121,7 +122,7 @@ fn s18_runtime_overflow_refuses_only_probes_outside_the_fit_set_and_logs_once() 
     capture.assert_logged_once(Level::Warn, "[Probe streaming]");
 }
 
-// S18: the refused set, and which admitted probes reside, do not depend on
+// The refused set, and which admitted probes reside, do not depend on
 // the order reads land in, nor on what was resident before the pose.
 #[test]
 fn s18_refused_and_resident_sets_do_not_depend_on_read_order_or_history() {
@@ -167,7 +168,7 @@ fn s18_refused_and_resident_sets_do_not_depend_on_read_order_or_history() {
     );
 }
 
-// AC 28, S20: at equal cell-graph state, frames at any time in one cell
+// At equal cell-graph state, frames at any time in one cell
 // change no demand, rank or eviction, and recompute nothing.
 #[test]
 fn s20_frames_within_one_cell_change_no_demand_rank_or_eviction() {
@@ -200,7 +201,7 @@ fn s20_frames_within_one_cell_change_no_demand_rank_or_eviction() {
     assert_eq!(controller.recomputes(), 1);
 }
 
-// AC 28, S20: hysteresis runs from when a probe left demand, never from
+// Hysteresis runs from when a probe left demand, never from
 // when the camera entered its cell.
 #[test]
 fn s20_hysteresis_runs_from_leaving_demand_not_from_entering_the_cell() {
@@ -220,7 +221,7 @@ fn s20_hysteresis_runs_from_leaving_demand_not_from_entering_the_cell() {
     assert!(controller.is_resident(WATER, 0));
 }
 
-// AC 28, S20: an install's slot is the lowest free one, whatever the probe,
+// An install's slot is the lowest free one, whatever the probe,
 // its cell or the camera's.
 #[test]
 fn s20_an_installs_slot_depends_only_on_which_slots_are_free() {
@@ -249,7 +250,7 @@ fn s20_an_installs_slot_depends_only_on_which_slots_are_free() {
     assert_eq!(landed, [Some(1), Some(1)]);
 }
 
-// AC 29: a cell only the planar mirror draws adds no probe to demand or to
+// A cell only the planar mirror draws adds no probe to demand or to
 // the settle set, in play and in settling.
 #[test]
 fn a_mirror_only_cell_adds_no_probe_to_demand_or_the_settle_set() {
@@ -275,7 +276,7 @@ fn a_mirror_only_cell_adds_no_probe_to_demand_or_the_settle_set() {
     assert_eq!(controller.tier(WATER, 1), Some(ProbeTier::Visible));
 }
 
-// AC 26 (controller half), S10: a world probe whose faces all lie past the
+// Controller half: a world probe whose faces all lie past the
 // reflection distance of the camera cell's box is never demanded, drawn,
 // pinned or in lead, and is not in the settle set; water ignores the distance.
 #[test]
@@ -300,7 +301,11 @@ fn a_world_probe_past_the_reflection_distance_is_never_demanded_and_water_ignore
     }
     assert_eq!(controller.tier(WATER, 3), Some(ProbeTier::Visible));
     assert_eq!(controller.tier(WORLD, 4), Some(ProbeTier::Visible));
-    assert_eq!(controller.settle_set(WORLD), [4], "S10");
+    assert_eq!(
+        controller.settle_set(WORLD),
+        [4],
+        "a world probe whose faces all lie past the reflection distance is not in the settle set"
+    );
     assert_eq!(
         controller.tables().fit_set(&set, 0, WORLD),
         Vec::<u32>::new()
@@ -310,7 +315,7 @@ fn a_world_probe_past_the_reflection_distance_is_never_demanded_and_water_ignore
     assert_eq!(controller.counters(WORLD).last_frame_drawn_not_resident, 1);
 }
 
-// AC 26 (controller half), S12: along a walked cell path, on every frame,
+// Controller half: along a walked cell path, on every frame,
 // the crossing frame included, every world probe with a bound face within
 // the reflection distance of the camera cell's box is mandatory demand, and
 // none past it is demanded.
@@ -347,7 +352,7 @@ fn s12_every_world_probe_within_the_distance_is_demanded_on_every_frame_of_a_wal
     }
 }
 
-// AC 20 (controller half), S11: a probe binding water and glossy faces
+// Controller half: a probe binding water and glossy faces
 // resides in each pool on its own: a full world pool refuses its world slot
 // while its water slot installs, and glossy faces past the distance leave
 // the water slot demanded.
@@ -378,7 +383,7 @@ fn s11_a_mixed_probes_classes_reside_independently() {
     assert_eq!(controller.unsettled(), Some(0));
 }
 
-// AC 8 (runtime), S16: pinned probes are mandatory from every camera cell,
+// Runtime: pinned probes are mandatory from every camera cell,
 // count in every fit set and so in the bound, and are never refused.
 #[test]
 fn s16_pinned_probes_are_mandatory_from_every_camera_cell_without_refusal() {
@@ -424,7 +429,7 @@ fn s16_pinned_probes_are_mandatory_from_every_camera_cell_without_refusal() {
     }
 }
 
-// S19: a pinned world probe whose faces lie past the reflection distance of
+// A pinned world probe whose faces lie past the reflection distance of
 // camera cell C is in neither C's fit set nor C's demand.
 #[test]
 fn s19_a_pinned_world_probe_past_the_distance_is_never_demanded() {
@@ -440,7 +445,7 @@ fn s19_a_pinned_world_probe_past_the_distance_is_never_demanded() {
     assert_eq!(controller.tables().fit_set(&set, 3, WORLD), [0]);
 }
 
-// AC 31, S17: at a settle pose drawing more probes than the pool holds, the
+// At a settle pose drawing more probes than the pool holds, the
 // fit set takes slots first, the refused drawn excess counts as settled,
 // logged once, and no mandatory probe is evicted for it.
 #[test]

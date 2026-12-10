@@ -1,9 +1,9 @@
 //! Adapter-backed gates for streamed probe pools against the all-resident
 //! baseline: after a walk from a far cell leaves every probe in another slot,
 //! a settled stream-mode frame equals the all-resident frame pixel for pixel
-//! at 128² and 512² (AC 16, stream form), and the probe byte meter carries
+//! at 128² and 512² in stream form, and the probe byte meter carries
 //! each pool's slots, resident count and bound plus the level-id streams,
-//! read anew after every install and at unload (AC 35).
+//! read anew after every install and at unload.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.3a · context/lib/resource_management.md §5.3
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
@@ -68,7 +68,7 @@ fn walk_from_a_far_cell(renderer: &mut Renderer, section: &ReflectionProbesSecti
     drain(renderer, vec![class_drain(section, World, &[], &[1])]);
 }
 
-// AC 16 (stream form): at 128² and 512², with each class's drawn probes
+// Stream form: at 128² and 512², with each class's drawn probes
 // fitting its stream pool, a settled stream-mode frame after slot reuse
 // equals the all-resident frame bit for bit, through the water and glossy
 // overlay view and the glossy floor view with its screen-space layer; the
@@ -129,7 +129,7 @@ fn pool(
     report.pool(class).expect("each pool reports")
 }
 
-// AC 35: the probe report carries each pool's rows, slots, resident count
+// The probe report carries each pool's rows, slots, resident count
 // and bound, and the fluid and overlay level-id streams outside its total;
 // it is read anew after every install, and unload empties it. All-resident
 // pools hold their class's probes.

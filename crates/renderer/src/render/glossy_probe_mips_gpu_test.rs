@@ -1,4 +1,4 @@
-//! Adapter-backed gates for the probe colour mips: upload into the world pool's 2×2 layers, per-mip reads, and the overlay's selection at every section shape against render-cpu's reference. Five probes fill one whole 2×2 layer and start a second, so every read also proves a slot's taps stay in its own quarter beside its neighbours (AC 18).
+//! Adapter-backed gates for the probe colour mips: upload into the world pool's 2×2 layers, per-mip reads, and the overlay's selection at every section shape against render-cpu's reference. Five probes fill one whole 2×2 layer and start a second, so every read also proves a slot's taps stay in its own quarter beside its neighbours .
 //! See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces, Blur)
 
 use glam::Vec3;
@@ -327,7 +327,7 @@ fn installed(shape: Shape) -> Option<Renderer> {
 
 // GPU half: the installed world pool holds every mip of id 54's chain for
 // every slot, four slots to a layer in a 2×2 grid at every mip, sampled
-// only; its distance array one level. AC 18: each slot's texel-centre read
+// only; its distance array one level. Each slot's texel-centre read
 // at every mip returns its own label beside three neighbours.
 #[test]
 fn every_colour_mip_uploads_into_a_sampled_only_array() {
@@ -514,7 +514,7 @@ fn a_direction_reads_its_own_texel_at_every_mip_and_across_a_selection() {
 // section, at 128² and 256², never reads past mip 0. The overlay reads α₀
 // from the probe table's tile dimension and first mip and the chain's length
 // from the installed array, so no engine tile size or mip count is baked in.
-// AC 19, GPU half: the world-face class of a 128² and a 256² capture (the
+// GPU half: the world-face class of a 128² and a 256² capture (the
 // authored chain from mip 1, at the halved edge) selects as the reference
 // does at the authored α₀, its mip `first` lower.
 #[test]

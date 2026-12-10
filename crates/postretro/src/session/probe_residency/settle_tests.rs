@@ -15,7 +15,7 @@ use super::tests::{Harness, set_entries};
 use crate::session::level_streaming::LevelStreaming;
 use crate::session::level_streaming::settle::ResourceSettle;
 
-// AC 31: before its first demand update the probe session answers not yet
+// Before its first demand update the probe session answers not yet
 // asked; the settle pose's set then holds the reveal until every probe of it
 // is resident, each installed settled, and the set's size is what the
 // Settling line's peak reads.
@@ -47,7 +47,7 @@ fn the_probe_settle_answer_waits_for_the_settle_set_then_settles() {
     );
     assert!(
         set_entries(&harness.pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME),
-        "probes installed while settling draw at full weight on the reveal frame (S4)"
+        "probes installed while settling draw at full weight on the reveal frame"
     );
 }
 
@@ -69,7 +69,7 @@ fn settle_past_the_pool(set: u64) -> (Harness, Vec<u32>, Vec<u32>) {
     (harness, resident, refused)
 }
 
-// AC 31, S17, S18: the pose draws all five probes into three slots. The
+// The pose draws all five probes into three slots. The
 // camera cell's fit set takes the slots; only the drawn probes outside it
 // are refused, and they count as settled, so the reveal does not wait out
 // the timeout; the refusal logs once; no mandatory probe is evicted for a
@@ -101,7 +101,7 @@ fn a_drawn_probe_past_its_pool_counts_as_settled_and_only_probes_outside_the_fit
     assert_eq!((again_resident, again_refused), (resident, refused));
 }
 
-// AC 31: a level whose probes do not stream (all-resident: no session) and
+// A level whose probes do not stream (all-resident: no session) and
 // one that declined probe streaming both answer not streamed, so neither
 // holds the reveal.
 #[test]
@@ -116,7 +116,7 @@ fn all_resident_and_declined_levels_answer_not_streamed() {
     assert_eq!(harness.level.probe_settle(), ResourceSettle::NotStreamed);
 }
 
-// S4, S14: every install of a settling frame draws at full weight; the
+// Every install of a settling frame draws at full weight; the
 // first frame that is not settling (the reveal frame runs as Running) and
 // every frame after it install fading from their own scene clock, so a probe
 // landing on the reveal frame fades in from 0 there.

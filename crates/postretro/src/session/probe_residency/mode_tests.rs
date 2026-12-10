@@ -15,7 +15,7 @@ use super::test_fixture::{PROBES, StreamedProbePrl};
 use super::tests::Harness;
 use crate::session::level_streaming::settle::ResourceSettle;
 
-// AC 33: a level within its ceilings whose five probes pass its bound of two
+// A level within its ceilings whose five probes pass its bound of two
 // (three slots) loads all-resident when asked, every tile in hand, with no
 // probe session, so its probes answer the settle check as not streamed, and
 // nothing warns; the same file streams under `stream`.
@@ -48,7 +48,7 @@ fn all_resident_within_the_ceilings_loads_whole_without_a_session_or_a_warning()
     assert!(ProbeLevelView::of(&streamed).is_some());
 }
 
-// AC 33: `all-resident` on a level one probe past the water ceiling warns
+// `all-resident` on a level one probe past the water ceiling warns
 // once, naming the class's count, streams both pools, and settles exactly as
 // stream mode: the settle set holds the reveal until it is resident.
 #[test]

@@ -1,6 +1,7 @@
-//! Source pin (AC 28, ip-check invariants 3–5): the probe residency code
-//! names no camera point, eye or position type, so demand, ranking and
-//! eviction can read only cell-graph facts and cell and face boxes.
+//! Source pin: the probe residency code names no camera point, eye or
+//! position type, so demand, ranking and eviction can read only cell-graph
+//! facts and cell and face boxes (the IP rule for the probe sums and their
+//! residency: `context/lib/rendering_pipeline.md` §7.3a, IP rules).
 
 use std::path::Path;
 
@@ -43,7 +44,7 @@ fn module_files(src: &Path, dir: &str) -> Vec<String> {
         .collect()
 }
 
-// AC 28: the controller, the session that feeds it frames and drains its
+// The controller, the session that feeds it frames and drains its
 // plans, the level-streaming hook that drives it, and capture's preload that
 // settles it name no camera point, eye or position type.
 #[test]
@@ -77,7 +78,6 @@ fn probe_policy_source_names_no_camera_point_or_eye_type() {
             "probe_streaming/demand.rs",
             "probe_streaming/drain.rs",
             "probe_streaming/mod.rs",
-            "probe_streaming/mode.rs",
             "probe_streaming/reads.rs",
             "probe_streaming/route.rs",
             "probe_streaming/tables.rs",

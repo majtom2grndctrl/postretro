@@ -1,5 +1,5 @@
-//! The install fade's CPU reference: its curve over frames, the pin-table
-//! scenarios it carries (S3, S4, S6, S11, S14), the all-resident plan's
+//! The install fade's CPU reference: its curve over frames, the
+//! scenarios it carries (reinstall restart, settled installs, live ratio mid-fade, mixed probes), the all-resident plan's
 //! settled installs, and its composition with the stack's weight F on water
 //! and glossy faces alike.
 //! See: context/lib/rendering_pipeline.md §7.3a (Per-probe sums, Streaming)
@@ -24,7 +24,7 @@ fn play(scene_time: f32) -> ProbeInstallMode {
     ProbeInstallMode::Play { scene_time }
 }
 
-// AC 21: a probe installed in play draws at weight 0 on its install frame,
+// A probe installed in play draws at weight 0 on its install frame,
 // rises monotonically frame by frame at 60 Hz, spans several frames, reaches
 // exactly 1 at the engine duration and never passes it.
 #[test]
@@ -58,7 +58,7 @@ fn a_probe_installed_in_play_fades_from_zero_to_exactly_one_over_the_engine_dura
     assert!((fade(&map, 3, T0 + 0.125) - 0.5).abs() < 1.0e-5);
 }
 
-// S3: a probe evicted before full weight and installed again restarts at 0
+// A probe evicted before full weight and installed again restarts at 0
 // from its new install, whatever weight it had reached.
 #[test]
 fn a_reinstall_mid_fade_restarts_at_zero() {
@@ -78,7 +78,7 @@ fn a_reinstall_mid_fade_restarts_at_zero() {
     assert_eq!(fade(&map, 1, m + REFLECTION_PROBE_FADE_SECONDS), 1.0);
 }
 
-// S4 and S14: probes installed while settling draw at full weight on the
+// Probes installed while settling draw at full weight on the
 // reveal frame R; a probe installing in R's own drain, in play, draws at 0
 // on R and fades in from there.
 #[test]
@@ -127,7 +127,7 @@ fn a_probe_not_resident_has_no_stack() {
     assert_eq!(fade(&map, FLUID_REFLECTION_NO_PROBE, T0), 0.0);
 }
 
-// AC 20 (weight half), S11: a probe binding water and glossy faces holds a
+// Weight half: a probe binding water and glossy faces holds a
 // slot in each pool. Its water slot installs at N and its world slot later,
 // at M: each fades from its own install, the world install leaves the water
 // weight unchanged, and while only one is resident the other class resolves
@@ -173,7 +173,7 @@ fn a_mixed_probes_water_and_world_slots_fade_from_their_own_installs() {
 
 // The fade multiplies the stack's weight F: on water's layered composite the
 // probe term, the screen-space layer and the planar fill (both ride `screen`)
-// scale together, and at weight 0 only the surface is left. S6: the live
+// scale together, and at weight 0 only the surface is left. The live
 // ratio scales the capture alone, so a light switched mid-fade changes the
 // reflection at once while the weight, and so the fade, stays where it was.
 #[test]
@@ -195,7 +195,7 @@ fn the_install_fade_scales_waters_whole_stack_and_a_light_switch_shows_at_once()
     let half = composite(0.5, 1.0, screen);
     let full = composite(1.0, 1.0, screen);
     assert!(surface.w < half.w && half.w < full.w);
-    // S6: mid-fade, a light switch (the ratio) changes the colour at once and
+    // Mid-fade, a light switch (the ratio) changes the colour at once and
     // leaves the coverage, the weight, untouched.
     let switched = composite(0.5, 0.25, screen);
     assert_eq!(switched.w, half.w, "the fade does not read the light share");

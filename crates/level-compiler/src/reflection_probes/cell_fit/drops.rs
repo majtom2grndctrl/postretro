@@ -43,7 +43,7 @@ pub(crate) struct Overfull {
 /// tolerance of that step's smallest, never a chain of areas each within it
 /// of the next; among tied probes the later in record order drops, so the
 /// earlier (fluid entity, then face order) keeps its slot. That is the fit's
-/// own tie rule (AC 1); on such a chain it can keep other probes than the
+/// own tie rule; on such a chain it can keep other probes than the
 /// level-wide cap would. Only the cells holding a dropped probe change. A
 /// cell whose kept-by-rule probes alone pass the ceiling refuses, the lowest
 /// such cell first. Sequential and over a total order: independent of worker

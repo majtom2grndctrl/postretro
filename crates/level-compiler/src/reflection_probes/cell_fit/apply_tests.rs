@@ -157,7 +157,7 @@ fn refusal(result: anyhow::Result<Vec<bool>>) -> String {
     format!("{:#}", result.expect_err("the fit refuses"))
 }
 
-// AC 1: camera cell 0 reaches both cells and holds three world-only probes
+// Camera cell 0 reaches both cells and holds three world-only probes
 // over a ceiling of two: the smallest drops, and one warning names the
 // count, the ceiling and the worst cell.
 #[test]
@@ -177,7 +177,7 @@ fn a_cell_over_its_world_ceiling_drops_its_smallest_world_probe_and_warns_once()
     }
 }
 
-// AC 1: two derived water probes of equal area over a water ceiling of one:
+// Two derived water probes of equal area over a water ceiling of one:
 // the earlier keeps its slot, as the level cap's tie rule keeps it.
 #[test]
 fn tied_derived_water_probes_keep_the_earlier() {
@@ -195,7 +195,7 @@ fn tied_derived_water_probes_keep_the_earlier() {
     }
 }
 
-// AC 2: six probes, past both ceilings of one, but each camera cell reaches
+// Six probes, past both ceilings of one, but each camera cell reaches
 // only its own cell's water probe and world probe: every probe keeps.
 #[test]
 fn more_probes_than_the_ceilings_keep_when_every_cell_fits() {
@@ -208,7 +208,7 @@ fn more_probes_than_the_ceilings_keep_when_every_cell_fits() {
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
-// AC 2: authored water probes past one camera cell's water ceiling refuse
+// Authored water probes past one camera cell's water ceiling refuse
 // the build, naming the cell, the ceiling and the box.
 #[test]
 fn authored_water_past_a_cells_ceiling_refuses_naming_the_cell_and_ceiling() {
@@ -254,7 +254,7 @@ fn a_refusal_held_by_pinned_probes_names_the_pin() {
     assert!(!refused.contains("stream_resident_volume"), "{refused}");
 }
 
-// AC 3: a world-only probe never takes a water slot: one water probe fills
+// A world-only probe never takes a water slot: one water probe fills
 // a water ceiling of one beside three world-only probes, and nothing drops.
 #[test]
 fn a_world_only_probe_takes_no_water_slot() {
@@ -264,7 +264,7 @@ fn a_world_only_probe_takes_no_water_slot() {
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
-// AC 3: a mixed probe counts in both classes and never drops: over a water
+// A mixed probe counts in both classes and never drops: over a water
 // ceiling of one the derived water probe drops; over a world ceiling of one
 // the world-only probe drops, though the mixed probe's area is smaller.
 #[test]
@@ -275,7 +275,7 @@ fn a_mixed_probe_counts_in_both_classes_and_only_others_drop() {
     assert_eq!(warnings.len(), 2, "one warning per class: {warnings:?}");
 }
 
-// AC 3: mixed probes alone past either ceiling refuse, naming that class's
+// Mixed probes alone past either ceiling refuse, naming that class's
 // ceiling (a test-set ceiling).
 #[test]
 fn mixed_probes_alone_past_a_ceiling_refuse() {
@@ -297,7 +297,7 @@ fn mixed_probes_alone_past_a_ceiling_refuse() {
     );
 }
 
-// AC 3: a world-face fit set counts only probes with a bound face within the
+// A world-face fit set counts only probes with a bound face within the
 // reflection distance of the camera cell's bounds. Cell 2's floor lies 4 m
 // past cell 0's bounds: out at 2 m, in at 5 m.
 #[test]
@@ -315,7 +315,7 @@ fn the_world_fit_counts_only_probes_within_the_reflection_distance() {
     assert_eq!(fit.keep(&probes).0.unwrap(), vec![true, false]);
 }
 
-// AC 8: a pinned cell's water probes count in every camera cell's water
+// A pinned cell's water probes count in every camera cell's water
 // set; its world probes only within the reflection distance of that
 // camera cell's bounds.
 #[test]

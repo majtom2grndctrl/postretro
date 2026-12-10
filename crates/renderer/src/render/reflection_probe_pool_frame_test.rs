@@ -355,7 +355,7 @@ fn assert_map_matches(renderer: &Renderer, class: ReflectionProbeClass) {
     assert_eq!(&gpu[..map.entries().len()], map.entries(), "{class} map");
 }
 
-// AC 16 (reflection-probe-streaming): at a 128² and a 512² capture, every
+// Reflection-probe-streaming: at a 128² and a 512² capture, every
 // probe moved to another slot (world probes reversed and rotated, the mixed
 // floor probe to the other water slot) draws the frame bit for bit, through
 // both views, the floor's screen-space layer included. The map on the GPU
@@ -391,7 +391,7 @@ fn probes_moved_to_other_slots_draw_pixel_identical_at_128_and_512() {
     }
 }
 
-// AC 17: an evicted probe draws exactly as a face its id 54 does not bind:
+// An evicted probe draws exactly as a face its id 54 does not bind:
 // the pool's water, the glossy wall, and the glossy floor with its
 // screen-space layer (the floor view). Each eviction is visible (the frame
 // moves from the resident one), so the comparison is not vacuous.
@@ -439,7 +439,7 @@ fn an_evicted_probe_draws_exactly_as_an_unbound_face() {
     }
 }
 
-// AC 24: every dispatching frame the sums pass covers each pool's slots,
+// Every dispatching frame the sums pass covers each pool's slots,
 // writing every resident slot's sums and none for a free slot; its work
 // follows the pools' slot counts. After a slot is reused, a scripted light
 // switch shows in that frame's sums and pixels.
@@ -494,7 +494,7 @@ fn the_sums_cover_exactly_the_resident_slots_and_a_light_switch_shows_on_the_nex
     );
 }
 
-// AC 25: the fluid mesh's probe ids and the overlay's world probe stream are
+// The fluid mesh's probe ids and the overlay's world probe stream are
 // written once at install (vertex-only buffers, no `COPY_DST`) and stay the
 // same buffers through installs, evictions and frames; an install or
 // eviction creates no GPU object.

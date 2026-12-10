@@ -49,7 +49,7 @@ fn streamed_report() -> ReflectionProbeResidencyReport {
     }
 }
 
-// AC 33, AC 35, S17: a streamed capture names its refused probes, per pool
+// A streamed capture names its refused probes, per pool
 // and in all, beside each pool's slots, resident count and bound; the
 // level-id streams appear with their bytes, outside the total.
 #[test]

@@ -3,9 +3,9 @@
 //! exactly as unbound on its install frame, between unbound and settled
 //! while it fades, and exactly as settled from the engine duration on, on
 //! water with its screen-space layer, a glossy wall and a glossy floor with
-//! its screen-space layer; a reinstall restarts the fade (S3); a light
-//! switched mid-fade shows at once while the fade runs on (S6); a mixed
-//! probe's water and world slots each fade from their own install (S11); and
+//! its screen-space layer; a reinstall restarts the fade; a light
+//! switched mid-fade shows at once while the fade runs on; a mixed
+//! probe's water and world slots each fade from their own install; and
 //! the reflection distance read from the section weights the glossy stack by
 //! camera distance while water never reads it.
 //! See: context/lib/rendering_pipeline.md §7.3a (Per-probe sums, Glossy world faces)
@@ -77,11 +77,11 @@ fn read_map(renderer: &Renderer, class: ReflectionProbeClass) -> Vec<ProbeSlotEn
     bytemuck::cast_slice(&read_buffer(renderer, &pool_buffer(renderer, class, 2))).to_vec()
 }
 
-// AC 21: installed in play at T0, a probe's faces draw exactly as unbound on
+// Installed in play at T0, a probe's faces draw exactly as unbound on
 // T0's frame, between unbound and settled half a fade later, and exactly as
 // settled at the engine duration and after: water with its screen-space
 // layer, a glossy wall's probe term and a glossy floor with its screen-space
-// layer alike. The map holds the install time beside the slot. S3: evicted
+// layer alike. The map holds the install time beside the slot. Evicted
 // mid-fade and reinstalled, the probe draws unbound again on the reinstall's
 // frame. All-resident install wrote settled entries.
 #[test]
@@ -133,13 +133,17 @@ fn a_probe_installed_in_play_fades_its_whole_stack_in_from_the_unbound_frame() {
         assert_identical(&fading[2], &settled[2], &format!("{case}: at the duration"));
         assert_identical(&fading[3], &settled[3], &format!("{case}: after it"));
 
-        // S3: evicted at T0 + 0.1, reinstalled at T0 + 0.2.
+        // Evicted at T0 + 0.1, reinstalled at T0 + 0.2.
         let again = T0 + 0.2;
         scene.reside_as(&mut renderer, class, &[probe], &[], play(T0 + 0.1));
         let unbound_again = frame_at_time(&mut renderer, view, again);
         scene.reside_as(&mut renderer, class, &[], &[probe], play(again));
         let reinstalled = frame_at_time(&mut renderer, view, again);
-        assert_identical(&reinstalled, &unbound_again, &format!("{case}: S3"));
+        assert_identical(
+            &reinstalled,
+            &unbound_again,
+            &format!("{case}: reinstall restarts the fade"),
+        );
         eprintln!(
             "[probe fade] {case}: unbound on the install frame, {} pixels between at half, \
              settled at the duration",
@@ -148,7 +152,7 @@ fn a_probe_installed_in_play_fades_its_whole_stack_in_from_the_unbound_frame() {
     }
 }
 
-// S6: mid-fade, a light switched off changes the fading face's reflection on
+// Mid-fade, a light switched off changes the fading face's reflection on
 // that frame, and the fade runs on: at the duration the face draws as a
 // settled probe under the switched light.
 #[test]
@@ -190,10 +194,10 @@ fn a_light_switched_mid_fade_shows_at_once_and_the_fade_continues() {
         &settled_switched,
         "the fade ran on to full weight",
     );
-    eprintln!("[probe fade] S6: the switch moved {moved} fading wall pixels mid-fade");
+    eprintln!("[probe fade] mid-fade: the switch moved {moved} fading wall pixels mid-fade");
 }
 
-// AC 20 (weight half), S11: the floor's probe binds the pool's water and the
+// Weight half: the floor's probe binds the pool's water and the
 // glossy floor, a slot in each pool. Its water slot installs in play at T0
 // and its world slot not yet: water reflects while the floor draws unbound.
 // The world slot then installs at M: on M's frame the floor is still unbound
@@ -259,7 +263,7 @@ fn without_world_bindings(section: &ReflectionProbesSection) -> ReflectionProbes
     }
 }
 
-// AC 26 (weight half): the room's glossy faces lie 1.5 to 8 m from the eye.
+// Weight half: the room's glossy faces lie 1.5 to 8 m from the eye.
 // At the section's own 24 m every one is before the band and draws as at
 // 10 km; at 0.5 m every one is past it and draws exactly as an unbound face,
 // probe term and floor layer alike, while the water, which has no reflection

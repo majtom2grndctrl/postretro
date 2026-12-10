@@ -163,7 +163,7 @@ fn the_floor_blur_widens_with_hit_length_as_a_cone() {
     );
 }
 
-// AC 19, floor half: the floor blur of the world-face class, which the march
+// Floor half: the floor blur of the world-face class, which the march
 // uniform carries, is the authored chain's: the floor layer's blur matches
 // the probe term's at the class's own edge and mip count.
 #[test]

@@ -55,24 +55,16 @@ pub(crate) struct ProbeRouteLedger {
 }
 
 impl ProbeRouteLedger {
+    #[cfg(test)]
     pub(crate) fn in_memory_bytes(&self) -> u64 {
         self.in_memory_bytes.load(Ordering::Acquire)
     }
 
     /// Positional reads the issuer performed for this route; a coalesced
     /// read of several ranges counts once.
+    #[cfg(test)]
     pub(crate) fn physical_reads(&self) -> u64 {
         self.physical_reads.load(Ordering::Acquire)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn span_bytes(&self) -> u64 {
-        self.span_bytes.load(Ordering::Acquire)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn gap_bytes(&self) -> u64 {
-        self.gap_bytes.load(Ordering::Acquire)
     }
 
     fn charge(&self, bytes: u64) {

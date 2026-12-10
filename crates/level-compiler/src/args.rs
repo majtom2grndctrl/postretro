@@ -106,10 +106,11 @@ pub(crate) struct Args {
     pub(crate) whole_load_sh: bool,
     /// When true, glossy world faces of every facing take reflection probes,
     /// derived or claimed by a `reflection_volume` (id 54 world bindings). Off
-    /// by default until large-map probe support lands. Without it id 54 equals
-    /// the build before glossy placement field for field in the version-3
-    /// layout: −Y share zero, one colour mip, no world binding. A probe-stage
-    /// input, so it keys that stage.
+    /// by default until the gate lifts (`resource_management.md` §5.4 Gate).
+    /// Without it id 54 keeps the pre-glossy shape: −Y share zero, water tiles
+    /// at mip 0 only, no world class and no world binding; the relation, pool
+    /// bounds and reflection distance are still written. A probe-stage input,
+    /// so it keys that stage.
     pub(crate) glossy_reflections: bool,
     /// The reflection-probe cap placement keeps within on a level without a
     /// usable id 51: the format's `LEVEL_PROBE_CAP`. No flag sets it; an

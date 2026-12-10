@@ -1,6 +1,4 @@
-// ReflectionProbes PRL section (ID 54): compile-time box-projected probes,
-// their per-light shares, the fluid and world faces they bind, the cells
-// they belong to, and each class's colour and distance tiles.
+// ReflectionProbes PRL section (ID 54): box-projected probes, their shares, bound faces, cells and tiles.
 // See: context/lib/resource_management.md §5 · build_pipeline.md §PRL section IDs
 
 mod blur;

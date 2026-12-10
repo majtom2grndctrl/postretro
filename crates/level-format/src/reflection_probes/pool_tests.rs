@@ -43,7 +43,7 @@ fn ceilings_and_the_level_cap_hold_their_pinned_values() {
 
 #[test]
 fn slot_bytes_follow_the_budget_by_tile_size() {
-    // research.md §Budget by tile size: 48 KiB water and ≈14 KiB world at
+    // Budget by tile size: 48 KiB water and ≈14 KiB world at
     // 128; each doubling of the edge quadruples water.
     assert_eq!(water_probe_slot_bytes(128), 48 * 1024);
     // 64² chain to 4²: 4096 + 1024 + 256 + 64 + 16, plus 64² × 2 B.
@@ -55,7 +55,7 @@ fn slot_bytes_follow_the_budget_by_tile_size() {
     assert!(world_probe_slot_bytes(512) > 15 * world_probe_slot_bytes(128));
 }
 
-// AC 9: a world pool allocates whole 2×2 layers, so the bytes the Build
+// A world pool allocates whole 2×2 layers, so the bytes the Build
 // Summary reports for a slot count off a multiple of four are its layers'
 // tiles, not its slots'; water allocates one tile per slot.
 #[test]

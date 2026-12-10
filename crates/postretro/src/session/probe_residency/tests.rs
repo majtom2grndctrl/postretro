@@ -179,8 +179,8 @@ pub(super) fn set_entries(pools: &PoolStandIn) -> impl Iterator<Item = (u32, f32
         })
 }
 
-// AC 14 (retained-size and byte-range observation), AC 23 (two probes in one
-// drain both resolve), AC 30 (settling budget): settling at cell 2 installs
+// Retained size and byte-range observation, two probes in one drain both
+// resolving, and the settling budget: settling at cell 2 installs
 // the pose's probes settled, several per drain, each slot holding its probe's
 // stored tiles. The level read section 54's records prefix and, after that,
 // exactly one whole record per install: no tile byte at load, none twice.
@@ -257,7 +257,7 @@ fn settling_installs_whole_records_several_per_drain_and_keeps_no_tile_bytes() {
     }
 }
 
-// S5 and S1 through the drain (AC 22's journal, AC 23): settled at cell 0 in
+// Through the drain, with the write journal: settled at cell 0 in
 // a three-slot pool, a teleport to cell 4 draws its faces unbound until their
 // probes install, installs them within the play budget by evicting the
 // departed probes in the same drain, and fades each in from the frame whose
@@ -338,7 +338,7 @@ fn a_teleport_reuses_departed_slots_in_one_drain_and_never_reads_a_previous_tile
     }
 }
 
-// S8 through the drain: a hand-built section whose bound is past what a
+// Through the drain: a hand-built section whose bound is past what a
 // camera's drawn probes need refuses the excess as misses, installs what
 // fits, and never evicts a mandatory probe for another.
 #[test]
@@ -449,7 +449,7 @@ fn a_renderer_without_streamed_pools_declines_probe_streaming() {
     assert!(harness.pools.journal.is_empty());
 }
 
-// AC 32 (S9): level A's reads in flight at its unload are dropped with its
+// Level A's reads in flight at its unload are dropped with its
 // session; level B's pools receive only B's batches, for B's load, holding
 // B's records; a drain planned for A's load is refused by B's pools whole.
 #[test]

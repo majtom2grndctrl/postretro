@@ -57,9 +57,15 @@ someone holding the previous version's bundle takes.
    `defineAttack({ weapon: rifleEntity })`, importing the value from the file
    that defines the weapon. Luau takes the value `Postretro.defineEntity`
    returned the same way. See "Attack modes" in `docs/scripting-reference.md`.
+7. **Rebuild levels you built with an earlier `prl-build`.** The
+   reflection-probe section's version changed, and the engine refuses the old
+   one with an error that names the section and asks for a rebuild.
 
 ### Added
 
+- Water reflection probes stream. A level may keep more probes than the old
+  limit of 256 per level, as long as each room's reachable set of probes fits
+  the pool. A reflection that loads during play fades in.
 - Attack modes: `defineAttackMode` declares a configuration a weapon offers,
   such as semi, burst and auto, or shock and corrosive. A weapon lists its
   modes in `modes` and may set `defaultMode`, `modeSwitchMs` and

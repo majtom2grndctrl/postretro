@@ -235,7 +235,7 @@ fn a_one_class_section_round_trips_with_the_other_class_empty() {
     assert_eq!(decoded.tile_count(ReflectionProbeClass::World), 0);
 }
 
-// S7: a section built before the relation (version 3) is refused, naming a
+// A section built before the relation (version 3) is refused, naming a
 // rebuild, as version 2 is.
 #[test]
 fn versions_two_and_three_are_refused_naming_a_rebuild() {
@@ -818,8 +818,7 @@ fn reflection_distance_holds_its_pinned_value() {
 
 // A level may hold any number of probes: streaming serves a class past its
 // pool's slot ceiling, so the decoder bounds neither the probe count by the
-// old level cap nor a class's tiles by its ceiling (reflection-probe
-// streaming, AC 15).
+// old level cap nor a class's tiles by its ceiling.
 #[test]
 fn more_probes_than_the_level_cap_and_each_ceiling_decode() {
     let water = WATER_PROBE_CEILING + 1;

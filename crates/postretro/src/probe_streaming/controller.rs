@@ -6,7 +6,9 @@
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
 use postretro_visibility::VisibleCells;
 
-use super::demand::{ClassDemand, DemandInputs, DemandScratch, DrawnDemand, ProbeTier};
+#[cfg(any(test, feature = "capture"))]
+use super::demand::ProbeTier;
+use super::demand::{ClassDemand, DemandInputs, DemandScratch, DrawnDemand};
 use super::tables::{PerClass, ProbeLevelTables};
 use super::{PROBE_HYSTERESIS_SECONDS, ProbeStreamingError};
 use crate::streaming::cell_demand::{DemandFrame, PathDemand};
@@ -141,6 +143,7 @@ impl ProbeResidencyController {
         }
     }
 
+    #[cfg(any(test, feature = "capture"))]
     pub(crate) fn tables(&self) -> &ProbeLevelTables {
         &self.tables
     }
@@ -399,11 +402,13 @@ impl ProbeResidencyController {
             .unwrap_or(false)
     }
 
+    #[cfg(any(test, feature = "capture"))]
     pub(crate) fn resident_count(&self, class: ReflectionProbeClass) -> usize {
         self.residency[class].resident_ids.len()
     }
 
     /// The class's probe tier as of the latest recompute.
+    #[cfg(any(test, feature = "capture"))]
     pub(crate) fn tier(&self, class: ReflectionProbeClass, probe: u32) -> Option<ProbeTier> {
         self.demand[class]
             .directive(probe)
@@ -411,6 +416,7 @@ impl ProbeResidencyController {
     }
 
     /// Mandatory probes the pool refuses as misses, in capacity order.
+    #[cfg(any(test, feature = "capture"))]
     pub(crate) fn refused(&self, class: ReflectionProbeClass) -> Vec<u32> {
         self.demand[class].refused().collect()
     }
@@ -418,6 +424,7 @@ impl ProbeResidencyController {
     /// The class's settle set, ascending: the presented pose's mandatory
     /// probes, every drawn probe among them; world probes past the
     /// reflection distance are never in it.
+    #[cfg(any(test, feature = "capture"))]
     pub(crate) fn settle_set(&self, class: ReflectionProbeClass) -> Vec<u32> {
         let demand = &self.demand[class];
         let mut set: Vec<u32> = demand
@@ -480,11 +487,13 @@ impl ProbeResidencyController {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn counters(&self, class: ReflectionProbeClass) -> ProbeResidencyCounters {
         self.residency[class].counters
     }
 
     /// Demand recomputes since the controller was built.
+    #[cfg(test)]
     pub(crate) fn recomputes(&self) -> u64 {
         self.recomputes
     }

@@ -178,7 +178,7 @@ fn two_room_graph(ceilings: ClassCeilings) -> Graph {
     Graph::rooms(&[&[(0, 0)], &[(1, 0)]], ceilings)
 }
 
-// AC 1, AC 6, AC 10: room 0's water set holds two probes over a water
+// Room 0's water set holds two probes over a water
 // ceiling of one, so its smaller pool drops, with one warning naming the
 // count and the worst cell; the level binds only water, so it stores a
 // non-empty relation, a water bound of 1 and a world bound of 0. The
@@ -230,7 +230,7 @@ fn an_over_full_cell_drops_its_smaller_water_probe_alike_at_one_and_four_workers
     assert_eq!((world.slots, world.bytes), (0, 0));
 }
 
-// AC 2: three probes past a water ceiling of one, but each camera cell
+// Three probes past a water ceiling of one, but each camera cell
 // reaches one: every probe keeps, and no fit warning logs.
 #[test]
 fn probes_past_the_ceiling_keep_when_each_cell_fits() {
@@ -248,7 +248,7 @@ fn probes_past_the_ceiling_keep_when_each_cell_fits() {
     );
 }
 
-// AC 4: without id 51, or with one unusable for the level's cells, the
+// Without id 51, or with one unusable for the level's cells, the
 // level-wide cap applies as before this brief: nothing drops under a
 // lowered ceiling, the relation is empty, the bounds are zero, and the
 // bytes equal the build with no fit inputs at all. A lowered cap still
@@ -300,7 +300,7 @@ fn split_room(boundary: f32) -> Graph {
     graph
 }
 
-// AC 7: a pool across a cell boundary lists both cells; moving the
+// A pool across a cell boundary lists both cells; moving the
 // boundary past it moves the relation, and that change alone re-captures
 // no probe: placement re-runs, every entry serves, and the build equals
 // cold.
@@ -332,7 +332,7 @@ fn the_relation_follows_cell_boundaries_and_recaptures_nothing() {
     );
 }
 
-// AC 7: a probe whose faces touch no runtime cell is never demanded, so it
+// A probe whose faces touch no runtime cell is never demanded, so it
 // drops, warning; every kept probe lists a cell.
 #[test]
 fn a_probe_in_no_cell_drops_and_every_kept_probe_lists_a_cell() {
@@ -350,7 +350,7 @@ fn a_probe_in_no_cell_drops_and_every_kept_probe_lists_a_cell() {
     assert!((0..kept.probes.len()).all(|p| !kept.relation.cells_of(p).is_empty()));
 }
 
-// AC 8, AC 9, AC 10: pinning cell 1, one cell of the cluster {1, 2}, pins
+// Pinning cell 1, one cell of the cluster {1, 2}, pins
 // both, so every camera cell's water set holds rooms 1's and 2's probes and
 // the bound is room 0's three, not two. The pin alone refits placement,
 // re-captures nothing and equals cold.
@@ -382,7 +382,7 @@ fn a_pin_on_one_cell_pins_its_whole_cluster_and_builds_warm_equal_to_cold() {
     );
 }
 
-// AC 11: the authored tile never changes which probes a level keeps or
+// The authored tile never changes which probes a level keeps or
 // its bounds.
 #[test]
 fn tile_size_changes_neither_kept_probes_nor_bounds() {
@@ -412,7 +412,7 @@ fn tile_size_changes_neither_kept_probes_nor_bounds() {
     assert_eq!(small.0, [20, 22]);
 }
 
-// AC 12: over one cache, raising the water ceiling keeps the pool a lower
+// Over one cache, raising the water ceiling keeps the pool a lower
 // ceiling dropped and captures only it; a no-op build after serves every
 // probe from cache. Each equals cold.
 #[test]
@@ -459,7 +459,7 @@ fn glossy_floors() -> LitFloorRoom {
     room
 }
 
-// AC 3, AC 6, AC 12: camera 0 reaches every room, under a world ceiling of
+// Camera 0 reaches every room, under a world ceiling of
 // one. At 24 m both glossy floors are within the reflection distance, so the
 // later drops; at 10 m only room 1's is, and both keep, the change capturing
 // only room 2's probe. The header carries the distance the fit used, and a

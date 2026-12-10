@@ -10,10 +10,10 @@ use super::{
 use crate::lightmap_pool::PoolMargin;
 use crate::prm::PORTABLE_MAX_TEXTURE_ARRAY_LAYERS;
 
-/// The probe cap a level without a usable id 51 keeps level-wide, the old
-/// whole-resident limit: one array's portable layers. The compiler falls back
-/// to it; readers indexed by level probe id stay within it until they index
-/// by pool slot.
+/// The compiler's level-wide fallback probe cap, the old whole-resident
+/// limit: one array's portable layers. A level without a usable id 51 keeps
+/// within it, and loads all-resident. Readers index by pool slot, so a level
+/// with a usable id 51 is not bound by it.
 pub const LEVEL_PROBE_CAP: usize = PORTABLE_MAX_TEXTURE_ARRAY_LAYERS as usize;
 
 /// Water slots a pool may hold: one tile per layer of one array.

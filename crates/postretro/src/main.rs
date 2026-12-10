@@ -112,10 +112,6 @@ pub(crate) use postretro_sim::{
 mod ghost_links;
 // App-side reflection-probe residency policy: per-class pools filled from
 // cell-graph demand. It never owns GPU objects.
-#[allow(
-    dead_code,
-    reason = "reflection-probe-streaming Task 9 wires the controller to the issuer, drain and settle"
-)]
 mod probe_streaming;
 mod projectile_emergence;
 mod render;

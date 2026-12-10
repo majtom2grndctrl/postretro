@@ -145,7 +145,7 @@ fn pool_line(details: &[String]) -> &str {
         .expect("the Build Summary names the probe pools")
 }
 
-// AC 1, AC 6, AC 10 through the pipeline: the two rooms' id 51 is usable,
+// Through the pipeline: the two rooms' id 51 is usable,
 // so the fit replaces the level cap. At the production ceilings both pools
 // keep, the relation is baked and the water bound is the camera cells'
 // largest water set; under a water ceiling of one the east room's smaller

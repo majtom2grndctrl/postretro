@@ -70,7 +70,7 @@ fn section(
     }
 }
 
-// AC 10: each class's pool is its bound plus the shared margin, within its
+// Each class's pool is its bound plus the shared margin, within its
 // ceiling and its class's probe count, at the bytes the runtime allocates
 // (a world pool's partly used last layer whole); the line names each bound
 // and its bytes, at 128 and 512.
@@ -123,7 +123,7 @@ fn a_streamed_level_reports_each_class_bound_and_the_pool_bytes_the_runtime_allo
     }
 }
 
-// AC 10: a pool never passes its class's probe count, and a level with no
+// A pool never passes its class's probe count, and a level with no
 // world-face probes allocates no world pool.
 #[test]
 fn a_pool_never_passes_its_class_and_no_world_probes_allocate_no_world_pool() {
@@ -138,7 +138,7 @@ fn a_pool_never_passes_its_class_and_no_world_probes_allocate_no_world_pool() {
     assert_eq!((world.slots, world.bytes), (0, 0));
 }
 
-// AC 4: an empty relation with zero bounds reports every probe resident.
+// An empty relation with zero bounds reports every probe resident.
 #[test]
 fn an_empty_relation_reports_every_probe_resident() {
     let report = ProbePoolReport::of(Some(&section(128, 5, 7, (0, 0), false)));

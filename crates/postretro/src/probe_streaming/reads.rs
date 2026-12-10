@@ -121,18 +121,16 @@ impl ProbeReads {
         self.phase.len() as u32
     }
 
+    #[cfg(test)]
     pub(crate) fn permits_in_use(&self) -> usize {
         self.permits
     }
 
     /// Tile bytes of the ready records, held until a drain installs or drops
     /// them.
+    #[cfg(test)]
     pub(crate) fn ready_bytes(&self) -> u64 {
         self.ready.iter().map(ReadyRecord::bytes).sum()
-    }
-
-    pub(crate) fn counters(&self) -> ProbeReadCounters {
-        self.counters
     }
 
     fn release(&mut self, key: u32) {

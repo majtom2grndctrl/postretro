@@ -113,7 +113,7 @@ fn the_shaders_exponent_mip_function_is_the_pinned_reference() {
 // count (the installed array's own), the tile dimension and the authored mip
 // the class's mip 0 holds (the probe table's, the section's own) are its only
 // other inputs. The selection runs at the authored α₀ and chain length and
-// reads `first` mips lower (AC 19).
+// reads `first` mips lower.
 #[test]
 fn the_overlay_reads_each_selected_mip_at_its_own_uv() {
     assert_eq!(

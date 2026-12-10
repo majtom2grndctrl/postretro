@@ -19,7 +19,7 @@ fn run(
     })
 }
 
-// AC 1: an over-full cell drops its smallest bound area first, only until
+// An over-full cell drops its smallest bound area first, only until
 // it fits; the worst cell is the largest pre-drop set.
 #[test]
 fn an_over_full_cell_drops_its_smallest_probes_until_it_fits() {
@@ -29,7 +29,7 @@ fn an_over_full_cell_drops_its_smallest_probes_until_it_fits() {
     assert_eq!(drops.worst, Some((0, 4)));
 }
 
-// AC 1: areas within the placement tolerance tie, and a tie keeps the
+// Areas within the placement tolerance tie, and a tie keeps the
 // earlier probe (fluid entity, then face order), dropping the later.
 #[test]
 fn a_tie_within_tolerance_drops_the_later_probe() {
@@ -77,7 +77,7 @@ fn one_drop_fixes_every_cell_that_holds_it() {
     assert_eq!(drops.dropped, vec![2]);
 }
 
-// AC 2, AC 3: kept-by-rule probes alone past the ceiling refuse, naming the
+// Kept-by-rule probes alone past the ceiling refuse, naming the
 // lowest such cell and its held probes.
 #[test]
 fn kept_by_rule_probes_alone_past_the_ceiling_refuse_the_lowest_cell() {

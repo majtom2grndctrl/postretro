@@ -1,9 +1,9 @@
 //! Adapter-backed gates for the probe drain on streamed pools: a drain that
 //! evicts a probe and reuses its slot for another in one batch draws exactly
 //! as the all-resident level with the evicted probe unbound, so no frame
-//! samples one probe's tile under another's entry (S1, AC 22); a drain for
+//! samples one probe's tile under another's entry; a drain for
 //! another load, after unload, into all-resident pools or carrying the wrong
-//! bytes writes nothing (AC 32); unload frees both pools.
+//! bytes writes nothing; unload frees both pools.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.3a
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
@@ -66,7 +66,7 @@ fn batch(
     }
 }
 
-// S1 through the drain (AC 22, AC 23): a first drain installs two probes of
+// Through the drain: a first drain installs two probes of
 // each class at once; a second evicts the floor's probe and installs the
 // ceiling's into the floor's old slot, in one batch. Each frame equals the
 // all-resident room with exactly the non-resident probe's face unbound, so
@@ -150,7 +150,7 @@ fn a_drain_reusing_a_slot_in_one_batch_draws_as_all_resident_with_the_evicted_pr
     );
 }
 
-// AC 32: a drain planned for another load, or after the level unloads, and
+// A drain planned for another load, or after the level unloads, and
 // a drain into all-resident pools or carrying a record of the wrong size,
 // are refused whole: no slot, entry or tile changes. Unload frees both pools.
 #[test]

@@ -1,6 +1,6 @@
 //! Capture's synchronous probe preload over a real streamed PRL: the view's
 //! settle set installs in one settled batch, and drawn probes past the pool
-//! are counted as refused (AC 33, S17).
+//! are counted as refused.
 //! See: context/lib/rendering_pipeline.md §4, §7.8
 
 use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
@@ -68,7 +68,7 @@ fn the_capture_preload_makes_the_views_settle_set_resident_at_full_weight() {
     assert!(set_entries(&pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME));
 }
 
-// S17: a view drawing all five probes into three slots installs the camera
+// A view drawing all five probes into three slots installs the camera
 // cell's fit set and counts the two drawn probes outside it as refused, for
 // the capture report; the capture still renders, with them unbound.
 #[test]

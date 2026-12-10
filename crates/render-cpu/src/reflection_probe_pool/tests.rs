@@ -91,7 +91,7 @@ fn apply_checked(gpu: &mut Gpu, batch: &ProbePoolBatch) {
 
 // An install takes the lowest free slot, whatever the probe; a resident
 // probe installs nothing; a full pool refuses; an eviction frees its slot for
-// the next install. Slot choice reads only which slots are free (S20).
+// the next install. Slot choice reads only which slots are free.
 #[test]
 fn an_install_takes_the_lowest_free_slot_and_a_full_pool_refuses() {
     let mut pool = ProbeSlotMap::new(8, 3);
@@ -151,7 +151,7 @@ fn an_install_takes_the_lowest_free_slot_and_a_full_pool_refuses() {
     assert_eq!(a.slot_of(7), b.slot_of(0));
 }
 
-// AC 22 (S1, slot reuse): across every batch of evictions and installs,
+// Slot reuse: across every batch of evictions and installs,
 // with a submission boundary and a frame after any single write, no frame
 // resolves A's entry to B's tiles or row, or B's entry to A's.
 #[test]
@@ -272,7 +272,7 @@ fn every_world_mip_quarter_lands_on_whole_blocks_at_every_authored_edge() {
     assert!(!world_tiles_block_aligned(64, 0));
 }
 
-// AC 18 (CPU half): a world tap reads the same tile-local texel position at
+// CPU half: a world tap reads the same tile-local texel position at
 // every slot, bit for bit, and keeps every bilinear tap inside the slot's
 // own bordered rect, at every mip of every authored size.
 #[test]

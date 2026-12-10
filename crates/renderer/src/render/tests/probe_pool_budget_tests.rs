@@ -1,13 +1,13 @@
 // Binding budgets of the probe readers the slot-indexed pools added
 // storage to: the glossy overlay's probe group and the floor march's level
-// group (reflection-probe-streaming AC 36). Fluid's and the sums pass's sit
+// group. Fluid's and the sums pass's sit
 // beside their pipelines' other budgets in `pipeline_budget_tests.rs`.
 // See: context/lib/rendering_pipeline.md §10
 
 use super::super::*;
 use super::pipeline_budget_tests::stage_inventory;
 
-// AC 36 (reflection-probe-streaming): the glossy overlay's probe group reads
+// The glossy overlay's probe group reads
 // the world pool's table and sums as fragment storage sized to the pool, and
 // its slot map in the vertex stage alone; the overlay's other groups
 // (camera, forward's material, its inputs) add no storage. Both stages stay

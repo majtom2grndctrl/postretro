@@ -1,4 +1,4 @@
-//! Grep gate (AC 34, ip-check invariant 15): reflection-probe residency is
+//! Grep gate: reflection-probe residency is
 //! local presentation state. No probe residency, slot or fade state is
 //! reachable from snapshot, wire or digest code, nor from the level install
 //! code that publishes the parity digest, and one pose's world digest
@@ -78,7 +78,7 @@ fn display(path: &Path, root: &Path) -> String {
         .join("/")
 }
 
-// AC 34: no probe residency, slot or fade name appears in the wire crates'
+// No probe residency, slot or fade name appears in the wire crates'
 // sources or the engine's digest and wire files, and no wire crate depends
 // on the crates that hold probe pools and fades.
 #[test]
@@ -167,7 +167,7 @@ fn parity_publication(source: &str) -> (usize, String) {
     (start, lines[start..=end].join("\n"))
 }
 
-// AC 34: one level, at one pose, has the same world digest whether its
+// One level, at one pose, has the same world digest whether its
 // probes stream or load all-resident: the digest reads no residency.
 #[test]
 fn a_streamed_and_an_all_resident_load_have_the_same_world_digest() {

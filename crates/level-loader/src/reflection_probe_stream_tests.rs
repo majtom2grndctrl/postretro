@@ -1,6 +1,4 @@
-// Load-time proofs for reflection-probe residency: a streamed level decodes
-// section 54's records prefix alone and keeps no tile byte, reading tiles
-// later through its retained file; a level that cannot stream loads whole.
+// Load-time proofs for reflection-probe residency: streamed levels decode records alone; others load whole.
 // See: context/lib/testing_guide.md §Resource bounds · context/lib/resource_management.md §5.3
 
 use postretro_level_format::cell_residency_set::{CellResidencySetSection, ResidencyEntry};
@@ -181,7 +179,7 @@ fn refusal(section: &ReflectionProbesSection, name: &str) -> (String, String) {
     }
 }
 
-// AC 13 through the stream path (a retained file and a usable id 51, so the
+// Through the stream path (a retained file and a usable id 51, so the
 // load decodes the records prefix alone): a relation naming a cell past the
 // level's cells, and an empty relation beside a pool bound, each fail the
 // load naming ReflectionProbes.
@@ -225,7 +223,7 @@ fn a_streamed_load_refuses_a_bad_relation_naming_the_section() {
     );
 }
 
-// AC 14, load half (byte-range observation on the reader): a streamed level
+// Load half, observed by byte range on the reader: a streamed level
 // reads section 54's records prefix and not one tile byte, keeps none in its
 // section, and its source then reads each tile exactly as stored.
 #[test]

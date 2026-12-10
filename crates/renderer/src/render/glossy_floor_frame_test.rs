@@ -903,7 +903,7 @@ fn a_level_without_an_up_facing_glossy_face_takes_no_floor_layer() {
 // The floor blur matches the probe term the section's own header sets: the
 // march's uniform carries α₀ from the world-face class's tile dimension, its
 // colour mip count and the authored mip its mip 0 holds, for 64², 128² and
-// 256² captures with full chains (each the authored chain's own blur, AC 19)
+// 256² captures with full chains (each the authored chain's own blur)
 // and a one-mip world-face class (whose probe term reads its mip 0 alone),
 // at each floor tier. The march binds no probe array, so the header reaches
 // it through the uniform alone.

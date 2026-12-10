@@ -1,4 +1,4 @@
-//! AC 15 on the uncapped glossy `stress-warren-mini` (532 world-face probes,
+//! Probe streaming on the uncapped glossy `stress-warren-mini` (532 world-face probes,
 //! more than the old 256 cap and than the world pool's 110 slots): it
 //! decodes and loads in stream mode, settles at a pose with every mandatory
 //! probe resident and every drawn fit-set probe holding its own record, and
@@ -272,7 +272,7 @@ fn the_uncapped_glossy_stress_map_streams_settles_and_installs_ids_past_the_old_
     );
     let counters = walk.level.probe().unwrap().controller().counters(World);
     eprintln!(
-        "[AC 15] load {load_s:.2} s; {probe_count} probes ({} water, {} world); bounds water {} \
+        "[probe stress] load {load_s:.2} s; {probe_count} probes ({} water, {} world); bounds water {} \
          world {}; slots water {} world {}; A = cell {cell_a}: fit set {}, settle set {}, \
          refused {}, resident {} after {frames} settling frames ({settle_ms} ms); B = cell \
          {cell_b}: fit set {}, {} of them in B's set resident after {play_frames} play frames; \

@@ -11,10 +11,11 @@ use postretro_level_format::reflection_probes::{
     ReflectionProbeRecord, ReflectionProbeRelation, ReflectionProbeWorldBinding,
     ReflectionProbesSection, WATER_PROBE_CEILING,
 };
-use postretro_level_loader::ReflectionProbeStreamingMode;
+use postretro_level_loader::{
+    ReflectionProbeResidency, ReflectionProbeStreamingMode, select_reflection_probe_residency,
+};
 
-use super::mode::{ProbeResidencyChoice, choose_probe_residency};
-use super::tables::{PerClass, ProbeLevelTables};
+use super::tables::ProbeLevelTables;
 use super::test_fixtures::*;
 use super::{
     MAX_OPTIONAL_PROBE_STREAM_PERMITS, MAX_PROBE_STREAM_PERMITS, ProbeStreamingError,
@@ -224,29 +225,32 @@ fn probe_residency_choice_follows_mode_id51_and_ceilings() {
         (1, 1),
     );
     let not_streamable = section(&[(true, false)], ReflectionProbeRelation::default(), (0, 0));
-    let stream = ProbeResidencyChoice::Stream {
-        past_ceiling: PerClass::default(),
+    // The session passes `set.is_usable(cell_count)` as the usable flag.
+    let choose =
+        |mode, section: &ReflectionProbesSection, set: Option<&CellResidencySetSection>, cells| {
+            let usable = set.is_some_and(|set| set.is_usable(cells));
+            select_reflection_probe_residency(mode, section, usable)
+        };
+    let stream = ReflectionProbeResidency::Stream {
+        past_ceiling: [0, 0],
     };
+    assert_eq!(choose(Stream, &streamable, Some(&set), 2), stream);
     assert_eq!(
-        choose_probe_residency(Stream, &streamable, Some(&set), 2),
-        stream
-    );
-    assert_eq!(
-        choose_probe_residency(AllResident, &streamable, Some(&set), 2),
-        ProbeResidencyChoice::AllResident
+        choose(AllResident, &streamable, Some(&set), 2),
+        ReflectionProbeResidency::AllResident
     );
     for mode in [Stream, AllResident] {
         assert_eq!(
-            choose_probe_residency(mode, &not_streamable, Some(&set), 2),
-            ProbeResidencyChoice::AllResident
+            choose(mode, &not_streamable, Some(&set), 2),
+            ReflectionProbeResidency::AllResident
         );
         assert_eq!(
-            choose_probe_residency(mode, &streamable, None, 2),
-            ProbeResidencyChoice::AllResident
+            choose(mode, &streamable, None, 2),
+            ReflectionProbeResidency::AllResident
         );
         assert_eq!(
-            choose_probe_residency(mode, &streamable, Some(&set), 3),
-            ProbeResidencyChoice::AllResident,
+            choose(mode, &streamable, Some(&set), 3),
+            ReflectionProbeResidency::AllResident,
             "id 51 for another cell count"
         );
     }
@@ -260,12 +264,9 @@ fn probe_residency_choice_follows_mode_id51_and_ceilings() {
         (8, 0),
     );
     assert_eq!(
-        choose_probe_residency(AllResident, &past, Some(&set), 2),
-        ProbeResidencyChoice::Stream {
-            past_ceiling: PerClass {
-                water: count,
-                world: 0
-            }
+        choose(AllResident, &past, Some(&set), 2),
+        ReflectionProbeResidency::Stream {
+            past_ceiling: [count, 0]
         }
     );
 }

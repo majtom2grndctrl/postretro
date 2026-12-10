@@ -373,7 +373,7 @@ fn a_level_change_replaces_the_probes_and_an_unload_returns_them_to_zero() {
     assert_eq!(report(&renderer), ReflectionProbeResidencyReport::EMPTY);
 }
 
-// The interim over-ceiling rule, until probe streaming lands (Task 10): a
+// The interim over-ceiling rule, for a level that cannot stream: a
 // class past its ceiling warns once naming the class and its count, and its
 // pool holds the first `ceiling` probes of the class in record order; the
 // rest stay non-resident and draw as unbound.
@@ -400,7 +400,7 @@ fn a_class_past_its_ceiling_warns_once_and_installs_the_first_ceiling_probes() {
     assert_eq!((world.slots, world.past_ceiling), (0, None));
 }
 
-// AC 9: a stream pool allocates the colour and distance bytes the Build
+// A stream pool allocates the colour and distance bytes the Build
 // Summary reports (level-format `probe_pool_tile_bytes`), at a world slot
 // count off a multiple of four, whose last 2×2 layer is allocated whole.
 // Records only: a streamed level's section holds no tile byte.

@@ -1,6 +1,6 @@
 //! Probe reads: permits (16, the band 8), the mandatory tier of both
 //! classes before the band, a completion whose probe left demand dropped
-//! (S2), and admitted records taken whole.
+//! and admitted records taken whole.
 
 use std::ops::Range;
 
@@ -153,7 +153,7 @@ fn every_mandatory_record_of_both_classes_is_requested_before_the_band() {
     assert!(submitted.iter().any(|r| r.key == key_of(WORLD, 2)));
 }
 
-// S2: a record read after its probe left demand is dropped on arrival: no
+// A record read after its probe left demand is dropped on arrival: no
 // ready record, its permit back, nothing offered, nothing installed.
 #[test]
 fn a_read_whose_probe_left_demand_is_dropped_and_frees_its_permit() {

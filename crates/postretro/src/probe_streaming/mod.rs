@@ -6,7 +6,6 @@
 pub(crate) mod controller;
 pub(crate) mod demand;
 pub(crate) mod drain;
-pub(crate) mod mode;
 pub(crate) mod reads;
 pub(crate) mod route;
 pub(crate) mod tables;

@@ -1,6 +1,4 @@
-//! Reflection-probe residency at load: the one rule choosing stream or
-//! all-resident, the records-only decode a streamed level takes, and the
-//! retained-file tile source its reads go through.
+//! Reflection-probe residency at load: the stream-or-all-resident rule, the records-only decode, and the tile source.
 //! See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use std::ops::Range;

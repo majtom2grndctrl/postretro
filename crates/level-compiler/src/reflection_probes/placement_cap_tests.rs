@@ -319,7 +319,7 @@ fn pool_grid(count: usize) -> EnvironmentVolumesSection {
     )
 }
 
-// AC 5, compiler side: a level without a usable id 51 keeps the level cap,
+// Compiler side: a level without a usable id 51 keeps the level cap,
 // which every class's ceiling holds whole: exactly 256 probes keep, and one
 // more drops one.
 #[test]

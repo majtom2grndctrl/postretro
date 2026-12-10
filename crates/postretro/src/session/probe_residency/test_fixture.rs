@@ -200,7 +200,7 @@ pub(super) type SlotTiles = (u32, Vec<u8>, Vec<u8>);
 /// The renderer's probe drain on CPU: the same slot maps and plan the
 /// renderer's pools issue writes from, the tile bytes each slot holds, and
 /// after every single write a check that no resident entry names a slot
-/// holding another probe's record (S1, invariant 7).
+/// holding another probe's record.
 pub(super) struct PoolStandIn {
     pub(super) set: LevelSetId,
     pub(super) maps: PerClass<ProbeSlotMap>,

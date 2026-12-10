@@ -1,5 +1,5 @@
 //! Drain plans against the slot map: install ordering, hysteresis, capacity
-//! victims and refusal (`reflection-probe-streaming` research.md §Pin table).
+//! victims and refusal.
 
 use log::Level;
 use postretro_render_cpu::fluid_surface::reflection::FLUID_REFLECTION_NO_PROBE;
@@ -12,7 +12,7 @@ use postretro_test_log_capture::LogCapture;
 use super::demand::ProbeTier;
 use super::test_fixtures::*;
 
-// AC 23: two probes installed in one drain both resolve, each to its own
+// Two probes installed in one drain both resolve, each to its own
 // slot.
 #[test]
 fn two_probes_installed_in_one_drain_both_resolve() {
@@ -30,7 +30,7 @@ fn two_probes_installed_in_one_drain_both_resolve() {
     assert_eq!(pools.maps.water.holder(slots[1]), Some(1));
 }
 
-// AC 23, S2: a probe that enters and leaves demand before its drain installs
+// A probe that enters and leaves demand before its drain installs
 // nothing: it stays non-resident, takes no slot and sets no map entry.
 #[test]
 fn s2_a_probe_that_enters_and_leaves_demand_before_its_drain_installs_nothing() {
@@ -92,7 +92,7 @@ impl GpuModel {
     }
 }
 
-// AC 23, S5, S13: a teleport into a cell with nothing resident installs its
+// A teleport into a cell with nothing resident installs its
 // mandatory probes in the next drain, taking the departed probes' slots,
 // band first and then hysteresis, before any timer runs out; no write
 // prefix lets a reader see a previous probe's tile.
@@ -146,7 +146,7 @@ fn s5_s13_a_teleport_reuses_departed_slots_at_once_and_never_shows_a_previous_ti
     }
 }
 
-// AC 23, S8: mandatory demand past the pool (here a hand-built bound below
+// Mandatory demand past the pool (here a hand-built bound below
 // the fit set) refuses the excess as misses with one log line, and never
 // evicts a mandatory probe for it.
 #[test]
@@ -170,7 +170,7 @@ fn s8_mandatory_demand_past_the_pool_refuses_the_excess_and_evicts_no_mandatory_
     assert_eq!(residents(&controller, WATER), [0, 1]);
 }
 
-// AC 27, S15: a probe leaving demand evicts once its hysteresis runs out,
+// A probe leaving demand evicts once its hysteresis runs out,
 // with free slots, on a level whose pool holds every probe; on return it
 // reads, installs and fades from 0 again.
 #[test]

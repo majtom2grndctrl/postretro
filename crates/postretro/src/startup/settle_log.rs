@@ -277,7 +277,7 @@ mod tests {
         );
     }
 
-    // AC 31: streamed probes report their own settle-set and unsettled
+    // Streamed probes report their own settle-set and unsettled
     // peaks; a level whose probes do not stream reads n/a.
     #[test]
     fn settle_line_reports_probe_peaks_when_probes_stream() {
@@ -306,7 +306,7 @@ mod tests {
         );
     }
 
-    // O2, O3, AC 38: the line ends with the plane the held frames' mirror
+    // The line ends with the plane the held frames' mirror
     // drew, the reveal frame's plane, and the held pose's mirror-only blocks
     // outside the baked set, from the latest held frame. A pose whose mirror
     // stopped drawing reads `none`; a streaming lightmap with nothing

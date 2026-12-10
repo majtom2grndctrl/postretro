@@ -78,7 +78,7 @@ fn assemble(probes: &[PlacedProbe], tile: ProbeTile) -> ReflectionProbesSection 
     assembly.finish(probes, &shares)
 }
 
-// AC 11: water-only probes on a glossy level store mip 0 alone; a probe
+// Water-only probes on a glossy level store mip 0 alone; a probe
 // binding a world face carries the whole chain its class slices.
 #[test]
 fn a_water_only_probe_captures_mip_0_alone_even_beside_a_glossy_probe() {
@@ -88,7 +88,7 @@ fn a_water_only_probe_captures_mip_0_alone_even_beside_a_glossy_probe() {
     assert_eq!(probe_colour_mip_count(&placed(false, true), tile), 6);
 }
 
-// AC 11: the world-face class's edge is the authored edge halved per
+// The world-face class's edge is the authored edge halved per
 // minimum-blur mip, its chain the authored chain from that mip down; water
 // keeps the authored edge at one mip.
 #[test]

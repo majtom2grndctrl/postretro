@@ -5,6 +5,7 @@
 
 use std::ops::{Index, IndexMut};
 
+#[cfg(test)]
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::reflection_probes::{
     CellProbes, ProbeBounds, ReflectionProbeClass, ReflectionProbeRelation,
@@ -70,6 +71,7 @@ pub(crate) struct ProbeTableParts {
     /// Each cell's id-49 prefetch priority (its cluster's), 0..=3.
     pub(crate) cell_priority: Vec<u8>,
     /// Section 54's compiled bound per class.
+    #[cfg(any(test, feature = "capture"))]
     pub(crate) bounds: PerClass<u32>,
     /// Each class's streamed pool slots, as the renderer allocates them
     /// (`stream_class_slots`): 0 for a class whose tile layout cannot be
@@ -92,7 +94,9 @@ pub(crate) struct ProbeLevelTables {
     pinned_cells: Vec<u32>,
     cell_priority: Vec<u8>,
     slots: PerClass<usize>,
+    #[cfg(any(test, feature = "capture"))]
     bounds: PerClass<u32>,
+    #[cfg(test)]
     class_counts: PerClass<usize>,
     reflection_distance: f32,
 }
@@ -155,7 +159,9 @@ impl ProbeLevelTables {
             pinned_cells,
             cell_priority: parts.cell_priority,
             slots: parts.slots,
+            #[cfg(any(test, feature = "capture"))]
             bounds: parts.bounds,
+            #[cfg(test)]
             class_counts,
             reflection_distance: parts.reflection_distance,
         })
@@ -211,6 +217,7 @@ impl ProbeLevelTables {
             cell_bounds,
             pinned_cells,
             cell_priority,
+            #[cfg(any(test, feature = "capture"))]
             bounds: PerClass {
                 water: section.water_pool_bound,
                 world: section.world_pool_bound,
@@ -243,10 +250,12 @@ impl ProbeLevelTables {
     }
 
     /// The class's compiled pool bound: its largest camera-cell fit set.
+    #[cfg(any(test, feature = "capture"))]
     pub(crate) fn bound(&self, class: ReflectionProbeClass) -> u32 {
         self.bounds[class]
     }
 
+    #[cfg(test)]
     pub(crate) fn class_count(&self, class: ReflectionProbeClass) -> usize {
         self.class_counts[class]
     }
@@ -283,6 +292,7 @@ impl ProbeLevelTables {
     /// list at the section's maximum lead and of every pinned cell, world
     /// probes kept only where they reflect from the camera cell. The
     /// compiler's bound counts exactly this set.
+    #[cfg(test)]
     pub(crate) fn fit_set(
         &self,
         residency: &CellResidencySetSection,
@@ -307,6 +317,7 @@ impl ProbeLevelTables {
 
     /// Heap bytes the tables hold: what a streamed level keeps on the CPU
     /// for demand, besides records and bindings.
+    #[cfg(test)]
     pub(crate) fn heap_bytes(&self) -> usize {
         self.classes.capacity()
             + self.by_cell.heap_bytes()

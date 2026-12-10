@@ -208,7 +208,7 @@ fn the_colour_read_blends_each_mips_own_read() {
     );
 }
 
-// AC 19, CPU half: the world-face class holds the authored chain from the
+// CPU half: the world-face class holds the authored chain from the
 // minimum blur down at the halved edge. A texel's selection runs against the
 // authored mip 0's α₀ and length, read that many mips lower, so at every
 // authored size and exponent the class reads the very mips, at the same

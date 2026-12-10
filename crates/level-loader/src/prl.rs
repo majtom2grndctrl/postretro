@@ -3293,7 +3293,7 @@ mod tests {
         );
     }
 
-    // S7: a version-2 section (before six lobes, colour mips and world
+    // A version-2 section (before six lobes, colour mips and world
     // bindings) and a version-3 one (before the per-class tiles and the cell
     // relation) are each refused by the named version error, naming a
     // re-bake.
@@ -3339,7 +3339,7 @@ mod tests {
         }
     }
 
-    // AC 13, loader half: the relation names runtime cells, so the loader
+    // Loader half: the relation names runtime cells, so the loader
     // checks it against Cells. A relation within the cell count loads; one
     // naming a cell at or past it fails the load naming the section.
     #[test]

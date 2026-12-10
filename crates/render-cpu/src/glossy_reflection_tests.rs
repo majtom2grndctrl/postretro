@@ -312,7 +312,7 @@ fn reach_header(distance: f32) -> FluidProbeTableHeader {
     probe_table_header(&section, ReflectionProbeClass::World, 0)
 }
 
-// AC 26 (weight half): a glossy fragment's stack weight is 1 before the fade
+// Weight half: a glossy fragment's stack weight is 1 before the fade
 // band, falls monotonically across it and is exactly 0 at and past the
 // distance, by camera-to-fragment distance alone; the band is the last
 // quarter, 18–24 m at the ruled 24 m.

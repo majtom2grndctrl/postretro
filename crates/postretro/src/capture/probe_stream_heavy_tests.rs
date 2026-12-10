@@ -1,4 +1,4 @@
-// AC 15 and AC 16 on the compiled uncapped glossy `stress-warren-mini`, through capture's
+// Probe streaming on the compiled uncapped glossy `stress-warren-mini`, through capture's
 // offscreen frames: at a pose whose drawn probes fit the world pool, the capture preload
 // makes the view's settle set resident with nothing refused, and the streamed capture equals
 // the all-resident capture pixel for pixel.
@@ -103,7 +103,7 @@ fn a_streamed_stress_capture_settles_its_view_and_equals_the_all_resident_captur
             let resident_frame = resident.capture_frame().expect("the all-resident frame");
             let differing = differing_pixels(&streamed_frame, &resident_frame);
             eprintln!(
-                "[AC 15/16] cell {cell} (world fit set {fit}) yaw {yaw}: settle set {}, \
+                "[probe stream] cell {cell} (world fit set {fit}) yaw {yaw}: settle set {}, \
                  installed {} of {} slots, refused 0; all-resident {} slots; {differing} pixel(s) \
                  differ",
                 preload.settle_set.world,
@@ -122,7 +122,7 @@ fn a_streamed_stress_capture_settles_its_view_and_equals_the_all_resident_captur
                 .expect("the control capture prepares");
             let unbound_frame = unbound.capture_frame().expect("the control frame");
             let reflected = differing_pixels(&unbound_frame, &resident_frame);
-            eprintln!("[AC 15/16]   {reflected} pixel(s) draw a probe reflection at that pose");
+            eprintln!("[probe stream]   {reflected} pixel(s) draw a probe reflection at that pose");
             assert!(
                 reflected > 0,
                 "cell {cell} yaw {yaw}: the pose shows reflections"

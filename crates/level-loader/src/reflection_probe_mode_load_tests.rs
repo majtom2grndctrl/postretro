@@ -75,7 +75,7 @@ fn decode(
     decoded
 }
 
-// AC 33: `all-resident` on a level within its ceilings but past its
+// `all-resident` on a level within its ceilings but past its
 // compiled bound (12 probes, bound 2) loads whole, every tile in hand, with
 // no warning; `stream` on the same level streams.
 #[test]
@@ -115,7 +115,7 @@ fn all_resident_within_the_ceilings_loads_whole_without_a_warning_past_the_bound
     assert_eq!(source.past_ceiling(ReflectionProbeClass::Water), 0);
 }
 
-// AC 33: `all-resident` on a level past the water ceiling streams both
+// `all-resident` on a level past the water ceiling streams both
 // pools instead, its source naming the class's count for the session's one
 // warning; the other class reads 0.
 #[test]

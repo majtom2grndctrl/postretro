@@ -27,7 +27,9 @@ Provisional until named tasks pin them in tests. Each final value is reported he
 - **Probe hysteresis**: 2 s, the SH controller's window, so all three resources age alike. **Optional-band permit share**: half the probe route's permits, as SH's band. Pinned in Task 8.
 - **Reflection-distance fade band**: the last 25% of the distance. Proposed with the census (Task 1) and set at the capacity checkpoint (Task 2), since the band's width and the distance are judged together.
 - **Shared pool margin**: 5/4, rounded up, as a probe constant in level-format beside `LIGHTMAP_POOL_MARGIN`. This is the lightmap's ratio without its byte floor, because the brief rules out a floor. Pinned in Task 4's sizing test.
-- **Relation keying**: world faces by exact face-in-cell, from each `CellRecord`'s `face_start..face_start+face_count` range, already baked. Fluid faces by face AABB against cell bounds, the test the runtime fluid collector culls with. Task 1 first confirms that the cell face ranges are in final id-17 numbering after the oversize-face cut; if they are not, world faces fall back to face AABB against cell bounds, recorded here.
+- **Relation keying**: world faces by exact face-in-cell, from each `CellRecord`'s `face_start..face_start+face_count` range, already baked. Fluid faces by face AABB against cell bounds, the test the runtime fluid collector culls with. Task 1 first confirms that the cell face ranges are in final id-17 numbering after the oversize-face cut; if they are not, world faces fall back to face AABB against cell bounds, recorded here. **Settled in Task 1:** the ranges are final id-17 numbering. `CellPartitionPlan` encodes after `rebuild_face_identity` remaps leaf ranges past the cut (`atlas_stage.rs`), `runtime_cells/tests.rs` pins it, and the census cross-checks every bound world face against `FaceMeta.leaf_index`. A face touching a cell counts on contact (faces and edges). Solid and exterior cells are skipped, because the runtime draws none and no camera stands in one.
+- **Usable id 51** (Corrections): `CellResidencySetSection::is_usable(cell_count)` in level-format. The SH bound keeps its own test, because swapping it in is not behaviour-preserving there: `a_maximum_equal_to_the_default_lead_stores_one_entry` takes the id-51 path with all-empty entries.
+- **Relation granularity**: there is one relation per probe, so a mixed probe counts in a camera cell's water set when only its glossy face's cell is reached, and the reverse. This is conservative and matches v4's single relation.
 
 ## AC-to-proof
 
@@ -79,7 +81,7 @@ Provisional until named tasks pin them in tests. Each final value is reported he
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **Census slice.** In the compiler, land the pieces the fit needs in their final modules: the shared usable-id-51 predicate (level-format), the cell→probe relation bake (Delegated answers, Relation keying), pin widening to cluster members, and the per-cell fit-set computation per class at a given reflection distance and lead. Expose them through a census report (extend `glossy_census.rs`), not yet through placement. Run on `stress-env-volumes`, `stress-warren-mini-glossy` and `stress-warren-lit-glossy` uncapped, the private project's largest map with `--glossy-reflections` (unnamed in the repo), and the private project's `kit_gallery_low` (vista; named in `research.md` §Fit-set risk). Report per-cell fit-set sizes, max and distribution, at candidate distances (8, 12, 16, 24, 32 m, unbounded), at maximum and default lead; kept and dropped against 256; pool bytes at 128, 256 and 512 per candidate ceiling. Record in this plan. | integrating executor | — | |
+| 1 | **Census slice.** In the compiler, land the pieces the fit needs in their final modules: the shared usable-id-51 predicate (level-format), the cell→probe relation bake (Delegated answers, Relation keying), pin widening to cluster members, and the per-cell fit-set computation per class at a given reflection distance and lead. Expose them through a census report (extend `glossy_census.rs`), not yet through placement. Run on `stress-env-volumes`, `stress-warren-mini-glossy` and `stress-warren-lit-glossy` uncapped, the private project's largest map with `--glossy-reflections` (unnamed in the repo), and the private project's `kit_gallery_low` (vista; named in `research.md` §Fit-set risk). Report per-cell fit-set sizes, max and distribution, at candidate distances (8, 12, 16, 24, 32 m, unbounded), at maximum and default lead; kept and dropped against 256; pool bytes at 128, 256 and 512 per candidate ceiling. Record in this plan. | integrating executor | — | code done (5abaa29cd); census runs in progress |
 | 2 | **Capacity checkpoint (owner stop).** Present the census. Owner sets the world-face ceiling, the reflection distance and its fade band, or picks a Capacity checkpoint option if a class overfills. Record the ruling here; set status to blocked until then. | owner | 1 | |
 | 3 | **Splits, behaviour-preserving, own commit.** `renderer` `fluid_surface.rs` (919) and `fluid_surface/reflection_pass.rs` (1021); `render-cpu` `fluid_surface/reflection.rs` (765); compiler `reflection_probes/mod.rs` (752). No behaviour change; existing tests pass unchanged. | worker (worktree), concurrent with 4 | — | |
 | 4 | **Section 54 v4.** In level-format: v4 header (per-class edge and mip count, per-class bound, reflection distance, relation entry count), per-class layer-major tile regions with the world region packing four tiles per layer, records gaining the world tile index (`u32::MAX` none), the relation (offset table + sorted deduped cell list), decoder checks (AC 13), v2 and v3 refused naming a rebuild. Ceiling constants (water 256, world from Task 2) and the pool-sizing function with its margin, shared by compiler and renderer. | worker (worktree), concurrent with 3 | 2 | |
@@ -93,3 +95,25 @@ Provisional until named tasks pin them in tests. Each final value is reported he
 | 12 | **Measurements and manual handoff.** AC 41 Mac figures here, Windows and owner runs listed; AC 38–40 handed to the owner with fixtures and commands. | integrating executor, owner | 11 | |
 
 Tasks 3 and 4 run concurrently in isolated worktrees (disjoint files); the integrating executor merges them and runs `cargo check` and focused tests once. All other tasks run sequentially on the feature branch.
+
+## Census (Task 1)
+
+Runner: `POSTRETRO_PROBE_FIT_CENSUS_MAPS=<abs.map,…> nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored probe_fit_census --nocapture --test-threads=1` (optional `POSTRETRO_PROBE_FIT_CENSUS_WORK` keeps caches). It builds with `--glossy-reflections` and an unlimited cap, and stops the probe stage after placement.
+
+### stress-warren-mini-glossy
+532 probes, all world-only (0 water, 0 mixed); the 256 level cap keeps 256 and drops 276. 987 runtime cells, of which 306 are camera cells; 0 pinned; id-51 maximum lead 32 m. Build to placement: about 14 min cold, 14.6 s warm.
+
+World fit sets per camera cell (max with its cell, p99, p90, median, mean). No cell passes 256 at any distance.
+
+| Distance | Lead | max (cell) | p99 | p90 | median | mean |
+|---|---|---|---|---|---|---|
+| 8 m | max | 49 (367) | 36 | 28 | 11 | 14.0 |
+| 12 m | max | 56 (367) | 46 | 34 | 14 | 17.9 |
+| 16 m | max | 65 (20) | 60 | 41 | 18 | 21.6 |
+| 24 m | max | 88 (20) | 71 | 53 | 26 | 29.3 |
+| 32 m | max | 92 (20) | 83 | 64 | 34 | 37.5 |
+| ∞ | max | 190 (426) | 177 | 159 | 88 | 97.6 |
+| 16 m | 16 m | 60 (337) | 58 | 36 | 17 | 20.4 |
+| ∞ | 16 m | 165 (337) | 159 | 139 | 75 | 80.9 |
+
+Slot bytes: water 49 152 / 196 608 / 786 432 B at 128 / 256 / 512; world 13 648 / 54 608 / 218 448 B. A world pool at a bound-sized ⌈5/4 × bound⌉ is 82 slots at 16 m, 1.07 / 4.27 / 17.08 MiB; at ∞ it is 238 slots, 3.10 / 12.39 / 49.58 MiB. A world ceiling of 1024 slots is 13.33 / 53.33 / 213.33 MiB.

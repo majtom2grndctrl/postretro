@@ -1,7 +1,7 @@
 //! App-side reflection-probe residency policy: which compile-time probes each
 //! class's pool holds, from cell-graph demand alone. Wgpu-free; it plans, and
 //! the session hands its plans to the issuer, the drain and the renderer.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 pub(crate) mod controller;
 pub(crate) mod demand;

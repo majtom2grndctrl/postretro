@@ -1,6 +1,6 @@
 //! One drain's plan per class: departures past hysteresis, then capacity
 //! victims, then installs in capacity order, evictions before installs.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use std::cmp::{Ordering, Reverse};
 

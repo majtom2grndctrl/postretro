@@ -1,7 +1,7 @@
 # reflection-probe-streaming — plan of record
 
 mode: resumable
-status: approved
+status: landed
 read at: d1c68c7bd
 
 Runtime crates are unchanged since the brief's runtime read (f3fccfc6f) but for one level-format test; compiler probe code changed only slightly since 374829657 (cache lookup, record snapshot). Every symbol cited by Decisions and Path was re-read at d1c68c7bd. No Decision premise is false.

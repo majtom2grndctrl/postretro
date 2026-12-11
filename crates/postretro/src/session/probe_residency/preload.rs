@@ -1,7 +1,7 @@
 //! Capture's synchronous probe preload: the view's settle set read through
 //! the level's retained file and installed in one settled renderer drain,
 //! as Settling would make it resident, with no issuer and no async timing.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency), §7.8
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency), §7.8
 
 use anyhow::{Context, Result, bail};
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};

@@ -1,6 +1,6 @@
 //! A streamed-probe level's inputs: the loaded section's records and tile
 //! source, and the controller's tables built from them, off the main thread.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use std::sync::Arc;
 

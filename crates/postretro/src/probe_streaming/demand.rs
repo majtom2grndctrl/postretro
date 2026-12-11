@@ -1,6 +1,6 @@
 //! Per-class probe demand from the cell-demand stage's cells through the
 //! relation, and the one total admission order a pool fills by.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use std::cmp::Reverse;
 

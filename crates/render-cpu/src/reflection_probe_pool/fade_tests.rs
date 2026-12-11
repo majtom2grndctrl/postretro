@@ -2,7 +2,7 @@
 //! scenarios it carries (reinstall restart, settled installs, live ratio mid-fade, mixed probes), the all-resident plan's
 //! settled installs, and its composition with the stack's weight F on water
 //! and glossy faces alike.
-//! See: context/lib/rendering_pipeline.md §7.3a (Per-probe sums, Streaming)
+//! See: context/lib/rendering_pipeline.md §7.3a (Probe streaming)
 
 use glam::{Vec3, Vec4};
 

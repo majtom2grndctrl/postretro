@@ -1,6 +1,6 @@
 //! The level's reflection-probe session on the shared issuer and drain: its
 //! drain halves, its renderer drain, and the level's decline.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use std::sync::Arc;
 

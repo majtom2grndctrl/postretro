@@ -1,7 +1,7 @@
 //! The probe session's renderer handoff: one batch per drain for its load's
 //! pools, and the controller kept equal to what the pools hold whatever the
 //! renderer answers.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
 use postretro_renderer::{

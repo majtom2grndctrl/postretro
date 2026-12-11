@@ -1,6 +1,6 @@
 //! Session-owned reflection-probe streaming: the controller, its reads on the
 //! shared issuer, its share of the shared drain, and the renderer handoff.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 mod level;
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Load-time tables the probe controller reads: class membership, the
 //! relation inverted per cell, each world probe's bound-face boxes, cell
 //! boxes, pins widened to whole clusters, band priorities and pool slots.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use std::ops::{Index, IndexMut};
 

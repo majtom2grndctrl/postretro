@@ -1,7 +1,7 @@
 //! Session-local reflection-probe residency policy, one state per class:
 //! demand, hysteresis, refusal and the settle answer. Reads cell-graph facts
 //! only; it never sees a camera point.
-//! See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency)
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
 use postretro_visibility::VisibleCells;

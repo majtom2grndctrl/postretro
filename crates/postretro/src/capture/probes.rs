@@ -1,5 +1,5 @@
 // Capture's streamed reflection-probe preload and its report block.
-// See: context/lib/rendering_pipeline.md §4 (Planned reflection-probe residency), §7.8
+// See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency), §7.8
 
 use anyhow::{Context, Result};
 use postretro_level_loader::LevelWorld;

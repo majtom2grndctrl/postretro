@@ -1,5 +1,5 @@
 // The install fade: how a probe installed in play ramps its faces' whole reflection stack from 0 to 1 over an engine-owned duration, read from its map entry's install time and the scene clock.
-// See: context/lib/rendering_pipeline.md §7.3a (Per-probe sums, Streaming) · context/lib/boot_sequence.md §1
+// See: context/lib/rendering_pipeline.md §7.3a (Probe streaming) · context/lib/boot_sequence.md §1
 
 use super::slots::{PROBE_SLOT_RESIDENT, ProbeSlotEntry};
 

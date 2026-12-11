@@ -1091,7 +1091,7 @@ the two never meet.
 > cannot expose its value as the map path; the engine rejects it at launch
 > instead. See `development_guide.md` §Build and run (Command-line flags).
 
-**Wire format.** `.prm` v3 (`PRM\x02`) has a fixed 45-byte header, followed by
+**Wire format.** `.prm` v4 (`PRM\x02`) has a fixed 45-byte header, followed by
 present slot blocks in diffuse → specular → normal → emissive order. The header
 contains a file-level `layer_count: u16`; it is a bundle property shared by every
 present slot, never a per-slot count. Each slot payload is layer-major: the complete

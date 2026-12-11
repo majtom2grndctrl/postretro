@@ -327,7 +327,7 @@ A map compiles to the same bytes on every OS. The platform libm does not guarant
 
 **Gate:** each crate that bakes bytes carries a `clippy.toml` `disallowed-methods` list banning the inherent `f32`/`f64` transcendentals and the glam methods that call them (`from_rotation_*`, `from_axis_angle`, `from_euler`, `angle_between`, `slerp`, `Vec*::powf`, the camera `perspective*` projections, …): `crates/level-compiler/clippy.toml` and `crates/level-format/clippy.toml`. Preflight's `clippy -- -D warnings` fails on a new call. Test code is exempt (a crate-level `cfg_attr(test, allow(clippy::disallowed_methods))`): a test may compare against std's maths. An integration test is its own crate, so it allows the lint on the item, saying why. A new bake crate, or a crate the compiler starts baking through, adds the same list.
 
-Switching a stage onto `bake_math` changes its output computation, so it bumps that stage's cache epoch (`build_pipeline.md` §Build Cache).
+Switching a stage onto `bake_math` changes its output computation, so it bumps that stage's cache epoch (`build_pipeline.md` §Build Cache). A baked file outside the stage cache bumps its own format epoch: `.prm` went to 4 when its sRGB encode moved to `libm`, because the compiler reuses a sidecar by its source images alone.
 
 ---
 

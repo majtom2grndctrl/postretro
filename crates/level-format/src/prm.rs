@@ -58,11 +58,15 @@
 use bitflags::bitflags;
 use thiserror::Error;
 
-/// Wire-format version of the `.prm` sidecar. The fourth byte of the magic
-/// (`b"PRM\x02"`) and this constant are bumped in lockstep for incompatible
-/// layout changes; additively-gated slots keep this version so old sidecars
-/// remain readable.
-pub const STAGE_VERSION: u8 = 3;
+/// Format epoch of the `.prm` sidecar, matched exactly on read. It bumps for
+/// an incompatible layout change, with the magic's fourth byte, and for a
+/// change to the baked texel bytes alone, without it; additively-gated slots
+/// keep it so old sidecars remain readable.
+///
+/// 4: mips encode sRGB through libm, so every OS bakes the same bytes; a
+/// sidecar baked before that is regenerated, never reused
+/// (development_guide.md §3.7).
+pub const STAGE_VERSION: u8 = 4;
 
 /// Portable WebGPU/wgpu baseline for `max_texture_array_layers`.
 ///
@@ -988,8 +992,8 @@ mod tests {
     }
 
     #[test]
-    fn stage_version_is_3() {
-        assert_eq!(STAGE_VERSION, 3);
+    fn stage_version_is_4() {
+        assert_eq!(STAGE_VERSION, 4);
     }
 
     #[test]
@@ -1058,7 +1062,7 @@ mod tests {
 
         let bytes = file.to_bytes().expect("single-layer bundle serializes");
         assert_eq!(&bytes[0..4], b"PRM\x02");
-        assert_eq!(bytes[4], 3, "golden exercises the v3 header");
+        assert_eq!(bytes[4], 4, "golden exercises the v4 header");
         assert_eq!(&bytes[43..45], &1u16.to_le_bytes());
 
         // Strip the file header before comparing the committed legacy payload
@@ -1228,7 +1232,7 @@ mod tests {
         assert_eq!(bytes[4], STAGE_VERSION);
 
         let (header, slots) = PrmFile::from_bytes_partial(&bytes);
-        assert_eq!(header.expect("legacy header parses").stage_version, 3);
+        assert_eq!(header.expect("legacy header parses").stage_version, 4);
         assert_eq!(
             slots[1].as_ref().expect("legacy specular parses"),
             &specular

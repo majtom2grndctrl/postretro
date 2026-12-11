@@ -30,7 +30,8 @@ pub(super) const PLACEMENT_STAGE: &str = "reflection_probe_placement";
 /// v5: the limit folds as the level cap or the per-cell fit's inputs (the
 /// reflection distance, both ceilings, id 51, the widened pins and the
 /// cells' bounds, flags and face ranges), which drops within each class.
-pub(super) const PLACEMENT_VERSION: u32 = 5;
+/// v6: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(super) const PLACEMENT_VERSION: u32 = 6;
 
 /// Entry magic, ahead of the probes.
 const MAGIC: &[u8; 4] = b"RPP1";

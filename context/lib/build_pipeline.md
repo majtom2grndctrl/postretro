@@ -1089,7 +1089,7 @@ the two never meet.
 > cannot expose its value as the map path; the engine rejects it at launch
 > instead. See `development_guide.md` §Build and run (Command-line flags).
 
-**Wire format.** `.prm` v3 (`PRM\x02`) has a fixed 45-byte header, followed by
+**Wire format.** `.prm` v4 (`PRM\x02`) has a fixed 45-byte header, followed by
 present slot blocks in diffuse → specular → normal → emissive order. The header
 contains a file-level `layer_count: u16`; it is a bundle property shared by every
 present slot, never a per-slot count. Each slot payload is layer-major: the complete
@@ -1115,8 +1115,9 @@ mid-gray-centered height map. The stored byte carries no zero point: the runtime
 re-centers it on 128 (`resource_management.md` §4.6). Keep it that way. The
 bundle hash covers source PNG bytes, not the bake transform, so
 changing what a stored byte means at bake time would silently reuse stale
-sidecars unless `STAGE_VERSION` bumps. `STAGE_VERSION` stays 3 — the widening is
-additive and every pre-existing `.prm` parses unchanged — and `PrmSlots` bits
+sidecars unless `STAGE_VERSION` bumps. The widening itself was additive and kept
+`STAGE_VERSION` 3; 4 came with the `libm` sRGB encode (`development_guide.md`
+§3.7), so a v3 sidecar is rejected and rebaked. `PrmSlots` bits
 4-7 stay reserved: height is not a fifth slot. The SPECULAR slot-mask bit is set
 if any sibling is present. See `resource_management.md` §4.6.
 

@@ -118,6 +118,13 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// tiles, the cell relation, pool bounds and the reflection distance): a
 /// section A/B of the closet at low (cold) and the corrupt-high row against
 /// d1c68c7bd moved id 54 alone. The other rows were recaptured but not A/B'd.
+/// Recaptured on `bake-math-determinism` for bake transcendentals through
+/// `bake_math` (libm) and the cache epochs that bump with them
+/// (development_guide.md §3.7), merged with `reflection-probe-streaming`:
+/// the four build rows kept their digests, the same bytes a Mac compiler
+/// packed before this change and a Windows one did not. The new keys name
+/// another first `high` pose, and serving that one from `low` moves the
+/// corrupt-high row.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
         ("closet", "low") => "4717501fec1e3337d7a1291c0bf2213827ed001f5f16f149ec9b6d6cc5846cbc",
@@ -129,7 +136,7 @@ fn golden(fixture: &str, fidelity: &str) -> &'static str {
             "753af8c4edb50d7dc852ab323848251760eff4c1e084d1408f78f5121bb54e6a"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "413bf79f1a9a8e9ab1eabacfae4415b75806ed1ac71e5b85ed74833b7f589a08"
+            "7045a06456db8fff7a91457f96d8122ac21a78b460ec5f78164d1fd97d73cd75"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

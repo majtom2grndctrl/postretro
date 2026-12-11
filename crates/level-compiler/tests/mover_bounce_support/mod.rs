@@ -512,6 +512,9 @@ pub fn round_trip_error(tile: &[[f32; 3]]) -> f32 {
 
 /// A texel as shown on a mid-grey receiver: 8-bit sRGB levels through the
 /// renderer's indirect scale and soft-knee tonemap.
+// A test's display measure, not baked bytes: std's `powf` is fine here
+// (development_guide.md §3.7).
+#[allow(clippy::disallowed_methods)]
 fn shown(rgb: [f32; 3]) -> [f32; 3] {
     let encode = |linear: f32| {
         let x = linear.clamp(0.0, 1.0);

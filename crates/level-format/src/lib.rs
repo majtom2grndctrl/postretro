@@ -1,6 +1,10 @@
 // Shared PRL container format and optional glTF asset-path resolution.
 // See: context/lib/build_pipeline.md §PRL Compilation, §Baked texture mips
 
+// Test code may compare against std's maths: the ban on platform transcendentals
+// (clippy.toml, development_guide.md §3.7) guards what bakes bytes.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod alpha_lights;
 pub mod animated_billboard_direct_scatter_delta_volumes;
 pub mod animated_direct_sh_delta_volumes;

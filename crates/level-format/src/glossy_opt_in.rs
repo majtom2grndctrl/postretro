@@ -15,9 +15,9 @@ pub const GLOSSY_FULL_WEIGHT_EXPONENT: f32 = 16.0;
 /// 1 at or above full weight, linear in log₂ of the exponent between, so a
 /// sharpness gradient crossing the floor shows no seam.
 pub fn glossy_sharpness_fade(exponent: f32) -> f32 {
-    let floor = GLOSSY_SHARPNESS_FLOOR_EXPONENT.log2();
-    let full = GLOSSY_FULL_WEIGHT_EXPONENT.log2();
-    ((exponent.log2() - floor) / (full - floor)).clamp(0.0, 1.0)
+    let floor = libm::log2f(GLOSSY_SHARPNESS_FLOOR_EXPONENT);
+    let full = libm::log2f(GLOSSY_FULL_WEIGHT_EXPONENT);
+    ((libm::log2f(exponent) - floor) / (full - floor)).clamp(0.0, 1.0)
 }
 
 /// Whether a material reflects, from its specular slot's mip-0 bytes: the

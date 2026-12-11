@@ -263,4 +263,5 @@ const STAGE_ID: &str = "reflection_probes";
 /// (mip 0 alone for a water-only probe on a glossy level), and the section
 /// slices them into water and world-face classes, the world class's distance
 /// tile resampled to its halved edge.
-const STAGE_VERSION: u32 = 24;
+/// 25: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+const STAGE_VERSION: u32 = 25;

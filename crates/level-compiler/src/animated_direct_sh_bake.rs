@@ -45,9 +45,10 @@ const TILE_BORDER: u32 = DEFAULT_IRRADIANCE_TILE_BORDER;
 /// light's reach geometry and its cells by world-lattice identity, never the
 /// whole world or grid, and probes seed from their lattice coordinate.
 /// Version 5: each light seeds on its content, never its source index.
+/// Version 6: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
 pub(crate) const ANIMATED_DIRECT_DELTA_SH_STAGE: ProbeLightStage = ProbeLightStage {
     id: "animated_direct_sh_delta_light",
-    version: 5,
+    version: 6,
 };
 
 /// Inputs for the animated direct-SH delta bake. The probe grid comes from the

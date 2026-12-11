@@ -1651,14 +1651,14 @@ fn five_stage_version_bumps_miss_then_hit() {
 
 #[test]
 fn lighting_scale_cache_versions_pin_current_epochs() {
-    assert_eq!(DIRECT_SH_STAGE_VERSION, 9);
-    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 5);
-    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 5);
-    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 7);
-    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 6);
-    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 7);
-    assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 4);
-    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 9);
+    assert_eq!(DIRECT_SH_STAGE_VERSION, 10);
+    assert_eq!(DIRECT_SH_DELTA_STAGE.version, 6);
+    assert_eq!(ANIMATED_DIRECT_DELTA_SH_STAGE.version, 6);
+    assert_eq!(BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 8);
+    assert_eq!(ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION, 7);
+    assert_eq!(INDIRECT_DELTA_SH_STAGE_VERSION, 8);
+    assert_eq!(SH_PATCH_LAYER_STAGE_VERSION, 5);
+    assert_eq!(SH_BASE_VOLUME_STAGE_VERSION, 10);
     assert_eq!(crate::pipeline::SH_ANALYSIS_STAGE_VERSION, 1);
     assert_eq!(crate::direct_sh_bake::DIRECT_SH_SECTION_STAGE_VERSION, 1);
     assert_eq!(crate::surface_radiance::SH_RAY_CHUNK_STAGE_VERSION, 1);

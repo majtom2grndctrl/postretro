@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use glam::{DVec3, Vec3};
 
 use crate::area_light::target_lift_meters;
+use crate::bake_math;
 use crate::light_namespaces::AnimatedBakedLights;
 use crate::map_data::{LightType, MapLight};
 use crate::partition::{BspTree, find_leaf_for_point};
@@ -418,9 +419,9 @@ fn direct_light_may_reach_cell(light: &MapLight, cell_min: DVec3, cell_max: DVec
         return true;
     }
 
-    let center_angle = axis.dot(to_center / distance).clamp(-1.0, 1.0).acos();
-    let angular_radius = (radius / distance).clamp(0.0, 1.0).asin();
-    let outer_angle = cos_outer.clamp(-1.0, 1.0).acos();
+    let center_angle = bake_math::acos(axis.dot(to_center / distance).clamp(-1.0, 1.0));
+    let angular_radius = bake_math::asin((radius / distance).clamp(0.0, 1.0));
+    let outer_angle = bake_math::acos(cos_outer.clamp(-1.0, 1.0));
     if !center_angle.is_finite() || !angular_radius.is_finite() || !outer_angle.is_finite() {
         return true;
     }

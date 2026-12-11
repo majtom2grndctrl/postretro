@@ -37,7 +37,8 @@ pub(crate) const SH_BASE_VOLUME_STAGE_ID: &str = "sh_base_volume";
 /// and absent-bounce memos fold this version, so they re-key too.
 /// 9: the entry lists the key input of every SH ray-chunk memo entry its
 /// gather used, so a hit marks them used. The mover memos re-key once.
-pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 9;
+/// 10: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const SH_BASE_VOLUME_STAGE_VERSION: u32 = 10;
 
 /// The key of the gathered volume: every input the sum, the later bounces
 /// and the probe gather read.

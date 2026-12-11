@@ -95,7 +95,8 @@ pub(crate) const INDIRECT_DELTA_SH_STAGE_ID: &str = "indirect_delta_sh_subblock"
 /// v7: the key folds the light's reach geometry with its bounce albedo and
 /// the cell's world-lattice identity, never the whole world or grid; probes
 /// seed from their lattice coordinate.
-pub(crate) const INDIRECT_DELTA_SH_STAGE_VERSION: u32 = 7;
+/// v8: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const INDIRECT_DELTA_SH_STAGE_VERSION: u32 = 8;
 
 /// Inputs for the delta SH bake. Mirrors `sh_bake::ShBakeCtx` (same BVH,
 /// same geometry, same BSP tree) plus the animated-light envelope and the

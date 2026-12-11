@@ -7,6 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{DVec3, Vec3};
 
 use crate::area_light::AreaEmitter;
+use crate::bake_math;
 use crate::chart_raster::{ChartGrid, chart_grid, chart_interior_dims};
 use crate::lightmap_bake::{Chart, directional_light_direction, spot_cone_angles};
 use crate::map_data::{LightType, MapLight};
@@ -308,7 +309,7 @@ impl TexelRect {
         // cos(α − β), with cos α = along / d and sin α = across / d.
         let max_cos = (along * (distance * distance - radius * radius).sqrt() + across * radius)
             / (distance * distance);
-        max_cos <= f64::from(outer.cos()) - COS_SLACK
+        max_cos <= f64::from(bake_math::cos(outer)) - COS_SLACK
     }
 
     /// Whether every texel centre lies outside an area light's reach sphere

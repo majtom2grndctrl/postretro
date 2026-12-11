@@ -57,9 +57,17 @@ someone holding the previous version's bundle takes.
    `defineAttack({ weapon: rifleEntity })`, importing the value from the file
    that defines the weapon. Luau takes the value `Postretro.defineEntity`
    returned the same way. See "Attack modes" in `docs/scripting-reference.md`.
-7. **Rebuild levels you built with an earlier `prl-build`.** The
-   reflection-probe section's version changed, and the engine refuses the old
-   one with an error that names the section and asks for a rebuild.
+7. **Rebuild levels you built with an earlier `prl-build`.** The engine
+   refuses their reflection-probe section, now a newer version, with an error
+   that names the section and asks for a rebuild. The rebuild also rebakes the
+   texture sidecars (the `.prm` files in `baked/materials/`) a level uses:
+   they moved to format 4, and the engine draws a texture whose sidecar is
+   older as a placeholder. `bin/postretro dist` rebakes every level and model
+   it ships; for a model no level places, run
+   `bin/postretro bake-model-textures <scene.gltf>`. The first rebuild takes
+   longer than usual, because most cached bakes run again. Deleting
+   `baked/materials/` and `.build-caches/` first is optional: it only clears
+   files nothing reads any more.
 8. **Drop `--glossy-reflections` from scripts and commands that pass it.**
    `prl-build` now refuses it as an unknown flag. Glossy reflections are on by
    default, so delete the flag; to build without them, pass
@@ -132,6 +140,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- A map compiles to the same bytes on every OS. The compiler's trigonometry
+  and powers no longer come from the OS's maths library, which rounds some
+  results differently on Windows and macOS.
 - A manifest field the engine reads leniently (`input`, `uiImages`,
   `loading`, `saves`, and a map entry's `loadingTree`) is ignored, with one
   warning, when it holds more than 65,536 values in all, counting each

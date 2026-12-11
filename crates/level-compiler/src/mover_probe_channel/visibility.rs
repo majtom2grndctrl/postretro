@@ -8,6 +8,7 @@ use glam::{DVec3, Vec3};
 
 use super::posed_solid::PosedSolid;
 use crate::area_light::{AreaSampler, area_lattice_point};
+use crate::bake_math;
 use crate::lightmap_bake::{
     RAY_EPSILON, SOFT_PROBE_SAMPLES, SoftProbes, area_sample_target, emitter_radius,
     hard_ray_target,
@@ -112,8 +113,8 @@ impl PosedOccluder {
             return true;
         }
         let half_angle = f64::from(light.angular_diameter.max(0.0)).to_radians() * 0.5;
-        let angle = (towards.dot(to_sun) / distance).clamp(-1.0, 1.0).acos();
-        angle <= half_angle + (radius / distance).asin() + SUN_CONE_SLACK_RAD
+        let angle = bake_math::acos((towards.dot(to_sun) / distance).clamp(-1.0, 1.0));
+        angle <= half_angle + bake_math::asin(radius / distance) + SUN_CONE_SLACK_RAD
     }
 
     /// Whether the pose encloses `probe`: inside one posed brush by at

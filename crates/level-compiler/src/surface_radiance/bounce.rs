@@ -10,6 +10,7 @@ use super::patches::{Patch, PatchSet, Side};
 use super::ray_record::{BucketKeys, RecordSession, ResolvedPatchRays};
 use super::sum::PatchRadiance;
 use crate::bake_control::BakeControl;
+use crate::bake_math;
 use crate::sh_bake::{RaytracingCtx, bounce_hit, reflected_radiance};
 
 mod recorded;
@@ -359,7 +360,7 @@ pub(crate) fn cosine_directions(count: u32) -> Vec<Vec3> {
         .map(|i| {
             let r2 = (i as f32 + 0.5) / count as f32;
             let r = r2.sqrt();
-            let (sin, cos) = (golden * i as f32).sin_cos();
+            let (sin, cos) = bake_math::sin_cos(golden * i as f32);
             Vec3::new(r * cos, r * sin, (1.0 - r2).max(0.0).sqrt())
         })
         .collect()
@@ -371,7 +372,7 @@ pub(crate) fn cosine_directions(count: u32) -> Vec<Vec3> {
 pub(crate) fn patch_frame(normal: Vec3, seed_id: u64) -> [Vec3; 3] {
     let (tangent, bitangent) = normal.any_orthonormal_pair();
     let angle = (seed_id >> 40) as f32 * (TAU / (1u32 << 24) as f32);
-    let (sin, cos) = angle.sin_cos();
+    let (sin, cos) = bake_math::sin_cos(angle);
     [
         tangent * cos + bitangent * sin,
         bitangent * cos - tangent * sin,

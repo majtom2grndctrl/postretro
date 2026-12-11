@@ -5,6 +5,7 @@ use glam::DVec3;
 
 use super::fit_frame::FitFrame;
 use super::hit::SceneTracer;
+use crate::bake_math;
 
 /// Fit rays: the zenith plus this many azimuths (from +X toward +Z) on each
 /// elevation ring, every [`FIT_ELEVATION_STEP_DEG`] from the horizon up to
@@ -36,16 +37,16 @@ pub(crate) fn fit_rays() -> Vec<FitRay> {
     let top = (FIT_RING_COUNT as f64 - 0.5) * FIT_ELEVATION_STEP_DEG;
     let mut rays = vec![FitRay {
         direction: DVec3::Y,
-        weight: 1.0 - top.to_radians().sin(),
+        weight: 1.0 - bake_math::sin(top.to_radians()),
         azimuth: None,
     }];
     for ring in 0..FIT_RING_COUNT {
         let elevation = (ring as f64 * FIT_ELEVATION_STEP_DEG).to_radians();
-        let band = (elevation + half).sin() - (elevation - half).max(0.0).sin();
-        let (sin_e, cos_e) = elevation.sin_cos();
+        let band = bake_math::sin(elevation + half) - bake_math::sin((elevation - half).max(0.0));
+        let (sin_e, cos_e) = bake_math::sin_cos(elevation);
         for k in 0..FIT_AZIMUTHS {
             let azimuth = std::f64::consts::TAU * k as f64 / FIT_AZIMUTHS as f64;
-            let (sin_a, cos_a) = azimuth.sin_cos();
+            let (sin_a, cos_a) = bake_math::sin_cos(azimuth);
             rays.push(FitRay {
                 direction: DVec3::new(cos_e * cos_a, sin_e, cos_e * sin_a),
                 weight: band / FIT_AZIMUTHS as f64,

@@ -125,7 +125,9 @@ pub(crate) use texel_diff::{ChartBaseline, SegmentCapsule, flagged_tile_share, s
 /// some colour, keyed by the light's geometric fields, its reach geometry by
 /// stable triangle id and the charts' frames, never placement, intensity or
 /// colour; a per-light `"lightmap_light"` directory names them.
-pub const LAYER_FORMAT_VERSION: u32 = 15;
+///
+/// v16: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const LAYER_FORMAT_VERSION: u32 = 16;
 
 /// Bump when the composite/dilate/`encode_section` pipeline, the memo entry's
 /// layout or `LightmapSection::to_bytes` serialization changes. Folded into the

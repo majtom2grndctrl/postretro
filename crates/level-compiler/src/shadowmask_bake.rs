@@ -81,7 +81,9 @@ pub const SHADOWMASK_ATLAS_STAGE_ID: &str = "shadowmask_atlas";
 ///
 /// v12: each present plane is stored coded; the entry holds the stored form
 /// and the key folds the codec identity.
-pub const SHADOWMASK_ATLAS_STAGE_VERSION: u32 = 12;
+///
+/// v13: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const SHADOWMASK_ATLAS_STAGE_VERSION: u32 = 13;
 
 /// The widest texture the two mask groups may span side by side: the pinned
 /// device texture dimension. The residency dry run prices its rival layouts

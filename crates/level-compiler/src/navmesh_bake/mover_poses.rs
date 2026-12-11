@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use glam::DVec3;
 
+use crate::bake_math;
 use crate::geometry_utils::{clip_winding_to_half_spaces, polygon_area};
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
 use crate::mover_pose::{PosedBrush, path_waypoints};
@@ -106,7 +107,7 @@ pub(super) fn nav_poses(
     ordered.sort_by_key(|mover| mover.mover_id);
 
     let radius = f64::from(params.agent_radius);
-    let cos_max_slope = f64::from(params.max_slope_deg).to_radians().cos();
+    let cos_max_slope = bake_math::cos(f64::from(params.max_slope_deg).to_radians());
     let mut poses = Vec::new();
     for mover in ordered {
         if mover.spin_axis != [0.0; 3] {
@@ -148,7 +149,7 @@ fn posed_brushes(brushes: &[BrushVolume], offset: DVec3, radius: f64) -> Vec<Nav
                 .iter()
                 .map(|&(normal, distance)| {
                     // Support of a horizontal disk along this normal.
-                    let grown = distance + radius * normal.x.hypot(normal.z);
+                    let grown = distance + radius * bake_math::hypot(normal.x, normal.z);
                     (-normal, -grown)
                 })
                 .collect();

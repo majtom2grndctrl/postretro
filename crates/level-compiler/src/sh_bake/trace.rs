@@ -4,6 +4,7 @@
 use glam::Vec3;
 
 use super::{RAY_EPSILON, RaytracingCtx};
+use crate::bake_math;
 use crate::bvh_build::BvhPrimitive;
 use crate::ray_traversal::{TraceRay, TriangleHit, primitive_triangles, triangle_points};
 
@@ -17,8 +18,8 @@ pub(super) fn sphere_directions(count: u32, seed: u64) -> Vec<Vec3> {
         let y = 1.0 - 2.0 * t;
         let radius = (1.0 - y * y).max(0.0).sqrt();
         let theta = phi * i as f32 + seed_offset * std::f32::consts::TAU;
-        let x = theta.cos() * radius;
-        let z = theta.sin() * radius;
+        let x = bake_math::cos(theta) * radius;
+        let z = bake_math::sin(theta) * radius;
         out.push(Vec3::new(x, y, z).normalize());
     }
     out

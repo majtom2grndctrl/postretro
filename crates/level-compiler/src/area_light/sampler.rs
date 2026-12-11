@@ -7,6 +7,7 @@ use glam::{DVec2, DVec3};
 
 use super::AreaEmitter;
 use super::polygon::{faces_receiver, polygon_solid_angle, triangle_solid_angle};
+use crate::bake_math;
 use crate::ray_traversal::TRACER_TOLERANCE_METERS;
 
 /// Largest f64 below 1: the top of every remapped stratum.
@@ -208,8 +209,8 @@ fn fan_triangles(rel: &[DVec3]) -> Vec<([DVec3; 3], f64)> {
 /// with unit corners `a`, `b`, `c` and solid angle `omega`.
 fn sample_spherical_triangle(a: DVec3, b: DVec3, c: DVec3, omega: f64, u1: f64, u2: f64) -> DVec3 {
     let alpha = corner_angle(a, b, c);
-    let (sin_alpha, cos_alpha) = alpha.sin_cos();
-    let (s, t) = (u1 * omega - alpha).sin_cos();
+    let (sin_alpha, cos_alpha) = bake_math::sin_cos(alpha);
+    let (s, t) = bake_math::sin_cos(u1 * omega - alpha);
     let u = t - cos_alpha;
     let v = s + sin_alpha * a.dot(b);
     let q = ((v * t - u * s) * cos_alpha - v) / ((v * s + u * t) * sin_alpha);
@@ -225,7 +226,7 @@ fn sample_spherical_triangle(a: DVec3, b: DVec3, c: DVec3, omega: f64, u1: f64, 
 /// The spherical triangle's interior angle at corner `a`.
 fn corner_angle(a: DVec3, b: DVec3, c: DVec3) -> f64 {
     let (tb, tc) = (tangent_toward(b, a), tangent_toward(c, a));
-    tb.cross(tc).length().atan2(tb.dot(tc))
+    bake_math::atan2(tb.cross(tc).length(), tb.dot(tc))
 }
 
 /// Unit tangent at `from` on the great circle toward `to`.
@@ -285,7 +286,7 @@ impl SphericalRectangle {
         let n1 = v10.cross(v11).normalize_or_zero();
         let n2 = v11.cross(v01).normalize_or_zero();
         let n3 = v01.cross(v00).normalize_or_zero();
-        let angle = |a: DVec3, b: DVec3| (-a.dot(b)).clamp(-1.0, 1.0).acos();
+        let angle = |a: DVec3, b: DVec3| bake_math::acos((-a.dot(b)).clamp(-1.0, 1.0));
         let (g0, g1, g2, g3) = (angle(n0, n1), angle(n1, n2), angle(n2, n3), angle(n3, n0));
         let k = TAU - g2 - g3;
         let solid_angle = g0 + g1 - k;
@@ -309,7 +310,7 @@ impl SphericalRectangle {
     /// The receiver-relative point on the rectangle for `(u, v) ∈ [0,1)²`.
     fn sample(&self, u: f64, v: f64) -> DVec3 {
         let au = u * self.solid_angle + self.k;
-        let fu = (au.cos() * self.b0 - self.b1) / au.sin();
+        let fu = (bake_math::cos(au) * self.b0 - self.b1) / bake_math::sin(au);
         let cu = ((fu * fu + self.b0 * self.b0).sqrt().recip())
             .copysign(fu)
             .clamp(-1.0, 1.0);

@@ -32,7 +32,8 @@ pub(crate) const SH_PATCH_LAYER_STAGE_ID: &str = "sh_patch_layer";
 /// 4: the key folds the light's reach (its patches by digest and its reach
 /// geometry) in place of the whole geometry; the entry stores radiance by
 /// patch digest with the reach geometry, the baseline a warm miss diffs.
-pub(crate) const SH_PATCH_LAYER_STAGE_VERSION: u32 = 4;
+/// 5: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const SH_PATCH_LAYER_STAGE_VERSION: u32 = 5;
 
 /// Patches one governed work item shades. Chunks split a layer's reach in a
 /// fixed way, so the layer does not depend on which worker ran which chunk.

@@ -11,6 +11,7 @@ use glam::Vec3;
 use postretro_level_format::emissive::EmissiveTexture;
 use postretro_level_format::prm::{PrmFile, PrmFormat, PrmSlot, cache_filename_for_key};
 
+use crate::bake_math;
 use crate::texture_mips::build_srgb_to_linear_lut;
 
 /// Edge and checker square of the renderer's missing-diffuse placeholder
@@ -86,7 +87,7 @@ impl MipChain {
 
 /// The mip a sample spanning `texels` level-0 texels reads.
 fn footprint_lod(texels: f32) -> u8 {
-    texels.max(1.0).log2().round().clamp(0.0, 15.0) as u8
+    bake_math::log2(texels.max(1.0)).round().clamp(0.0, 15.0) as u8
 }
 
 fn level_extent(base: u32, level: u8) -> usize {

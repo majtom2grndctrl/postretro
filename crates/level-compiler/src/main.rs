@@ -1,6 +1,10 @@
 // postretro-level-compiler: level compiler entry point.
 // See: context/lib/build_pipeline.md §PRL Compilation
 
+// Test code may compare against std's maths: the ban on platform transcendentals
+// (clippy.toml, development_guide.md §3.7) guards what bakes bytes.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod affinity_grid;
 pub mod animated_atlas_layout;
 pub mod animated_block_ids;
@@ -12,6 +16,7 @@ mod args;
 pub(crate) mod bake_content_keys;
 pub mod bake_control;
 pub(crate) mod bake_fidelity;
+pub(crate) mod bake_math;
 pub mod bc5;
 pub mod bc6h;
 pub mod billboard_direct_scatter_bake;

@@ -58,6 +58,7 @@ mod lightmap_streaming_diagnostics;
 pub(crate) mod net_entry;
 pub(crate) mod occupancy_families;
 pub(crate) mod players;
+pub(crate) mod probe_residency;
 pub(crate) mod progress_save;
 pub(crate) mod role_state;
 pub(crate) mod saves;

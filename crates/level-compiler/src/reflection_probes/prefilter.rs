@@ -31,10 +31,10 @@ const PREFILTER_TABLE_STEPS: usize = 4096;
 /// 3: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
 pub(super) const PREFILTER_VERSION: u32 = 3;
 
-/// Colour mips the section carries at `tile`: the full chain to one BC6H
-/// block when any probe binds a world face, else mip 0 alone. Water reads
-/// mip 0 only, so a section binding only water keeps exactly the bytes it
-/// had.
+/// The widest colour chain any of `probes` carries at `tile`: the full chain
+/// to one BC6H block when any binds a world face, else mip 0 alone. Each
+/// probe carries its own (`section_assembly::probe_colour_mip_count`); this
+/// prices record admission.
 pub(super) fn colour_mip_count(probes: &[PlacedProbe], tile: ProbeTile) -> u32 {
     if probes.iter().any(|probe| !probe.world_faces.is_empty()) {
         tile.full_colour_mip_count()

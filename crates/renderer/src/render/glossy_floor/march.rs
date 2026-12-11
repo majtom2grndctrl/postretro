@@ -46,6 +46,8 @@ pub(crate) const GLOSSY_FLOOR_MARCH_SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../../shaders/fluid_reflection_ray.wgsl"),
     "\n",
+    include_str!("../../shaders/reflection_probe_slot.wgsl"),
+    "\n",
     include_str!("../../shaders/screen_march.wgsl"),
     "\n",
 );
@@ -118,8 +120,8 @@ pub(crate) fn glossy_floor_scene_layout_entries() -> [wgpu::BindGroupLayoutEntry
 }
 
 /// Group 3: the level's scene-colour chain, every level, its trilinear
-/// clamped sampler and the tier's march uniform.
-pub(crate) fn glossy_floor_level_layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+/// clamped sampler, the tier's march uniform and the world pool's slot map.
+pub(crate) fn glossy_floor_level_layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
     [
         wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -147,8 +149,14 @@ pub(crate) fn glossy_floor_level_layout_entries() -> [wgpu::BindGroupLayoutEntry
             },
             count: None,
         },
+        crate::render::fluid_reflection_probes::probe_slot_map_entry(GLOSSY_FLOOR_SLOT_MAP_BINDING),
     ]
 }
+
+/// Group 3 binding of the world pool's level-id → slot map, VERTEX-only: the
+/// march's vertex stage takes the layer only for a face whose probe is
+/// resident, as the overlay draws its term.
+pub(crate) const GLOSSY_FLOOR_SLOT_MAP_BINDING: u32 = 3;
 
 /// The march's own depth: the nearest floor owns a target texel, as water's
 /// reflection depth orders fluid against fluid; scene depth never occludes.

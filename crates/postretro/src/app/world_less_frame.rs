@@ -125,6 +125,7 @@ impl App {
                 visible_cells: self
                     .planar_render
                     .drawn_cells(&visible_render.visible_cells),
+                main_visible_cells: &visible_render.visible_cells,
                 sh_visible_cells: self
                     .planar_render
                     .sh_visible_cells(&visible_render.visible_cells),

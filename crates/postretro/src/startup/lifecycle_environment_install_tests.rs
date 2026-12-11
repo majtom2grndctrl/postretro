@@ -1500,17 +1500,16 @@ fn level_with_reflecting_pool() -> LevelWorld {
         ],
     }];
     world.reflection_probes = Some(ReflectionProbesSection {
-        tile_dimension: 4,
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
-        colour_mip_count: 1,
         world_bindings: Vec::new(),
         probes: vec![ReflectionProbeRecord {
             source_entity: 9,
             box_min: [0.0, 0.0, 0.0],
             box_max: [4.0, 8.0, 4.0],
             capture_point: [2.0, 4.002, 2.0],
-            layer: 0,
+            water_tile: 0,
+            world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         fluid_bindings: vec![ReflectionProbeFluidBinding {
@@ -1518,10 +1517,21 @@ fn level_with_reflecting_pool() -> LevelWorld {
             face: 0,
             probe: 0,
         }],
-        tiles: vec![0; 16],
         distance_format:
             postretro_level_format::reflection_probes::REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(1, 4),
+        water: postretro_level_format::reflection_probes::ReflectionProbeClassTiles {
+            tile_dimension: 4,
+            colour_mip_count: 1,
+            colour: vec![0; 16],
+            distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
+                1, 4,
+            ),
+        },
+        world: postretro_level_format::reflection_probes::ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES,
+        relation: postretro_level_format::reflection_probes::ReflectionProbeRelation::default(),
     });
     world
 }
@@ -1713,7 +1723,7 @@ fn fluid_surfaces_install_after_level_geometry_on_the_level_and_capture_paths() 
             .next()
             .unwrap();
         let geometry = "renderer.install_level_geometry(";
-        let fluid = "renderer.install_fluid_surfaces(";
+        let fluid = "renderer.install_fluid_surfaces_in_mode(";
         assert_eq!(source.matches(geometry).count(), 1, "{path}");
         assert_eq!(source.matches(fluid).count(), 1, "{path}");
         assert!(

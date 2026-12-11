@@ -9,7 +9,7 @@ use crate::reflection_probes::placement_log::{PlacementLog, placement_warn};
 
 /// Whether `probe` binds water: such a probe keeps its slot ahead of every
 /// probe binding world faces alone.
-pub(super) fn binds_water(probe: &PlacedProbe) -> bool {
+pub(in crate::reflection_probes) fn binds_water(probe: &PlacedProbe) -> bool {
     !probe.fluid_faces.is_empty()
 }
 
@@ -69,13 +69,7 @@ pub(super) fn apply_probe_cap(
         .iter()
         .zip(&keep)
         .filter(|&(_, &kept)| !kept)
-        .map(|(probe, _)| {
-            format!(
-                "fluid entity {}'s probe ({})",
-                probe.source_entity,
-                faces_of(probe)
-            )
-        })
+        .map(|(probe, _)| named_probe(probe, &[]))
         .collect();
     if !dropped.is_empty() {
         placement_warn!(
@@ -89,12 +83,51 @@ pub(super) fn apply_probe_cap(
     retain(probes, &keep)
 }
 
+/// The probes the level-wide cap keeps, in record order: every authored
+/// probe binding water, then the authored probes binding world faces alone
+/// that [`world_probes_kept`] keeps, the `derived` water probes
+/// [`apply_probe_cap`] kept, then the kept `derived_world` probes. Authored
+/// world probes and derived world probes share one pool under the room
+/// water leaves.
+pub(super) fn keep_world_within_cap(
+    authored: Vec<PlacedProbe>,
+    derived: Vec<PlacedProbe>,
+    derived_world: Vec<PlacedProbe>,
+    volumes: &[MapReflectionVolume],
+    cap: usize,
+    log: &PlacementLog,
+) -> Vec<PlacedProbe> {
+    let authored_water = authored.iter().filter(|p| binds_water(p)).count();
+    let pool: Vec<&PlacedProbe> = authored
+        .iter()
+        .filter(|p| !binds_water(p))
+        .chain(&derived_world)
+        .collect();
+    let keep = world_probes_kept(
+        &pool,
+        volumes,
+        cap - authored_water - derived.len(),
+        cap,
+        log,
+    );
+    let (authored_world_keep, derived_world_keep) = keep.split_at(pool.len() - derived_world.len());
+    let mut authored_world_keep = authored_world_keep.iter().copied();
+    let authored_keep: Vec<bool> = authored
+        .iter()
+        .map(|p| binds_water(p) || authored_world_keep.next().expect("one flag per pool probe"))
+        .collect();
+    let mut probes = retain(authored, &authored_keep);
+    probes.extend(derived);
+    probes.extend(retain(derived_world, derived_world_keep));
+    probes
+}
+
 /// Which of `probes`, each binding world faces alone, keep a slot in the
 /// `limit` the probes binding water leave: authored and derived alike, the
 /// smallest bound area dropping first, by [`apply_probe_cap`]'s tie rule in
 /// the order given. One warning counts the dropped probes and names each
 /// one's faces, and for an authored probe its box (`volumes`) and facing.
-pub(super) fn world_probes_kept(
+fn world_probes_kept(
     probes: &[&PlacedProbe],
     volumes: &[MapReflectionVolume],
     limit: usize,
@@ -106,21 +139,7 @@ pub(super) fn world_probes_kept(
         .iter()
         .zip(&keep)
         .filter(|&(_, &kept)| !kept)
-        .map(|(probe, _)| {
-            let source = if probe.authored {
-                let label = volumes
-                    .iter()
-                    .find(|volume| volume.source_entity == probe.source_entity)
-                    .map_or_else(
-                        || format!("entity {}", probe.source_entity),
-                        |volume| volume.source_label.clone(),
-                    );
-                format!("{label} probe {}", probe.facing)
-            } else {
-                "derived probe".to_string()
-            };
-            format!("{source} ({})", faces_of(probe))
-        })
+        .map(|(probe, _)| named_probe(probe, volumes))
         .collect();
     if !dropped.is_empty() {
         placement_warn!(
@@ -132,6 +151,41 @@ pub(super) fn world_probes_kept(
         );
     }
     keep
+}
+
+/// `probe` as a drop warning names it, with each face it binds: an authored
+/// probe by its box (`volumes`) and facing, a derived water probe by its
+/// fluid entity, a derived world probe as derived.
+pub(in crate::reflection_probes) fn named_probe(
+    probe: &PlacedProbe,
+    volumes: &[MapReflectionVolume],
+) -> String {
+    let source = if probe.authored {
+        format!(
+            "{} probe {}",
+            volume_label(probe.source_entity, volumes),
+            probe.facing
+        )
+    } else if binds_water(probe) {
+        format!("fluid entity {}'s probe", probe.source_entity)
+    } else {
+        "derived probe".to_string()
+    };
+    format!("{source} ({})", faces_of(probe))
+}
+
+/// The authored box of `source_entity` as warnings name it.
+pub(in crate::reflection_probes) fn volume_label(
+    source_entity: u32,
+    volumes: &[MapReflectionVolume],
+) -> String {
+    volumes
+        .iter()
+        .find(|volume| volume.source_entity == source_entity)
+        .map_or_else(
+            || format!("entity {source_entity}"),
+            |volume| volume.source_label.clone(),
+        )
 }
 
 /// Each face `probe` binds, as the front-side warning names them.
@@ -174,7 +228,7 @@ fn keep_largest<P: std::borrow::Borrow<PlacedProbe>>(probes: &[P], limit: usize)
 }
 
 /// The `items` `keep` marks, in their order.
-pub(super) fn retain<T>(items: Vec<T>, keep: &[bool]) -> Vec<T> {
+pub(in crate::reflection_probes) fn retain<T>(items: Vec<T>, keep: &[bool]) -> Vec<T> {
     items
         .into_iter()
         .zip(keep)

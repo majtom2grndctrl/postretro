@@ -41,10 +41,11 @@ pub(super) const DESTINATION_LANDMARK: Vec3 = Vec3::new(-40.0, 2.0, 30.0);
 pub(super) const DESTINATION_YAW: f32 = std::f32::consts::FRAC_PI_2;
 
 /// What a settle check reports for a level that streams nothing: settled.
-const SETTLED: SettleReport = SettleReport {
-    sh: ResourceSettle::NotStreamed,
-    lightmap: ResourceSettle::NotStreamed,
-};
+const SETTLED: SettleReport = crate::streaming::request::PerResource([
+    ResourceSettle::NotStreamed,
+    ResourceSettle::NotStreamed,
+    ResourceSettle::NotStreamed,
+]);
 
 pub(super) fn box_brush(min: Vec3, max: Vec3) -> EnvironmentBrush {
     let mut planes = Vec::new();

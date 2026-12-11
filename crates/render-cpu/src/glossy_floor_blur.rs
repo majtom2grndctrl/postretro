@@ -31,13 +31,21 @@ pub struct GlossyFloorTermBlur {
 }
 
 impl GlossyFloorTermBlur {
-    /// The term blur of a section of `tile_dimension` tiles carrying
+    /// The term blur of an authored chain of `tile_dimension` tiles carrying
     /// `colour_mip_count` colour mips.
     pub fn of_section(tile_dimension: u32, colour_mip_count: u32) -> Self {
         Self {
             mip0_texel_angle: reflection_probe_mip0_texel_angle(tile_dimension),
             colour_mip_count,
         }
+    }
+
+    /// The term blur of the world-face class whose `tile_dimension` tiles
+    /// carry `colour_mip_count` mips from the authored chain's mip
+    /// `first_mip` down: the authored chain's α₀ and length, which the probe
+    /// term selects against ([`crate::reflection_probe_mips::reflection_probe_mips`]).
+    pub fn of_class(tile_dimension: u32, colour_mip_count: u32, first_mip: u32) -> Self {
+        Self::of_section(tile_dimension << first_mip, colour_mip_count + first_mip)
     }
 }
 

@@ -17,7 +17,7 @@ use postretro_level_format::geometry::GeometrySection;
 use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::push_forces::PushForcesSection;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbesSection,
+    REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeClass, ReflectionProbesSection,
 };
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::texture_names::TextureNamesSection;
@@ -276,7 +276,10 @@ fn assert_doorway_pool_probes(sections: &BTreeMap<u32, Vec<u8>>) -> usize {
             "{probe:?}"
         );
     }
-    assert_eq!(probes.tiles.len(), probes.probes.len() * probe_tile_bytes());
+    assert_eq!(
+        probes.water.colour.len(),
+        probes.probes.len() * probe_tile_bytes()
+    );
     probes.probes.len()
 }
 
@@ -810,7 +813,10 @@ fn the_capture_skips_movers_and_dynamic_lights_and_sees_switch_brushes() {
         ReflectionProbesSection::from_bytes(section(&switch, SectionId::ReflectionProbes)).unwrap();
     assert_eq!(base_probes.probes.len(), switch_probes.probes.len());
     let changed = (0..base_probes.probes.len())
-        .filter(|&layer| base_probes.colour_tile(layer, 0) != switch_probes.colour_tile(layer, 0))
+        .filter(|&tile| {
+            base_probes.colour_tile(ReflectionProbeClass::Water, tile, 0)
+                != switch_probes.colour_tile(ReflectionProbeClass::Water, tile, 0)
+        })
         .count();
     assert!(changed > 0, "the switch brush appears in a probe's tile");
 }
@@ -849,7 +855,5 @@ fn stress_env_volumes_builds_with_no_more_probes_than_the_cap() {
         started.elapsed().as_secs_f64()
     );
     assert!(!probes.probes.is_empty());
-    assert!(
-        probes.probes.len() <= postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES
-    );
+    assert!(probes.probes.len() <= postretro_level_format::reflection_probes::LEVEL_PROBE_CAP);
 }

@@ -518,7 +518,7 @@ mod tests {
             .find("self.apply_player_reflection_quality(reflection_quality);")
             .expect("level install re-applies the kept reflection tier");
         let fluid = install
-            .find("renderer.install_fluid_surfaces(")
+            .find("renderer.install_fluid_surfaces_in_mode(")
             .expect("level install installs fluid surfaces");
         assert!(
             apply < fluid,

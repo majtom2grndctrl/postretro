@@ -730,6 +730,7 @@ fn a_rewritten_reference_stays_with_the_load_it_was_made_on() {
                         GeometryExtras {
                             volumes: &[],
                             reflection_probes: None,
+                            reflection_probe_mode: Default::default(),
                             fog_pixel_scale: 0,
                             fog_cell_masks: None,
                         },

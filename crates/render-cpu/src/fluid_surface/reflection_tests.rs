@@ -12,8 +12,9 @@ use postretro_level_format::environment_volumes::{
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::octahedral::irradiance_tile_texel_coord;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_NO_LIGHT, REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION,
-    ReflectionProbeFluidBinding,
+    REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_NO_LIGHT, REFLECTION_PROBE_NO_TILE,
+    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeClassTiles,
+    ReflectionProbeFluidBinding, ReflectionProbeRelation, ReflectionProbeWorldBinding,
 };
 
 const TILE: [u32; 2] = [
@@ -50,7 +51,8 @@ fn room_probe(capture_point: [f32; 3], layer: u32) -> ReflectionProbeRecord {
         box_min: [-5.0, -1.0, -4.0],
         box_max: [5.0, 4.0, 4.0],
         capture_point,
-        layer,
+        water_tile: layer,
+        world_tile: REFLECTION_PROBE_NO_TILE,
         lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
     }
 }
@@ -90,20 +92,27 @@ fn section(
 ) -> ReflectionProbesSection {
     let tile = (REFLECTION_PROBE_TILE_DIMENSION as usize / 4).pow(2) * 16;
     ReflectionProbesSection {
-        tile_dimension: REFLECTION_PROBE_TILE_DIMENSION,
         tile_border: REFLECTION_PROBE_TILE_BORDER,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
-        colour_mip_count: 1,
-        tiles: vec![0; tile * probes.len()],
         distance_format:
             postretro_level_format::reflection_probes::REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
-            probes.len(),
-            REFLECTION_PROBE_TILE_DIMENSION,
-        ),
+        water: ReflectionProbeClassTiles {
+            tile_dimension: REFLECTION_PROBE_TILE_DIMENSION,
+            colour_mip_count: 1,
+            colour: vec![0; tile * probes.len()],
+            distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
+                probes.len(),
+                REFLECTION_PROBE_TILE_DIMENSION,
+            ),
+        },
+        world: ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
         probes,
         fluid_bindings: bindings,
         world_bindings: Vec::new(),
+        relation: ReflectionProbeRelation::default(),
     }
 }
 
@@ -135,17 +144,20 @@ fn pool_fragment(camera: Vec3, world_position: Vec3) -> FluidReflectionFragment 
         },
         time: 0.0,
         texels_per_pixel: 0.5,
+        probe_fade: 1.0,
     }
 }
 
 // --- Probe table and per-vertex index ---------------------------------------
 
-// The table is laid out at the cap: header, then probes at a 240-byte stride
-// (box min, box max, capture point with its layer, then K 48-byte entries of
-// RGB reference, roster index and unorm10×3 shares). Unused entries pack as
-// the reserved roster index with zero values.
+// A pool's table: a header naming the class's tile layout and its slots,
+// then one 240-byte row per slot (box min, box max, capture point with its
+// slot, then K 48-byte entries of RGB reference, roster index and unorm10×3
+// shares), every row free until its slot installs. The water table is laid
+// out at the water ceiling. Unused entries pack as the reserved roster index
+// with zero values.
 #[test]
-fn probe_table_packs_every_probe_at_its_stride_and_zeros_the_rest() {
+fn a_slots_row_packs_its_record_at_the_stride_and_a_pools_table_starts_free() {
     let mut lit = room_probe([1.0, 0.002, -0.5], 1);
     lit.lights[0] = ReflectionProbeLightShare {
         roster_index: 3,
@@ -160,26 +172,46 @@ fn probe_table_packs_every_probe_at_its_stride_and_zeros_the_rest() {
         ],
     };
     let probes = vec![room_probe([0.0, 0.002, 0.0], 0), lit];
-    let bytes = pack_probe_table(Some(&section(probes.clone(), Vec::new())));
+    let section = section(probes.clone(), Vec::new());
+    let header = probe_table_header(&section, ReflectionProbeClass::Water, 2);
+    let mut bytes = empty_probe_table(header, WATER_PROBE_CEILING);
     assert_eq!(bytes.len(), FLUID_PROBE_TABLE_BYTES);
-    assert_eq!(FLUID_PROBE_TABLE_BYTES, 16 + 256 * 240);
+    assert_eq!(FLUID_PROBE_TABLE_BYTES, 32 + 256 * 240);
+    assert_eq!(
+        probe_table_bytes(WATER_PROBE_CEILING),
+        FLUID_PROBE_TABLE_BYTES
+    );
+    assert_eq!(world_probe_table_bytes(0), probe_table_bytes(1));
+    // Install the two probes in reverse slot order, as a reuse would.
+    for (slot, record) in [(1u32, &probes[0]), (0, &probes[1])] {
+        let start = FLUID_PROBE_TABLE_HEADER_BYTES + slot as usize * FLUID_PROBE_STRIDE;
+        bytes[start..start + FLUID_PROBE_STRIDE]
+            .copy_from_slice(bytemuck::bytes_of(&FluidProbeGpu::pack(record, slot)));
+    }
 
-    let header: FluidProbeTableHeader = *bytemuck::from_bytes(&bytes[..16]);
+    let header: FluidProbeTableHeader =
+        *bytemuck::from_bytes(&bytes[..FLUID_PROBE_TABLE_HEADER_BYTES]);
     assert_eq!(header.tile_dimension, REFLECTION_PROBE_TILE_DIMENSION);
     assert_eq!(header.tile_border, REFLECTION_PROBE_TILE_BORDER);
-    assert_eq!(header.probe_count, 2);
-    let probe = |index: usize| -> FluidProbeGpu {
-        let start = 16 + index * FLUID_PROBE_STRIDE;
+    assert_eq!(header.slot_count, 2);
+    assert_eq!(header.first_mip, 0, "water reads the authored mip 0");
+    assert_eq!(
+        (header.reflection_distance, header.reflection_fade_start),
+        (0.0, 0.0),
+        "water has no reflection distance"
+    );
+    let row = |slot: usize| -> FluidProbeGpu {
+        let start = FLUID_PROBE_TABLE_HEADER_BYTES + slot * FLUID_PROBE_STRIDE;
         *bytemuck::from_bytes(&bytes[start..start + FLUID_PROBE_STRIDE])
     };
-    for (index, record) in probes.iter().enumerate() {
-        let gpu = probe(index);
+    for (slot, record) in [(1usize, &probes[0]), (0, &probes[1])] {
+        let gpu = row(slot);
         assert_eq!(gpu.box_min, record.box_min);
         assert_eq!(gpu.box_max, record.box_max);
         assert_eq!(gpu.capture_point, record.capture_point);
-        assert_eq!(gpu.layer, record.layer);
+        assert_eq!(gpu.slot, slot as u32, "a row names its own slot");
     }
-    let entry = probe(1).lights[0];
+    let entry = row(0).lights[0];
     assert_eq!(entry.roster_index, 3);
     assert_eq!(entry.reference, [0.5, 1.0, 2.0]);
     assert_eq!(entry.shares[0], 1023 | (512 << 20));
@@ -189,17 +221,18 @@ fn probe_table_packs_every_probe_at_its_stride_and_zeros_the_rest() {
     // pad to the same eight words five did, so the stride holds.
     assert_eq!(entry.shares[5], 1023 << 10);
     assert_eq!(&entry.shares[REFLECTION_PROBE_LOBE_COUNT..], &[0; 2]);
-    for unused in &probe(0).lights {
+    for unused in &row(1).lights {
         assert_eq!(unused.roster_index, REFLECTION_PROBE_NO_LIGHT);
         assert_eq!(unused.reference, [0.0; 3]);
         assert_eq!(unused.shares, [0; FLUID_PROBE_SHARE_WORDS]);
     }
-    let past = 16 + 2 * FLUID_PROBE_STRIDE;
-    assert!(bytes[past..].iter().all(|&byte| byte == 0));
-
-    // A level with no section binds a zeroed table.
-    assert!(pack_probe_table(None).iter().all(|&byte| byte == 0));
-    assert_eq!(pack_probe_table(None).len(), FLUID_PROBE_TABLE_BYTES);
+    // Every other row is free: no slot, no light, zeros.
+    for slot in 2..WATER_PROBE_CEILING {
+        let free = row(slot);
+        assert_eq!(free.slot, REFLECTION_PROBE_NO_TILE, "slot {slot}");
+        assert_eq!(free, FluidProbeGpu::free(), "slot {slot}");
+    }
+    assert_eq!(FluidProbeGpu::free().lights[0].roster_index, 0);
 }
 
 #[test]
@@ -316,11 +349,12 @@ fn probe_indices_cover_each_bound_faces_vertices_and_nothing_else() {
     assert!(!volume_has_bound_face(Some(&later), 0));
 }
 
-// A section whose payloads or tile format disagree with its header is
-// unusable whole: no table, no probe index and no bound face, so the draw
-// predicate agrees with the renderer's install, which builds on this answer.
+// A section whose payloads or tile format disagree with its header keeps its
+// records and bindings (the probe index stream and the draw predicate read
+// level ids alone), but its water pool installs nothing: every face draws as
+// unbound through the pool's map.
 #[test]
-fn a_section_with_a_bad_payload_or_tile_format_is_unusable() {
+fn a_section_with_a_bad_payload_or_tile_format_keeps_its_bindings_but_its_pool_installs_none() {
     let volumes = vec![fluid(vec![level_top(0.0, 0.0, 1.0)])];
     let mesh = pack_fluid_surfaces(&volumes, &[], 1, None);
     let good = section(
@@ -328,19 +362,26 @@ fn a_section_with_a_bad_payload_or_tile_format_is_unusable() {
         vec![binding(0, 0, 0)],
     );
     assert!(usable_probe_section(Some(&good)).is_some());
+    assert!(probe_class_tiles_usable(&good, ReflectionProbeClass::Water));
     assert!(volume_has_bound_face(Some(&good), 0));
-    let dimension = good.tile_dimension as usize;
+    let dimension = good.water.tile_dimension as usize;
     let uncompressed = ReflectionProbesSection {
         atlas_format: IRRADIANCE_FORMAT_RGBA16F,
-        tiles: vec![0; dimension * dimension * 8],
+        water: ReflectionProbeClassTiles {
+            colour: vec![0; dimension * dimension * 8],
+            ..good.water.clone()
+        },
         ..good.clone()
     };
-    assert!(usable_probe_section(Some(&uncompressed)).is_some());
+    assert!(probe_class_tiles_usable(
+        &uncompressed,
+        ReflectionProbeClass::Water
+    ));
 
     let mut short_tiles = good.clone();
-    short_tiles.tiles.pop();
+    short_tiles.water.colour.pop();
     let mut long_distances = good.clone();
-    long_distances.distances.extend([0, 0]);
+    long_distances.water.distances.extend([0, 0]);
     let malformed = [
         ("colour payload a byte short", short_tiles),
         ("distance payload a texel long", long_distances),
@@ -361,31 +402,29 @@ fn a_section_with_a_bad_payload_or_tile_format_is_unusable() {
         (
             "BC6H tile of partial 4×4 blocks",
             ReflectionProbesSection {
-                tile_dimension: 6,
-                tiles: vec![0; 16],
-                distances:
-                    postretro_level_format::reflection_probes::reflection_probe_zero_distances(1, 6),
+                water: ReflectionProbeClassTiles {
+                    tile_dimension: 6,
+                    colour_mip_count: 1,
+                    colour: vec![0; 16],
+                    distances:
+                        postretro_level_format::reflection_probes::reflection_probe_zero_distances(
+                            1, 6,
+                        ),
+                },
                 ..good
             },
         ),
     ];
     for (what, section) in &malformed {
-        assert!(usable_probe_section(Some(section)).is_none(), "{what}");
-        assert!(!volume_has_bound_face(Some(section), 0), "{what}");
         assert!(
-            pack_probe_table(Some(section))
-                .iter()
-                .all(|&byte| byte == 0),
+            !probe_class_tiles_usable(section, ReflectionProbeClass::Water),
             "{what}"
         );
+        assert!(usable_probe_section(Some(section)).is_some(), "{what}");
+        assert!(volume_has_bound_face(Some(section), 0), "{what}");
         let mut indices = vec![7; mesh.vertices.len()];
         fill_probe_indices(&volumes, &mesh.face_drift_maps, Some(section), &mut indices);
-        assert!(
-            indices
-                .iter()
-                .all(|&index| index == FLUID_REFLECTION_NO_PROBE),
-            "{what}"
-        );
+        assert!(indices.iter().all(|&index| index == 0), "{what}");
     }
 }
 
@@ -403,24 +442,27 @@ fn retiled(
     )
     .expect("a known colour format");
     ReflectionProbesSection {
-        tile_dimension: dimension,
         atlas_format,
-        tiles: vec![0; tile * probes],
-        distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
-            probes, dimension,
-        ),
+        water: ReflectionProbeClassTiles {
+            tile_dimension: dimension,
+            colour_mip_count: 1,
+            colour: vec![0; tile * probes],
+            distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
+                probes, dimension,
+            ),
+        },
         ..base.clone()
     }
 }
 
 // A hand-built section whose tile header the decoder would refuse (a
 // dimension under one 4×4 block or past level-format's bound, a border off
-// the octahedral convention), or whose probes do not each own a layer below
-// the probe count, is unusable whole, as its payloads match: no table, no
-// probe index and no bound face. Any one-to-one assignment of layers is
-// usable.
+// the octahedral convention) keeps its records and bindings but its pool
+// installs none. One whose probes do not each own a tile index below the
+// class's count is unreadable whole: no probe index and no bound face. Any
+// one-to-one assignment of tile indices is readable.
 #[test]
-fn a_section_with_a_bad_tile_header_or_probe_layer_is_unusable() {
+fn a_bad_tile_header_empties_the_pool_and_a_bad_tile_index_is_unreadable() {
     let volumes = vec![fluid(vec![
         level_top(0.0, 0.0, 1.0),
         level_top(1.0, 0.0, 1.0),
@@ -434,8 +476,8 @@ fn a_section_with_a_bad_tile_header_or_probe_layer_is_unusable() {
         vec![binding(0, 0, 0), binding(0, 1, 1)],
     );
     let mut swapped = two.clone();
-    swapped.probes[0].layer = 1;
-    swapped.probes[1].layer = 0;
+    swapped.probes[0].water_tile = 1;
+    swapped.probes[1].water_tile = 0;
     for (what, section) in [
         ("layers in order", two.clone()),
         ("layers swapped", swapped),
@@ -453,14 +495,14 @@ fn a_section_with_a_bad_tile_header_or_probe_layer_is_unusable() {
         ),
     ] {
         assert!(usable_probe_section(Some(&section)).is_some(), "{what}");
+        assert!(
+            probe_class_tiles_usable(&section, ReflectionProbeClass::Water),
+            "{what}"
+        );
         assert!(volume_has_bound_face(Some(&section), 0), "{what}");
     }
 
-    let mut layer_past = two.clone();
-    layer_past.probes[1].layer = 2;
-    let mut layer_reused = two.clone();
-    layer_reused.probes[1].layer = 0;
-    let malformed = [
+    let bad_tiles = [
         (
             "tile dimension 0",
             retiled(&two, IRRADIANCE_FORMAT_RGBA16F, 0),
@@ -491,20 +533,33 @@ fn a_section_with_a_bad_tile_header_or_probe_layer_is_unusable() {
                 ..two.clone()
             },
         ),
-        ("a layer past the probe count", layer_past),
-        ("a layer reused", layer_reused),
     ];
-    for (what, section) in &malformed {
-        assert!(usable_probe_section(Some(section)).is_none(), "{what}");
-        assert!(!volume_has_bound_face(Some(section), 0), "{what}");
+    for (what, section) in &bad_tiles {
         assert!(
-            pack_probe_table(Some(section))
-                .iter()
-                .all(|&byte| byte == 0),
+            !probe_class_tiles_usable(section, ReflectionProbeClass::Water),
             "{what}"
         );
+        assert!(usable_probe_section(Some(section)).is_some(), "{what}");
+        assert!(volume_has_bound_face(Some(section), 0), "{what}");
+    }
+
+    let mut layer_past = two.clone();
+    layer_past.probes[1].water_tile = 2;
+    let mut layer_reused = two.clone();
+    layer_reused.probes[1].water_tile = 0;
+    for (what, section) in [
+        ("a tile index past the class's count", layer_past),
+        ("a tile index reused", layer_reused),
+    ] {
+        assert!(usable_probe_section(Some(&section)).is_none(), "{what}");
+        assert!(!volume_has_bound_face(Some(&section), 0), "{what}");
         let mut indices = vec![7; mesh.vertices.len()];
-        fill_probe_indices(&volumes, &mesh.face_drift_maps, Some(section), &mut indices);
+        fill_probe_indices(
+            &volumes,
+            &mesh.face_drift_maps,
+            Some(&section),
+            &mut indices,
+        );
         assert!(
             indices
                 .iter()
@@ -512,6 +567,19 @@ fn a_section_with_a_bad_tile_header_or_probe_layer_is_unusable() {
             "{what}"
         );
     }
+}
+
+// Records and bindings carry no probe-count limit: readers address a probe
+// by level id and resolve its slot through the pool's map, so a section
+// past the old 256 level cap stays readable.
+#[test]
+fn a_section_past_the_old_level_cap_stays_readable() {
+    let probes: Vec<ReflectionProbeRecord> = (0..300)
+        .map(|index| room_probe([0.0, 0.002, 0.0], index))
+        .collect();
+    let past = section(probes, vec![binding(0, 0, 299)]);
+    assert!(usable_probe_section(Some(&past)).is_some());
+    assert!(volume_has_bound_face(Some(&past), 0));
 }
 
 // The usable tile dimensions are the section 54 decoder's own, in either
@@ -533,7 +601,10 @@ fn the_usable_tile_dimensions_are_the_decoders() {
             ReflectionProbesSection::from_bytes(&tiled.to_bytes()).is_ok()
         };
         let usable = |dimension: u32| {
-            usable_probe_section(Some(&retiled(&one, format, dimension))).is_some()
+            probe_class_tiles_usable(
+                &retiled(&one, format, dimension),
+                ReflectionProbeClass::Water,
+            )
         };
         assert!(decodes(FLUID_PROBE_MIN_TILE_DIMENSION), "{format}");
         assert!(decodes(FLUID_PROBE_MAX_TILE_DIMENSION), "{format}");
@@ -1610,7 +1681,11 @@ fn two_fragments_of_one_probe_read_one_ratio_for_one_direction() {
     let near = out(Vec3::new(0.0, 0.0, 1.0), wall);
     let far = out(Vec3::new(-2.0, 0.0, -1.0), wall);
     let lookup = wall - Vec3::from(probes[0].capture_point);
-    let ratio = reflection_ratio(&FluidProbeGpu::pack(&probes[0]).lights, lookup, &frame);
+    let ratio = reflection_ratio(
+        &FluidProbeGpu::pack(&probes[0], probes[0].water_tile).lights,
+        lookup,
+        &frame,
+    );
     assert!(ratio.cmplt(Vec3::ONE).all(), "the light is off: {ratio}");
     assert_vec_close(near.truncate(), capture * ratio, 1.0e-5, "near fragment");
     assert_vec_close(far.truncate(), capture * ratio, 1.0e-5, "far fragment");
@@ -1972,23 +2047,29 @@ fn a_live_value_overflowing_its_reference_caps_the_sums_and_blanks_nothing() {
     }
 }
 
-// The sums pass's dispatch covers every installed probe: one invocation
-// per probe, whole workgroups.
+// The sums pass's dispatch covers a pool's slots: one invocation per slot,
+// whole workgroups. The water sums are laid out at the water ceiling; the
+// world sums at the world pool's slots, one at least.
 #[test]
-fn the_sums_pass_dispatches_whole_workgroups_over_every_installed_probe() {
+fn the_sums_pass_dispatches_whole_workgroups_over_a_pools_slots() {
     let width = FLUID_PROBE_SUMS_WORKGROUP_WIDTH;
     assert_eq!(reflection_probe_sums_workgroups(0), 0);
     assert_eq!(reflection_probe_sums_workgroups(1), 1);
     assert_eq!(reflection_probe_sums_workgroups(width), 1);
     assert_eq!(reflection_probe_sums_workgroups(width + 1), 2);
     assert_eq!(
-        reflection_probe_sums_workgroups(MAX_REFLECTION_PROBES as u32) * width,
-        MAX_REFLECTION_PROBES as u32
+        reflection_probe_sums_workgroups(WATER_PROBE_CEILING as u32) * width,
+        WATER_PROBE_CEILING as u32
     );
     assert_eq!(
         FLUID_PROBE_SUMS_BYTES,
-        MAX_REFLECTION_PROBES * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE
+        WATER_PROBE_CEILING * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE
     );
+    assert_eq!(
+        world_probe_sums_bytes(700),
+        700 * REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE
+    );
+    assert_eq!(world_probe_sums_bytes(0), world_probe_sums_bytes(1));
 }
 
 // Water's ratio reads five lobes at the six-lobe stride. Every probe a water
@@ -2051,4 +2132,150 @@ fn waters_five_lobe_ratio_is_the_six_lobe_ratio_bit_for_bit_at_a_zero_down_share
         }
     }
     assert!(checked > 2000, "{checked}");
+}
+
+/// Three probes, one of each kind: 0 water-only (water tile 0), 1 binding
+/// water and a world face (water tile 1, world tile 0), 2 world-only (world
+/// tile 1). The world-face class is the authored 128² halved, five mips.
+fn mixed_section() -> ReflectionProbesSection {
+    let world_edge = REFLECTION_PROBE_TILE_DIMENSION >> 1;
+    let chain = postretro_level_format::reflection_probes::reflection_probe_colour_chain_bytes(
+        IRRADIANCE_FORMAT_BC6H,
+        world_edge,
+        5,
+    )
+    .expect("a whole chain");
+    let mut probes = vec![
+        room_probe([0.0, 0.002, 0.0], 0),
+        room_probe([1.0, 0.002, 0.0], 1),
+        room_probe([2.0, 0.002, 0.0], REFLECTION_PROBE_NO_TILE),
+    ];
+    probes[1].world_tile = 0;
+    probes[2].world_tile = 1;
+    probes[2].lights[0] = ReflectionProbeLightShare {
+        roster_index: 5,
+        reference: [1.0; 3],
+        shares: [[0.5; 3]; REFLECTION_PROBE_LOBE_COUNT],
+    };
+    let mut section = section(probes, vec![binding(0, 0, 0), binding(0, 1, 1)]);
+    section
+        .water
+        .colour
+        .truncate(section.water.colour.len() / 3 * 2);
+    section
+        .water
+        .distances
+        .truncate(section.water.distances.len() / 3 * 2);
+    section.world = ReflectionProbeClassTiles {
+        tile_dimension: world_edge,
+        colour_mip_count: 5,
+        colour: vec![0; 2 * chain],
+        distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
+            2, world_edge,
+        ),
+    };
+    section.world_bindings = vec![
+        ReflectionProbeWorldBinding { face: 3, probe: 1 },
+        ReflectionProbeWorldBinding { face: 8, probe: 2 },
+    ];
+    section
+}
+
+// Each class's table names its own tile layout: the world-face header names
+// the minimum blur as the authored mip its mip 0 holds. A slot's row carries
+// its record's box, capture point and lights whichever class's pool it sits
+// in; only the slot differs.
+#[test]
+fn each_class_table_names_its_tile_layout_and_a_row_carries_its_record() {
+    let section = mixed_section();
+    assert!(usable_probe_section(Some(&section)).is_some());
+    let water = probe_table_header(&section, ReflectionProbeClass::Water, 2);
+    let world = probe_table_header(&section, ReflectionProbeClass::World, 2);
+    assert_eq!((water.tile_dimension, water.first_mip), (128, 0));
+    assert_eq!((world.tile_dimension, world.first_mip), (64, 1));
+    assert_eq!((water.slot_count, world.slot_count), (2, 2));
+    // Probe 1 binds both classes: slot 1 of the water pool, slot 0 of the
+    // world pool.
+    let (a, b) = (
+        FluidProbeGpu::pack(&section.probes[1], 1),
+        FluidProbeGpu::pack(&section.probes[1], 0),
+    );
+    assert_eq!(
+        (a.box_min, a.box_max, a.capture_point, a.lights),
+        (b.box_min, b.box_max, b.capture_point, b.lights)
+    );
+    assert_eq!((a.slot, b.slot), (1, 0));
+}
+
+// A hand-built section whose world tile indices are malformed, or whose
+// binding names a probe without a tile in its reader's class, is
+// unreadable whole. One whose world tiles are malformed keeps its records
+// and bindings, and only its world pool installs none.
+#[test]
+fn a_bad_world_index_or_class_less_binding_is_unreadable_and_bad_world_tiles_empty_its_pool() {
+    let good = mixed_section();
+    assert!(usable_probe_section(Some(&good)).is_some());
+    for class in ReflectionProbeClass::ALL {
+        assert!(probe_class_tiles_usable(&good, class), "{class}");
+    }
+
+    let mut reused = good.clone();
+    reused.probes[2].world_tile = 0;
+    let mut past = good.clone();
+    past.probes[2].world_tile = 2;
+    let mut world_less = good.clone();
+    world_less.world_bindings[0].probe = 0;
+    let mut water_less = good.clone();
+    water_less.fluid_bindings[1].probe = 2;
+    for (what, section) in [
+        ("a world tile reused", reused),
+        ("a world tile past the class", past),
+        (
+            "a world face bound to a probe without a world tile",
+            world_less,
+        ),
+        (
+            "a fluid face bound to a probe without a water tile",
+            water_less,
+        ),
+    ] {
+        assert!(usable_probe_section(Some(&section)).is_none(), "{what}");
+    }
+
+    let mut short = good.clone();
+    short.world.colour.pop();
+    let mut partial_blocks = good.clone();
+    partial_blocks.world.tile_dimension = 66;
+    let mut stray = good.clone();
+    stray.world.distances.extend([0, 0]);
+    for (what, section) in [
+        ("a world colour region a byte short", short),
+        ("a world edge of partial blocks", partial_blocks),
+        ("a world distance region a texel long", stray),
+    ] {
+        assert!(usable_probe_section(Some(&section)).is_some(), "{what}");
+        assert!(
+            !probe_class_tiles_usable(&section, ReflectionProbeClass::World),
+            "{what}"
+        );
+        assert!(
+            probe_class_tiles_usable(&section, ReflectionProbeClass::Water),
+            "{what}"
+        );
+    }
+
+    // A class holding no tile carries empty regions.
+    let mut empty_world_bytes = good.clone();
+    empty_world_bytes.world_bindings.clear();
+    empty_world_bytes.probes[1].world_tile = REFLECTION_PROBE_NO_TILE;
+    empty_world_bytes.probes[2].world_tile = REFLECTION_PROBE_NO_TILE;
+    assert!(!probe_class_tiles_usable(
+        &empty_world_bytes,
+        ReflectionProbeClass::World
+    ));
+    empty_world_bytes.world = ReflectionProbeClassTiles::EMPTY;
+    assert!(probe_class_tiles_usable(
+        &empty_world_bytes,
+        ReflectionProbeClass::World
+    ));
 }

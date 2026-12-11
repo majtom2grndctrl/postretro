@@ -13,9 +13,10 @@ use postretro_level_format::environment_volumes::{
 };
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_LIGHTS_PER_PROBE,
+    REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_NO_TILE, ReflectionProbeClassTiles,
     ReflectionProbeFluidBinding, ReflectionProbeLightShare, ReflectionProbeRecord,
-    ReflectionProbesSection, reflection_probe_zero_distances,
+    ReflectionProbeRelation, ReflectionProbesSection, reflection_probe_zero_distances,
 };
 use postretro_render_cpu::fluid_surface::FluidSurfaceLook;
 use postretro_render_cpu::fluid_surface::reflection::{
@@ -152,17 +153,27 @@ pub(super) fn green_probe(bindings: &[(u32, u32)]) -> ReflectionProbesSection {
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<u8>>();
     ReflectionProbesSection {
-        tile_dimension: PROBE_TILE,
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_RGBA16F,
-        colour_mip_count: 1,
+        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        water: ReflectionProbeClassTiles {
+            tile_dimension: PROBE_TILE,
+            colour_mip_count: 1,
+            colour: green.repeat((PROBE_TILE * PROBE_TILE) as usize),
+            distances: reflection_probe_zero_distances(1, PROBE_TILE),
+        },
+        world: ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
         world_bindings: Vec::new(),
         probes: vec![ReflectionProbeRecord {
             source_entity: 0,
             box_min: [-10.0; 3],
             box_max: [10.0; 3],
             capture_point: [0.0, 0.002, 4.0],
-            layer: 0,
+            water_tile: 0,
+            world_tile: REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         fluid_bindings: bindings
@@ -173,9 +184,7 @@ pub(super) fn green_probe(bindings: &[(u32, u32)]) -> ReflectionProbesSection {
                 probe: 0,
             })
             .collect(),
-        tiles: green.repeat((PROBE_TILE * PROBE_TILE) as usize),
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(1, PROBE_TILE),
+        relation: ReflectionProbeRelation::default(),
     }
 }
 
@@ -700,7 +709,7 @@ impl Reference<'_> {
             screen,
             &fragment,
             &self.probes.probes,
-            [self.probes.tile_dimension, self.probes.tile_border],
+            [self.probes.water.tile_dimension, self.probes.tile_border],
             &FluidReflectionLights::NONE,
             |_, _| probe_green(),
             |_, _| 0.0,
@@ -732,6 +741,7 @@ impl Reference<'_> {
             time: CAPTURE_TIME,
             // Every proof cell spans pixels, below the fade threshold.
             texels_per_pixel: 0.0,
+            probe_fade: 1.0,
         }
     }
 

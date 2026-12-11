@@ -70,6 +70,9 @@ struct GlossyVertexOutput {
     @location(3) uv: vec2<f32>,
     @location(4) world_tangent: vec3<f32>,
     @location(5) bitangent_sign: f32,
+    // The face's probe's install fade this frame (reflection_probe_slot.wgsl),
+    // one weight for the face's whole reflection stack.
+    @location(6) @interpolate(flat) probe_fade: f32,
 };
 
 // forward.wgsl's `oct_decode`, statement for statement.

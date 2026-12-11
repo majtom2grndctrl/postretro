@@ -3,14 +3,23 @@
 // See: context/lib/rendering_pipeline.md §7.3a (Planar layer, Glossy world faces)
 
 use super::*;
-use postretro_level_format::reflection_probes::ReflectionProbeWorldBinding;
+use postretro_level_format::reflection_probes::{
+    ReflectionProbeClassTiles, ReflectionProbeWorldBinding,
+};
 
-/// `section` with `faces` world faces bound to its probe: a glossy floor's
-/// faces, however many and however large.
+/// `section` with `faces` world faces bound to its probe, which takes a
+/// world-face tile: a glossy floor's faces, however many and however large.
 fn with_glossy_faces(mut section: ReflectionProbesSection, faces: u32) -> ReflectionProbesSection {
     section.world_bindings = (0..faces)
         .map(|face| ReflectionProbeWorldBinding { face, probe: 0 })
         .collect();
+    section.probes[0].world_tile = 0;
+    section.world = ReflectionProbeClassTiles {
+        tile_dimension: 4,
+        colour_mip_count: 1,
+        colour: vec![0; 16],
+        distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(1, 4),
+    };
     section
 }
 

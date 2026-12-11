@@ -418,7 +418,10 @@ fn planar_lifecycle_compiles_nothing_and_never_runs_per_frame() {
     let api = include_str!("api.rs");
     let routing = include_str!("../fluid_surface/planar_routing.rs");
     let targets = include_str!("targets.rs");
-    let fluid = include_str!("../fluid_surface.rs");
+    let fluid = concat!(
+        include_str!("../fluid_surface/api.rs"),
+        include_str!("../fluid_surface.rs"),
+    );
     let inputs = include_str!("../fluid_scene_inputs.rs");
     let bodies = [
         body(api, "impl Renderer", "set_planar_candidate"),

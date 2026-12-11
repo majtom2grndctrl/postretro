@@ -10,7 +10,12 @@ use syn::{Attribute, Expr, FnArg, Item, Meta, Pat, ReturnType, Type};
 fn upload_method(name: &str) -> bool {
     matches!(
         name,
-        "write_buffer" | "write_buffer_with" | "write_texture" | "direct_write_buffer" | "submit"
+        "write_buffer"
+            | "write_buffer_with"
+            | "write_texture"
+            | "write_texture_mip"
+            | "direct_write_buffer"
+            | "submit"
     )
 }
 
@@ -698,9 +703,9 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         {
             Some("guarded chokepoint")
         }
-        // The texture twin of `write_buffer`: direct only while staging is
-        // disabled (boot and installs), staged otherwise.
-        ("render/uploads/mod.rs", "UploadQueue", "write_texture")
+        // The texture twin of `write_buffer`, at any mip: direct only while
+        // staging is disabled (boot and installs), staged otherwise.
+        ("render/uploads/mod.rs", "UploadQueue", "write_texture_mip")
             if site.receiver == Receiver::RawQueue && site.method == "write_texture" =>
         {
             Some("guarded chokepoint")
@@ -754,6 +759,17 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             Some("install/commit/tuning refresh (drift re-resolve; never batched)")
         }
         ("lighting/lightmap/pool.rs", "", "upload_static_pool") => Some("install"),
+        // A probe pool's install and eviction writes (tiles, a slot's row, a
+        // probe's map entry), issued in `ProbeSlotMap::plan` order through the
+        // caller's writer: the raw queue at level install, the frame writer
+        // (`UploadQueue`, staged) in the probe drain.
+        (
+            "render/reflection_probe_resources/pool.rs",
+            "ProbePool",
+            "issue" | "write_entry" | "write_quarter",
+        ) if site.receiver == Receiver::Named(QUEUE_WRITES.into()) => {
+            Some("install or probe drain (probe pool install/evict, plan order)")
+        }
         ("render/direct_sh_resources.rs", "DirectShResources", "enable_streamed_atlas") => {
             Some("install (has_direct guards growth)")
         }

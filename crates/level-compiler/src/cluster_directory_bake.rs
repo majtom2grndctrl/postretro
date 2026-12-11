@@ -206,40 +206,11 @@ fn bake_cluster_directory_with_hints_and_limits(
 }
 
 fn cluster_hints_for_partition(
-    partition: &postretro_level_format::cluster_directory::CanonicalCellPartition,
+    partition: &CanonicalCellPartition,
     cells: &CellsSection,
     streaming_hints: &ResolvedStreamingHints,
 ) -> anyhow::Result<Vec<ClusterHintRecord>> {
-    let cell_count = cells.cells.len();
-    let mut cluster_by_cell = vec![None; cell_count];
-    for (cluster_index, cluster) in partition.clusters.iter().enumerate() {
-        let cluster_id = u32::try_from(cluster_index)?;
-        let member_end = cluster
-            .member_start
-            .checked_add(cluster.member_count)
-            .ok_or_else(|| {
-                anyhow::anyhow!("canonical cluster {cluster_id} member range overflows")
-            })?;
-        let members = partition
-            .members
-            .get(usize::try_from(cluster.member_start)?..usize::try_from(member_end)?)
-            .ok_or_else(|| {
-                anyhow::anyhow!("canonical cluster {cluster_id} member range exceeds member list")
-            })?;
-        for &cell_id in members {
-            let slot = cluster_by_cell
-                .get_mut(usize::try_from(cell_id)?)
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "canonical cluster {cluster_id} names runtime cell {cell_id} out of range"
-                    )
-                })?;
-            anyhow::ensure!(
-                slot.replace(cluster_id).is_none(),
-                "canonical partition assigns runtime cell {cell_id} to more than one cluster",
-            );
-        }
-    }
+    let cluster_by_cell = cluster_by_cell(partition, cells.cells.len())?;
 
     let mut policy_by_cluster = BTreeMap::<u32, (bool, u32)>::new();
     let mut previous_pin = None;
@@ -279,7 +250,57 @@ fn cluster_hints_for_partition(
         .collect())
 }
 
-fn cluster_id_for_cell(cell_id: u32, cluster_by_cell: &[Option<u32>]) -> anyhow::Result<u32> {
+/// The runtime cells of `partition`'s cluster `cluster_id`, in member order.
+pub(crate) fn cluster_members(
+    partition: &CanonicalCellPartition,
+    cluster_id: u32,
+) -> anyhow::Result<&[u32]> {
+    let cluster = partition
+        .clusters
+        .get(usize::try_from(cluster_id)?)
+        .ok_or_else(|| anyhow::anyhow!("canonical partition has no cluster {cluster_id}"))?;
+    let member_end = cluster
+        .member_start
+        .checked_add(cluster.member_count)
+        .ok_or_else(|| anyhow::anyhow!("canonical cluster {cluster_id} member range overflows"))?;
+    partition
+        .members
+        .get(usize::try_from(cluster.member_start)?..usize::try_from(member_end)?)
+        .ok_or_else(|| {
+            anyhow::anyhow!("canonical cluster {cluster_id} member range exceeds member list")
+        })
+}
+
+/// Each of `cell_count` runtime cells' cluster in `partition`, `None` for a
+/// cell no cluster holds. A cell in two clusters, or past the count, fails.
+pub(crate) fn cluster_by_cell(
+    partition: &CanonicalCellPartition,
+    cell_count: usize,
+) -> anyhow::Result<Vec<Option<u32>>> {
+    let mut cluster_by_cell = vec![None; cell_count];
+    for cluster_index in 0..partition.clusters.len() {
+        let cluster_id = u32::try_from(cluster_index)?;
+        for &cell_id in cluster_members(partition, cluster_id)? {
+            let slot = cluster_by_cell
+                .get_mut(usize::try_from(cell_id)?)
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "canonical cluster {cluster_id} names runtime cell {cell_id} out of range"
+                    )
+                })?;
+            anyhow::ensure!(
+                slot.replace(cluster_id).is_none(),
+                "canonical partition assigns runtime cell {cell_id} to more than one cluster",
+            );
+        }
+    }
+    Ok(cluster_by_cell)
+}
+
+pub(crate) fn cluster_id_for_cell(
+    cell_id: u32,
+    cluster_by_cell: &[Option<u32>],
+) -> anyhow::Result<u32> {
     cluster_by_cell
         .get(usize::try_from(cell_id)?)
         .and_then(|cluster_id| *cluster_id)

@@ -162,3 +162,19 @@ fn the_floor_blur_widens_with_hit_length_as_a_cone() {
         level(64.0, 1.0, GLOSSY_FLOOR_NEAREST_DEPTH)
     );
 }
+
+// Floor half: the floor blur of the world-face class, which the march
+// uniform carries, is the authored chain's: the floor layer's blur matches
+// the probe term's at the class's own edge and mip count.
+#[test]
+fn the_world_class_floor_blur_is_the_authored_chains() {
+    let first = postretro_level_format::reflection_probes::REFLECTION_PROBE_WORLD_FIRST_MIP;
+    for authored in [128u32, 256, 512] {
+        let count = reflection_probe_full_colour_mip_count(authored);
+        assert_eq!(
+            GlossyFloorTermBlur::of_class(authored >> first, count - first, first),
+            GlossyFloorTermBlur::of_section(authored, count),
+            "{authored}²"
+        );
+    }
+}

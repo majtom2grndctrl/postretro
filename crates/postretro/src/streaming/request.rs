@@ -6,7 +6,8 @@ use std::ops::Range;
 use super::drain_budget::DrainClass;
 
 /// A streamed resource that shares the one read issuer and drain budget.
-/// Declaration order is the drain tie-break at equal class: SH first.
+/// Declaration order is the drain tie-break at equal class: SH, then
+/// lightmap blocks, then reflection probes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum StreamResource {
     /// One id-50 cluster chunk. Key: cluster id.
@@ -14,15 +15,25 @@ pub(crate) enum StreamResource {
     /// One lightmap cell block with its shadowmask block, installed as a
     /// pair. Key: block id.
     LightmapBlock,
+    /// One reflection probe's whole record in one class pool: its colour
+    /// chain and distance tile. Key: [`probe_read_key`] of the probe and its
+    /// class, so a probe binding water and world faces reads, ranks and
+    /// installs each class's record apart.
+    ReflectionProbe,
 }
 
 impl StreamResource {
-    pub(crate) const COUNT: usize = 2;
+    pub(crate) const COUNT: usize = 3;
+
+    /// Every resource, in declaration order: `ALL[r.index()] == r`.
+    pub(crate) const ALL: [Self; Self::COUNT] =
+        [Self::Sh, Self::LightmapBlock, Self::ReflectionProbe];
 
     pub(crate) const fn index(self) -> usize {
         match self {
             Self::Sh => 0,
             Self::LightmapBlock => 1,
+            Self::ReflectionProbe => 2,
         }
     }
 
@@ -31,8 +42,51 @@ impl StreamResource {
         match self {
             Self::Sh => "SH streaming",
             Self::LightmapBlock => "lightmap streaming",
+            Self::ReflectionProbe => "probe streaming",
         }
     }
+}
+
+/// One value per streamed resource, indexed by [`StreamResource`]: what the
+/// level-scope seams (settle answers, settle-set sizes, drain admissions)
+/// hold per resource, so a resource joins by its variant alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub(crate) struct PerResource<T>(pub(crate) [T; StreamResource::COUNT]);
+
+impl<T> PerResource<T> {
+    /// Each resource's value from `value`.
+    pub(crate) fn from_fn(mut value: impl FnMut(StreamResource) -> T) -> Self {
+        Self(StreamResource::ALL.map(&mut value))
+    }
+
+    /// `(resource, value)` in declaration order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (StreamResource, &T)> {
+        StreamResource::ALL.into_iter().zip(self.0.iter())
+    }
+}
+
+impl<T> std::ops::Index<StreamResource> for PerResource<T> {
+    type Output = T;
+    fn index(&self, resource: StreamResource) -> &T {
+        &self.0[resource.index()]
+    }
+}
+
+impl<T> std::ops::IndexMut<StreamResource> for PerResource<T> {
+    fn index_mut(&mut self, resource: StreamResource) -> &mut T {
+        &mut self.0[resource.index()]
+    }
+}
+
+/// A reflection-probe read's key: the level probe id and its class, so each
+/// class's record is its own item. Water is even, world odd.
+pub(crate) const fn probe_read_key(probe: u32, world: bool) -> u32 {
+    probe * 2 + world as u32
+}
+
+/// The probe and whether it is the world class, from [`probe_read_key`].
+pub(crate) const fn probe_of_read_key(key: u32) -> (u32, bool) {
+    (key / 2, key % 2 == 1)
 }
 
 /// Mandatory work of every resource is read and drained before optional
@@ -44,7 +98,8 @@ pub(crate) enum ReadTier {
 }
 
 /// Ranges one request may carry. A lightmap pair reads id 22's irradiance
-/// plus direction blob and id 42's two shadowmask groups: two ranges.
+/// plus direction blob and id 42's two shadowmask groups: two ranges. A
+/// probe record reads its colour chain and its distance tile: two ranges.
 pub(crate) const MAX_READ_RANGES: usize = 2;
 
 /// A request's absolute PRL file ranges, in the order its bytes are handed
@@ -107,7 +162,8 @@ pub(crate) struct ReadIdentity {
 ///   mandatory is read in the mandatory tier with no second submission.
 /// - Ranges of one resource coalesce into one physical read under
 ///   `COALESCE_MAX_SPAN_BYTES`: SH ranges across gaps up to
-///   `COALESCE_MAX_GAP_BYTES`, lightmap blocks only when byte-contiguous. A
+///   `COALESCE_MAX_GAP_BYTES`, lightmap blocks and probe tiles only when
+///   byte-contiguous. A
 ///   read never spans two resources, so each resource's reader validates its
 ///   own spans.
 /// - New submissions are taken after every physical read, so fresh mandatory
@@ -127,7 +183,8 @@ pub(crate) struct ReadIdentity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ReadRequest {
     pub(crate) resource: StreamResource,
-    /// Resource-local key: SH cluster id, or lightmap block id.
+    /// Resource-local key: SH cluster id, lightmap block id, or a probe's
+    /// [`probe_read_key`].
     pub(crate) key: u32,
     /// The item's class at submission, or the most urgent class among
     /// identical submissions absorbed while it was pending.

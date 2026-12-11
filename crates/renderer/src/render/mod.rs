@@ -56,6 +56,7 @@ mod promoted_depth_cache;
 pub(crate) mod queue_writes;
 mod reflection_probe_residency;
 mod reflection_probe_resources;
+mod reflection_probe_streaming;
 mod reflection_probe_sums;
 pub(crate) mod residency;
 mod rigid_occluder_depth;
@@ -206,6 +207,18 @@ mod level_resource_set_tests;
 mod material_plan;
 mod model_cache;
 mod pipeline_layout;
+#[cfg(test)]
+mod reflection_probe_drain_frame_test;
+#[cfg(test)]
+mod reflection_probe_fade_frame_test;
+#[cfg(test)]
+mod reflection_probe_pool_frame_test;
+#[cfg(test)]
+mod reflection_probe_slot_tests;
+#[cfg(test)]
+mod reflection_probe_stream_parity_frame_test;
+#[cfg(test)]
+mod reflection_probe_weights_tests;
 mod renderer_capture;
 mod renderer_debug_ui;
 mod renderer_diagnostics;
@@ -338,8 +351,16 @@ pub use model_cache::{
 };
 use promoted_depth_cache::{PromotedDepthCache, PromotedDepthCacheFramePlan};
 pub use reflection_probe_residency::{
-    REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_SHARE_TABLE,
-    REFLECTION_PROBE_SUMS, ReflectionProbeResidencyReport,
+    REFLECTION_PROBE_COLOUR, REFLECTION_PROBE_DISTANCE, REFLECTION_PROBE_FLUID_INDEX,
+    REFLECTION_PROBE_SHARE_TABLE, REFLECTION_PROBE_SLOT_MAP, REFLECTION_PROBE_SUMS,
+    REFLECTION_PROBE_WORLD_COLOUR, REFLECTION_PROBE_WORLD_DISTANCE, REFLECTION_PROBE_WORLD_INDEX,
+    REFLECTION_PROBE_WORLD_SHARE_TABLE, REFLECTION_PROBE_WORLD_SLOT_MAP,
+    REFLECTION_PROBE_WORLD_SUMS, ReflectionProbePoolOccupancy, ReflectionProbeResidencyReport,
+    pool_label as reflection_probe_pool_label,
+};
+pub use reflection_probe_streaming::{
+    ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainError,
+    ReflectionProbeDrainOutcome, ReflectionProbeInstall,
 };
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::PlaybackDrainCounters;

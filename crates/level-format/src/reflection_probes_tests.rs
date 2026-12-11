@@ -1,6 +1,5 @@
 use super::*;
 use crate::SectionId;
-use proptest::prelude::*;
 
 fn share(roster_index: u32) -> ReflectionProbeLightShare {
     let mut shares = [[0.0; 3]; REFLECTION_PROBE_LOBE_COUNT];
@@ -14,7 +13,7 @@ fn share(roster_index: u32) -> ReflectionProbeLightShare {
     }
 }
 
-fn probe(source_entity: u32, layer: u32) -> ReflectionProbeRecord {
+fn probe(source_entity: u32, water_tile: u32, world_tile: u32) -> ReflectionProbeRecord {
     let mut lights = [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE];
     lights[0] = share(3);
     lights[1] = share(0);
@@ -23,20 +22,46 @@ fn probe(source_entity: u32, layer: u32) -> ReflectionProbeRecord {
         box_min: [-4.0, -1.0, -4.0],
         box_max: [4.0, 3.0, 4.0],
         capture_point: [0.5, -0.998, 0.25],
-        layer,
+        water_tile,
+        world_tile,
         lights,
     }
 }
 
+const WORLD_EDGE: u32 = REFLECTION_PROBE_TILE_DIMENSION >> REFLECTION_PROBE_WORLD_FIRST_MIP;
+const WORLD_MIPS: u32 = 5;
+
+fn class_tiles(dimension: u32, mips: u32, count: usize, seed: usize) -> ReflectionProbeClassTiles {
+    let chain = reflection_probe_colour_chain_bytes(IRRADIANCE_FORMAT_BC6H, dimension, mips)
+        .expect("a whole BC6H chain");
+    ReflectionProbeClassTiles {
+        tile_dimension: dimension,
+        colour_mip_count: mips,
+        colour: (0..count * chain)
+            .map(|i| ((i + seed) % 251) as u8)
+            .collect(),
+        distances: reflection_probe_zero_distances(count, dimension),
+    }
+}
+
+/// Three probes, one of each kind: 0 water-only, 1 binding water and a world
+/// face, 2 world-only. Water tiles 0..2 and world tiles 0..2 each permute
+/// over their class's probes.
 fn section() -> ReflectionProbesSection {
-    let tile = reflection_probe_tile_bytes(IRRADIANCE_FORMAT_BC6H, REFLECTION_PROBE_TILE_DIMENSION)
-        .expect("BC6H is a known format");
     ReflectionProbesSection {
-        tile_dimension: REFLECTION_PROBE_TILE_DIMENSION,
         tile_border: REFLECTION_PROBE_TILE_BORDER,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
-        colour_mip_count: 1,
-        probes: vec![probe(7, 1), probe(2, 0)],
+        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        water: class_tiles(REFLECTION_PROBE_TILE_DIMENSION, 1, 2, 0),
+        world: class_tiles(WORLD_EDGE, WORLD_MIPS, 2, 7),
+        water_pool_bound: 2,
+        world_pool_bound: 1,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
+        probes: vec![
+            probe(7, 1, REFLECTION_PROBE_NO_TILE),
+            probe(2, 0, 1),
+            probe(0, REFLECTION_PROBE_NO_TILE, 0),
+        ],
         fluid_bindings: vec![
             ReflectionProbeFluidBinding {
                 volume: 0,
@@ -55,20 +80,29 @@ fn section() -> ReflectionProbesSection {
             },
         ],
         world_bindings: vec![
-            ReflectionProbeWorldBinding { face: 4, probe: 0 },
+            ReflectionProbeWorldBinding { face: 4, probe: 2 },
             ReflectionProbeWorldBinding { face: 9, probe: 1 },
-            ReflectionProbeWorldBinding { face: 10, probe: 1 },
+            ReflectionProbeWorldBinding { face: 10, probe: 2 },
         ],
-        tiles: (0..2 * tile).map(|i| (i % 251) as u8).collect(),
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(2, REFLECTION_PROBE_TILE_DIMENSION),
+        relation: ReflectionProbeRelation {
+            offsets: vec![0, 2, 3, 6],
+            cells: vec![2, 5, 5, 0, 1, 7],
+        },
     }
 }
 
 fn refusal(section: &ReflectionProbesSection) -> String {
-    ReflectionProbesSection::from_bytes(&section.to_bytes())
-        .expect_err("section must be refused")
-        .to_string()
+    refusal_error(section).to_string()
+}
+
+fn refusal_error(section: &ReflectionProbesSection) -> ReflectionProbesError {
+    ReflectionProbesSection::from_bytes(&section.to_bytes()).expect_err("section must be refused")
+}
+
+fn with_version(version: u16) -> Vec<u8> {
+    let mut bytes = section().to_bytes();
+    bytes[0..2].copy_from_slice(&version.to_le_bytes());
+    bytes
 }
 
 #[test]
@@ -78,56 +112,378 @@ fn reflection_probes_section_is_registered_as_id_54() {
 }
 
 #[test]
-fn reflection_probes_round_trip_every_field_and_tile() {
+fn reflection_probes_round_trip_every_field_class_and_relation() {
     let section = section();
     let bytes = section.to_bytes();
     assert_eq!(bytes.len(), section.byte_len());
     let decoded = ReflectionProbesSection::from_bytes(&bytes).expect("valid section decodes");
     assert_eq!(decoded, section);
-    assert_eq!(decoded.colour_tile(1, 0), &section.tiles[16384..32768]);
+    assert_eq!(decoded.relation.cells_of(0), &[2, 5]);
+    assert_eq!(decoded.relation.cells_of(1), &[5]);
+    assert_eq!(decoded.relation.cells_of(2), &[0, 1, 7]);
+    assert_eq!(decoded.tile_count(ReflectionProbeClass::Water), 2);
+    assert_eq!(decoded.tile_count(ReflectionProbeClass::World), 2);
+    assert_eq!(decoded.probes[0].tile(ReflectionProbeClass::World), None);
+    assert_eq!(decoded.probes[1].tile(ReflectionProbeClass::Water), Some(0));
 }
 
-// Version 3 round-trips with a synthetic three-mip chain, each probe's mips
-// in sequence at halving edges.
+// Each class's tiles sit in index order at fixed offsets: the water region's
+// one-mip tiles, then the world region's halved-edge chains, each mip in
+// sequence.
 #[test]
-fn a_three_mip_colour_chain_round_trips_with_each_mip_in_sequence() {
-    let mut section = section();
-    section.colour_mip_count = 3;
-    let chain = reflection_probe_colour_chain_bytes(IRRADIANCE_FORMAT_BC6H, 128, 3)
-        .expect("128, 64, 32 are whole blocks");
-    assert_eq!(chain, 16384 + 4096 + 1024);
-    section.tiles = (0..2 * chain).map(|i| (i % 253) as u8).collect();
-    let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
-        .expect("a three-mip section decodes");
-    assert_eq!(decoded, section);
-    assert_eq!(decoded.colour_tile(0, 0), &section.tiles[..16384]);
-    assert_eq!(decoded.colour_tile(0, 1), &section.tiles[16384..20480]);
-    assert_eq!(decoded.colour_tile(0, 2), &section.tiles[20480..chain]);
+fn each_class_reads_its_tiles_by_offset_arithmetic() {
+    let section = section();
+    let water = 16384;
     assert_eq!(
-        decoded.colour_tile(1, 0),
-        &section.tiles[chain..chain + 16384]
+        section.colour_tile(ReflectionProbeClass::Water, 1, 0),
+        &section.water.colour[water..2 * water]
+    );
+    // 64² to 4²: 4096 + 1024 + 256 + 64 + 16.
+    let chain = 5456;
+    assert_eq!(
+        section.world.colour_chain_bytes(IRRADIANCE_FORMAT_BC6H),
+        Some(chain)
     );
     assert_eq!(
-        decoded.colour_tile(1, 2),
-        &section.tiles[2 * chain - 1024..2 * chain]
+        section.colour_tile(ReflectionProbeClass::World, 0, 0),
+        &section.world.colour[..4096]
+    );
+    assert_eq!(
+        section.colour_tile(ReflectionProbeClass::World, 1, 2),
+        &section.world.colour[chain + 4096 + 1024..chain + 4096 + 1024 + 256]
+    );
+    let distance = (WORLD_EDGE * WORLD_EDGE * 2) as usize;
+    assert_eq!(
+        section.distance_tile(ReflectionProbeClass::World, 1).len(),
+        distance
+    );
+    assert_eq!(
+        section.distance_tile(ReflectionProbeClass::Water, 1),
+        &section.water.distances[2 * 16384..4 * 16384]
+    );
+}
+
+// A level without a usable id 51 writes an offset table of zeros and no
+// entries; it decodes as the empty relation.
+#[test]
+fn an_empty_relation_round_trips_as_a_table_of_zeros() {
+    let mut section = section();
+    section.relation = ReflectionProbeRelation::default();
+    section.water_pool_bound = 0;
+    section.world_pool_bound = 0;
+    let bytes = section.to_bytes();
+    assert_eq!(bytes.len(), section.byte_len());
+    let decoded = ReflectionProbesSection::from_bytes(&bytes).expect("an empty relation decodes");
+    assert_eq!(decoded, section);
+    assert!(decoded.relation.is_empty());
+    assert_eq!(decoded.relation.cells_of(1), &[] as &[u32]);
+
+    // An all-zero table written out explicitly is the same empty relation.
+    let mut explicit = section.clone();
+    explicit.relation.offsets = vec![0; 4];
+    let decoded = ReflectionProbesSection::from_bytes(&explicit.to_bytes())
+        .expect("an explicit table of zeros decodes");
+    assert_eq!(decoded.relation, ReflectionProbeRelation::default());
+}
+
+// Only an empty relation with both bounds 0 means a level without a usable
+// id 51; an empty relation beside any bound is refused, naming the section,
+// rather than streamed against a relation that names no cell.
+#[test]
+fn an_empty_relation_with_a_non_zero_bound_is_refused_naming_the_section() {
+    for (water, world) in [(2, 0), (0, 1), (2, 1)] {
+        let mut section = section();
+        section.relation = ReflectionProbeRelation::default();
+        section.water_pool_bound = water;
+        section.world_pool_bound = world;
+        let error = refusal_error(&section);
+        assert_eq!(
+            error,
+            ReflectionProbesError::EmptyRelationWithBound { water, world }
+        );
+        assert!(
+            error
+                .to_string()
+                .starts_with("ReflectionProbesEmptyRelationWithBound: "),
+            "{error}"
+        );
+    }
+}
+
+// A section whose probes are all of one class writes the other class's edge
+// and mip count as 0 and 0, with empty regions.
+#[test]
+fn a_one_class_section_round_trips_with_the_other_class_empty() {
+    let mut section = section();
+    section.probes = vec![
+        probe(7, 0, REFLECTION_PROBE_NO_TILE),
+        probe(8, 1, REFLECTION_PROBE_NO_TILE),
+    ];
+    section.fluid_bindings[0].probe = 0;
+    section.fluid_bindings[1].probe = 1;
+    section.fluid_bindings[2].probe = 1;
+    section.world_bindings.clear();
+    section.world = ReflectionProbeClassTiles::EMPTY;
+    section.world_pool_bound = 0;
+    section.relation = ReflectionProbeRelation {
+        offsets: vec![0, 1, 2],
+        cells: vec![2, 5],
+    };
+    let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
+        .expect("a water-only section decodes");
+    assert_eq!(decoded, section);
+    assert_eq!(decoded.tile_count(ReflectionProbeClass::World), 0);
+}
+
+// A section built before the relation (version 3) is refused, naming a
+// rebuild, as version 2 is.
+#[test]
+fn versions_two_and_three_are_refused_naming_a_rebuild() {
+    for version in [2u16, 3] {
+        let error = ReflectionProbesSection::from_bytes(&with_version(version))
+            .expect_err("an older version is refused");
+        assert_eq!(
+            error,
+            ReflectionProbesError::VersionMismatch {
+                version,
+                expected: 4
+            }
+        );
+        let message = error.to_string();
+        assert!(
+            message.starts_with(&format!(
+                "ReflectionProbesVersionMismatch: version {version}, expected 4"
+            )) && message.contains("re-bake the level"),
+            "{message}"
+        );
+    }
+}
+
+// An ancient version names a re-bake; a later one names an engine older
+// than the file, never a re-bake.
+#[test]
+fn a_later_or_ancient_version_is_refused_with_the_named_version_error() {
+    for (version, remedy) in [
+        (1u16, "re-bake the level"),
+        (
+            REFLECTION_PROBES_VERSION + 1,
+            "this engine is older than the file; update the engine",
+        ),
+    ] {
+        let message = ReflectionProbesSection::from_bytes(&with_version(version))
+            .expect_err("another version is refused")
+            .to_string();
+        assert!(
+            message.starts_with(&format!(
+                "ReflectionProbesVersionMismatch: version {version}, expected 4"
+            )) && message.ends_with(remedy),
+            "{message}"
+        );
+        assert_eq!(
+            message.contains("re-bake"),
+            version < REFLECTION_PROBES_VERSION,
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn a_tile_index_past_its_region_is_refused_naming_the_section() {
+    let mut water = section();
+    water.probes[0].water_tile = 2;
+    assert_eq!(
+        refusal_error(&water),
+        ReflectionProbesError::TileIndexPastRegion {
+            class: ReflectionProbeClass::Water,
+            probe: 0,
+            tile: 2,
+            count: 2,
+        }
+    );
+    assert!(
+        refusal(&water).starts_with(
+            "ReflectionProbesTileIndexPastRegion: probe 0's water tile 2 is past the 2 water tiles"
+        ),
+        "{}",
+        refusal(&water)
     );
 
-    let mut one_mip_short = section.to_bytes();
-    let distances = section.distances.len();
-    one_mip_short.drain(one_mip_short.len() - distances - 1024..one_mip_short.len() - distances);
-    let message = ReflectionProbesSection::from_bytes(&one_mip_short)
-        .expect_err("a chain missing its last mip is refused")
+    let mut world = section();
+    world.probes[2].world_tile = 9;
+    assert_eq!(
+        refusal_error(&world),
+        ReflectionProbesError::TileIndexPastRegion {
+            class: ReflectionProbeClass::World,
+            probe: 2,
+            tile: 9,
+            count: 2,
+        }
+    );
+}
+
+#[test]
+fn a_tile_index_reused_within_a_class_is_refused() {
+    let mut world = section();
+    world.probes[2].world_tile = 1;
+    assert_eq!(
+        refusal_error(&world),
+        ReflectionProbesError::TileIndexReused {
+            class: ReflectionProbeClass::World,
+            probe: 2,
+            tile: 1,
+        }
+    );
+    assert!(refusal(&world).starts_with("ReflectionProbesTileIndexReused:"));
+
+    // The same index in two classes is two tiles, not a reuse.
+    let shared = section();
+    assert_eq!(shared.probes[1].water_tile, 0);
+    assert_eq!(shared.probes[2].world_tile, 0);
+    ReflectionProbesSection::from_bytes(&shared.to_bytes()).expect("one index per class loads");
+}
+
+// A record's class tiles and its bindings agree: a tile in a class it binds
+// no face of would take a slot no reader uses, and a bound face without a
+// tile would read nothing.
+#[test]
+fn a_tile_in_a_class_its_probe_binds_no_face_of_is_refused() {
+    let mut extra = section();
+    extra.probes[0].world_tile = 2;
+    extra.world = class_tiles(WORLD_EDGE, WORLD_MIPS, 3, 7);
+    assert!(
+        refusal(&extra).contains("probe 0 holds a world tile but binds no world face"),
+        "{}",
+        refusal(&extra)
+    );
+
+    let mut missing = section();
+    missing.world_bindings[1].probe = 0;
+    assert!(
+        refusal(&missing).contains("probe 0 binds a world face but holds no world tile"),
+        "{}",
+        refusal(&missing)
+    );
+}
+
+// A record set naming more or fewer tiles than a region holds reads past it
+// or leaves bytes behind; either names the section.
+#[test]
+fn class_tile_counts_not_matching_their_regions_are_refused() {
+    let mut short = section();
+    short.world.colour.truncate(short.world.colour.len() - 16);
+    assert!(
+        refusal(&short).contains("ReflectionProbesTruncated: truncated world"),
+        "{}",
+        refusal(&short)
+    );
+
+    let mut long = section();
+    long.world.distances.extend_from_slice(&[0, 0]);
+    assert!(
+        refusal(&long).contains("trailing bytes"),
+        "{}",
+        refusal(&long)
+    );
+
+    let mut truncated = section().to_bytes();
+    truncated.truncate(truncated.len() - 1);
+    let message = ReflectionProbesSection::from_bytes(&truncated)
+        .expect_err("a short last region is refused")
         .to_string();
-    assert!(message.contains("ReflectionProbesTruncated"), "{message}");
+    assert!(
+        message.contains("ReflectionProbesTruncated: truncated world distance region"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_relation_offset_table_not_monotone_or_not_ending_at_the_entries_is_refused() {
+    let mut falling = section();
+    falling.relation.offsets = vec![0, 3, 2, 6];
+    let message = refusal(&falling);
+    assert!(
+        message.starts_with("ReflectionProbesRelationOffsets:")
+            && message.contains("falls below its start"),
+        "{message}"
+    );
+
+    let mut short = section();
+    short.relation.offsets = vec![0, 2, 3, 5];
+    let message = refusal(&short);
+    assert!(
+        message.starts_with("ReflectionProbesRelationOffsets:")
+            && message.contains("ends at 5, not the 6 entries"),
+        "{message}"
+    );
+
+    let mut late_start = section();
+    late_start.relation.offsets = vec![1, 2, 3, 6];
+    assert!(refusal(&late_start).contains("starts at 1, not 0"));
+}
+
+#[test]
+fn a_probes_cells_not_strictly_ascending_are_refused() {
+    let mut repeated = section();
+    repeated.relation.cells = vec![2, 2, 5, 0, 1, 7];
+    assert_eq!(
+        refusal_error(&repeated),
+        ReflectionProbesError::RelationCellOrder { probe: 0, cell: 2 }
+    );
+
+    let mut descending = section();
+    descending.relation.cells = vec![2, 5, 5, 0, 7, 1];
+    assert!(refusal(&descending).starts_with("ReflectionProbesRelationCellOrder: probe 2"));
+
+    // Two probes may list one cell: only within a probe must cells ascend.
+    let section = section();
+    assert_eq!(
+        section.relation.cells_of(0)[1],
+        section.relation.cells_of(1)[0]
+    );
+    ReflectionProbesSection::from_bytes(&section.to_bytes()).expect("a shared cell loads");
+}
+
+#[test]
+fn a_relation_cell_past_the_cell_count_is_refused_by_the_loader_check() {
+    let section = section();
+    section
+        .validate_relation(8)
+        .expect("cells 0..=7 lie inside 8");
+    let error = section
+        .validate_relation(7)
+        .expect_err("cell 7 is past 7 cells");
+    assert_eq!(
+        error,
+        ReflectionProbesError::RelationCellPastCount {
+            probe: 2,
+            cell: 7,
+            cell_count: 7
+        }
+    );
+    assert!(
+        error
+            .to_string()
+            .starts_with("ReflectionProbesRelationCellPastCount: probe 2 names cell 7"),
+        "{error}"
+    );
+    ReflectionProbeRelation::default()
+        .check_cells(0)
+        .expect("an empty relation names no cell");
+}
+
+#[test]
+fn a_pool_bound_past_its_class_is_refused() {
+    let mut bound = section();
+    bound.world_pool_bound = 3;
+    assert!(refusal(&bound).contains("world pool bound 3 is past the 2 world tiles"));
 }
 
 #[test]
 fn a_colour_mip_count_of_zero_or_under_one_block_is_refused() {
     for count in [0, 6 + 1, 40] {
         let mut section = section();
-        section.colour_mip_count = count;
-        let error = ReflectionProbesSection::from_bytes(&section.to_bytes())
-            .expect_err("the mip count is refused");
+        section.water.colour_mip_count = count;
+        let error = refusal_error(&section);
         assert_eq!(
             error,
             ReflectionProbesError::ColourMipCount {
@@ -142,6 +498,15 @@ fn a_colour_mip_count_of_zero_or_under_one_block_is_refused() {
             "{error}"
         );
     }
+    let mut world = section();
+    world.world.colour_mip_count = 6;
+    assert_eq!(
+        refusal_error(&world),
+        ReflectionProbesError::ColourMipCount {
+            count: 6,
+            tile_dimension: 64
+        }
+    );
     // 128 → 4 is six mips, the last one block.
     assert!(reflection_probe_colour_mips_valid(128, 6));
     assert!(!reflection_probe_colour_mips_valid(128, 7));
@@ -179,60 +544,20 @@ fn a_share_entry_holding_the_reserved_value_loads() {
     );
 }
 
-fn refusal_error(section: &ReflectionProbesSection) -> ReflectionProbesError {
-    ReflectionProbesSection::from_bytes(&section.to_bytes()).expect_err("section must be refused")
-}
-
-#[test]
-fn a_later_version_is_refused_with_the_named_version_error() {
-    let mut bytes = section().to_bytes();
-    bytes[0..2].copy_from_slice(&(REFLECTION_PROBES_VERSION + 1).to_le_bytes());
-    let error = ReflectionProbesSection::from_bytes(&bytes).expect_err("later version is refused");
-    assert_eq!(
-        error,
-        ReflectionProbesError::VersionMismatch {
-            version: 4,
-            expected: 3
-        }
-    );
-    let message = error.to_string();
-    assert!(
-        message.starts_with("ReflectionProbesVersionMismatch: version 4, expected 3"),
-        "{message}"
-    );
-}
-
-// Version 2 (five lobes, one binding list, one colour level) is
-// refused by name, ahead of any layout it would misread.
-#[test]
-fn a_version_two_section_is_refused_with_the_named_version_error() {
-    let mut bytes = section().to_bytes();
-    bytes[0..2].copy_from_slice(&2u16.to_le_bytes());
-    let error = ReflectionProbesSection::from_bytes(&bytes).expect_err("version 2 is refused");
-    assert_eq!(
-        error,
-        ReflectionProbesError::VersionMismatch {
-            version: 2,
-            expected: 3
-        }
-    );
-    assert!(error.to_string().contains("re-bake the level"), "{error}");
-}
-
 #[test]
 fn a_binding_past_the_probe_count_is_refused() {
     let mut fluid = section();
-    fluid.fluid_bindings[2].probe = 2;
+    fluid.fluid_bindings[2].probe = 3;
     assert_eq!(
         refusal_error(&fluid),
         ReflectionProbesError::BindingProbePastCount {
             list: BindingList::Fluid,
             index: 2,
-            probe: 2,
-            probe_count: 2
+            probe: 3,
+            probe_count: 3
         }
     );
-    assert!(refusal(&fluid).contains("fluid binding 2 names probe 2, past the 2 probes"));
+    assert!(refusal(&fluid).contains("fluid binding 2 names probe 3, past the 3 probes"));
 
     let mut world = section();
     world.world_bindings[1].probe = 7;
@@ -242,7 +567,7 @@ fn a_binding_past_the_probe_count_is_refused() {
             list: BindingList::World,
             index: 1,
             probe: 7,
-            probe_count: 2
+            probe_count: 3
         }
     );
 }
@@ -287,10 +612,19 @@ fn bindings_out_of_canonical_order_are_refused() {
 }
 
 #[test]
-fn empty_binding_lists_round_trip() {
+fn a_section_binding_nothing_and_holding_no_tile_round_trips() {
     let mut section = section();
     section.fluid_bindings.clear();
     section.world_bindings.clear();
+    for probe in &mut section.probes {
+        probe.water_tile = REFLECTION_PROBE_NO_TILE;
+        probe.world_tile = REFLECTION_PROBE_NO_TILE;
+    }
+    section.water.colour.clear();
+    section.water.distances.clear();
+    section.world = ReflectionProbeClassTiles::EMPTY;
+    section.water_pool_bound = 0;
+    section.world_pool_bound = 0;
     let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
         .expect("a section binding nothing decodes");
     assert_eq!(decoded, section);
@@ -327,7 +661,12 @@ fn malformed_headers_are_refused() {
     zero_probes.probes.clear();
     zero_probes.fluid_bindings.clear();
     zero_probes.world_bindings.clear();
-    zero_probes.tiles.clear();
+    zero_probes.water.colour.clear();
+    zero_probes.water.distances.clear();
+    zero_probes.world = ReflectionProbeClassTiles::EMPTY;
+    zero_probes.water_pool_bound = 0;
+    zero_probes.world_pool_bound = 0;
+    zero_probes.relation = ReflectionProbeRelation::default();
     assert!(refusal(&zero_probes).contains("no probes"));
 
     let mut border = section();
@@ -335,24 +674,38 @@ fn malformed_headers_are_refused() {
     assert!(refusal(&border).contains("tile border 0"));
 
     let mut dimension = section();
-    dimension.tile_dimension = 130;
-    assert!(refusal(&dimension).contains("tile dimension 130"));
+    dimension.water.tile_dimension = 130;
+    assert!(refusal(&dimension).contains("water tile dimension 130"));
+
+    let mut world_dimension = section();
+    world_dimension.world.tile_dimension = 0;
+    assert!(
+        refusal(&world_dimension).contains("world tile dimension 0"),
+        "{}",
+        refusal(&world_dimension)
+    );
 
     let mut format = section();
     format.atlas_format = 9;
     assert!(refusal(&format).contains("unknown atlas format 9"));
 
+    let mut negative = section();
+    negative.reflection_distance = -1.0;
+    assert!(refusal(&negative).contains("reflection distance -1 is negative"));
+
+    let mut nan = section();
+    nan.reflection_distance = f32::NAN;
+    assert!(refusal(&nan).contains("reflection distance is not finite"));
+
     let mut bytes = section().to_bytes();
-    // K sits after version, dimension, border, atlas format, colour mip count
-    // and distance format.
+    // K sits after version, water dimension, border, atlas format, water
+    // colour mip count and distance format.
     bytes[22..26].copy_from_slice(&5u32.to_le_bytes());
     let message = ReflectionProbesSection::from_bytes(&bytes)
         .expect_err("another K is refused")
         .to_string();
     assert!(message.contains("5 lights × 6 lobes"), "{message}");
 
-    // A version-2 five-lobe count is refused by the version first; with the
-    // version current, by the lobe count.
     let mut bytes = section().to_bytes();
     bytes[26..30].copy_from_slice(&5u32.to_le_bytes());
     let message = ReflectionProbesSection::from_bytes(&bytes)
@@ -363,14 +716,6 @@ fn malformed_headers_are_refused() {
 
 #[test]
 fn malformed_probes_are_refused() {
-    let mut layer = section();
-    layer.probes[1].layer = 1;
-    assert!(refusal(&layer).contains("probe 1 reuses layer 1"));
-
-    let mut past = section();
-    past.probes[0].layer = 2;
-    assert!(refusal(&past).contains("layer 2 is past the 2 layers"));
-
     let mut outside = section();
     outside.probes[0].capture_point[1] = -1.5;
     assert!(refusal(&outside).contains("capture point lies outside its box"));
@@ -390,7 +735,7 @@ fn malformed_probes_are_refused() {
 
 // Two used entries naming one light would count its change twice in the
 // ratio. The same light in two probes is ordinary: the fixture names lights
-// 3 and 0 in both.
+// 3 and 0 in every probe.
 #[test]
 fn a_light_named_twice_in_one_probe_is_refused() {
     let mut twice = section();
@@ -410,30 +755,23 @@ fn a_light_named_twice_in_one_probe_is_refused() {
 }
 
 #[test]
-fn distance_tiles_round_trip_beside_the_colour_tiles() {
+fn distance_tiles_round_trip_beside_each_classs_colour_tiles() {
     let mut section = section();
-    let texels = (REFLECTION_PROBE_TILE_DIMENSION * REFLECTION_PROBE_TILE_DIMENSION) as usize;
+    let texels = |edge: u32| (edge * edge) as usize;
     // f16 bits from 0 (no surface) up through ordinary positive values.
-    section.distances = (0..2 * texels)
+    section.water.distances = (0..2 * texels(128))
         .flat_map(|i| ((i % 0x3C00) as u16).to_le_bytes())
+        .collect();
+    section.world.distances = (0..2 * texels(WORLD_EDGE))
+        .flat_map(|i| ((i % 0x3000) as u16).to_le_bytes())
         .collect();
     let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
         .expect("a section with distances decodes");
     assert_eq!(decoded, section);
     assert_eq!(
-        decoded.distance_tile(1),
-        &section.distances[2 * texels..4 * texels]
+        decoded.distance_tile(ReflectionProbeClass::World, 1),
+        &section.world.distances[2 * texels(WORLD_EDGE)..4 * texels(WORLD_EDGE)]
     );
-}
-
-#[test]
-fn a_version_one_section_is_refused() {
-    let mut bytes = section().to_bytes();
-    bytes[0..2].copy_from_slice(&1u16.to_le_bytes());
-    let message = ReflectionProbesSection::from_bytes(&bytes)
-        .expect_err("version 1 predates distance tiles")
-        .to_string();
-    assert!(message.contains("version 1, expected 3"), "{message}");
 }
 
 #[test]
@@ -443,238 +781,81 @@ fn malformed_distance_payloads_are_refused() {
     assert!(refusal(&format).contains("unknown distance format 7"));
 
     let mut negative = section();
-    negative.distances[2..4].copy_from_slice(&0xBC00u16.to_le_bytes());
-    assert!(refusal(&negative).contains("negative or non-finite value at texel 1"));
+    negative.water.distances[2..4].copy_from_slice(&0xBC00u16.to_le_bytes());
+    assert!(
+        refusal(&negative)
+            .contains("water distance region holds a negative or non-finite value at texel 1")
+    );
 
     let mut infinite = section();
-    infinite.distances[0..2].copy_from_slice(&0x7C00u16.to_le_bytes());
-    assert!(refusal(&infinite).contains("negative or non-finite value at texel 0"));
-
-    let mut short = section().to_bytes();
-    short.truncate(short.len() - 2);
-    let message = ReflectionProbesSection::from_bytes(&short)
-        .expect_err("a short distance payload is refused")
-        .to_string();
+    infinite.world.distances[0..2].copy_from_slice(&0x7C00u16.to_le_bytes());
     assert!(
-        message.contains("ReflectionProbesTruncated: truncated distance payload"),
-        "{message}"
+        refusal(&infinite)
+            .contains("world distance region holds a negative or non-finite value at texel 0")
     );
-}
-
-#[test]
-fn a_tile_payload_of_the_wrong_length_is_refused() {
-    // Cut inside the colour tiles, ahead of the distance payload.
-    let full = section();
-    let mut short = full.to_bytes();
-    short.truncate(short.len() - full.distances.len() - 1);
-    let message = ReflectionProbesSection::from_bytes(&short)
-        .expect_err("short payload is refused")
-        .to_string();
-    assert!(
-        message.contains("ReflectionProbesTruncated: truncated tile payload"),
-        "{message}"
-    );
-
-    let mut long = section().to_bytes();
-    long.push(0);
-    let message = ReflectionProbesSection::from_bytes(&long)
-        .expect_err("trailing bytes are refused")
-        .to_string();
-    assert!(message.contains("trailing bytes"), "{message}");
-}
-
-// Constant assertion: the cap fits the portable array-layer floor. The share
-// table's GPU layout lives with the fluid pass in render-cpu
-// (`fluid_surface::reflection`), which asserts its real size at this cap fits
-// one 64 KiB uniform binding.
-const _: () = assert!(MAX_REFLECTION_PROBES <= 256);
-
-fn unit(v: [f32; 3]) -> [f32; 3] {
-    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    v.map(|c| c / len)
-}
-
-#[test]
-fn lobe_weights_sum_to_one_and_peak_on_their_axes() {
-    let axes = [
-        [0.0, 1.0, 0.0],
-        [1.0, 0.0, 0.0],
-        [-1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0],
-        [0.0, 0.0, -1.0],
-        [0.0, -1.0, 0.0],
-    ];
-    for (lobe, axis) in axes.iter().enumerate() {
-        let weights = reflection_probe_lobe_weights(*axis);
-        for (other, w) in weights.iter().enumerate() {
-            let expected = if other == lobe { 1.0 } else { 0.0 };
-            assert!((w - expected).abs() < 1e-6, "lobe {lobe}: {weights:?}");
-        }
-    }
-    for step in 0..2000 {
-        let t = step as f32 * 0.0137;
-        let d = unit([t.sin() * 1.3, (t * 0.7).cos(), (t * 1.9).sin() - 0.2]);
-        let weights = reflection_probe_lobe_weights(d);
-        let sum: f32 = weights.iter().sum();
-        assert!((sum - 1.0).abs() < 1e-6, "{d:?}: {weights:?}");
-        assert!(
-            weights.iter().all(|w| (0.0..=1.0).contains(w)),
-            "{weights:?}"
-        );
-    }
-}
-
-/// Half weight 45° off an axis: the pinned exponent is 2.
-#[test]
-fn lobe_weights_split_evenly_between_neighbouring_axes() {
-    let w = reflection_probe_lobe_weights(unit([1.0, 1.0, 0.0]));
-    assert!(
-        (w[0] - 0.5).abs() < 1e-6 && (w[1] - 0.5).abs() < 1e-6,
-        "{w:?}"
-    );
-}
-
-#[test]
-fn straight_down_is_the_down_lobe_alone_and_its_neighbours_agree() {
-    let down = reflection_probe_lobe_weights([0.0, -1.0, 0.0]);
-    assert_eq!(down, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
-    // Continuity at the pole: a direction a hair off straight down reads
-    // almost the same weights, whichever way it leans.
-    for lean in [[1e-3, 0.0], [-1e-3, 0.0], [0.0, 1e-3], [7e-4, -7e-4]] {
-        let near = reflection_probe_lobe_weights(unit([lean[0], -1.0, lean[1]]));
-        for (a, b) in near.iter().zip(&down) {
-            assert!((a - b).abs() < 1e-5, "{near:?}");
-        }
-    }
-}
-
-/// P7's premise: adjacent directions read adjacent weights everywhere,
-/// across every lobe edge and the horizon.
-#[test]
-fn lobe_weights_are_continuous_across_lobe_edges() {
-    let step = 1e-3f32;
-    for i in 0..4000 {
-        let theta = i as f32 * std::f32::consts::TAU / 4000.0;
-        for elevation in [-0.9f32, -0.3, 0.0, 0.2, 0.7, 1.4] {
-            let at = |t: f32, e: f32| [e.cos() * t.cos(), e.sin(), e.cos() * t.sin()];
-            let a = reflection_probe_lobe_weights(at(theta, elevation));
-            let b = reflection_probe_lobe_weights(at(theta + step, elevation));
-            let c = reflection_probe_lobe_weights(at(theta, elevation + step));
-            for lobe in 0..REFLECTION_PROBE_LOBE_COUNT {
-                assert!(
-                    (a[lobe] - b[lobe]).abs() < 4.0 * step,
-                    "{theta} {elevation}"
-                );
-                assert!(
-                    (a[lobe] - c[lobe]).abs() < 4.0 * step,
-                    "{theta} {elevation}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn lobe_weights_never_return_nan() {
-    for d in [[0.0; 3], [f32::NAN; 3], [f32::INFINITY, 0.0, 0.0]] {
-        let w = reflection_probe_lobe_weights(d);
-        assert!(w.iter().all(|v| v.is_finite()), "{d:?}: {w:?}");
-        assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6, "{d:?}: {w:?}");
-    }
-}
-
-/// The five-lobe weights version 2 compiled water against, kept only as the
-/// oracle the six-lobe form must equal above the horizon.
-fn five_lobe_weights(direction: [f32; 3]) -> [f32; 5] {
-    let [x, y, z] = direction;
-    let pos = |v: f32| {
-        let c = v.max(0.0);
-        c * c
-    };
-    let down = pos(-y) * 0.25;
-    let weights = [
-        pos(y),
-        pos(x) + down,
-        pos(-x) + down,
-        pos(z) + down,
-        pos(-z) + down,
-    ];
-    let sum: f32 = weights.iter().sum();
-    if !(sum.is_finite() && sum > 0.0) {
-        return [1.0, 0.0, 0.0, 0.0, 0.0];
-    }
-    weights.map(|w| w / sum)
-}
-
-fn unit_direction() -> impl Strategy<Value = [f32; 3]> {
-    (-1.0f32..1.0, -1.0f32..1.0, -1.0f32..1.0)
-        .prop_filter("away from the origin", |(x, y, z)| {
-            x * x + y * y + z * z > 1.0e-4
-        })
-        .prop_map(|(x, y, z)| unit([x, y, z]))
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(4096))]
-
-    // The six clamped squares of a unit direction sum to 1.
-    #[test]
-    fn six_lobe_weights_sum_to_one_for_any_unit_direction(d in unit_direction()) {
-        let weights = reflection_probe_lobe_weights(d);
-        let sum: f32 = weights.iter().sum();
-        prop_assert!((sum - 1.0).abs() < 1e-6, "{d:?}: {weights:?}");
-        prop_assert!(weights.iter().all(|w| (0.0..=1.0).contains(w)), "{weights:?}");
-    }
-
-    // Water parity: above the horizon (y ≥ 0, ±0 included) the first
-    // five weights are the five-lobe function's bit for bit and −Y is 0.
-    #[test]
-    fn six_lobe_weights_equal_the_five_lobe_weights_above_the_horizon(
-        d in unit_direction(),
-        negative_zero in any::<bool>(),
-    ) {
-        let mut d = [d[0], d[1].abs(), d[2]];
-        if d[1] == 0.0 && negative_zero {
-            d[1] = -0.0;
-        }
-        let six = reflection_probe_lobe_weights(d);
-        let five = five_lobe_weights(d);
-        for lobe in 0..5 {
-            prop_assert_eq!(six[lobe].to_bits(), five[lobe].to_bits(), "{:?}", d);
-        }
-        prop_assert_eq!(six[5].to_bits(), 0.0f32.to_bits(), "{:?}", d);
-    }
-}
-
-#[test]
-fn six_lobe_weights_equal_the_five_lobe_weights_on_the_horizon_and_axes() {
-    for d in [
-        [1.0, 0.0, 0.0],
-        [0.0, 0.0, -1.0],
-        [0.0, 1.0, 0.0],
-        [1.0, -0.0, 0.0],
-        unit([1.0, 0.0, 1.0]),
-        [0.0, 0.0, 0.0],
-    ] {
-        let six = reflection_probe_lobe_weights(d);
-        assert_eq!(&six[..5], &five_lobe_weights(d)[..], "{d:?}");
-        assert_eq!(six[5], 0.0, "{d:?}");
-    }
 }
 
 // The authored tile size does not move this: polished glossy faces read mip 1
 // at the least, so they sharpen as the tile grows. Changing it changes every
-// glossy face's blur at every tile size. The pin is exact on purpose, so the
-// comparison is on bits.
+// glossy face's blur at every tile size, and the world-face class's edge. The
+// pin is exact on purpose, so the comparison is on bits.
 #[test]
 fn min_blur_mip_holds_its_pinned_value() {
     assert_eq!(REFLECTION_PROBE_MIN_BLUR_MIP.to_bits(), 1.0f32.to_bits());
+    assert_eq!(REFLECTION_PROBE_WORLD_FIRST_MIP, 1);
 }
 
-// The authored tile size does not move this either: probe streaming, not the
-// tile size, lifts the per-level cap. Changing it resizes the probe array
-// layer count every level binds.
+// Owner ruling, 2026-12-09: 24 m "for the start", fading over 18–24 m. The
+// compiler writes the distance into the header; the runtime reads it there.
 #[test]
-fn probe_cap_holds_its_pinned_value() {
-    assert_eq!(MAX_REFLECTION_PROBES, 256);
+fn reflection_distance_holds_its_pinned_value() {
+    assert_eq!(REFLECTION_DISTANCE_METRES.to_bits(), 24.0f32.to_bits());
+    assert_eq!(
+        REFLECTION_DISTANCE_METRES * REFLECTION_DISTANCE_FADE_START_FRACTION,
+        18.0
+    );
+}
+
+// A level may hold any number of probes: streaming serves a class past its
+// pool's slot ceiling, so the decoder bounds neither the probe count by the
+// old level cap nor a class's tiles by its ceiling.
+#[test]
+fn more_probes_than_the_level_cap_and_each_ceiling_decode() {
+    let water = WATER_PROBE_CEILING + 1;
+    let world = WORLD_PROBE_CEILING + 1;
+    assert!(water + world > LEVEL_PROBE_CAP);
+    let probes: Vec<ReflectionProbeRecord> = (0..water)
+        .map(|i| probe(1, i as u32, REFLECTION_PROBE_NO_TILE))
+        .chain((0..world).map(|i| probe(0, REFLECTION_PROBE_NO_TILE, i as u32)))
+        .collect();
+    let section = ReflectionProbesSection {
+        water: class_tiles(4, 1, water, 0),
+        world: class_tiles(4, 1, world, 3),
+        water_pool_bound: 3,
+        world_pool_bound: 5,
+        fluid_bindings: (0..water as u32)
+            .map(|probe| ReflectionProbeFluidBinding {
+                volume: 0,
+                face: probe,
+                probe,
+            })
+            .collect(),
+        world_bindings: (0..world as u32)
+            .map(|i| ReflectionProbeWorldBinding {
+                face: i,
+                probe: water as u32 + i,
+            })
+            .collect(),
+        relation: ReflectionProbeRelation {
+            offsets: (0..=(water + world) as u32).collect(),
+            cells: vec![0; water + world],
+        },
+        probes,
+        ..section()
+    };
+    let decoded = ReflectionProbesSection::from_bytes(&section.to_bytes())
+        .expect("a section past the level cap and both ceilings decodes");
+    assert_eq!(decoded.probes.len(), water + world);
+    assert_eq!(decoded.tile_count(ReflectionProbeClass::Water), water);
+    assert_eq!(decoded.tile_count(ReflectionProbeClass::World), world);
 }

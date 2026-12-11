@@ -298,18 +298,19 @@ struct FluidReflectionSample {
 };
 
 // The search runs first and ends; only its lookup and weight reach the colour
-// tap and the sums blend. The layer comes from the face's probe index alone,
-// and the distance taps read that same layer; the lookup picks only the texel
-// and the share. A mirrored ray at the horizon is lifted above it first.
+// tap and the sums blend. The slot comes from the face's probe index alone (a
+// water slot is its array layer), and the distance taps read that same slot;
+// the lookup picks only the texel and the share. A mirrored ray at the
+// horizon is lifted above it first.
 fn fluid_reflection_sample(probe: u32, world_position: vec3<f32>, view: vec3<f32>,
                            outward: vec3<f32>) -> FluidReflectionSample {
     let ray = fluid_reflection_above_horizon(fluid_reflection_mirror(view, outward));
-    let layer = fluid_probes.probes[probe].layer;
+    let slot = fluid_probes.probes[probe].slot;
     let search = fluid_reflection_search(world_position, ray, fluid_probes.probes[probe].box_min,
         fluid_probes.probes[probe].box_max, fluid_probes.probes[probe].capture_point,
-        fluid_probes.tile.xy, layer);
+        fluid_probes.tile.xy, slot);
     let uv = fluid_reflection_tile_uv(search.lookup, fluid_probes.tile.x, fluid_probes.tile.y);
-    let capture = textureSampleLevel(fluid_probe_array, sh_atlas_sampler, uv, layer, 0.0).rgb;
+    let capture = textureSampleLevel(fluid_probe_array, sh_atlas_sampler, uv, slot, 0.0).rgb;
     return FluidReflectionSample(
         capture * fluid_reflection_ratio_from_up_sums(probe, search.lookup), search.weight);
 }

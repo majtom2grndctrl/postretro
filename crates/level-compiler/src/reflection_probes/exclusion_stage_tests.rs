@@ -128,7 +128,8 @@ fn placed_probes_are_identical_with_the_filter_on_and_off() {
                     p.box_min,
                     p.box_max,
                     p.capture_point,
-                    p.layer,
+                    p.water_tile,
+                    p.world_tile,
                 )
             })
             .collect();
@@ -140,8 +141,11 @@ fn placed_probes_are_identical_with_the_filter_on_and_off() {
         (record.box_min, record.box_max, record.capture_point),
         (with.box_min, with.box_max, with.capture_point)
     );
-    assert_ne!(filtered.tiles, unfiltered.tiles, "the filter is on");
-    assert_ne!(filtered.distances, unfiltered.distances);
+    assert_ne!(
+        filtered.water.colour, unfiltered.water.colour,
+        "the filter is on"
+    );
+    assert_ne!(filtered.water.distances, unfiltered.water.distances);
 }
 
 // A level whose brushes are all at least every probe's threshold excludes

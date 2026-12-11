@@ -76,15 +76,22 @@ struct FluidProbe {
     box_max: vec3<f32>,
     _pad1: u32,
     capture_point: vec3<f32>,
-    layer: u32,
+    slot: u32,
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
     tile: vec4<u32>,
+    // The world-face class's reflection distance and fade start; 0 for
+    // water. Unread here.
+    reach: vec4<f32>,
     probes: array<FluidProbe, 256>,
 };
-// Read for the box and capture point the pixel style's cell point is held to.
+// Read for the box and capture point the pixel style's cell point is held to,
+// indexed by water slot.
 @group(3) @binding(2) var<uniform> fluid_probes: FluidProbeTable;
+// The water pool's level-id → slot map, read by vs_reflection alone, as the
+// fluid pass's vertex stage reads it.
+@group(3) @binding(5) var<storage, read> reflection_probe_slots: array<ReflectionProbeSlotEntry>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -114,7 +121,7 @@ fn vs_reflection(in: VertexInput, @builtin(instance_index) slot: u32) -> Reflect
     out.world_normal = in.normal;
     out.world_position = in.position;
     out.slot = slot;
-    out.probe = in.probe;
+    out.probe = reflection_probe_slot(in.probe);
     return out;
 }
 

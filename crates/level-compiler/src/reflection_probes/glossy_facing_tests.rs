@@ -1,4 +1,4 @@
-// Glossy world faces of every facing behind `--glossy-reflections`: derived and authored probes on walls, ceilings and slopes, their captures and shares.
+// Glossy world faces of every facing, on unless `--no-glossy-reflections`: derived and authored probes on walls, ceilings and slopes, their captures and shares.
 // See: context/lib/resource_management.md §5.1, §5.4 · testing_guide.md §3
 
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ use postretro_test_log_capture::LogCapture;
 use super::authored::BOX_PROBE_WARNING;
 use super::reflection_probes_test_fixtures::{GeometryBuilder, rect};
 use super::tests::{
-    Extras, LitFloorRoom, descriptor, pool, tile_texel, uniform_block, with_inputs,
+    Extras, LitFloorRoom, descriptor, pool, probe_class, tile_texel, uniform_block, with_inputs,
 };
 use super::*;
 use crate::bc6h::f16_bits_to_f32;
@@ -197,7 +197,7 @@ fn place(room: &LitFloorRoom, water: &EnvironmentVolumesSection) -> Vec<PlacedPr
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            MAX_REFLECTION_PROBES,
+            &super::placement::ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
         )
         .unwrap()
     })
@@ -534,8 +534,8 @@ fn in_one_box_a_pool_reflects_a_glossy_wall_and_the_wall_shows_the_pools_bed() {
     let toward_water = Vec3::new(0.3, 0.5, 0.2) - wall_capture;
     let bed = tile_texel(&section, wall_layer, toward_water);
     assert!(bed.x > 4.0 * bed.y, "the wall shows the red bed: {bed}");
-    let distances = distance_texels(&section, wall_layer);
-    let w = reflection_distance_sample(&distances, section.tile_dimension, tile_uv(toward_water));
+    let (distances, edge) = distance_texels(&section, wall_layer);
+    let w = reflection_distance_sample(&distances, edge, tile_uv(toward_water, edge));
     let l1 = toward_water.abs().element_sum();
     assert!(
         l1 * w < 0.95,
@@ -711,26 +711,23 @@ fn a_face_the_capture_point_lies_behind_binds_nothing_and_the_warning_names_it()
     logs.assert_logged_once(LogLevel::Warn, "is not in front of glossy world face 1");
 }
 
-/// One probe's decoded distance tile.
-fn distance_texels(section: &ReflectionProbesSection, layer: usize) -> Vec<f32> {
-    section
-        .distance_tile(layer)
+/// Probe `probe`'s decoded distance tile in its class ([`probe_class`]), as
+/// the runtime reads it, with that tile's edge.
+fn distance_texels(section: &ReflectionProbesSection, probe: usize) -> (Vec<f32>, u32) {
+    let (class, tile) = probe_class(section, probe);
+    let texels = section
+        .distance_tile(class, tile)
         .as_chunks::<2>()
         .0
         .iter()
         .map(|bits| f16_bits_to_f32(u16::from_le_bytes(*bits)))
-        .collect()
+        .collect();
+    (texels, section.class_tiles(class).tile_dimension)
 }
 
-fn tile_uv(direction: Vec3) -> glam::Vec2 {
-    use postretro_level_format::reflection_probes::{
-        REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION,
-    };
-    reflection_tile_uv(
-        direction,
-        REFLECTION_PROBE_TILE_DIMENSION,
-        REFLECTION_PROBE_TILE_BORDER,
-    )
+fn tile_uv(direction: Vec3, edge: u32) -> glam::Vec2 {
+    use postretro_level_format::reflection_probes::REFLECTION_PROBE_TILE_BORDER;
+    reflection_tile_uv(direction, edge, REFLECTION_PROBE_TILE_BORDER)
 }
 
 /// Points of the west wall rectangle `(z0, y0, z1, y1)` at x = −3: a 24 × 24
@@ -752,14 +749,14 @@ fn wall_samples([z0, y0, z1, y1]: [f32; 4]) -> Vec<Vec3> {
 fn wall_shadowed(section: &ReflectionProbesSection, points: &[Vec3]) -> Vec<Vec3> {
     let layer = section.world_bindings[0].probe as usize;
     let capture = Vec3::from(section.probes[layer].capture_point);
-    let texels = distance_texels(section, layer);
+    let (texels, edge) = distance_texels(section, layer);
     points
         .iter()
         .copied()
         .filter(|&point| {
             let offset = point - capture;
             let level = Vec3::new(offset.x.max(0.0), offset.y, offset.z);
-            let w = reflection_distance_sample(&texels, section.tile_dimension, tile_uv(level));
+            let w = reflection_distance_sample(&texels, edge, tile_uv(level, edge));
             level.abs().element_sum() * w - 1.0 >= 0.0
         })
         .collect()

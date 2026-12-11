@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::geometry::GeometrySection;
-use postretro_level_format::reflection_probes::{MAX_REFLECTION_PROBES, ReflectionProbesSection};
+use postretro_level_format::reflection_probes::{LEVEL_PROBE_CAP, ReflectionProbesSection};
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
@@ -88,18 +88,23 @@ fn read_level(path: &Path) -> Result<CompiledLevel, String> {
 /// version 2's header holds it at a fixed offset, so it is peeked there
 /// rather than decoded; the current version decodes in full.
 fn id54_probe_count(bytes: &[u8]) -> Result<usize, String> {
-    /// Version 2: u16 version, then tile dimension, border, atlas format,
-    /// distance format, K and lobe count as u32, then the probe count.
-    const V2_PROBE_COUNT_OFFSET: usize = 2 + 4 * 6;
+    // Version 2: u16 version, then tile dimension, border, atlas format,
+    // distance format, K and lobe count as u32, then the probe count.
+    // Version 3 adds the colour mip count before the distance format.
+    let count_offset = |version: u16| match version {
+        2 => Some(2 + 4 * 6),
+        3 => Some(2 + 4 * 7),
+        _ => None,
+    };
     let version = bytes
         .get(..2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .ok_or("id 54 unreadable: no version")?;
-    if version == 2 {
+    if let Some(offset) = count_offset(version) {
         return bytes
-            .get(V2_PROBE_COUNT_OFFSET..V2_PROBE_COUNT_OFFSET + 4)
+            .get(offset..offset + 4)
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
-            .ok_or_else(|| "id 54 version 2 unreadable: truncated header".to_string());
+            .ok_or_else(|| format!("id 54 version {version} unreadable: truncated header"));
     }
     ReflectionProbesSection::from_bytes(bytes)
         .map(|section| section.probes.len())
@@ -172,10 +177,10 @@ fn report_row(path: &Path, loader: &str, census: &GlossyCensus, water: &Result<u
         Err(error) => (error.clone(), None),
     };
     let verdict = match total {
-        Some(total) if total <= MAX_REFLECTION_PROBES => {
-            format!("{total} ≤ {MAX_REFLECTION_PROBES}")
+        Some(total) if total <= LEVEL_PROBE_CAP => {
+            format!("{total} ≤ {LEVEL_PROBE_CAP}")
         }
-        Some(total) => format!("{total} > {MAX_REFLECTION_PROBES} (past the cap)"),
+        Some(total) => format!("{total} > {LEVEL_PROBE_CAP} (past the cap)"),
         None => "unknown".to_string(),
     };
     println!(
@@ -269,36 +274,49 @@ fn glossy_probe_census_of_compiled_levels_reports_estimates_against_the_cap() {
     );
 }
 
-// The census reads past compiles: a version-2 id 54 still reports its probe
-// count by its header, and the current version decodes.
+// The census reads past compiles: a version-2 or version-3 id 54 still
+// reports its probe count by its header, and the current version decodes.
 #[test]
-fn the_census_reads_the_probe_count_of_a_version_two_or_current_id_54() {
+fn the_census_reads_the_probe_count_of_a_past_or_current_id_54() {
     use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
     use postretro_level_format::reflection_probes::{
-        REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, ReflectionProbeLightShare, ReflectionProbeRecord,
-        reflection_probe_zero_distances,
+        REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        REFLECTION_PROBE_NO_TILE, ReflectionProbeClassTiles, ReflectionProbeLightShare,
+        ReflectionProbeRecord, ReflectionProbeRelation,
     };
-    let probe = |layer: u32| ReflectionProbeRecord {
+    let probe = ReflectionProbeRecord {
         source_entity: 0,
         box_min: [0.0; 3],
         box_max: [1.0; 3],
         capture_point: [0.5; 3],
-        layer,
+        water_tile: REFLECTION_PROBE_NO_TILE,
+        world_tile: REFLECTION_PROBE_NO_TILE,
         lights: [ReflectionProbeLightShare::UNUSED; 4],
     };
     let current = ReflectionProbesSection {
-        tile_dimension: 4,
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_RGBA16F,
-        colour_mip_count: 1,
-        probes: vec![probe(0), probe(1), probe(2)],
+        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        water: ReflectionProbeClassTiles::EMPTY,
+        world: ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
+        probes: vec![probe; 3],
         fluid_bindings: Vec::new(),
         world_bindings: Vec::new(),
-        tiles: vec![0; 3 * 4 * 4 * 8],
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(3, 4),
+        relation: ReflectionProbeRelation::default(),
     };
     assert_eq!(id54_probe_count(&current.to_bytes()), Ok(3));
+
+    // Version 3's header: version, seven u32 fields, then the probe count.
+    let mut version_three = 3u16.to_le_bytes().to_vec();
+    version_three.extend(
+        [128u32, 1, 0, 1, 0, 4, 6, 41]
+            .iter()
+            .flat_map(|v| v.to_le_bytes()),
+    );
+    assert_eq!(id54_probe_count(&version_three), Ok(41));
 
     // Version 2's header: version, six u32 fields, then the probe count.
     let mut version_two = 2u16.to_le_bytes().to_vec();
@@ -310,8 +328,8 @@ fn the_census_reads_the_probe_count_of_a_version_two_or_current_id_54() {
     assert_eq!(id54_probe_count(&version_two), Ok(37));
     assert!(id54_probe_count(&version_two[..20]).is_err());
 
-    let mut version_four = current.to_bytes();
-    version_four[0..2].copy_from_slice(&4u16.to_le_bytes());
-    let error = id54_probe_count(&version_four).expect_err("an unknown version is unreadable");
+    let mut version_five = current.to_bytes();
+    version_five[0..2].copy_from_slice(&5u16.to_le_bytes());
+    let error = id54_probe_count(&version_five).expect_err("an unknown version is unreadable");
     assert!(error.contains("ReflectionProbesVersionMismatch"), "{error}");
 }

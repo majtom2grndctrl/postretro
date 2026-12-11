@@ -96,28 +96,41 @@ fn overlay_vertex_stage_repeats_forwards_invariant_clip_position() {
             "oct_encode_unquantized"
         ))
     );
+    // The row structs are water's; the table and sums are the sums pass's,
+    // storage sized to the world pool.
     let fluid = include_str!("../shaders/fluid_surface.wgsl");
-    for name in [
-        "FluidProbeLight",
-        "FluidProbe",
-        "FluidProbeTable",
-        "FluidProbeSums",
-    ] {
+    for name in ["FluidProbeLight", "FluidProbe"] {
         assert_eq!(
             wgsl_struct(OVERLAY_WGSL, name),
             wgsl_struct(fluid, name),
             "{name} matches the fluid shader's"
         );
     }
+    let sums = squashed(include_str!("../shaders/fluid_reflection_sums.wgsl"));
+    for (name, declared) in [
+        (
+            "FluidProbeTable",
+            "structFluidProbeTable{tile:vec4<u32>,reach:vec4<f32>,probes:array<FluidProbe>,};",
+        ),
+        (
+            "FluidProbeSums",
+            "structFluidProbeSums{lobes:array<vec4<f32>>,};",
+        ),
+    ] {
+        assert_eq!(squashed(&wgsl_struct(OVERLAY_WGSL, name)), declared);
+        assert!(sums.contains(declared), "{name} matches the sums pass's");
+    }
 }
 
 // Source gate: forward's layout and budget stay
 // untouched, and the overlay's layout refuses every lighting binding: it
 // binds the shared camera group, forward's material group (read for albedo
-// and the specular slot only), and two groups of its own, textures, uniforms
-// and samplers only — no SH, lightmap, animated-weight, shadowmask,
-// shadow-pool, dynamic light, emissive or emissive-volume, or SDF binding, no
-// storage buffer (rendering_pipeline.md §10; brief IP fences).
+// and the specular slot only), and two groups of its own — no SH, lightmap,
+// animated-weight, shadowmask, shadow-pool, dynamic light, emissive or
+// emissive-volume, or SDF binding (rendering_pipeline.md §10; brief IP
+// fences). Its only storage is the world probe pool's: the table and sums
+// sized to the pool, read by the fragment, and the slot map, read by the
+// vertex stage; all read-only.
 #[test]
 fn overlay_layout_binds_only_its_probe_records_and_static_diffuse() {
     assert_eq!(GLOSSY_OVERLAY_BIND_GROUP_COUNT, 4);
@@ -182,12 +195,37 @@ fn overlay_layout_binds_only_its_probe_records_and_static_diffuse() {
             "the overlay declares group {group}"
         );
     }
-    assert!(!groups.contains("var<storage"), "no storage binding");
+    assert_eq!(
+        groups.matches("var<storage").count(),
+        3,
+        "the world pool's table, sums and slot map, and no other storage"
+    );
+    assert_eq!(
+        groups.matches("var<storage,read>").count(),
+        3,
+        "every storage binding read-only"
+    );
     assert!(
         !groups.contains("textureStore"),
         "the overlay writes no tile"
     );
-    for entry in glossy_overlay_probe_layout_entries()
+    let [colour, table, distance, sums, slots] = glossy_overlay_probe_layout_entries();
+    let read_only_storage = |entry: &wgpu::BindGroupLayoutEntry| {
+        matches!(
+            entry.ty,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                ..
+            }
+        )
+    };
+    for entry in [&table, &sums] {
+        assert_eq!(entry.visibility, wgpu::ShaderStages::FRAGMENT);
+        assert!(read_only_storage(entry), "{entry:?}");
+    }
+    assert_eq!(slots.visibility, wgpu::ShaderStages::VERTEX);
+    assert!(read_only_storage(&slots));
+    for entry in [colour, distance]
         .iter()
         .chain(&glossy_overlay_inputs_layout_entries())
     {
@@ -232,15 +270,18 @@ fn overlay_reads_its_probe_from_the_binding_and_lights_through_the_sums() {
     ));
     assert_eq!(term.matches("glossy_overlay_sample(").count(), 1);
     assert!(!squashed(OVERLAY_WGSL).contains("fluid_reflection_sample("));
-    assert!(squashed(wgsl_function(OVERLAY_WGSL, "vs_main")).contains("out.probe=in.probe;"));
+    assert!(
+        squashed(wgsl_function(OVERLAY_WGSL, "vs_main"))
+            .contains("out.probe=reflection_probe_slot(in.probe);")
+    );
     let water = squashed(wgsl_function(
         include_str!("../shaders/fluid_reflection.wgsl"),
         "fluid_reflection_sample",
     ));
     let sample = squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_sample"));
-    assert!(sample.contains("letlayer=fluid_probes.probes[probe].layer;"));
+    assert!(sample.contains("letslot=fluid_probes.probes[probe].slot;"));
     assert!(sample.contains("fluid_reflection_ratio_from_sums(probe,search.lookup)"));
-    // Water's sample up to its colour tap: the same ray, layer and search,
+    // Water's sample up to its colour tap: the same ray, slot and search,
     // statement for statement, with the ray kept in the face's hemisphere and
     // the search run about the face's axis where water floors the ray above
     // the horizon and searches up-only, so the binding and search fences
@@ -277,7 +318,7 @@ fn overlay_reads_its_probe_from_the_binding_and_lights_through_the_sums() {
         .contains("select(normal,FLUID_REFLECTION_UP,normal.y>=REFLECTION_UP_FACING_MIN_COS)")
     );
     assert!(
-        sample.contains("letcapture=glossy_overlay_probe_colour(search.lookup,layer,exponent);")
+        sample.contains("letcapture=glossy_overlay_probe_colour(search.lookup,slot,exponent);")
     );
     let composed = squashed(GLOSSY_OVERLAY_SHADER_SOURCE);
     assert!(!composed.contains("fnfluid_reflection_ratio("));
@@ -317,15 +358,16 @@ fn overlay_adds_the_weighted_reflection_minus_static_diffuse() {
          letderivatives=glossy_overlay_derivatives(in);\
          letdepth=glossy_overlay_depth(in,derivatives,march);\
          lettexel=glossy_overlay_texel(depth.uv,derivatives.ddx,derivatives.ddy);\
-         iftexel.mask<=0.0{returnvec3<f32>(0.0);}\
+         letstack=glossy_overlay_stack(in);\
+         iftexel.mask*stack<=0.0{returnvec3<f32>(0.0);}\
          letsurface=glossy_overlay_surface(in,derivatives,depth,pixel,normal_map);\
-         returnglossy_overlay_delta(in,texel,surface);}"
+         returnglossy_overlay_delta(in,texel,surface,stack);}"
     );
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_delta")),
         "fnglossy_overlay_delta(in:GlossyVertexOutput,texel:GlossyTexel,\
-         surface:GlossySurface)->vec3<f32>{\
-         letfresnel=glossy_fresnel(texel,dot(surface.view,surface.outward));\
+         surface:GlossySurface,stack:f32)->vec3<f32>{\
+         letfresnel=glossy_fresnel(texel,dot(surface.view,surface.outward))*stack;\
          letprobe=glossy_overlay_probe(in,surface,texel.exponent);\
          letd_static=glossy_overlay_static_diffuse(in.clip_position.xy);\
          ifglossy_overlay_mover_covered(d_static){returnvec3<f32>(0.0);}\
@@ -760,11 +802,11 @@ fn overlay_probe_term_mirrors_the_cpu_reference() {
         "fnglossy_overlay_sample(probe:u32,origin:vec3<f32>,view:vec3<f32>,normal:vec3<f32>,\
          axis:vec3<f32>,exponent:f32)->FluidReflectionSample{\
          letray=fluid_reflection_above_hemisphere(fluid_reflection_mirror(view,normal),axis);\
-         letlayer=fluid_probes.probes[probe].layer;\
+         letslot=fluid_probes.probes[probe].slot;\
          letsearch=fluid_reflection_search_about(origin,ray,fluid_probes.probes[probe].box_min,\
          fluid_probes.probes[probe].box_max,fluid_probes.probes[probe].capture_point,axis,\
-         fluid_probes.tile.xy,layer);\
-         letcapture=glossy_overlay_probe_colour(search.lookup,layer,exponent);\
+         fluid_probes.tile.xy,slot);\
+         letcapture=glossy_overlay_probe_colour(search.lookup,slot,exponent);\
          returnFluidReflectionSample(\
          capture*fluid_reflection_ratio_from_sums(probe,search.lookup),search.weight);}"
     );

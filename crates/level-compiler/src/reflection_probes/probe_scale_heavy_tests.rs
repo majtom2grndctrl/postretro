@@ -1,5 +1,5 @@
-// Reflection probes past the shipped cap, heavy (AC 30): with the cap raised in process, the glossy routine fixture places more than 256 probes, and its in-memory id 54 is byte-identical at one worker and at four.
-// In process through the production pipeline, the stage's output tapped before pack writes it or anything decodes it, since `from_bytes` refuses a section past the cap. `#[ignore]`d; run on demand with
+// Reflection probes past the old level cap, heavy: the glossy routine fixture has a usable id 51, so the per-cell fit at the production ceilings and reflection distance keeps all 532 probes, and its id 54 is byte-identical at one worker and at four.
+// In process through the production pipeline, the stage's output tapped before pack writes it. `#[ignore]`d; run on demand with
 // `nice -n 10 cargo test -p postretro-level-compiler --bin prl-build -j 6 -- --ignored jobs_determinism_over_cap --nocapture`
 // See: context/lib/build_pipeline.md §Compiler pipeline step 14 · resource_management.md §5
 
@@ -7,17 +7,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::{LEVEL_PROBE_CAP, ReflectionProbesSection};
 
 use super::placement_memo::PLACEMENT_STAGE;
 use super::section_tap::{TappedSection, arm_section_tap, take_section_tap};
 use crate::cache::{ProbePart, StageCache};
 
-/// The glossy routine fixture: placement derives 532 probes before the
-/// shipped cap keeps 256.
+/// The glossy routine fixture: placement derives 532 world probes, which the
+/// old level cap cut to 256.
 const MAP: &str = "stress-warren-mini-glossy";
-/// Past every probe the fixture derives, so the cap drops none.
-const RAISED_CAP: usize = 4096;
+/// Every probe placement derives: at 24 m no camera cell's world fit set
+/// passes the world-face ceiling, so the fit drops none (plan, Census).
+const PLACED: usize = 532;
+/// The fixture's worst world fit set at 24 m and maximum lead (cell 20).
+const WORLD_BOUND: u32 = 88;
 /// The first build's workers: it bakes every stage cold, and the owner's
 /// machine runs heavy work at six.
 const WARMING_WORKERS: usize = 6;
@@ -48,10 +51,8 @@ fn scratch_content(root: &Path, map: &str) -> PathBuf {
     copy
 }
 
-/// One in-process build of `map` over `<root>/cache` at `workers`, with
-/// the cap raised: the probe stage's section as it returned it, and the
-/// cache it used. The build may succeed or stop at a cap check after the
-/// stage; any other failure fails the test.
+/// One in-process build of `map` over `<root>/cache` at `workers`, glossy
+/// reflections on (the default): the probe stage's section as it returned it, and the cache it used.
 fn build(root: &Path, map: &Path, workers: usize) -> (TappedSection, StageCache) {
     let path = |name: &str| root.join(name).to_string_lossy().into_owned();
     let argv = vec![
@@ -62,12 +63,10 @@ fn build(root: &Path, map: &Path, workers: usize) -> (TappedSection, StageCache)
         path("out.prl"),
         "--cache-dir".to_owned(),
         path("cache"),
-        "--glossy-reflections".to_owned(),
         "--jobs".to_owned(),
         workers.to_string(),
     ];
-    let mut args = crate::parse_args_from(argv.into_iter()).expect("arguments parse");
-    args.reflection_probe_cap = RAISED_CAP;
+    let args = crate::parse_args_from(argv.into_iter()).expect("arguments parse");
     let cache = crate::construct_stage_cache(&args).expect("a cache directory is named");
     let reporter: Arc<dyn crate::reporter::Reporter> = Arc::new(
         crate::reporter::PlainReporter::new(Instant::now(), crate::logger::LogSink::default()),
@@ -86,11 +85,7 @@ fn build(root: &Path, map: &Path, workers: usize) -> (TappedSection, StageCache)
         .expect("the build reached the probe stage")
         .expect("the map places probes");
     if let Err(error) = result {
-        let error = format!("{error:#}");
-        assert!(
-            error.contains(&format!("{MAX_REFLECTION_PROBES}-layer cap")),
-            "the build failed, and not at a cap check: {error}"
-        );
+        panic!("the build failed: {error:#}");
     }
     (section, cache)
 }
@@ -134,10 +129,21 @@ fn jobs_determinism_over_cap() {
     let started = Instant::now();
     let (warmed_section, warmed) = build(root.path(), &map, WARMING_WORKERS);
     let warm_s = started.elapsed().as_secs_f32();
+    const { assert!(PLACED > LEVEL_PROBE_CAP) };
+    assert_eq!(
+        warmed_section.probes, PLACED,
+        "{MAP}: the fit keeps every probe placement derives"
+    );
+    let decoded = ReflectionProbesSection::from_bytes(&warmed_section.bytes)
+        .expect("a section past the old level cap decodes");
     assert!(
-        warmed_section.probes > MAX_REFLECTION_PROBES,
-        "{MAP} places {} probe(s) under the raised cap, not past {MAX_REFLECTION_PROBES}",
-        warmed_section.probes
+        !decoded.relation.is_empty(),
+        "a usable id 51 bakes the relation"
+    );
+    assert_eq!(
+        (decoded.water_pool_bound, decoded.world_pool_bound),
+        (0, WORLD_BOUND),
+        "the world bound is the census's worst world fit set at 24 m"
     );
 
     let mut sections = Vec::new();

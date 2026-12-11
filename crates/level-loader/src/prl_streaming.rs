@@ -37,6 +37,10 @@ pub(crate) enum ModeSource {
     /// SH's mode named by the caller; the lightmap's from the environment.
     /// Lets one process load a level under two SH modes and compare them.
     ShMode(ShStreamingMode),
+    /// The reflection-probe residency request named by the caller; SH's and
+    /// the lightmap's from the environment. Lets one process load a level
+    /// streamed and all-resident and compare them.
+    ProbeMode(crate::ReflectionProbeStreamingMode),
     /// Test-only injection that keeps the production ordering without
     /// process-global environment mutation, so tests stay parallel-safe.
     #[cfg(test)]
@@ -67,6 +71,23 @@ pub fn load_prl_with_sh_streaming(
     load_prl_with_modes(
         path,
         ModeSource::ShMode(sh),
+        MAX_DELTA_SECTION_BINDING_BYTES,
+        MAX_ANIMATED_BILLBOARD_DIRECT_SCATTER_SECTION_BYTES,
+        &Arc::new(LoadProgress::new()),
+    )
+}
+
+/// [`load_prl`] under reflection-probe residency request `probes` instead of
+/// `POSTRETRO_REFLECTION_PROBE_STREAMING`, so one process can load a level
+/// streamed and all-resident and compare the two. The level's own residency
+/// rule still decides (`select_reflection_probe_residency`).
+pub fn load_prl_with_reflection_probe_streaming(
+    path: &str,
+    probes: crate::ReflectionProbeStreamingMode,
+) -> Result<LevelWorld, PrlLoadError> {
+    load_prl_with_modes(
+        path,
+        ModeSource::ProbeMode(probes),
         MAX_DELTA_SECTION_BINDING_BYTES,
         MAX_ANIMATED_BILLBOARD_DIRECT_SCATTER_SECTION_BYTES,
         &Arc::new(LoadProgress::new()),
@@ -221,6 +242,10 @@ fn open_load(
             has_id50.then_some(Ok(sh)),
             lightmap_mode_for_table(&metadata, requested_lightmap_streaming_mode),
         ),
+        ModeSource::ProbeMode(_) => (
+            has_id50.then(requested_streaming_mode),
+            lightmap_mode_for_table(&metadata, requested_lightmap_streaming_mode),
+        ),
         #[cfg(test)]
         ModeSource::Injected { sh, lightmap } => (has_id50.then_some(Ok(sh)), Ok(lightmap)),
     };
@@ -231,7 +256,8 @@ fn open_load(
     );
     let lightmap_may_stream = matches!(lightmap_mode, Ok(LightmapStreamingMode::Stream))
         && table_may_stream_lightmaps(&metadata);
-    let whole_file = !sh_streams && !lightmap_may_stream;
+    let whole_file =
+        !sh_streams && !lightmap_may_stream && !table_may_stream_reflection_probes(&metadata);
     let planned = planned_section_reads(&metadata, sh_streams);
     let image_len = if whole_file { file.len()? } else { 0 };
     let table_bytes = file.read_counters().total_bytes();
@@ -274,7 +300,8 @@ fn open_load(
         whole_file,
         sh_manifest.is_none()
             && !(lightmap == LightmapStreamingMode::Stream
-                && table_may_stream_lightmaps(&metadata)),
+                && table_may_stream_lightmaps(&metadata))
+            && !table_may_stream_reflection_probes(&metadata),
         "the plan was sized for the backing the modes choose"
     );
     let container = if whole_file {
@@ -293,8 +320,14 @@ fn open_load(
     } else {
         PrlContainer::from_positional(file, metadata, sh_streams)
     };
+    let probe_mode = match modes {
+        ModeSource::ProbeMode(mode) => Some(mode),
+        _ => None,
+    };
     Ok(OpenedLoad {
-        container: container.with_progress(progress.clone(), planned),
+        container: container
+            .with_progress(progress.clone(), planned)
+            .with_probe_mode(probe_mode),
         manifests: LoadManifests {
             streaming: sh_manifest,
             id50: manifest,
@@ -380,6 +413,16 @@ pub(crate) fn lightmap_mode_for_table(
     } else {
         Ok(LightmapStreamingMode::Stream)
     }
+}
+
+/// Whether the table could stream reflection probes: id 54 beside an id 51.
+/// Whatever the requested mode (an `all-resident` request past a ceiling
+/// streams too), such a level reads through the retained file, so a streamed
+/// level's tiles stay on disk and are read positionally after load.
+fn table_may_stream_reflection_probes(metadata: &prl_format::ContainerMeta) -> bool {
+    [SectionId::ReflectionProbes, SectionId::CellResidencySet]
+        .into_iter()
+        .all(|section| metadata.find_section(section as u32).is_some())
 }
 
 fn table_may_stream_lightmaps(metadata: &prl_format::ContainerMeta) -> bool {

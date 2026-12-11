@@ -12,6 +12,11 @@ mod memory_readers_tests;
 mod mover_frame_tests;
 mod planar;
 mod prepared;
+#[cfg(test)]
+mod probe_report_tests;
+#[cfg(test)]
+mod probe_stream_heavy_tests;
+mod probes;
 mod publish;
 mod receivers;
 mod report;

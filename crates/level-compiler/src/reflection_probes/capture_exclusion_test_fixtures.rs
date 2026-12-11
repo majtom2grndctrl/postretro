@@ -175,7 +175,8 @@ pub(super) struct CaptureFixture {
     pub alpha_lights: AlphaLightsSection,
     pub chunk_list: ChunkLightListSection,
     pub weight_maps: Option<AnimatedLightWeightMapsSection>,
-    /// `prl-build --glossy-reflections`: off unless a test turns it on.
+    /// Glossy reflections: off here unless a test turns them on, as
+    /// `prl-build --no-glossy-reflections` builds; `prl-build`'s default is on.
     pub glossy_reflections: bool,
 }
 
@@ -419,7 +420,8 @@ impl CaptureFixture {
             area_glow: None,
             prm_root: self.prm_dir.path(),
             glossy_reflections: self.glossy_reflections,
-            probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
+            probe_cap: postretro_level_format::reflection_probes::LEVEL_PROBE_CAP,
+            fit: super::ProbeFitInputs::level_cap(),
             tile: super::tile::ProbeTile::DEFAULT,
         })
     }

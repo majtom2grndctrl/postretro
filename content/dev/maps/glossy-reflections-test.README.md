@@ -5,8 +5,8 @@ a glossy floor with a non-glossy pillar and a small freestanding monument
 standing on it, a glossy wall, a glossy down-facing ceiling over an animated
 `light_area` panel on the floor, and a 45° glossy ramp. A side wing south of
 it holds four small rooms that art-direct reflection through materials
-alone. Glossy placement runs only when `prl-build` is given
-`--glossy-reflections`; without it the map bakes as if no material reflected.
+alone. Glossy placement runs by default; given `--no-glossy-reflections`,
+`prl-build` bakes the map as if no material reflected.
 
 Reflectivity is art-directed per texel through `_p` and `_s`: a texel
 reflects only where its `_p` sharpness passes the reflection floor (exponent
@@ -20,7 +20,7 @@ From the workspace root:
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/glossy-reflections-test.map \
-  --glossy-reflections -o content/dev/maps/glossy-reflections-test.prl
+  -o content/dev/maps/glossy-reflections-test.prl
 cargo run -p postretro-cli -- run --install-root . maps/glossy-reflections-test.prl
 ```
 

@@ -57,6 +57,14 @@ someone holding the previous version's bundle takes.
    `defineAttack({ weapon: rifleEntity })`, importing the value from the file
    that defines the weapon. Luau takes the value `Postretro.defineEntity`
    returned the same way. See "Attack modes" in `docs/scripting-reference.md`.
+7. **Recompile your maps.** Texture sidecars (the `.prm` files in
+   `baked/materials/`) moved to format 4. The engine rejects an older sidecar
+   and draws its texture as a placeholder until it is baked again. Compiling a
+   map rebakes the sidecars it uses, and `bin/postretro dist` rebakes every
+   level and model it ships. For a model no map places, run
+   `bin/postretro bake-model-textures <scene.gltf>`. The first compile after
+   upgrading takes longer than usual, because the cached lighting bakes run
+   again.
 
 ### Added
 
@@ -115,7 +123,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
-- A manifest field the engine reads leniently (`input`, `uiImages`,
+- A map compiles to the same bytes on every OS. The compiler's trigonometry
+  and powers no longer come from the OS's maths library, which rounds some
+  results differently on Windows and macOS.- A manifest field the engine reads leniently (`input`, `uiImages`,
   `loading`, `saves`, and a map entry's `loadingTree`) is ignored, with one
   warning, when it holds more than 65,536 values in all, counting each
   reference to a shared list again. A list in one of them longer than 4096

@@ -168,7 +168,7 @@ pub(crate) fn quat_from_rotation_y(angle: f32) -> Quat {
     Quat::from_xyzw(0.0, s, 0.0, c)
 }
 
-/// `Quat::from_axis_angle(axis, angle)`, built as glam builds it: a unit`
+/// `Quat::from_axis_angle(axis, angle)`, built as glam builds it: a unit
 /// `axis` gives a unit quaternion.
 #[inline]
 pub(crate) fn quat_from_axis_angle(axis: Vec3, angle: f32) -> Quat {
@@ -227,13 +227,30 @@ mod tests {
             assert_eq!(powf(p, 2.4).to_bits(), libm::powf(p, 2.4).to_bits());
             assert_eq!(log2(p).to_bits(), libm::log2f(p).to_bits());
             assert_eq!(hypot(x, p).to_bits(), libm::hypotf(x, p).to_bits());
+            assert_eq!(tan(x).to_bits(), libm::tanf(x).to_bits());
+            assert_eq!(atan(x).to_bits(), libm::atanf(x).to_bits());
+            assert_eq!(ln(p).to_bits(), libm::logf(p).to_bits());
+            assert_eq!(cbrt(x).to_bits(), libm::cbrtf(x).to_bits());
             let xd = f64::from(x);
+            let ud = f64::from(u);
+            let pd = f64::from(p);
             assert_eq!(sin(xd).to_bits(), libm::sin(xd).to_bits());
+            assert_eq!(cos(xd).to_bits(), libm::cos(xd).to_bits());
+            let (s, c) = sin_cos(xd);
+            assert_eq!([s.to_bits(), c.to_bits()], {
+                let (s, c) = libm::sincos(xd);
+                [s.to_bits(), c.to_bits()]
+            });
+            assert_eq!(tan(xd).to_bits(), libm::tan(xd).to_bits());
+            assert_eq!(asin(ud).to_bits(), libm::asin(ud).to_bits());
+            assert_eq!(acos(ud).to_bits(), libm::acos(ud).to_bits());
+            assert_eq!(atan(xd).to_bits(), libm::atan(xd).to_bits());
             assert_eq!(atan2(xd, 1.5).to_bits(), libm::atan2(xd, 1.5).to_bits());
-            assert_eq!(
-                ln(f64::from(p)).to_bits(),
-                libm::log(f64::from(p)).to_bits()
-            );
+            assert_eq!(ln(pd).to_bits(), libm::log(pd).to_bits());
+            assert_eq!(log2(pd).to_bits(), libm::log2(pd).to_bits());
+            assert_eq!(powf(pd, 2.4).to_bits(), libm::pow(pd, 2.4).to_bits());
+            assert_eq!(hypot(xd, pd).to_bits(), libm::hypot(xd, pd).to_bits());
+            assert_eq!(cbrt(xd).to_bits(), libm::cbrt(xd).to_bits());
         }
     }
 

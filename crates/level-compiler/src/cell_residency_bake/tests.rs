@@ -269,6 +269,7 @@ fn cache_key_differs_from_pre_region_walk_key_and_pins_sampling_projection() {
     assert_eq!(super::pvs_sampling::CUBE_FACE_FOV_DEGREES, 94.0);
     assert_eq!(super::pvs_sampling::LATTICE_FRACTIONS, [0.1, 0.5, 0.9]);
     // v5: the entry lists its walk entries' keys; v6 folds the
-    // sections by digest. The key's inputs are unchanged by either.
+    // sections by digest. The key's inputs are unchanged by either. v7:
+    // the cube-face projection takes its sin/cos from `bake_math`.
     assert_eq!(super::CELL_RESIDENCY_SET_STAGE_VERSION, 7);
 }

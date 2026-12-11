@@ -342,6 +342,9 @@ fn run_headless_inner(
             use_pressed: false,
             drop_pressed: false,
             assist_held: false,
+            // No attack-mode verb in the runspec yet; headless never switches modes.
+            attack_mode_selector: Default::default(),
+            attack_mode_press: None,
         };
 
         // The post-movement closure returns the runspec's aim (origin + a

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use glam::DVec3;
 use thiserror::Error;
 
+use crate::bake_math;
 use crate::map_data::{
     DEFAULT_ANGULAR_DIAMETER_DEG, DEFAULT_LIGHT_SIZE, FalloffModel, LightType, MapLight, ShadowType,
 };
@@ -648,9 +649,9 @@ fn parse_mangle_direction(s: &str) -> Option<[f32; 3]> {
     let pitch = pitch_deg.to_radians();
     let yaw = yaw_deg.to_radians();
 
-    let qf_x = pitch.cos() * yaw.cos();
-    let qf_y = pitch.cos() * yaw.sin();
-    let qf_z = pitch.sin();
+    let qf_x = bake_math::cos(pitch) * bake_math::cos(yaw);
+    let qf_y = bake_math::cos(pitch) * bake_math::sin(yaw);
+    let qf_z = bake_math::sin(pitch);
 
     let ex = -qf_y;
     let ey = qf_z;

@@ -3,6 +3,7 @@
 
 use glam::Vec3;
 
+use crate::bake_math;
 use crate::map_data::{FalloffModel, LightType, MapLight};
 use crate::texel_footprint::{TexelSampler, TexelSite};
 
@@ -303,8 +304,8 @@ pub(crate) fn spot_cone_angles(light: &MapLight) -> (Vec3, f32, f32) {
 
 fn spot_cone(light: &MapLight, light_to_surface: Vec3) -> f32 {
     let (aim, inner, outer) = spot_cone_angles(light);
-    let cos_inner = inner.cos();
-    let cos_outer = outer.cos();
+    let cos_inner = bake_math::cos(inner);
+    let cos_outer = bake_math::cos(outer);
     let cos_theta = aim.dot(light_to_surface.normalize_or_zero());
     smoothstep(cos_outer, cos_inner, cos_theta)
 }

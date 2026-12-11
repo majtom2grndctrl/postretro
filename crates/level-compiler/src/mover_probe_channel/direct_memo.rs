@@ -34,7 +34,8 @@ const STAGE_ID: &str = "mover_probe_direct";
 /// 9: keyed on the light's reach and its cells by world-lattice identity,
 /// never the whole world; the payload names cells by that identity; posed
 /// solids fold order-free; lights seed on their content.
-const STAGE_VERSION: u32 = 9;
+/// 10: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+const STAGE_VERSION: u32 = 10;
 
 /// What every light's key shares: the gate and tracer epochs, the soft-
 /// visibility constants and sample count, id 35's stage version, the tile

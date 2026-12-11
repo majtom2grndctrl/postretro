@@ -3,6 +3,7 @@
 
 use glam::Vec3;
 
+use crate::bake_math;
 use crate::map_data::{FalloffModel, LightType, MapLight};
 
 /// Normal-free incident radiance reaching `point` from `light`, plus the unit
@@ -198,7 +199,7 @@ pub(crate) fn spot_cone_parameters(light: &MapLight) -> (Vec3, f32, f32) {
     let dir = Vec3::from(light.cone_direction.unwrap_or([0.0, -1.0, 0.0])).normalize_or_zero();
     let inner = light.cone_angle_inner.unwrap_or(0.0);
     let outer = light.cone_angle_outer.unwrap_or(inner + 0.01);
-    (dir, inner.cos(), outer.cos())
+    (dir, bake_math::cos(inner), bake_math::cos(outer))
 }
 
 pub(super) fn spot_cone_attenuation(light: &MapLight, light_to_surface: Vec3) -> f32 {

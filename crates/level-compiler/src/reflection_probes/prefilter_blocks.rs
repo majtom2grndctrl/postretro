@@ -3,6 +3,8 @@
 
 use glam::Vec3;
 
+use crate::bake_math;
+
 /// Angle added to every node's cone before it may prune, in radians. A
 /// node's radius and the lookup's angle to it both pass through `acos` of a
 /// rounded dot, which near 0 is off by up to about 5e-4; the slack covers
@@ -62,7 +64,7 @@ fn floor(cutoff: f32, radius: f32) -> f32 {
     if reach >= std::f32::consts::PI {
         f32::NEG_INFINITY
     } else {
-        reach.cos()
+        bake_math::cos(reach)
     }
 }
 
@@ -211,7 +213,7 @@ fn bound(cones: &[(Vec3, f32)]) -> (Vec3, f32) {
     let centre = sum / length;
     let radius = cones
         .iter()
-        .map(|&(member, radius)| centre.dot(member).clamp(-1.0, 1.0).acos() + radius)
+        .map(|&(member, radius)| bake_math::acos(centre.dot(member).clamp(-1.0, 1.0)) + radius)
         .fold(0.0f32, f32::max);
     (centre, radius)
 }

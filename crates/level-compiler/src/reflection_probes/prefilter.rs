@@ -11,6 +11,7 @@ use super::placement::PlacedProbe;
 use super::prefilter_blocks::{BlockCone, BlockTree};
 use super::share::ShareHemisphere;
 use super::tile::ProbeTile;
+use crate::bake_math;
 use crate::bc6h::encode_bc6h_rgb_from_f32_rgba;
 
 /// Kernel weight, relative to its peak, below which a source texel adds
@@ -26,7 +27,9 @@ const PREFILTER_BLOCK: u32 = 6;
 const PREFILTER_TABLE_STEPS: usize = 4096;
 /// Bumped when the prefilter's output for the same capture changes; keyed
 /// into the stage cache for sections that carry mips.
-pub(super) const PREFILTER_VERSION: u32 = 2;
+///
+/// 3: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(super) const PREFILTER_VERSION: u32 = 3;
 
 /// Colour mips the section carries at `tile`: the full chain to one BC6H
 /// block when any probe binds a world face, else mip 0 alone. Water reads
@@ -232,7 +235,7 @@ impl PrefilterSource {
                     .normalize();
                 let radius = texels
                     .iter()
-                    .map(|texel| texel.direction.dot(centre).clamp(-1.0, 1.0).acos())
+                    .map(|texel| bake_math::acos(texel.direction.dot(centre).clamp(-1.0, 1.0)))
                     .fold(0.0f32, f32::max);
                 blocks.push(SourceBlock {
                     grid: [bx, by],
@@ -264,7 +267,7 @@ impl PrefilterSource {
 /// reflected-direction Phong lobe cos^(n/4) φ, the usual Blinn → Phong
 /// match, and unlike it never needs a clamp past 90°.
 pub(super) fn prefilter_weight(cos_angle: f32, exponent: f32) -> f32 {
-    ((1.0 + cos_angle) * 0.5).max(0.0).powf(0.5 * exponent)
+    bake_math::powf(((1.0 + cos_angle) * 0.5).max(0.0), 0.5 * exponent)
 }
 
 /// Colour mip `mip`'s interior, row-major: each texel the solid-angle-
@@ -395,8 +398,9 @@ pub(super) struct PrefilterLobe {
 
 impl PrefilterLobe {
     pub(super) fn new(exponent: f32) -> Self {
-        let cutoff = (2.0 * PREFILTER_CUTOFF.powf(1.0 / exponent).acos()).min(std::f32::consts::PI);
-        let floor = cutoff.cos();
+        let cutoff = (2.0 * bake_math::acos(bake_math::powf(PREFILTER_CUTOFF, 1.0 / exponent)))
+            .min(std::f32::consts::PI);
+        let floor = bake_math::cos(cutoff);
         let span = 1.0 - floor;
         let table = (0..=PREFILTER_TABLE_STEPS)
             .map(|i| {

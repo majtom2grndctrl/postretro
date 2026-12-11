@@ -6,6 +6,7 @@ use postretro_level_format::navmesh::{NavMoverLink, NavRegion, sorted_unique_lin
 
 use super::mover_poses::{NavPose, WalkableSurface, lane_quad};
 use super::{STEP_EPS, Triangle, WalkGrid, region_ref_height};
+use crate::bake_math;
 use crate::map_data::NavParams;
 
 /// Horizontal reach from a surface rim to a landing region, past the agent
@@ -178,7 +179,7 @@ impl SurfaceBoarding<'_> {
 
     fn collect_edge_links(&self, start: DVec3, end: DVec3, links: &mut Vec<NavMoverLink>) {
         let edge = end - start;
-        let length = edge.x.hypot(edge.z);
+        let length = bake_math::hypot(edge.x, edge.z);
         if length <= MIN_EDGE_M {
             return;
         }

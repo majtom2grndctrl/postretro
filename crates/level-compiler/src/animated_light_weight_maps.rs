@@ -107,6 +107,8 @@ pub(crate) const WEIGHT_EPSILON: f32 = 1.0e-6;
 /// v16: the section key folds the prepared geometry's and the placed
 /// chunks' digests instead of their bytes.
 ///
+/// v17: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+///
 /// Bump when the baked weights, the section or entry layout, or the
 /// texel-step detector's verdicts change: the entry stores the detector's
 /// report, and only its threshold is keyed, so a verdict change alone would
@@ -119,7 +121,7 @@ pub(crate) const WEIGHT_EPSILON: f32 = 1.0e-6;
 /// build. The `CacheKey`/STAGE_VERSION contract is exercised by
 /// `stage_version_bump_misses_then_hits` and `stage_version_bump_changes_cache_key`
 /// in this module's test suite.
-pub const STAGE_VERSION: u32 = 16;
+pub const STAGE_VERSION: u32 = 17;
 
 pub struct WeightMapInputs<'a> {
     pub bvh: &'a Bvh<f32, 3>,

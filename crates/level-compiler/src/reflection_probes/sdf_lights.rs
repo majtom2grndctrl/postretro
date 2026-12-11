@@ -9,6 +9,8 @@ use postretro_level_format::alpha_lights::{
 };
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
 
+use crate::bake_math;
+
 /// `SDF_SELECT_K` in `sdf_light_select.wgsl`: at most this many sdf lights
 /// shade a fragment. Pinned against the shader text and against
 /// `chunk_light_list_bake::SDF_SHADOW_K` by tests.
@@ -44,8 +46,8 @@ impl SpecLight {
             AlphaLightType::Spot => (
                 Vec3::from(r.cone_direction).normalize_or_zero(),
                 1,
-                r.cone_angle_inner.cos(),
-                r.cone_angle_outer.cos(),
+                bake_math::cos(r.cone_angle_inner),
+                bake_math::cos(r.cone_angle_outer),
             ),
             AlphaLightType::Directional => (
                 Vec3::from(r.cone_direction).normalize_or(Vec3::NEG_Y),

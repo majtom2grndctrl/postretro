@@ -5,6 +5,7 @@ use glam::{DVec2, Quat, Vec3};
 
 use super::DIRECTIONAL_LIGHT_RAY_LENGTH_METERS;
 use crate::area_light::AreaSampler;
+use crate::bake_math;
 use crate::map_data::{LightType, MapLight};
 
 /// Rotates the Fibonacci lattice off its axis so axis-aligned light directions
@@ -141,10 +142,12 @@ pub(crate) fn emitter_lattice_spin(light: &MapLight, seed: u64) -> Quat {
         // `fibonacci_sphere_sample` adds the angle to an azimuth that runs
         // from +X toward +Z: a negative turn about +Y. An area light's
         // lattice shifts by its own seed (`area_lattice_point`), never this.
-        LightType::Point | LightType::Spot | LightType::Area => Quat::from_rotation_y(-angle),
+        LightType::Point | LightType::Spot | LightType::Area => {
+            bake_math::quat_from_rotation_y(-angle)
+        }
         LightType::Directional => {
             let aim = Vec3::from(light.cone_direction.unwrap_or([0.0, -1.0, 0.0]));
-            Quat::from_axis_angle((-aim).normalize_or_zero(), angle)
+            bake_math::quat_from_axis_angle((-aim).normalize_or_zero(), angle)
         }
     }
 }
@@ -159,7 +162,12 @@ fn fibonacci_sphere_sample(i: u32, count: u32, seed: u64) -> Vec3 {
     let y = 1.0 - 2.0 * t;
     let radius = (1.0 - y * y).max(0.0).sqrt();
     let theta = phi * i as f32 + seed_offset * std::f32::consts::TAU;
-    Vec3::new(theta.cos() * radius, y, theta.sin() * radius).normalize_or_zero()
+    Vec3::new(
+        bake_math::cos(theta) * radius,
+        y,
+        bake_math::sin(theta) * radius,
+    )
+    .normalize_or_zero()
 }
 
 /// Direction jittered within a cone of half-angle `half_angle` about `axis`, using
@@ -170,13 +178,13 @@ fn cone_jittered_direction(axis: Vec3, half_angle: f32, i: u32, count: u32, seed
     let seed_offset = lattice_seed_turn(seed);
     let t = (i as f32 + 0.5) / count as f32;
     // Equal-area cap mapping: cos(theta) ramps linearly from the rim to the axis.
-    let cos_theta = 1.0 - t * (1.0 - half_angle.cos());
+    let cos_theta = 1.0 - t * (1.0 - bake_math::cos(half_angle));
     let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
     let azimuth = phi * i as f32 + seed_offset * std::f32::consts::TAU;
     // Local sample around +Z, then rotate the +Z basis onto `axis`.
     let local = Vec3::new(
-        azimuth.cos() * sin_theta,
-        azimuth.sin() * sin_theta,
+        bake_math::cos(azimuth) * sin_theta,
+        bake_math::sin(azimuth) * sin_theta,
         cos_theta,
     );
     let (tangent, bitangent) = orthonormal_basis(axis);

@@ -56,6 +56,11 @@ glyphon = "0.12"
 # CPU-side per-model `Aabb` is the plain bound type carried by skinned meshes
 # without a parallel array-of-`f32` mirror.
 glam = { version = "0.33", features = ["serde", "bytemuck"] }
+# Pure-Rust transcendentals (the musl port): the same bits on every OS, where
+# the platform libm rounds some sin/cos/pow results differently per OS. Bake
+# code calls them so a map compiles to the same bytes everywhere
+# (context/lib/development_guide.md §3.7). Already in the tree through glam.
+libm = "0.2"
 
 # Flexbox/grid layout solver for the UI descriptor tree. Pure CPU — no wgpu
 # dependency, so the wgpu version-pinning rationale (see `glyphon` above) does

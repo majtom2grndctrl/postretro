@@ -119,6 +119,9 @@ impl Transform {
     /// rotation in floating point writes it: the quarter-turn from `cos` and
     /// `sin` of its angle, printed shortest round-trip. A rotated instance's
     /// origin drifts by an ulp or so; an unrotated one stays integral.
+    // An editor's maths, not the bake's: std's `sin_cos` on purpose
+    // (development_guide.md §3.7).
+    #[allow(clippy::disallowed_methods)]
     pub fn apply_origin(&self, [x, y, z]: [i64; 3], drift: f64) -> String {
         let angle = -f64::from(self.quarter_turns % 4) * std::f64::consts::FRAC_PI_2;
         let (sin, cos) = angle.sin_cos();

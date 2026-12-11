@@ -7,6 +7,7 @@ use super::{
     COUNTER_RING_SAMPLES, FOOTPRINT_PROBES, RING_POSITION_STRIDE, RING_SAMPLES, TexelFootprint,
     TexelSite, sun_axis,
 };
+use crate::bake_math;
 use crate::lightmap_bake::{RAY_EPSILON, emitter_lattice_spin};
 use crate::map_data::{LightType, MapLight};
 
@@ -317,7 +318,7 @@ impl TexelFootprint {
         let len = self.offsets.len();
         for j in 0..self.counter_len {
             let [x, y] = self.offsets[len - 1 - j];
-            let length = x.hypot(y);
+            let length = bake_math::hypot(x, y);
             let index = self.farthest_unclaimed_in(pairing, lattice, [-x / length, -y / length]);
             pairing.counter[j] = index;
             pairing.claimed[pairing.claimed_len] = index;

@@ -20,6 +20,9 @@ serde = { workspace = true, optional = true }
 gltf = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 glam.workspace = true
+# Deterministic transcendentals for the reflection-probe blur maths the
+# compiler bakes through, so its bytes match across OSes.
+libm.workspace = true
 thiserror.workspace = true
 bitflags.workspace = true
 blake3.workspace = true

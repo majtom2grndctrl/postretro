@@ -25,7 +25,9 @@ use crate::texel_footprint::ProbeEarlyOut;
 /// `ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION` (ids 47/48), the
 /// animated-light weight maps' `STAGE_VERSION` and
 /// `INDIRECT_DELTA_SH_STAGE_VERSION` (id 27).
-pub(crate) const SOFT_VISIBILITY_EPOCH: u32 = 1;
+///
+/// 2: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const SOFT_VISIBILITY_EPOCH: u32 = 2;
 
 /// Fold everything soft visibility reads that its caller does not pass into
 /// `hasher`: the shadow-ray lift, the lattice rotation, a sun's shadow-ray

@@ -4,6 +4,7 @@
 use glam::Vec3;
 use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection, NavPortal, NavRegion};
 
+use crate::bake_math;
 use crate::geometry::GeometryResult;
 use crate::map_data::{MapKinematicMover, MapKinematicWaypoint, NavParams};
 
@@ -24,7 +25,8 @@ use mover_poses::nav_poses;
 /// SH stage pattern).
 ///
 /// 6: the key folds the pre-atlas geometry's digest, not its postcard bytes.
-pub const NAVMESH_STAGE_VERSION: u32 = 6;
+/// 7: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const NAVMESH_STAGE_VERSION: u32 = 7;
 
 /// Tolerance on every `step_height` comparison. A floor delta exactly equal to
 /// `step_height` must count as a climbable step (a one-step riser is reachable),
@@ -210,7 +212,7 @@ fn collect_triangles(geo: &GeometryResult) -> Vec<Triangle> {
 /// grid, or `None` if the geometry has no finite XZ extent.
 fn rasterize(triangles: &[Triangle], params: &NavParams) -> Option<WalkGrid> {
     let cell = params.cell_size;
-    let cos_max_slope = params.max_slope_deg.to_radians().cos();
+    let cos_max_slope = bake_math::cos(params.max_slope_deg.to_radians());
 
     // World XZ extent across all triangle vertices defines the grid footprint.
     let mut min_x = f32::INFINITY;

@@ -323,7 +323,8 @@ fn explicit_empty_and_unused_name_material_seams_keep_grey_and_empty_face_keys()
             if channel <= 0.04045 {
                 channel / 12.92
             } else {
-                ((channel + 0.055) / 1.055).powf(2.4)
+                // The bake's own decode: libm, as `texture_mips` takes it.
+                libm::powf((channel + 0.055) / 1.055, 2.4)
             }
         });
         (

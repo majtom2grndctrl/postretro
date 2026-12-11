@@ -237,7 +237,8 @@ const STAGE_ID: &str = "reflection_probes";
 /// entries may sit in local caches.
 /// 23: capture reach retired: every probe keys on the whole static
 /// triangle set at every fidelity, and an entry drops its clip note.
-const STAGE_VERSION: u32 = 23;
+/// 24: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+const STAGE_VERSION: u32 = 24;
 
 /// What the stage reads. Everything here enters its cache key.
 pub(crate) struct ReflectionProbeInputs<'a> {

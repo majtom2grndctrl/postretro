@@ -5,6 +5,7 @@
 use glam::{DMat3, DVec3};
 
 use super::{AreaEmitter, EmitterPolygon};
+use crate::bake_math;
 
 /// A receiver whose signed distance from an emitter's plane is at or below
 /// this is on or behind it and takes nothing from that polygon: the emitter's
@@ -99,7 +100,7 @@ pub(crate) fn polygon_second_moment(poly: &EmitterPolygon, p: DVec3) -> DMat3 {
             continue;
         };
         let normal = c / length;
-        let (sin, cos) = length.atan2(a.dot(b)).sin_cos();
+        let (sin, cos) = bake_math::sin_cos(bake_math::atan2(length, a.dot(b)));
         let arc = a * sin + tangent * (1.0 - cos);
         let outer = outer_product(normal, arc);
         edges += (outer + outer.transpose()) * 0.5;
@@ -162,7 +163,7 @@ pub(super) fn triangle_solid_angle(a: DVec3, b: DVec3, c: DVec3) -> f64 {
     let (la, lb, lc) = (a.length(), b.length(), c.length());
     let numerator = a.dot(b.cross(c)).abs();
     let denominator = la * lb * lc + a.dot(b) * lc + a.dot(c) * lb + b.dot(c) * la;
-    2.0 * numerator.atan2(denominator)
+    2.0 * bake_math::atan2(numerator, denominator)
 }
 
 /// Exact distance from `p` to the nearest point of the convex polygon, from
@@ -239,5 +240,5 @@ fn edge_term(a: DVec3, b: DVec3) -> DVec3 {
     if length < f64::MIN_POSITIVE {
         return DVec3::ZERO;
     }
-    c * (length.atan2(a.dot(b)) / length)
+    c * (bake_math::atan2(length, a.dot(b)) / length)
 }

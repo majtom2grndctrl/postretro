@@ -59,7 +59,8 @@ pub const CELL_RESIDENCY_SET_STAGE_ID: &str = "cell_residency_set";
 /// (`walk_memo`) ahead of the section, so a hit marks them used.
 /// v6: the key folds the Portals, CellLocator and Teleporters sections'
 /// digests instead of their bytes.
-pub const CELL_RESIDENCY_SET_STAGE_VERSION: u32 = 6;
+/// v7: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const CELL_RESIDENCY_SET_STAGE_VERSION: u32 = 7;
 
 /// Camera cells: every cell the camera can stand in (not solid, not
 /// exterior), charted or not. Ascending.

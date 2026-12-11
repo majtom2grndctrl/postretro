@@ -8,6 +8,7 @@ use bvh::bvh::Bvh;
 use glam::{DVec3, Vec3};
 use postretro_level_format::entity_shadow_lights::EntityShadowLightsSection;
 
+use crate::bake_math;
 use crate::bvh_build::BvhPrimitive;
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::{AlphaLightsNs, StaticBakedLights};
@@ -130,7 +131,7 @@ fn decorative_spot_fixture(
     let distance =
         DECORATIVE_SPOT_MAX_DISTANCE.min(DECORATIVE_SPOT_RANGE_FRACTION * light.falloff_range);
     let origin = dvec3_to_vec3(light.origin);
-    let cos_outer = outer_angle.cos();
+    let cos_outer = bake_math::cos(outer_angle);
     let (tangent, bitangent) = orthonormal_basis(axis);
 
     let mut blocked = 0usize;
@@ -141,8 +142,8 @@ fn decorative_spot_fixture(
             let cos_theta = 1.0 - u * (1.0 - cos_outer);
             let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
             let phi = std::f32::consts::TAU * v;
-            let ray_dir = (tangent * (phi.cos() * sin_theta)
-                + bitangent * (phi.sin() * sin_theta)
+            let ray_dir = (tangent * (bake_math::cos(phi) * sin_theta)
+                + bitangent * (bake_math::sin(phi) * sin_theta)
                 + axis * cos_theta)
                 .normalize_or_zero();
             if !crate::ray_traversal::segment_clear(

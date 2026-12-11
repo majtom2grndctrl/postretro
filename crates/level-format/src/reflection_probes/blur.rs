@@ -1,5 +1,6 @@
 // Reflection probe colour mips: the one exponent → mip function the compiler prefilter, the glossy overlay and render-cpu share.
 // See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces) · context/lib/resource_management.md §5
+// Its transcendentals are libm's: the compiler prefilters through them, so they bake the same bytes on every OS (development_guide.md §3.7).
 
 use super::REFLECTION_PROBE_MIN_MIP_DIMENSION;
 
@@ -24,7 +25,7 @@ pub const REFLECTION_PROBE_MIN_BLUR_MIP: f32 = 1.0;
 /// by φ turns the half vector by φ/2, so the reflected lobe is twice the
 /// half-vector one.
 pub fn reflection_lobe_half_width(exponent: f32) -> f32 {
-    2.0 * 0.5f32.powf(1.0 / exponent).acos()
+    2.0 * libm::acosf(libm::powf(0.5, 1.0 / exponent))
 }
 
 /// The colour mip a texel of `exponent` reads, fractional between two mips:
@@ -41,14 +42,14 @@ pub fn reflection_probe_exponent_mip(
     colour_mip_count: u32,
 ) -> f32 {
     let last = colour_mip_count.saturating_sub(1) as f32;
-    let mip = (reflection_lobe_half_width(exponent) / mip0_texel_angle).log2();
+    let mip = libm::log2f(reflection_lobe_half_width(exponent) / mip0_texel_angle);
     mip.max(REFLECTION_PROBE_MIN_BLUR_MIP).min(last)
 }
 
 /// The half-width mip `mip` is prefiltered to: α₀·2^m, the inverse of
 /// [`reflection_probe_exponent_mip`] before its clamp.
 pub fn reflection_probe_mip_half_width(mip: u32, mip0_texel_angle: f32) -> f32 {
-    mip0_texel_angle * (mip as f32).exp2()
+    mip0_texel_angle * libm::exp2f(mip as f32)
 }
 
 /// The probe term's blur at `exponent`, as a reflected-direction half-width
@@ -63,7 +64,11 @@ pub fn reflection_probe_term_half_width(
     colour_mip_count: u32,
 ) -> f32 {
     mip0_texel_angle
-        * reflection_probe_exponent_mip(exponent, mip0_texel_angle, colour_mip_count).exp2()
+        * libm::exp2f(reflection_probe_exponent_mip(
+            exponent,
+            mip0_texel_angle,
+            colour_mip_count,
+        ))
 }
 
 /// The exponent whose lobe the compiler prefilters mip `mip` with: the n
@@ -72,7 +77,7 @@ pub fn reflection_probe_term_half_width(
 /// Defined while θ < 180°, every mip of a full chain.
 pub fn reflection_probe_mip_exponent(mip: u32, mip0_texel_angle: f32) -> f32 {
     let half = 0.5 * reflection_probe_mip_half_width(mip, mip0_texel_angle);
-    0.5f32.ln() / half.cos().ln()
+    libm::logf(0.5) / libm::logf(libm::cosf(half))
 }
 
 /// Mips of a `tile_dimension` tile's full chain: halving down to one 4×4

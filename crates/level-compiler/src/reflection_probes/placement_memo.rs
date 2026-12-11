@@ -27,7 +27,8 @@ pub(super) const PLACEMENT_STAGE: &str = "reflection_probe_placement";
 /// v3: id 52 folds as its build-wide digest, not its serialised bytes.
 /// v4: capture points sum over faces in content order, each polygon from
 /// its least corner, so a re-save that renumbers faces moves none.
-pub(super) const PLACEMENT_VERSION: u32 = 4;
+/// v5: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(super) const PLACEMENT_VERSION: u32 = 5;
 
 /// Entry magic, ahead of the probes.
 const MAGIC: &[u8; 4] = b"RPP1";

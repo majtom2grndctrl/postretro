@@ -10,6 +10,7 @@ use shambler::brush::BrushId;
 
 use super::authoring_regions::{BrushRegionBounds, resolve_brush_region_bounds};
 use super::{quake_to_engine, shambler_to_dvec3};
+use crate::bake_math;
 use crate::map_data::MapFogVolume;
 use postretro_level_format::fog_volumes::MAX_PLANES_PER_VOLUME;
 
@@ -444,8 +445,8 @@ pub(super) fn resolve_fog_tube(
     // resulting +X. This is the same convention encoded in the `model()` `angles`
     // expression in `postretro.fgd` — both must agree so the editor display model
     // and the runtime AABB rotate identically when an author changes pitch or yaw.
-    let (sp, cp) = pitch.sin_cos();
-    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = bake_math::sin_cos(pitch);
+    let (sy, cy) = bake_math::sin_cos(yaw);
     let ax = -sp * sy;
     let ay = cp;
     let az = -sp * cy;

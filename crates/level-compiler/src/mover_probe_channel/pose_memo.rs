@@ -55,7 +55,8 @@ const STAGE_ID: &str = "mover_probe_bounce";
 /// payload names probes by lattice coordinate; the posed solid folds
 /// order-free ([`super::posed_solid::PosedSolid::fold_key`]) and each posed
 /// side's texture by name and resolved albedo, never by index.
-const STAGE_VERSION: u32 = 15;
+/// 16: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+const STAGE_VERSION: u32 = 16;
 
 /// What a pose bakes: a terminus gathers every valid probe, a mid pose its
 /// mover's near-field domain. Folded into the key, so the two never share

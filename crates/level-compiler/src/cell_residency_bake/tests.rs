@@ -270,5 +270,5 @@ fn cache_key_differs_from_pre_region_walk_key_and_pins_sampling_projection() {
     assert_eq!(super::pvs_sampling::LATTICE_FRACTIONS, [0.1, 0.5, 0.9]);
     // v5: the entry lists its walk entries' keys; v6 folds the
     // sections by digest. The key's inputs are unchanged by either.
-    assert_eq!(super::CELL_RESIDENCY_SET_STAGE_VERSION, 6);
+    assert_eq!(super::CELL_RESIDENCY_SET_STAGE_VERSION, 7);
 }

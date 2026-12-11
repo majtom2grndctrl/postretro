@@ -43,7 +43,7 @@ Read at bb7323fc5. Findings that inform the brief; the brief carries the conclus
 | Carried loadout, saves | `CarriedState.wieldables: [Option<String>]` | `carried_loadout.rs`; `save_files/loadout.rs` |
 | Projectile trap | map KVP `weapon` string | `content/dev/maps/trap-*.map` name `enemy_rifle` |
 | Weapon hot reload | canonical name | `plan_weapon_replace` |
-| E10 draft guard | `@carries.<weapon>` | `drafts/E10--npc-equipment-sets/` |
+| E10 draft guard | `@carries.<weapon>` | `ready/E10--npc-equipment-sets/` |
 
 Not keyed on the name: AI observer weapon cues carry frozen sound keys (`freeze_observer_weapon_cue`).
 

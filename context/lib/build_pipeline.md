@@ -230,6 +230,8 @@ Project deliverable alongside the engine. Defines Postretro-specific entities fo
 
 **Corpse authoring.** The FGD exposes `keep_corpse` on `AiEnemy` placements and `entity_spawner`. Absent or `0` uses the level budget. `1` exempts the placed enemy or every spawn from that spawner. The compiler rejects other values. A malformed baked value logs an error at runtime and uses the budget. Worldspawn `corpse_budget` accepts an unsigned 32-bit integer.
 
+**Equipment authoring (decided, not yet built).** The FGD declares an `equipment` string key on the `AiEnemy` base and, separately, on `entity_spawner`, which inherits `EntitySpawn`. The value names an equipment set by its binding name; the FGD stays hand-written, with no generated `choices` (`entity_model.md` §4, Equipment selection).
+
 **Mover authoring split.** KVPs define basic deterministic kinematic motion. Brush tags bind movers to triggers and reactions for richer event-driven behavior.
 
 ### Entity resolution

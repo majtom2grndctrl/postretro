@@ -68,7 +68,8 @@ fn offenders(src: &Path, constants: &[&str], allowed: &[&str]) -> Vec<String> {
             .strip_prefix(crates_root())
             .unwrap()
             .to_string_lossy()
-            .to_string();
+            // `/` on every host: the allowed paths are written with it.
+            .replace('\\', "/");
         if allowed.iter().any(|allowed| relative == *allowed) {
             continue;
         }

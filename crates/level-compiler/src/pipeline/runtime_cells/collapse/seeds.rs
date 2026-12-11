@@ -6,6 +6,7 @@
 use glam::DVec3;
 
 use super::COLLAPSE_MERGED_SAMPLES;
+use crate::bake_math;
 use crate::partition::RegionKey;
 
 /// Quantum of a split plane's normal and distance in its pair seed.
@@ -101,7 +102,7 @@ impl Sample {
         let u = ((u64::from_le_bytes(head) >> 11) + 1) as f64 / (1u64 << 53) as f64;
         Self {
             point,
-            rank: u.ln().abs() / weight.max(f64::MIN_POSITIVE),
+            rank: bake_math::ln(u).abs() / weight.max(f64::MIN_POSITIVE),
         }
     }
 

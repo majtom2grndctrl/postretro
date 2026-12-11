@@ -167,6 +167,7 @@ pub(super) struct CaptureFixture {
     pub world: PlacementFixture,
     /// `world.face_brushes` inverted.
     pub brush_faces: BrushFaces,
+    pub brush_ids: Vec<crate::brush_identity::StableBrushId>,
     pub keys: HashMap<String, [u8; 32]>,
     pub prm_dir: tempfile::TempDir,
     pub lightmap: LightmapSection,
@@ -174,7 +175,8 @@ pub(super) struct CaptureFixture {
     pub alpha_lights: AlphaLightsSection,
     pub chunk_list: ChunkLightListSection,
     pub weight_maps: Option<AnimatedLightWeightMapsSection>,
-    /// `prl-build --glossy-reflections`: off unless a test turns it on.
+    /// Glossy reflections: off here unless a test turns them on, as
+    /// `prl-build --no-glossy-reflections` builds; `prl-build`'s default is on.
     pub glossy_reflections: bool,
 }
 
@@ -198,6 +200,7 @@ impl CaptureFixture {
             .0;
         Self {
             brush_faces: BrushFaces::new(&world.face_brushes, world.brushes.len()),
+            brush_ids: crate::brush_identity::StableBrushId::of_all(&world.brushes),
             world,
             keys,
             prm_dir,
@@ -380,6 +383,7 @@ impl CaptureFixture {
             volumes: &self.world.brushes,
             face_brushes: &self.world.face_brushes,
             faces: &self.brush_faces,
+            ids: &self.brush_ids,
         }
     }
 
@@ -416,7 +420,9 @@ impl CaptureFixture {
             area_glow: None,
             prm_root: self.prm_dir.path(),
             glossy_reflections: self.glossy_reflections,
-            probe_cap: postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES,
+            probe_cap: postretro_level_format::reflection_probes::LEVEL_PROBE_CAP,
+            fit: super::ProbeFitInputs::level_cap(),
+            tile: super::tile::ProbeTile::DEFAULT,
         })
     }
 
@@ -450,6 +456,7 @@ impl CaptureFixture {
             deltas: None,
             sdf: SdfLights::new(&self.alpha_lights, &self.chunk_list),
             max_distance: self.world.bounds().diagonal() as f32 + 1.0,
+            tile: super::tile::ProbeTile::DEFAULT,
         };
         f(&scene, &probes)
     }

@@ -1,7 +1,7 @@
 //! Heavy warm-equals-cold rows on real dev maps, through the binary, on demand: a re-save
 //! that writes every brush's sides and every entity's brushes in reverse order, the fluid
 //! brush's included, on the water map `reflection-lake-test` and on `glossy-reflections-test`
-//! with glossy reflections on (L18, RW-22). Each builds the map cold into a fresh cache,
+//! with glossy reflections on, the default (L18, RW-22). Each builds the map cold into a fresh cache,
 //! then the re-saved map warm over it and cold with `--no-cache`, and compares the PRLs
 //! byte for byte, probe bindings (id 54) included. W14's glossy rows run in process
 //! (`reflection_probes::probe_cap_warm_tests`), where a test lowers the probe cap.
@@ -185,11 +185,12 @@ fn l18_reversed_resave_of_the_water_map_equals_cold() {
     reversed_resave_equals_cold("reflection-lake-test", &[]);
 }
 
-// L18 (RW-22), the glossy reflections test map with glossy reflections on.
+// L18 (RW-22), the glossy reflections test map with glossy reflections on,
+// the default.
 #[test]
 #[ignore = "heavy, several minutes; see the file header for the run command"]
 fn l18_reversed_resave_of_the_glossy_map_equals_cold() {
-    reversed_resave_equals_cold("glossy-reflections-test", &["--glossy-reflections"]);
+    reversed_resave_equals_cold("glossy-reflections-test", &[]);
 }
 
 /// `text` with the brush after `// brush middle_block` moved 16 u along +x:
@@ -229,7 +230,8 @@ fn middle_block_moved(text: &str) -> String {
 #[test]
 #[ignore = "heavy, several minutes; see the file header for the run command"]
 fn l3b_a_dense_repartition_bakes_whole_no_slower_than_cold() {
-    let extra = ["--glossy-reflections"];
+    // Glossy reflections are on by default.
+    let extra: [&str; 0] = [];
     let root = tempfile::tempdir().expect("scratch root");
     let input = scratch_content(root.path(), "glossy-reflections-test");
     let cache = root.path().join("cache");

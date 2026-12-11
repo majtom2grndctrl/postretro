@@ -323,6 +323,32 @@ mod tests {
             lower_ms: 40,
             raise_ms: 60,
             block_during_reload: None,
+            // A modal row: two modes with the host's interned numbers, a
+            // cycle route on alt-fire, a switch delay, and the host instance
+            // applying its second mode.
+            secondary_route: Some(postretro_foundation::AttackModeRoute::Cycle),
+            modes: vec![
+                serde_json::from_value(serde_json::json!({
+                    "name": "semi",
+                }))
+                .unwrap(),
+                serde_json::from_value(serde_json::json!({
+                    "name": "burst",
+                    "label": "Burst",
+                    "primary": {
+                        "trigger": "press",
+                        "recoveryMs": 1000.0,
+                        "steps": [{ "kind": "shot" }],
+                    },
+                    "rangeScale": 0.6,
+                }))
+                .unwrap(),
+            ],
+            mode_numbers: vec![4, 2],
+            default_mode: Some("semi".to_string()),
+            mode_switch_ms: 250,
+            instance: 0x0003_0011,
+            applied_mode: 2,
         });
         slots[2] = Some(WieldableTuningPayload {
             canonical_name: "ion_rifle".to_string(),
@@ -364,6 +390,13 @@ mod tests {
             lower_ms: 75,
             raise_ms: 90,
             block_during_reload: None,
+            secondary_route: None,
+            modes: Vec::new(),
+            mode_numbers: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
+            instance: 0,
+            applied_mode: 0,
         });
         slots
     }
@@ -896,6 +929,67 @@ mod tests {
         ));
     }
 
+    // Epoch 19 predates attack modes in the wieldable row: a client reading
+    // one would predict every weapon in its own primary and send mode numbers
+    // the host never interned.
+    #[test]
+    fn payload_rejects_epoch_19_before_attack_modes() {
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
+        json["epoch"] = serde_json::json!(19);
+        assert!(matches!(
+            decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
+            Err(TuningPayloadError::EpochMismatch {
+                expected: TUNING_PAYLOAD_EPOCH,
+                received: 19,
+            })
+        ));
+    }
+
+    // A row's modes reach the client's descriptor with the host's numbers,
+    // its default, route and switch delay.
+    #[test]
+    fn payload_modes_project_into_the_descriptor_with_host_numbers() {
+        let payload = full_payload();
+        let row = payload.wieldables[0].as_ref().unwrap();
+        let descriptor = row.weapon_descriptor();
+        let numbers: Vec<_> = descriptor
+            .modes
+            .iter()
+            .map(|mode| (mode.name.as_str(), mode.number))
+            .collect();
+        assert_eq!(numbers, [("semi", 4), ("burst", 2)]);
+        assert_eq!(descriptor.default_mode.as_deref(), Some("semi"));
+        assert_eq!(descriptor.mode_switch_ms, 250);
+        assert_eq!(
+            descriptor.secondary_route,
+            Some(postretro_foundation::AttackModeRoute::Cycle)
+        );
+        descriptor.validate().expect("the modal row validates");
+    }
+
+    // A row's `mode_numbers` name one distinct, nonzero host number per listed
+    // mode. A short list, a zero or a repeat would stamp a mode with a number
+    // the host never interned, or two modes with one.
+    #[test]
+    fn payload_rejects_mode_numbers_that_are_not_one_per_mode() {
+        for (numbers, reason) in [
+            (vec![4], "`mode_numbers` lists 1 numbers for 2 modes"),
+            (vec![4, 2, 7], "`mode_numbers` lists 3 numbers for 2 modes"),
+            (vec![4, 0], "`mode_numbers[1]` is zero"),
+            (vec![2, 2], "`mode_numbers[1]` repeats number 2"),
+        ] {
+            let mut payload = full_payload();
+            payload.wieldables[0].as_mut().unwrap().mode_numbers = numbers;
+            let error = decode_tuning_payload(&encode_tuning_payload(&payload)).unwrap_err();
+            assert!(
+                matches!(error, TuningPayloadError::InvalidWeapon(_)),
+                "{error}"
+            );
+            assert!(error.to_string().contains(reason), "{error}");
+        }
+    }
+
     #[test]
     fn payload_json_matches_committed_fixture() {
         let actual = String::from_utf8(encode_tuning_payload(&full_payload())).unwrap();
@@ -963,6 +1057,9 @@ mod tests {
             }),
         }];
         row.secondary = Some(secondary);
+        // The fixture row routes alt-fire through its modes; this row's alt-fire
+        // is a lane of its own instead.
+        row.secondary_route = None;
         let encoded = encode_tuning_payload(&payload);
         let decoded = decode_tuning_payload(&encoded).unwrap();
         assert_eq!(decoded, payload);

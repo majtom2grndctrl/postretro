@@ -2,6 +2,7 @@
 //! Convex SAT preserves closed contacts; AABBs only reject candidates.
 //! See: context/lib/build_pipeline.md §PRL section IDs (CellResidencySet, Teleporters)
 use super::portal_distance::Neighbors;
+use crate::bake_math;
 use crate::partition::{Aabb, CellHull, region_polytope::RegionPolytope};
 use glam::{DQuat, DVec3, Vec3};
 use postretro_level_format::cells::CellsSection;
@@ -78,7 +79,7 @@ fn build_routes_with(
                 }
                 TeleportMode::Seamless => {
                     let yaw = teleporter.destination_yaw - teleporter.landmark_yaw;
-                    let rotation = DQuat::from_rotation_y(f64::from(yaw));
+                    let rotation = bake_math::dquat_from_rotation_y(f64::from(yaw));
                     let landmark = DVec3::from(teleporter.landmark_origin.map(f64::from));
                     let target = DVec3::from(teleporter.destination_origin.map(f64::from));
                     Arrival::Image(

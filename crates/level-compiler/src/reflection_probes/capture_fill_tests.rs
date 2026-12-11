@@ -1,10 +1,11 @@
 // Capture fill: covering sides read through excluded brushes, chains, seals and per-probe contacts.
 // See: context/lib/resource_management.md §5.2 (Exclusion)
 
+use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
 use glam::Vec3;
 use postretro_level_format::alpha_lights::{AlphaLightsSection, AlphaShadowType};
 
-use super::capture::{SUPERSAMPLE_OFFSETS, TILE_INTERIOR, octahedral_direction, sample_angle};
+use super::capture::{SUPERSAMPLE_OFFSETS, octahedral_direction, sample_angle};
 use super::capture_exclusion::{ProbeExclusion, RayOutcome};
 use super::capture_exclusion_test_fixtures::{
     CEILING_DEPTH, CEILING_TEXTURE, CaptureFixture, PILLAR_TEXTURE, ROOM_MAX, ROOM_MIN,
@@ -192,7 +193,7 @@ fn the_filled_ceiling_patch_reads_the_ceilings_material_and_lighting() {
         "the ceiling around the hole spans {ceiling_faces} face(s)"
     );
     let capture = room.with_scene(|_, probes| only_probe(probes).capture_point_vec3());
-    let angle = sample_angle();
+    let angle = sample_angle(TILE_INTERIOR);
 
     // The same points in the room with the pillar deleted: the intact
     // ceiling's UV and albedo there.

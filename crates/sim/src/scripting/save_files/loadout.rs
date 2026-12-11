@@ -23,6 +23,10 @@ pub struct LoadoutRecord {
     pub wieldables: Vec<Option<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub magazines: Vec<Option<u32>>,
+    /// Applied attack-mode names by slot. A file written before modes existed
+    /// reads empty, and each modal weapon restores its default with a warning.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<Option<String>>,
     #[serde(default)]
     pub active_slot: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -57,6 +61,7 @@ impl LoadoutRecord {
                 .collect(),
             wieldables: trim_trailing_none(carried.wieldables.to_vec()),
             magazines: trim_trailing_none(carried.magazines.to_vec()),
+            modes: trim_trailing_none(carried.modes.to_vec()),
             active_slot: carried.active_slot,
             // JSON has no non-finite numbers: serde_json writes one as
             // `null`, which would make the whole file unreadable. A
@@ -86,6 +91,7 @@ impl LoadoutRecord {
         }
         let wieldables = fit_capacity(&self.wieldables, "wieldable", warnings);
         let magazines = fit_capacity(&self.magazines, "magazine", warnings);
+        let modes = fit_capacity(&self.modes, "attack mode", warnings);
         let active_slot = if self.active_slot < WIELDABLE_SLOT_CAPACITY {
             self.active_slot
         } else {
@@ -101,6 +107,7 @@ impl LoadoutRecord {
             reserve,
             wieldables,
             magazines,
+            modes,
             active_slot,
             layers: self
                 .layers

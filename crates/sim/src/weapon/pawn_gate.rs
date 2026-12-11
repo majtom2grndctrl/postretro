@@ -75,7 +75,7 @@ pub fn vault_spares_activation(weapon: &WeaponComponent) -> bool {
     let WieldableState::Charging(cursor) = weapon.state else {
         return false;
     };
-    action_descriptor(weapon, cursor.token.lane)
+    action_descriptor(weapon, cursor.mode, cursor.token.lane)
         .is_some_and(|action| action.charge_survives_vault())
 }
 
@@ -149,8 +149,13 @@ impl VaultSparedCharges {
             let Ok(component) = registry.get_component::<WeaponComponent>(*weapon) else {
                 continue;
             };
+            // A live charge keeps the mode it started in; otherwise the applied one.
+            let mode = component
+                .state
+                .activation_cursor()
+                .map_or(component.applied_mode, |cursor| cursor.mode);
             for lane in [ActivationLane::Primary, ActivationLane::Secondary] {
-                if action_descriptor(component, lane)
+                if action_descriptor(component, mode, lane)
                     .is_some_and(|action| action.charge_survives_vault())
                 {
                     spared.0 |= Self::bit(slot, lane);

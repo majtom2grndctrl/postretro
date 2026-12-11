@@ -9,7 +9,7 @@
 // freestanding monument of three brushes, plinth, column and cap, stands on
 // the floor at the room centre. Two static point lights. Player start in the
 // south-west corner facing the monument.
-// Glossy placement runs only under prl-build --glossy-reflections.
+// Glossy placement runs unless prl-build is given --no-glossy-reflections.
 // See glossy-reflections-test.README.md.
 // NOTE: keep map comments free of braces and quotes, and never leave a blank
 // line inside an entity block.

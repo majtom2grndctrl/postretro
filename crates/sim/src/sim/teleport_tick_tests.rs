@@ -855,6 +855,7 @@ fn teleport_liveness_and_body_kinds_bar_dead_and_non_players_but_not_later_kills
                     impact_light: None,
                     splash: None,
                     source_weapon: None,
+                    source_mode: None,
                     activation: None,
                     damage_type: None,
                 },

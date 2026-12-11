@@ -87,6 +87,7 @@ fn no_extras() -> GeometryExtras<'static> {
     GeometryExtras {
         volumes: &[],
         reflection_probes: None,
+        reflection_probe_mode: Default::default(),
         fog_pixel_scale: 0,
         fog_cell_masks: None,
     }
@@ -235,6 +236,7 @@ fn fluid_source() -> GeometrySource {
                 GeometryExtras {
                     volumes: &volumes,
                     reflection_probes: Some(&probes),
+                    reflection_probe_mode: Default::default(),
                     fog_pixel_scale: 0,
                     fog_cell_masks: None,
                 },
@@ -548,6 +550,7 @@ fn off_main_build_matches_the_oracle_set_on_dev_maps() {
                     GeometryExtras {
                         volumes: &world.environment_volumes.volumes,
                         reflection_probes: world.reflection_probes.as_ref(),
+                        reflection_probe_mode: Default::default(),
                         fog_pixel_scale: 0,
                         fog_cell_masks: None,
                     },

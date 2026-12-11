@@ -21,6 +21,7 @@ fn pad(button: GilrsButton) -> PhysicalInput {
 
 fn all_facts() -> RelevanceFacts {
     RelevanceFacts {
+        attack_modes: 0,
         dash: true,
         crouch: true,
         magazine: true,

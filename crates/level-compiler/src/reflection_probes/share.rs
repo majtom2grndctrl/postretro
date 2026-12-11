@@ -285,7 +285,8 @@ pub(crate) fn sample_solid_angle(u: f32, v: f32, interior: u32, samples: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reflection_probes::capture::{SUPERSAMPLE_OFFSETS, TILE_INTERIOR};
+    use crate::reflection_probes::capture::SUPERSAMPLE_OFFSETS;
+    use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
 
     /// The pinned Ω method integrates to the whole sphere over the capture's
     /// own sample pattern.

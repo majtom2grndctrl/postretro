@@ -147,6 +147,13 @@ impl Spread {
 fn chain_over_one_bright_texel(renderer: &Renderer, hit: UVec2) -> GlossyFloorTargets {
     let floor = renderer.full().glossy_overlay.floor();
     let mut targets = None;
+    // No probe reads the map here: a one-entry, all-non-resident map.
+    let map = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("floor blur test slot map"),
+        size: postretro_render_cpu::reflection_probe_pool::PROBE_SLOT_ENTRY_BYTES as u64,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
     assert!(floor.layout.sync(
         &renderer.device,
         &mut targets,
@@ -156,6 +163,7 @@ fn chain_over_one_bright_texel(renderer: &Renderer, hit: UVec2) -> GlossyFloorTa
             width: SCENE,
             height: SCENE,
         },
+        Some(&map),
     ));
     let targets = targets.expect("High runs the floor layer");
     let texture = targets.highlight_free_texture();
@@ -220,7 +228,9 @@ struct ProfileProbe {
 
 impl ProfileProbe {
     fn new(device: &GpuDevice) -> Self {
-        let mut entries = super::glossy_floor_level_layout_entries().to_vec();
+        // The chain, its sampler and the uniform alone: the proof shader
+        // reads no slot map.
+        let mut entries = super::glossy_floor_level_layout_entries()[..3].to_vec();
         entries[2].ty = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: false,

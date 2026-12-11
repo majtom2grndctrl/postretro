@@ -156,6 +156,7 @@ fn spawn_owned_health(
 fn spawn_owned_ammo_weapons(registry: &mut EntityRegistry, pawn: EntityId) -> (EntityId, EntityId) {
     let weapon = |ammo_type: &str| {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -192,6 +193,9 @@ fn spawn_owned_ammo_weapons(registry: &mut EntityRegistry, pawn: EntityId) -> (E
             raise_ms: 0,
             block_during_reload: Some(true),
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     };
     let shells = registry.spawn(Transform::default());

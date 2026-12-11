@@ -215,6 +215,7 @@ impl Rig {
                         self_damage: false,
                     }),
                     source_weapon: None,
+                    source_mode: None,
                     activation: None,
                     damage_type: None,
                 },

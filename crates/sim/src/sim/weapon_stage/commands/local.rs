@@ -33,6 +33,7 @@ pub(in crate::sim) fn run_local_weapon_command(
         anim_time,
         tick_dt,
         on_impact,
+        Some(Default::default()),
         None,
         false,
     )
@@ -42,6 +43,8 @@ pub(in crate::sim) fn run_local_weapon_command(
 /// steady placement for a projectile muzzle, and the environment its hitscan
 /// pellets cross for fluid splashes. The wrapper above keeps headless test
 /// fixtures on their explicit no-content path, with no volumes.
+/// `attack_mode_selector` is `None` when the drop pre-pass already ran this
+/// tick's selection over `activation`.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::sim) fn run_local_weapon_command_with_content(
     registry: &Rc<RefCell<EntityRegistry>>,
@@ -58,6 +61,7 @@ pub(in crate::sim) fn run_local_weapon_command_with_content(
     anim_time: f64,
     tick_dt: f32,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
+    attack_mode_selector: Option<weapon::mode_selection::AttackModeSelectorInput>,
     activation: Option<weapon::execution::ActivationCommand>,
     fire_blocked: bool,
 ) -> LocalWeaponCommandResult {
@@ -76,6 +80,7 @@ pub(in crate::sim) fn run_local_weapon_command_with_content(
         anim_time,
         tick_dt,
         on_impact,
+        attack_mode_selector,
         activation,
         false,
         fire_blocked,
@@ -112,6 +117,7 @@ pub(in crate::sim) fn run_client_weapon_equip(
         tick_dt,
         &mut |_| {},
         None,
+        None,
         true,
         false,
     )
@@ -133,6 +139,7 @@ fn run_local_weapon_command_inner(
     anim_time: f64,
     tick_dt: f32,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
+    attack_mode_selector: Option<weapon::mode_selection::AttackModeSelectorInput>,
     mut activation: Option<weapon::execution::ActivationCommand>,
     equip_only: bool,
     // The shooter's pawn-state fire gate, captured at tick start, before this
@@ -163,6 +170,27 @@ fn run_local_weapon_command_inner(
     {
         weapon_component.cancel_activation();
     }
+    // A selection applies on its press to the weapon this tick's fire input
+    // reaches, before the vault's press hold and the start decision; a vault
+    // never stops it, a life state refusing `Fire` does.
+    let selected_mode = activation.as_mut().zip(attack_mode_selector).and_then(
+        |(activation, attack_mode_selector)| {
+            let may_select = pawn.is_some_and(|pawn| {
+                crate::sim::player_life::permits(
+                    &registry,
+                    pawn,
+                    postretro_foundation::Capability::Fire,
+                )
+            });
+            weapon::mode_selection::apply_attack_mode_selection(
+                &mut weapon_component,
+                activation,
+                attack_mode_selector,
+                may_select,
+                tick_dt,
+            )
+        },
+    );
     if let Some(activation) = activation.as_mut() {
         weapon::pawn_gate::hold_presses_over_gate(
             &mut weapon_component,
@@ -335,6 +363,12 @@ fn run_local_weapon_command_inner(
         {
             finish_lowering(&mut weapon_component);
             incoming.reload_press_consumed = reload_pressed;
+            // A held input a selection consumed stays inert on the incoming
+            // weapon until released.
+            incoming.primary_held_past_selection =
+                std::mem::take(&mut weapon_component.primary_held_past_selection);
+            incoming.secondary_held_past_selection =
+                std::mem::take(&mut weapon_component.secondary_held_past_selection);
             incoming.cooldown_remaining_ms =
                 incoming.cooldown_remaining_ms.max(incoming.raise_ms as f32);
             begin_raising(&mut incoming);
@@ -352,6 +386,11 @@ fn run_local_weapon_command_inner(
     // when no pawn holds it); impacts carry their contacts instead.
     let shooter = entity_emitter(&registry, pawn.unwrap_or(weapon_id));
     let weapon_name = descriptor_name(&registry, weapon_id);
+    // The owner's selection cue, at the press, before this tick's fire.
+    let mut weapon_events: Vec<WeaponEmission> = selected_mode
+        .map(|_| weapon::mode_select_emission(&shooter, weapon_name.clone()))
+        .into_iter()
+        .collect();
     let reload_emissions = machine
         .deliveries
         .iter()
@@ -416,7 +455,10 @@ fn run_local_weapon_command_inner(
     LocalWeaponCommandResult {
         reload_deliveries: machine.deliveries,
         reload_emissions,
-        weapon_events: events.emissions(&shooter, weapon_name),
+        weapon_events: {
+            weapon_events.extend(events.emissions(&shooter, weapon_name));
+            weapon_events
+        },
         fluid_splashes: events.fluid_splashes,
         repointed_pawn,
         projectile_spawns,

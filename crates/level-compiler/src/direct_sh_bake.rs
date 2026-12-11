@@ -102,7 +102,8 @@ pub const DIRECT_SH_STAGE_ID: &str = "direct_sh_volume";
 /// coordinate. Folded by the id-41/45 per-light memos and the mover direct
 /// memo, so they re-key too. 9: each light seeds on its content
 /// ([`light_seed_axis`]), never its list position.
-pub const DIRECT_SH_STAGE_VERSION: u32 = 9;
+/// 10: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const DIRECT_SH_STAGE_VERSION: u32 = 10;
 
 const TILE_DIMENSION: u32 = DEFAULT_IRRADIANCE_TILE_DIMENSION;
 const TILE_BORDER: u32 = DEFAULT_IRRADIANCE_TILE_BORDER;

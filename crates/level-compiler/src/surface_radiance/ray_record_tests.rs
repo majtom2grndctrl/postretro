@@ -458,6 +458,8 @@ fn no_prl_writer_reads_ray_records() {
                     .map(|p| format!("level-format/{}", p.display()))
             })
             .unwrap()
+            // `/` on every host: the prefixes below are written with it.
+            .replace('\\', "/")
     };
     let writes_prl = |name: &str| {
         name.starts_with("level-format/")

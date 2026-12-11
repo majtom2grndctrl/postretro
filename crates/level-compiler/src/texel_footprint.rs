@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 
+use crate::bake_math;
 use crate::chart_raster::chart_grid;
 use crate::lightmap_bake::{
     Chart, RAY_EPSILON, SoftProbes, area_clear_visibility, area_sample_target, hard_ray_target,
@@ -57,7 +58,7 @@ const GOLDEN_ANGLE: f32 = 2.399_963_3;
 /// the inverse smoothstep. The cone `w(r) = 1 − r` on `r < 1` is the round
 /// one-texel kernel, matching bilinear's one-texel reach on every axis.
 pub(crate) fn cone_radius_quantile(u: f32) -> f32 {
-    0.5 - ((1.0 - 2.0 * u).asin() / 3.0).sin()
+    0.5 - bake_math::sin(bake_math::asin(1.0 - 2.0 * u) / 3.0)
 }
 
 /// Strata off the ring that pair against its correlation: the eight with the
@@ -110,7 +111,7 @@ impl TexelFootprint {
         let full_samples = area_sample_count.max(FOOTPRINT_PROBES as u32);
         let count = full_samples as usize;
         let radius = |stratum: usize| cone_radius_quantile((stratum as f32 + 0.5) / count as f32);
-        let polar = |r: f32, angle: f32| [r * angle.cos(), r * angle.sin()];
+        let polar = |r: f32, angle: f32| [r * bake_math::cos(angle), r * bake_math::sin(angle)];
 
         let mut offsets = Vec::with_capacity(count);
         offsets.push([0.0, 0.0]);
@@ -524,7 +525,7 @@ pub(crate) struct FootprintOutcome {
 /// the footprint and emitter rotations vary independently.
 fn footprint_rotation(seed: u64) -> (f32, f32) {
     let turn = (seed >> 32) as u32 as f32 / u32::MAX as f32;
-    (turn * TAU).sin_cos()
+    bake_math::sin_cos(turn * TAU)
 }
 
 /// Visibility filtered over the texel's footprint: the fraction of footprint

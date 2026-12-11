@@ -1,4 +1,4 @@
-// DEMO CONTENT — `cannon_brute` and its built-in arm cannons.
+// DEMO CONTENT — `cannon_brute` and its built-in arm cannon.
 //
 // A Mixamo Mutant whose right hand is replaced by a cannon fused to the
 // forearm (`models/mutant_arm_cannon/`, a copy of the mutant with the hand cut
@@ -22,7 +22,15 @@
 //
 // Map-placeable via `"classname" "cannon_brute"`.
 
-import { activation, attackTurnFree, brain, defineAttack, defineEntity, defineStance } from "postretro";
+import {
+  activation,
+  attackTurnFree,
+  brain,
+  defineAttack,
+  defineAttackMode,
+  defineEntity,
+  defineStance,
+} from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
 import { ranged } from "./attack-tokens";
 import { ballistic } from "./damage-types";
@@ -45,7 +53,7 @@ const SIGHT_HOLD_MS: [number, number] = [1000, 1333];
 const SIGHT_WAIT_MS = 2000;
 const LONG_SHOT_RECOVER_MS = 250;
 
-// The burst cannon's recovery and the span of its three shots: every route
+// The cannon burst's recovery and the span of its three shots: every route
 // into the panic runs through the strafe, held at least WAIT_MS.
 const BURST_RECOVERY_MS = 1200;
 const BURST_STEP_MS = 150;
@@ -64,7 +72,30 @@ const SETTLE_MS = 300;
 // `hit_reaction` plays out; the flinch holds its last frame briefly.
 const FLINCH_MS = 600;
 
-// The long cannon: one slow, dodgeable shot that reaches LONG_RANGE.
+// The cannon's burst, the spray's and the aim's: three lighter shots
+// BURST_STEP_MS apart at 8/14 of the long shot's damage and 0.7 of its reach
+// (8 damage, 14 m), then BURST_RECOVERY_MS of recovery.
+const burstShot = activation.shot({ scale: { damage: 8 / 14 } });
+export const cannonBurst = defineAttackMode({
+  label: "BURST",
+  rangeScale: 0.7,
+  primary: {
+    trigger: "press",
+    recoveryMs: BURST_RECOVERY_MS,
+    steps: [
+      burstShot, activation.wait(BURST_STEP_MS),
+      burstShot, activation.wait(BURST_STEP_MS),
+      burstShot,
+    ],
+  },
+});
+
+// The far long shot: the cannon's own primary, one slow, dodgeable shot that
+// reaches LONG_RANGE.
+export const cannonShot = defineAttackMode({ label: "SHOT" });
+
+// The arm cannon, fired in either mode. Both modes share its one recovery:
+// whichever fired last holds the next shot.
 export const armCannonEntity = defineEntity({
   canonicalName: "arm_cannon",
   components: {
@@ -77,31 +108,8 @@ export const armCannonEntity = defineEntity({
       sounds: { fire: "weapons/enemy_rifle_fire" },
       projectile: enemyRifleProjectile(),
       creditSource: "enemy.arm_cannon",
-    },
-  },
-});
-
-// The burst cannon: three lighter shots, the spray's and the aim's.
-export const armCannonBurstEntity = defineEntity({
-  canonicalName: "arm_cannon_burst",
-  components: {
-    weapon: {
-      damage: 8,
-      damageType: ballistic,
-      range: 14,
-      primary: {
-        trigger: "press",
-        recoveryMs: BURST_RECOVERY_MS,
-        steps: [
-          activation.shot(), activation.wait(BURST_STEP_MS),
-          activation.shot(), activation.wait(BURST_STEP_MS),
-          activation.shot(),
-        ],
-      },
-      resolution: "projectile",
-      sounds: { fire: "weapons/enemy_rifle_fire" },
-      projectile: enemyRifleProjectile(),
-      creditSource: "enemy.arm_cannon",
+      modes: [cannonBurst, cannonShot],
+      defaultMode: cannonBurst,
     },
   },
 });
@@ -125,7 +133,8 @@ const steady = defineStance({ animation: "idle" });
 // No clip moment: each release fires on its first tick, at the raised pose.
 const shoot = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon_burst",
+  weapon: armCannonEntity,
+  mode: cannonBurst,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: aim,
   endingStance: settle,
@@ -134,7 +143,8 @@ const shoot = defineAttack({
 });
 const spray = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon_burst",
+  weapon: armCannonEntity,
+  mode: cannonBurst,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: panic,
   endingStance: settle,
@@ -143,7 +153,8 @@ const spray = defineAttack({
 });
 const longshot = defineAttack({
   draws: [ranged],
-  weapon: "arm_cannon",
+  weapon: armCannonEntity,
+  mode: cannonShot,
   standoffDistance: STANDOFF_DISTANCE,
   beginningStance: sight,
   endingStance: steady,
@@ -169,11 +180,9 @@ export const cannonBruteEntity: EntityTypeDescriptor = defineEntity({
     tolerance: RIFLE_TOLERANCE,
     mesh: {
       model: "models/mutant_arm_cannon/model.gltf",
-      // The cannon is part of the body: both cannons' shots leave this joint.
-      mounts: [
-        { item: armCannonBurstEntity, muzzleSocket: "cannon_tip" },
-        { item: armCannonEntity, muzzleSocket: "cannon_tip" },
-      ],
+      // The cannon is part of the body: its shots, in either mode, leave
+      // this joint.
+      mounts: [{ item: armCannonEntity, muzzleSocket: "cannon_tip" }],
       // The mutant's states, on the `mixamo_brute` clip library. It has no
       // directional walks, so the strafe plays `walk` whichever way it moves.
       animations: {

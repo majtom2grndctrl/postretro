@@ -517,6 +517,8 @@ pub(crate) fn level_world(
         seams: Default::default(),
         environment_push_forces: Vec::new(),
         reflection_probes: None,
+        reflection_probe_streaming: Default::default(),
+        reflection_probe_stream: None,
         fog_cell_masks: None,
         navmesh: None,
         cell_draw_index: None,

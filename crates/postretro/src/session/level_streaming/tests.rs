@@ -63,6 +63,7 @@ fn frame<'a>(
 ) -> StreamingFrame<'a> {
     StreamingFrame {
         visible_cells,
+        main_visible_cells: visible_cells,
         sh_visible_cells: visible_cells,
         camera_cell: Some(camera_cell),
         path: PORTAL,
@@ -182,13 +183,10 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
     let lightmap_source = TestBlockSource::with_log(corridor_blocks(64, false), Arc::clone(&log));
     let set = corridor_set();
     let mut lightmap = lightmap_session(&lightmap_source);
-    let reads = LevelReadIssuer::spawn(
-        decode,
-        Some(Box::new(sh_route)),
-        lightmap.take_route(&queue),
-        None,
-    )
-    .unwrap();
+    let mut routes = LevelRoutes::default();
+    routes[StreamResource::Sh] = Some(Box::new(sh_route));
+    routes[StreamResource::LightmapBlock] = lightmap.take_route(&queue);
+    let reads = LevelReadIssuer::spawn(decode, routes, None).unwrap();
     workers.attach_issuer(reads.issuer().clone());
     workers.publish_target_keys(&(0..5).collect::<BTreeSet<_>>());
 
@@ -336,23 +334,24 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
             .prepare_drains(&mut None, Some(&set), frame(&visible, 0, &cpu))
             .unwrap();
         let admission = level.admission();
+        for resource in StreamResource::ALL {
+            assert_eq!(admission[resource], level.drain.admission(resource));
+        }
+        let lightmap = admission[StreamResource::LightmapBlock];
         assert_eq!(
-            admission.lightmap,
-            level.drain.admission(StreamResource::LightmapBlock)
+            admission[StreamResource::Sh].admitted,
+            0,
+            "a lightmap-only level"
         );
-        assert_eq!(admission.sh, level.drain.admission(StreamResource::Sh));
-        assert_eq!(admission.sh.admitted, 0, "a lightmap-only level");
+        assert_eq!(admission[StreamResource::ReflectionProbe].admitted, 0);
         let batch = renderer_installs_lightmap_batch(&mut level);
         assert_eq!(
             batch.len(),
-            admission.lightmap.admitted,
+            lightmap.admitted,
             "the batch takes exactly the admitted pairs"
         );
-        assert_eq!(
-            admission.lightmap.bytes > 0,
-            admission.lightmap.admitted > 0
-        );
-        admitted_items += admission.lightmap.admitted;
+        assert_eq!(lightmap.bytes > 0, lightmap.admitted > 0);
+        admitted_items += lightmap.admitted;
         admitted_items >= 3
     });
     level.clear_admission();
@@ -627,6 +626,8 @@ fn settling_frames_install_the_settle_set_and_keep_the_install_session() {
         lightmap: Some(view),
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
+        probe: None,
+        probe_set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -691,6 +692,8 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
         lightmap: Some(view),
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
+        probe: None,
+        probe_set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -761,6 +764,8 @@ fn a_renderer_that_does_not_stream_the_lightmap_declines_it_for_the_level() {
         lightmap: LightmapLevelView::of(&world),
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
+        probe: None,
+        probe_set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -814,6 +819,8 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
         lightmap: Some(view),
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
+        probe: None,
+        probe_set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -921,6 +928,8 @@ fn a_rollback_recurring_on_every_drain_declines_the_lightmap_with_one_error() {
         lightmap: Some(view),
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
+        probe: None,
+        probe_set: None,
     };
     let mut level = LevelStreaming::default();
     let short_run = MAX_CONSECUTIVE_ROLLED_BACK_DRAINS - 1;
@@ -1058,7 +1067,7 @@ fn retirement_empties_the_old_completion_queue_its_issuer_is_blocked_on() {
     });
     let mut retirement = StreamingRetirement::default();
     retirement.add_threads(vec![issuer]);
-    retirement.drain_lightmap_completions(queue, Arc::new(LightmapRouteLedger::default()));
+    retirement.drain_completions(Box::new((queue, Arc::new(LightmapRouteLedger::default()))));
     wait_until("the blocked issuer to finish", || retirement.try_finish());
 }
 
@@ -1173,7 +1182,7 @@ fn no_production_path_calls_spawn_lightmap_preload() {
 // level warning when SH's controller generation is replaced.
 #[test]
 fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replacements() {
-    use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
+    use crate::session::level_streaming::settle::ResourceSettle;
     use crate::startup::settling::{SETTLE_TIMEOUT, SettleRelease, settle_decision};
     use postretro_level_loader::ShDrainOutcome;
     use postretro_test_log_capture::LogCapture;
@@ -1186,6 +1195,8 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
         lightmap: None,
         cluster_directory: world.cluster_directory(),
         residency_set: None,
+        probe: None,
+        probe_set: None,
     };
     let make_sh = |manifest, mode, _| anyhow::Ok(sh_session(manifest, mode));
     let mut level = LevelStreaming::default();
@@ -1212,11 +1223,12 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
         .unwrap();
     let first_generation = sh.as_ref().unwrap().generation();
     refuse(&mut level, &mut sh);
-    let report = SettleReport {
-        sh: ResourceSettle::of(Some(sh.as_ref().unwrap().unsettled_targets())),
-        lightmap: ResourceSettle::NotStreamed,
-    };
-    assert_eq!(report.sh, ResourceSettle::Unsettled(1));
+    let report = crate::streaming::request::PerResource([
+        ResourceSettle::of(Some(sh.as_ref().unwrap().unsettled_targets())),
+        ResourceSettle::NotStreamed,
+        ResourceSettle::NotStreamed,
+    ]);
+    assert_eq!(report[StreamResource::Sh], ResourceSettle::Unsettled(1));
     assert_eq!(
         settle_decision(report, SETTLE_TIMEOUT - std::time::Duration::from_millis(1)),
         None
@@ -1260,6 +1272,8 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
                 lightmap: None,
                 cluster_directory: reloaded.cluster_directory(),
                 residency_set: None,
+                probe: None,
+                probe_set: None,
             },
             make_sh,
         )

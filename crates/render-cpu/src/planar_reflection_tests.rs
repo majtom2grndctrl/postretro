@@ -8,9 +8,10 @@ use postretro_level_format::environment_volumes::{
 };
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_LIGHTS_PER_PROBE,
+    REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_NO_TILE, ReflectionProbeClassTiles,
     ReflectionProbeFluidBinding, ReflectionProbeLightShare, ReflectionProbeRecord,
-    ReflectionProbesSection, reflection_probe_zero_distances,
+    ReflectionProbeRelation, ReflectionProbesSection, reflection_probe_zero_distances,
 };
 use postretro_level_loader::{CellData, CellLocatorChild, LevelWorld};
 use postretro_visibility::MirrorCropScratch;
@@ -89,23 +90,31 @@ fn bind_every_face(volumes: &[EnvironmentVolumeRecord]) -> ReflectionProbesSecti
 /// A usable one-probe section with no bindings.
 fn probe_section() -> ReflectionProbesSection {
     ReflectionProbesSection {
-        tile_dimension: 4,
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_BC6H,
-        colour_mip_count: 1,
+        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        water: ReflectionProbeClassTiles {
+            tile_dimension: 4,
+            colour_mip_count: 1,
+            colour: vec![0; 16],
+            distances: reflection_probe_zero_distances(1, 4),
+        },
+        world: ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
         probes: vec![ReflectionProbeRecord {
             source_entity: 0,
             box_min: [-100.0; 3],
             box_max: [100.0; 3],
             capture_point: [0.0, 0.01, -6.0],
-            layer: 0,
+            water_tile: 0,
+            world_tile: REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         fluid_bindings: Vec::new(),
         world_bindings: Vec::new(),
-        tiles: vec![0; 16],
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(1, 4),
+        relation: ReflectionProbeRelation::default(),
     }
 }
 
@@ -309,13 +318,24 @@ fn planar_candidates_count_only_probe_bound_reflecting_faces() {
             .planes
             .is_empty()
     );
-    let mut unusable = section.clone();
-    unusable.tiles.clear();
+    // Candidacy reads bindings alone, never residency or tiles: a section
+    // whose water tiles no pool can install keeps its planes (its faces then
+    // draw as unbound through the map), while one whose records are
+    // unreadable binds no face.
+    let mut no_tiles = section.clone();
+    no_tiles.water.colour.clear();
+    assert_eq!(
+        PlanarCandidates::from_volumes(&volumes, &[0, 1, 2], Some(&no_tiles)).planes,
+        candidates.planes,
+        "tiles never gate planar candidacy"
+    );
+    let mut unreadable = section.clone();
+    unreadable.probes[0].water_tile = unreadable.probes.len() as u32 + 5;
     assert!(
-        PlanarCandidates::from_volumes(&volumes, &[0, 1, 2], Some(&unusable))
+        PlanarCandidates::from_volumes(&volumes, &[0, 1, 2], Some(&unreadable))
             .planes
             .is_empty(),
-        "a section the renderer cannot install binds no face"
+        "a section whose records are unreadable binds no face"
     );
     let eye = Vec3::new(0.0, 2.0, 2.0);
     let vp = projection() * view(eye);

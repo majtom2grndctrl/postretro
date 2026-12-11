@@ -6,6 +6,7 @@ use postretro_level_format::navmesh::{NavMoverGate, NavPortal, NavRegion, sorted
 
 use super::mover_poses::{NavPose, lane_quad};
 use super::{WalkGrid, region_ref_height};
+use crate::bake_math;
 use crate::map_data::NavParams;
 
 /// The gate records for every pose, sorted and unique. A portal is gated at a
@@ -52,7 +53,7 @@ fn portal_is_gated(
     }
 
     let span = right - left;
-    let length = span.x.hypot(span.z);
+    let length = bake_math::hypot(span.x, span.z);
     if length <= f64::EPSILON {
         return false;
     }

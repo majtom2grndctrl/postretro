@@ -8,9 +8,10 @@
 use glam::{UVec2, Vec3};
 use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_RGBA16F, f32_to_f16_bits};
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_LIGHTS_PER_PROBE,
-    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeWorldBinding,
-    ReflectionProbesSection, reflection_probe_zero_distances,
+    REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+    REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_NO_TILE, ReflectionProbeClassTiles,
+    ReflectionProbeLightShare, ReflectionProbeRecord, ReflectionProbeRelation,
+    ReflectionProbeWorldBinding, ReflectionProbesSection, reflection_probe_zero_distances,
 };
 use postretro_level_loader::CellData;
 use postretro_render_cpu::sh_compose::f16_bits_to_f32;
@@ -62,7 +63,11 @@ pub(super) fn floor_probe(bind_world: bool) -> ReflectionProbesSection {
     floor_probe_of(bind_world, PROBE_COLOUR)
 }
 
-/// [`floor_probe`] capturing a uniform `colour` (exact in f16).
+/// [`floor_probe`] capturing a uniform `colour` (exact in f16), in the
+/// world-face class: its tile at [`PROBE_TILE`], one mip, holding the
+/// uniform colour at every level an exponent selects. The probe holds its
+/// world-face tile bound or not, so a proof binding faces to it later reads
+/// it; with no binding the section binds no face and installs nothing.
 pub(super) fn floor_probe_of(bind_world: bool, colour: Vec3) -> ReflectionProbesSection {
     let texel: Vec<u8> = colour
         .to_array()
@@ -71,11 +76,21 @@ pub(super) fn floor_probe_of(bind_world: bool, colour: Vec3) -> ReflectionProbes
         .chain([0x3C00])
         .flat_map(u16::to_le_bytes)
         .collect();
-    ReflectionProbesSection {
+    let world = ReflectionProbeClassTiles {
         tile_dimension: PROBE_TILE,
+        colour_mip_count: 1,
+        colour: texel.repeat((PROBE_TILE * PROBE_TILE) as usize),
+        distances: reflection_probe_zero_distances(1, PROBE_TILE),
+    };
+    ReflectionProbesSection {
         tile_border: 1,
         atlas_format: IRRADIANCE_FORMAT_RGBA16F,
-        colour_mip_count: 1,
+        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        water: ReflectionProbeClassTiles::EMPTY,
+        world,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
         world_bindings: if bind_world {
             vec![ReflectionProbeWorldBinding { face: 0, probe: 0 }]
         } else {
@@ -86,13 +101,12 @@ pub(super) fn floor_probe_of(bind_world: bool, colour: Vec3) -> ReflectionProbes
             box_min: [-20.0, -1.0, -20.0],
             box_max: [20.0, 10.0, 20.0],
             capture_point: [-1.5, 0.002, 5.0],
-            layer: 0,
+            water_tile: REFLECTION_PROBE_NO_TILE,
+            world_tile: 0,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         fluid_bindings: Vec::new(),
-        tiles: texel.repeat((PROBE_TILE * PROBE_TILE) as usize),
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(1, PROBE_TILE),
+        relation: ReflectionProbeRelation::default(),
     }
 }
 

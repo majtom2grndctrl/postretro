@@ -84,6 +84,11 @@ pub struct ProjectileComponent {
     /// the shooter, so an enemy's projectile sounds like its weapon.
     #[serde(default)]
     pub source_weapon: Option<String>,
+    /// The attack mode whose own projectile this is, when the execution's mode
+    /// set one. Its observer presentation names the mode, so it keeps that
+    /// projectile's body, flight and impact after its shooter selects again.
+    #[serde(default)]
+    pub source_mode: Option<String>,
     /// The first projectile of this one's activation. Contacts that share it on
     /// one tick are one impact; `None` makes this projectile its own
     /// activation's key, so its impacts group by its own id.

@@ -205,6 +205,7 @@ impl Scene {
                     impact_light: None,
                     splash: None,
                     source_weapon: Some(weapon.to_string()),
+                    source_mode: None,
                     activation: None,
                     damage_type: None,
                 },

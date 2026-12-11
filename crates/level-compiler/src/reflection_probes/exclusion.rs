@@ -4,6 +4,7 @@
 use glam::DVec3;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 
+use crate::bake_math;
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, ReflectionCapture};
 use crate::partition::Aabb;
@@ -116,7 +117,7 @@ impl ExclusionConstants {
         let share = if width <= self.knee_width_m {
             self.near_share
         } else {
-            self.near_share * (width / self.knee_width_m).powf(-self.threshold_exponent())
+            self.near_share * bake_math::powf(width / self.knee_width_m, -self.threshold_exponent())
         };
         share * width
     }
@@ -124,7 +125,8 @@ impl ExclusionConstants {
     /// a = ln(p_near / p_far) / ln(W_far / W_knee), exact: rounding it moves
     /// t at 50 m and 100 m by a few millimetres.
     fn threshold_exponent(&self) -> f64 {
-        (self.near_share / self.far_share).ln() / (self.far_width_m / self.knee_width_m).ln()
+        bake_math::ln(self.near_share / self.far_share)
+            / bake_math::ln(self.far_width_m / self.knee_width_m)
     }
 
     /// f ÷ W = 2·tan(θv/2) / D: the extent one coarsest march stride spans
@@ -137,9 +139,9 @@ impl ExclusionConstants {
 
     /// [`Self::floor_ratio`] at stride divisor `divisor`.
     fn floor_ratio_at(&self, divisor: u32) -> f64 {
-        let half_horizontal = (self.hfov_degrees.to_radians() * 0.5).tan();
-        let vertical_fov = 2.0 * (half_horizontal / self.floor_aspect).atan();
-        2.0 * (vertical_fov * 0.5).tan() / f64::from(divisor)
+        let half_horizontal = bake_math::tan(self.hfov_degrees.to_radians() * 0.5);
+        let vertical_fov = 2.0 * bake_math::atan(half_horizontal / self.floor_aspect);
+        2.0 * bake_math::tan(vertical_fov * 0.5) / f64::from(divisor)
     }
 
     /// f(W): brushes thinner than this along the reflector normal stay in

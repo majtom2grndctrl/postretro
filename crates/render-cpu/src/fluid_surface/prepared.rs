@@ -20,31 +20,16 @@ pub enum ProbeArrayFormat {
     Rgba16Float,
 }
 
-/// The probe array format for `section`'s colour tiles, or `None` when the
-/// array cannot upload them (a BC6H tile edge must be a multiple of 4).
+/// The probe array format `section`'s colour tiles upload as, or `None` for
+/// a colour format no probe array takes. Each class's install checks its
+/// own tiles (`reflection::probe_class_tiles_usable`), whole 4×4 blocks
+/// included.
 pub fn probe_array_format(section: &ReflectionProbesSection) -> Option<ProbeArrayFormat> {
     match section.atlas_format {
-        IRRADIANCE_FORMAT_BC6H if section.tile_dimension.is_multiple_of(4) => {
-            Some(ProbeArrayFormat::Bc6hRgbUfloat)
-        }
+        IRRADIANCE_FORMAT_BC6H => Some(ProbeArrayFormat::Bc6hRgbUfloat),
         IRRADIANCE_FORMAT_RGBA16F => Some(ProbeArrayFormat::Rgba16Float),
         _ => None,
     }
-}
-
-/// The section whose probes the renderer installs: the usable one (some
-/// probe within the cap, a tile dimension and border the decoder accepts,
-/// one probe per layer, a tile format the array uploads, colour and distance
-/// payloads matching the header) with an uploadable array format. The loader
-/// refuses anything else; a hand-built section that slips past is dropped
-/// whole and reflects nothing rather than failing texture creation. The draw
-/// predicate's bound face reads the same usable answer, and install feeds
-/// this one to the table, the probe indices and the arrays, so a face never
-/// draws for or samples a probe that is not there.
-pub fn installable_probe_section(
-    section: Option<&ReflectionProbesSection>,
-) -> Option<&ReflectionProbesSection> {
-    usable_probe_section(section).filter(|section| probe_array_format(section).is_some())
 }
 
 /// One run of a material range's triangles: `height` is the plane of a run of
@@ -154,7 +139,7 @@ pub fn prepare_fluid_surfaces(
     if mesh.indices.is_empty() {
         return None;
     }
-    let reflection_probes = installable_probe_section(reflection_probes);
+    let reflection_probes = usable_probe_section(reflection_probes);
     let mut probe_indices = vec![FLUID_REFLECTION_NO_PROBE; mesh.vertices.len()];
     fill_probe_indices(
         volumes,

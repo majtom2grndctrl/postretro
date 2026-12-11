@@ -5,7 +5,6 @@ description: >
   compile check, and the crate-graph snapshot. Reports pass/fail status for each
   check. Use before committing or pushing changes, or before opening a pull
   request.
-disable-model-invocation: true
 ---
 
 # Preflight
@@ -25,7 +24,9 @@ more cache churn.
 
 1. **Format:** `cargo fmt --check` (no build)
 2. **Lint:** `cargo clippy --target-dir target/preflight-clippy -- -D warnings`
-3. **Test:** `cargo test`
+3. **Test:** `cargo test --no-fail-fast` — without the flag, cargo stops at
+   the first test binary with a failure, so every crate after it goes
+   unreported and a second failure hides behind the first.
 4. **Release build:** `cargo check --release` — catches what a debug-only gate
    cannot see. Code inside `#[cfg(debug_assertions)]`
    items vanishes in release while its callers do not, so a reference to a
@@ -52,7 +53,7 @@ preflight invalidates the warm dev cache (and the next `cargo run` invalidates
 clippy's). Isolating it trades a little disk for a second build tree in exchange
 for keeping your day-to-day cache hot — worth it on a machine that builds many
 times a day. This keeps full coverage: fmt, `clippy -D warnings`, and the full
-`cargo test` suite all still run.
+`cargo test --no-fail-fast` suite all still run.
 
 The release check needs no such isolation: cargo already separates profiles into
 `target/debug` and `target/release`, so it cannot invalidate the debug cache.

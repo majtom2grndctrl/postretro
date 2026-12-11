@@ -10,6 +10,7 @@ use super::stage_costs::recut::BrushSources;
 use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::mover_light_gate::MoverLightSummary;
 use crate::mover_probe_channel::DepthReservation;
+use crate::reflection_probes::ProbePoolReport;
 use crate::reporter::{BuildSummary, CostCauses, Reporter, Timings, WallSpan};
 use crate::sh_bake::ProbeDepthTiles;
 use crate::{Args, cache};
@@ -55,6 +56,7 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
         reporter,
     } = inputs;
     let stage_start = begin_stage(reporter.as_ref(), StageId::Packing);
+    let probe_pools = ProbePoolReport::of(pack.reflection_probes);
     let footprint = write_finalized_prl(pack)?;
     // Id-50 cluster chunks, served or encoded, plus one always-fresh unit
     // for the rest of the pack: serialising and writing run every build.
@@ -104,6 +106,7 @@ pub(super) fn pack_and_summarize(inputs: PackingInputs<'_>) -> anyhow::Result<()
     details.extend(mover_bounce_summary);
     details.extend(mover_placement_summary);
     details.extend(footprint.lightmap_pool.lines());
+    details.extend(probe_pools.lines());
     details.extend(cache_lines);
     // One instant ends the last row and Total, so nothing after it is
     // left unrowed.

@@ -1,7 +1,7 @@
 // The dense-change backstop: when an edit's changed set covers a large share of what a warm
 // diff runs over, diffing costs more than the tracing it saves, so that light's lightmap
-// partitions or SH patch-direct layer, or the build's SH ray records, bake whole, exactly as
-// a cold build bakes them.
+// partitions or SH patch-direct layer, the build's SH ray records, or a reflection probe's
+// records, bake whole, exactly as a cold build bakes them.
 // See: context/lib/build_pipeline.md §Build Cache (Local-edit locality)
 //
 // Each signal reads only the changed set, by stable identity, and what the
@@ -23,6 +23,9 @@ pub(crate) enum DenseSignal {
     PatchLayerReach,
     /// The SH ray records: the changed triangles' share of the map's.
     RayRecordMap,
+    /// A reflection probe's records: the triangles changed since its record
+    /// set's geometry, over the map's.
+    ReflectionProbeMap,
 }
 
 /// Lightmap: a light bakes whole past this share of its tiles flagged.
@@ -44,12 +47,25 @@ pub(crate) const PATCH_LAYER_DENSE_SHARE: f64 = 0.50;
 /// 1.64 s whole); the timed trend crosses near 0.70.
 pub(crate) const RAY_RECORD_DENSE_SHARE: f64 = 0.70;
 
+/// Reflection-probe records: the changed triangles' share of the map's.
+/// Measured on `stress-warren-mini-glossy` at 128² (256 probes), each
+/// change timed twice against whole captures at 44.8 to
+/// 48.8 s summed over workers. Re-shading dominates both paths, so a diff
+/// saves little more than the primary traces and the probes it serves
+/// clean. A change clustered in a slab diffed faster up to 0.7 (33 to 40 s
+/// to 0.5, 44 s at 0.7) and lost at 0.9 (47 s). Whole faces spread across
+/// the map broke even by 0.2 (44.4 s) and lost 3% at 0.5 and 6% at 0.7.
+/// 0.50 keeps the spread change's loss under 3% while clustered edits,
+/// which win by 10% or more there, still diff.
+pub(crate) const REFLECTION_PROBE_DENSE_SHARE: f64 = 0.50;
+
 impl DenseSignal {
     fn threshold(self) -> f64 {
         match self {
             Self::LightmapTiles => LIGHTMAP_DENSE_TILE_SHARE,
             Self::PatchLayerReach => PATCH_LAYER_DENSE_SHARE,
             Self::RayRecordMap => RAY_RECORD_DENSE_SHARE,
+            Self::ReflectionProbeMap => REFLECTION_PROBE_DENSE_SHARE,
         }
     }
 }

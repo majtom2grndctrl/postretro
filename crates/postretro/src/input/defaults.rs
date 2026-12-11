@@ -131,6 +131,23 @@ pub fn engine_default_inputs(command: Command, class: DeviceClass) -> &'static [
             const { &[key(KeyCode::KeyX)] },
             const { &[pad(GilrsButton::LeftTrigger)] },
         ),
+        // The right shoulder is free in gameplay; index commands are each
+        // game's choice, since every number-row key and d-pad direction is taken.
+        Command::CycleAttackModeNext => (
+            const { &[key(KeyCode::KeyN)] },
+            const { &[pad(GilrsButton::RightTrigger)] },
+        ),
+        Command::CycleAttackModePrevious => (const { &[key(KeyCode::KeyM)] }, NONE),
+        Command::SelectAttackMode1 => (NONE, NONE),
+        Command::SelectAttackMode2 => (NONE, NONE),
+        Command::SelectAttackMode3 => (NONE, NONE),
+        Command::SelectAttackMode4 => (NONE, NONE),
+        Command::SelectAttackMode5 => (NONE, NONE),
+        Command::SelectAttackMode6 => (NONE, NONE),
+        Command::SelectAttackMode7 => (NONE, NONE),
+        Command::SelectAttackMode8 => (NONE, NONE),
+        Command::SelectAttackMode9 => (NONE, NONE),
+        Command::SelectAttackMode10 => (NONE, NONE),
         Command::NavUp => (
             const { &[key(KeyCode::ArrowUp)] },
             const {

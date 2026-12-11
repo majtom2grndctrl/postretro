@@ -1,6 +1,6 @@
 //! Reflection-probe capture stage (PRL id 54): place authored and derived
-//! probes over up-facing fluid faces and, behind `--glossy-reflections`,
-//! glossy world faces of every facing; capture each probe's static world
+//! probes over up-facing fluid faces and, unless `--no-glossy-reflections`
+//! opts out, glossy world faces of every facing; capture each probe's static world
 //! into an octahedral colour tile and a distance tile.
 //! See: context/lib/resource_management.md §5 · build_pipeline.md §Compiler pipeline, §Build Cache
 
@@ -14,6 +14,7 @@ mod capture_exclusion;
 mod capture_fill;
 mod capture_point;
 mod capture_visibility;
+mod cell_fit;
 mod delta_sample;
 mod derived;
 mod emissive_factor;
@@ -31,17 +32,24 @@ pub(crate) mod placement;
 mod placement_log;
 mod placement_memo;
 mod plane_basis;
+mod pool_report;
 mod prefilter;
+mod prefilter_blocks;
+mod probe_cache;
 mod probe_capture;
 mod probe_log;
+mod probe_records;
 mod reference;
 mod roster;
 mod sdf_lights;
+mod section_assembly;
 mod self_transparency;
 mod sh_sample;
 mod shading;
 mod share;
-mod stage_key;
+mod stage;
+mod stage_inputs;
+pub(crate) mod tile;
 mod world_reflectors;
 
 #[cfg(test)]
@@ -71,6 +79,8 @@ mod exclusion_stage_tests;
 #[cfg(test)]
 mod exclusion_tests;
 #[cfg(test)]
+mod facing_order_tests;
+#[cfg(test)]
 mod glossy_census_prl_tests;
 #[cfg(test)]
 mod glossy_census_tests;
@@ -87,13 +97,39 @@ pub(crate) mod placement_test_fixtures;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
+mod probe_cache_test_fixtures;
+#[cfg(test)]
+mod probe_cache_tests;
+#[cfg(test)]
 mod probe_cap_warm_tests;
+#[cfg(test)]
+mod probe_fidelity_tests;
+#[cfg(test)]
+mod probe_fit_pipeline_tests;
+#[cfg(test)]
+mod probe_identity_tests;
+#[cfg(test)]
+mod probe_invalidation_tests;
+#[cfg(test)]
+mod probe_records_test_fixtures;
+#[cfg(test)]
+mod probe_records_tests;
+#[cfg(test)]
+mod probe_scale_heavy_tests;
+#[cfg(test)]
+mod probe_window_tests;
 #[cfg(test)]
 mod progress_tests;
 #[cfg(test)]
 mod reflection_probes_test_fixtures;
 #[cfg(test)]
+mod section_tap;
+#[cfg(test)]
+mod stable_tie_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tile_size_tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -103,15 +139,22 @@ use postretro_level_format::alpha_lights::AlphaLightsSection;
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use postretro_level_format::area_glow::AreaGlowSection;
+use postretro_level_format::cell_residency_set::CellResidencySetSection;
+use postretro_level_format::cells::CellsSection;
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
+use postretro_level_format::cluster_directory::CanonicalCellPartition;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
 use postretro_level_format::emissive::{EmissiveTexture, EmissiveVolumeRecord};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
+use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::lightmap::LightmapSection;
 use postretro_level_format::probe_depth_tiles::ProbeDepthTilesSection;
 #[cfg(test)]
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
+use postretro_level_format::reflection_probes::{
+    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, ReflectionProbesSection,
+    reflection_probe_colour_chain_bytes, reflection_probe_distance_tile_bytes,
+};
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 
 use crate::bake_control::BakeControl;
@@ -123,46 +166,53 @@ use crate::map_data::{BrushVolume, MapReflectionVolume, ReflectionCapture};
 use crate::partition::BspTree;
 use crate::reporter::UnitKind;
 
-use crate::surface_materials::SurfaceMaterials;
-use animated_direct::AnimatedDirectSampler;
 use box_fit::WorldBounds;
 use capture_brushes::{BrushFaces, CaptureBrushes};
 use capture_exclusion::ProbeExclusion;
 use capture_point::PointClassifier;
 use capture_visibility::warn_hidden_reflectors;
-use delta_sample::DeltaShSampler;
-use emissive_factor::{AreaGlowFaces, EmissiveFaceFactors};
+pub(crate) use cell_fit::ClassCeilings;
+#[cfg(test)]
+pub(crate) use cell_fit::census_tap::{CensusWorld, file_fit_census_world};
+use cell_fit::{CellFitScene, section_fit};
 use exclusion::{ExclusionConstants, ExclusionScene, classify_probes_within_boxes};
 pub(crate) use hit::SceneTracer;
-use lightmap_sample::LightmapSampler;
 #[cfg(test)]
 use placement::fluid_bindings;
-use placement::{PlacedProbe, PlacementScene, place_probes, up_facing_faces};
+use placement::{PlacedProbe, PlacementScene, ProbeLimit, place_probes, up_facing_faces};
 #[cfg(test)]
 use placement_log::PlacementLog;
 pub(crate) use placement_memo::MemoUse;
-use placement_memo::{place_or_replay, placement_key};
+use placement_memo::{place_or_replay, placement_key, placement_prefix};
+pub(crate) use pool_report::ProbePoolReport;
+use prefilter::colour_mip_count;
+use probe_cache::{DerivedScene, IdentityScene, ProbeCache, entry_bytes};
+pub(crate) use probe_capture::CapturePhaseTimes;
 #[cfg(test)]
 use probe_capture::capture_section;
-use probe_capture::{capture_probes, capture_units};
-use probe_log::log_probes;
+use probe_capture::{CapturedSection, capture_probes, capture_units};
+use probe_log::{log_phase_times, log_probes};
+use probe_records::{CurrentGeometry, PartTally, RecordAdmission, WorkCounts, log_cache_line};
 use roster::{check_roster, references};
-use sdf_lights::SdfLights;
+#[cfg(test)]
+pub(crate) use section_tap::tap_section;
 use self_transparency::transparent_faces;
-use sh_sample::{PRODUCTION_PROBE_OCCLUSION, ShVolumeSampler};
 use shading::CaptureScene;
 use share::log_negative_references;
+pub(crate) use stage::bake_or_load_reflection_probes;
 #[cfg(test)]
-use stage_key::cache_key;
-use stage_key::{
-    TracedScene, cache_key_from, cache_payload, parse_cache_payload, placement_prefix_with,
-    world_prefix_with,
+pub(crate) use stage::{
+    ReflectionProbeOutcome, Reflectors, bake_or_load_under, bake_or_load_unfiltered,
+    bake_or_load_with_reflectors, placed_bindings,
 };
+pub(crate) use stage_inputs::{ProbeFitInputs, ReflectionProbeInputs};
+pub(crate) use tile::ProbeTile;
 
-/// Cache stage identity for the whole id-54 section.
+/// Cache stage identity of every probe's entry and summary.
 const STAGE_ID: &str = "reflection_probes";
-/// Bump when capture shading, sampling or the payload changes. Placement
-/// enters the key as its output, so a placement change re-keys by itself.
+/// Bump when capture shading, sampling or a probe part's layout changes.
+/// Placement enters each probe's key as its output, so a placement change
+/// re-keys by itself.
 /// 3: animated direct and indirect at reference, sdf lights, light share.
 /// 4: the distance tile (mean inverse L1 hit distance per texel).
 /// 5, 6: unused; never reuse them, as their entries may sit in local caches.
@@ -198,480 +248,20 @@ const STAGE_ID: &str = "reflection_probes";
 /// within τ, not only the one the tracer's triangle-order tie names.
 /// 18: the key folds digests, taken once per build, for the geometry and
 /// ids 22, 25, 27, 34, 52 and 59, not their serialised bytes.
-const STAGE_VERSION: u32 = 18;
-
-/// What the stage reads. Everything here enters its cache key.
-pub(crate) struct ReflectionProbeInputs<'a> {
-    /// The static world: movers and environment volumes are not in it.
-    pub bvh: &'a Bvh<f32, 3>,
-    pub primitives: &'a [BvhPrimitive],
-    pub geometry: &'a GeometryResult,
-    /// `geometry`'s digests, the stamped state the capture reads. Without
-    /// them a build with a stage cache digests that state here, once a key
-    /// reads it, so a map that asks for no probe never hashes it.
-    pub geometry_digests: Option<&'a GeometryDigests>,
-    /// Id 52, whose up-facing fluid faces bind the probes and whose fluid
-    /// brushes drop a capture point inside them.
-    pub environment_volumes: &'a Digested<'a, EnvironmentVolumesSection>,
-    /// Authored boxes, in map entity order.
-    pub reflection_volumes: &'a [MapReflectionVolume],
-    /// The static world's brush hulls (`MapData::brush_volumes`) and each
-    /// post-cut face's brush, index-aligned with `geometry`'s faces. They
-    /// reach the capture only through a probe's excluded set, so they key it
-    /// through that set.
-    pub brush_volumes: &'a [BrushVolume],
-    pub face_brushes: &'a [Option<u32>],
-    /// Each brush's resolved capture override, index-aligned with
-    /// `brush_volumes` (`MapData::brush_capture_override`).
-    pub capture_override: &'a [ReflectionCapture],
-    /// The compiler BSP and its exterior leaves: a capture point in a solid
-    /// leaf is in solid, one in an exterior leaf is outside the hull.
-    pub tree: &'a BspTree,
-    pub exterior_leaves: &'a HashSet<usize>,
-    /// Id 22 as encoded: the capture decodes the texels it reads.
-    pub lightmap: &'a Digested<'a, LightmapSection>,
-    /// The packed pre-BC6H base SH volume id 34 encodes. Warm SH differs from
-    /// cold, so the key hashes this output, not the SH bake's inputs. Its
-    /// animation descriptors are the runtime's, by roster index.
-    pub sh_volume: &'a Digested<'a, OctahedralShVolumeSection>,
-    /// Id 59 as the level ships it: the probes that weigh by per-direction
-    /// depth moments, and their tiles.
-    pub depth_tiles: &'a Digested<'a, ProbeDepthTilesSection>,
-    /// Id 27 as the level ships it: each animated light's bounce.
-    pub delta_sh: &'a Digested<'a, Option<DeltaShVolumesSection>>,
-    /// Id 25 as the level ships it: each animated light's direct.
-    pub animated_weight_maps: &'a Digested<'a, Option<AnimatedLightWeightMapsSection>>,
-    /// Id 45 as the level ships it. The capture reads none of it; the roster
-    /// check refuses a descriptor table that is not the identity, as the
-    /// loader does, so only that table enters the key.
-    pub animated_direct_sh: Option<&'a AnimatedDirectShDeltaVolumesSection>,
-    /// Id 18: the runtime's lights, whose non-dynamic records are the spec
-    /// lights the forward sdf loop shades.
-    pub alpha_lights: &'a AlphaLightsSection,
-    /// Id 23: the chunk windows the sdf selection reads.
-    pub chunk_light_list: &'a ChunkLightListSection,
-    /// Texture name → `.prm` key, from the TextureMips stage.
-    pub texture_keys: &'a HashMap<String, [u8; 32]>,
-    /// Id 60's per-texture records, index-aligned with the texture names:
-    /// the strength the runtime material uniform also packs.
-    pub emissive_textures: &'a [EmissiveTexture],
-    /// Id 60's volume records: a member face shades at its volume's
-    /// no-script reference state, `max × colour`.
-    pub emissive_volumes: &'a [EmissiveVolumeRecord],
-    /// Id 62, when the map has an area light: each area face shades at its
-    /// light's glow, `_glow` keying this stage and no lighting bake.
-    pub area_glow: Option<&'a AreaGlowSection>,
-    pub prm_root: &'a Path,
-    /// `prl-build --glossy-reflections`: glossy world faces take probes,
-    /// derived or authored. Off, every map bakes as it did before glossy
-    /// placement, its glossy materials included.
-    pub glossy_reflections: bool,
-    /// The most probes placement keeps: `MAX_REFLECTION_PROBES`, which the
-    /// id-54 format and the runtime's texture array bound; tests lower it.
-    pub probe_cap: usize,
-}
-
-/// The bindings placement gives `environment` over a compiled static world,
-/// as the stage places them: for tests comparing two face sets of one level.
-#[cfg(test)]
-pub(crate) fn placed_bindings(
-    environment: &EnvironmentVolumesSection,
-    authored: &[MapReflectionVolume],
-    world: &crate::fixture_pipeline::FixturePipeline,
-) -> Vec<postretro_level_format::reflection_probes::ReflectionProbeFluidBinding> {
-    let bounds =
-        WorldBounds::from_positions(world.geometry.geometry.vertices.iter().map(|v| &v.position))
-            .expect("the level has static world");
-    let tracer = SceneTracer::new(&world.bvh, &world.primitives, &world.geometry);
-    let classifier =
-        PointClassifier::new(&world.full_tree, &world.full_exterior_leaves, environment);
-    let control = BakeControl::unrestricted();
-    let probes = place_probes(
-        environment,
-        authored,
-        &[],
-        &PlacementScene {
-            tracer: &tracer,
-            bounds: &bounds,
-            classifier: &classifier,
-            governor: control.governor(),
-            log: &PlacementLog::default(),
-        },
-        MAX_REFLECTION_PROBES,
-    )
-    .expect("placement keeps within the cap");
-    fluid_bindings(&probes)
-}
-
-/// What one run of the stage produced and how its two memos served it.
-#[derive(Debug, Default)]
-pub(crate) struct ReflectionProbeOutcome {
-    /// Id 54, or `None` when no probe is kept, so the section is omitted.
-    pub(crate) section: Option<ReflectionProbesSection>,
-    /// The placement memo: hit on a no-op or a light-only edit. Read by tests
-    /// only.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) placement: MemoUse,
-    /// The whole-stage capture entry. Read by tests only.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) capture: MemoUse,
-}
-
-/// Id 54 for the level, from the cache when its key hits.
-pub(crate) fn bake_or_load_reflection_probes(
-    inputs: &ReflectionProbeInputs<'_>,
-    stage_cache: Option<&StageCache>,
-    control: &BakeControl,
-) -> anyhow::Result<ReflectionProbeOutcome> {
-    bake_or_load_with(
-        inputs,
-        stage_cache,
-        control,
-        &ExclusionConstants::PRODUCTION,
-        classify_probes_within_boxes,
-        Reflectors::SelfTransparent,
-    )
-}
-
-/// The stage with the rule under `constants`, for tests perturbing them.
-#[cfg(test)]
-pub(crate) fn bake_or_load_under(
-    inputs: &ReflectionProbeInputs<'_>,
-    stage_cache: Option<&StageCache>,
-    control: &BakeControl,
-    constants: &ExclusionConstants,
-) -> anyhow::Result<ReflectionProbeOutcome> {
-    bake_or_load_with(
-        inputs,
-        stage_cache,
-        control,
-        constants,
-        classify_probes_within_boxes,
-        Reflectors::SelfTransparent,
-    )
-}
-
-/// The stage with every probe's excluded set forced empty: the unfiltered
-/// capture, for tests comparing against it.
-#[cfg(test)]
-pub(crate) fn bake_or_load_unfiltered(
-    inputs: &ReflectionProbeInputs<'_>,
-    stage_cache: Option<&StageCache>,
-    control: &BakeControl,
-) -> anyhow::Result<ReflectionProbeOutcome> {
-    bake_or_load_with(
-        inputs,
-        stage_cache,
-        control,
-        &ExclusionConstants::PRODUCTION,
-        |_, probes, _| vec![Vec::new(); probes.len()],
-        Reflectors::SelfTransparent,
-    )
-}
-
-/// The stage with glossy probes' primary rays under `reflectors`: tests
-/// compare the self-transparent capture with the self-occluded ones it
-/// exists to avoid.
-#[cfg(test)]
-pub(crate) fn bake_or_load_with_reflectors(
-    inputs: &ReflectionProbeInputs<'_>,
-    reflectors: Reflectors,
-) -> anyhow::Result<ReflectionProbeOutcome> {
-    bake_or_load_with(
-        inputs,
-        None,
-        &BakeControl::unrestricted(),
-        &ExclusionConstants::PRODUCTION,
-        classify_probes_within_boxes,
-        reflectors,
-    )
-}
-
-/// What a glossy probe's primary rays pass through.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Reflectors {
-    /// Every face in its reflector plane, bound or not: production.
-    SelfTransparent,
-    /// Nothing: its own floor is in its capture.
-    #[cfg(test)]
-    Opaque,
-    /// Its bound faces alone: a coplanar matte face stays in its capture.
-    #[cfg(test)]
-    BoundOnly,
-}
-
-/// The stage, each placed probe's excluded set from `classify` under
-/// `constants`, the instance the key hashes.
-fn bake_or_load_with(
-    inputs: &ReflectionProbeInputs<'_>,
-    stage_cache: Option<&StageCache>,
-    control: &BakeControl,
-    constants: &ExclusionConstants,
-    classify: impl FnOnce(&ExclusionScene<'_>, &[PlacedProbe], &ExclusionConstants) -> Vec<Vec<u32>>,
-    reflectors: Reflectors,
-) -> anyhow::Result<ReflectionProbeOutcome> {
-    // Under the gate alone: without it no sidecar is read and no census logs.
-    let world_faces = glossy_placement::glossy_world_faces(inputs, control.governor());
-    if inputs.reflection_volumes.is_empty()
-        && up_facing_faces(inputs.environment_volumes).is_empty()
-        && world_faces.is_empty()
-    {
-        // Nothing asks for a probe: no unit of work.
-        control.publish_total(0);
-        return Ok(ReflectionProbeOutcome::default());
-    }
-    let Some(bounds) = WorldBounds::from_positions(
-        inputs
-            .geometry
-            .geometry
-            .vertices
-            .iter()
-            .map(|v| &v.position),
-    ) else {
-        log::warn!("[ReflectionProbes] the level has no static world to reflect; no probes");
-        control.publish_total(0);
-        return Ok(ReflectionProbeOutcome::default());
-    };
-    let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
-    // Placement's output keys the capture. Its memo keys on what it reads, so
-    // a no-op or light-only edit places nothing and replays its drop
-    // warnings. Only a build with a cache hashes the world: placement the
-    // geometry it reads, the capture all of it.
-    let classifier = PointClassifier::new(
-        inputs.tree,
-        inputs.exterior_leaves,
-        inputs.environment_volumes,
-    );
-    // The stamped state's digests, taken where a key first reads them; both
-    // prefixes share one BVH-primitive buffer.
-    let stamped;
-    let keyed_inputs;
-    let inputs = match (stage_cache, inputs.geometry_digests) {
-        (Some(_), None) => {
-            stamped = GeometryDigests::of(inputs.geometry, GeometryState::Stamped)?;
-            keyed_inputs = ReflectionProbeInputs {
-                geometry_digests: Some(&stamped),
-                ..*inputs
-            };
-            &keyed_inputs
-        }
-        _ => inputs,
-    };
-    let scene = stage_cache.map(|_| TracedScene::of(inputs)).transpose()?;
-    let world = scene
-        .as_ref()
-        .map(|scene| world_prefix_with(inputs, scene))
-        .transpose()?;
-    let placement_memo = stage_cache
-        .zip(scene.as_ref())
-        .map(|(cache, scene)| {
-            let key = placement_key(
-                &placement_prefix_with(inputs, scene)?,
-                inputs.reflection_volumes,
-                &world_faces,
-                inputs.tree,
-                inputs.exterior_leaves,
-                inputs.probe_cap,
-            );
-            anyhow::Ok((cache, key))
-        })
-        .transpose()?;
-    let (probes, placement) = place_or_replay(
-        placement_memo.as_ref().map(|(cache, key)| (*cache, key)),
-        |log| {
-            place_probes(
-                inputs.environment_volumes,
-                inputs.reflection_volumes,
-                &world_faces,
-                &PlacementScene {
-                    tracer: &tracer,
-                    bounds: &bounds,
-                    classifier: &classifier,
-                    governor: control.governor(),
-                    log,
-                },
-                inputs.probe_cap,
-            )
-        },
-    )?;
-    // One unit for placement, then each probe's capture rows and prefilter.
-    control.publish_total(1 + capture_units(probes.len()));
-    control.advance(
-        if placement == MemoUse::Hit {
-            UnitKind::Cached
-        } else {
-            UnitKind::Fresh
-        },
-        1,
-    );
-    if probes.is_empty() {
-        return Ok(ReflectionProbeOutcome {
-            section: None,
-            placement,
-            capture: MemoUse::NotRun,
-        });
-    }
-
-    // References are a cheap function of the keyed descriptors; computed
-    // before the lookup so a warm build logs the lights no probe stores, as
-    // a cold one does.
-    let references = references(&inputs.sh_volume.animation_descriptors);
-    log_negative_references(&references);
-
-    // Classification follows placement and the cap, which never see it, and
-    // runs on every build: each probe's excluded set, its hulls and their
-    // contacts key the capture.
-    anyhow::ensure!(
-        inputs.capture_override.len() == inputs.brush_volumes.len()
-            && inputs.face_brushes.len() == inputs.geometry.face_index_ranges.len(),
-        "{} capture override(s) for {} brush(es), {} face brush(es) for {} face(s)",
-        inputs.capture_override.len(),
-        inputs.brush_volumes.len(),
-        inputs.face_brushes.len(),
-        inputs.geometry.face_index_ranges.len(),
-    );
-    let excluded = classify(
-        &ExclusionScene {
-            brush_volumes: inputs.brush_volumes,
-            capture_override: inputs.capture_override,
-            face_brush: inputs.face_brushes,
-            geometry: inputs.geometry,
-            environment_volumes: inputs.environment_volumes,
-            world_faces: &world_faces,
-        },
-        &probes,
-        constants,
-    );
-    anyhow::ensure!(
-        excluded.len() == probes.len(),
-        "{} excluded set(s) for {} probe(s)",
-        excluded.len(),
-        probes.len()
-    );
-    let brush_faces = BrushFaces::new(inputs.face_brushes, inputs.brush_volumes.len());
-    let brushes = CaptureBrushes {
-        volumes: inputs.brush_volumes,
-        face_brushes: inputs.face_brushes,
-        faces: &brush_faces,
-    };
-    let transparent = match reflectors {
-        Reflectors::SelfTransparent => transparent_faces(inputs.geometry, &probes, &world_faces),
-        #[cfg(test)]
-        Reflectors::Opaque => vec![Vec::new(); probes.len()],
-        #[cfg(test)]
-        Reflectors::BoundOnly => probes.iter().map(|p| p.world_faces.clone()).collect(),
-    };
-    let exclusions: Vec<ProbeExclusion<'_>> = probes
-        .iter()
-        .zip(&excluded)
-        .zip(transparent)
-        .map(|((probe, set), faces)| {
-            ProbeExclusion::new(&tracer, brushes, set, probe).with_transparent_faces(&tracer, faces)
-        })
-        .collect();
-    for (index, exclusion) in exclusions.iter().enumerate() {
-        log::info!(
-            "[ReflectionProbes] probe {index}: {} brush(es) excluded from its capture",
-            exclusion.excluded().len()
-        );
-    }
-
-    // Capture is a pure function of the keyed inputs, so a hit skips it.
-    // The key folds every input, id 22's digest included, so only a build
-    // with a cache computes it.
-    let keyed = stage_cache
-        .zip(world)
-        .map(|(cache, world)| {
-            cache_key_from(
-                world,
-                inputs,
-                &probes,
-                &exclusions,
-                constants,
-                crate::ray_traversal::TRACER_EPOCH,
-            )
-            .map(|key| (cache, key))
-        })
-        .transpose()?;
-    if let Some((section, reports)) = keyed
-        .as_ref()
-        .and_then(|(cache, key)| cache.get(key))
-        .and_then(|bytes| {
-            parse_cache_payload(&bytes)
-                .map_err(|e| log::warn!("[cache] corrupt reflection_probes entry, re-baking: {e}"))
-                .ok()
-        })
-    {
-        log::info!("[cache] reflection_probes hit");
-        control.advance_cached(capture_units(probes.len()));
-        log_probes(&section, &reports);
-        warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
-        return Ok(ReflectionProbeOutcome {
-            section: Some(section),
-            placement,
-            capture: MemoUse::Hit,
-        });
-    }
-    let capture = if keyed.is_some() {
-        log::info!("[cache] reflection_probes miss");
-        MemoUse::Miss
-    } else {
-        MemoUse::Uncached
-    };
-
-    check_roster(inputs, references.len())?;
-    let sh = ShVolumeSampler::new(inputs.sh_volume, PRODUCTION_PROBE_OCCLUSION)?
-        .with_depth_tiles(inputs.depth_tiles)?;
-    let deltas = inputs
-        .delta_sh
-        .as_ref()
-        .map(|delta| {
-            DeltaShSampler::new(
-                delta,
-                &sh,
-                inputs.sh_volume.tile_dimension,
-                inputs.sh_volume.grid_dimensions,
-                &references,
-            )
-        })
-        .transpose()?;
-    let scene = CaptureScene {
-        tracer,
-        brushes,
-        materials: SurfaceMaterials::new(
-            &inputs.geometry.texture_names.names,
-            inputs.texture_keys,
-            inputs.emissive_textures,
-            inputs.prm_root,
-        ),
-        emissive: EmissiveFaceFactors::new(
-            inputs.emissive_volumes,
-            inputs.geometry.geometry.faces.len(),
-        ),
-        area_glow: AreaGlowFaces::new(
-            inputs.area_glow,
-            &inputs.sh_volume.animation_descriptors,
-            inputs.geometry.geometry.faces.len(),
-        ),
-        lightmap: LightmapSampler::new(inputs.lightmap),
-        sh,
-        animated_direct: inputs
-            .animated_weight_maps
-            .as_ref()
-            .map(|maps| AnimatedDirectSampler::new(maps, inputs.lightmap)),
-        deltas,
-        sdf: SdfLights::new(inputs.alpha_lights, inputs.chunk_light_list),
-        max_distance: bounds.diagonal() as f32 + 1.0,
-    };
-    let (section, reports) = capture_probes(&scene, &probes, &exclusions, &references, control)?;
-    if let Some((cache, key)) = &keyed {
-        cache.put(key, &cache_payload(&section, &reports));
-    }
-    log_probes(&section, &reports);
-    warn_hidden_reflectors(&section, &probes, inputs.environment_volumes, &world_faces);
-    Ok(ReflectionProbeOutcome {
-        section: Some(section),
-        placement,
-        capture,
-    })
-}
+/// 19: closest-hit, fill and excluded-hull ties break on stable identity
+/// (triangle, face and brush), not index.
+/// 20: one entry and one hit-face summary per probe, keyed on stable
+/// identity and derived inputs, in place of the whole-section entry.
+/// 21: primary-ray records; the identity key splits into a ray key and the
+/// static triangle set, and the derived inputs gain face UVs, covering-side
+/// projections and the shading constants.
+/// 22: capture reach at `low`, since retired; never reuse it, as its
+/// entries may sit in local caches.
+/// 23: capture reach retired: every probe keys on the whole static
+/// triangle set at every fidelity, and an entry drops its clip note.
+/// 24: id 54 version 4: each probe carries the colour mips its classes read
+/// (mip 0 alone for a water-only probe on a glossy level), and the section
+/// slices them into water and world-face classes, the world class's distance
+/// tile resampled to its halved edge.
+/// 25: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+const STAGE_VERSION: u32 = 25;

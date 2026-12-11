@@ -417,6 +417,63 @@ where
                 .sort_unstable_by_key(|(volume, _)| *volume);
         }
     }
+    // A selection pressed on a drop tick applies to the instance the drop
+    // takes, before the touch stage below releases it (research O5). That
+    // pre-pass, when it runs, owns the tick's selection: the weapon stage gets
+    // none.
+    let mut local_attack_mode_selector = Some(command.attack_mode_selector);
+    let mut local_activation = crate::weapon::execution::ActivationCommand {
+        tick: command.input_tick,
+        pawn: 0,
+        real_command: true,
+        input: command.activation,
+        controller_starts: true,
+        primary: command.fire_button,
+        secondary: command.secondary_button,
+    };
+    let mut drop_tick_selection_cue = None;
+    {
+        let mut registry = registry.borrow_mut();
+        if let Some(pawn) = local_player
+            && drop_pressed
+                .get(&PlayerId::Local(pawn))
+                .copied()
+                .unwrap_or(false)
+            && let Some(cue) = weapon_stage::apply_local_selection_before_drop(
+                &mut registry,
+                pawn,
+                command.attack_mode_selector,
+                &mut local_activation,
+                tick_dt,
+            )
+        {
+            drop_tick_selection_cue = cue;
+            local_attack_mode_selector = None;
+        }
+        let dropping: Vec<usize> = remote_pawn_commands
+            .iter()
+            .enumerate()
+            .filter(|(_, remote)| {
+                remote.command.attack_mode_press.is_some()
+                    && drop_pressed
+                        .get(&PlayerId::Remote(remote.owner_client_id))
+                        .copied()
+                        .unwrap_or(false)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in dropping {
+            if weapon_stage::apply_remote_selection_before_drop(
+                &mut registry,
+                &remote_pawn_commands[index],
+                tick_dt,
+            ) {
+                remote_pawn_commands.to_mut()[index]
+                    .command
+                    .attack_mode_press = None;
+            }
+        }
+    }
     let touch_events = {
         let mut registry = registry.borrow_mut();
         touch_system.run_authoritative_tick_with_capabilities(
@@ -647,22 +704,16 @@ where
             anim_time,
             tick_dt,
             &mut on_impact,
-            Some(crate::weapon::execution::ActivationCommand {
-                tick: command.input_tick,
-                pawn: 0,
-                real_command: true,
-                input: command.activation,
-                controller_starts: true,
-                primary: command.fire_button,
-                secondary: command.secondary_button,
-            }),
+            local_attack_mode_selector,
+            Some(local_activation),
             local_fire_blocked,
         );
     let mut reload_deliveries = remote_weapon_result.reload_deliveries;
     reload_deliveries.extend(local_result.reload_deliveries);
     let mut reload = remote_weapon_result.reload_emissions;
     reload.extend(local_result.reload_emissions);
-    let mut weapon = local_result.weapon_events;
+    let mut weapon: Vec<_> = drop_tick_selection_cue.into_iter().collect();
+    weapon.extend(local_result.weapon_events);
     let weapon_fluid_splashes = local_result.fluid_splashes;
     let repointed_pawn = local_result.repointed_pawn;
     #[cfg(test)]

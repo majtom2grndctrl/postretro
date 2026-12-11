@@ -235,6 +235,10 @@ export type PostretroModule = {
   defineAttack: typeof(defineAttack),
   --- Declare a stance an attack begins or ends in.
   defineStance: typeof(defineStance),
+  --- Declare an attack mode a weapon offers; its handle carries its declaration.
+  defineAttackMode: typeof(defineAttackMode),
+  --- Alt-fire routes: `attackMode.cycle()` and `attackMode.select(mode)`.
+  attackMode: AttackModeRoutes,
   --- Read a state ref into an expression value.
   read: typeof(read),
   --- Read whether the evaluated player (or local crossing's own pawn) is in an authored life state.

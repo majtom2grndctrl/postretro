@@ -38,7 +38,7 @@ pub(crate) use layer_set::LayerPlan;
 #[cfg(test)]
 pub(crate) use patches::{PATCH_SIZE_M, patch_seed_id};
 pub(crate) use patches::{Patch, PatchCountExceeded, PatchSet, Side};
-pub(crate) use ray_record::{RayRecordLocality, RecordOutcome};
+pub(crate) use ray_record::{RayRecordLocality, RecordOutcome, truncated_triangle_id};
 #[cfg(test)]
 pub(crate) use ray_record::{SH_RAY_CHUNK_STAGE_ID, SH_RAY_CHUNK_STAGE_VERSION};
 pub(crate) use reach::PatchReachIndex;

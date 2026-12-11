@@ -2,7 +2,7 @@
 // See: context/lib/resource_management.md §5.1, §5.4
 
 use glam::DVec3;
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 
 use crate::geometry::GeometryResult;
 
@@ -84,7 +84,7 @@ fn log_census(census: &GlossyCensus) {
     log::info!(
         "[ReflectionProbes] glossy census: {} of {} material(s) reflect; {} world face(s) on {} \
          plane(s) in {} edge-connected group(s), an estimated {} probe(s) against the \
-         {MAX_REFLECTION_PROBES}-probe cap ({} unreadable material(s), {} face(s) with no \
+         {LEVEL_PROBE_CAP}-probe cap ({} unreadable material(s), {} face(s) with no \
          polygon or no area)",
         census.glossy_materials,
         census.used_materials,

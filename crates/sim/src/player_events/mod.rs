@@ -9,6 +9,8 @@ mod assist_ordering_tests;
 mod assist_sources;
 #[cfg(test)]
 mod assist_sources_tests;
+#[cfg(test)]
+mod attack_mode_slot_tests;
 mod evaluate;
 mod install;
 #[cfg(test)]

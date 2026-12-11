@@ -802,7 +802,9 @@ fn run_after_parsing(
     // id 45's descriptor table (checked for identity), the runtime lights
     // (id 18) and their chunk windows (id 23), and the baked `.prm`
     // sidecars, with the BVH still in scope; the full BSP and its exterior
-    // leaves drop capture points in solid or outside the hull.
+    // leaves drop capture points in solid or outside the hull. The per-cell
+    // fit reads id 51, the runtime cells and the partition's pins; id 49 is
+    // built after, so the pins come from the partition plan.
     let stage_start = begin_stage(reporter.as_ref(), StageId::ReflectionProbes);
     let reflection_progress = stage_units::declare(reporter.as_ref(), StageId::ReflectionProbes);
     let reflection_control = BakeControl::new(Arc::clone(&governor), &reflection_progress);
@@ -834,10 +836,30 @@ fn run_after_parsing(
             prm_root: &prm_root,
             glossy_reflections: args.glossy_reflections,
             probe_cap: args.reflection_probe_cap,
+            fit: reflection_probes::ProbeFitInputs {
+                residency: cell_residency_set_section.as_ref(),
+                cells: &cell_partition.cells,
+                partition: &cell_partition.partition,
+                pinned_cell_ids: &cell_partition.streaming_hints.pinned_cell_ids,
+                reflection_distance: args.reflection_distance,
+                ceilings: args.reflection_probe_ceilings,
+            },
+            tile: args.reflection_probe_tile,
         },
         stage_cache.as_ref(),
         &reflection_control,
     )?;
+    #[cfg(test)]
+    reflection_probes::tap_section(reflection_probes.section.as_ref());
+    #[cfg(test)]
+    reflection_probes::file_fit_census_world(reflection_probes::CensusWorld {
+        residency: cell_residency_set_section.as_ref(),
+        cells: &cell_partition.cells,
+        pinned_cell_ids: &cell_partition.streaming_hints.pinned_cell_ids,
+        partition: &cell_partition.partition,
+        geometry: &geo_result,
+        environment: &environment_volumes_section,
+    })?;
     finish_stage(
         &mut timings,
         reporter.as_ref(),
@@ -845,6 +867,17 @@ fn run_after_parsing(
         stage_start,
         reflection_probes.section.is_some(),
     );
+    // Summed over workers, so they can exceed the stage's own row; listed
+    // only when the stage captured.
+    let phases = reflection_probes.phase_times;
+    if phases != reflection_probes::CapturePhaseTimes::default() {
+        let label = StageId::ReflectionProbes.label();
+        timings.sub_row(label, "Capture", phases.capture);
+        timings.sub_row(label, "Judge", phases.judge);
+        timings.sub_row(label, "Re-shade", phases.reshade);
+        timings.sub_row(label, "Prefilter", phases.prefilter);
+        timings.sub_row(label, "Encode", phases.encode);
+    }
 
     let stage_start = begin_stage(reporter.as_ref(), StageId::ClusterDirectory);
     let finalized_cluster_metadata =

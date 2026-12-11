@@ -5,11 +5,13 @@ use std::collections::HashSet;
 
 use glam::DVec3;
 
+use super::ReflectionProbeInputs;
 use super::facing::Facing;
-use super::placement::{PlacedProbe, ReflectorFace, ReflectorSource};
+use super::placement::{PlacedProbe, ProbeLimit, ReflectorFace, ReflectorSource};
 use super::placement_log::{self, PlacementLog, PlacementWarning};
 use super::plane_basis::PlaneBasis;
 use crate::cache::{CacheKey, StageCache};
+use crate::digest::{GeometryDigests, GeometryState, fold};
 use crate::map_data::MapReflectionVolume;
 use crate::partition::{BspChild, BspTree};
 
@@ -23,7 +25,13 @@ pub(super) const PLACEMENT_STAGE: &str = "reflection_probe_placement";
 /// v2: keyed on the geometry placement reads, not the capture's whole
 /// geometry.
 /// v3: id 52 folds as its build-wide digest, not its serialised bytes.
-pub(super) const PLACEMENT_VERSION: u32 = 3;
+/// v4: capture points sum over faces in content order, each polygon from
+/// its least corner, so a re-save that renumbers faces moves none.
+/// v5: the limit folds as the level cap or the per-cell fit's inputs (the
+/// reflection distance, both ceilings, id 51, the widened pins and the
+/// cells' bounds, flags and face ranges), which drops within each class.
+/// v6: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(super) const PLACEMENT_VERSION: u32 = 6;
 
 /// Entry magic, ahead of the probes.
 const MAGIC: &[u8; 4] = b"RPP1";
@@ -40,23 +48,83 @@ pub(crate) enum MemoUse {
     Miss,
 }
 
+/// The placement memo key's first sections: the geometry placement reads,
+/// then the BVH primitives and id 52. Its tracer hits positions through the
+/// indices and face ranges, and its box fit reads the hit's normal, so those
+/// fold, with each face's stable id, all as the stamped state's component
+/// digests. Texture and lightmap UVs, tangents and lightmap and animated
+/// blocks stay out: only the capture reads them, so an edit that moves only
+/// them, such as an animated light's move re-packing its blocks, still hits
+/// placement.
+pub(super) fn placement_prefix(
+    inputs: &ReflectionProbeInputs<'_>,
+) -> anyhow::Result<blake3::Hasher> {
+    let geometry = inputs.geometry_digests.ok_or_else(|| {
+        anyhow::anyhow!("a cached reflection-probe build needs the stamped geometry's digests")
+    })?;
+    debug_assert_eq!(geometry.state, GeometryState::Stamped);
+    let mut hasher = placement_geometry(geometry);
+    let primitives: Vec<u8> = inputs
+        .primitives
+        .iter()
+        .flat_map(|p| [p.index_offset, p.index_count])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    hasher.update(b"bvh primitives");
+    hasher.update(&(primitives.len() as u64).to_le_bytes());
+    hasher.update(&primitives);
+    fold(
+        &mut hasher,
+        "environment volumes",
+        inputs.environment_volumes.digest()?,
+    );
+    Ok(hasher)
+}
+
+/// The geometry [`placement_prefix`] folds, by component digest.
+pub(super) fn placement_geometry(geometry: &GeometryDigests) -> blake3::Hasher {
+    let mut hasher = blake3::Hasher::new();
+    for (label, digest) in [
+        ("vertex positions", geometry.positions),
+        ("vertex normals", geometry.normals),
+        ("indices", geometry.indices),
+        ("face ranges", geometry.face_ranges),
+        ("face geometry ids", geometry.face_geometry_ids),
+        ("face variants", geometry.face_variants),
+    ] {
+        fold(&mut hasher, label, digest);
+    }
+    hasher
+}
+
 /// What placement reads: `scene`, the geometry its tracer and box fit read
-/// with the BVH primitives and id 52 (`stage_key::placement_prefix_with`), then
+/// with the BVH primitives and id 52 ([`placement_prefix`]), then
 /// the authored boxes, the glossy world faces (their geometry, texture keys,
 /// `.prm` and the gate already decided them), the compiler BSP and its
-/// exterior leaves (the capture-point classifier) and the cap.
+/// exterior leaves (the capture-point classifier) and the `limit`. No
+/// per-probe capture key folds the limit, so a new limit captures only the
+/// probes it newly keeps.
 pub(super) fn placement_key(
     scene: &blake3::Hasher,
     authored: &[MapReflectionVolume],
     world_faces: &[ReflectorFace],
     tree: &BspTree,
     exterior_leaves: &HashSet<usize>,
-    cap: usize,
+    limit: &ProbeLimit<'_>,
 ) -> CacheKey {
     let mut hasher = blake3::Hasher::new();
     hasher.update(scene.finalize().as_bytes());
     hasher.update(&crate::ray_traversal::TRACER_EPOCH.to_le_bytes());
-    hasher.update(&(cap as u64).to_le_bytes());
+    match limit {
+        ProbeLimit::LevelCap(cap) => {
+            hasher.update(&[0]);
+            hasher.update(&(*cap as u64).to_le_bytes());
+        }
+        ProbeLimit::CellFit(fit) => {
+            hasher.update(&[1]);
+            fit.fold_key(&mut hasher);
+        }
+    }
     hasher.update(&(authored.len() as u64).to_le_bytes());
     for volume in authored {
         hasher.update(&volume.source_entity.to_le_bytes());

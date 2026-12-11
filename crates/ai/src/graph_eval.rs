@@ -904,6 +904,7 @@ mod statechart_tests {
                     queue_range: None,
                     damage_type: None,
                     draws: None,
+                    mode: None,
                 },
             )]),
             engagement_radius: None,

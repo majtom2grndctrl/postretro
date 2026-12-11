@@ -1249,6 +1249,10 @@ pub struct WireActivationInput {
     pub initiation: Option<WireActivationToken>,
     pub release: Option<WireActivationRelease>,
     pub cancel: Option<WireActivationToken>,
+    /// An attack-mode selection pressed on this command's tick, as the host's
+    /// interned number of the mode it left the owner's weapon in; 0 for none
+    /// (`WIRE_VERSION` 47). An edge: the host retains it on its press lane.
+    pub attack_mode_press: u32,
 }
 /// Reliable owner-private activation lifecycle. Recovery is whole fixed ticks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Encode, Decode)]
@@ -1463,6 +1467,18 @@ pub struct ServerSwitchRefused {
     pub slot: u8,
 }
 
+/// Host -> owner acknowledgement of its attack-mode selection presses through
+/// `client_tick`: every press stamped at or before it was applied or ignored,
+/// and the instance in `slot` now applies the mode interned as `mode` (0 for
+/// none). A press the host's bound dropped is answered by the next one it
+/// delivers once its lane runs empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Encode, Decode)]
+pub struct ServerAttackModeAcknowledged {
+    pub client_tick: u32,
+    pub slot: u8,
+    pub mode: u32,
+}
+
 /// One owner-private server verdict for a client-predicted shot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Encode, Decode)]
 pub struct ShotVerdict {
@@ -1504,6 +1520,9 @@ pub enum ServerMessage {
     /// The host refused a client switch declaration. The client restores its
     /// previous active slot locally; no snapshot correction is required.
     SwitchRefused(ServerSwitchRefused),
+    /// The host applied or ignored the owner's selection presses through a
+    /// client tick (`WIRE_VERSION` 47). Appended last.
+    AttackModeAcknowledged(ServerAttackModeAcknowledged),
 }
 
 /// Wire codec failure. Today the only failure mode is a bitcode decode error
@@ -2018,6 +2037,20 @@ mod tests {
             ServerSwitchAccepted {
                 declaration_id: 8,
                 slot: 4,
+            }
+        )));
+    }
+
+    #[test]
+    fn attack_mode_selection_rides_the_input_and_its_acknowledgement_round_trips() {
+        let mut input = sample_input();
+        input.activation.attack_mode_press = 0x0002_0003;
+        assert!(round_trips(&input));
+        assert!(round_trips(&ServerMessage::AttackModeAcknowledged(
+            ServerAttackModeAcknowledged {
+                client_tick: u32::MAX - 1,
+                slot: 2,
+                mode: 0x0002_0003,
             }
         )));
     }

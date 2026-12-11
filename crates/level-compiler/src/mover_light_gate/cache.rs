@@ -16,7 +16,8 @@ use crate::partition::Aabb;
 /// the influence prefilter, or the hard-ray target a segment ends on.
 ///
 /// 3: poses fold their brushes and planes as sets ([`fold_pose_brushes`]).
-pub(crate) const GATE_EPOCH: u32 = 3;
+/// 4: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const GATE_EPOCH: u32 = 4;
 
 /// One gate memo's cache stage. Bump `version` when its payload or its
 /// tier's own gate changes; [`GATE_EPOCH`] covers what the tiers share.
@@ -38,9 +39,10 @@ pub(crate) const TEXEL_MEMO: MemoStage = MemoStage {
 ///
 /// 2: keyed on the light's reach and its reached probes by world-lattice
 /// identity, never the whole world's geometry or the grid's layout.
+/// 3: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
 pub(crate) const PROBE_MEMO: MemoStage = MemoStage {
     id: "mover_light_probes",
-    version: 2,
+    version: 3,
 };
 /// Animated texel tallies, per animated light, after the weight maps.
 ///

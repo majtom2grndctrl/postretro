@@ -42,12 +42,13 @@ impl ReadPlan {
 }
 
 /// Largest run of unrequested bytes one read of `resource` may cover. Lightmap
-/// blocks merge only byte-contiguous ranges, so the bytes read from ids 22
-/// and 42 are exactly the requested blocks plus the index.
+/// blocks and probe tiles merge only byte-contiguous ranges, so the bytes
+/// read from ids 22, 42 and 54 are exactly the requested items (and id 22's
+/// index).
 const fn max_gap_bytes(resource: StreamResource) -> u64 {
     match resource {
         StreamResource::Sh => COALESCE_MAX_GAP_BYTES,
-        StreamResource::LightmapBlock => 0,
+        StreamResource::LightmapBlock | StreamResource::ReflectionProbe => 0,
     }
 }
 
@@ -205,6 +206,39 @@ mod tests {
             drain_order(&slots),
             vec![vec![0], vec![1], vec![2]],
             "each read starts at the lowest pending offset"
+        );
+    }
+
+    // AC 30: a mandatory probe range is read before an optional range of any
+    // resource, even one at a lower offset; probe ranges merge only when
+    // byte-contiguous, never with another resource's.
+    #[test]
+    fn a_mandatory_probe_read_issues_before_optional_reads_of_every_resource() {
+        let at = |resource, mandatory, start: u64, len: u64| RangeSlot {
+            resource,
+            tier: if mandatory {
+                ReadTier::Mandatory
+            } else {
+                ReadTier::Optional
+            },
+            range: start..start + len,
+        };
+        use StreamResource::{LightmapBlock as Lm, ReflectionProbe as Pr, Sh};
+        let slots = [
+            at(Sh, false, 0, 10),
+            at(Lm, false, 20, 10),
+            at(Pr, true, 1_000, 10),
+            at(Pr, true, 1_010, 10),
+            at(Pr, true, 1_021, 10),
+            at(Pr, false, 40, 10),
+        ];
+        let plan = plan_next_read(&slots).unwrap();
+        assert_eq!(plan.resource, Pr);
+        assert_eq!(plan.members, vec![2, 3], "byte-contiguous only");
+        assert_eq!(plan.gap_bytes(&slots), 0);
+        assert_eq!(
+            drain_order(&slots),
+            vec![vec![2, 3], vec![4], vec![0], vec![1], vec![5]]
         );
     }
 

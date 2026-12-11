@@ -74,7 +74,7 @@ fn the_ray_constant_digest_moves_with_every_direction_table_and_the_patch_frame(
 /// for.
 #[test]
 fn the_sh_ray_record_stage_version_is_pinned() {
-    assert_eq!(SH_RAY_RECORDS_STAGE_VERSION, 2);
+    assert_eq!(SH_RAY_RECORDS_STAGE_VERSION, 3);
 }
 
 /// A baseline whose chunks hold another ray count (patch chunks one ray

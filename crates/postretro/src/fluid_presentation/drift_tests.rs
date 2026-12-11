@@ -244,7 +244,7 @@ fn force_never_changes_the_drift() {
 #[test]
 fn frame_capture_installs_fluid_surfaces_still_at_the_capture_opacity() {
     let prepared = include_str!("../capture/prepared.rs");
-    assert!(prepared.contains("renderer.install_fluid_surfaces("));
+    assert!(prepared.contains("renderer.install_fluid_surfaces_in_mode("));
     // The fixed opacity arrives through capture's look.
     assert!(prepared.contains("crate::fluid_presentation::capture_surface_look("));
     assert!(

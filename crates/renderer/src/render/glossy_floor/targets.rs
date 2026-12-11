@@ -55,6 +55,9 @@ pub(crate) struct GlossyFloorLayout {
     march_sampler: wgpu::Sampler,
     /// 1×1, c = 0: what the overlay binds while no floor-layer target exists.
     placeholder: wgpu::TextureView,
+    /// One all-non-resident entry: the march's slot map until the level's
+    /// probes install (the main-thread path publishes geometry first).
+    empty_slot_map: wgpu::Buffer,
 }
 
 /// One chain level: the view the downsample renders into, and the group it
@@ -82,8 +85,13 @@ pub(crate) struct GlossyFloorTargets {
     layer_view: wgpu::TextureView,
     layer_depth: GpuTexture,
     layer_depth_view: wgpu::TextureView,
-    /// The march's group 3 over the chain and the tier's march uniform.
+    /// The march's group 3 over the chain, the tier's march uniform and the
+    /// world pool's slot map.
     march_group: wgpu::BindGroup,
+    /// The world pool's level-id → slot map the march's vertex stage
+    /// resolves each face's probe through, so a face whose probe is not
+    /// resident takes no layer, exactly as an unbound face.
+    world_slot_map: wgpu::Buffer,
     /// The floor tier's preset the march was written by; its fraction sized
     /// the targets.
     preset: FluidReflectionPreset,
@@ -99,6 +107,7 @@ impl GlossyFloorLayout {
         march_layout: wgpu::BindGroupLayout,
         march_sampler: wgpu::Sampler,
         placeholder: wgpu::TextureView,
+        empty_slot_map: wgpu::Buffer,
     ) -> Self {
         Self {
             source_layout,
@@ -107,7 +116,28 @@ impl GlossyFloorLayout {
             march_layout,
             march_sampler,
             placeholder,
+            empty_slot_map,
         }
+    }
+
+    /// Point `targets`' march at the world pool's `world_slot_map` (the
+    /// empty map with none), when the level's probes install after its
+    /// targets were built. Writes the march's group alone.
+    pub(crate) fn rebind_slot_map(
+        &self,
+        device: &GpuDevice,
+        targets: &mut Option<GlossyFloorTargets>,
+        world_slot_map: Option<&wgpu::Buffer>,
+    ) {
+        let Some(current) = targets.as_mut() else {
+            return;
+        };
+        let map = world_slot_map.unwrap_or(&self.empty_slot_map);
+        if current.world_slot_map == *map {
+            return;
+        }
+        current.march_group = self.march_group(device, &current.chain_view, current.march, map);
+        current.world_slot_map = map.clone();
     }
 
     /// The march's trilinear, clamped chain sampler (test-only).
@@ -132,7 +162,9 @@ impl GlossyFloorLayout {
     /// Textures already at the scene extent and the tier's fraction stay: a
     /// change between tiers of one fraction (high and very high) writes the
     /// march's uniform and group alone, and the same tier builds nothing.
-    /// Returns whether it built the textures.
+    /// The march resolves faces through `world_slot_map`, the empty map
+    /// until the level's probes install. Returns whether it built the
+    /// textures.
     pub(crate) fn sync(
         &self,
         device: &GpuDevice,
@@ -140,33 +172,37 @@ impl GlossyFloorLayout {
         floor_blur: Option<GlossyFloorTermBlur>,
         quality: FluidReflectionQuality,
         scene: Extent,
+        world_slot_map: Option<&wgpu::Buffer>,
     ) -> bool {
         let (Some(preset), Some(term_blur)) = (quality.floor_layer_preset(), floor_blur) else {
             *targets = None;
             return false;
         };
+        let world_slot_map = world_slot_map.unwrap_or(&self.empty_slot_map);
         if let Some(current) = targets.as_mut()
             && current.sized_for(scene, preset)
         {
             if current.preset != preset {
                 let march = GlossyFloorMarchUniform::of(preset, scene, term_blur);
-                current.march_group = self.march_group(device, &current.chain_view, march);
+                current.march_group =
+                    self.march_group(device, &current.chain_view, march, &current.world_slot_map);
                 current.preset = preset;
                 current.march = march;
             }
             return false;
         }
-        *targets = Some(self.build(device, scene, preset, term_blur));
+        *targets = Some(self.build(device, scene, preset, term_blur, world_slot_map));
         true
     }
 
     /// The march's group 3: the chain, its sampler and `march`, in a uniform
-    /// of its own.
+    /// of its own, and the world pool's slot map.
     fn march_group(
         &self,
         device: &GpuDevice,
         chain_view: &wgpu::TextureView,
         march: GlossyFloorMarchUniform,
+        world_slot_map: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let march_uniform = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -195,6 +231,10 @@ impl GlossyFloorLayout {
                     binding: 2,
                     resource: march_uniform.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: super::march::GLOSSY_FLOOR_SLOT_MAP_BINDING,
+                    resource: world_slot_map.as_entire_binding(),
+                },
             ],
         })
     }
@@ -205,6 +245,7 @@ impl GlossyFloorLayout {
         scene: Extent,
         preset: FluidReflectionPreset,
         term_blur: GlossyFloorTermBlur,
+        world_slot_map: &wgpu::Buffer,
     ) -> GlossyFloorTargets {
         let _claim = postretro_memory::family(postretro_memory::Family::SceneTargets);
         let highlight_free = device.new_texture(&wgpu::TextureDescriptor {
@@ -295,8 +336,9 @@ impl GlossyFloorLayout {
             view_formats: &[],
         });
         let march = GlossyFloorMarchUniform::of(preset, scene, term_blur);
-        let march_group = self.march_group(device, &chain_view, march);
+        let march_group = self.march_group(device, &chain_view, march, world_slot_map);
         let targets = GlossyFloorTargets {
+            world_slot_map: world_slot_map.clone(),
             highlight_free,
             highlight_free_view,
             chain,

@@ -6,6 +6,7 @@ import { referenceRifleEntity } from "./reference-rifle";
 import { referenceShotgunEntity } from "./reference-shotgun";
 import { positionalSoundMovementSounds } from "./positional-sound";
 import { incendiaryRifleEntity } from "./status-hazards";
+import { selectorRifleEntity } from "./selector-rifle";
 import {
   referencePlasmaBoltEntity,
   referenceRocketEntity,
@@ -83,6 +84,8 @@ export const playerEntity = defineEntity({
         referenceRocketEntity,
         // Ignites enemies (scripts/status-hazards.ts).
         incendiaryRifleEntity,
+        // Cycles four attack modes on alt-fire (scripts/selector-rifle.ts).
+        selectorRifleEntity,
       ],
     },
     mesh: {
@@ -96,8 +99,9 @@ export const playerEntity = defineEntity({
         { item: referenceRifleEntity, attachments: exoRedMount("rifle") },
         { item: referencePlasmaBoltEntity, attachments: exoRedMount("rpg") },
         { item: referenceRocketEntity, attachments: exoRedMount("sci_fi_weapon") },
-        // Spreads the reference rifle, so it shares the rifle's bake.
+        // These two spread the reference rifle, so they share the rifle's bake.
         { item: incendiaryRifleEntity, attachments: exoRedMount("rifle") },
+        { item: selectorRifleEntity, attachments: exoRedMount("rifle") },
         { item: wieldableFixtureAutoEntity, attachments: exoRedMount("smg") },
         { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
         { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },

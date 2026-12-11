@@ -1,10 +1,14 @@
 // Data-context descriptors: weapon/health/ai descriptors.
 // See: context/lib/scripting.md
 
+mod attack_mode;
 mod health;
 mod projectile_validation;
 mod weapon_validation;
 
+pub use attack_mode::{
+    AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
+};
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
 
 use glam::{Quat, Vec3};
@@ -16,13 +20,6 @@ use crate::data_descriptors::{
     DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor,
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FireMode {
-    Semi,
-    Auto,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -424,6 +421,10 @@ pub struct WeaponDescriptor {
     pub primary: crate::WeaponActivationDescriptor,
     #[serde(default)]
     pub secondary: Option<crate::WeaponActivationDescriptor>,
+    /// An alt-fire selection route in place of `secondary`
+    /// (`attackMode.cycle()`, `attackMode.select(mode)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_route: Option<AttackModeRoute>,
     pub resolution: ResolutionMode,
     /// Required when `resolution` is `Projectile`; omitted by all other
     /// resolution modes so existing hitscan descriptors remain unchanged.
@@ -466,6 +467,99 @@ pub struct WeaponDescriptor {
     /// belongs to the commit gate, so the component retains this unresolved.
     #[serde(default, rename = "blockDuringReload")]
     pub block_during_reload: Option<bool>,
+    /// Attack modes this weapon offers, in index order; empty offers none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<AttackModeDescriptor>,
+    /// The mode a fresh instance starts in; the first listed when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_mode: Option<String>,
+    /// Hold on new starts after an applied selection, beside recovery.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub mode_switch_ms: u32,
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+/// Separates a weapon's canonical name from the mode whose own projectile a
+/// presentation shows (`<weapon>#<mode>`). Outside both the canonical-name and
+/// the mode-name alphabets, so the split is unambiguous.
+pub const PROJECTILE_MODE_SEPARATOR: char = '#';
+
+/// The descriptor name a projectile's presentation resolves: the weapon's
+/// canonical name, naming the mode when the projectile is that mode's own.
+pub fn projectile_presentation_name(weapon: &str, mode: Option<&str>) -> String {
+    match mode {
+        Some(mode) => format!("{weapon}{PROJECTILE_MODE_SEPARATOR}{mode}"),
+        None => weapon.to_string(),
+    }
+}
+
+/// Inverse of [`projectile_presentation_name`]: the weapon's canonical name
+/// and the mode, if one is named.
+pub fn split_projectile_presentation_name(name: &str) -> (&str, Option<&str>) {
+    match name.split_once(PROJECTILE_MODE_SEPARATOR) {
+        Some((weapon, mode)) => (weapon, Some(mode)),
+        None => (name, None),
+    }
+}
+
+impl WeaponDescriptor {
+    /// The projectile a presentation naming `mode` shows: that listed mode's
+    /// own, else the weapon's. A mode this weapon no longer lists, or one that
+    /// sets no projectile, shows none rather than the weapon's.
+    pub fn projectile_for_mode(&self, mode: Option<&str>) -> Option<&ProjectileDescriptor> {
+        match mode {
+            Some(name) => self
+                .modes
+                .iter()
+                .find(|listed| listed.name == name)?
+                .projectile
+                .as_ref(),
+            None => self.projectile.as_ref(),
+        }
+    }
+
+    /// Every projectile this weapon or one of its modes can fly, with the
+    /// presentation name each resolves under.
+    pub fn presentation_projectiles<'a>(
+        &'a self,
+        weapon: &'a str,
+    ) -> impl Iterator<Item = (String, &'a ProjectileDescriptor)> + 'a {
+        self.projectile
+            .iter()
+            .map(move |projectile| (weapon.to_string(), projectile))
+            .chain(self.modes.iter().filter_map(move |mode| {
+                mode.projectile.as_ref().map(|projectile| {
+                    (
+                        projectile_presentation_name(weapon, Some(&mode.name)),
+                        projectile,
+                    )
+                })
+            }))
+    }
+
+    /// Index of the mode a fresh instance starts in, or `None` without modes.
+    pub fn default_mode_index(&self) -> Option<u8> {
+        if self.modes.is_empty() {
+            return None;
+        }
+        let index = self
+            .default_mode
+            .as_deref()
+            .and_then(|name| self.modes.iter().position(|mode| mode.name == name))
+            .unwrap_or(0);
+        Some(index as u8)
+    }
+
+    /// Index of the listed mode named `name`.
+    pub fn mode_index(&self, name: &str) -> Option<u8> {
+        self.modes
+            .iter()
+            .position(|mode| mode.name == name)
+            .map(|index| index as u8)
+    }
 }
 
 /// Sound keys for a weapon's events. Every field is optional; an absent one
@@ -492,6 +586,9 @@ pub struct WeaponSounds {
     /// Played at the firing pawn on `overheat`, once per latch.
     #[serde(default)]
     pub overheat: Option<String>,
+    /// Played for the owner, at its pawn, once per applied attack-mode change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_select: Option<String>,
 }
 
 impl WeaponSounds {
@@ -505,6 +602,7 @@ impl WeaponSounds {
             ("reloadShell", self.reload_shell.as_deref()),
             ("reloadComplete", self.reload_complete.as_deref()),
             ("overheat", self.overheat.as_deref()),
+            ("modeSelect", self.mode_select.as_deref()),
         ]
         .into_iter()
         .filter_map(|(field, key)| key.map(|key| (field, key)))
@@ -562,6 +660,7 @@ mod tests {
 
     fn weapon_descriptor(credit_source: Option<&str>) -> WeaponDescriptor {
         WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 10.0,
@@ -591,6 +690,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         }
     }
 
@@ -1495,5 +1597,49 @@ mod tests {
             .expect_err("non-positive and non-finite touch radii must reject");
             assert!(error.to_string().contains("components.touchable.radius"));
         }
+    }
+
+    // N5: a mode's own projectile presents under `<weapon>#<mode>`, the
+    // weapon's under its bare name, and a name a weapon no longer lists shows
+    // nothing rather than the weapon's projectile.
+    #[test]
+    fn mode_projectiles_present_under_the_weapon_and_mode_name() {
+        let mut weapon = weapon_descriptor(None);
+        weapon.projectile = Some(projectile_descriptor());
+        let mut rocket: crate::AttackModeDescriptor =
+            serde_json::from_value(serde_json::json!({ "name": "rocket" })).unwrap();
+        let mut grenade = projectile_descriptor();
+        grenade.speed *= 0.5;
+        rocket.projectile = Some(grenade.clone());
+        let semi: crate::AttackModeDescriptor =
+            serde_json::from_value(serde_json::json!({ "name": "semi" })).unwrap();
+        weapon.modes = vec![semi, rocket];
+
+        assert_eq!(projectile_presentation_name("launcher", None), "launcher");
+        let class = projectile_presentation_name("launcher", Some("rocket"));
+        assert_eq!(class, "launcher#rocket");
+        assert_eq!(
+            split_projectile_presentation_name(&class),
+            ("launcher", Some("rocket"))
+        );
+        assert_eq!(
+            split_projectile_presentation_name("launcher"),
+            ("launcher", None)
+        );
+
+        assert_eq!(weapon.projectile_for_mode(None), weapon.projectile.as_ref());
+        assert_eq!(weapon.projectile_for_mode(Some("rocket")), Some(&grenade));
+        assert_eq!(
+            weapon.projectile_for_mode(Some("semi")),
+            None,
+            "a listed mode without its own projectile names no mode class"
+        );
+        assert_eq!(weapon.projectile_for_mode(Some("gone")), None);
+
+        let classes: Vec<_> = weapon
+            .presentation_projectiles("launcher")
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(classes, ["launcher", "launcher#rocket"]);
     }
 }

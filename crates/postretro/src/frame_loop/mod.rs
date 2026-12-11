@@ -698,6 +698,16 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 },
             );
             command.select_slot = select_slot;
+            // Selector presses ride the first real tick a frame runs, as a
+            // number-row selection does.
+            if tick_index == 0 {
+                command.attack_mode_selector = app
+                    .session
+                    .as_mut()
+                    .expect("running session installed")
+                    .gameplay_input_latch
+                    .take_attack_mode_selection();
+            }
             let input_tick = netcode::client_peek_next_command_tick(
                 app.session.as_ref().and_then(|s| s.net_endpoint.as_ref()),
             );
@@ -2419,11 +2429,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 cpu_timing::FrameStage::RenderPrep,
             )),
         );
-        // One level-scope streaming step for SH and lightmap blocks (one read
-        // issuer, one shared install budget), run while no borrowed draw
-        // collection is live: it prepares SH's batch, which drains as the first
-        // step inside `render_frame_indirect`, and drains the lightmap now, so
-        // the frame samples what it made resident. Its CPU folds under
+        // One level-scope streaming step for SH, lightmap blocks and
+        // reflection probes (one read issuer, one shared install budget), run
+        // while no borrowed draw collection is live: it prepares SH's batch,
+        // which drains as the first step inside `render_frame_indirect`, and
+        // drains the lightmap and probes now, so the frame samples what they
+        // made resident. Its CPU folds under
         // `render_prep` below.
         let streaming_cpu = postretro_stage_timing::StageFrame::<cpu_timing::StreamingStage>::new(
             app.cpu_timer.gate(),
@@ -2434,6 +2445,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             renderer,
             crate::session::level_streaming::StreamingFrame {
                 visible_cells: app.planar_render.drawn_cells(&visible_cells),
+                // The main view's cells alone: the planar mirror's drawn
+                // cells never feed probe demand.
+                main_visible_cells: &visible_cells,
                 sh_visible_cells: app.planar_render.sh_visible_cells(&visible_cells),
                 camera_cell: app.level.as_ref().map(|_| stats.camera_cell as usize),
                 path: stats.path,

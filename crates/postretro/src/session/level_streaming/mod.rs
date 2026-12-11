@@ -1,4 +1,5 @@
-//! Level-scope streaming: one read issuer and one drain step for SH and lightmaps.
+//! Level-scope streaming: one read issuer and one drain step for SH, lightmap
+//! blocks and reflection probes.
 //! See: context/lib/rendering_pipeline.md §4
 
 mod drain_cap;
@@ -9,6 +10,7 @@ pub(crate) mod drain_cap_tests;
 mod hooks;
 mod io;
 mod level_data;
+mod probe;
 mod sessions;
 pub(crate) mod settle;
 #[cfg(test)]
@@ -27,17 +29,21 @@ pub(crate) use drain_cap::{PLAY_DRAIN_CAP_SEED_ENV, parse_cap_mib};
 #[cfg(any(test, feature = "dev-tools"))]
 pub(crate) use drain_cap::{PlayDrainCap, PlayDrainCapSource};
 pub(crate) use hooks::{PreparedLevelStreaming, prepare_level_streaming};
-pub(crate) use io::{LevelReadIssuer, StreamingRetirement, spawn_decode_pool};
+pub(crate) use io::{LevelReadIssuer, LevelRoutes, StreamingRetirement, spawn_decode_pool};
 pub(crate) use level_data::{StreamingLevelData, StreamingLevelParts, decode_streaming_level_data};
+#[cfg(test)]
+pub(crate) use sessions::MAX_CONSECUTIVE_ROLLED_BACK_DRAINS;
 pub(crate) use sessions::WantedStreaming;
 
 use super::lightmap_residency::LightmapStreamingSession;
+use super::probe_residency::ProbeStreamingSession;
 use super::sh_residency::ShStreamingSession;
 use crate::cpu_timing::StreamingStage;
+use crate::probe_streaming::controller::ProbeDemandFrame;
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::issuer_busy::IssuerBusyLog;
-use crate::streaming::request::StreamResource;
+use crate::streaming::request::{PerResource, StreamResource};
 use crate::streaming::shared_drain::{ResourceAdmission, SharedDrain};
 
 /// One frame's visibility, as every streamed resource reads it.
@@ -46,6 +52,10 @@ pub(crate) struct StreamingFrame<'a> {
     /// Every cell the frame draws, the planar mirror's included. Lightmap
     /// demand reads it under the visibility path's rules.
     pub(crate) visible_cells: &'a VisibleCells,
+    /// The cells the main view draws, never the planar mirror's: probe
+    /// demand reads these alone, so a cell only the mirror reaches adds no
+    /// probe.
+    pub(crate) main_visible_cells: &'a VisibleCells,
     /// The cells SH visible targeting reads. SH reads every visible cluster on
     /// any path, so the mirror's cells join only where they may add reads
     /// (`PlanarRenderPreparation::sh_visible_cells`); otherwise the same set as
@@ -66,11 +76,7 @@ pub(crate) struct StreamingFrame<'a> {
 /// What one frame's streaming step admitted against the shared per-drain
 /// budget, per resource: the items each takes into its batch and their
 /// decoded bytes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct DrainAdmission {
-    pub(crate) sh: ResourceAdmission,
-    pub(crate) lightmap: ResourceAdmission,
-}
+pub(crate) type DrainAdmission = PerResource<ResourceAdmission>;
 
 /// One frame's streaming step: SH's batch for the renderer's pre-compose
 /// drain, and what the step admitted.
@@ -95,6 +101,9 @@ pub(crate) struct LevelStreaming {
     /// Outlives SH controller generations and resets only with the level.
     sh_device_limit_warned: Arc<std::sync::atomic::AtomicBool>,
     lightmap: Option<LightmapStreamingSession>,
+    /// The level's reflection-probe session, when its load chose to stream
+    /// probes. Its pools are the load's own.
+    probe: Option<ProbeStreamingSession>,
     /// The level's cell-demand stage (lead L over id 51); `None` without a
     /// usable id 51. Level-scoped like the hints: it outlives a lightmap
     /// decline and a session replaced within the level.
@@ -108,6 +117,8 @@ pub(crate) struct LevelStreaming {
     /// placeholder). Its level runs without lightmap streaming. Weak, so it
     /// keeps the manifest's allocation, never the manifest.
     declined_lightmap: Option<Weak<LightmapStreamManifest>>,
+    /// A probe source the level stopped streaming; weak, as the lightmap's.
+    declined_probe: Option<Weak<postretro_level_loader::ReflectionProbeStreamSource>>,
     /// Where each issuer this owner spawns logs its busy time; `None` (play)
     /// times nothing. The walk measurement installs one.
     issuer_busy: Option<Arc<IssuerBusyLog>>,
@@ -149,10 +160,7 @@ impl LevelStreaming {
     /// What the latest drain admitted, per resource; nothing after
     /// [`Self::clear_admission`].
     pub(crate) fn admission(&self) -> DrainAdmission {
-        DrainAdmission {
-            sh: self.drain.admission(StreamResource::Sh),
-            lightmap: self.drain.admission(StreamResource::LightmapBlock),
-        }
+        PerResource::from_fn(|resource| self.drain.admission(resource))
     }
 
     /// A frame that streams nothing admits nothing: the previous drain's
@@ -173,10 +181,12 @@ impl LevelStreaming {
     }
 
     /// Cancels this level's I/O without joining: SH's workers, the lightmap
-    /// session, and the issuer, in that order, so the issuer's last handle
-    /// drops last. Their threads retire off the frame path; the next
-    /// generation's issuer starts only after they have joined. Releases the
-    /// sessions' manifest clones once those threads are gone.
+    /// and probe sessions, and the issuer, in that order, so the issuer's
+    /// last handle drops last. Their threads retire off the frame path; the
+    /// next generation's issuer starts only after they have joined. Releases
+    /// the sessions' sources once those threads are gone. A probe read in
+    /// flight is dropped with its session: its completion queue goes, so
+    /// nothing it read reaches another load's pools.
     pub(crate) fn retire(&mut self, sh: &mut Option<ShStreamingSession>) {
         let mut retirement = self.retirement.take().unwrap_or_default();
         if let Some(mut streaming) = sh.take()
@@ -185,7 +195,10 @@ impl LevelStreaming {
             retirement.add_sh(workers);
         }
         if let Some(lightmap) = self.lightmap.take() {
-            retirement.retain_lightmap(lightmap.into_retained_source());
+            retirement.retain_source(Box::new(lightmap.into_retained_source()));
+        }
+        if let Some(probe) = self.probe.take() {
+            retirement.retain_source(Box::new(probe.into_retained_source()));
         }
         if let Some(reads) = self.reads.take() {
             retirement.add_threads(reads.begin_retirement());
@@ -220,18 +233,18 @@ impl LevelStreaming {
         self.issuer_busy = Some(busy);
     }
 
-    /// One frame's streaming work for both resources:
+    /// One frame's streaming work for every resource:
     ///
     /// 1. start this level's issuer if no predecessor is still retiring;
-    /// 2. SH and lightmaps each update demand, admit completions, and offer
-    ///    ready items to one merged list;
+    /// 2. each resource, in [`StreamResource::ALL`] order, updates demand,
+    ///    admits completions, and offers ready items to one merged list;
     /// 3. the list is admitted once against the shared per-drain budget;
     /// 4. each takes its admitted prefix into its batch and submits reads.
     ///
-    /// Returns SH's batch; the lightmap batch waits in its session for the
-    /// renderer's lightmap drain. `residency_set` is the level's id 51,
-    /// present whenever the level carries one, whether or not its lightmap
-    /// streams.
+    /// Returns SH's batch; the lightmap and probe batches wait in their
+    /// sessions for the renderer's drains. `residency_set` is the level's id
+    /// 51, present whenever the level carries one, whether or not its
+    /// lightmap streams.
     pub(crate) fn prepare_drains(
         &mut self,
         sh: &mut Option<ShStreamingSession>,
@@ -241,7 +254,7 @@ impl LevelStreaming {
         self.poll_retirement();
         self.start_reads(sh)?;
         self.drain.begin();
-        // One cell-demand frame for both resources: one L, one reach.
+        // One cell-demand frame for every resource: one L, one reach.
         let demand_frame = residency_set
             .zip(self.cell_demand.as_ref())
             .zip(frame.camera_cell)
@@ -253,55 +266,85 @@ impl LevelStreaming {
                     frame.visible_cells,
                 )
             });
-        let sh_pending = match sh.as_mut() {
-            Some(streaming) => Some(streaming.begin_drain(
-                frame.sh_visible_cells,
-                demand_frame,
-                frame.settling,
-                frame.monotonic_seconds,
-                &mut self.drain,
-            )?),
-            None => None,
-        };
-        if let Some(parked) = self
-            .lightmap
-            .as_mut()
-            .filter(|session| session.is_declined())
-        {
-            parked.drain_declined_completions();
+        let mut sh_pending = None;
+        let mut began = PerResource::<bool>::default();
+        for resource in StreamResource::ALL {
+            began[resource] = match resource {
+                StreamResource::Sh => {
+                    if let Some(streaming) = sh.as_mut() {
+                        sh_pending = Some(streaming.begin_drain(
+                            frame.sh_visible_cells,
+                            demand_frame,
+                            frame.settling,
+                            frame.monotonic_seconds,
+                            &mut self.drain,
+                        )?);
+                    }
+                    sh_pending.is_some()
+                }
+                StreamResource::LightmapBlock => {
+                    if let Some(parked) = self
+                        .lightmap
+                        .as_mut()
+                        .filter(|session| session.is_declined())
+                    {
+                        parked.drain_declined_completions();
+                    }
+                    let lightmap = self
+                        .lightmap
+                        .as_mut()
+                        .filter(|session| !session.is_declined());
+                    match (lightmap, demand_frame) {
+                        (Some(lightmap), Some(lightmap_frame)) => {
+                            let _scope = frame.cpu.scope(StreamingStage::LightmapResidency);
+                            lightmap.begin_drain(
+                                lightmap_frame,
+                                frame.settling,
+                                &mut self.drain,
+                            )?;
+                            true
+                        }
+                        _ => false,
+                    }
+                }
+                StreamResource::ReflectionProbe => {
+                    let probe_frame = demand_frame.map(|cells| ProbeDemandFrame {
+                        cells,
+                        main_view_cells: frame.main_visible_cells,
+                    });
+                    self.begin_probe_drain(probe_frame, &frame)?
+                }
+            };
         }
-        let lightmap = self
-            .lightmap
-            .as_mut()
-            .filter(|session| !session.is_declined());
-        let lightmap_drains = match (lightmap, demand_frame) {
-            (Some(lightmap), Some(lightmap_frame)) => {
-                let _scope = frame.cpu.scope(StreamingStage::LightmapResidency);
-                lightmap.begin_drain(lightmap_frame, frame.settling, &mut self.drain)?;
-                true
-            }
-            _ => false,
-        };
         self.admit_offered(frame.settling)?;
-        let batch = match (sh.as_mut(), sh_pending) {
-            (Some(streaming), Some(pending)) => streaming.finish_drain(pending, &self.drain)?,
-            _ => ShDrainBatch::default(),
-        };
-        if lightmap_drains && let Some(lightmap) = self.lightmap.as_mut() {
-            let _scope = frame.cpu.scope(StreamingStage::LightmapResidency);
-            lightmap.finish_drain(
-                &self.drain,
-                self.reads.as_ref().map(LevelReadIssuer::issuer),
-            )?;
+        let mut batch = ShDrainBatch::default();
+        for resource in StreamResource::ALL.into_iter().filter(|&r| began[r]) {
+            match resource {
+                StreamResource::Sh => {
+                    if let (Some(streaming), Some(pending)) = (sh.as_mut(), sh_pending.take()) {
+                        batch = streaming.finish_drain(pending, &self.drain)?;
+                    }
+                }
+                StreamResource::LightmapBlock => {
+                    if let Some(lightmap) = self.lightmap.as_mut() {
+                        let _scope = frame.cpu.scope(StreamingStage::LightmapResidency);
+                        lightmap.finish_drain(
+                            &self.drain,
+                            self.reads.as_ref().map(LevelReadIssuer::issuer),
+                        )?;
+                    }
+                }
+                StreamResource::ReflectionProbe => self.finish_probe_drain(&frame)?,
+            }
         }
         Ok(batch)
     }
 
     /// Spawns the level's one issuer, and the decode pool beside it, over
-    /// every route that needs it (SH's in async mode, the lightmap
-    /// session's), once no predecessor is retiring. Every route decodes on
-    /// the pool, so it starts whenever the issuer does: lightmap decode never
-    /// waits on SH streaming async.
+    /// every route that needs it (SH's in async mode, the lightmap and probe
+    /// sessions'), once no predecessor is retiring. The pool starts whenever
+    /// the issuer does: lightmap decode never waits on SH streaming async.
+    /// Probe tiles are raw and go from the issuer straight to their session.
     fn start_reads(&mut self, sh: &mut Option<ShStreamingSession>) -> Result<()> {
         if self.reads.is_some() || self.retirement.is_some() {
             return Ok(());
@@ -314,7 +357,11 @@ impl LevelStreaming {
             .lightmap
             .as_ref()
             .is_some_and(|session| !session.is_declined() && session.has_route());
-        if !sh_routed && !lightmap_routed {
+        let probe_routed = self
+            .probe
+            .as_ref()
+            .is_some_and(|session| !session.is_declined() && session.has_route());
+        if !sh_routed && !lightmap_routed && !probe_routed {
             return Ok(());
         }
         let (decode, queue) = spawn_decode_pool()?;
@@ -322,14 +369,20 @@ impl LevelStreaming {
             Some(streaming) => streaming.prepare_async_workers(&queue)?,
             None => None,
         };
-        let lightmap_route = self
+        let (sh_workers, sh_route) = sh_prepared.unzip();
+        let mut routes = LevelRoutes::default();
+        routes[StreamResource::Sh] = sh_route;
+        routes[StreamResource::LightmapBlock] = self
             .lightmap
             .as_mut()
             .filter(|session| !session.is_declined())
             .and_then(|session| session.take_route(&queue));
-        let (sh_workers, sh_route) = sh_prepared.unzip();
-        let reads =
-            LevelReadIssuer::spawn(decode, sh_route, lightmap_route, self.issuer_busy.clone())?;
+        routes[StreamResource::ReflectionProbe] = self
+            .probe
+            .as_mut()
+            .filter(|session| !session.is_declined())
+            .and_then(ProbeStreamingSession::take_route);
+        let reads = LevelReadIssuer::spawn(decode, routes, self.issuer_busy.clone())?;
         if let (Some(mut workers), Some(streaming)) = (sh_workers, sh.as_mut()) {
             workers.attach_issuer(reads.issuer().clone());
             streaming.attach_workers(workers);

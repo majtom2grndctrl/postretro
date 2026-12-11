@@ -1,7 +1,7 @@
 --!strict
 -- Luau mirror of the dev mod's descriptors: the shielded player, the
--- armored reference enemy's health, the shielded variant and the triangle
--- guns. Requires the vocabulary modules again, as a descriptor module does.
+-- armored reference enemy's health, the shielded variant and the elemental
+-- rifle. Requires the vocabulary modules again, as a descriptor module does.
 
 local Postretro = require("postretro")
 local Combat = require("./scripts/combat-lifecycle.luau")
@@ -64,22 +64,25 @@ M.shieldedEnemy = Postretro.defineEntity({
   },
 })
 
-local function gun(name: string, damageType: any)
-  return Postretro.defineEntity({
-    canonicalName = name,
-    components = {
-      weapon = {
-        damage = 12,
-        damageType = damageType,
-        range = 80.0,
-        primary = { trigger = "hold", recoveryMs = 110.0, steps = { Postretro.activation.shot() } },
-        resolution = "hitscan",
-      },
-    },
-  })
-end
+-- The elemental rifle: one gun whose shock and corrosive modes each type
+-- its 12-damage hits.
+local shockMode = Postretro.defineAttackMode("shockMode", { label = "SHOCK", damageType = DamageTypes.shock })
+local corrosiveMode =
+  Postretro.defineAttackMode("corrosiveMode", { label = "CORROSIVE", damageType = DamageTypes.corrosive })
 
-M.arcRifle = gun("arc_rifle", DamageTypes.shock)
-M.acidRifle = gun("acid_rifle", DamageTypes.corrosive)
+M.elementalRifle = Postretro.defineEntity({
+  canonicalName = "elemental_rifle",
+  components = {
+    weapon = {
+      damage = 12,
+      damageType = DamageTypes.shock,
+      range = 80.0,
+      primary = { trigger = "hold", recoveryMs = 110.0, steps = { Postretro.activation.shot() } },
+      resolution = "hitscan",
+      modes = { shockMode, corrosiveMode },
+      defaultMode = shockMode,
+    },
+  },
+})
 
 return M

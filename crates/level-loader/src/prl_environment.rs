@@ -5,7 +5,7 @@
 use postretro_level_format::SectionId;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::push_forces::PushForcesSection;
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 
 use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDeltaVolumesSection;
 use postretro_level_format::delta_sh_volumes::DeltaShVolumesSection;
@@ -87,21 +87,17 @@ pub(crate) fn decode_push_forces(
         .collect())
 }
 
-/// Decode the optional ReflectionProbes section and check its bindings name
-/// real faces: fluid bindings surface faces of EnvironmentVolumes (id 52),
-/// world bindings faces of Geometry (id 17), `geometry_face_count` of them.
-/// Absent means no probes. The roster references are checked once lighting
+/// Check a decoded ReflectionProbes section's bindings name real faces:
+/// fluid bindings surface faces of EnvironmentVolumes (id 52), world
+/// bindings faces of Geometry (id 17), `geometry_face_count` of them. Reads
+/// records and bindings alone, so a records-only (streamed) section checks
+/// exactly as a whole one. The roster references are checked once lighting
 /// is loaded ([`validate_reflection_probe_lights`]).
-pub(crate) fn decode_reflection_probes(
-    data: Option<Vec<u8>>,
+pub(crate) fn check_reflection_probe_bindings(
+    section: &ReflectionProbesSection,
     environment: &EnvironmentVolumesSection,
     geometry_face_count: usize,
-) -> Result<Option<ReflectionProbesSection>, PrlLoadError> {
-    let Some(data) = data else {
-        return Ok(None);
-    };
-    let section = ReflectionProbesSection::from_bytes(&data)
-        .map_err(|err| section_validation_from_error("ReflectionProbes", err))?;
+) -> Result<(), PrlLoadError> {
     for binding in &section.fluid_bindings {
         let Some(volume) = environment.volumes.get(binding.volume as usize) else {
             return Err(section_validation_from_error(
@@ -129,15 +125,25 @@ pub(crate) fn decode_reflection_probes(
         .check_world_faces(geometry_face_count)
         .map_err(|err| section_validation_from_error("ReflectionProbes", err))?;
     log::info!(
-        "[PRL] ReflectionProbes: {} probe(s), {}² tiles × {} colour mip(s), {} bound fluid \
-         face(s), {} bound world face(s)",
+        "[PRL] ReflectionProbes: {} probe(s); {} water tile(s) at {}² × {} colour mip(s), {} \
+         world tile(s) at {}² × {} colour mip(s); {} bound fluid face(s), {} bound world \
+         face(s); relation of {} cell entr(ies), pool bounds water {} world {}, reflection \
+         distance {} m",
         section.probes.len(),
-        section.tile_dimension,
-        section.colour_mip_count,
+        section.tile_count(ReflectionProbeClass::Water),
+        section.water.tile_dimension,
+        section.water.colour_mip_count,
+        section.tile_count(ReflectionProbeClass::World),
+        section.world.tile_dimension,
+        section.world.colour_mip_count,
         section.fluid_bindings.len(),
         section.world_bindings.len(),
+        section.relation.cells.len(),
+        section.water_pool_bound,
+        section.world_pool_bound,
+        section.reflection_distance,
     );
-    Ok(Some(section))
+    Ok(())
 }
 
 /// A share entry names a light by its AnimatedBakedLights roster index and

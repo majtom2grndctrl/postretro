@@ -426,13 +426,16 @@ pub(super) fn pool(x: [f32; 2], z: [f32; 2], y: f32) -> EnvironmentVolumeRecord 
     }
 }
 
-/// `probes` with the first fluid volume's one face bound to probe 0 too.
+/// `probes` with the first fluid volume's one face bound to probe 0 too,
+/// through a water tile holding the same capture as its world-face tile.
 pub(super) fn binding_the_pool(mut probes: ReflectionProbesSection) -> ReflectionProbesSection {
     probes.fluid_bindings = vec![ReflectionProbeFluidBinding {
         volume: 0,
         face: 0,
         probe: 0,
     }];
+    probes.probes[0].water_tile = 0;
+    probes.water = probes.world.clone();
     probes
 }
 

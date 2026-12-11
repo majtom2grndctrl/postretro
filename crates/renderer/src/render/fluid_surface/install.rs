@@ -19,9 +19,8 @@ use crate::render::fluid_reflection_probes::{
     create_probe_index_buffer, fluid_probe_bind_group_entries,
 };
 use crate::render::gpu_create::GpuCreate;
-use crate::render::reflection_probe_resources::{
-    ReflectionProbeResources, installable_probe_section,
-};
+use crate::render::reflection_probe_resources::ReflectionProbeResources;
+use postretro_render_cpu::fluid_surface::reflection::usable_probe_section;
 
 /// One installed level's fluid geometry and per-volume parameter buffer.
 pub(crate) struct InstalledFluidSurfaces {
@@ -67,6 +66,12 @@ pub(crate) struct InstalledFluidSurfaces {
 }
 
 impl InstalledFluidSurfaces {
+    /// The per-vertex level probe id stream: tests, and the probe report's
+    /// index-stream row.
+    pub(crate) fn probe_index_buffer(&self) -> &GpuBuffer {
+        &self.probe_index_buffer
+    }
+
     /// Whether any face is bound to a reflection probe: fixed at install,
     /// and with the tier, what keys the reflection target. Only such a level
     /// builds the reflection pass's group 3.
@@ -124,7 +129,7 @@ impl FluidLevelLayout {
             has_probe_bound_face,
             planar_parts,
         } = prepared?;
-        let reflection_probes = installable_probe_section(reflection_probes);
+        let reflection_probes = usable_probe_section(reflection_probes);
         let probe_index_buffer = create_probe_index_buffer(device, &probe_indices);
         // An install-time upload takes the raw queue, as the SH atlases do.
         let probe_dummies = probes
@@ -157,8 +162,13 @@ impl FluidLevelLayout {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let [probe_array, probe_table, probe_distance, probe_sums] =
-            fluid_probe_bind_group_entries(probes);
+        let [
+            probe_array,
+            probe_table,
+            probe_distance,
+            probe_sums,
+            probe_slots,
+        ] = fluid_probe_bind_group_entries(probes);
         let params_bind_group = device.new_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Fluid Surface Params Bind Group (group 4)"),
             layout: &self.params_bind_group_layout,
@@ -175,15 +185,17 @@ impl FluidLevelLayout {
                 probe_table,
                 probe_distance,
                 probe_sums,
+                probe_slots,
             ],
         });
         let reflection_probe_bind_group = has_probe_bound_face.then(|| {
-            let [_, probe_table, _, _] = fluid_probe_bind_group_entries(probes);
+            let [_, probe_table, _, _, probe_slots] = fluid_probe_bind_group_entries(probes);
             reflection_pass::probe_bind_group(
                 device,
                 &self.reflection_probe_layout,
                 &params_buffer,
                 probe_table,
+                probe_slots,
             )
         });
         match mesh.grid {

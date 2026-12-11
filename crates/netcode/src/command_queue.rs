@@ -38,6 +38,8 @@ mod assist_level_tests;
 mod departed_weapons;
 mod playout_target;
 mod press_edges;
+#[cfg(test)]
+mod selection_press_tests;
 mod switch_lane;
 #[cfg(test)]
 mod switch_timing_tests;
@@ -274,6 +276,9 @@ struct ClientCommandState {
     /// dedup sees a genuine rising edge.
     last_emitted_reload: bool,
     delivered_reload_tick: Option<u32>,
+    /// The selection press the last advancing resolution delivered, until the
+    /// host acknowledges it after the tick's weapon stage applied it.
+    delivered_selection: Option<press_edges::DeliveredSelection>,
     /// One-shot buildup latch for the standing playout floor. Armed at stream begin
     /// (`resolved_cursor == None`) and re-armed by a give-up that empties `pending`;
     /// disarmed the instant `pending.len()` first reaches [`INPUT_BUFFER_TARGET`].
@@ -488,6 +493,25 @@ pub enum ResolutionSource {
 impl HostCommandQueues {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Take each client's selection press delivered since the last call, for
+    /// the acknowledgement sent once the tick's weapon stage applied it.
+    pub(crate) fn take_delivered_selections(
+        &mut self,
+    ) -> Vec<(u64, press_edges::DeliveredSelection)> {
+        let mut delivered: Vec<_> = self
+            .clients
+            .iter_mut()
+            .filter_map(|(client, state)| {
+                state
+                    .delivered_selection
+                    .take()
+                    .map(|selection| (*client, selection))
+            })
+            .collect();
+        delivered.sort_by_key(|(client, _)| *client);
+        delivered
     }
 
     /// Ingest one raw inbound `InputCommand` for `client_id`: sanitize it (Task 2),
@@ -1172,6 +1196,8 @@ fn neutral_sim_command(facing_yaw: f32) -> SimCommand {
     use crate::weapon::FireButtonState;
     use glam::Vec2;
     SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         input_tick: 0,
         secondary_button: crate::weapon::FireButtonState {
             pressed: false,

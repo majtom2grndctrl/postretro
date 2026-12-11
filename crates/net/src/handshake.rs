@@ -17,9 +17,10 @@ pub use crate::wire::{ClosingCause, DivergenceReason, HoldingCause};
 /// character message advance it to protocol 14, "PRLE". The session-password
 /// challenge, proof and closing cause advance it to protocol 15, "PRLF". The
 /// appended client final-character request and the per-seat character loadout
-/// message advance it to protocol 16, "PRLG".
+/// message advance it to protocol 16, "PRLG". The host's attack-mode selection
+/// acknowledgement advances it to protocol 17, "PRLH".
 /// Independent of the baked PRL file format.
-pub const PROTOCOL_ID: u32 = 0x_5052_4C47; // "PRLG"
+pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// E15's admission/parity envelopes and participation-framed traffic layouts.
 /// E17 adds `blocked` to `WireKinematicMoverState`; E16 consumed epoch 16 for
 /// `drop_pressed` on the Input channel and `JoinSeed` advances this to 18. The
@@ -71,7 +72,10 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C47; // "PRLG"
 /// The rays-pass bit on entity records advances it to 45 (`SNAPSHOT_VERSION` 28).
 /// The snapshot envelope's per-recipient input-playout record advances it to
 /// 46 (`SNAPSHOT_VERSION` 29).
-pub const WIRE_VERSION: u32 = 46;
+/// The attack-mode selection press on `WireActivationInput`, the host's
+/// selection acknowledgement, the carried loadout's per-slot mode and the
+/// mode-naming projectile class advance it to 47; `SNAPSHOT_VERSION` holds.
+pub const WIRE_VERSION: u32 = 47;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -1700,6 +1704,7 @@ mod server_vocabulary_tests {
                 ServerMessage::HitRefused(_) => "HitRefused",
                 ServerMessage::SwitchAccepted(_) => "SwitchAccepted",
                 ServerMessage::SwitchRefused(_) => "SwitchRefused",
+                ServerMessage::AttackModeAcknowledged(_) => "AttackModeAcknowledged",
             }
         }
         fn control(message: &ServerControlMessage) -> &'static str {
@@ -1748,8 +1753,8 @@ mod server_vocabulary_tests {
             "Rumble"
         );
 
-        assert_eq!(PROTOCOL_ID, 0x_5052_4C47, "PROTOCOL_ID is still \"PRLG\"");
-        assert_eq!(WIRE_VERSION, 46);
+        assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
+        assert_eq!(WIRE_VERSION, 47);
         assert_eq!(crate::wire::SNAPSHOT_VERSION, 29);
     }
 }

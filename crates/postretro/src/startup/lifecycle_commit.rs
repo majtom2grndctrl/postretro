@@ -225,6 +225,7 @@ impl App {
             world,
             renderer.level_set_sh_residency_snapshot(id),
             streaming,
+            Some(id),
         )
         .map_err(|error| LevelLoadFailure::commit(format!("{error:#}")))?;
         Ok(LevelCommitChecks {

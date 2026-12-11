@@ -122,6 +122,7 @@ Default: sequential tracks on the main checkout's warm `target/`. A worktree is 
 - **Iterate in the default `dev` profile with `dev-tools`** — one warm build cache. See Workspace › Build and run.
 - Do not flatten module structure. See §2.
 - **No `unsafe` blocks.** See §3.5.
+- **Bake code calls transcendentals only through `bake_math`** (libm), so baked bytes match across OSes. See §3.7.
 
 ---
 
@@ -319,6 +320,16 @@ debug_assert_eq!(forward_pipeline_sampled_texture_count(), REQUIRED_SAMPLED_TEXT
 ```
 
 The `cfg` gate states why the helper and its assertion are absent in release; `#[allow]` only suppresses the symptom.
+
+### 3.7 Deterministic bake maths
+
+A map compiles to the same bytes on every OS. The platform libm does not guarantee that: macOS and Windows round some f32 `sin`/`cos`/`powf` results one ULP apart, and a ULP that lands on a rounding boundary flips a baked byte. So bake code calls transcendentals only through the level compiler's `bake_math` module, which wraps the pure-Rust `libm` crate: `sin`, `cos`, `sin_cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `ln`, `log2`, `powf`, `hypot`, `cbrt`, and the glam rotations and perspective projection built from them. Shared maths the compiler bakes through (the reflection-probe blur in `level-format`) calls `libm` directly. Exactly rounded operations (`sqrt`, `powi`, arithmetic) need nothing.
+
+**Gate:** `crates/level-compiler/clippy.toml` and `crates/level-format/clippy.toml` carry a `disallowed-methods` list banning the inherent `f32`/`f64` transcendentals and the glam methods that call them (`from_rotation_*`, `from_axis_angle`, `from_euler`, `angle_between`, `slerp`, `Vec*::powf`, the camera `perspective*` projections, …). Preflight's `clippy -- -D warnings` fails on a new call. Test code is exempt (a crate-level `cfg_attr(test, allow(clippy::disallowed_methods))`): a test may compare against std's maths. An integration test is its own crate, so it allows the lint on the item, saying why. A new bake crate, or a crate the compiler starts baking through, adds the same list.
+
+The gate stops at those two crates. The compiler also bakes through `physics` (mover path fractions) and `visibility` (the portal walk), which call no transcendental on those paths: keep it so by hand, or give the crate the list. No list sees into a dependency. One known exception: shambler's `face_indices` orders each face's corners by `atan2`. That stays safe because a welded convex face's corners lie far apart in angle and the sign of each angle comes from exact dot products, so a one-ULP difference cannot reorder them.
+
+Switching a stage onto `bake_math` changes its output computation, so it bumps that stage's cache epoch (`build_pipeline.md` §Build Cache). A baked file outside the stage cache bumps its own format epoch: `.prm` went to 4 when its sRGB encode moved to `libm`, because the compiler reuses a sidecar by its source images alone.
 
 ---
 

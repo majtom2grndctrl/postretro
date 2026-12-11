@@ -1,6 +1,10 @@
 // Public compiler helpers used by workspace tools and cross-crate bake tests.
 // The compiler pipeline itself remains owned by the `prl-build` binary target.
 
+// Test code may compare against std's maths: the ban on platform transcendentals
+// (clippy.toml, development_guide.md §3.7) guards what bakes bytes.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 /// Only the area-light emitter shape, which `map_data::MapLight` carries; the
 /// maths that bakes it needs ray traversal, which only the binary builds.
 // The library compiles the type but runs no stage that builds or reads one.
@@ -8,6 +12,9 @@
 pub(crate) mod area_light {
     pub(crate) mod emitter;
 }
+/// Deterministic transcendentals; the library's modules call a few of them.
+#[allow(dead_code)]
+pub(crate) mod bake_math;
 pub mod bc5;
 /// BC6H block decode, so cross-bake tests read the colour tiles a build emits.
 pub mod bc6h;

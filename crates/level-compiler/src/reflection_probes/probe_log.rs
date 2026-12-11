@@ -61,9 +61,24 @@ pub(super) fn log_probes(section: &ReflectionProbesSection, reports: &[ShareRepo
         }
     }
     log::info!(
-        "[ReflectionProbes] {} probe(s), {} binding(s), {} tile byte(s)",
+        "[ReflectionProbes] {} probe(s), {} binding(s), {} water tile byte(s), {} world tile \
+         byte(s)",
         section.probes.len(),
         section.fluid_bindings.len() + section.world_bindings.len(),
-        section.tiles.len()
+        section.water.colour.len() + section.water.distances.len(),
+        section.world.colour.len() + section.world.distances.len(),
+    );
+}
+
+/// One line naming where a fresh capture's time went, summed over workers.
+pub(super) fn log_phase_times(times: &super::CapturePhaseTimes) {
+    log::info!(
+        "[ReflectionProbes] phase times (summed over workers): capture {:.2} s, judge {:.2} s, \
+         re-shade {:.2} s, prefilter {:.2} s, encode {:.2} s",
+        times.capture.as_secs_f64(),
+        times.judge.as_secs_f64(),
+        times.reshade.as_secs_f64(),
+        times.prefilter.as_secs_f64(),
+        times.encode.as_secs_f64(),
     );
 }

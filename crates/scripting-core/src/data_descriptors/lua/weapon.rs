@@ -10,9 +10,11 @@ pub(super) fn weapon_descriptor_from_lua(
         validate_optional_weapon_placement_shape_lua(weapon)?;
         validate_optional_projectile_shapes_lua(weapon)?;
         validate_optional_weapon_sound_keys_lua(weapon)?;
-        validate_activation_shapes(weapon)?;
+        validate_activation_shapes(weapon, "components.weapon")?;
+        validate_mode_activation_shapes(weapon)?;
     }
-    let json = conv::lua_to_json(raw).map_err(lua_err)?;
+    let mut json = conv::lua_to_json(raw).map_err(lua_err)?;
+    lower_weapon_attack_modes(&mut json)?;
     validate_optional_knockback_object(&json, "components.weapon.knockback")?;
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
@@ -56,6 +58,7 @@ fn validate_optional_weapon_sound_keys_lua(weapon: &Table) -> Result<(), Descrip
         "reloadShell",
         "reloadComplete",
         "overheat",
+        "modeSelect",
     ] {
         validate_optional_string_field_lua(
             &sounds,
@@ -125,12 +128,34 @@ fn optional_table_field_lua(
     }
 }
 
-fn validate_activation_shapes(weapon: &Table) -> Result<(), DescriptorError> {
+/// Each listed mode handle's lanes get the weapon's raw-value checks; anything
+/// else in `modes` is left to lowering, which names it.
+fn validate_mode_activation_shapes(weapon: &Table) -> Result<(), DescriptorError> {
+    let LuaValue::Table(modes) = weapon.get::<LuaValue>("modes").map_err(lua_err)? else {
+        return Ok(());
+    };
+    for index in 1..=modes.raw_len() {
+        if let LuaValue::Table(mode) = modes.get::<LuaValue>(index).map_err(lua_err)? {
+            validate_activation_shapes(&mode, &format!("components.weapon.modes[{}]", index - 1))?;
+        }
+    }
+    Ok(())
+}
+
+/// `parent` is a weapon or a mode handle; `prefix` names it.
+fn validate_activation_shapes(parent: &Table, prefix: &str) -> Result<(), DescriptorError> {
     for lane in ["primary", "secondary"] {
-        let path = format!("components.weapon.{lane}");
-        let Some(action) = optional_table_field_lua(weapon, lane, &path, true)? else {
+        let path = format!("{prefix}.{lane}");
+        let Some(action) = optional_table_field_lua(parent, lane, &path, true)? else {
             continue;
         };
+        // An alt-fire route (or a misplaced handle) is lowering's to judge.
+        if matches!(
+            action.get::<LuaValue>("kind").map_err(lua_err)?,
+            LuaValue::String(_)
+        ) {
+            continue;
+        }
         if let Some(charge) =
             optional_table_field_lua(&action, "charge", &format!("{path}.charge"), true)?
         {

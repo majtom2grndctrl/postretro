@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use postretro_level_compiler::bc6h::decode_bc6h_block;
 use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 use postretro_level_format::octahedral::irradiance_tile_texel_coord;
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 use postretro_level_format::{SectionId, read_container, read_section_data};
 
 use prl_build_support::prl_build;
@@ -187,16 +187,17 @@ struct Texel {
 }
 
 fn texel(section: &ReflectionProbesSection, direction: [f32; 3]) -> Texel {
-    let dimension = section.tile_dimension;
+    let dimension = section.water.tile_dimension;
     let [x, y] = irradiance_tile_texel_coord(direction, dimension, section.tile_border);
     let (x, y) = (x as usize, y as usize);
     let at = y * dimension as usize + x;
     let block = (y / 4) * (dimension as usize / 4) + x / 4;
-    let bytes: &[u8; 16] = section.colour_tile(0, 0)[block * 16..block * 16 + 16]
+    let bytes: &[u8; 16] = section.colour_tile(ReflectionProbeClass::Water, 0, 0)
+        [block * 16..block * 16 + 16]
         .try_into()
         .expect("a BC6H block is 16 bytes");
     let rgb = decode_bc6h_block(bytes).expect("colour block decodes")[(y % 4) * 4 + x % 4];
-    let distance = section.distance_tile(0);
+    let distance = section.distance_tile(ReflectionProbeClass::Water, 0);
     let bits = u16::from_le_bytes([distance[at * 2], distance[at * 2 + 1]]);
     Texel {
         rgb,

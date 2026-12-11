@@ -26,6 +26,9 @@ pub(crate) struct PrlContainer {
     metadata: prl_format::ContainerMeta,
     reads: Option<Arc<PrlReadCounters>>,
     progress: Option<SectionProgress>,
+    /// The caller's reflection-probe residency request; `None` reads
+    /// `POSTRETRO_REFLECTION_PROBE_STREAMING`.
+    probe_mode: Option<crate::ReflectionProbeStreamingMode>,
 }
 
 /// The load's progress counter plus the planned sections not yet credited.
@@ -65,6 +68,7 @@ impl PrlContainer {
             metadata,
             reads: None,
             progress: None,
+            probe_mode: None,
         })
     }
 
@@ -85,6 +89,7 @@ impl PrlContainer {
             metadata,
             reads,
             progress: None,
+            probe_mode: None,
         }
     }
 
@@ -101,6 +106,26 @@ impl PrlContainer {
             metadata,
             reads,
             progress: None,
+            probe_mode: None,
+        }
+    }
+
+    /// Section 54 decodes under `mode` instead of the environment's request.
+    pub(crate) fn with_probe_mode(
+        mut self,
+        mode: Option<crate::ReflectionProbeStreamingMode>,
+    ) -> Self {
+        self.probe_mode = mode;
+        self
+    }
+
+    /// The requested probe residency: the caller's, else the environment's.
+    pub(crate) fn requested_probe_mode(
+        &self,
+    ) -> Result<crate::ReflectionProbeStreamingMode, crate::PrlLoadError> {
+        match self.probe_mode {
+            Some(mode) => Ok(mode),
+            None => crate::requested_reflection_probe_streaming_mode(),
         }
     }
 

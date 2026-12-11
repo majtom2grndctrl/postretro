@@ -236,6 +236,9 @@ pub(crate) struct EnemyOutcome {
     /// activity-count commit waits for apply to revalidate the target against
     /// earlier outcomes in the same batch.
     attack: Option<PendingAttack>,
+    /// The attack the active path's action fires this tick, by attack index;
+    /// `None` when the path names no attack.
+    path_attack: Option<u16>,
     /// Current selected-target aim for an already accepted weapon sequence:
     /// the eye's. The launch re-origins each shot at the fired weapon's muzzle
     /// when it has one (`npc_launch`).

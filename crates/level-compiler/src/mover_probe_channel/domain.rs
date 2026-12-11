@@ -6,6 +6,7 @@ use postretro_level_format::indirect_display::{DEFAULT_INDIRECT_SCALE, soft_knee
 use postretro_level_format::octahedral::irradiance_array_tile_location;
 use postretro_level_format::sh_volume::{OctahedralAtlasTexel, OctahedralShVolumeSection};
 
+use crate::bake_math;
 use crate::bc6h::{decode_bc6h_block, encode_bc6h_rgb_from_f32_rgba, f16_bits_to_f32};
 
 /// BC6H encodes 4×4 blocks; a tile pads to the next multiple of 4.
@@ -107,7 +108,7 @@ fn srgb_encode(linear: f32) -> f32 {
     if x <= 0.003_130_8 {
         12.92 * x
     } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
+        1.055 * bake_math::powf(x, 1.0 / 2.4) - 0.055
     }
 }
 

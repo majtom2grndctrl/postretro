@@ -4,6 +4,7 @@
 
 use glam::DVec3;
 
+use crate::bake_math;
 use crate::map_data::{Face, TextureProjection};
 use crate::map_format::MapFormat;
 
@@ -108,8 +109,8 @@ fn standard_uv_axes(quake_normal: DVec3, angle: f64) -> (DVec3, DVec3) {
 
     // Apply texture rotation
     let rot_rad = angle.to_radians();
-    let cos_r = rot_rad.cos();
-    let sin_r = rot_rad.sin();
+    let cos_r = bake_math::cos(rot_rad);
+    let sin_r = bake_math::sin(rot_rad);
 
     let s = base_s * cos_r - base_t * sin_r;
     let t = base_s * sin_r + base_t * cos_r;
@@ -207,8 +208,8 @@ fn standard_texel_uv(
 
     // Apply texture rotation
     let rot_rad = angle.to_radians();
-    let cos_r = rot_rad.cos();
-    let sin_r = rot_rad.sin();
+    let cos_r = bake_math::cos(rot_rad);
+    let sin_r = bake_math::sin(rot_rad);
     let rx = x * cos_r - y * sin_r;
     let ry = x * sin_r + y * cos_r;
 

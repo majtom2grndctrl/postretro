@@ -26,10 +26,11 @@ use std::time::Instant;
 pub(super) const OTHER_LEVEL: &str = "other-arena";
 
 /// What a settle check reports for a level that streams nothing: settled.
-const SETTLED: SettleReport = SettleReport {
-    sh: ResourceSettle::NotStreamed,
-    lightmap: ResourceSettle::NotStreamed,
-};
+const SETTLED: SettleReport = crate::streaming::request::PerResource([
+    ResourceSettle::NotStreamed,
+    ResourceSettle::NotStreamed,
+    ResourceSettle::NotStreamed,
+]);
 
 /// The frontend menu's camera: far from every start, facing its own way.
 pub(super) fn menu_camera() -> MenuCamera {

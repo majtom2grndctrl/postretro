@@ -45,7 +45,8 @@ pub const BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "billboard_direct_scatter";
 /// holding its radiance per probe, keyed on its reach geometry and its cells
 /// by world-lattice identity; probes seed from their lattice coordinate.
 /// 7: each light seeds on its content, never its list position.
-pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 7;
+/// 8: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 8;
 
 /// The static scatter's per-light memo.
 pub(crate) const STATIC_SCATTER_STAGE: ProbeLightStage = ProbeLightStage {
@@ -60,7 +61,8 @@ pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_ID: &str = "animated_billboard
 /// per animated light over its id-45 cells, keyed on its reach geometry and
 /// its cells by world-lattice identity; probes seed from their lattice
 /// coordinate. 6: each light seeds on its content, never its list position.
-pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 6;
+/// 7: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const ANIMATED_BILLBOARD_DIRECT_SCATTER_STAGE_VERSION: u32 = 7;
 
 // Matches `sh_bake`'s direct-light seed with its ray axis fixed at zero, so a
 // soft penumbra samples the same emitter lattice in normal-free scatter and

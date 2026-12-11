@@ -13,6 +13,9 @@ pub(crate) struct CaptureBrushes<'a> {
     pub face_brushes: &'a [Option<u32>],
     /// `face_brushes` inverted.
     pub faces: &'a BrushFaces,
+    /// Each brush's stable identity, index-aligned with `volumes`: ties
+    /// between brushes break on it, never on brush order.
+    pub ids: &'a [crate::brush_identity::StableBrushId],
 }
 
 /// Each brush's post-cut faces, ascending: the face → brush table inverted

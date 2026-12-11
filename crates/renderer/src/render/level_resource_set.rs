@@ -27,6 +27,13 @@ impl LevelSetId {
         Self(next + 1)
     }
 
+    /// A key no renderer minted, for a consumer's tests that tag work with a
+    /// load without building one.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn for_test(key: u64) -> Self {
+        Self(key)
+    }
+
     /// The memory lifetime the set's resources read in: `level_set(<key>)`.
     pub fn lifetime(self) -> postretro_memory::Lifetime {
         postretro_memory::Lifetime::LevelSet(self.0)
@@ -472,6 +479,29 @@ impl Renderer {
             .level
             .as_ref()
             .and_then(|level| level.reflection_probes.as_ref())
+    }
+
+    /// Evict then install probes of `class` in the active level's pool from
+    /// `section`'s records and tiles, the writes issued through the queue as
+    /// the probe drain issues them, installs fading from `mode`'s start.
+    /// Tests drive the pools through it; production drains through
+    /// [`Renderer::drain_reflection_probe_residency`].
+    #[cfg(test)]
+    pub(in crate::render) fn reside_reflection_probes(
+        &mut self,
+        section: &postretro_level_format::reflection_probes::ReflectionProbesSection,
+        class: postretro_level_format::reflection_probes::ReflectionProbeClass,
+        evict: &[u32],
+        install: &[u32],
+        mode: postretro_render_cpu::reflection_probe_pool::ProbeInstallMode,
+    ) -> postretro_render_cpu::reflection_probe_pool::ProbePoolBatch {
+        let queue = self.queue.raw().clone();
+        self.full_mut()
+            .level
+            .as_mut()
+            .and_then(|level| level.reflection_probes.as_mut())
+            .expect("the level's probes installed")
+            .reside(&queue, section, class, evict, install, mode)
     }
 
     /// Test view over the fluid pass and the active level's surfaces.

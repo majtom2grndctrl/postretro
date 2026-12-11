@@ -65,6 +65,7 @@ fn all_facts() -> RelevanceFacts {
         magazine: true,
         secondary: true,
         assistable: true,
+        attack_modes: 0,
     }
 }
 
@@ -606,7 +607,7 @@ fn luau_of(js: &str) -> String {
 
 /// Drain a `commands` list from QuickJS and from its Luau spelling, check the
 /// two agree, and return each runtime's block for the author layer.
-fn drained(js_commands: &str) -> [(&'static str, ModInputBlock); 2] {
+pub(super) fn drained(js_commands: &str) -> [(&'static str, ModInputBlock); 2] {
     use postretro_scripting_core::data_descriptors::{drain_input_block_js, drain_input_block_lua};
 
     let runtime = rquickjs::Runtime::new().unwrap();
@@ -634,7 +635,7 @@ fn drained(js_commands: &str) -> [(&'static str, ModInputBlock); 2] {
     ]
 }
 
-fn warnings(capture: &LogCapture) -> Vec<String> {
+pub(super) fn warnings(capture: &LogCapture) -> Vec<String> {
     capture
         .records()
         .into_iter()

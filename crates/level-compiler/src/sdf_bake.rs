@@ -41,6 +41,7 @@ use std::time::Instant;
 use glam::{DVec3, Vec3};
 use postretro_level_format::sdf_atlas::{BRICK_SLOT_EMPTY, BRICK_SLOT_INTERIOR, SdfAtlasSection};
 
+use crate::bake_math;
 use crate::cache::CacheKey;
 use crate::digest::{SurfaceDigests, fold};
 use crate::geometry::GeometryResult;
@@ -63,7 +64,8 @@ use crate::partition::{BspChild, BspTree, find_leaf_for_point};
 // participate.
 // v5: the key folds the positions' and indices' digests, taken once per
 // build, instead of their postcard bytes.
-pub const STAGE_VERSION: u32 = 5;
+// v6: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub const STAGE_VERSION: u32 = 6;
 
 /// Cache stage id for the whole-section SDF atlas entry.
 pub const STAGE_ID: &str = "sdf_atlas";
@@ -626,7 +628,7 @@ fn pack_atlas_dimensions(n: u32) -> [u32; 3] {
     if n == 0 {
         return [0, 0, 0];
     }
-    let cbrt = (n as f32).cbrt().ceil() as u32;
+    let cbrt = bake_math::cbrt(n as f32).ceil() as u32;
     let x = cbrt.max(1);
     let y = cbrt.max(1);
     let z = n.div_ceil(x * y).max(1);

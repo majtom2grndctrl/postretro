@@ -39,7 +39,8 @@ fn room_probe() -> ReflectionProbeRecord {
         box_min: [-6.0, -1.0, -6.0],
         box_max: [6.0, 3.5, 6.0],
         capture_point: [0.0, 0.002, 0.0],
-        layer: 0,
+        water_tile: 0,
+        world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
         lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
     }
 }
@@ -93,6 +94,7 @@ fn fragment(style: u32, world: Vec3, dx: Vec3, dy: Vec3, time: f32) -> FluidRefl
         axes: reflection_texel_axes(texel_step(dx), texel_step(dy), dx, dy),
         time,
         texels_per_pixel: NEAR_FOOTPRINT,
+        probe_fade: 1.0,
     }
 }
 

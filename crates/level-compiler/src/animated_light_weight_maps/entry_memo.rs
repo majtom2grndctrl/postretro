@@ -35,7 +35,9 @@ use crate::texel_step_detector::CutSites;
 pub(crate) const WEIGHT_MAP_ENTRY_STAGE_ID: &str = "animated_lm_weight_map_entry";
 /// Bump when the face bake, its scan, the key's inputs or the payload
 /// change. The whole-section `STAGE_VERSION` folds in too.
-pub(crate) const WEIGHT_MAP_ENTRY_STAGE_VERSION: u32 = 1;
+///
+/// 2: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const WEIGHT_MAP_ENTRY_STAGE_VERSION: u32 = 2;
 
 /// Payload layout marker.
 const ENTRY_MAGIC: u32 = 0x4D57_4131; // "1AWM"

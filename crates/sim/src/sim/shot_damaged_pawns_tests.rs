@@ -92,6 +92,7 @@ fn fire(
                 impact_light: None,
                 splash,
                 source_weapon: None,
+                source_mode: None,
                 activation: None,
                 damage_type: None,
             },

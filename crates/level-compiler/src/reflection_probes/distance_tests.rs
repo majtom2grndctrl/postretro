@@ -1,6 +1,7 @@
 // Distance tile and capture-visibility tests: the stored inverse L1 hit distance per texel, the miss encoding (0 = nothing hit), and the hidden-water warning.
 // See: context/lib/resource_management.md §5 · rendering_pipeline.md §7.3a
 
+use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
 use glam::Vec3;
 use log::Level as LogLevel;
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
@@ -9,12 +10,13 @@ use postretro_level_format::octahedral::{
     irradiance_interior_texel_direction, irradiance_tile_source_texel, irradiance_tile_texel_coord,
 };
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbesSection,
+    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeClass,
+    ReflectionProbesSection,
 };
 use postretro_test_log_capture::LogCapture;
 
 use super::capture::{
-    F16_MIN_POSITIVE, SUPERSAMPLE_OFFSETS, TILE_INTERIOR, distance_bits, encode_distance_tile,
+    F16_MIN_POSITIVE, SUPERSAMPLE_OFFSETS, distance_bits, encode_distance_tile,
     inverse_l1_distance, octahedral_direction,
 };
 use super::capture_visibility::{
@@ -32,10 +34,10 @@ use crate::map_data::MapReflectionVolume;
 /// The capture point of [`pool`]'s probe.
 const CAPTURE: Vec3 = Vec3::new(0.0, 0.502, 0.0);
 
-/// Decoded distance texel `(x, y)` of `layer`'s tile, border included.
+/// Decoded distance texel `(x, y)` of water tile `layer`, border included.
 fn distance_texel(section: &ReflectionProbesSection, layer: usize, x: u32, y: u32) -> f32 {
-    let at = ((y * section.tile_dimension + x) * 2) as usize;
-    let tile = section.distance_tile(layer);
+    let at = ((y * section.water.tile_dimension + x) * 2) as usize;
+    let tile = section.distance_tile(ReflectionProbeClass::Water, layer);
     f16_bits_to_f32(u16::from_le_bytes([tile[at], tile[at + 1]]))
 }
 
@@ -128,7 +130,7 @@ fn distance_tile_reads_the_inverse_l1_distance_to_each_wall_of_a_box_room() {
     ] {
         let [u, v] = irradiance_tile_texel_coord(
             (axis + Vec3::splat(1.0e-3)).normalize().to_array(),
-            section.tile_dimension,
+            section.water.tile_dimension,
             section.tile_border,
         );
         let stored = distance_texel(&section, 0, u as u32, v as u32);
@@ -181,8 +183,8 @@ fn distance_tile_stores_zero_where_the_capture_hits_nothing() {
 #[test]
 fn distance_tile_borders_copy_their_wrapped_interior_sources() {
     let section = bake(&lit_floor_room([255, 255, 255, 255]), &pool()).unwrap();
-    let dimension = section.tile_dimension;
-    let tile = section.distance_tile(0);
+    let dimension = section.water.tile_dimension;
+    let tile = section.distance_tile(ReflectionProbeClass::Water, 0);
     let bits = |x: u32, y: u32| {
         let at = ((y * dimension + x) * 2) as usize;
         [tile[at], tile[at + 1]]
@@ -485,30 +487,44 @@ fn up_quad(x0: f64, z0: f64, x1: f64, z1: f64, y: f64) -> Vec<glam::DVec3> {
 fn a_glossy_probe_over_two_heights_counts_the_lower_floor_a_blocker_hides() {
     use postretro_level_format::lightmap::IRRADIANCE_FORMAT_RGBA16F;
     use postretro_level_format::reflection_probes::{
-        REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, ReflectionProbeLightShare, ReflectionProbeRecord,
+        REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        ReflectionProbeClassTiles, ReflectionProbeLightShare, ReflectionProbeRecord,
+        ReflectionProbeRelation,
     };
 
     use super::placement::{FaceGeometry, ReflectorFace, ReflectorSource};
 
     let (box_min, box_max) = ([-3.0, 0.0, -3.0], [3.0, 3.0, 3.0]);
-    let section = ReflectionProbesSection {
+    // One distance tile at the authored edge in each class: the warning reads
+    // the water tile for water and the world-face tile for glossy faces, at
+    // whatever edge the class carries.
+    let class = || ReflectionProbeClassTiles {
         tile_dimension: REFLECTION_PROBE_TILE_DIMENSION,
+        colour_mip_count: 1,
+        colour: Vec::new(),
+        distances: tile_bytes_of(two_height_room_inverse_l1),
+    };
+    let section = ReflectionProbesSection {
         tile_border: REFLECTION_PROBE_TILE_BORDER,
         atlas_format: IRRADIANCE_FORMAT_RGBA16F,
-        colour_mip_count: 1,
+        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+        water: class(),
+        world: class(),
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: REFLECTION_DISTANCE_METRES,
         probes: vec![ReflectionProbeRecord {
             source_entity: 7,
             box_min,
             box_max,
             capture_point: PLATFORM_CAPTURE.to_array(),
-            layer: 0,
+            water_tile: 0,
+            world_tile: 0,
             lights: [ReflectionProbeLightShare::UNUSED; 4],
         }],
         fluid_bindings: Vec::new(),
         world_bindings: Vec::new(),
-        tiles: Vec::new(),
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: tile_bytes_of(two_height_room_inverse_l1),
+        relation: ReflectionProbeRelation::default(),
     };
     let probe = |fluid_faces: Vec<(u32, u32)>, world_faces: Vec<u32>| PlacedProbe {
         source_entity: 7,

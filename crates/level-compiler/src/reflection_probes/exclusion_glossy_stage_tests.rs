@@ -3,7 +3,7 @@
 
 use glam::{DVec2, Vec3};
 use log::Level;
-use postretro_level_format::reflection_probes::{MAX_REFLECTION_PROBES, ReflectionProbesSection};
+use postretro_level_format::reflection_probes::{LEVEL_PROBE_CAP, ReflectionProbesSection};
 use postretro_test_log_capture::LogCapture;
 
 use super::box_fit::WorldBounds;
@@ -20,7 +20,8 @@ use super::hit::SceneTracer;
 use super::placement::{PlacedProbe, PlacementScene, ReflectorFace, place_probes};
 use super::placement_test_fixtures::{engine, engine_box, textured_box_brush};
 use super::self_transparency::transparent_faces;
-use super::{ReflectionProbeInputs, STAGE_ID, bake_or_load_under};
+use super::tests::probe_class;
+use super::{ReflectionProbeInputs, bake_or_load_under};
 use crate::bake_control::BakeControl;
 use crate::cache::StageCache;
 use crate::map_data::ReflectionCapture;
@@ -39,7 +40,7 @@ const MONUMENT: [([f64; 3], [f64; 3]); 3] = [
 ];
 
 /// The capture-exclusion room with a glossy floor, the monument on it, and
-/// `--glossy-reflections` on.
+/// glossy reflections on.
 fn monument_room() -> CaptureFixture {
     let mut world = textured_room();
     // The room's floor slab is its first brush: make it glossy.
@@ -116,7 +117,7 @@ fn place(inputs: &ReflectionProbeInputs<'_>) -> (Vec<PlacedProbe>, Vec<Reflector
             governor: control.governor(),
             log: &super::placement_log::PlacementLog::default(),
         },
-        MAX_REFLECTION_PROBES,
+        &super::placement::ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
     )
     .unwrap();
     (probes, world_faces)
@@ -186,7 +187,8 @@ fn seen(section: &ReflectionProbesSection, points: &[(usize, Vec3)]) -> usize {
         .iter()
         .filter(|&&(probe, point)| {
             let record = &section.probes[probe];
-            DistanceTile::decode(section, record.layer as usize).sees_glossy(
+            let (class, tile) = probe_class(section, probe);
+            DistanceTile::decode(section, class, tile).sees_glossy(
                 Vec3::from(record.capture_point),
                 point,
                 &Facing::Up,
@@ -332,8 +334,11 @@ fn retuning_the_floor_stride_rekeys_floor_captures_and_leaves_water_captures_ide
     let water = CaptureFixture::pool_room(Some(ROOM_MAX[2]));
     let before = bake(&water, &ExclusionConstants::PRODUCTION, Some(&cache));
     let after = bake(&water, &retuned, Some(&cache));
-    let access = cache.test_access(STAGE_ID);
-    assert_eq!((access.writes, access.read_hits), (1, 1), "water hits");
+    assert_eq!(
+        super::probe_cache_test_fixtures::reads_and_writes(&cache, crate::cache::ProbePart::Entry),
+        (1, 1),
+        "water hits"
+    );
     assert_eq!(before.to_bytes(), after.to_bytes());
     assert_eq!(
         after.to_bytes(),
@@ -347,10 +352,9 @@ fn retuning_the_floor_stride_rekeys_floor_captures_and_leaves_water_captures_ide
     bake(&floor, &ExclusionConstants::PRODUCTION, Some(&cache));
     bake(&floor, &retuned, Some(&cache));
     bake(&floor, &retuned, Some(&cache));
-    let access = cache.test_access(STAGE_ID);
     assert_eq!(
-        (access.writes, access.read_hits),
-        (2, 1),
+        super::probe_cache_test_fixtures::reads_and_writes(&cache, crate::cache::ProbePart::Entry),
+        (1, 2),
         "the floor misses on the retune, then hits"
     );
 }

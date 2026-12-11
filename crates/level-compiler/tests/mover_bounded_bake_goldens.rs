@@ -109,18 +109,34 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// v3: the version word, then an absent `corpse_budget`'s five zero bytes
 /// after the AI lead; every other id-52 byte kept). The corrupt-high row was
 /// recaptured but not A/B'd.
+/// Recaptured on `reflection-probe-bake-optimisation` (stable-id capture
+/// ties, content-order facings, capture reach retired) merged with E26: a
+/// section A/B of the closet at low and high against b162312fe moved id 54
+/// alone, and the branch's id 54 is the same at low and high. The two-door
+/// and corrupt-high rows were recaptured but not A/B'd.
+/// Recaptured on `reflection-probe-streaming` for section 54 v4 (per-class
+/// tiles, the cell relation, pool bounds and the reflection distance): a
+/// section A/B of the closet at low (cold) and the corrupt-high row against
+/// d1c68c7bd moved id 54 alone. The other rows were recaptured but not A/B'd.
+/// Recaptured on `bake-math-determinism` for bake transcendentals through
+/// `bake_math` (libm) and the cache epochs that bump with them
+/// (development_guide.md §3.7), merged with `reflection-probe-streaming`:
+/// the four build rows kept their digests, the same bytes a Mac compiler
+/// packed before this change and a Windows one did not. The new keys name
+/// another first `high` pose, and serving that one from `low` moves the
+/// corrupt-high row.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "0e55e15f087bb0410d1f71c63a5a56ec7e45d24187d706d3106049e7842d4f67",
-        ("closet", "high") => "f40e9227f3ccd1e3100f664c8e7900d725b7106dce5a638487ec30d09131808b",
+        ("closet", "low") => "4717501fec1e3337d7a1291c0bf2213827ed001f5f16f149ec9b6d6cc5846cbc",
+        ("closet", "high") => "fe1cadb46f129069e1358a86924254db4020694f9e78da5014e66ee5ba508ba8",
         ("closet-two-doors", "low") => {
-            "08c0b7bf580718cb6833a227e02f3d33052d018d5101c9c56e5fe9fedb0aef77"
+            "ccad063470013804f7cf7ea7192be8fe28efd2d8928a4cf26ef26716904b2cdd"
         }
         ("closet-two-doors", "high") => {
-            "f11811a389cf45a4b669351e0c759ec98f178f714a1054772d311f7411fdb90b"
+            "753af8c4edb50d7dc852ab323848251760eff4c1e084d1408f78f5121bb54e6a"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "9a589dc6f633c9606f4504037754ec00a5e519ced19ca3f42f4966c1ac43e0c2"
+            "7045a06456db8fff7a91457f96d8122ac21a78b460ec5f78164d1fd97d73cd75"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

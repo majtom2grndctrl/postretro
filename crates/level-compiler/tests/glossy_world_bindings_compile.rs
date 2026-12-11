@@ -1,6 +1,7 @@
-//! Real `prl-build --glossy-reflections` output reaches the runtime: the loader's world probe
-//! stream stamps exactly the bound faces' vertices with their probe, and the compiler's opt-in
-//! verdict for each material equals the runtime's on the same baked `.prm` bytes.
+//! Real `prl-build` output, glossy reflections on by default, reaches the runtime: the loader's
+//! world probe stream stamps exactly the bound faces' vertices with their probe, and the
+//! compiler's opt-in verdict for each material equals the runtime's on the same baked `.prm`
+//! bytes.
 //! See: context/lib/resource_management.md §5.3, §5.4 · rendering_pipeline.md §7.3a
 
 mod prl_build_support;
@@ -85,7 +86,7 @@ fn glossy_room_map() -> String {
     .join("\n")
 }
 
-/// Compile [`glossy_room_map`] with the glossy gate into `root`, its `.prm`
+/// Compile [`glossy_room_map`] with glossy reflections on (the default) into `root`, its `.prm`
 /// sidecars under `root/baked/materials`.
 fn compile(root: &Path) -> PathBuf {
     let input = root.join("maps").join("glossy_room.map");
@@ -98,7 +99,6 @@ fn compile(root: &Path) -> PathBuf {
         .arg(&output_path)
         .arg("--no-cache")
         .arg("--no-tui")
-        .arg("--glossy-reflections")
         .arg("--baked-root")
         .arg(root.join("baked"))
         .arg("--sh-probe-spacing")

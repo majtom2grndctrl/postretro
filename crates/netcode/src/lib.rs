@@ -34,6 +34,8 @@ extern crate self as netcode;
 use std::collections::VecDeque;
 
 mod client;
+mod client_attack_mode;
+pub use client_attack_mode::ClientAttackModeSelections;
 mod client_clock;
 mod client_spawn_pose_hint;
 mod client_switch;
@@ -59,6 +61,8 @@ pub mod frame_order;
 mod host;
 mod host_address;
 mod host_assist_facts;
+mod host_attack_mode;
+pub use host_attack_mode::host_acknowledge_attack_mode_selections;
 mod host_input;
 // The host returns each seat's loadout to its own client.
 mod host_loadout;
@@ -173,6 +177,10 @@ mod ghost_link_relay_tests;
 // endpoint frame by frame.
 #[cfg(test)]
 mod client_clock_isolation_tests;
+// E16 owner attack-mode convergence over a delayed link, through the host's
+// production weapon stage.
+#[cfg(test)]
+mod attack_mode_convergence_harness_test;
 #[cfg(test)]
 mod client_lead_control_tests;
 #[cfg(test)]
@@ -647,6 +655,15 @@ fn apply_installed_movement_tuning_to_armed_pawn(
 fn discard_world_less_snapshots(client: &mut NetClient) {
     drop(client.drain_snapshots());
     drop(client.drain_presentation());
+}
+
+/// Each wieldable slot's host instance in `payload`, as the client's
+/// adoption reads it.
+fn slot_host_instances(payload: &TuningPayload) -> [Option<u32>; WIELDABLE_SLOT_CAPACITY] {
+    payload
+        .wieldables
+        .each_ref()
+        .map(|row| row.as_ref().map(|row| row.instance))
 }
 
 fn replace_client_tuning(
@@ -1317,11 +1334,13 @@ pub fn spawn_projectile_contact_flashes(
     replication: &mut ClientReplication,
 ) {
     for retired in replication.take_projectile_flashes() {
+        let (weapon_name, mode) =
+            postretro_foundation::split_projectile_presentation_name(&retired.entity_class);
         let Some(config) = descriptors
             .iter()
-            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(&retired.entity_class))
+            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(weapon_name))
             .and_then(|descriptor| descriptor.weapon.as_ref())
-            .and_then(|weapon| weapon.projectile.as_ref())
+            .and_then(|weapon| weapon.projectile_for_mode(mode))
             .and_then(|projectile| projectile.visual.impact_light.as_ref())
         else {
             continue;
@@ -1963,13 +1982,14 @@ pub fn tuning_payload_for_pawn(
                     .canonical_name
                     .clone();
                 let weapon = registry.get_component::<WeaponComponent>(weapon_id).ok()?;
-                let authored_placement = descriptors
+                let authored = descriptors
                     .iter()
                     .find(|descriptor| {
                         descriptor.canonical_name.as_deref() == Some(canonical_name.as_str())
                     })
-                    .and_then(|descriptor| descriptor.weapon.as_ref())
-                    .and_then(|weapon| weapon.placement.as_ref());
+                    .and_then(|descriptor| descriptor.weapon.as_ref());
+                let authored_placement = authored.and_then(|weapon| weapon.placement.as_ref());
+                let (modes, mode_numbers) = WieldableTuningPayload::modes_from_weapon(weapon);
                 Some(WieldableTuningPayload {
                     canonical_name,
                     placement: postretro_foundation::resolve_weapon_placement(
@@ -1999,6 +2019,17 @@ pub fn tuning_payload_for_pawn(
                     lower_ms: weapon.lower_ms,
                     raise_ms: weapon.raise_ms,
                     block_during_reload: weapon.block_during_reload,
+                    secondary_route: weapon.secondary_route.clone(),
+                    modes,
+                    mode_numbers,
+                    // The authored default, while the instance still lists it.
+                    default_mode: authored
+                        .and_then(|authored| authored.default_mode.clone())
+                        .filter(|name| weapon.attack_modes.iter().any(|mode| &*mode.name == name)),
+                    mode_switch_ms: weapon.mode_switch_ms,
+                    instance: weapon_id.to_raw(),
+                    applied_mode:
+                        postretro_scripting_core::player_slots::applied_attack_mode_number(weapon),
                 })
             })
         })
@@ -2820,6 +2851,9 @@ pub fn client_drive_time_sync(
             Ok(wire::ServerMessage::SwitchRefused(refused)) => {
                 time_sync.retain_switch_outcome(SwitchOutcome::Refused(refused));
             }
+            Ok(wire::ServerMessage::AttackModeAcknowledged(acknowledgement)) => {
+                time_sync.attack_mode_selections.retain(acknowledgement);
+            }
             Err(err) => {
                 log::warn!("[Net] dropping undecodable server input message: {err}");
             }
@@ -3125,6 +3159,13 @@ mod tests {
             lower_ms: 25,
             raise_ms: 35,
             block_during_reload: None,
+            secondary_route: None,
+            modes: Vec::new(),
+            mode_numbers: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
+            instance: 0,
+            applied_mode: 0,
         });
         let encoded = tuning_payload::encode_tuning_payload(&TuningPayload::new(
             host_player_descriptor().movement,
@@ -3447,6 +3488,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 10.0,
@@ -3476,6 +3518,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -3534,6 +3579,7 @@ mod tests {
             tuning_payload_for_pawn(&registry, pawn, &[], None, &test_environment(), &[], 0);
         let mut last_sent = HashMap::from([(41_u64, before.clone())]);
         let refreshed = WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage: 14.0,
@@ -3563,6 +3609,9 @@ mod tests {
             raise_ms: 70,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         };
         let mut live = registry
             .get_component::<WeaponComponent>(weapon_id)
@@ -3970,6 +4019,7 @@ mod tests {
 
     fn test_weapon(damage: f32, range: f32) -> WeaponComponent {
         WeaponComponent::from_descriptor(&WeaponDescriptor {
+            secondary_route: None,
             sounds: None,
             knockback: None,
             damage,
@@ -3999,6 +4049,9 @@ mod tests {
             raise_ms: 0,
             block_during_reload: None,
             damage_type: None,
+            modes: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
         })
     }
 

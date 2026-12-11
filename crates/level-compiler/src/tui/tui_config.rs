@@ -7,12 +7,9 @@ use std::panic::AssertUnwindSafe;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
 use crate::bake_fidelity::BakeFidelity;
+use crate::reflection_probes::ProbeTile;
 use crate::{
     Args, lightmap_bake, logger::LogSink, resolve_lightmap_density, resolve_sh_density_fidelity,
     sh_bake, sh_density,
@@ -71,23 +68,28 @@ enum ConfigField {
     ShDensityFidelity,
     SoftShadowSamples,
     DirectionTexelScale,
+    ReflectionProbeTile,
     BuildMode,
     BakeFidelity,
 }
 
 impl ConfigField {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::ProbeSpacing,
         Self::LightmapDensity,
         Self::ShDensityFidelity,
         Self::SoftShadowSamples,
         Self::DirectionTexelScale,
+        Self::ReflectionProbeTile,
         Self::BuildMode,
         Self::BakeFidelity,
     ];
 
     fn is_numeric(self) -> bool {
-        !matches!(self, Self::BuildMode | Self::BakeFidelity)
+        !matches!(
+            self,
+            Self::ReflectionProbeTile | Self::BuildMode | Self::BakeFidelity
+        )
     }
 
     fn next(self, delta: isize) -> Self {
@@ -127,6 +129,8 @@ struct FormState {
     sh_density_fidelity: String,
     soft_shadow_samples: String,
     direction_texel_scale: String,
+    /// The reflection-probe tile both build modes capture at.
+    probe_tile: ProbeTile,
     lightmap_density_touched: bool,
     sh_density_fidelity_touched: bool,
     density_source: DensitySource,
@@ -176,6 +180,7 @@ impl FormState {
             .to_string(),
             soft_shadow_samples: args.soft_shadow_samples.to_string(),
             direction_texel_scale: args.direction_texel_scale.to_string(),
+            probe_tile: args.reflection_probe_tile,
             // The screen is gated off for CLI density overrides. Keep the form
             // defensive anyway: a density supplied to this form is already an
             // explicit value and should not be discarded if it is confirmed.
@@ -220,7 +225,9 @@ impl FormState {
             ConfigField::ShDensityFidelity => Some(&self.sh_density_fidelity),
             ConfigField::SoftShadowSamples => Some(&self.soft_shadow_samples),
             ConfigField::DirectionTexelScale => Some(&self.direction_texel_scale),
-            ConfigField::BuildMode | ConfigField::BakeFidelity => None,
+            ConfigField::ReflectionProbeTile
+            | ConfigField::BuildMode
+            | ConfigField::BakeFidelity => None,
         }
     }
 
@@ -231,7 +238,9 @@ impl FormState {
             ConfigField::ShDensityFidelity => Some(&mut self.sh_density_fidelity),
             ConfigField::SoftShadowSamples => Some(&mut self.soft_shadow_samples),
             ConfigField::DirectionTexelScale => Some(&mut self.direction_texel_scale),
-            ConfigField::BuildMode | ConfigField::BakeFidelity => None,
+            ConfigField::ReflectionProbeTile
+            | ConfigField::BuildMode
+            | ConfigField::BakeFidelity => None,
         }
     }
 
@@ -377,8 +386,8 @@ fn validate_field(field: ConfigField, value: &str) -> Result<ValidatedField, Str
             }
             Ok(ValidatedField::DirectionTexelScale(parsed))
         }
-        ConfigField::BuildMode | ConfigField::BakeFidelity => {
-            unreachable!("build mode and fidelity have no numeric buffer")
+        ConfigField::ReflectionProbeTile | ConfigField::BuildMode | ConfigField::BakeFidelity => {
+            unreachable!("choice rows have no numeric buffer")
         }
     }
 }
@@ -419,6 +428,7 @@ fn apply_outcome(args: &mut Args, form: &FormState) -> Result<(), String> {
     args.probe_spacing = metric(ConfigField::ProbeSpacing)?;
     args.soft_shadow_samples = samples;
     args.direction_texel_scale = direction_texel_scale;
+    args.reflection_probe_tile = form.probe_tile;
     args.lightmap_density = form
         .lightmap_density_touched
         .then(|| metric(ConfigField::LightmapDensity))
@@ -534,6 +544,16 @@ fn handle_key(form: &mut FormState, key: KeyEvent) -> Option<FormOutcome> {
             None
         }
         KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
+            if form.selected == ConfigField::ReflectionProbeTile =>
+        {
+            // Both build modes honour the tile, so it cycles in either.
+            form.probe_tile = form
+                .probe_tile
+                .cycle(if key.code == KeyCode::Left { -1 } else { 1 });
+            form.validation_error = None;
+            None
+        }
+        KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
             if form.selected == ConfigField::BuildMode =>
         {
             form.build_mode.toggle();
@@ -567,478 +587,10 @@ fn handle_key(form: &mut FormState, key: KeyEvent) -> Option<FormOutcome> {
     }
 }
 
-fn draw_config(frame: &mut ratatui::Frame<'_>, form: &FormState) {
-    let area = frame.area();
-    let block = Block::default()
-        .title(Span::styled(
-            " Pre-bake configuration ",
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ))
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Blue));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(1), Constraint::Length(2)])
-        .split(inner);
-    let mut lines = vec![
-        section_heading("Files"),
-        Line::default(),
-        readonly_line("Input", &form.input),
-        readonly_line("Output", &form.output),
-        Line::default(),
-        section_heading("Bake quality"),
-    ];
-    append_field(
-        &mut lines,
-        form,
-        ConfigField::ProbeSpacing,
-        "SH probe spacing",
-        format!("{} m", form.probe_spacing),
-        format!(
-            "Default {} m; smaller = denser SH / slower.",
-            sh_bake::DEFAULT_PROBE_SPACING
-        ),
-    );
-    append_field(
-        &mut lines,
-        form,
-        ConfigField::LightmapDensity,
-        "Lightmap density",
-        format!(
-            "{} m/texel ({})",
-            form.lightmap_density,
-            form.density_source_label()
-        ),
-        format!(
-            "Default {} m/texel; smaller = finer / slower.",
-            lightmap_bake::DEFAULT_TEXEL_DENSITY_METERS
-        ),
-    );
-    append_field(
-        &mut lines,
-        form,
-        ConfigField::ShDensityFidelity,
-        "Base SH density fidelity",
-        format!(
-            "{}× ({})",
-            form.sh_density_fidelity,
-            form.sh_density_fidelity_source_label()
-        ),
-        format!(
-            "Default {}×; smaller = finer stored SH / larger atlas.",
-            sh_density::DEFAULT_SH_DENSITY_FIDELITY
-        ),
-    );
-    append_field(
-        &mut lines,
-        form,
-        ConfigField::SoftShadowSamples,
-        "Soft-shadow samples",
-        form.soft_shadow_samples.clone(),
-        format!(
-            "Default {}; higher = softer penumbra / slower (minimum {}).",
-            lightmap_bake::DEFAULT_AREA_SAMPLE_COUNT,
-            lightmap_bake::SOFT_PROBE_SAMPLES
-        ),
-    );
-    append_field(
-        &mut lines,
-        form,
-        ConfigField::DirectionTexelScale,
-        "Direction texel scale",
-        format!("{}×", form.direction_texel_scale),
-        format!(
-            "Default {}×; larger = smaller direction atlas / less detail (power of two 1–{}).",
-            lightmap_bake::DIRECTION_TEXEL_SCALE,
-            lightmap_bake::MIN_ATLAS_DIMENSION
-        ),
-    );
-    lines.extend([Line::default(), section_heading("Build strategy")]);
-    append_field(
-        &mut lines,
-        form,
-        ConfigField::BuildMode,
-        "Build mode",
-        form.build_mode.label().to_owned(),
-        form.build_mode.guidance().to_owned(),
-    );
-    append_field(
-        &mut lines,
-        form,
-        ConfigField::BakeFidelity,
-        "Mover bounce fidelity",
-        fidelity_value(form).to_owned(),
-        "Low: every mover bakes one posed bounce and keeps the SH base's later ones \
-         (fast, approximate). High: each mover's own light_bounces, as shipped (slow)."
-            .to_owned(),
-    );
-    if let Some(error) = &form.validation_error {
-        lines.push(Line::from(Span::styled(
-            format!("Invalid value: {error}"),
-            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-        )));
-    }
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), rows[0]);
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            "[Up/Down] field  [Left/Right] choose  [Enter] start  [Esc/q] cancel",
-            Style::default().fg(Color::DarkGray),
-        ))),
-        rows[1],
-    );
-}
-
-/// The fidelity field as the form shows it: Production bakes high.
-fn fidelity_value(form: &FormState) -> &'static str {
-    match form.build_mode {
-        BuildMode::IncrementalBuild => form.fidelity.label(),
-        BuildMode::Production => "high (Production)",
-    }
-}
-
-fn section_heading(label: &str) -> Line<'static> {
-    Line::from(Span::styled(
-        format!("  {label}"),
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD),
-    ))
-}
-
-fn readonly_line(label: &str, value: &str) -> Line<'static> {
-    Line::from(vec![
-        Span::raw("    "),
-        Span::styled(format!("{label:<18}"), Style::default().fg(Color::DarkGray)),
-        Span::raw(value.to_owned()),
-    ])
-}
-
-fn append_field(
-    lines: &mut Vec<Line<'static>>,
-    form: &FormState,
-    field: ConfigField,
-    label: &str,
-    value: String,
-    guidance: String,
-) {
-    lines.push(Line::default());
-    lines.push(field_line(form, field, label, &value));
-    if form.selected == field {
-        lines.push(guidance_line(guidance));
-    }
-}
-
-fn field_line(form: &FormState, field: ConfigField, label: &str, value: &str) -> Line<'static> {
-    let selected = form.selected == field;
-    let marker = if selected { "> " } else { "  " };
-    let style = if selected {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default()
-    };
-    let cursor = if form.editing == Some(field) { "|" } else { "" };
-    Line::from(vec![
-        Span::raw("    "),
-        Span::styled(format!("{label:<26}"), style),
-        Span::styled(marker, style),
-        Span::styled(format!("{value}{cursor}"), style),
-    ])
-}
-
-fn guidance_line(text: String) -> Line<'static> {
-    Line::from(Span::styled(
-        format!("        {text}"),
-        Style::default().fg(Color::DarkGray),
-    ))
-}
+#[path = "tui_config_draw.rs"]
+mod draw;
+use draw::draw_config;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ratatui::Terminal;
-    use ratatui::backend::TestBackend;
-
-    fn default_args() -> Args {
-        crate::parse_args_from(["input.map"].into_iter().map(str::to_owned)).unwrap()
-    }
-
-    fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
-        terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|cell| cell.symbol())
-            .collect()
-    }
-
-    #[test]
-    fn validation_matches_cli_metric_and_sample_boundaries() {
-        for field in [
-            ConfigField::ProbeSpacing,
-            ConfigField::LightmapDensity,
-            ConfigField::ShDensityFidelity,
-        ] {
-            match validate_field(field, "0.25") {
-                Ok(ValidatedField::Metric(value)) => {
-                    assert!((value - 0.25).abs() < f32::EPSILON);
-                }
-                other => panic!("expected accepted metric, got {other:?}"),
-            }
-            assert!(validate_field(field, "0").is_err());
-            assert!(validate_field(field, "inf").is_err());
-        }
-
-        let floor = lightmap_bake::SOFT_PROBE_SAMPLES;
-        assert_eq!(
-            validate_field(ConfigField::SoftShadowSamples, &floor.to_string()),
-            Ok(ValidatedField::Samples(floor))
-        );
-        assert!(validate_field(ConfigField::SoftShadowSamples, &(floor - 1).to_string()).is_err());
-        assert!(validate_field(ConfigField::SoftShadowSamples, "1.5").is_err());
-
-        for scale in [1, 2, lightmap_bake::MIN_ATLAS_DIMENSION] {
-            assert_eq!(
-                validate_field(ConfigField::DirectionTexelScale, &scale.to_string()),
-                Ok(ValidatedField::DirectionTexelScale(scale))
-            );
-        }
-        for invalid in ["0", "3", "65", "1.5"] {
-            assert!(validate_field(ConfigField::DirectionTexelScale, invalid).is_err());
-        }
-    }
-
-    #[test]
-    fn untouched_density_keeps_map_precedence_and_displays_its_source() {
-        let mut args = default_args();
-        let form = FormState::from_args(&args, Some(0.025), None);
-
-        assert_eq!(form.lightmap_density, "0.025");
-        assert_eq!(form.density_source_label(), "map KVP");
-        assert!(!form.lightmap_density_touched);
-        apply_outcome(&mut args, &form).unwrap();
-        assert_eq!(args.lightmap_density, None);
-    }
-
-    #[test]
-    fn touched_density_becomes_the_cli_screen_override() {
-        let mut args = default_args();
-        let mut form = FormState::from_args(&args, Some(0.025), None);
-        form.lightmap_density = "0.02".to_owned();
-        form.lightmap_density_touched = true;
-
-        apply_outcome(&mut args, &form).unwrap();
-        assert!(
-            matches!(args.lightmap_density, Some(value) if (value - 0.02).abs() < f32::EPSILON)
-        );
-    }
-
-    #[test]
-    fn sh_density_fidelity_keeps_map_precedence_until_edited() {
-        let mut args = default_args();
-        let mut form = FormState::from_args(&args, None, Some(0.5));
-        assert_eq!(form.sh_density_fidelity, "0.5");
-        assert_eq!(form.sh_density_fidelity_source_label(), "map KVP");
-        apply_outcome(&mut args, &form).unwrap();
-        assert_eq!(args.sh_density_fidelity, None);
-
-        form.sh_density_fidelity = "2".to_owned();
-        form.sh_density_fidelity_touched = true;
-        apply_outcome(&mut args, &form).unwrap();
-        assert_eq!(args.sh_density_fidelity, Some(2.0));
-    }
-
-    #[test]
-    fn build_mode_writeback_selects_exact_or_warm_cache_contract() {
-        let mut args = default_args();
-        let mut form = FormState::from_args(&args, None, None);
-
-        assert_eq!(BuildMode::IncrementalBuild.label(), "Incremental build");
-
-        form.build_mode = BuildMode::Production;
-        apply_outcome(&mut args, &form).unwrap();
-        assert!(args.release);
-        assert!(!args.no_cache);
-
-        form.build_mode = BuildMode::IncrementalBuild;
-        apply_outcome(&mut args, &form).unwrap();
-        assert!(!args.release);
-        assert!(!args.no_cache);
-    }
-
-    fn args_from(flags: &[&str]) -> Args {
-        crate::parse_args_from(
-            std::iter::once("input.map")
-                .chain(flags.iter().copied())
-                .map(str::to_owned),
-        )
-        .unwrap()
-    }
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    // A `--no-cache` launch confirmed unchanged stays an
-    // incremental build at the fidelity it names (low when none), with its
-    // cache bypass kept, and never becomes a release bake.
-    #[test]
-    fn a_no_cache_launch_confirmed_unchanged_bakes_its_fidelity_and_never_releases() {
-        use crate::bake_fidelity::BakeMode;
-        for (flags, fidelity) in [
-            (&["--no-cache"][..], BakeFidelity::Low),
-            (
-                &["--no-cache", "--bake-fidelity", "low"][..],
-                BakeFidelity::Low,
-            ),
-            (
-                &["--no-cache", "--bake-fidelity", "high"][..],
-                BakeFidelity::High,
-            ),
-        ] {
-            let mut args = args_from(flags);
-            let form = FormState::from_args(&args, None, None);
-            assert_eq!(form.build_mode, BuildMode::IncrementalBuild, "{flags:?}");
-            assert_eq!(form.fidelity, fidelity, "{flags:?}");
-
-            apply_outcome(&mut args, &form).unwrap();
-            assert!(!args.release, "{flags:?}");
-            assert!(args.no_cache, "{flags:?} keeps its cache bypass");
-            assert_eq!(
-                args.bake_mode(),
-                BakeMode::Interactive(fidelity),
-                "{flags:?}"
-            );
-        }
-    }
-
-    // The build mode carries fidelity. An incremental build writes
-    // the field's fidelity back; Production names none and bakes high, so
-    // no build fails on a flag pair the author did not type.
-    #[test]
-    fn the_build_mode_carries_fidelity_and_production_names_none() {
-        use crate::bake_fidelity::BakeMode;
-        let mut args = default_args();
-        let mut form = FormState::from_args(&args, None, None);
-        assert_eq!(form.fidelity, BakeFidelity::Low);
-        assert_eq!(fidelity_value(&form), "low");
-
-        form.selected = ConfigField::BakeFidelity;
-        assert_eq!(handle_key(&mut form, key(KeyCode::Right)), None);
-        assert_eq!(form.fidelity, BakeFidelity::High);
-        apply_outcome(&mut args, &form).unwrap();
-        assert_eq!(args.bake_mode(), BakeMode::Interactive(BakeFidelity::High));
-        assert_eq!(args.bake_fidelity, Some(BakeFidelity::High));
-
-        form.build_mode = BuildMode::Production;
-        assert_eq!(fidelity_value(&form), "high (Production)");
-        handle_key(&mut form, key(KeyCode::Right));
-        assert_eq!(
-            form.fidelity,
-            BakeFidelity::High,
-            "Production holds the field"
-        );
-        apply_outcome(&mut args, &form).unwrap();
-        assert!(args.release);
-        assert_eq!(args.bake_fidelity, None, "Production names no fidelity");
-        assert_eq!(args.bake_mode(), BakeMode::Release);
-
-        let mut released = args_from(&["--release"]);
-        let form = FormState::from_args(&released, None, None);
-        assert_eq!(form.build_mode, BuildMode::Production);
-        apply_outcome(&mut released, &form).unwrap();
-        assert_eq!(released.bake_mode(), BakeMode::Release);
-    }
-
-    #[test]
-    fn direction_texel_scale_defaults_and_writes_back_to_build_args() {
-        let mut args = default_args();
-        let mut form = FormState::from_args(&args, None, None);
-
-        assert_eq!(
-            form.direction_texel_scale,
-            lightmap_bake::DIRECTION_TEXEL_SCALE.to_string()
-        );
-        form.direction_texel_scale = "4".to_owned();
-        apply_outcome(&mut args, &form).unwrap();
-
-        assert_eq!(args.direction_texel_scale, 4);
-    }
-
-    #[test]
-    fn draw_config_renders_effective_density_direction_scale_and_survives_resize() {
-        let form = FormState::from_args(&default_args(), Some(0.025), None);
-        for (width, height) in [(100, 32), (52, 12)] {
-            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            terminal.draw(|frame| draw_config(frame, &form)).unwrap();
-            let text = buffer_text(&terminal);
-            assert!(text.contains("Pre-bake configuration"));
-            if height >= 32 {
-                assert!(text.contains("map KVP"));
-                assert!(text.contains("Direction texel scale"));
-            }
-        }
-    }
-
-    #[test]
-    fn configuration_sections_indent_their_children() {
-        let form = FormState::from_args(&default_args(), None, None);
-
-        assert_eq!(section_heading("Files").spans[0].content, "  Files");
-        assert_eq!(readonly_line("Input", "map").spans[0].content, "    ");
-        assert_eq!(
-            field_line(&form, ConfigField::ProbeSpacing, "SH probe spacing", "1").spans[0].content,
-            "    "
-        );
-        assert_eq!(
-            field_line(&form, ConfigField::ProbeSpacing, "SH probe spacing", "1").spans[1].content,
-            "SH probe spacing          "
-        );
-        assert_eq!(
-            field_line(&form, ConfigField::ProbeSpacing, "SH probe spacing", "1").spans[2].content,
-            "> "
-        );
-        assert_eq!(
-            guidance_line("hint".to_owned()).spans[0].content,
-            "        hint"
-        );
-    }
-
-    #[test]
-    fn configuration_only_shows_guidance_for_the_selected_field() {
-        let mut form = FormState::from_args(&default_args(), None, None);
-        form.selected = ConfigField::LightmapDensity;
-
-        let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
-        terminal.draw(|frame| draw_config(frame, &form)).unwrap();
-        let text = buffer_text(&terminal);
-
-        assert!(text.contains("Default 0.025 m/texel; smaller = finer / slower."));
-        assert!(!text.contains("Default 1 m; smaller = denser SH / slower."));
-        assert!(!text.contains("softer penumbra"));
-        assert!(!text.contains("Warm cache: reuses"));
-        assert!(!text.contains("SDF voxel size"));
-    }
-
-    #[test]
-    fn configuration_keeps_cli_voxel_size_unchanged() {
-        let mut args = crate::parse_args_from(
-            ["input.map", "--sdf-voxel-size", "0.25"]
-                .into_iter()
-                .map(str::to_owned),
-        )
-        .unwrap();
-        let form = FormState::from_args(&args, None, None);
-
-        apply_outcome(&mut args, &form).unwrap();
-
-        assert!((args.voxel_size - 0.25).abs() < f32::EPSILON);
-    }
-}
+#[path = "tui_config_tests.rs"]
+mod tests;

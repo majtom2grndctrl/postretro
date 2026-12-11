@@ -47,6 +47,7 @@ enum StagedCopy {
     },
     Texture {
         target: wgpu::Texture,
+        mip_level: u32,
         source_offset: u64,
         bytes_per_row: u32,
         rows_per_image: u32,
@@ -172,6 +173,29 @@ impl StagedUploads {
         rows_per_image: u32,
         extent: wgpu::Extent3d,
     ) -> Result<(), UploadError> {
+        self.write_texture_mip(
+            target,
+            0,
+            origin,
+            data,
+            bytes_per_row,
+            rows_per_image,
+            extent,
+        )
+    }
+
+    /// [`Self::write_texture`] into mip `mip_level`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_texture_mip(
+        &mut self,
+        target: &wgpu::Texture,
+        mip_level: u32,
+        origin: wgpu::Origin3d,
+        data: &[u8],
+        bytes_per_row: u32,
+        rows_per_image: u32,
+        extent: wgpu::Extent3d,
+    ) -> Result<(), UploadError> {
         let rows = usize::try_from(rows_per_image)
             .ok()
             .and_then(|rows| rows.checked_mul(extent.depth_or_array_layers as usize))
@@ -180,6 +204,7 @@ impl StagedUploads {
             stage_texture_rows(&mut self.bytes, data, bytes_per_row as usize, rows)?;
         self.copies.push(StagedCopy::Texture {
             target: target.clone(),
+            mip_level,
             source_offset: source_offset as u64,
             bytes_per_row: u32::try_from(padded_row).map_err(|_| UploadError::Bounds)?,
             rows_per_image,
@@ -325,6 +350,7 @@ impl StagedUploads {
                 }),
                 StagedCopy::Texture {
                     target,
+                    mip_level,
                     source_offset,
                     bytes_per_row,
                     rows_per_image,
@@ -342,7 +368,7 @@ impl StagedUploads {
                         },
                         wgpu::TexelCopyTextureInfo {
                             texture: target,
-                            mip_level: 0,
+                            mip_level: *mip_level,
                             origin: *origin,
                             aspect: wgpu::TextureAspect::All,
                         },

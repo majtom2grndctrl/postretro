@@ -137,6 +137,48 @@ impl<'a> DeltaShSampler<'a> {
         indirect
     }
 
+    /// Affinity cells in the section.
+    pub(crate) fn cell_count(&self) -> usize {
+        self.section.affinity_cell_count()
+    }
+
+    /// The affinity cell and local probe whose deltas the compose pass adds
+    /// into stored base slot `slot`: what [`Self::accumulate`] reads for a
+    /// slot, `None` when no brick writes it.
+    pub(crate) fn slot_writer(&self, slot: u32) -> Option<(u32, u8)> {
+        self.slot_writers.get(slot as usize).copied().flatten()
+    }
+
+    /// What [`Self::accumulate`] reads of affinity cell `cell`, for a probe
+    /// cache key: the tile size, the cell's level and valid mask, and each
+    /// CSR entry's kept tiles, light-free; beside them each entry's light,
+    /// in entry order, which the key folds by rank.
+    pub(crate) fn cell_key(&self, cell: u32) -> (Vec<u8>, Vec<u32>) {
+        let section = self.section;
+        let cell = cell as usize;
+        let mut out = Vec::new();
+        out.extend_from_slice(&(self.tile_dimension as u32).to_le_bytes());
+        out.push(section.cell_levels[cell]);
+        out.extend_from_slice(&section.valid_probe_masks[cell].to_le_bytes());
+        let entries =
+            section.affinity_offsets[cell] as usize..section.affinity_offsets[cell + 1] as usize;
+        out.extend_from_slice(&(entries.len() as u64).to_le_bytes());
+        let mut lights = Vec::with_capacity(entries.len());
+        for entry in entries {
+            lights.push(section.affinity_lights[entry]);
+            let start = self.entry_offsets[entry] as usize;
+            let end = self
+                .entry_offsets
+                .get(entry + 1)
+                .map_or(section.delta_subblocks.len(), |&end| end as usize);
+            out.extend_from_slice(&((end - start) as u64).to_le_bytes());
+            for half in &section.delta_subblocks[start..end] {
+                out.extend_from_slice(&half.to_le_bytes());
+            }
+        }
+        (out, lights)
+    }
+
     /// A light past the reference table adds nothing; the stage checks every
     /// delta light against the roster before capture.
     fn reference(&self, light: u32) -> [f32; 3] {

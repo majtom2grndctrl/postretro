@@ -8,6 +8,9 @@
 
 use std::cell::RefCell;
 
+use crate::attack_mode_inputs::{
+    ATTACK_MODE_INPUT_PREFIX, LOCAL_ATTACK_MODE_SLOT, resolve_attack_mode_number,
+};
 use crate::components::entity_state::EntityStateComponent;
 use crate::components::health::{IMPACT_DISPATCH_INPUTS, IMPACT_SOURCE_TOKEN, ImpactDispatch};
 use crate::ctx::ScriptCtx;
@@ -48,7 +51,9 @@ pub enum StoreCapability {
 pub struct StoreHandle {
     name: String,
     ir_type: IrType,
-    life_state: Option<String>,
+    /// A name test over a local string fact: true while the slot holds the
+    /// name (`inLifeState`, `attackMode.is`).
+    equals: Option<(&'static str, String)>,
 }
 
 impl StoreHandle {
@@ -144,6 +149,11 @@ impl StoreScope {
         resolve_life_state_id(&self.ctx, name)
     }
 
+    /// The interned number of a listed attack mode, at bind.
+    pub(crate) fn attack_mode_number(&self, name: &str) -> Option<u32> {
+        resolve_attack_mode_number(&self.ctx, name)
+    }
+
     /// Resolve the addressable half of an owner store. Only a scope that
     /// publishes an owner — the impact source, the evaluated or event player —
     /// exposes this handle after it validates the owner token.
@@ -158,7 +168,7 @@ impl StoreScope {
             handle: StoreHandle {
                 name: name.to_string(),
                 ir_type,
-                life_state: None,
+                equals: None,
             },
             ir_type,
         })
@@ -395,6 +405,12 @@ impl BindingScope for DispatchScope {
             );
             return None;
         }
+        if name.starts_with(ATTACK_MODE_INPUT_PREFIX) {
+            log::error!(
+                "[Scripting] cannot bind `{name}`: attackMode.is reads only in player-event conditions (the evaluated player) and local reads such as onStateCrossing predicates and HUD bindings (this machine's player)"
+            );
+            return None;
+        }
         if name.starts_with('@') {
             let handle = self
                 .inputs
@@ -476,13 +492,24 @@ impl BindingScope for StoreScope {
     type OutputHandle = StoreHandle;
 
     fn resolve_input(&self, name: &str) -> Option<ResolvedInput<StoreHandle>> {
+        if let Some(mode) = name.strip_prefix(ATTACK_MODE_INPUT_PREFIX) {
+            resolve_attack_mode_number(&self.ctx, mode)?;
+            return Some(ResolvedInput {
+                handle: StoreHandle {
+                    name: name.to_string(),
+                    ir_type: IrType::Bool,
+                    equals: Some((LOCAL_ATTACK_MODE_SLOT, mode.to_string())),
+                },
+                ir_type: IrType::Bool,
+            });
+        }
         if let Some(state) = name.strip_prefix(LIFE_STATE_INPUT_PREFIX) {
             self.life_state_id(state)?;
             return Some(ResolvedInput {
                 handle: StoreHandle {
                     name: name.to_string(),
                     ir_type: IrType::Bool,
-                    life_state: Some(state.to_string()),
+                    equals: Some(("player.lifeState", state.to_string())),
                 },
                 ir_type: IrType::Bool,
             });
@@ -500,7 +527,7 @@ impl BindingScope for StoreScope {
             handle: StoreHandle {
                 name: name.to_string(),
                 ir_type,
-                life_state: None,
+                equals: None,
             },
             ir_type,
         })
@@ -526,7 +553,7 @@ impl BindingScope for StoreScope {
             handle: StoreHandle {
                 name: name.to_string(),
                 ir_type,
-                life_state: None,
+                equals: None,
             },
             ir_type,
         })
@@ -535,9 +562,9 @@ impl BindingScope for StoreScope {
     fn read(&self, handle: &StoreHandle) -> IrValue {
         // Alloc-free re-hash through the existing `get(&str)`; no new store API.
         let table = self.ctx.slot_table.borrow();
-        if let Some(state) = &handle.life_state {
-            let matches = table.get("player.lifeState").is_some_and(|record| {
-                matches!(&record.value, Some(SlotValue::String(current)) if current == state)
+        if let Some((slot, expected)) = &handle.equals {
+            let matches = table.get(slot).is_some_and(|record| {
+                matches!(&record.value, Some(SlotValue::String(current)) if current == expected)
             });
             return IrValue::Bool(matches);
         }

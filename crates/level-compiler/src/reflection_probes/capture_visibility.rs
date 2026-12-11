@@ -4,7 +4,7 @@
 use glam::{DVec2, Vec3};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::octahedral::irradiance_tile_texel_coord;
-use postretro_level_format::reflection_probes::ReflectionProbesSection;
+use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 
 use super::facing::Facing;
 use super::placement::{PlacedProbe, ReflectorFace, ReflectorSource, up_facing_faces};
@@ -59,8 +59,16 @@ pub(crate) fn warn_hidden_reflectors(
     let mut faces = up_facing_faces(volumes);
     faces.extend(world_faces.iter().cloned());
     for (index, (probe, record)) in probes.iter().zip(&section.probes).enumerate() {
-        let tile = DistanceTile::decode(section, record.layer as usize);
-        let seen = seen_fraction(&tile, probe, &faces);
+        let decode = |class| {
+            record
+                .tile(class)
+                .map(|tile| DistanceTile::decode(section, class, tile as usize))
+        };
+        let tiles = ClassDistanceTiles {
+            water: decode(ReflectionProbeClass::Water),
+            world: decode(ReflectionProbeClass::World),
+        };
+        let seen = seen_fraction(&tiles, probe, &faces);
         if seen >= MIN_SEEN_FRACTION {
             continue;
         }
@@ -102,10 +110,18 @@ fn bound_reflector(probe: &PlacedProbe) -> &'static str {
     }
 }
 
+/// A probe's distance tile in each class it holds one in: its water faces are
+/// tested on the water tile and its glossy faces on the world-face tile, as
+/// each reader draws them.
+struct ClassDistanceTiles {
+    water: Option<DistanceTile>,
+    world: Option<DistanceTile>,
+}
+
 /// The fraction of `probe`'s bound reflector area its capture point sees, by
 /// area-weighted samples; `faces` ascends by source. A probe binding no area
 /// sees all of it.
-fn seen_fraction(tile: &DistanceTile, probe: &PlacedProbe, faces: &[ReflectorFace]) -> f64 {
+fn seen_fraction(tiles: &ClassDistanceTiles, probe: &PlacedProbe, faces: &[ReflectorFace]) -> f64 {
     let capture = Vec3::from(probe.capture_point);
     let (mut seen, mut total) = (0.0f64, 0.0f64);
     let sources = probe
@@ -125,6 +141,10 @@ fn seen_fraction(tile: &DistanceTile, probe: &PlacedProbe, faces: &[ReflectorFac
         let face = &faces[at];
         let height = face.plane_height();
         let glossy = matches!(source, ReflectorSource::World { .. });
+        let tile = if glossy { &tiles.world } else { &tiles.water };
+        let Some(tile) = tile else {
+            continue;
+        };
         face_samples(&face.outline, |point, area| {
             total += area;
             let surface = face.facing.lift(point, height).as_vec3();
@@ -177,11 +197,16 @@ pub(crate) struct DistanceTile {
 }
 
 impl DistanceTile {
-    pub(crate) fn decode(section: &ReflectionProbesSection, layer: usize) -> Self {
+    /// `class`'s distance tile `tile`, at that class's edge.
+    pub(crate) fn decode(
+        section: &ReflectionProbesSection,
+        class: ReflectionProbeClass,
+        tile: usize,
+    ) -> Self {
         Self::from_bytes(
-            section.tile_dimension,
+            section.class_tiles(class).tile_dimension,
             section.tile_border,
-            section.distance_tile(layer),
+            section.distance_tile(class, tile),
         )
     }
 

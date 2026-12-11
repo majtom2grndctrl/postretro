@@ -171,6 +171,12 @@ impl App {
             &projection,
             owner_alive,
         );
+        if let Some(press) = command.attack_mode_press
+            && let Some(netcode::NetEndpoint::Client { time_sync, .. }) =
+                session.net_endpoint.as_mut()
+        {
+            time_sync.attack_mode_selections.record_press(press.tick);
+        }
         let active = registry
             .get_component::<WeaponComponent>(id)
             .ok()
@@ -197,6 +203,14 @@ impl App {
         else {
             return;
         };
+        // The owner's selection cue, at the press, ahead of this frame's shots.
+        for (pawn, weapon) in std::mem::take(&mut self.client_weapon.mode_selects) {
+            let registry = ctx.registry.borrow();
+            pending.push(weapon::mode_select_emission(
+                &postretro_sim::emission::entity_emitter(&registry, pawn),
+                postretro_sim::emission::descriptor_name(&registry, weapon),
+            ));
+        }
         // Share interpolation and mover carry with the view, while keeping
         // cosmetic view feel out of fire origin and authored muzzle placement.
         // A shot whose tick preceded a teleport later in this frame keeps its own

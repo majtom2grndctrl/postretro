@@ -1,4 +1,4 @@
-// Glossy placement's gate: under `--glossy-reflections` alone, each material's opt-in read once, the census line, and the world faces placement binds.
+// Glossy placement's gate: unless `--no-glossy-reflections` opts out, each material's opt-in read once, the census line, and the world faces placement binds.
 // See: context/lib/resource_management.md §5.4
 
 use crate::governor::Governor;
@@ -9,10 +9,11 @@ use super::glossy_materials::GlossyMaterials;
 use super::placement::ReflectorFace;
 use super::world_reflectors::{bound_reflector_faces, world_reflector_faces};
 
-/// The glossy world faces placement binds, in id-17 order: none without
-/// `inputs.glossy_reflections`. Without the flag no sidecar is read, so a
-/// build pays nothing for glossy support and an unreadable sidecar warns
-/// nothing; the census line, which needs those reads, logs only with it.
+/// The glossy world faces placement binds, in id-17 order: none when
+/// `inputs.glossy_reflections` is off (`--no-glossy-reflections`). Opted out,
+/// no sidecar is read, so the build pays nothing for glossy support and an
+/// unreadable sidecar warns nothing; the census line, which needs those
+/// reads, logs only when glossy reflections are on.
 pub(crate) fn glossy_world_faces(
     inputs: &ReflectionProbeInputs<'_>,
     governor: &Governor,

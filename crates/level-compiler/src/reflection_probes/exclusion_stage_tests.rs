@@ -11,22 +11,20 @@ use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use postretro_test_log_capture::LogCapture;
 
 use super::capture_brushes::BrushFaces;
-use super::capture_exclusion::ProbeExclusion;
 use super::capture_exclusion_test_fixtures::{
     CEILING_DEPTH, CaptureFixture, PILLAR_TEXTURE, ROOM_MAX, pillar, pool_entity, textured_room,
 };
 use super::capture_exclusion_tests::{IN_BACK_WALL, IN_CEILING, IN_PILLAR, only_probe};
 use super::exclusion::{ExclusionConstants, ExclusionScene, classify_probes_within_boxes};
-use super::hit::SceneTracer;
 use super::placement_test_fixtures::{
     UNIT, entity, fluid, reflection_volume, sealed_room, textured_box_brush,
 };
 use super::{
     ReflectionProbeInputs, STAGE_ID, bake_or_load_reflection_probes, bake_or_load_under,
-    bake_or_load_unfiltered, cache_key,
+    bake_or_load_unfiltered,
 };
 use crate::bake_control::BakeControl;
-use crate::cache::StageCache;
+use crate::cache::{ProbePart, StageCache};
 use crate::map_data::ReflectionCapture;
 
 // ---------------------------------------------------------------------------
@@ -76,28 +74,16 @@ fn scene<'a>(inputs: &ReflectionProbeInputs<'a>) -> ExclusionScene<'a> {
     }
 }
 
-/// The capture stage's key for `room` under the rule's `constants`, which
-/// classify and key alike, every step before it run as the stage runs it.
+/// The capture stage's per-probe key for `room` under the rule's
+/// `constants`, which classify and key alike, every step before it run as
+/// the stage runs it.
 fn stage_key(room: &CaptureFixture, constants: &ExclusionConstants) -> String {
-    let probes = room.world.place().unwrap();
-    room.with_inputs(|inputs| {
-        let excluded = classify_probes_within_boxes(&scene(inputs), &probes, constants);
-        let tracer = SceneTracer::new(inputs.bvh, inputs.primitives, inputs.geometry);
-        let exclusions: Vec<ProbeExclusion<'_>> = probes
-            .iter()
-            .zip(&excluded)
-            .map(|(probe, set)| ProbeExclusion::new(&tracer, room.brushes(), set, probe))
-            .collect();
-        cache_key(
-            inputs,
-            &probes,
-            &exclusions,
-            constants,
-            crate::ray_traversal::TRACER_EPOCH,
-        )
-        .unwrap()
-        .as_filename()
-    })
+    room.with_inputs(|inputs| super::probe_cache_test_fixtures::entry_keys_under(inputs, constants))
+}
+
+/// This handle's probe entry reads and writes.
+fn entries(cache: &StageCache) -> (u64, u64) {
+    super::probe_cache_test_fixtures::reads_and_writes(cache, ProbePart::Entry)
 }
 
 /// The pillar room with its pillar topped at `top` (map units).
@@ -142,7 +128,8 @@ fn placed_probes_are_identical_with_the_filter_on_and_off() {
                     p.box_min,
                     p.box_max,
                     p.capture_point,
-                    p.layer,
+                    p.water_tile,
+                    p.world_tile,
                 )
             })
             .collect();
@@ -154,8 +141,11 @@ fn placed_probes_are_identical_with_the_filter_on_and_off() {
         (record.box_min, record.box_max, record.capture_point),
         (with.box_min, with.box_max, with.capture_point)
     );
-    assert_ne!(filtered.tiles, unfiltered.tiles, "the filter is on");
-    assert_ne!(filtered.distances, unfiltered.distances);
+    assert_ne!(
+        filtered.water.colour, unfiltered.water.colour,
+        "the filter is on"
+    );
+    assert_ne!(filtered.water.distances, unfiltered.water.distances);
 }
 
 // A level whose brushes are all at least every probe's threshold excludes
@@ -281,9 +271,8 @@ fn hidden_water_warns_unfiltered_and_not_filtered_cold_and_warm() {
         logs.clear();
         bake(&room, true, Some(&cache));
         logs.assert_not_logged(Level::Warn, warning);
-        let access = cache.test_access(STAGE_ID);
-        let expected = if build == "cold" { (2, 0) } else { (2, 2) };
-        assert_eq!((access.writes, access.read_hits), expected, "{build}");
+        let expected = if build == "cold" { (0, 2) } else { (2, 2) };
+        assert_eq!(entries(&cache), expected, "{build}");
     }
 }
 
@@ -320,11 +309,12 @@ fn brush_faces_list_each_brushs_faces_in_ascending_order() {
 // Cache key
 // ---------------------------------------------------------------------------
 
-// A changed resolved override value, or any curve or floor constant, misses
-// the capture stage, even where the excluded sets stay the same; an unchanged
-// rebuild hits.
+// Any curve or floor constant misses the capture stage, even where the
+// excluded sets stay the same. A resolved override keys it through the set
+// it decides: one that leaves the sets as they were hits, one that moves a
+// brush misses. An unchanged rebuild hits.
 #[test]
-fn capture_key_misses_on_a_resolved_override_or_any_rule_constant_and_hits_otherwise() {
+fn capture_key_misses_on_any_rule_constant_or_a_moved_set_and_hits_otherwise() {
     let mut room = pillar_room(ROOM_MAX[2]);
     let production = ExclusionConstants::PRODUCTION;
     let base = stage_key(&room, &production);
@@ -341,9 +331,14 @@ fn capture_key_misses_on_a_resolved_override_or_any_rule_constant_and_hits_other
     ] {
         room.world.capture_override[brush] = value;
         assert_eq!(stage_sets(&room), sets);
-        assert_ne!(base, stage_key(&room, &production), "{brush} → {value:?}");
+        assert_eq!(base, stage_key(&room, &production), "{brush} → {value:?}");
         room.world.capture_override[brush] = ReflectionCapture::Auto;
     }
+    // The pillar `always`: kept, so its set moves.
+    room.world.capture_override[pillar] = ReflectionCapture::Always;
+    assert_ne!(stage_sets(&room), sets);
+    assert_ne!(base, stage_key(&room, &production), "the pillar kept");
+    room.world.capture_override[pillar] = ReflectionCapture::Auto;
     assert_eq!(base, stage_key(&room, &production));
 
     let perturbed: [(&str, ExclusionConstants); 8] = [
@@ -453,10 +448,9 @@ fn a_perturbed_rule_constant_moves_a_brush_near_the_threshold_and_misses_the_cap
             .to_bytes()
     };
     let (kept, excluded) = (bake_under(&production), bake_under(&raised));
-    let access = cache.test_access(STAGE_ID);
     assert_eq!(
-        (access.writes, access.read_hits),
-        (2, 0),
+        super::probe_cache_test_fixtures::reads_and_writes(&cache, ProbePart::Entry),
+        (0, 2),
         "both builds miss"
     );
     assert_eq!(kept, bake(&room, true, None).to_bytes());
@@ -661,12 +655,7 @@ fn an_override_only_edit_misses_only_the_capture_stage() {
 
     let edited = pipeline_build(root.path(), &map, &always);
     let accesses = edited.test_accesses_by_stage();
-    let capture = accesses.get(STAGE_ID).copied().unwrap_or_default();
-    assert_eq!(
-        (capture.read_hits, capture.writes),
-        (0, 1),
-        "the capture stage misses"
-    );
+    assert_eq!(entries(&edited), (0, 1), "the capture stage misses");
     assert!(
         accesses.len() > 1,
         "earlier stages are cached: {accesses:?}"
@@ -684,8 +673,7 @@ fn an_override_only_edit_misses_only_the_capture_stage() {
     }
 
     let unchanged = pipeline_build(root.path(), &map, &always);
-    let capture = unchanged.test_access(STAGE_ID);
-    assert_eq!((capture.read_hits, capture.writes), (1, 0));
+    assert_eq!(entries(&unchanged), (1, 0));
 }
 
 // An invalid value on a three-brush `func_group` warns
@@ -722,14 +710,20 @@ fn an_invalid_override_warns_once_cold_warm_and_without_water() {
     let root = tempfile::tempdir().unwrap();
     let map = root.path().join("bogus.map");
     let logs = LogCapture::start();
+    let mut probes = 0;
     for build in ["cold", "warm"] {
         logs.clear();
         let cache = pipeline_build(root.path(), &map, &map_text(&pools));
         logs.assert_logged_once(Level::Warn, warning);
         assert_eq!(warnings(&logs), 1, "{build}");
-        let capture = cache.test_access(STAGE_ID);
-        let expected = if build == "cold" { (0, 1) } else { (1, 0) };
-        assert_eq!((capture.read_hits, capture.writes), expected, "{build}");
+        let (reads, writes) = entries(&cache);
+        if build == "cold" {
+            assert_eq!(reads, 0, "cold");
+            probes = writes;
+            assert!(probes > 0, "cold captures every probe");
+        } else {
+            assert_eq!((reads, writes), (probes, 0), "warm");
+        }
     }
 
     let dry = tempfile::tempdir().unwrap();

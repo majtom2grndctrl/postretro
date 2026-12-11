@@ -33,7 +33,9 @@ use crate::cache::{CacheKey, EntryIdentity, StageCache};
 pub(crate) const CELL_RESIDENCY_WALK_STAGE_ID: &str = "cell_residency_walk";
 /// Bump when sampling, the walk's inputs, the record or the entry layout
 /// change.
-pub(crate) const CELL_RESIDENCY_WALK_STAGE_VERSION: u32 = 1;
+///
+/// 2: the cube-face projection's transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const CELL_RESIDENCY_WALK_STAGE_VERSION: u32 = 2;
 
 /// Entry layout marker.
 const ENTRY_MAGIC: u32 = 0x5752_4331; // "1CRW"

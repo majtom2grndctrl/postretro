@@ -106,6 +106,7 @@ fn valid_loadout(gear: &DevGear, health: f32) -> CarriedLoadoutWire {
         reserve: vec![(ammo.clone(), 11)],
         wieldables: vec![Some(weapon.clone())],
         magazines: vec![Some(magazine - 1)],
+        modes: Vec::new(),
         active_slot: 0,
         layers: vec![(gear.layer.clone(), 1_000)],
     }
@@ -197,6 +198,7 @@ fn join_seed_loadout_is_checked_against_host_mod() {
         reserve: vec![(ammo.clone(), 7), ("not-an-ammo-type".into(), 3)],
         wieldables: vec![Some(weapon.clone()), Some("not-a-weapon".into())],
         magazines: vec![Some(magazine + 5), Some(1)],
+        modes: Vec::new(),
         active_slot: 1,
         layers: vec![(gear.layer.clone(), 500), ("not-a-layer".into(), 100)],
     };

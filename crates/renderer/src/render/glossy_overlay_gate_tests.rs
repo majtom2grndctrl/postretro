@@ -41,7 +41,7 @@ fn names_planar(text: &str) -> bool {
 // binding covers the overlay. The probe index rides the per-vertex world
 // stream, written once at install from id 54's world bindings alone and read
 // flat; the fragment hands that varying to the probe term and nothing else;
-// every table read is indexed by the `probe` parameter; the layer is bound
+// every table read is indexed by the `probe` parameter; the slot is bound
 // once from the probe alone and every function below only passes it on. The
 // search, h and fade functions are water's, composed unmodified, so water's
 // scan (`fluid_probe_layer_derives_from_the_face_binding_alone`) pins them.
@@ -53,13 +53,24 @@ fn the_overlay_probe_layer_derives_from_the_face_binding_alone() {
         "the vertex stream"
     );
     assert!(surface.contains("@location(2)@interpolate(flat)probe:u32,"));
-    assert_eq!(surface.matches("probe").count(), 2, "declared, never read");
+    assert!(surface.contains("@location(6)@interpolate(flat)probe_fade:f32,"));
+    assert_eq!(surface.matches("probe").count(), 3, "declared, never read");
     let code = squashed(OVERLAY_WGSL);
-    assert!(overlay_fn("vs_main").contains("out.probe=in.probe;"));
+    assert!(overlay_fn("vs_main").contains("out.probe=reflection_probe_slot(in.probe);"));
+    assert!(
+        overlay_fn("vs_main")
+            .contains("out.probe_fade=reflection_probe_fade(in.probe,uniforms.time);")
+    );
     assert_eq!(
-        code.matches("in.probe").count(),
-        4,
-        "the vertex stage's copy, the probe term's two reads and the floor layer's gate"
+        code.matches("in.probe").count() - code.matches("in.probe_fade").count(),
+        5,
+        "the vertex stage's slot and fade reads, the probe term's two reads and the floor \
+         layer's gate"
+    );
+    assert_eq!(
+        code.matches("in.probe_fade").count(),
+        1,
+        "the stack weight reads the fade, which picks no probe"
     );
     assert!(
         overlay_fn("glossy_overlay_floor_screen").contains("ifin.probe==FLUID_REFLECTION_NO_PROBE")
@@ -76,22 +87,27 @@ fn the_overlay_probe_layer_derives_from_the_face_binding_alone() {
         code.matches("fluid_probes.probes[probe]").count(),
         table_reads
     );
-    assert_eq!(table_reads, 4, "the layer, the box and the capture point");
+    assert_eq!(table_reads, 4, "the slot, the box and the capture point");
     let sample = overlay_fn("glossy_overlay_sample");
     assert!(sample.starts_with("fnglossy_overlay_sample(probe:u32,"));
     for bound in ["letprobe", "varprobe", "probe="] {
         assert!(!sample.contains(bound), "the sample binds `{bound}`");
     }
-    let layer_at = sample.find("letlayer=").expect("layer binding");
-    let layer = &sample[layer_at..layer_at + sample[layer_at..].find(';').expect(";") + 1];
-    assert_eq!(layer, "letlayer=fluid_probes.probes[probe].layer;");
-    assert_eq!(code.matches("letlayer=").count(), 1, "one layer binding");
+    let slot_at = sample.find("letslot=").expect("slot binding");
+    let slot = &sample[slot_at..slot_at + sample[slot_at..].find(';').expect(";") + 1];
+    assert_eq!(slot, "letslot=fluid_probes.probes[probe].slot;");
+    assert_eq!(
+        code.matches("letslot=fluid_probes").count(),
+        1,
+        "one probe slot binding"
+    );
 
-    // Below the sample the layer is a parameter, passed on to one colour tap.
+    // Below the sample the slot is a parameter, passed on to one colour tap;
+    // the array layer and quarter derive from it.
     for function in ["glossy_overlay_probe_colour", "glossy_overlay_probe_mip"] {
         let body = overlay_fn(function);
-        assert!(body.contains("layer:u32,"), "{body}");
-        for bound in ["letlayer", "varlayer", "layer="] {
+        assert!(body.contains("slot:u32,"), "{body}");
+        for bound in ["letslot", "varslot", "slot="] {
             assert!(!body.contains(bound), "`{function}` binds `{bound}`");
         }
     }
@@ -100,18 +116,27 @@ fn the_overlay_probe_layer_derives_from_the_face_binding_alone() {
         3,
         "declaration, level count, tap"
     );
+    assert!(overlay_fn("glossy_overlay_probe_mip").contains(
+        "textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,\
+         glossy_probe_slot_layer(slot),f32(mip))"
+    ));
+    // The slot places a tap within its own quarter: the layer and origin
+    // derive from the slot alone, never from the lookup.
     assert!(
-        overlay_fn("glossy_overlay_probe_mip")
-            .contains("textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,f32(mip))")
+        overlay_fn("glossy_probe_slot_layer").contains("returnslot/GLOSSY_PROBE_SLOTS_PER_LAYER;")
     );
     assert!(
         overlay_fn("glossy_overlay_probe_colour").contains("textureNumLevels(fluid_probe_array)")
     );
     assert_eq!(
         code.matches("fluid_probe_distance").count(),
-        1,
-        "the overlay's own source only declares the distance array"
+        2,
+        "the overlay's own source declares the distance array and places its one tap"
     );
+    assert!(overlay_fn("glossy_probe_distance").contains(
+        "textureSampleLevel(fluid_probe_distance,sh_atlas_sampler,\
+         glossy_probe_slot_uv(uv,edge,slot),glossy_probe_slot_layer(slot),0.0)"
+    ));
     for water in [
         include_str!("../shaders/fluid_reflection.wgsl"),
         include_str!("../shaders/fluid_reflection_ray.wgsl"),

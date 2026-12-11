@@ -34,6 +34,7 @@ use postretro_level_format::portals::PortalsSection;
 
 use super::walk_memo::{WalkMemo, walk_dependencies};
 use crate::bake_control::BakeControl;
+use crate::bake_math;
 use crate::reporter::UnitKind;
 
 /// Eye-point lattice per axis, as fractions of the cell AABB. Inset from the
@@ -449,12 +450,8 @@ fn walk_cube_faces(
     mut reached: Option<&mut [bool]>,
     stats: &mut SamplingStats,
 ) {
-    let projection = glam::camera::rh::proj::directx::perspective(
-        CUBE_FACE_FOV_DEGREES.to_radians(),
-        1.0,
-        NEAR,
-        FAR,
-    );
+    let projection =
+        bake_math::perspective_rh_directx(CUBE_FACE_FOV_DEGREES.to_radians(), 1.0, NEAR, FAR);
     for (direction, up) in CUBE_FACES {
         stats.walks += 1;
         let view = glam::camera::rh::view::look_at_mat4(eye, eye + direction, up);

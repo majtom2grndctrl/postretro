@@ -55,6 +55,8 @@ pub(crate) const GLOSSY_OVERLAY_SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../shaders/fluid_reflection_ray.wgsl"),
     "\n",
+    include_str!("../shaders/reflection_probe_slot.wgsl"),
+    "\n",
     include_str!("../shaders/fluid_reflection.wgsl"),
     "\n",
     include_str!("../shaders/fluid_reflection_about.wgsl"),

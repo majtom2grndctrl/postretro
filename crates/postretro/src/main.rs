@@ -110,6 +110,9 @@ pub(crate) use postretro_sim::{
 };
 
 mod ghost_links;
+// App-side reflection-probe residency policy: per-class pools filled from
+// cell-graph demand. It never owns GPU objects.
+mod probe_streaming;
 mod projectile_emergence;
 mod render;
 mod render_preparation;
@@ -1552,6 +1555,8 @@ fn build_sim_command(
         .flatten();
 
     sim::SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         input_tick: 0,
         secondary_button: postretro_sim::weapon::FireButtonState {
             pressed: snapshot.button(Action::AltFire) == ButtonState::Pressed,
@@ -4558,6 +4563,9 @@ impl App {
                         resolution,
                     );
                 }
+                // The host's answers to this owner's selection presses: once it
+                // has processed the newest, the owner takes the host's mode.
+                time_sync.attack_mode_selections.resolve(&mut registry);
                 for outcome in time_sync.drain_activation_outcomes() {
                     if let Some(effect) = self.client_weapon.records.outcome(&mut registry, outcome)
                     {
@@ -5519,6 +5527,13 @@ impl App {
             owners,
             command_queues,
             weapon_owners,
+        );
+        // After the tick's weapon stage applied this tick's selection presses.
+        netcode::host_acknowledge_attack_mode_selections(
+            &session.scripting.script_ctx.registry.borrow(),
+            server,
+            owners,
+            command_queues,
         );
     }
 
@@ -7795,6 +7810,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(postretro_foundation::WeaponDescriptor {
+                secondary_route: None,
                 sounds: None,
                 knockback: None,
                 damage: 1.0,
@@ -7824,6 +7840,9 @@ mod tests {
                 raise_ms: 0,
                 block_during_reload: None,
                 damage_type: None,
+                modes: Vec::new(),
+                default_mode: None,
+                mode_switch_ms: 0,
             }),
             touchable: None,
             mesh: None,
@@ -7980,6 +7999,13 @@ mod tests {
             lower_ms: 0,
             raise_ms: 0,
             block_during_reload: None,
+            secondary_route: None,
+            modes: Vec::new(),
+            mode_numbers: Vec::new(),
+            default_mode: None,
+            mode_switch_ms: 0,
+            instance: 0,
+            applied_mode: 0,
         });
         let initial = postretro_combat_model::TuningPayload::new(
             None,
@@ -8905,6 +8931,8 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: postretro_sim::weapon::FireButtonState {
@@ -10100,6 +10128,8 @@ mod tests {
         let mut mover_states = kinematic_mover::MoverTickStateTable::default();
         let remote_inputs = Vec::new();
         let command = sim::SimCommand {
+            attack_mode_selector: Default::default(),
+            attack_mode_press: None,
             assist_held: false,
             input_tick: 0,
             secondary_button: postretro_sim::weapon::FireButtonState {
@@ -10363,6 +10393,7 @@ mod tests {
         assert_eq!(author.glyphs.xbox.as_deref(), Some("ui/glyphs/xbox"));
 
         let facts = crate::input::RelevanceFacts {
+            attack_modes: 0,
             dash: true,
             crouch: true,
             magazine: true,
@@ -12947,6 +12978,11 @@ mod tests {
             snapshot.get("session.playerCounts.inPlay"),
             Some(&SlotValue::Number(0.0))
         );
+        // The applied attack mode defaults to 0, no mode, and is value-bearing.
+        assert_eq!(
+            snapshot.get("player.attackMode"),
+            Some(&SlotValue::Number(0.0))
+        );
         // Every player-list row field has a default, so each row slot appears.
         let list_slots: usize = postretro_entities::engine_state_catalog::engine_state_catalog()
             .unwrap()
@@ -12960,7 +12996,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.len(),
-            81 + list_slots,
+            85 + list_slots,
             "only value-bearing player, screen, input, loading, session, saves, UI, options, accessibility and window slots appear, plus the explicitly set player.health",
         );
     }

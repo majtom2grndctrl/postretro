@@ -15,7 +15,8 @@ pub(crate) const SH_RAY_RECORDS_STAGE_ID: &str = "sh_ray_records";
 /// 1: per-bucket chunks under a manifest naming its triangles, probes and
 /// buckets.
 /// 2: the identity and key fold the ray-constant digest.
-pub(crate) const SH_RAY_RECORDS_STAGE_VERSION: u32 = 2;
+/// 3: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
+pub(crate) const SH_RAY_RECORDS_STAGE_VERSION: u32 = 3;
 
 /// The identity every manifest of this map files under: its nearest
 /// baseline is the build before it, recorded under the same fixed rays

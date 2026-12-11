@@ -76,6 +76,7 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
             renderer,
             crate::session::level_streaming::StreamingFrame {
                 visible_cells: &cells,
+                main_visible_cells: &cells,
                 sh_visible_cells: &cells,
                 camera_cell: Some(0),
                 path: VisibilityPath::PrlPortal { walk_reach: 1 },
@@ -174,10 +175,11 @@ fn retire_on_running_frames(app: &mut App, exit: &TestExit, each: impl FnMut(&Ap
 /// Reveal the committed, Settling level as a settled release does.
 fn reveal(app: &mut App) {
     app.advance_settle(
-        SettleReport {
-            sh: ResourceSettle::Settled,
-            lightmap: ResourceSettle::Settled,
-        },
+        crate::streaming::request::PerResource([
+            ResourceSettle::Settled,
+            ResourceSettle::Settled,
+            ResourceSettle::NotStreamed,
+        ]),
         Instant::now(),
     );
     assert!(app.reveal_if_released(), "the release reveals");
@@ -215,7 +217,7 @@ fn settled_hash(app: &mut App, exit: &TestExit) -> u64 {
                 ResourceSettle::Settled | ResourceSettle::NotStreamed
             )
         };
-        if last == Some(frame.hash) && answered(settled.sh) && answered(settled.lightmap) {
+        if last == Some(frame.hash) && settled.0.into_iter().all(answered) {
             stable += 1;
         } else {
             stable = 0;

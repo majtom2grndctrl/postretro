@@ -39,6 +39,11 @@ const OVER_FACE_EPSILON_M: f64 = 1.0e-6;
 /// them moves to the nearest point on them, inset by
 /// [`NEAREST_POINT_INSET_M`]. `faces` is non-empty and of one facing.
 pub(crate) fn capture_point_over(faces: &[&ReflectorFace], plane: f64) -> DVec3 {
+    // Content order, not face order: the sums and the nearest-face tie read
+    // the same faces in the same order however a re-save numbers them.
+    let mut faces = faces.to_vec();
+    faces.sort_by(|a, b| a.geometry.content_cmp(&b.geometry));
+    let faces = faces.as_slice();
     let facing = faces[0].facing;
     let mut area = 0.0;
     let mut weighted = DVec2::ZERO;
@@ -51,8 +56,8 @@ pub(crate) fn capture_point_over(faces: &[&ReflectorFace], plane: f64) -> DVec3 
     let mut nearest: Option<(f64, DVec2, &ReflectorFace)> = None;
     for face in faces {
         let (point, distance) = nearest_point_on_polygon(centroid, &face.outline);
-        // Strict: ties go to the earlier face, so the point is order-stable
-        // for faces given in id-52 order.
+        // Strict: ties go to the earlier face in content order, so the
+        // point is order-stable however the faces are numbered.
         if nearest.is_none_or(|(best, ..)| distance < best) {
             nearest = Some((distance, point, face));
         }

@@ -51,9 +51,51 @@ someone holding the previous version's bundle takes.
    `Postretro.configureCommand`. List order now decides conflicts and
    controls-panel ties in Luau too. See "Input commands and the `input` block"
    in `docs/scripting-reference.md`.
+6. **Pass the weapon's value to `defineAttack`,** if an enemy attack names its
+   weapon. `weapon` now takes the weapon's `defineEntity` value, and a name
+   string fails load: `defineAttack({ weapon: "rifle" })` becomes
+   `defineAttack({ weapon: rifleEntity })`, importing the value from the file
+   that defines the weapon. Luau takes the value `Postretro.defineEntity`
+   returned the same way. See "Attack modes" in `docs/scripting-reference.md`.
+7. **Rebuild levels you built with an earlier `prl-build`.** The engine
+   refuses their reflection-probe section, now a newer version, with an error
+   that names the section and asks for a rebuild. The rebuild also rebakes the
+   texture sidecars (the `.prm` files in `baked/materials/`) a level uses:
+   they moved to format 4, and the engine draws a texture whose sidecar is
+   older as a placeholder. `bin/postretro dist` rebakes every level and model
+   it ships; for a model no level places, run
+   `bin/postretro bake-model-textures <scene.gltf>`. The first rebuild takes
+   longer than usual, because most cached bakes run again. Deleting
+   `baked/materials/` and `.build-caches/` first is optional: it only clears
+   files nothing reads any more.
+8. **Drop `--glossy-reflections` from scripts and commands that pass it.**
+   `prl-build` now refuses it as an unknown flag. Glossy reflections are on by
+   default, so delete the flag; to build without them, pass
+   `--no-glossy-reflections` instead.
 
 ### Added
 
+- Water reflection probes stream. A level may keep more probes than the old
+  limit of 256 per level, as long as each room's reachable set of probes fits
+  the pool. A reflection that loads during play fades in.
+- Glossy world-face reflections, on by default. Floors, walls, ceilings and
+  slopes whose material is glossy (some texel with `_s` above 0 and `_p` above
+  exponent 8) reflect the room, fading out between 18 and 24 m from the
+  camera. Probes are placed for you, or in a `reflection_volume`, and stream
+  as water's do. `prl-build --no-glossy-reflections` opts out, and the
+  `--glossy-reflections` flag is removed. See "Glossy reflections" in
+  `docs/level_design.md`.
+- Attack modes: `defineAttackMode` declares a configuration a weapon offers,
+  such as semi, burst and auto, or shock and corrosive. A weapon lists its
+  modes in `modes` and may set `defaultMode`, `modeSwitchMs` and
+  `sounds.modeSelect`. The player switches the weapon in hand with the new
+  `cycle_attack_mode_next`, `cycle_attack_mode_previous` and
+  `select_attack_mode_1` … `_10` commands, or on alt-fire with
+  `attackMode.cycle()` or `attackMode.select(mode)`. An enemy attack fires a
+  mode with `defineAttack({ weapon, mode })`; `weapon` takes the weapon's
+  `defineEntity` value, and a name string now fails load. Read the mode with
+  `attackMode.is(mode)` and the `player.weapon.mode`, `modeIndex` and
+  `modeLabel` slots. See "Attack modes" in `docs/scripting-reference.md`.
 - `configureCommand(command, settings)` configures one engine command's
   default bindings and controls-panel row, from any file. Both SDKs type the
   command as `CommandId`, so an editor that reads the SDK types flags a
@@ -98,6 +140,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- A map compiles to the same bytes on every OS. The compiler's trigonometry
+  and powers no longer come from the OS's maths library, which rounds some
+  results differently on Windows and macOS.
 - A manifest field the engine reads leniently (`input`, `uiImages`,
   `loading`, `saves`, and a map entry's `loadingTree`) is ignored, with one
   warning, when it holds more than 65,536 values in all, counting each

@@ -6,7 +6,9 @@
 > `done/spatial-residency--lightmap-cell-blocks/`: compiler cell blocks, a baked residency set (id 51), a runtime pool and
 > vertex block table, streaming through the shared issuer, and a dev-panel meter. The compiler bounds each
 > pool's worst mandatory layers (id 58) and the runtime sizes its pools from that bound, which gives the tiers
-> below a checkable input. Moving the payload split off the frame thread is still open. The player-facing tier
+> below a checkable input. Reflection probes shipped as the third streamed resource in the brief
+> `done/reflection-probe-streaming/`: two per-class pools per load, each sized from a compiled
+> per-cell bound in id 54, streamed through the shared issuer and drain. Moving the payload split off the frame thread is still open. The player-facing tier
 > is a later spec: `experimental_spikes.md` forbids user-facing settings in a spike. Not ready for `/build-brief`.
 > **Supporting research:** `context/research/spatial-streaming.md`. Shipped SH residency:
 > `context/lib/rendering_pipeline.md` §Cluster SH residency.
@@ -165,7 +167,7 @@ bullets below are leanings, not decisions.
   below is a later spec. At the default 0.025 m/texel the hallway misses Low at any
   measured lead, so the cell-block findings under Pre-planning measurements, taken before
   that default moved, no longer hold there.
-- **Reflection probes.** `context/plans/ready/reflection-probe-streaming/` streams probes per load in two per-class pools, each sized from a compiled bound plus a shared margin. Both pools register with the tier planner when it builds; per-device sizing is the planner's.
+- **Reflection probes.** Shipped (`done/reflection-probe-streaming/`): probes stream per load in two per-class pools, each sized from a compiled bound plus a shared margin, and the Build Summary reports their bytes. Both pools register with the tier planner when it builds; per-device sizing is the planner's.
 - **Shape.** Lean: Low, Medium, High, and an auto default. One planner splits the tier into
   per-resource GPU caps and per-drain budgets, replacing both constants. Resource-neutral
   settings key. Options slot, menu control ("Applies after reload") and SDK type follow

@@ -1669,6 +1669,7 @@ end
 
 fn wieldable_descriptor() -> postretro_foundation::WeaponDescriptor {
     postretro_foundation::WeaponDescriptor {
+        secondary_route: None,
         sounds: None,
         knockback: None,
         damage: 48.0,
@@ -1698,6 +1699,9 @@ fn wieldable_descriptor() -> postretro_foundation::WeaponDescriptor {
         raise_ms: 0,
         block_during_reload: None,
         damage_type: None,
+        modes: Vec::new(),
+        default_mode: None,
+        mode_switch_ms: 0,
     }
 }
 

@@ -131,10 +131,11 @@ struct FluidVolumeParams {
 };
 @group(4) @binding(0) var<uniform> fluid_volumes: FluidVolumeParams;
 
-// The level's reflection probes: one capture tile per array layer, sampled at
-// level 0 through the SH atlas's linear-clamp sampler, and the share table,
-// written once at install. Mirrors render-cpu `fluid_surface::reflection`'s
-// `FluidProbeLightGpu`, `FluidProbeGpu` and table header.
+// The level's water probe pool: one capture tile per slot's array layer,
+// sampled at level 0 through the SH atlas's linear-clamp sampler, and the
+// share table, one row per slot, written as each slot installs. Mirrors
+// render-cpu `fluid_surface::reflection`'s `FluidProbeLightGpu`,
+// `FluidProbeGpu` and table header.
 struct FluidProbeLight {
     reference: vec3<f32>,
     roster_index: u32,
@@ -147,12 +148,18 @@ struct FluidProbe {
     box_max: vec3<f32>,
     _pad1: u32,
     capture_point: vec3<f32>,
-    layer: u32,
+    slot: u32,
     lights: array<FluidProbeLight, 4>,
 };
 struct FluidProbeTable {
-    // x = tile dimension, y = tile border, z = probe count, w spare.
+    // The water pool: x = tile dimension, y = tile border, z = slot count,
+    // w = the authored colour mip its mip 0 holds (0; water reads no other).
     tile: vec4<u32>,
+    // The world-face class's reflection distance; 0 here. Water has no
+    // reflection distance and never reads it.
+    reach: vec4<f32>,
+    // Laid out at the water ceiling (render-cpu `FLUID_PROBE_TABLE_BYTES`, a
+    // test pins the literal), indexed by water slot.
     probes: array<FluidProbe, 256>,
 };
 @group(4) @binding(1) var fluid_probe_array: texture_2d_array<f32>;
@@ -161,9 +168,9 @@ struct FluidProbeTable {
 // inverse L1 distance from the capture point to what each texel saw, 0 where
 // it saw nothing. Sampled at level 0 through the same sampler.
 @group(4) @binding(3) var fluid_probe_distance: texture_2d_array<f32>;
-// The probes' live-lighting sums: one RGB sum per lobe per probe, probe-major,
-// written this frame by the sums pass before the fluid pass, read by
-// fs_main_reflecting and the glossy overlay. Laid out at the probe cap; mirrors render-cpu
+// The water pool's live-lighting sums: one RGB sum per lobe per slot,
+// slot-major, written this frame by the sums pass before the fluid pass, read
+// by fs_main_reflecting. Laid out at the water ceiling; mirrors render-cpu
 // `FLUID_PROBE_SUMS_BYTES`.
 // IP rule (owner review to change, rendering_pipeline.md §7.3a): only
 // probe-bound faces of geometry with fixed position and orientation read the
@@ -172,6 +179,10 @@ struct FluidProbeSums {
     lobes: array<vec4<f32>, 1536>,
 };
 @group(4) @binding(4) var<uniform> fluid_probe_sums: FluidProbeSums;
+// The water pool's level-id → slot map, read by vs_main alone
+// (reflection_probe_slot.wgsl): VERTEX-only storage, as the lightmap block
+// table is, so the fragment stage's bindings are unchanged.
+@group(4) @binding(5) var<storage, read> reflection_probe_slots: array<ReflectionProbeSlotEntry>;
 
 // --- Group 5: fluid scene inputs, rebuilt with the scene targets and the reflection target ---
 // Scene depth, loaded under the pass's read-only depth attachment.
@@ -199,8 +210,8 @@ struct VertexInput {
     // Second vertex buffer: the face's drift in texture periods per second,
     // rewritten in place whenever drift re-resolves.
     @location(3) drift_rate: vec2<f32>,
-    // Third vertex buffer: the face's reflection probe, written at install;
-    // FLUID_REFLECTION_NO_PROBE for a face no binding names.
+    // Third vertex buffer: the face's level probe id, written once at
+    // install; FLUID_REFLECTION_NO_PROBE for a face no binding names.
     @location(4) probe: u32,
 };
 
@@ -212,10 +223,15 @@ struct VertexOutput {
     @location(3) @interpolate(flat) slot: u32,
     // The face's drift scroll this frame, texture periods in [-0.5, 0.5).
     @location(4) @interpolate(flat) drift_scroll: vec2<f32>,
+    // The face's probe's water slot, or FLUID_REFLECTION_NO_PROBE: unbound,
+    // or not resident, which the fragment reads exactly as unbound.
     @location(5) @interpolate(flat) probe: u32,
     // Ambient floor, SH indirect and baked direct SH at the vertex, masked and
     // scaled (`fluid_baked_light`), interpolated across the face's grid.
     @location(6) baked: vec3<f32>,
+    // The face's probe's install fade this frame (reflection_probe_slot.wgsl),
+    // one weight for the face's whole reflection stack.
+    @location(7) @interpolate(flat) probe_fade: f32,
 };
 
 @vertex
@@ -227,7 +243,8 @@ fn vs_main(in: VertexInput, @builtin(instance_index) slot: u32) -> VertexOutput 
     out.world_position = in.position;
     out.slot = slot;
     out.drift_scroll = fluid_drift_scroll(in.drift_rate, uniforms.time);
-    out.probe = in.probe;
+    out.probe = reflection_probe_slot(in.probe);
+    out.probe_fade = reflection_probe_fade(in.probe, uniforms.time);
     out.baked = fluid_baked_light(in.position, in.normal);
     return out;
 }
@@ -537,9 +554,16 @@ fn fs_main_reflecting(in: VertexOutput) -> @location(0) vec4<f32> {
     // A probe-bound face seen from above under the all-terms mask mirrors its
     // probe, with the screen-space layer over it, at union coverage; every
     // other fragment is unchanged. The reflection starts from the style's
-    // point and sees the eye from there.
+    // point and sees the eye from there. A probe installing in play fades the
+    // whole stack in by its install fade, which multiplies F: probe term,
+    // screen-space layer and planar fill alike. At weight 0, the install
+    // frame, the face keeps its surface exactly as an unbound face does.
+    // IP rule (owner review to change, rendering_pipeline.md §7.3a): the fade
+    // reads the install time and the scene clock alone and never scales a
+    // tile, share, sum or s.
     let reflectivity = shaded.reflectivity;
-    if !fluid_reflection_gate(in.probe, outward, V, uniforms.light_term_mask, reflectivity) {
+    if !fluid_reflection_gate(in.probe, outward, V, uniforms.light_term_mask, reflectivity)
+        || in.probe_fade <= 0.0 {
         return surface;
     }
     let axes = fluid_reflection_texel_axes(shaded.uv_dx_texels, shaded.uv_dy_texels, ddx_world, ddy_world);
@@ -558,7 +582,7 @@ fn fs_main_reflecting(in: VertexOutput) -> @location(0) vec4<f32> {
     // the plane: an eye bobbing there never flips the mirror. F is unshadowed;
     // the capture shadow scales the probe's share alone.
     let band = fluid_fog_proximity(uniforms.camera_position, in.world_position, outward);
-    let fresnel = fluid_reflection_fresnel(dot(view, outward), reflectivity) * band;
+    let fresnel = fluid_reflection_fresnel(dot(view, outward), reflectivity) * band * in.probe_fade;
     let screen = fluid_reflection_screen_layer(style, in.clip_position.xy, in.uv * dims,
         in.world_position, axes);
     return fluid_reflection_layered_composite(surface, reflection.capture, reflection.weight, screen,

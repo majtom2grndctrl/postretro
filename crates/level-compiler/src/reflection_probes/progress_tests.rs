@@ -3,9 +3,9 @@
 // prefilter units included, and the three mover stages on a map with a mover.
 // See: context/lib/build_pipeline.md §Progress reporting, controls, and logging
 
+use crate::reflection_probes::reflection_probes_test_fixtures::TILE_INTERIOR;
 use std::sync::{Arc, Mutex};
 
-use super::capture::TILE_INTERIOR;
 use super::capture_exclusion_test_fixtures::{pool_between, textured_room};
 use super::exclusion_stage_tests::pipeline_build_reporting;
 use super::placement_test_fixtures::{box_brush, entity, reflection_volume};

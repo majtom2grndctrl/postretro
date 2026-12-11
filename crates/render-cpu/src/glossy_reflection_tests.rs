@@ -285,3 +285,110 @@ fn composite_weight_is_capped_at_one() {
     );
     assert_eq!(delta, -Vec3::ONE);
 }
+
+// --- Reflection distance ------------------------------------------------------
+
+/// The world table's header over a section whose reflection distance is
+/// `distance`.
+fn reach_header(distance: f32) -> FluidProbeTableHeader {
+    use crate::fluid_surface::reflection::probe_table_header;
+    use postretro_level_format::reflection_probes::{
+        ReflectionProbeClass, ReflectionProbesSection,
+    };
+    let section = ReflectionProbesSection {
+        tile_border: 1,
+        atlas_format: 0,
+        distance_format: 0,
+        water: Default::default(),
+        world: Default::default(),
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: distance,
+        probes: Vec::new(),
+        fluid_bindings: Vec::new(),
+        world_bindings: Vec::new(),
+        relation: Default::default(),
+    };
+    probe_table_header(&section, ReflectionProbeClass::World, 0)
+}
+
+// Weight half: a glossy fragment's stack weight is 1 before the fade
+// band, falls monotonically across it and is exactly 0 at and past the
+// distance, by camera-to-fragment distance alone; the band is the last
+// quarter, 18–24 m at the ruled 24 m.
+#[test]
+fn the_reflection_distance_weight_is_one_before_the_band_monotone_across_it_and_zero_past_it() {
+    use postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES;
+    let header = reach_header(REFLECTION_DISTANCE_METRES);
+    assert_eq!(
+        (header.reflection_distance, header.reflection_fade_start),
+        (24.0, 18.0)
+    );
+    let weight = |distance: f32| {
+        glossy_reflection_distance_fade(
+            distance,
+            header.reflection_distance,
+            header.reflection_fade_start,
+        )
+    };
+    for before in [0.0, 1.0, 10.0, 17.99, 18.0] {
+        assert_eq!(weight(before), 1.0, "{before} m");
+    }
+    for past in [24.0, 24.01, 30.0, 1.0e4] {
+        assert_eq!(weight(past), 0.0, "{past} m");
+    }
+    let band: Vec<f32> = (0..=600).map(|i| weight(18.0 + i as f32 * 0.01)).collect();
+    assert!(band.windows(2).all(|pair| pair[1] <= pair[0]), "monotone");
+    assert!((weight(21.0) - 0.5).abs() < 1.0e-6, "half way, half weight");
+    assert!(
+        band[1] > 0.999 && band[599] < 0.001,
+        "flat at both band ends"
+    );
+}
+
+// The distance comes from the section's header: a level built at another
+// distance draws at its own, and a hand-built section at distance 0 is a step
+// there, never a division by zero.
+#[test]
+fn a_section_with_another_distance_draws_at_its_own() {
+    let camera = Vec3::ZERO;
+    let fragment = Vec3::new(0.0, 0.0, 15.0);
+    assert_eq!(
+        glossy_stack_weight(1.0, camera, fragment, &reach_header(24.0)),
+        1.0
+    );
+    let near = reach_header(10.0);
+    assert_eq!(
+        (near.reflection_distance, near.reflection_fade_start),
+        (10.0, 7.5)
+    );
+    assert_eq!(glossy_stack_weight(1.0, camera, fragment, &near), 0.0);
+    let mid = glossy_stack_weight(1.0, camera, fragment, &reach_header(18.0));
+    assert!(mid > 0.0 && mid < 1.0, "{mid}");
+    let zero = reach_header(0.0);
+    assert_eq!(glossy_stack_weight(1.0, camera, Vec3::ZERO, &zero), 1.0);
+    assert_eq!(glossy_stack_weight(1.0, camera, fragment, &zero), 0.0);
+}
+
+// The stack weight is the install fade times the distance fade: the two
+// multiply, so a probe fading in past the band start reaches only the
+// distance's weight, and either at 0 draws nothing.
+#[test]
+fn the_stack_weight_is_the_install_fade_times_the_distance_fade() {
+    let header = reach_header(24.0);
+    let camera = Vec3::new(1.0, 2.0, 3.0);
+    for (fade, distance) in [
+        (0.0, 5.0),
+        (0.5, 5.0),
+        (1.0, 21.0),
+        (0.5, 21.0),
+        (1.0, 30.0),
+    ] {
+        let fragment = camera + Vec3::new(0.0, 0.0, distance);
+        let expected = fade * glossy_reflection_distance_fade(distance, 24.0, 18.0);
+        assert!(
+            (glossy_stack_weight(fade, camera, fragment, &header) - expected).abs() < 1.0e-6,
+            "fade {fade} at {distance} m"
+        );
+    }
+}

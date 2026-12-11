@@ -11,7 +11,7 @@ zone of the same floor.
 Strength comes from the tint: a texel's head-on reflectance is
 0.02 × (2 + 48 × t), so `_t` 0 reflects at 0.04 and `_t` 224 at about 0.88.
 Reflectivity is still art-directed per texel through `_p` and `_s`.
-Placement runs only when `prl-build` is given `--glossy-reflections`.
+Placement runs by default; `prl-build --no-glossy-reflections` turns it off.
 
 ## Build and run
 
@@ -19,7 +19,7 @@ From the workspace root:
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/glossy-reflections-showcase.map \
-  --glossy-reflections -o content/dev/maps/glossy-reflections-showcase.prl
+  -o content/dev/maps/glossy-reflections-showcase.prl
 cargo run -p postretro-cli -- run --install-root . maps/glossy-reflections-showcase.prl
 ```
 

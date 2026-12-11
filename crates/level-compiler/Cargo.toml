@@ -14,6 +14,8 @@ path = "src/main.rs"
 postretro-level-format = { workspace = true, features = ["serde", "gltf-resolve"] }
 shambler.workspace = true
 glam.workspace = true
+# Deterministic transcendentals behind `bake_math`: baked bytes match across OSes.
+libm.workspace = true
 anyhow.workspace = true
 log.workspace = true
 # Typed telemetry events beside the reporter output (development_guide.md §6.5).

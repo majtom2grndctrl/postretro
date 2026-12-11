@@ -13,6 +13,8 @@ use postretro_level_format::sprite_collection::{
     SpriteSlot, collection_frame_paths, sprite_collection_key_from_frame_bytes,
 };
 
+use crate::bake_math;
+
 mod bake;
 mod cache;
 mod diffuse;
@@ -69,7 +71,7 @@ pub(crate) fn build_srgb_to_linear_lut() -> [f32; 256] {
         *slot = if c <= 0.04045 {
             c / 12.92
         } else {
-            ((c + 0.055) / 1.055).powf(2.4)
+            bake_math::powf((c + 0.055) / 1.055, 2.4)
         };
     }
     lut
@@ -82,7 +84,7 @@ fn linear_to_srgb(linear: f32) -> f32 {
     if x < 0.0031308 {
         12.92 * x
     } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
+        1.055 * bake_math::powf(x, 1.0 / 2.4) - 0.055
     }
 }
 

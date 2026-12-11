@@ -55,19 +55,28 @@ impl Fixture {
         self
     }
 
-    /// What the SH base gate predicts for this fixture at `fill`.
-    fn predicted(&self, fill: f32) -> ShBaseWorkingSetProjection {
-        self.scene.with_ctx(&self.lights, |ctx| {
-            plan_sh_base(
-                &self.scene.geometry,
-                &static_light_refs(ctx),
-                animation_table_bytes(ctx.animated_lights, ctx.total_light_count),
-                self.spacing,
-                fill,
-                u64::MAX,
-            )
-            .expect("priced")
-            .1
+    /// What the SH base gate predicts for this fixture at `fill`, baked on
+    /// `threads` workers. The gate prices one in-flight item per worker of the
+    /// pool it runs in, so the plan runs in a pool as wide as the bake's, not
+    /// in the global pool, whose width is the host's core count.
+    fn predicted(&self, fill: f32, threads: usize) -> ShBaseWorkingSetProjection {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .expect("pricing pool");
+        pool.install(|| {
+            self.scene.with_ctx(&self.lights, |ctx| {
+                plan_sh_base(
+                    &self.scene.geometry,
+                    &static_light_refs(ctx),
+                    animation_table_bytes(ctx.animated_lights, ctx.total_light_count),
+                    self.spacing,
+                    fill,
+                    u64::MAX,
+                )
+                .expect("priced")
+                .1
+            })
         })
     }
 
@@ -259,8 +268,8 @@ pub(super) fn measure_all(fixtures: &[Fixture]) -> Vec<Row> {
     let mut rows = Vec::new();
     for fixture in fixtures {
         for fill in [0.0, 1.0] {
-            let predicted = fixture.predicted(fill).estimated_peak_bytes;
             for threads in [1, 8] {
+                let predicted = fixture.predicted(fill, threads).estimated_peak_bytes;
                 for mode in CACHE_MODES {
                     let report = measure(fixture, fill, threads, mode);
                     let labels: Vec<&str> = report.phases.iter().map(|phase| phase.label).collect();

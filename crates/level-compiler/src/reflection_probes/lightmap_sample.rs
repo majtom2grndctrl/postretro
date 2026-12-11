@@ -52,6 +52,31 @@ impl<'a> LightmapSampler<'a> {
         })
     }
 
+    /// Blocks in the section.
+    pub(crate) fn block_count(&self) -> usize {
+        self.section.blocks.len()
+    }
+
+    /// What [`Self::irradiance`] reads of block `block_plus_one`: the
+    /// section's format, then the block's codec, extent and stored
+    /// irradiance plane; empty for "no lightmap" or an id past the section,
+    /// which read zero. A probe cache key folds it per hit face.
+    pub(crate) fn block_key_bytes(&self, block_plus_one: u16) -> Vec<u8> {
+        let Some(block) = block_plus_one
+            .checked_sub(1)
+            .and_then(|id| self.section.blocks.get(usize::from(id)))
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(16 + block.irradiance.len());
+        out.extend_from_slice(&self.section.irradiance_format.to_le_bytes());
+        out.push(block.codec as u8);
+        out.extend_from_slice(&block.width.to_le_bytes());
+        out.extend_from_slice(&block.height.to_le_bytes());
+        out.extend_from_slice(&block.irradiance);
+        out
+    }
+
     /// Irradiance at block-local `uv` of block `block_plus_one` (a vertex's
     /// `lightmap_block`). Block 0, "no lightmap", reads zero, as does an id
     /// past the section, which no compiled vertex carries.

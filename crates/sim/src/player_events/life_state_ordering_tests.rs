@@ -49,6 +49,8 @@ fn install() -> (World, EntityId, EntityId) {
 
 fn neutral_command() -> crate::sim::SimCommand {
     crate::sim::SimCommand {
+        attack_mode_selector: Default::default(),
+        attack_mode_press: None,
         assist_held: false,
         input_tick: 0,
         movement: crate::movement::MovementInput {

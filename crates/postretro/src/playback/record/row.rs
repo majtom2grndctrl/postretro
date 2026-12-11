@@ -11,6 +11,7 @@ use serde::ser::SerializeMap;
 
 use crate::cpu_timing::{FrameStage, StreamingStage, derived};
 use crate::session::level_streaming::DrainAdmission;
+use crate::streaming::request::StreamResource;
 
 /// The derived frame split, every top-level time stage but `ticks`, and the
 /// three streaming stages.
@@ -122,10 +123,10 @@ impl RowDrain {
         let lightmap_pool_grew = after.lightmap_pool_grew_since(before);
         let mask_pool_grew = after.mask_pool_grew_since(before);
         Self {
-            lightmap_admitted_items: admission.lightmap.admitted,
-            lightmap_admitted_bytes: admission.lightmap.bytes,
-            sh_admitted_items: admission.sh.admitted,
-            sh_admitted_bytes: admission.sh.bytes,
+            lightmap_admitted_items: admission[StreamResource::LightmapBlock].admitted,
+            lightmap_admitted_bytes: admission[StreamResource::LightmapBlock].bytes,
+            sh_admitted_items: admission[StreamResource::Sh].admitted,
+            sh_admitted_bytes: admission[StreamResource::Sh].bytes,
             cold: cold_lightmap || cold_sh,
             cold_lightmap,
             cold_sh,

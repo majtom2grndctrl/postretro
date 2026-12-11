@@ -1,6 +1,6 @@
 // The live-lighting sums pass: once per frame with a probe-term draw, a
-// compute dispatch over every installed reflection probe writes its per-lobe
-// light sums, which probe-term fragments blend.
+// compute dispatch over each probe pool's slots writes every resident slot's
+// per-lobe light sums, which probe-term fragments blend.
 // See: context/lib/rendering_pipeline.md §7.3a (Live lighting), §10
 
 use crate::render::GpuDevice;
@@ -56,6 +56,9 @@ pub(crate) struct ReflectionProbeSumsPass {
     /// Dispatches recorded so far; tests read it.
     #[cfg(test)]
     dispatches: std::cell::Cell<u32>,
+    /// Slots the dispatches recorded so far covered; tests read it.
+    #[cfg(test)]
+    dispatched_slots: std::cell::Cell<u64>,
 }
 
 impl ReflectionProbeSumsPass {
@@ -91,6 +94,8 @@ impl ReflectionProbeSumsPass {
             layout,
             #[cfg(test)]
             dispatches: std::cell::Cell::new(0),
+            #[cfg(test)]
+            dispatched_slots: std::cell::Cell::new(0),
         }
     }
 
@@ -102,10 +107,14 @@ impl ReflectionProbeSumsPass {
         }
     }
 
-    /// Record one dispatch over every probe `probes` holds, into the frame's
-    /// encoder, timed inside the frame's prefilled query set. `camera` and
-    /// `sh` are the frame's group-0 and level SH groups, the ones probe-term
-    /// passes bind.
+    /// Record one compute pass over `probes`' pools, one dispatch per pool
+    /// with a slot, covering every resident slot of both, into the frame's
+    /// encoder, timed inside the frame's prefilled query set. Its work
+    /// follows the pools' slot counts, never the level's probe count. IP rule
+    /// (owner review to change, rendering_pipeline.md §7.3a): every resident
+    /// slot on every dispatching frame, none amortised. `camera` and `sh` are
+    /// the frame's group-0 and level SH groups, the ones probe-term passes
+    /// bind.
     pub(crate) fn record(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -114,9 +123,9 @@ impl ReflectionProbeSumsPass {
         sh: &wgpu::BindGroup,
         probes: &ReflectionProbeResources,
     ) {
-        let Some((sums, probe_count)) = probes.sums_dispatch() else {
+        if probes.sums_dispatches().next().is_none() {
             return;
-        };
+        }
         #[cfg(test)]
         self.dispatches.set(self.dispatches.get() + 1);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -127,14 +136,25 @@ impl ReflectionProbeSumsPass {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(PROBE_SUMS_CAMERA_GROUP, camera, &[]);
         pass.set_bind_group(PROBE_SUMS_SH_GROUP, sh, &[]);
-        pass.set_bind_group(PROBE_SUMS_OWN_GROUP, sums, &[]);
-        pass.dispatch_workgroups(reflection_probe_sums_workgroups(probe_count), 1, 1);
+        for (sums, slot_count) in probes.sums_dispatches() {
+            #[cfg(test)]
+            self.dispatched_slots
+                .set(self.dispatched_slots.get() + u64::from(slot_count));
+            pass.set_bind_group(PROBE_SUMS_OWN_GROUP, sums, &[]);
+            pass.dispatch_workgroups(reflection_probe_sums_workgroups(slot_count), 1, 1);
+        }
     }
 
     /// Dispatches recorded so far (tests).
     #[cfg(test)]
     pub(crate) fn dispatches(&self) -> u32 {
         self.dispatches.get()
+    }
+
+    /// Slots the dispatches recorded so far covered (tests).
+    #[cfg(test)]
+    pub(crate) fn dispatched_slots(&self) -> u64 {
+        self.dispatched_slots.get()
     }
 }
 

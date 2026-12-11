@@ -30,6 +30,39 @@ const FLUID_WGSL: &str = concat!(
 /// which only the overlay composes.
 const ABOUT_WGSL: &str = include_str!("../shaders/fluid_reflection_about.wgsl");
 
+/// `fluid_surface.rs` with the files split out of it, the root last so
+/// [`production`] keeps every file.
+const FLUID_SURFACE_RS: &str = concat!(
+    include_str!("fluid_surface/pipeline.rs"),
+    "\n",
+    include_str!("fluid_surface/api.rs"),
+    "\n",
+    include_str!("fluid_surface.rs"),
+);
+
+/// `fluid_surface/reflection_pass.rs` with its submodules.
+const REFLECTION_PASS_RS: &str = concat!(
+    include_str!("fluid_surface/reflection_pass.rs"),
+    "\n",
+    include_str!("fluid_surface/reflection_pass/target.rs"),
+    "\n",
+    include_str!("fluid_surface/reflection_pass/frame.rs"),
+);
+
+/// render-cpu's `fluid_surface/reflection.rs` with the files split out of it,
+/// the root last.
+const CPU_REFLECTION_RS: &str = concat!(
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_lights.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_probe_table.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_probe_gate.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection_probe_bindings.rs"),
+    "\n",
+    include_str!("../../../render-cpu/src/fluid_surface/reflection.rs"),
+);
+
 fn validated_module() -> naga::Module {
     validated_module_and_info().0
 }
@@ -578,6 +611,7 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
         probe_table,
         probe_distance,
         probe_sums,
+        probe_slots,
     ] = fluid_params_bind_group_layout_entries();
     assert!(matches!(
         param_entry.ty,
@@ -632,7 +666,23 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
     for entry in [&probe_array, &probe_table, &probe_distance, &probe_sums] {
         assert_eq!(entry.visibility, wgpu::ShaderStages::FRAGMENT);
     }
+    // The water pool's level-id → slot map: VERTEX-only storage, so the
+    // fragment stage's bindings are unchanged.
+    assert_eq!(probe_slots.binding, 5);
+    assert_eq!(probe_slots.visibility, wgpu::ShaderStages::VERTEX);
+    assert!(matches!(
+        probe_slots.ty,
+        wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            ..
+        }
+    ));
     let source = FLUID_WGSL;
+    assert!(source.contains(
+        "@group(4) @binding(5) var<storage, read> reflection_probe_slots: \
+             array<ReflectionProbeSlotEntry>;"
+    ));
     assert!(source.contains("@group(4) @binding(1) var fluid_probe_array: texture_2d_array<f32>;"));
     assert!(source.contains("@group(4) @binding(2) var<uniform> fluid_probes: FluidProbeTable;"));
     assert!(
@@ -676,6 +726,7 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
             struct_member_offsets(&module, "FluidProbeTable"),
             offsets(&[
                 ("tile", 0),
+                ("reach", 16),
                 ("probes", std::mem::size_of::<FluidProbeTableHeader>()),
             ])
         );
@@ -690,7 +741,7 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
                     "capture_point",
                     std::mem::offset_of!(FluidProbeGpu, capture_point)
                 ),
-                ("layer", std::mem::offset_of!(FluidProbeGpu, layer)),
+                ("slot", std::mem::offset_of!(FluidProbeGpu, slot)),
                 ("lights", std::mem::offset_of!(FluidProbeGpu, lights)),
             ])
         );
@@ -713,7 +764,7 @@ fn fluid_shader_layouts_match_the_cpu_vertex_and_parameter_windows() {
             0
         );
         assert_eq!(std::mem::offset_of!(FluidProbeTableHeader, tile_border), 4);
-        assert_eq!(std::mem::offset_of!(FluidProbeTableHeader, probe_count), 8);
+        assert_eq!(std::mem::offset_of!(FluidProbeTableHeader, slot_count), 8);
     }
 
     // Vertex attributes sit at the CPU struct's field offsets.
@@ -881,7 +932,7 @@ fn fluid_pass_records_between_skinned_meshes_and_billboards_on_its_own_gate() {
         ),
         "{reflection_gate}"
     );
-    let pass = include_str!("fluid_surface/reflection_pass.rs");
+    let pass = REFLECTION_PASS_RS;
     assert!(pass.contains("label: Some(\"Fluid Reflection Pass\")"));
 
     let gate_start = frame[..fluid]
@@ -1133,10 +1184,13 @@ fn fluid_probe_index_rides_a_third_vertex_buffer_at_location_four_read_flat() {
     let code = code_only(source);
     assert!(code.contains("@location(4)probe:u32,"));
     assert!(code.contains("@location(5)@interpolate(flat)probe:u32,"));
-    assert!(code_only(wgsl_fn(source, "vs_main")).contains("out.probe=in.probe;"));
+    assert!(
+        code_only(wgsl_fn(source, "vs_main"))
+            .contains("out.probe=reflection_probe_slot(in.probe);")
+    );
     // Written once at install and bound beside the drift buffer; nothing
     // rewrites it.
-    let pass = include_str!("fluid_surface.rs");
+    let pass = FLUID_SURFACE_RS;
     assert!(
         code_only(wgsl_fn(pass, "record_draws"))
             .contains("pass.set_vertex_buffer(2,installed.probe_index_buffer.slice(..));")
@@ -1740,8 +1794,8 @@ fn fluid_shade_fogs_from_the_outward_normal_and_the_reflecting_entry_returns_the
          letdims=shaded.dims;\
          lettexels_per_pixel=shaded.texels_per_pixel;\
          letreflectivity=shaded.reflectivity;\
-         if!fluid_reflection_gate(in.probe,outward,V,uniforms.light_term_mask,reflectivity){\
-         returnsurface;}\
+         if!fluid_reflection_gate(in.probe,outward,V,uniforms.light_term_mask,reflectivity)\
+         ||in.probe_fade<=0.0{returnsurface;}\
          letaxes=fluid_reflection_texel_axes(shaded.uv_dx_texels,shaded.uv_dy_texels,\
          ddx_world,ddy_world);\
          letstyle=fluid_scene.reflection_style;\
@@ -1752,7 +1806,7 @@ fn fluid_shade_fogs_from_the_outward_normal_and_the_reflecting_entry_returns_the
          letview=normalize(uniforms.camera_position-point.position);\
          letreflection=fluid_reflection_sample(in.probe,point.position,view,point.normal);\
          letband=fluid_fog_proximity(uniforms.camera_position,in.world_position,outward);\
-         letfresnel=fluid_reflection_fresnel(dot(view,outward),reflectivity)*band;\
+         letfresnel=fluid_reflection_fresnel(dot(view,outward),reflectivity)*band*in.probe_fade;\
          letscreen=fluid_reflection_screen_layer(style,in.clip_position.xy,in.uv*dims,\
          in.world_position,axes);\
          returnfluid_reflection_layered_composite(surface,reflection.capture,reflection.weight,\
@@ -1799,33 +1853,35 @@ fn fluid_shade_fogs_from_the_outward_normal_and_the_reflecting_entry_returns_the
     );
 }
 
-// The renderer installs exactly the section render-cpu deems usable, mapped
-// to a texture format, and the draw predicate's bound face reads that same
-// answer: a section with a bad payload length, tile format, tile header or
-// probe layer is dropped whole by both, so no fluid draws for a probe that
-// is not installed.
+// The water pool installs exactly the tiles render-cpu deems usable, and the
+// draw predicate's bound face reads the records and bindings alone: a bad
+// payload length, tile format or tile header empties the pool while the face
+// stays bound (it draws as unbound through the pool's map); a bad tile index
+// is unreadable to both.
 #[test]
-fn the_install_filter_and_the_bound_face_predicate_agree() {
-    use crate::render::reflection_probe_resources::installable_probe_section;
+fn the_pool_install_check_and_the_bound_face_predicate_agree() {
     use postretro_level_format::lightmap::{IRRADIANCE_FORMAT_BC6H, IRRADIANCE_FORMAT_RGBA16F};
+    use postretro_level_format::reflection_probes::ReflectionProbeClass;
     use postretro_level_format::reflection_probes::{
         REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_LIGHTS_PER_PROBE,
         ReflectionProbeFluidBinding, ReflectionProbeLightShare, ReflectionProbeRecord,
         reflection_probe_zero_distances,
     };
     use postretro_render_cpu::fluid_surface::reflection::volume_has_bound_face;
+    use postretro_render_cpu::fluid_surface::reflection::{
+        probe_class_tiles_usable, usable_probe_section,
+    };
     let section = |atlas_format: u32, dimension: u32, tile_bytes: usize| ReflectionProbesSection {
-        tile_dimension: dimension,
         tile_border: 1,
         atlas_format,
-        colour_mip_count: 1,
         world_bindings: Vec::new(),
         probes: vec![ReflectionProbeRecord {
             source_entity: 0,
             box_min: [-1.0; 3],
             box_max: [1.0; 3],
             capture_point: [0.0, 0.002, 0.0],
-            layer: 0,
+            water_tile: 0,
+            world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         }],
         fluid_bindings: vec![ReflectionProbeFluidBinding {
@@ -1833,29 +1889,37 @@ fn the_install_filter_and_the_bound_face_predicate_agree() {
             face: 0,
             probe: 0,
         }],
-        tiles: vec![0; tile_bytes],
         distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances: reflection_probe_zero_distances(1, dimension),
+        water: postretro_level_format::reflection_probes::ReflectionProbeClassTiles {
+            tile_dimension: dimension,
+            colour_mip_count: 1,
+            colour: vec![0; tile_bytes],
+            distances: reflection_probe_zero_distances(1, dimension),
+        },
+        world: postretro_level_format::reflection_probes::ReflectionProbeClassTiles::EMPTY,
+        water_pool_bound: 0,
+        world_pool_bound: 0,
+        reflection_distance: postretro_level_format::reflection_probes::REFLECTION_DISTANCE_METRES,
+        relation: postretro_level_format::reflection_probes::ReflectionProbeRelation::default(),
     };
     let bc6h = section(IRRADIANCE_FORMAT_BC6H, 8, 4 * 16);
     let mut long_distances = bc6h.clone();
-    long_distances.distances.extend([0, 0]);
+    long_distances.water.distances.extend([0, 0]);
     let wide_border = ReflectionProbesSection {
         tile_border: 2,
         ..bc6h.clone()
     };
     let mut layer_past = bc6h.clone();
-    layer_past.probes[0].layer = 1;
+    layer_past.probes[0].water_tile = 1;
     // A colour chain of two mips, 8² then 4², carries both in sequence.
-    let two_mips = |tile_bytes: usize| ReflectionProbesSection {
-        colour_mip_count: 2,
-        tiles: vec![0; tile_bytes],
-        ..bc6h.clone()
+    let two_mips = |tile_bytes: usize| {
+        let mut section = bc6h.clone();
+        section.water.colour_mip_count = 2;
+        section.water.colour = vec![0; tile_bytes];
+        section
     };
-    let no_mips = ReflectionProbesSection {
-        colour_mip_count: 0,
-        ..bc6h.clone()
-    };
+    let mut no_mips = bc6h.clone();
+    no_mips.water.colour_mip_count = 0;
     let cases = [
         ("BC6H two-mip chain", two_mips(4 * 16 + 16), true),
         (
@@ -1896,12 +1960,19 @@ fn the_install_filter_and_the_bound_face_predicate_agree() {
         ("probe layer past the probe count", layer_past, false),
     ];
     for (what, section, usable) in &cases {
+        let readable = usable_probe_section(Some(section)).is_some();
         assert_eq!(
-            installable_probe_section(Some(section)).is_some(),
+            readable && probe_class_tiles_usable(section, ReflectionProbeClass::Water),
             *usable,
             "{what}"
         );
-        assert_eq!(volume_has_bound_face(Some(section), 0), *usable, "{what}");
+        let index_past = *what == "probe layer past the probe count";
+        assert_eq!(readable, !index_past, "{what}");
+        assert_eq!(
+            volume_has_bound_face(Some(section), 0),
+            !index_past,
+            "{what}"
+        );
     }
 }
 
@@ -2038,7 +2109,7 @@ fn fluid_reflection_shader_constants_match_the_cpu_reference() {
 #[test]
 fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
     let wgsl = FLUID_WGSL;
-    let cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let cpu = CPU_REFLECTION_RS;
     let pinned: [(&str, &str, &str, &str); 9] = [
         (
             "fluid_reflection_mask_on",
@@ -2183,12 +2254,12 @@ fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
         "fnfluid_reflection_sample(probe:u32,world_position:vec3<f32>,view:vec3<f32>,\
          outward:vec3<f32>)->FluidReflectionSample{\
          letray=fluid_reflection_above_horizon(fluid_reflection_mirror(view,outward));\
-         letlayer=fluid_probes.probes[probe].layer;\
+         letslot=fluid_probes.probes[probe].slot;\
          letsearch=fluid_reflection_search(world_position,ray,fluid_probes.probes[probe].box_min,\
          fluid_probes.probes[probe].box_max,fluid_probes.probes[probe].capture_point,\
-         fluid_probes.tile.xy,layer);\
+         fluid_probes.tile.xy,slot);\
          letuv=fluid_reflection_tile_uv(search.lookup,fluid_probes.tile.x,fluid_probes.tile.y);\
-         letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,0.0).rgb;\
+         letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,slot,0.0).rgb;\
          returnFluidReflectionSample(\
          capture*fluid_reflection_ratio_from_up_sums(probe,search.lookup),search.weight);}"
     );
@@ -2200,7 +2271,7 @@ fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
          letview=(fragment.camera-fragment.world_position).normalize_or_zero();\
          letoutward=fragment.outward.normalize();\
          if!reflection_gate(fragment.probe,outward,view,fragment.light_term_mask,\
-         fragment.reflectivity,){returnsurface;}\
+         fragment.reflectivity,)||fragment.probe_fade<=0.0{returnsurface;}\
          letprobe=&probes[fragment.probeasusize];\
          letpoint=reflection_point(fragment.style,fragment.texel_uv,fragment.world_position,\
          outward,fragment.axes,fragment.time,fragment.texels_per_pixel,\
@@ -2209,12 +2280,14 @@ fn fluid_reflection_wgsl_bodies_match_the_cpu_reference() {
          letray=reflection_above_horizon(reflection_mirror(view,point.normal));\
          letsearch=reflection_search(point.position,ray,Vec3::from(probe.box_min),\
          Vec3::from(probe.box_max),Vec3::from(probe.capture_point),tile,\
-         |uv|distance(probe.layer,uv),);\
-         letsums=reflection_probe_sums(&FluidProbeGpu::pack(probe).lights,lights);\
-         letcapture=sample(probe.layer,reflection_tile_uv(search.lookup,tile[0],tile[1]),)\
+         |uv|distance(probe.water_tile,uv),);\
+         letsums=reflection_probe_sums(\
+         &FluidProbeGpu::pack(probe,probe.water_tile).lights,lights);\
+         letcapture=sample(probe.water_tile,reflection_tile_uv(search.lookup,tile[0],tile[1]),)\
          *reflection_ratio_from_up_sums(&sums,search.lookup);\
          letband=fog_proximity(fragment.camera,fragment.world_position,outward);\
-         letfresnel=reflection_fresnel(view.dot(outward),fragment.reflectivity)*band;\
+         letfresnel=reflection_fresnel(view.dot(outward),fragment.reflectivity)*band\
+         *fragment.probe_fade;\
          reflection_layered_composite(surface,capture,search.weight,screen,fresnel)}"
     );
 }
@@ -2303,10 +2376,7 @@ fn fluid_reflection_hemisphere_wgsl_bodies_match_the_cpu_reference() {
          dot(level,level)<FLUID_REFLECTION_DIRECTION_EPSILON);}"
     );
     assert_eq!(
-        code_only(wgsl_fn(
-            include_str!("../../../render-cpu/src/fluid_surface/reflection.rs"),
-            "reflection_lookup"
-        )),
+        code_only(wgsl_fn(CPU_REFLECTION_RS, "reflection_lookup")),
         "fnreflection_lookup(hit:Vec3,capture_point:Vec3,ray:Vec3)->Vec3{\
          lettoward=hit-capture_point;letlevel=Vec3::new(toward.x,toward.y.max(0.0),toward.z);\
          iflevel.dot(level)<FLUID_REFLECTION_DIRECTION_EPSILON{\
@@ -2535,9 +2605,8 @@ fn fluid_reflection_search_about_wgsl_bodies_match_the_cpu_reference() {
             "fnfluid_reflection_search_h_about(q:vec3<f32>,capture_point:vec3<f32>,axis:vec3<f32>\
              ,tile:vec2<u32>,layer:u32)->f32{letlevel=fluid_reflection_level(q-capture_point,\
              axis);letl1=abs(level.x)+abs(level.y)+abs(level.z);ifl1<\
-             FLUID_REFLECTION_SEARCH_EPSILON{return-1.0;}returnl1*textureSampleLevel(\
-             fluid_probe_distance,sh_atlas_sampler,fluid_reflection_tile_uv(level,tile.x,tile.y),\
-             layer,0.0).r-1.0;}",
+             FLUID_REFLECTION_SEARCH_EPSILON{return-1.0;}returnl1*glossy_probe_distance(\
+             fluid_reflection_tile_uv(level,tile.x,tile.y),tile.x,layer)-1.0;}",
             "reflection_search_h_about",
             "fnreflection_search_h_about(q:Vec3,capture_point:Vec3,axis:Vec3,tile:[u32;2],\
              distance:&implFn(Vec2)->f32,)->f32{letlevel=reflection_level(q-capture_point,axis);\
@@ -2549,9 +2618,8 @@ fn fluid_reflection_search_about_wgsl_bodies_match_the_cpu_reference() {
             "fnfluid_reflection_shadow_h_about(q:vec3<f32>,capture_point:vec3<f32>,axis:vec3<f32>\
              ,tile:vec2<u32>,layer:u32)->f32{letlevel=fluid_reflection_shadow_level(q-\
              capture_point,axis);letl1=abs(level.x)+abs(level.y)+abs(level.z);ifl1<\
-             FLUID_REFLECTION_SEARCH_EPSILON{return-1.0;}returnl1*textureSampleLevel(\
-             fluid_probe_distance,sh_atlas_sampler,fluid_reflection_tile_uv(level,tile.x,tile.y),\
-             layer,0.0).r-1.0;}",
+             FLUID_REFLECTION_SEARCH_EPSILON{return-1.0;}returnl1*glossy_probe_distance(\
+             fluid_reflection_tile_uv(level,tile.x,tile.y),tile.x,layer)-1.0;}",
             "reflection_shadow_h_about",
             "fnreflection_shadow_h_about(q:Vec3,capture_point:Vec3,axis:Vec3,tile:[u32;2],\
              distance:&implFn(Vec2)->f32,)->f32{letlevel=reflection_shadow_level(q-capture_point,\
@@ -2919,7 +2987,7 @@ fn fluid_pixel_reflection_reads_the_unwarped_cell_and_no_drift_or_wave() {
 #[test]
 fn fluid_reflection_live_lighting_wgsl_bodies_match_the_cpu_reference() {
     let wgsl = FLUID_WGSL;
-    let cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let cpu = CPU_REFLECTION_RS;
     let format = include_str!("../../../level-format/src/reflection_probes.rs");
     let compose = include_str!("../../../render-cpu/src/sh_compose.rs");
     let pinned: [(&str, &str, &str, &str, &str); 7] = [
@@ -3513,8 +3581,8 @@ fn fluid_pass_picks_variants_by_the_frames_group_0_mask() {
     // verdict and the glossy overlay.
     assert_eq!(frame.matches("frame_reflection_quality").count(), 8);
 
-    let source = include_str!("fluid_surface.rs");
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = FLUID_SURFACE_RS;
+    let reflection_source = REFLECTION_PASS_RS;
     let pass = code_only(reflection_source);
     assert!(pass.contains(
         "fluid.record_reflection_draws(&mutpass,level.fluid_surfaces.as_ref(),&level.gpu_textures,light_term_mask,quality,);"
@@ -3617,8 +3685,8 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
         .expect("reflection pass in the fluid gate");
     assert!(upload < reflection, "{frame_block}");
 
-    let source = include_str!("fluid_surface.rs");
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = FLUID_SURFACE_RS;
+    let reflection_source = REFLECTION_PASS_RS;
     let record = code_only(wgsl_fn(source, "record_draws"));
     assert!(!record.contains("create_bind_group"));
     assert!(!record.contains("new_bind_group"));
@@ -3758,7 +3826,7 @@ fn fluid_scene_inputs_are_built_at_init_and_rebuilt_only_with_the_scene_targets(
     // after group 5 holds its successor or the placeholder (P6).
     let change = code_only(wgsl_fn(reflection_source, "set_reflection_target"));
     assert!(change.starts_with(
-        "fnset_reflection_target(&mutself,device:&GpuDevice,wanted:Option<(u32,u32)>){\
+        "fnset_reflection_target(&mutself,device:&GpuDevice,wanted:Option<(u32,u32)>,){\
          ifwanted==self.reflection.live_target_extent(){return;}"
     ));
     let created = change
@@ -4129,6 +4197,7 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
         (4, 2, "fluid_probes"),
         (4, 3, "fluid_probe_distance"),
         (4, 4, "fluid_probe_sums"),
+        (4, 5, "reflection_probe_slots"),
         (5, 0, "scene_depth"),
         (5, 1, "fluid_scene"),
         (5, 2, "reflection_target"),
@@ -4156,7 +4225,7 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
     }
     for (file, source) in [
         ("fluid_surface.wgsl", FLUID_WGSL),
-        ("fluid_surface.rs", include_str!("fluid_surface.rs")),
+        ("fluid_surface.rs", FLUID_SURFACE_RS),
         (
             "fluid_reflection_probes.rs",
             include_str!("fluid_reflection_probes.rs"),
@@ -4170,10 +4239,7 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
             "fluid_scene_inputs.rs",
             include_str!("fluid_scene_inputs.rs"),
         ),
-        (
-            "fluid_surface/reflection_pass.rs",
-            include_str!("fluid_surface/reflection_pass.rs"),
-        ),
+        ("fluid_surface/reflection_pass.rs", REFLECTION_PASS_RS),
         (
             "fluid_reflection_pass.wgsl",
             composed_reflection_shader_source(),
@@ -4249,8 +4315,8 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
         |group: usize| -> Vec<u32> { groups[group].iter().map(|entry| entry.binding).collect() };
     assert_eq!(
         bindings(4),
-        [0, 1, 2, 3, 4],
-        "group 4: params, probe array, table, distance array, live-lighting sums"
+        [0, 1, 2, 3, 4, 5],
+        "group 4: params, probe array, table, distance array, live-lighting sums, slot map"
     );
     assert_eq!(
         bindings(5),
@@ -4265,17 +4331,21 @@ fn fluid_pass_declares_no_history_or_precomputed_intersection_binding() {
 // `fs_main_reflecting` passes on or reads the table by (its tail reads the face's box for the
 // pixel-style cell); every other probe-table read indexes by that `probe`
 // parameter; the
-// one probe-array tap reads `fluid_probes.probes[probe].layer`, and no
-// lookup-direction value (the lookup, box hit, reflected ray, tile UV or
-// view) reaches that expression. The distance search takes that same layer
-// as a parameter and only passes it on, unchanged, to its one distance tap.
+// one probe-array tap reads `fluid_probes.probes[probe].slot` (a water slot
+// is its array layer), and no lookup-direction value (the lookup, box hit,
+// reflected ray, tile UV or view) reaches that expression. The distance
+// search takes that same slot as its `layer` parameter and only passes it
+// on, unchanged, to its one distance tap.
 // The lookup reaches only the tile UV and the ratio, and the ratio's
 // direction only its lobe weights.
 #[test]
 fn fluid_probe_layer_derives_from_the_face_binding_alone() {
     let source = FLUID_WGSL;
     let code = code_only(source);
-    assert!(code_only(wgsl_fn(source, "vs_main")).contains("out.probe=in.probe;"));
+    assert!(
+        code_only(wgsl_fn(source, "vs_main"))
+            .contains("out.probe=reflection_probe_slot(in.probe);")
+    );
 
     let tail = fs_main_reflection_tail();
     for call in [
@@ -4318,17 +4388,17 @@ fn fluid_probe_layer_derives_from_the_face_binding_alone() {
         assert!(!body.contains("letprobe") && !body.contains("varprobe"));
     }
 
-    // The single array tap, and the layer it reads.
+    // The single array tap, and the slot it reads.
     assert_eq!(
         code.matches("fluid_probe_array").count(),
         2,
         "declaration + one tap"
     );
     let sample = code_only(wgsl_fn(source, "fluid_reflection_sample"));
-    assert!(sample.contains("textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,0.0)"));
-    let layer_at = sample.find("letlayer=").expect("layer binding");
-    let layer = &sample[layer_at..layer_at + sample[layer_at..].find(';').expect(";") + 1];
-    assert_eq!(layer, "letlayer=fluid_probes.probes[probe].layer;");
+    assert!(sample.contains("textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,slot,0.0)"));
+    let slot_at = sample.find("letslot=").expect("slot binding");
+    let slot = &sample[slot_at..slot_at + sample[slot_at..].find(';').expect(";") + 1];
+    assert_eq!(slot, "letslot=fluid_probes.probes[probe].slot;");
     for direction_value in [
         "lookup",
         "hit",
@@ -4339,13 +4409,13 @@ fn fluid_probe_layer_derives_from_the_face_binding_alone() {
         "outward",
     ] {
         assert!(
-            !layer.contains(direction_value),
-            "the layer must not read `{direction_value}`"
+            !slot.contains(direction_value),
+            "the slot must not read `{direction_value}`"
         );
     }
-    // The layer binding, the colour tap, and the search it is handed to.
-    assert_eq!(sample.matches("layer").count(), 4, "{sample}");
-    assert!(sample.contains("fluid_probes.tile.xy,layer);"), "{sample}");
+    // The slot binding, the colour tap, and the search it is handed to.
+    assert_eq!(sample.matches("slot").count(), 4, "{sample}");
+    assert!(sample.contains("fluid_probes.tile.xy,slot);"), "{sample}");
     assert_eq!(
         sample.matches("lookup").count() - sample.matches("_lookup").count(),
         2,
@@ -4497,6 +4567,7 @@ fn fluid_reflection_pass_binds_no_probe_array_and_no_fluid_group_5() {
         (2, 2, "reflection_inputs"),
         (3, 0, "fluid_volumes"),
         (3, 2, "fluid_probes"),
+        (3, 5, "reflection_probe_slots"),
     ]
     .into_iter()
     .map(|(group, binding, name)| (group, binding, name.to_owned()))
@@ -4532,13 +4603,14 @@ fn fluid_reflection_pass_binds_no_probe_array_and_no_fluid_group_5() {
     assert_eq!(bindings(2), [0, 1, 2], "scene depth, scene colour, uniform");
     assert_eq!(
         bindings(3),
-        [0, 2],
-        "the parameter window and the probe table"
+        [0, 2, 5],
+        "the parameter window, the probe table and the water slot map"
     );
-    let [window, _, table, _, _] = fluid_params_bind_group_layout_entries();
+    let [window, _, table, _, _, slots] = fluid_params_bind_group_layout_entries();
     let subset = fluid_reflection_probe_bind_group_layout_entries();
     assert_eq!(subset[0], window);
     assert_eq!(subset[1], table);
+    assert_eq!(subset[2], slots);
     // The pass's own groups hold no texture array: no probe capture.
     for entry in groups[2..].iter().flatten() {
         assert!(
@@ -4751,7 +4823,7 @@ fn fluid_reflection_pass_clears_its_target_and_orders_fluid_by_its_own_depth() {
         FLUID_REFLECTION_TARGET_FORMAT,
         wgpu::TextureFormat::Rgba16Float
     );
-    let pass = include_str!("fluid_surface/reflection_pass.rs");
+    let pass = REFLECTION_PASS_RS;
     let code = code_only(pass);
     assert!(code.contains("primitive:fluid_primitive_state(),"));
     assert!(code.contains("format:FLUID_REFLECTION_TARGET_FORMAT,blend:None,"));
@@ -4778,7 +4850,7 @@ fn fluid_reflection_pass_clears_its_target_and_orders_fluid_by_its_own_depth() {
 #[test]
 fn the_reflection_target_sizes_by_the_render_cpu_tier_rule_alone() {
     use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
-    let source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = REFLECTION_PASS_RS;
     let pass = code_only(source);
     // One call of the rule; the other match is the test accessor of the same name.
     assert_eq!(pass.matches("reflection_target_extent(").count(), 2);
@@ -4813,7 +4885,7 @@ fn the_reflection_target_sizes_by_the_render_cpu_tier_rule_alone() {
                 .as_str()
         )
     );
-    assert!(!code_only(include_str!("fluid_surface.rs")).contains("ceil("));
+    assert!(!code_only(FLUID_SURFACE_RS).contains("ceil("));
     assert_eq!(
         FluidReflectionQuality::Medium.target_extent((1921, 1081)),
         Some((961, 541))
@@ -4835,8 +4907,8 @@ fn raising_the_reflection_tier_compiles_nothing() {
         "create_shader_module(",
         "create_pipeline_layout(",
     ];
-    let source = include_str!("fluid_surface.rs");
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let source = FLUID_SURFACE_RS;
+    let reflection_source = REFLECTION_PASS_RS;
     let inputs = include_str!("fluid_scene_inputs.rs");
     let target_impl = {
         let start = reflection_source
@@ -5441,7 +5513,7 @@ fn the_target_holds_colour_and_confidence_and_no_probe_lookup_reaches_it() {
         FLUID_REFLECTION_TARGET_FORMAT,
         wgpu::TextureFormat::Rgba16Float
     );
-    let pass = code_only(include_str!("fluid_surface/reflection_pass.rs"));
+    let pass = code_only(REFLECTION_PASS_RS);
     assert_eq!(pass.matches("RenderPassColorAttachment{").count(), 1);
     assert!(pass.contains(
         "targets:&[Some(wgpu::ColorTargetState{format:FLUID_REFLECTION_TARGET_FORMAT,\
@@ -5640,7 +5712,7 @@ fn the_fluid_screen_layer_samples_smooth_bilinear_and_pixel_at_its_cell_centre()
 fn the_ip_rules_are_commented_beside_the_march_the_composite_and_the_probe_lookup() {
     let rule = "IP rule (owner review to change, rendering_pipeline.md §7.3a)";
     let reflection_wgsl = include_str!("../shaders/fluid_reflection.wgsl");
-    let reflection_cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let reflection_cpu = CPU_REFLECTION_RS;
     let fluid_wgsl = include_str!("../shaders/fluid_surface.wgsl");
     // Each rule's comment, the code it guards, and the most lines between.
     for (file, what, guarded, within) in [
@@ -5787,8 +5859,9 @@ fn uses_name(code: &str, name: &str) -> bool {
 /// Of all production renderer code, only the fluid pass's group-4 entries
 /// and the glossy overlay's probe group (static world faces, bound by id 54)
 /// bind the level's sums into a render group, and only the fluid surface
-/// install builds the fluid group; only the sums pass dispatches over them,
-/// from one frame site; and only the fluid pass's probe bindings name their
+/// install builds the fluid group; only the sums pass dispatches over them
+/// (each pool's group through the probe records' one iterator), from one
+/// frame site; and only the fluid pass's probe bindings name their
 /// group-4 binding. Declarations do not count as uses.
 fn assert_the_sums_are_reached_only_by_their_owners() {
     let sources = production_renderer_sources();
@@ -5810,7 +5883,8 @@ fn assert_the_sums_are_reached_only_by_their_owners() {
             "fluid_probe_bind_group_entries",
             &["render/fluid_surface/install.rs"],
         ),
-        ("sums_dispatch", &["render/reflection_probe_sums.rs"]),
+        ("sums_dispatches", &["render/reflection_probe_sums.rs"]),
+        ("sums_dispatch", &["render/reflection_probe_resources.rs"]),
         (
             "record_reflection_probe_sums",
             &["render/renderer_render_frame.rs"],
@@ -5846,10 +5920,10 @@ fn assert_the_sums_are_reached_only_by_their_owners() {
 // writing a descriptor or sample buffer.
 #[test]
 fn the_sums_pass_records_after_the_flush_and_before_the_fluid_pass() {
-    // Capture: forced writes in `prepare_with`, before its first frame (the
+    // Capture: forced writes in `prepare_from`, before its first frame (the
     // SH preload), and every frame entry flushes before it records.
     let prepared = production(include_str!("../../../postretro/src/capture/prepared.rs"));
-    let prepare = code_only(wgsl_fn(prepared, "prepare_with"));
+    let prepare = code_only(wgsl_fn(prepared, "prepare_from"));
     let first_frame = prepare
         .find("prepared.preload_visible_sh(")
         .expect("capture's first frame is its SH preload");
@@ -5949,7 +6023,7 @@ fn the_sums_pass_records_after_the_flush_and_before_the_fluid_pass() {
     // descriptor or sample buffer: queue writes there land ahead of the
     // submission, and nothing there records a copy, clear or compute pass.
     let between = &scene[sums..fluid];
-    let reflection_source = include_str!("fluid_surface/reflection_pass.rs");
+    let reflection_source = REFLECTION_PASS_RS;
     let reflection_recorder = code_only(wgsl_fn(reflection_source, "record_fluid_reflection_pass"));
     let reflection_draws = code_only(wgsl_fn(reflection_source, "record_reflection_draws"));
     for (what, code) in [
@@ -6018,7 +6092,7 @@ fn the_sums_pass_owns_a_labelled_timing_pair() {
 // screen-space pass's gate: Low and the planar layer's plane dispatch too.
 #[test]
 fn the_sums_dispatch_reads_the_fluid_passs_own_reflecting_draws() {
-    let source = include_str!("fluid_surface.rs");
+    let source = FLUID_SURFACE_RS;
     let condition = code_only(wgsl_fn(source, "has_probe_term_draws"));
     assert!(
         condition.contains(
@@ -6131,25 +6205,43 @@ fn the_sums_ip_fences_hold() {
     assert!(!sums_code.contains("textureStore"));
     assert!(!sums_code.contains("texture_storage"));
 
-    // The capture's records: arrays sampled and copied into only, the share
-    // table uniform-only, every one written once at creation and never again.
-    let probes = code_only(production(include_str!("reflection_probe_resources.rs")));
+    // The capture's records: arrays sampled and copied into only. Each
+    // pool's tiles, table rows and map entries are written from the CPU
+    // alone, and only through `ProbePool::reside`'s writes (a slot's whole
+    // record on its install, a freed row and a cleared entry on eviction),
+    // never from a shader, a copy or a clear.
+    let pool = production(include_str!("reflection_probe_resources/pool.rs"));
+    let pool_code = code_only(pool);
     assert!(
-        probes
+        pool_code
             .contains("usage:wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::COPY_DST,")
     );
     for widened in ["STORAGE_BINDING", "RENDER_ATTACHMENT"] {
-        assert!(!probes.contains(widened), "a probe array gains {widened}");
+        assert!(
+            !pool_code.contains(widened),
+            "a probe array gains {widened}"
+        );
     }
-    assert!(probes.contains(
-        "label:Some(\"ReflectionProbeTable\"),contents:&pack_probe_table(section),\
-         usage:wgpu::BufferUsages::UNIFORM,"
-    ));
     assert_eq!(
-        probes.matches("TextureUsages::").count(),
+        pool_code.matches("TextureUsages::").count(),
         2,
         "one array usage"
     );
+    let writes: String = ["issue", "write_entry", "write_quarter"]
+        .iter()
+        .map(|function| code_only(wgsl_fn(pool, function)))
+        .collect();
+    for write in ["write_buffer(", "write_texture("] {
+        assert_eq!(
+            pool_code.matches(write).count(),
+            writes.matches(write).count(),
+            "the pool `{write}` outside its reside writes"
+        );
+    }
+    // The reside source is the record's tiles (the section, or a drain's
+    // read records), uploaded as stored.
+    assert!(code_only(wgsl_fn(pool, "reside")).contains("self.issue(queue,records,write);"));
+    let probes = code_only(production(include_str!("reflection_probe_resources.rs")));
     for write in [
         "write_buffer",
         "write_texture",
@@ -6160,8 +6252,11 @@ fn the_sums_ip_fences_hold() {
     ] {
         assert!(
             !probes.contains(write),
-            "the probe records `{write}` after creation"
+            "the probe records `{write}` directly"
         );
+        if write.starts_with("copy") || write.starts_with("clear") {
+            assert!(!pool_code.contains(write), "the pool `{write}`s");
+        }
     }
 
     // Of the shaders, only the fluid surface module, the sums pass and the
@@ -6195,7 +6290,11 @@ fn the_sums_ip_fences_hold() {
         .iter()
         .map(|entry| entry.binding)
         .collect();
-    assert_eq!(ssr_probe_group, [0, 2]);
+    assert_eq!(
+        ssr_probe_group,
+        [0, 2, 5],
+        "window, table and water slot map"
+    );
     // No other renderer source reaches the sums: of all production code,
     // only the fluid pass's group 4 binds them and only the sums pass
     // dispatches over them, from the frame's one site.
@@ -6208,9 +6307,9 @@ fn the_sums_ip_fences_hold() {
          usage:wgpu::BufferUsages::VERTEX,"
     ));
     let renderer_sources = [
-        include_str!("fluid_surface.rs"),
+        FLUID_SURFACE_RS,
         include_str!("fluid_surface/install.rs"),
-        include_str!("fluid_surface/reflection_pass.rs"),
+        REFLECTION_PASS_RS,
         include_str!("fluid_surface/planar_routing.rs"),
         include_str!("reflection_probe_sums.rs"),
         include_str!("renderer_fluid_frame.rs"),
@@ -6310,11 +6409,15 @@ fn the_sums_pass_light_evaluation_reads_no_promotion_mask_or_sh() {
             struct_member_offsets(&fluid_module, shared),
             "{shared}"
         );
-        assert_eq!(
-            struct_span(&sums_module, shared),
-            struct_span(&fluid_module, shared),
-            "{shared}"
-        );
+        // The sums pass reads either pool, so its table and sums end in
+        // runtime-sized arrays; water's uniforms fix theirs at the ceiling.
+        if !matches!(shared, "FluidProbeTable" | "FluidProbeSums") {
+            assert_eq!(
+                struct_span(&sums_module, shared),
+                struct_span(&fluid_module, shared),
+                "{shared}"
+            );
+        }
     }
 }
 
@@ -6328,7 +6431,7 @@ fn the_sums_pass_and_blend_wgsl_match_the_cpu_references() {
         FLUID_PROBE_SUM_STRIDE, FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_SUMS_WORKGROUP_WIDTH,
         FLUID_REFLECTION_CHANGE_CEILING,
     };
-    let cpu = include_str!("../../../render-cpu/src/fluid_surface/reflection.rs");
+    let cpu = CPU_REFLECTION_RS;
     let pinned: [(&str, &str, &str, &str, &str); 3] = [
         (
             SUMS_WGSL,
@@ -6418,12 +6521,23 @@ fn the_sums_pass_and_blend_wgsl_match_the_cpu_references() {
             "CPU `{cpu_name}` drifted"
         );
     }
-    // The entry writes every lobe of every installed probe, probe-major, the
-    // fourth lane 0 (`pack_probe_sums`), and nothing past the probe count.
+    // The entry writes every lobe of every resident slot, slot-major, the
+    // fourth lane 0 (`pack_probe_sums`), and nothing for a free slot
+    // (`FluidProbeGpu::free`'s row) or past the pool's slot count.
     let main = code_only(wgsl_fn(SUMS_WGSL, "fluid_reflection_sums_main"));
     assert!(
-        main.contains("letprobe=id.x;ifprobe>=fluid_probes.tile.z{return;}"),
+        main.contains(
+            "letprobe=id.x;ifprobe>=fluid_probes.tile.z||probe>=arrayLength(&fluid_probes.probes)\
+             ||fluid_probes.probes[probe].slot==FLUID_REFLECTION_FREE_SLOT{return;}"
+        ),
         "{main}"
+    );
+    assert!(main.contains("FLUID_REFLECTION_FREE_SLOT"));
+    assert!(code_only(SUMS_WGSL).contains("constFLUID_REFLECTION_FREE_SLOT:u32=0xFFFFFFFFu;"));
+    assert_eq!(
+        postretro_render_cpu::fluid_surface::reflection::FluidProbeGpu::free().slot,
+        0xFFFF_FFFF,
+        "a free row's layer word"
     );
     assert!(
         main.contains("letbase=probe*FLUID_REFLECTION_LOBES;"),
@@ -6462,12 +6576,24 @@ fn the_sums_pass_and_blend_wgsl_match_the_cpu_references() {
         FLUID_REFLECTION_CHANGE_CEILING
     );
     assert!(!code_only(FLUID_WGSL).contains("FLUID_REFLECTION_CHANGE_CEILING"));
+    // Water's uniforms fix their arrays at the water ceiling, the literals
+    // pinned to the constant; the sums pass reads either pool through
+    // runtime-sized storage arrays.
     let lobes_len = FLUID_PROBE_SUMS_BYTES / FLUID_PROBE_SUM_STRIDE;
-    for shader in [SUMS_WGSL, FLUID_WGSL] {
-        assert!(code_only(shader).contains(&format!(
-            "structFluidProbeSums{{lobes:array<vec4<f32>,{lobes_len}>,}};"
-        )));
-    }
+    assert_eq!(
+        lobes_len,
+        postretro_level_format::reflection_probes::WATER_PROBE_CEILING
+            * REFLECTION_PROBE_LOBE_COUNT
+    );
+    assert!(code_only(FLUID_WGSL).contains(&format!(
+        "structFluidProbeSums{{lobes:array<vec4<f32>,{lobes_len}>,}};"
+    )));
+    assert!(code_only(FLUID_WGSL).contains(&format!(
+        "probes:array<FluidProbe,{}>,",
+        postretro_level_format::reflection_probes::WATER_PROBE_CEILING
+    )));
+    assert!(code_only(SUMS_WGSL).contains("structFluidProbeSums{lobes:array<vec4<f32>>,};"));
+    assert!(code_only(SUMS_WGSL).contains("probes:array<FluidProbe>,"));
 }
 
 // Acceptance row 11: the sums pipeline builds at full init only; the sums and
@@ -6563,27 +6689,31 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
         }
     }
 
-    // The sums buffer and the sums pass's group: created in the probe
-    // records' one constructor body, which the level's probe build alone
-    // calls for real probes and the fluid install alone calls for dummies.
-    let probes = production(include_str!("reflection_probe_resources.rs"));
-    let probes_code = code_only(probes);
-    let create = code_only(wgsl_fn(probes, "create"));
-    for label in [
-        "label:Some(\"ReflectionProbeSums\"),",
-        "label:Some(\"ReflectionProbeSumsPassBindGroup\"),",
-    ] {
-        assert_eq!(probes_code.matches(label).count(), 1, "{label}");
+    // Each pool's sums buffer and the sums pass's group over it: created in
+    // the pool's one constructor body, which the level's probe build calls
+    // for real pools and the fluid install's dummies call with no group.
+    let pool = production(include_str!("reflection_probe_resources/pool.rs"));
+    let create = code_only(wgsl_fn(pool, "new"));
+    for label in ["label:Some(labels.sums),", "label:Some(labels.sums_group),"] {
+        assert_eq!(code_only(pool).matches(label).count(), 1, "{label}");
         assert!(create.contains(label), "{label}");
     }
-    assert_eq!(probes_code.matches("Self::create(").count(), 2);
+    assert!(create.contains("letsums_group=sums_layout.filter(|_|slots>0)"));
+    let probes = production(include_str!("reflection_probe_resources.rs"));
+    let probes_code = code_only(probes);
+    assert_eq!(probes_code.matches("ProbePool::new(").count(), 3);
     assert!(code_only(wgsl_fn(probes, "build")).contains(
-        "letprobes=ReflectionProbeResources::new(device,queue,section,&self.sums_layout);"
+        "ReflectionProbeStreamingMode::AllResident=>{ReflectionProbeResources::all_resident(\
+         device,queue,section,&self.sums_layout)}"
+    ));
+    assert!(code_only(wgsl_fn(probes, "build")).contains(
+        "ReflectionProbeResources::stream_pools(device,queue,section,&self.sums_layout)"
     ));
     assert!(code_only(wgsl_fn(probes, "build")).starts_with(
         "fnbuild(&self,device:&GpuDevice,\
-         queue:&dyncrate::render::queue_writes::QueueWrites,\
-         section:Option<&ReflectionProbesSection>,)->Option<ReflectionProbeResources>{\
+         queue:&dynQueueWrites,\
+         section:Option<&ReflectionProbesSection>,mode:ReflectionProbeStreamingMode,)\
+         ->Option<ReflectionProbeResources>{\
          letsection=level_probe_section(section)?;"
     ));
     let install = production(include_str!("fluid_surface/install.rs"));
@@ -6593,7 +6723,9 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
     );
     for (file, source) in production_renderer_sources() {
         let code = code_only(&source);
-        let real = code.matches("ReflectionProbeResources::new(").count();
+        let real = code
+            .matches("ReflectionProbeResources::all_resident(")
+            .count();
         let dummies = code.matches("ReflectionProbeResources::dummies(").count();
         let builds = code.matches(".level_layout().build(").count()
             + code.matches(".reflection_probes.build(").count();
@@ -6609,7 +6741,7 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
         );
         // The level's probe build: the set build and the oracle's install.
         let expected_builds =
-            usize::from(file == "render/level_build.rs" || file == "render/fluid_surface.rs");
+            usize::from(file == "render/level_build.rs" || file == "render/fluid_surface/api.rs");
         assert_eq!(builds, expected_builds, "{file} builds a level's probes");
     }
     assert!(
@@ -6619,22 +6751,18 @@ fn the_sums_live_with_the_level_and_their_pipeline_builds_at_full_init() {
         ))
         .contains(
             "set.reflection_probes=context.reflection_probes.build(&upload.device,\
-                 &upload.writes,extras.reflection_probes"
+                 &upload.writes,extras.reflection_probes,extras.reflection_probe_mode,"
         )
     );
     assert!(
-        code_only(wgsl_fn(
-            include_str!("fluid_surface.rs"),
-            "install_fluid_surfaces"
-        ))
-        .contains(
+        code_only(wgsl_fn(FLUID_SURFACE_RS, "install_fluid_surfaces_in_mode")).contains(
             "level.reflection_probes=full.reflection_probe_sums.level_layout().build(device,\
-             queue.raw(),reflection_probes"
+             queue.raw(),reflection_probes,probe_mode,"
         )
     );
     // The fluid pass's own state names no sums pass, buffer or group, and
     // the fluid install holds only its dummies.
-    let fluid_code = code_only(production(include_str!("fluid_surface.rs")));
+    let fluid_code = code_only(production(FLUID_SURFACE_RS));
     let pass_struct = {
         let start = fluid_code
             .find("pub(crate)structFluidSurfacePass{")

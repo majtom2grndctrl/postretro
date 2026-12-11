@@ -75,6 +75,17 @@ impl CellResidencySetSection {
         !self.entries.is_empty()
     }
 
+    /// Whether this id 51 can drive per-camera-cell fits for a level of
+    /// `cell_count` runtime cells: one set per cell, at least one cell, and at
+    /// least one camera cell's set baked. A level without it keeps its
+    /// level-wide fallbacks: the reflection-probe level cap and all-resident
+    /// probes (`resource_management.md` §5.3).
+    pub fn is_usable(&self, cell_count: usize) -> bool {
+        self.camera_cell_count() == cell_count
+            && self.camera_cell_count() > 0
+            && self.has_camera_sets()
+    }
+
     /// The camera cell's entries, sorted by (lead, cell id). Entries with
     /// lead <= L form its mandatory set at lead L. Empty past the table.
     pub fn entries_for(&self, camera_cell: usize) -> &[ResidencyEntry] {
@@ -289,6 +300,29 @@ mod tests {
         fn coded(&self) -> Vec<u8> {
             self.to_bytes(BlockCodec::Zstd)
         }
+    }
+
+    #[test]
+    fn residency_set_is_usable_only_with_a_set_per_cell_and_a_camera_set() {
+        let section = sample();
+        assert!(section.is_usable(3));
+        // A set table for another level's cells.
+        assert!(!section.is_usable(2));
+        assert!(!section.is_usable(4));
+        // Every cell solid or exterior: ranges, but no camera cell's set.
+        let no_sets = CellResidencySetSection {
+            max_lead: 32 * 1024,
+            offsets: vec![0, 0, 0, 0],
+            entries: Vec::new(),
+        };
+        assert!(!no_sets.is_usable(3));
+        // No cells at all.
+        let empty = CellResidencySetSection {
+            max_lead: 0,
+            offsets: vec![0],
+            entries: Vec::new(),
+        };
+        assert!(!empty.is_usable(0));
     }
 
     #[test]

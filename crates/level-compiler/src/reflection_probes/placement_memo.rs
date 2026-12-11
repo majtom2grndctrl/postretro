@@ -7,7 +7,7 @@ use glam::DVec3;
 
 use super::ReflectionProbeInputs;
 use super::facing::Facing;
-use super::placement::{PlacedProbe, ReflectorFace, ReflectorSource};
+use super::placement::{PlacedProbe, ProbeLimit, ReflectorFace, ReflectorSource};
 use super::placement_log::{self, PlacementLog, PlacementWarning};
 use super::plane_basis::PlaneBasis;
 use crate::cache::{CacheKey, StageCache};
@@ -27,7 +27,10 @@ pub(super) const PLACEMENT_STAGE: &str = "reflection_probe_placement";
 /// v3: id 52 folds as its build-wide digest, not its serialised bytes.
 /// v4: capture points sum over faces in content order, each polygon from
 /// its least corner, so a re-save that renumbers faces moves none.
-pub(super) const PLACEMENT_VERSION: u32 = 4;
+/// v5: the limit folds as the level cap or the per-cell fit's inputs (the
+/// reflection distance, both ceilings, id 51, the widened pins and the
+/// cells' bounds, flags and face ranges), which drops within each class.
+pub(super) const PLACEMENT_VERSION: u32 = 5;
 
 /// Entry magic, ahead of the probes.
 const MAGIC: &[u8; 4] = b"RPP1";
@@ -97,19 +100,30 @@ pub(super) fn placement_geometry(geometry: &GeometryDigests) -> blake3::Hasher {
 /// with the BVH primitives and id 52 ([`placement_prefix`]), then
 /// the authored boxes, the glossy world faces (their geometry, texture keys,
 /// `.prm` and the gate already decided them), the compiler BSP and its
-/// exterior leaves (the capture-point classifier) and the cap.
+/// exterior leaves (the capture-point classifier) and the `limit`. No
+/// per-probe capture key folds the limit, so a new limit captures only the
+/// probes it newly keeps.
 pub(super) fn placement_key(
     scene: &blake3::Hasher,
     authored: &[MapReflectionVolume],
     world_faces: &[ReflectorFace],
     tree: &BspTree,
     exterior_leaves: &HashSet<usize>,
-    cap: usize,
+    limit: &ProbeLimit<'_>,
 ) -> CacheKey {
     let mut hasher = blake3::Hasher::new();
     hasher.update(scene.finalize().as_bytes());
     hasher.update(&crate::ray_traversal::TRACER_EPOCH.to_le_bytes());
-    hasher.update(&(cap as u64).to_le_bytes());
+    match limit {
+        ProbeLimit::LevelCap(cap) => {
+            hasher.update(&[0]);
+            hasher.update(&(*cap as u64).to_le_bytes());
+        }
+        ProbeLimit::CellFit(fit) => {
+            hasher.update(&[1]);
+            fit.fold_key(&mut hasher);
+        }
+    }
     hasher.update(&(authored.len() as u64).to_le_bytes());
     for volume in authored {
         hasher.update(&volume.source_entity.to_le_bytes());

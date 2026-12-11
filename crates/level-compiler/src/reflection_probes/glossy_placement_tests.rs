@@ -1,4 +1,4 @@
-// Glossy floor placement behind `--glossy-reflections`: the gate, derived floor probes and their self-transparent capture.
+// Glossy floor placement, on unless `--no-glossy-reflections`: the gate, derived floor probes and their self-transparent capture.
 // See: context/lib/resource_management.md §5.4 · testing_guide.md §3
 
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ use postretro_render_cpu::fluid_surface::reflection_search::{
 use postretro_test_log_capture::LogCapture;
 
 use super::reflection_probes_test_fixtures::{GeometryBuilder, rect};
-use super::tests::{Extras, LitFloorRoom, pool, uniform_block, with_inputs};
+use super::tests::{Extras, LitFloorRoom, pool, probe_class, uniform_block, with_inputs};
 use super::*;
 use crate::bc6h::f16_bits_to_f32;
 
@@ -174,10 +174,11 @@ fn shadow_reads(
     let record = &section.probes[layer];
     let capture = Vec3::from(record.capture_point);
     let (box_min, box_max) = (Vec3::from(record.box_min), Vec3::from(record.box_max));
-    let dimension = section.tile_dimension;
+    let (class, index) = probe_class(section, layer);
+    let dimension = section.class_tiles(class).tile_dimension;
     let tile = [dimension, section.tile_border];
     let texels: Vec<f32> = section
-        .distance_tile(layer)
+        .distance_tile(class, index)
         .as_chunks::<2>()
         .0
         .iter()
@@ -430,7 +431,7 @@ fn a_glossy_world_probe_never_takes_a_water_probe_slot_at_the_cap() {
                     governor: control.governor(),
                     log: &super::placement_log::PlacementLog::default(),
                 },
-                cap,
+                &super::placement::ProbeLimit::LevelCap(cap),
             )
             .unwrap()
         };

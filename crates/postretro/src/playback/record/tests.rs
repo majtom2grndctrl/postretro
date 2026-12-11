@@ -306,10 +306,11 @@ fn playback_row_drain_columns_carry_admission_cold_growth_and_late_counts() {
         mask_pool_growths: 0,
     };
     let warm = RowDrain::new(
-        DrainAdmission {
-            sh: admission(2, 4_096),
-            lightmap: admission(3, 65_536),
-        },
+        crate::streaming::request::PerResource([
+            admission(2, 4_096),
+            admission(3, 65_536),
+            Default::default(),
+        ]),
         before,
         before,
         (Some(4), Some(0)),
@@ -415,10 +416,11 @@ fn playback_record_fills_its_rows_without_allocating() {
     record.set_timing(true, GpuTimingSupport::Enabled);
     let mut timer = CpuFrameTimer::new(TimingGate::ON);
     committed_frame(&mut timer, 1);
-    let drain_admission = DrainAdmission {
-        sh: admission(1, 1_024),
-        lightmap: admission(2, 8_192),
-    };
+    let drain_admission: DrainAdmission = crate::streaming::request::PerResource([
+        admission(1, 1_024),
+        admission(2, 8_192),
+        Default::default(),
+    ]);
     let counters = PlaybackDrainCounters::default();
 
     let control = AllocSnapshot::arm();

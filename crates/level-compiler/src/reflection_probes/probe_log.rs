@@ -61,10 +61,12 @@ pub(super) fn log_probes(section: &ReflectionProbesSection, reports: &[ShareRepo
         }
     }
     log::info!(
-        "[ReflectionProbes] {} probe(s), {} binding(s), {} tile byte(s)",
+        "[ReflectionProbes] {} probe(s), {} binding(s), {} water tile byte(s), {} world tile \
+         byte(s)",
         section.probes.len(),
         section.fluid_bindings.len() + section.world_bindings.len(),
-        section.tiles.len()
+        section.water.colour.len() + section.water.distances.len(),
+        section.world.colour.len() + section.world.distances.len(),
     );
 }
 

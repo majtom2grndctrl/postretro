@@ -11,7 +11,8 @@ pub use postretro_level_format::glossy_opt_in::{
 };
 
 use crate::fluid_surface::reflection::{
-    FLUID_REFLECTIVITY_MAX, reflection_fresnel, reflection_mirror, reflection_ratio_from_sums,
+    FLUID_REFLECTIVITY_MAX, FluidProbeTableHeader, reflection_fresnel, reflection_mirror,
+    reflection_ratio_from_sums,
 };
 use crate::fluid_surface::reflection_hemisphere::reflection_above_hemisphere;
 use crate::fluid_surface::reflection_search_about::reflection_search_about;
@@ -143,6 +144,50 @@ pub fn glossy_probe_term(
         colour(search.lookup) * reflection_ratio_from_sums(sums, search.lookup),
         search.weight,
     )
+}
+
+/// The narrowest fade band the reflection distance divides by: a band of no
+/// width (a hand-built section at distance 0) is a step at the distance.
+pub const GLOSSY_REFLECTION_BAND_EPSILON: f32 = 1.0e-6;
+
+/// The reflection distance's weight at a glossy fragment `camera_distance`
+/// metres from the camera: 1 up to `fade_start`, falling by a smoothstep to
+/// exactly 0 at `reflection_distance`, and 0 past it. Both band ends are flat,
+/// so neither edge of the band shows as a kink while walking. It reads the
+/// camera-to-fragment distance alone: no view or ray direction, Fresnel,
+/// capture-shadow weight, distance tile or probe colour, and it applies
+/// whether or not the face's probe is resident. A weight, never a choice of
+/// technique. Mirrors `glossy_overlay.wgsl`'s
+/// `glossy_reflection_distance_fade`.
+pub fn glossy_reflection_distance_fade(
+    camera_distance: f32,
+    reflection_distance: f32,
+    fade_start: f32,
+) -> f32 {
+    let t = ((camera_distance - fade_start)
+        / (reflection_distance - fade_start).max(GLOSSY_REFLECTION_BAND_EPSILON))
+    .clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// The weight on a glossy fragment's whole reflection stack, the probe term
+/// and the floor layer together: its probe's install fade (the vertex
+/// stage's `reflection_probe_fade`) times the reflection distance's fade from
+/// the world table's header. It multiplies F, so neither layer pops in on an
+/// install or crosses the distance alone. Mirrors `glossy_overlay.wgsl`'s
+/// `glossy_overlay_stack`.
+pub fn glossy_stack_weight(
+    probe_fade: f32,
+    camera: Vec3,
+    fragment: Vec3,
+    header: &FluidProbeTableHeader,
+) -> f32 {
+    probe_fade
+        * glossy_reflection_distance_fade(
+            camera.distance(fragment),
+            header.reflection_distance,
+            header.reflection_fade_start,
+        )
 }
 
 #[cfg(test)]

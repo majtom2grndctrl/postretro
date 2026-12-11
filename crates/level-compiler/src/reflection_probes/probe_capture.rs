@@ -1,12 +1,7 @@
 // Reflection-probe section capture: every probe's tiles and light share, served from its entry, re-shaded from its records or traced row-parallel, assembled into id 54.
 // See: context/lib/resource_management.md §5.2 · build_pipeline.md §PRL section IDs (id 54)
 
-use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
-use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1, REFLECTION_PROBE_TILE_BORDER, ReflectionProbeRecord,
-    ReflectionProbesSection, reflection_probe_colour_chain_bytes,
-    reflection_probe_distance_tile_bytes,
-};
+use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
@@ -15,15 +10,14 @@ use crate::bake_control::BakeControl;
 
 use super::capture::{OutcomeSource, RowCapture, Traced, capture_row_with, encode_distance_tile};
 use super::capture_exclusion::ProbeExclusion;
-use super::placement::{PlacedProbe, fluid_bindings, world_bindings};
-#[cfg(test)]
-use super::prefilter::colour_mip_count;
+use super::placement::PlacedProbe;
 use super::prefilter::encode_colour_chain_timed;
 use super::probe_cache::{Lookup, ProbeCache, Served};
 use super::probe_records::{
     CaptureWhy, Judgement, Plan, ProbeRecordSet, ProbeResolver, ProbeWork, Recorded, RecordedProbe,
     Recording, RowRecords, RowWork, Stamp, judge_row, rays_per_row,
 };
+use super::section_assembly::{SectionAssembly, probe_colour_mip_count};
 use super::shading::CaptureScene;
 use super::share::{ProbeShares, ShareHemisphere, ShareReport, ShareSums};
 use super::tile::ProbeTile;
@@ -49,17 +43,8 @@ pub(super) fn capture_section(
         .zip(excluded)
         .map(|(probe, excluded)| ProbeExclusion::new(&scene.tracer, scene.brushes, excluded, probe))
         .collect();
-    let mip_count = colour_mip_count(probes, scene.tile);
-    capture_probes(
-        scene,
-        probes,
-        &exclusions,
-        references,
-        None,
-        mip_count,
-        control,
-    )
-    .map(|captured| (captured.section, captured.reports))
+    capture_probes(scene, probes, &exclusions, references, None, control)
+        .map(|captured| (captured.section, captured.reports))
 }
 
 /// Where a capture's time went, each phase summed over every worker that
@@ -154,7 +139,9 @@ enum Slot {
 
 /// Capture every probe's colour and distance tiles and light share, each
 /// probe's primary rays under its exclusion (one per probe): served from
-/// its cache entry, re-shaded from its records, or traced whole.
+/// its cache entry, re-shaded from its records, or traced whole. Each probe
+/// carries the colour mips its classes read ([`probe_colour_mip_count`]),
+/// and the section slices them into its water and world-face classes.
 ///
 /// Probes run a window at a time, the window as wide as the governor's
 /// permits: within it each probe is keyed and planned, served on a hit;
@@ -174,7 +161,6 @@ pub(super) fn capture_probes(
     exclusions: &[ProbeExclusion<'_>],
     references: &[[f32; 3]],
     cache: Option<&ProbeCache<'_>>,
-    mip_count: u32,
     control: &BakeControl,
 ) -> anyhow::Result<CapturedSection> {
     anyhow::ensure!(
@@ -184,24 +170,7 @@ pub(super) fn capture_probes(
         probes.len()
     );
     let tile = scene.tile;
-    // Sized exactly up front, so growing them never holds two copies.
-    let mut colour = Vec::with_capacity(
-        probes.len()
-            * reflection_probe_colour_chain_bytes(
-                IRRADIANCE_FORMAT_BC6H,
-                tile.dimension(),
-                mip_count,
-            )
-            .expect("an authored tile carries its full chain"),
-    );
-    let mut distances = Vec::with_capacity(
-        probes.len()
-            * reflection_probe_distance_tile_bytes(
-                REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-                tile.dimension(),
-            )
-            .expect("the f16 inverse-L1 format is known"),
-    );
+    let mut assembly = SectionAssembly::new(probes, tile);
     let mut shares = Vec::with_capacity(probes.len());
     let mut times = CapturePhaseTimes::default();
     let mut work_done = Vec::with_capacity(probes.len());
@@ -234,7 +203,7 @@ pub(super) fn capture_probes(
         )?;
         times.judge += judge_time;
         let captured = capture_window(
-            scene, probes, exclusions, &works, references, control, mip_count, cache,
+            scene, probes, exclusions, &works, references, control, cache,
         )?;
         if let Some(cache) = cache {
             works.par_iter().zip(&captured).for_each(|(work, probe)| {
@@ -252,11 +221,10 @@ pub(super) fn capture_probes(
             });
         }
         let mut captured = captured.into_iter();
-        for slot in slots {
+        for (index, slot) in (start..).zip(slots) {
             match slot {
                 Slot::Served(served, work) => {
-                    colour.extend(served.colour);
-                    distances.extend(served.distance);
+                    assembly.push(&probes[index], &served.colour, &served.distance);
                     shares.push(served.share);
                     work_done.push(work);
                     #[cfg(test)]
@@ -264,8 +232,7 @@ pub(super) fn capture_probes(
                 }
                 Slot::Shaded => {
                     let probe = captured.next().expect("one capture per shaded probe");
-                    colour.extend(probe.colour);
-                    distances.extend(probe.distance);
+                    assembly.push(&probes[index], &probe.colour, &probe.distance);
                     shares.push(probe.share);
                     work_done.push(probe.work);
                     times.capture += probe.times.capture;
@@ -286,31 +253,7 @@ pub(super) fn capture_probes(
         cache.finish();
     }
 
-    let section = ReflectionProbesSection {
-        tile_dimension: tile.dimension(),
-        tile_border: REFLECTION_PROBE_TILE_BORDER,
-        atlas_format: IRRADIANCE_FORMAT_BC6H,
-        // The full prefiltered chain when a world face binds, else mip 0.
-        colour_mip_count: mip_count,
-        probes: probes
-            .iter()
-            .zip(&shares)
-            .enumerate()
-            .map(|(layer, (probe, share))| ReflectionProbeRecord {
-                source_entity: probe.source_entity,
-                box_min: probe.box_min,
-                box_max: probe.box_max,
-                capture_point: probe.capture_point,
-                layer: layer as u32,
-                lights: share.entries,
-            })
-            .collect(),
-        fluid_bindings: fluid_bindings(probes),
-        world_bindings: world_bindings(probes),
-        tiles: colour,
-        distance_format: REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
-        distances,
-    };
+    let section = assembly.finish(probes, &shares);
     Ok(CapturedSection {
         section,
         reports: shares.iter().map(|share| share.report).collect(),
@@ -480,7 +423,6 @@ fn capture_window(
     works: &[Work],
     references: &[[f32; 3]],
     control: &BakeControl,
-    mip_count: u32,
     cache: Option<&ProbeCache<'_>>,
 ) -> anyhow::Result<Vec<EncodedProbe>> {
     let interior = scene.tile.interior();
@@ -556,8 +498,11 @@ fn capture_window(
             let _permit = control.governor().enter();
             let texels: Vec<&[glam::Vec3]> =
                 rows.iter().map(|(row, ..)| row.texels.as_slice()).collect();
-            let (colour, chain) =
-                encode_colour_chain_timed(&texels, mip_count, ShareHemisphere::of(&probe.facing));
+            let (colour, chain) = encode_colour_chain_timed(
+                &texels,
+                probe_colour_mip_count(probe, scene.tile),
+                ShareHemisphere::of(&probe.facing),
+            );
             let started = Instant::now();
             let distance_rows: Vec<&[f32]> = rows
                 .iter()

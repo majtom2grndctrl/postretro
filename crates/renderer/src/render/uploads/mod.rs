@@ -268,17 +268,49 @@ impl UploadQueue {
         rows_per_image: u32,
         extent: wgpu::Extent3d,
     ) {
+        self.write_texture_mip(
+            target,
+            0,
+            origin,
+            data,
+            bytes_per_row,
+            rows_per_image,
+            extent,
+        );
+    }
+
+    /// [`Self::write_texture`] into mip `mip_level`.
+    #[track_caller]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_texture_mip(
+        &self,
+        target: &wgpu::Texture,
+        mip_level: u32,
+        origin: wgpu::Origin3d,
+        data: &[u8],
+        bytes_per_row: u32,
+        rows_per_image: u32,
+        extent: wgpu::Extent3d,
+    ) {
         if self.enabled.get() {
             self.batch
                 .borrow_mut()
-                .write_texture(target, origin, data, bytes_per_row, rows_per_image, extent)
+                .write_texture_mip(
+                    target,
+                    mip_level,
+                    origin,
+                    data,
+                    bytes_per_row,
+                    rows_per_image,
+                    extent,
+                )
                 .unwrap_or_else(|error| panic!("{error}"));
             self.count_write(Location::caller(), false, data.is_empty());
         } else {
             self.raw.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: target,
-                    mip_level: 0,
+                    mip_level,
                     origin,
                     aspect: wgpu::TextureAspect::All,
                 },

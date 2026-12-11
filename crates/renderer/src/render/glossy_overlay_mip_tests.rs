@@ -109,27 +109,34 @@ fn the_shaders_exponent_mip_function_is_the_pinned_reference() {
 
 // Shader half: the overlay reads the two mips the function selects,
 // each at its own tile's UV and level, blended as render-cpu
-// `reflection_probe_mip_colour` does; the probe's layer and the colour mip
-// count (the installed array's own) and the tile dimension (the probe
-// table's, the section's own) are its only other inputs.
+// `reflection_probe_mip_colour` does; the probe's slot and the colour mip
+// count (the installed array's own), the tile dimension and the authored mip
+// the class's mip 0 holds (the probe table's, the section's own) are its only
+// other inputs. The selection runs at the authored α₀ and chain length and
+// reads `first` mips lower.
 #[test]
 fn the_overlay_reads_each_selected_mip_at_its_own_uv() {
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_probe_colour")),
-        "fnglossy_overlay_probe_colour(direction:vec3<f32>,layer:u32,exponent:f32)->vec3<f32>{\
+        "fnglossy_overlay_probe_colour(direction:vec3<f32>,slot:u32,exponent:f32)->vec3<f32>{\
          letcount=textureNumLevels(fluid_probe_array);\
+         letfirst=fluid_probes.tile.w;\
          letmip=reflection_probe_exponent_mip(exponent,\
-         reflection_probe_mip0_texel_angle(fluid_probes.tile.x),count);\
+         reflection_probe_mip0_texel_angle(fluid_probes.tile.x<<first),count+first)\
+         -f32(first);\
          letlower=u32(mip);\
          letupper=min(lower+1u,count-1u);\
-         returnmix(glossy_overlay_probe_mip(direction,layer,lower),\
-         glossy_overlay_probe_mip(direction,layer,upper),mip-f32(lower));}"
+         returnmix(glossy_overlay_probe_mip(direction,slot,lower),\
+         glossy_overlay_probe_mip(direction,slot,upper),mip-f32(lower));}"
     );
     assert_eq!(
         squashed(wgsl_function(OVERLAY_WGSL, "glossy_overlay_probe_mip")),
-        "fnglossy_overlay_probe_mip(direction:vec3<f32>,layer:u32,mip:u32)->vec3<f32>{\
-         letuv=fluid_reflection_tile_uv(direction,fluid_probes.tile.x>>mip,fluid_probes.tile.y);\
-         returntextureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,f32(mip)).rgb;}"
+        "fnglossy_overlay_probe_mip(direction:vec3<f32>,slot:u32,mip:u32)->vec3<f32>{\
+         letedge=fluid_probes.tile.x>>mip;\
+         letuv=glossy_probe_slot_uv(fluid_reflection_tile_uv(direction,edge,fluid_probes.tile.y),\
+         edge,slot);\
+         returntextureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,\
+         glossy_probe_slot_layer(slot),f32(mip)).rgb;}"
     );
     // The overlay's only colour-array reads are these.
     let code = squashed(OVERLAY_WGSL);
@@ -151,7 +158,7 @@ fn water_samples_colour_mip_zero_only() {
         "fluid_reflection_sample",
     ));
     assert!(water.contains(
-        "letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,layer,0.0).rgb;"
+        "letcapture=textureSampleLevel(fluid_probe_array,sh_atlas_sampler,uv,slot,0.0).rgb;"
     ));
     for (name, source) in shaders() {
         if name == "glossy_overlay.wgsl" {
@@ -181,37 +188,55 @@ fn water_samples_colour_mip_zero_only() {
             );
         }
     }
-    let fluid = include_str!("fluid_surface.rs");
+    let fluid = concat!(
+        include_str!("fluid_surface/pipeline.rs"),
+        include_str!("fluid_surface/api.rs"),
+        include_str!("fluid_surface.rs"),
+    );
     assert!(!fluid.contains("reflection_probe_blur.wgsl"));
 }
 
-// Source half: every colour mip uploads once, at install, from id 54;
-// the probe arrays are created in one place, sampled only, and never a
-// render attachment, storage texture or copy destination after their upload.
+// Source half: every colour mip of a probe uploads on its slot's install,
+// from id 54, as stored; the probe arrays are created in one place, sampled
+// only, and never a render attachment, storage texture or copy destination
+// of anything but a slot's install.
 #[test]
 fn no_pass_writes_the_probe_arrays_after_install() {
-    let resources = include_str!("reflection_probe_resources.rs");
-    let code = squashed(resources);
+    let pool = include_str!("reflection_probe_resources/pool.rs");
+    let code = squashed(pool);
     assert!(
         code.contains("usage:wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::COPY_DST,"),
-        "the arrays are sampled and filled once"
+        "the arrays are sampled and filled by installs alone"
     );
     for forbidden in [
         "RENDER_ATTACHMENT",
         "STORAGE_BINDING",
-        "write_texture",
         "copy_texture_to_texture",
         "copy_buffer_to_texture",
         "StorageTexture",
     ] {
+        assert!(!code.contains(forbidden), "pool.rs: {forbidden}");
+    }
+    assert_eq!(
+        code.matches("write_texture(").count(),
+        1,
+        "one array write, a slot's tile at one mip"
+    );
+    assert!(squashed(wgsl_function(pool, "write_quarter")).contains("queue.write_texture("));
+    // A slot's install writes every mip of its colour chain, then its
+    // distance tile, each as stored: the record's chain (from id 54, or a
+    // drain's read of it) cut at mip boundaries, never re-encoded.
+    let tiles = squashed(wgsl_function(pool, "write_tiles"));
+    assert!(tiles.contains("letchain=records.colour_chain(self.class,probe);"));
+    assert!(tiles.contains("formipin0..self.colour_mip_count{"));
+    assert!(tiles.contains("letdata=&chain[start..start+len];"));
+    assert!(tiles.contains("records.distance(self.class,probe)"));
+    for forbidden in ["write_texture", "copy_texture_to", "copy_buffer_to_texture"] {
         assert!(
-            !code.contains(forbidden),
+            !squashed(include_str!("reflection_probe_resources.rs")).contains(forbidden),
             "reflection_probe_resources.rs: {forbidden}"
         );
     }
-    // Uploaded whole, every mip of every layer, from the section's tiles.
-    assert!(code.contains("section.colour_mip_count,"));
-    assert!(code.contains("wgpu::util::TextureDataOrder::LayerMajor,&section.tiles,"));
     // The arrays bind as sampled textures in every layout that reads them.
     for (file, source) in [
         (

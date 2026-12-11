@@ -9,10 +9,11 @@ pub use postretro_level_format::reflection_probes::{
 };
 
 use crate::fluid_surface::reflection::reflection_tile_uv;
+use crate::reflection_probe_pool::snapped_tile_texel;
 
 /// The two colour mips a texel reads and the blend between them: `lower`
-/// at weight 1 − `blend`, `upper` at `blend`. Mirrors
-/// `glossy_overlay_probe_colour`'s selection.
+/// at weight 1 − `blend`, `upper` at `blend`, both levels of the class's own
+/// chain. Mirrors `glossy_overlay_probe_colour`'s selection.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ReflectionProbeMips {
     pub lower: u32,
@@ -20,21 +21,26 @@ pub struct ReflectionProbeMips {
     pub blend: f32,
 }
 
-/// The mips a texel of `exponent` reads from a `colour_mip_count`-mip chain
-/// (at least 1) of `tile_dimension` tiles: the exponent → mip function's
-/// value at that tile's α₀, its floor and the next mip, capped at the last.
-/// Both inputs are the section's own, as the overlay reads them from the
+/// The mips a texel of `exponent` reads from a class's `colour_mip_count`-mip
+/// chain (at least 1) of `tile_dimension` tiles whose mip 0 is the authored
+/// chain's mip `first_mip`: the exponent → mip function's value against the
+/// authored mip 0's α₀ (the class edge doubled `first_mip` times) over the
+/// authored chain, less `first_mip`, its floor and the next mip, capped at the
+/// last. The minimum blur is at least `first_mip`, so no level falls below 0.
+/// Every input is the section's own, as the overlay reads them from the
 /// installed array and probe table.
 pub fn reflection_probe_mips(
     exponent: f32,
     tile_dimension: u32,
     colour_mip_count: u32,
+    first_mip: u32,
 ) -> ReflectionProbeMips {
-    let mip = reflection_probe_exponent_mip(
+    let authored = reflection_probe_exponent_mip(
         exponent,
-        reflection_probe_mip0_texel_angle(tile_dimension),
-        colour_mip_count,
+        reflection_probe_mip0_texel_angle(tile_dimension << first_mip),
+        colour_mip_count + first_mip,
     );
+    let mip = authored - first_mip as f32;
     // WGSL `u32(f)` truncates; `mip` is never negative.
     let lower = mip as u32;
     ReflectionProbeMips {
@@ -61,12 +67,15 @@ pub fn reflection_tile_mip_uv(
     )
 }
 
-/// One colour mip as a linear-filtered, clamp-to-edge sampler reads it at
-/// its own level: bilinear between the four texel centres around `uv`.
-/// `texels` is the mip's tile row-major, border included, decoded.
+/// One colour mip of a world tile as the overlay's linear-filtered tap reads
+/// it at its own level: bilinear between the four texel centres around
+/// `uv`'s tile-local position, snapped as the world pool's tap snaps it
+/// (`reflection_probe_pool::snapped_tile_texel`), so the reference is the
+/// tile alone wherever its slot sits. `texels` is the mip's tile row-major,
+/// border included, decoded.
 pub fn reflection_probe_mip_sample(texels: &[Vec3], dimension: u32, uv: Vec2) -> Vec3 {
     let last = dimension as i32 - 1;
-    let position = uv * dimension as f32 - Vec2::splat(0.5);
+    let position = snapped_tile_texel(uv, dimension) - Vec2::splat(0.5);
     let base = position.floor();
     let fraction = position - base;
     let at = |x: i32, y: i32| {
@@ -80,17 +89,18 @@ pub fn reflection_probe_mip_sample(texels: &[Vec3], dimension: u32, uv: Vec2) ->
 }
 
 /// A glossy texel's probe colour toward `direction`: each of its two mips
-/// read at that mip's own UV, blended. `chain[m]` is mip m's tile
-/// (`tile_dimension >> m` square, border included); its length is the
-/// colour mip count.
+/// read at that mip's own UV, blended. `chain[m]` is the class's mip m tile
+/// (`tile_dimension >> m` square, border included), the authored chain's mip
+/// m + `first_mip`; its length is the class's colour mip count.
 pub fn reflection_probe_mip_colour(
     chain: &[&[Vec3]],
     tile_dimension: u32,
     tile_border: u32,
+    first_mip: u32,
     direction: Vec3,
     exponent: f32,
 ) -> Vec3 {
-    let mips = reflection_probe_mips(exponent, tile_dimension, chain.len() as u32);
+    let mips = reflection_probe_mips(exponent, tile_dimension, chain.len() as u32, first_mip);
     let read = |mip: u32| {
         reflection_probe_mip_sample(
             chain[mip as usize],

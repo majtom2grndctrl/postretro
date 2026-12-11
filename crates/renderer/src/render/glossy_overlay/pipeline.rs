@@ -5,8 +5,9 @@
 use crate::render::GpuDevice;
 use std::num::NonZeroU64;
 
+use postretro_level_format::reflection_probes::REFLECTION_PROBE_LOBE_COUNT;
 use postretro_render_cpu::fluid_surface::reflection::{
-    FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_TABLE_BYTES,
+    FLUID_PROBE_STRIDE, FLUID_PROBE_SUM_STRIDE, FLUID_PROBE_TABLE_HEADER_BYTES,
 };
 
 use crate::render::gpu_create::GpuCreate;
@@ -80,9 +81,11 @@ pub(crate) fn glossy_primitive_state() -> wgpu::PrimitiveState {
     }
 }
 
-/// The level probe group's entries: the colour array, share table, distance
-/// array and sums, each read by the fragment stage alone.
-pub(crate) fn glossy_overlay_probe_layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
+/// The level probe group's entries: the world pool's colour array, share
+/// table, distance array and sums, each read by the fragment stage alone,
+/// the table and sums as storage sized to the pool; then its level-id → slot
+/// map, read by the vertex stage alone.
+pub(crate) fn glossy_overlay_probe_layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
     let texture = |binding| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -93,11 +96,11 @@ pub(crate) fn glossy_overlay_probe_layout_entries() -> [wgpu::BindGroupLayoutEnt
         },
         count: None,
     };
-    let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
+    let storage = |binding, size: usize| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
             min_binding_size: NonZeroU64::new(size as u64),
         },
@@ -105,9 +108,10 @@ pub(crate) fn glossy_overlay_probe_layout_entries() -> [wgpu::BindGroupLayoutEnt
     };
     [
         texture(0),
-        uniform(1, FLUID_PROBE_TABLE_BYTES),
+        storage(1, FLUID_PROBE_TABLE_HEADER_BYTES + FLUID_PROBE_STRIDE),
         texture(2),
-        uniform(3, FLUID_PROBE_SUMS_BYTES),
+        storage(3, REFLECTION_PROBE_LOBE_COUNT * FLUID_PROBE_SUM_STRIDE),
+        crate::render::fluid_reflection_probes::probe_slot_map_entry(4),
     ]
 }
 

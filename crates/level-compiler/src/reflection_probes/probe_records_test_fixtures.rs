@@ -28,7 +28,7 @@ use crate::geometry::GeometryResult;
 use crate::ray_traversal::{ShadowSegment, TraceRay};
 use crate::reach_geometry::{ChangedTriangles, extent, triangle_boxes};
 use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
-use postretro_level_format::reflection_probes::MAX_REFLECTION_PROBES;
+use postretro_level_format::reflection_probes::LEVEL_PROBE_CAP;
 
 /// Room `room`'s centre along x.
 fn centre(room: u32) -> f32 {
@@ -195,7 +195,7 @@ pub(super) fn segment_oracle(
                 governor: control.governor(),
                 log: &super::placement_log::PlacementLog::default(),
             },
-            MAX_REFLECTION_PROBES,
+            &super::placement::ProbeLimit::LevelCap(LEVEL_PROBE_CAP),
         )
         .unwrap();
         let brush_faces = BrushFaces::new(inputs.face_brushes, 0);

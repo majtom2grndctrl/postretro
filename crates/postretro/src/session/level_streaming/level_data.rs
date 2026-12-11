@@ -1,6 +1,6 @@
 //! The streaming sessions' level-data checks, decoded once per load: the SH
-//! mode gate, the id-49 hints, SH's planner topology and the lightmap's block
-//! map. Pure CPU and `Send`: load prep runs it off the main thread, and the
+//! mode gate, the id-49 hints, SH's planner topology, the lightmap's block
+//! map and the probe controller's tables. Pure CPU and `Send`: load prep runs it off the main thread, and the
 //! oracle install runs the same function before it creates the sessions.
 //! See: context/lib/rendering_pipeline.md §4 · context/plans/done/level-load-pipeline/index.md (The commit cannot fail on level data)
 
@@ -16,6 +16,7 @@ use crate::lightmap_streaming::LightmapResidencyError;
 use crate::lightmap_streaming::block_map::LevelBlockMap;
 use crate::lightmap_streaming::source::ManifestBlockSource;
 use crate::session::lightmap_residency::LightmapLevelView;
+use crate::session::probe_residency::{ProbeLevelData, ProbeLevelView};
 use crate::session::sh_residency::require_loaded_streaming_mode;
 use crate::sh_streaming::controller::ShLevelTopology;
 use crate::streaming::cluster_hints::{ClusterHints, decode_level_hints};
@@ -31,6 +32,9 @@ pub(crate) struct StreamingLevelData {
     pub(crate) hints: Option<Arc<ClusterHints>>,
     pub(crate) sh: Option<ShLevelData>,
     pub(crate) lightmap: Option<LightmapLevelData>,
+    /// A streamed-probe level's tile source and controller tables, boxed:
+    /// the tables are the largest part, and most levels have none.
+    pub(crate) probe: Option<Box<ProbeLevelData>>,
 }
 
 /// A streamed-SH level's mode and planner topology.
@@ -72,6 +76,9 @@ impl StreamingLevelData {
                 self.lightmap
                     .as_ref()
                     .map(|lightmap| (lightmap.manifest.content_tag(), &lightmap.blocks)),
+                self.probe
+                    .as_ref()
+                    .map(|probe| (probe.source.content_tag(), &probe.tables)),
             )
         )
     }
@@ -82,6 +89,7 @@ impl StreamingLevelData {
 pub(crate) struct StreamingLevelParts<'a> {
     pub(crate) sh_manifest: Option<&'a Arc<ShStreamManifest>>,
     pub(crate) lightmap: Option<LightmapLevelView<'a>>,
+    pub(crate) probe: Option<ProbeLevelView<'a>>,
     pub(crate) cluster_directory: Option<&'a ClusterDirectorySection>,
 }
 
@@ -90,6 +98,7 @@ impl<'a> StreamingLevelParts<'a> {
         Self {
             sh_manifest: world.sh_stream_manifest(),
             lightmap: LightmapLevelView::of(world),
+            probe: ProbeLevelView::of(world),
             cluster_directory: world.cluster_directory(),
         }
     }
@@ -114,7 +123,7 @@ pub(crate) fn decode_streaming_level_data(
         }
         None => None,
     };
-    if sh.is_none() && level.lightmap.is_none() {
+    if sh.is_none() && level.lightmap.is_none() && level.probe.is_none() {
         return Ok(StreamingLevelData::default());
     }
     // Tagged for the shared layer: the hints serve both resources.
@@ -140,10 +149,15 @@ pub(crate) fn decode_streaming_level_data(
         }),
         None => None,
     };
+    let probe = level
+        .probe
+        .map(|view| ProbeLevelData::build(view, hints.as_deref()).map(Box::new))
+        .transpose()?;
     Ok(StreamingLevelData {
         hints,
         sh,
         lightmap,
+        probe,
     })
 }
 

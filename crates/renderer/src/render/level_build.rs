@@ -350,6 +350,9 @@ pub(in crate::render) type GeometrySource =
 pub(in crate::render) struct GeometryExtras<'a> {
     pub(in crate::render) volumes: &'a [EnvironmentVolumeRecord],
     pub(in crate::render) reflection_probes: Option<&'a ReflectionProbesSection>,
+    /// How `reflection_probes` reside (`LevelWorld::reflection_probe_streaming`).
+    pub(in crate::render) reflection_probe_mode:
+        postretro_level_loader::ReflectionProbeStreamingMode,
     /// Worldspawn's fog pixel scale, which the fog target is built at.
     pub(in crate::render) fog_pixel_scale: u32,
     pub(in crate::render) fog_cell_masks: Option<&'a [u32]>,
@@ -399,10 +402,12 @@ fn build_geometry_set(
     // The level's probes build whether or not it has fluid; its fluid
     // surfaces borrow them.
     let probes = postretro_memory::family(Family::ReflectionProbes);
-    set.reflection_probes =
-        context
-            .reflection_probes
-            .build(&upload.device, &upload.writes, extras.reflection_probes);
+    set.reflection_probes = context.reflection_probes.build(
+        &upload.device,
+        &upload.writes,
+        extras.reflection_probes,
+        extras.reflection_probe_mode,
+    );
     drop(probes);
     let _fluid = postretro_memory::family(Family::Fluid);
     if let Some(glossy) = set.glossy.as_mut() {
@@ -418,6 +423,13 @@ fn build_geometry_set(
         extras.reflection_probes,
         set.reflection_probes.as_ref(),
     );
+    // The probe load line, once the readers' level-id streams exist.
+    if set.reflection_probes.is_some() {
+        log::info!(
+            "{}",
+            super::reflection_probe_residency::level_probe_report(&set).log_line()
+        );
+    }
     let (fluid_targets, planar_extent) = context.fluid.build_targets(
         &upload.device,
         set.fluid_surfaces.as_ref(),
@@ -652,6 +664,7 @@ impl LevelSetBuilder {
                     GeometryExtras {
                         volumes: &world.environment_volumes.volumes,
                         reflection_probes: world.reflection_probes.as_ref(),
+                        reflection_probe_mode: world.reflection_probe_streaming,
                         fog_pixel_scale: world.fog_pixel_scale,
                         fog_cell_masks: world.fog_cell_masks.as_deref(),
                     },
@@ -1281,7 +1294,8 @@ pub(in crate::render) fn level_resource_summary(level: &LevelResourceSet) -> Str
         "textures={textures:?} gpu_textures={} materials={:?} buffers={buffers:?} \
          indices=({}, {}) geometry={} leaves={} cull={} lights=({}, {}, {}, {}) \
          shadow=({}, {}, {}, {}) extent=({:?}, {}, {:?}) sh=({}, {:?}, {:?}) \
-         lightmap=({}, {}) shadowmask={} fluid={fluid:?} fog_masks={:?} models={:?} smoke={:?}",
+         lightmap=({}, {}) probes=({}) shadowmask={} fluid={fluid:?} fog_masks={:?} models={:?} \
+         smoke={:?}",
         level.gpu_textures.len(),
         level.stored_texture_materials,
         level.index_count,
@@ -1308,6 +1322,7 @@ pub(in crate::render) fn level_resource_summary(level: &LevelResourceSet) -> Str
             .map(super::sh_streaming::ShResidencyState::plan_summary),
         level.lightmap_residency_report.log_line(),
         level.animated_lightmap.plan_summary(),
+        super::reflection_probe_residency::level_probe_report(level).log_line(),
         level.shadowmask_present,
         level.fog_cell_masks,
         level.models.handles(),

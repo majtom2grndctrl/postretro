@@ -23,6 +23,7 @@ use crate::level_load::{LevelPrepInputs, PrepKind};
 use crate::render::{LevelBuildPart, Renderer};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
 use crate::startup::{BootDestination, LevelRequest};
+use crate::streaming::request::StreamResource;
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -650,7 +651,7 @@ fn no_texture_map_reaches_reveal() {
         let level = app.level.as_ref().expect("committed");
         assert!(level.texture_names.is_empty(), "the level has no texture");
         assert!(level.sh_stream_manifest().is_some(), "its SH streams");
-        let sh = app.session.as_ref().unwrap().settle_report().sh;
+        let sh = app.session.as_ref().unwrap().settle_report()[StreamResource::Sh];
         assert_ne!(sh, ResourceSettle::NotStreamed, "SH is a settle resource");
     });
 }
@@ -668,7 +669,7 @@ fn no_sh_manifest_map_reaches_reveal() {
         assert!(level.sh_stream_manifest().is_none(), "no SH manifest");
         assert!(!level.texture_names.is_empty(), "a baked texture");
         assert_eq!(
-            app.session.as_ref().unwrap().settle_report().sh,
+            app.session.as_ref().unwrap().settle_report()[StreamResource::Sh],
             ResourceSettle::NotStreamed,
             "no SH session"
         );
@@ -702,6 +703,7 @@ fn skipped_level_frame(app: &mut App) {
             renderer,
             crate::session::level_streaming::StreamingFrame {
                 visible_cells: &cells,
+                main_visible_cells: &cells,
                 sh_visible_cells: &cells,
                 camera_cell: Some(0),
                 path: VisibilityPath::PrlPortal { walk_reach: 1 },
@@ -2205,9 +2207,12 @@ fn load_progress_spans_every_phase() {
         );
         // Settling credits its shortfall, then the release fills the bar.
         let started = Instant::now();
-        let unsettled = |count| SettleReport {
-            sh: ResourceSettle::Unsettled(count),
-            lightmap: ResourceSettle::NotStreamed,
+        let unsettled = |count| {
+            crate::streaming::request::PerResource([
+                ResourceSettle::Unsettled(count),
+                ResourceSettle::NotStreamed,
+                ResourceSettle::NotStreamed,
+            ])
         };
         app.advance_settle(unsettled(4), started);
         app.advance_settle(unsettled(1), started);
@@ -2231,10 +2236,11 @@ fn load_progress_spans_every_phase() {
             );
         } else {
             app.advance_settle(
-                SettleReport {
-                    sh: ResourceSettle::Settled,
-                    lightmap: ResourceSettle::Settled,
-                },
+                crate::streaming::request::PerResource([
+                    ResourceSettle::Settled,
+                    ResourceSettle::Settled,
+                    ResourceSettle::NotStreamed,
+                ]),
                 started,
             );
         }
@@ -2464,10 +2470,11 @@ fn hot_reload_then_load_predicts_the_reloaded_model() {
     request_path(&mut app, &case.map);
     run_to_commit(&mut app, &exit, "the old level");
     app.advance_settle(
-        SettleReport {
-            sh: ResourceSettle::Settled,
-            lightmap: ResourceSettle::Settled,
-        },
+        crate::streaming::request::PerResource([
+            ResourceSettle::Settled,
+            ResourceSettle::Settled,
+            ResourceSettle::NotStreamed,
+        ]),
         Instant::now(),
     );
     assert!(app.reveal_if_released());
@@ -2726,10 +2733,11 @@ fn assert_adds_up_to(marks: &[LineCMark], wall: Duration) {
 fn settle_and_reveal(app: &mut App) {
     std::thread::sleep(Duration::from_millis(20));
     app.advance_settle(
-        SettleReport {
-            sh: ResourceSettle::Settled,
-            lightmap: ResourceSettle::Settled,
-        },
+        crate::streaming::request::PerResource([
+            ResourceSettle::Settled,
+            ResourceSettle::Settled,
+            ResourceSettle::NotStreamed,
+        ]),
         Instant::now(),
     );
     std::thread::sleep(Duration::from_millis(10));

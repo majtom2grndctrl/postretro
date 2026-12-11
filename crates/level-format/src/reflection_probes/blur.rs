@@ -19,6 +19,13 @@ pub const fn reflection_probe_mip0_texel_angle(tile_dimension: u32) -> f32 {
 /// function.
 pub const REFLECTION_PROBE_MIN_BLUR_MIP: f32 = 1.0;
 
+/// The authored colour mip the world-face class's mip 0 holds: the minimum
+/// blur, since no glossy face reads sharper. Its tiles are the authored edge
+/// halved this many times, and a glossy texel reading authored mip m reads
+/// world-class mip m − this.
+pub const REFLECTION_PROBE_WORLD_FIRST_MIP: u32 = REFLECTION_PROBE_MIN_BLUR_MIP as u32;
+const _: () = assert!(REFLECTION_PROBE_WORLD_FIRST_MIP as f32 == REFLECTION_PROBE_MIN_BLUR_MIP);
+
 /// The reflected-direction half-width at half maximum of a Blinn-Phong lobe
 /// of `exponent`, in radians: θ(n) = 2·acos(0.5^(1/n)). Rotating the lookup
 /// by φ turns the half vector by φ/2, so the reflected lobe is twice the

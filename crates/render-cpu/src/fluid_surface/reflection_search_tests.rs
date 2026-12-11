@@ -285,7 +285,8 @@ fn probe_record(scene: &Scene) -> ReflectionProbeRecord {
         box_min: scene.box_min.to_array(),
         box_max: scene.box_max.to_array(),
         capture_point: scene.capture.to_array(),
-        layer: 0,
+        water_tile: 0,
+        world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
         lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
     }
 }
@@ -1025,7 +1026,8 @@ fn a_fragment_behind_the_pillar_draws_no_probe_term() {
             box_min: scene.box_min.to_array(),
             box_max: scene.box_max.to_array(),
             capture_point: scene.capture.to_array(),
-            layer: 0,
+            water_tile: 0,
+            world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
             lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
         };
         let surface = Vec4::new(0.1, 0.2, 0.3, 0.6);
@@ -1059,6 +1061,7 @@ fn smooth_fragment(camera: Vec3, world_position: Vec3) -> FluidReflectionFragmen
         },
         time: 0.0,
         texels_per_pixel: 0.5,
+        probe_fade: 1.0,
     }
 }
 
@@ -1263,7 +1266,8 @@ fn every_fragment_of_a_pixel_cell_reads_one_search() {
         box_min: scene.box_min.to_array(),
         box_max: scene.box_max.to_array(),
         capture_point: scene.capture.to_array(),
-        layer: 0,
+        water_tile: 0,
+        world_tile: postretro_level_format::reflection_probes::REFLECTION_PROBE_NO_TILE,
         lights: [ReflectionProbeLightShare::UNUSED; REFLECTION_PROBE_LIGHTS_PER_PROBE],
     };
     let camera = engine(152.0, 224.0, 1.6 / UNIT);
@@ -1347,7 +1351,7 @@ fn the_fragment_reference_searches_from_the_style_point_alone() {
         body.contains(
             "letsearch=reflection_search(point.position,ray,Vec3::from(probe.box_min),\
              Vec3::from(probe.box_max),Vec3::from(probe.capture_point),tile,\
-             |uv|distance(probe.layer,uv),);"
+             |uv|distance(probe.water_tile,uv),);"
         ),
         "{body}"
     );

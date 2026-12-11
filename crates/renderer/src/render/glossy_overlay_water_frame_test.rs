@@ -7,8 +7,9 @@
 use glam::{UVec2, Vec3, Vec4};
 use postretro_level_format::lightmap::f32_to_f16_bits;
 use postretro_level_format::reflection_probes::{
-    ReflectionProbeFluidBinding, ReflectionProbeRecord, ReflectionProbeWorldBinding,
-    ReflectionProbesSection, reflection_probe_zero_distances,
+    REFLECTION_PROBE_NO_TILE, ReflectionProbeClassTiles, ReflectionProbeFluidBinding,
+    ReflectionProbeRecord, ReflectionProbeWorldBinding, ReflectionProbesSection,
+    reflection_probe_zero_distances,
 };
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
@@ -74,7 +75,8 @@ fn probes(water_shadowed: bool) -> ReflectionProbesSection {
     probes.probes.push(ReflectionProbeRecord {
         source_entity: 1,
         capture_point: [0.0, POOL_Y + 0.002, 12.5],
-        layer: 1,
+        water_tile: 0,
+        world_tile: REFLECTION_PROBE_NO_TILE,
         ..probes.probes[0]
     });
     let texel: Vec<u8> = WATER_PROBE_COLOUR
@@ -84,16 +86,18 @@ fn probes(water_shadowed: bool) -> ReflectionProbesSection {
         .chain([0x3C00])
         .flat_map(u16::to_le_bytes)
         .collect();
-    probes
-        .tiles
-        .extend(texel.repeat((PROBE_TILE * PROBE_TILE) as usize));
     let per_probe = reflection_probe_zero_distances(1, PROBE_TILE);
-    let water = if water_shadowed {
-        [0x00, 0x40].repeat(per_probe.len() / 2)
-    } else {
-        per_probe.clone()
+    // Probe 1 alone holds a water tile; probe 0 its world-face tile alone.
+    probes.water = ReflectionProbeClassTiles {
+        tile_dimension: PROBE_TILE,
+        colour_mip_count: 1,
+        colour: texel.repeat((PROBE_TILE * PROBE_TILE) as usize),
+        distances: if water_shadowed {
+            [0x00, 0x40].repeat(per_probe.len() / 2)
+        } else {
+            per_probe
+        },
     };
-    probes.distances = [per_probe, water].concat();
     probes
 }
 

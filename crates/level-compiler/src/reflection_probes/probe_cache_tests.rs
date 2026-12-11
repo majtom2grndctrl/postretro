@@ -124,19 +124,19 @@ fn flip_room(glossy: bool) -> LitFloorRoom {
     room
 }
 
-// AC 11 (PR12): the first world-face probe raises the section's colour mip
-// count; the water probe re-shades from its records, tracing no primary
-// ray, or with records priced off re-captures; removing the world face
-// serves the water probe's cached chain truncated to mip 0, with no capture
-// work; a no-op build after each flip does nothing. Each equals cold.
+// AC 11: a water-only probe carries mip 0 alone whether or not the level
+// binds a world face, so the first world-face probe adds a world-face class
+// and captures only itself: the water probe serves its cached mip 0, with
+// no capture work, across both flips; a no-op build after each flip does
+// nothing. Each equals cold.
 #[test]
-fn mip_count_flips() {
+fn a_world_face_class_flipping_on_and_off_serves_the_water_probe() {
     for records in [true, false] {
-        mip_count_flips_with(records);
+        a_world_face_class_flip_serves_the_water_probe_with(records);
     }
 }
 
-fn mip_count_flips_with(records: bool) {
+fn a_world_face_class_flip_serves_the_water_probe_with(records: bool) {
     let environment = room_pools(&[0]);
     let (_dir, cache) = fresh_cache();
     if !records {
@@ -152,32 +152,33 @@ fn mip_count_flips_with(records: bool) {
         );
         outcome
     };
-    let mip_count =
-        |outcome: &ReflectionProbeOutcome| outcome.section.as_ref().unwrap().colour_mip_count;
+    let mips = |outcome: &ReflectionProbeOutcome| {
+        let section = outcome.section.as_ref().unwrap();
+        (
+            section.water.colour_mip_count,
+            section.world.colour_mip_count,
+        )
+    };
 
     let water = build(false);
-    assert_eq!((split(&water), mip_count(&water)), ((0, 1), 1));
+    assert_eq!((split(&water), mips(&water)), ((0, 1), (1, 0)));
     let up = build(true);
-    assert!(mip_count(&up) > 1, "a world face binds");
     assert_eq!(
-        up.served,
-        [false, false],
-        "flip up: the water probe re-captures"
+        mips(&up),
+        (1, 5),
+        "a world face binds: its class reads mips 1 to 5"
     );
-    let (water_work, world_work) = if records {
-        (ProbeWork::Reshaded, CaptureWhy::NoRecords)
+    assert_eq!(up.served, [true, false], "flip up: the water probe serves");
+    let world_work = if records {
+        CaptureWhy::NoRecords
     } else {
-        (
-            ProbeWork::CapturedWhole(CaptureWhy::PricedOff),
-            CaptureWhy::PricedOff,
-        )
+        CaptureWhy::PricedOff
     };
     assert_eq!(
         up.work,
-        [water_work, ProbeWork::CapturedWhole(world_work)],
+        [ProbeWork::Hit, ProbeWork::CapturedWhole(world_work)],
         "records {records}"
     );
-    assert!(up.retraced[0].is_empty());
     let noop = build(true);
     assert_eq!(split(&noop), (2, 0), "no-op after flip up");
     assert_eq!(
@@ -185,8 +186,8 @@ fn mip_count_flips_with(records: bool) {
         (0, CapturePhaseTimes::default())
     );
     let down = build(false);
-    assert_eq!(mip_count(&down), 1);
-    assert_eq!(split(&down), (1, 0), "flip down serves the chain truncated");
+    assert_eq!(mips(&down), (1, 0));
+    assert_eq!(split(&down), (1, 0), "flip down serves the water probe");
     assert_eq!(
         (down.primary_rays, down.phase_times),
         (0, CapturePhaseTimes::default())
@@ -226,8 +227,9 @@ fn tile_size_round_trip() {
     assert_eq!(bytes(&back), bytes(&at(128, None)));
 }
 
-// AC 15, gate half: toggling `--glossy-reflections` misses every entry,
-// even where placement is unchanged; each build equals cold.
+// AC 15, gate half: toggling glossy reflections (`--no-glossy-reflections`)
+// misses every entry, even where placement is unchanged; each build equals
+// cold.
 #[test]
 fn glossy_gate_misses_all() {
     let mut room = every_term_room();

@@ -24,24 +24,25 @@ use crate::reflection_probes::prefilter::key_bytes as prefilter_key_bytes;
 use crate::reflection_probes::probe_records::{
     CurrentGeometry, ProbeRecordSet, RecordAdmission, Snapshots,
 };
+use crate::reflection_probes::section_assembly::probe_colour_mip_count;
 use crate::reflection_probes::share::ProbeShares;
 use crate::reflection_probes::tile::ProbeTile;
 use crate::reflection_probes::{STAGE_ID, STAGE_VERSION};
 
 /// One build's probe cache: the cache handle, each key's build-wide part,
-/// the section's colour chain, and the records' geometry and pricing. Built
-/// only for a build with a cache, so `--release` and `--no-cache` read and
-/// write no probe part.
+/// the full colour chain's prefilter, and the records' geometry and pricing.
+/// Built only for a build with a cache, so `--release` and `--no-cache` read
+/// and write no probe part.
 pub(in crate::reflection_probes) struct ProbeCache<'a> {
     pub(in crate::reflection_probes) cache: &'a StageCache,
     identity: IdentityScene<'a>,
     pub(in crate::reflection_probes) derived: DerivedScene<'a>,
     pub(in crate::reflection_probes) tile: ProbeTile,
-    /// The section's colour mip count, which no key folds: a chain cached at
-    /// the full count serves truncated to mip 0 when the count falls to 1.
-    mip_count: u32,
-    /// The prefilter's key bytes at `mip_count`; empty at 1.
-    prefilter: Vec<u8>,
+    /// The prefilter's key bytes for the full chain, which a probe binding a
+    /// world face carries; a mip-0 chain carries none. No key folds a mip
+    /// count: each probe's is checked at serve, and a chain cached full
+    /// serves truncated to mip 0 for a probe that needs mip 0 alone.
+    full_prefilter: Vec<u8>,
     /// This build's static triangles: the stamp `G` and what records
     /// resolve through.
     pub(in crate::reflection_probes) current: CurrentGeometry,
@@ -59,6 +60,9 @@ pub(in crate::reflection_probes) struct Lookup {
     pub(in crate::reflection_probes) identity: CacheKey,
     pub(in crate::reflection_probes) summary: Option<HitFaceSummary>,
     entry: Option<(CacheKey, Derived)>,
+    /// The colour mips this probe's classes read
+    /// ([`probe_colour_mip_count`]): what it serves and files at.
+    mip_count: u32,
 }
 
 /// A probe served from its entry: what the section stores of it.
@@ -74,7 +78,6 @@ impl<'a> ProbeCache<'a> {
         identity: IdentityScene<'a>,
         derived: DerivedScene<'a>,
         tile: ProbeTile,
-        mip_count: u32,
         current: CurrentGeometry,
         admission: RecordAdmission,
     ) -> Self {
@@ -83,12 +86,7 @@ impl<'a> ProbeCache<'a> {
             identity,
             derived,
             tile,
-            mip_count,
-            prefilter: if mip_count > 1 {
-                prefilter_key_bytes(mip_count, tile)
-            } else {
-                Vec::new()
-            },
+            full_prefilter: prefilter_key_bytes(tile.full_colour_mip_count(), tile),
             current,
             snapshots: Snapshots::default(),
             admission,
@@ -120,6 +118,16 @@ impl<'a> ProbeCache<'a> {
             identity,
             summary,
             entry,
+            mip_count: probe_colour_mip_count(probe, self.tile),
+        }
+    }
+
+    /// The prefilter key bytes a chain of `mip_count` mips is made under.
+    fn prefilter(&self, mip_count: u32) -> &[u8] {
+        if mip_count > 1 {
+            &self.full_prefilter
+        } else {
+            &[]
         }
     }
 
@@ -137,14 +145,14 @@ impl<'a> ProbeCache<'a> {
             })
     }
 
-    /// The probe's entry, served at the section's colour mip count. A hit
+    /// The probe's entry, served at its own colour mip count. A hit
     /// refreshes the entry and summary it read, and the filing that names
     /// them, so the three age together. A filing missing or naming other
     /// keys (a build stopped before its filing write, or a cache from before
     /// filings) is filed again naming these, and what it named removed.
     pub(in crate::reflection_probes) fn serve(&self, lookup: &Lookup) -> Option<Served> {
         let (key, derived) = lookup.entry.as_ref()?;
-        let (served, _) = self.serve_entry(key, derived)?;
+        let (served, _) = self.serve_entry(key, derived, lookup.mip_count)?;
         let filing = Filing {
             stamp: self.current.stamp(),
             derived: derived.digest,
@@ -153,14 +161,15 @@ impl<'a> ProbeCache<'a> {
         Some(served)
     }
 
-    /// The entry under `key` with its bytes, served at the section's colour
-    /// mip count: whole when its chain matches, truncated to mip 0 when the
-    /// section binds no world face and the chain is full. A chain shorter
-    /// than the section needs, or under another prefilter, misses.
+    /// The entry under `key` with its bytes, served at `mip_count`, the
+    /// probe's own: whole when its chain matches, truncated to mip 0 when the
+    /// probe binds no world face and the chain is full. A chain shorter than
+    /// the probe needs, or under another prefilter, misses.
     pub(in crate::reflection_probes) fn serve_entry(
         &self,
         key: &CacheKey,
         derived: &Derived,
+        mip_count: u32,
     ) -> Option<(Served, Vec<u8>)> {
         let bytes = self.cache.get_probe_part(ProbePart::Entry, key)?;
         let Some(ProbeEntry { tiles, share }) = ProbeEntry::from_bytes(&bytes) else {
@@ -176,8 +185,8 @@ impl<'a> ProbeCache<'a> {
         let dimension = self.tile.dimension();
         let chain =
             |mips| reflection_probe_colour_chain_bytes(IRRADIANCE_FORMAT_BC6H, dimension, mips);
-        let whole = colour_mip_count == self.mip_count && prefilter == self.prefilter;
-        let truncated = self.mip_count == 1 && colour_mip_count > 1;
+        let whole = colour_mip_count == mip_count && prefilter == self.prefilter(mip_count);
+        let truncated = mip_count == 1 && colour_mip_count > 1;
         if !(whole || truncated)
             || Some(colour.len()) != chain(colour_mip_count)
             || Some(distance.len())
@@ -189,7 +198,7 @@ impl<'a> ProbeCache<'a> {
             return None;
         }
         // Mip 0 leads the chain, encoded from the capture alone.
-        colour.truncate(chain(self.mip_count)?);
+        colour.truncate(chain(mip_count)?);
         let served = Served {
             colour,
             distance,
@@ -235,8 +244,11 @@ impl<'a> ProbeCache<'a> {
             self.put_records(&lookup.ray_key, records);
         }
         let [colour, distance] = tiles;
-        let entry =
-            ProbeEntry::bytes_of(self.mip_count, [&self.prefilter, colour, distance], &share);
+        let entry = ProbeEntry::bytes_of(
+            lookup.mip_count,
+            [self.prefilter(lookup.mip_count), colour, distance],
+            &share,
+        );
         self.file(lookup, &summary, &derived, Some(entry.as_slice()), None);
     }
 
@@ -277,7 +289,7 @@ impl<'a> ProbeCache<'a> {
             &home.derived,
         );
         let moved = records.stamp != self.current.stamp();
-        if let Some((served, bytes)) = self.serve_entry(&home_key, &derived) {
+        if let Some((served, bytes)) = self.serve_entry(&home_key, &derived, lookup.mip_count) {
             let filed = self.file(
                 lookup,
                 &summary,
@@ -297,7 +309,7 @@ impl<'a> ProbeCache<'a> {
             return None;
         }
         let now = entry_key(&lookup.identity, &derived.digest);
-        let (served, _) = self.serve_entry(&now, &derived)?;
+        let (served, _) = self.serve_entry(&now, &derived, lookup.mip_count)?;
         if !self.snapshots.refiled(&lookup.ray_key)
             && self.file(lookup, &summary, &derived, None, Some(home))
         {

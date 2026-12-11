@@ -242,6 +242,7 @@ fn play_frame_at_cell_0(level: &mut LevelStreaming) {
     let cpu = StageFrame::default();
     let frame = StreamingFrame {
         visible_cells: &visible,
+        main_visible_cells: &visible,
         sh_visible_cells: &visible,
         camera_cell: Some(0),
         path: PORTAL,

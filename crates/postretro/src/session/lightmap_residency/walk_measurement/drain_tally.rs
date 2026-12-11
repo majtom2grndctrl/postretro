@@ -42,6 +42,8 @@ fn resources<'a>(items: impl Iterator<Item = &'a DrainItem>) -> Resources {
         match item.rank.resource() {
             StreamResource::Sh => held.sh = true,
             StreamResource::LightmapBlock => held.lightmap = true,
+            // The walk measurement streams SH and lightmaps alone.
+            StreamResource::ReflectionProbe => {}
         }
     }
     held

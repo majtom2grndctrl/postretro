@@ -117,7 +117,12 @@ fn peak_at_512(count: usize, permits: usize) -> (usize, usize) {
                 count as u64,
                 "every probe files its records: each in-flight record set is in the peak"
             );
-            (peak, section.tiles.len() + section.distances.len())
+            let classes = [&section.water, &section.world];
+            let tiles = classes
+                .iter()
+                .map(|class| class.colour.len() + class.distances.len())
+                .sum::<usize>();
+            (peak, tiles)
         })
     })
 }

@@ -2,9 +2,10 @@
 
 A routine and scale fixture for `reflection-probe-bake-optimisation`. It is
 `stress-warren-lit.map` with every brush texture swapped for a glossy-capable
-one from `test/`, so `prl-build --glossy-reflections` places reflection
-probes on its floors, walls and ceilings. Geometry, entities and brush order
-match the source map, so hand-placed content and every brush index carry over.
+one from `test/`, so `prl-build`, glossy reflections on by default, places
+reflection probes on its floors, walls and ceilings. Geometry, entities and
+brush order match the source map, so hand-placed content and every brush index
+carry over.
 
 ## How it was made
 
@@ -43,7 +44,7 @@ the table's right column (`test/<name>`). Rebuild and check that the
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/stress-warren-lit-glossy.map \
-  --glossy-reflections --no-tui -o content/dev/maps/stress-warren-lit-glossy.prl
+  --no-tui -o content/dev/maps/stress-warren-lit-glossy.prl
 ```
 
 The `.prl` is a local build artifact; do not commit it. The build logs a

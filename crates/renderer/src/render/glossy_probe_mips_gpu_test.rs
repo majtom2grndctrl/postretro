@@ -1,4 +1,4 @@
-//! Adapter-backed gates for the probe colour mips: upload, per-mip reads, and the overlay's selection at every section shape against render-cpu's reference.
+//! Adapter-backed gates for the probe colour mips: upload into the world pool's 2×2 layers, per-mip reads, and the overlay's selection at every section shape against render-cpu's reference. Five probes fill one whole 2×2 layer and start a second, so every read also proves a slot's taps stay in its own quarter beside its neighbours .
 //! See: context/lib/rendering_pipeline.md §7.3a (Glossy world faces, Blur)
 
 use glam::Vec3;
@@ -7,9 +7,11 @@ use postretro_level_format::octahedral::{
     irradiance_interior_texel_direction, irradiance_tile_source_texel,
 };
 use postretro_level_format::reflection_probes::{
-    REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION, ReflectionProbeWorldBinding,
-    reflection_probe_full_colour_mip_count, reflection_probe_mip_exponent,
-    reflection_probe_mip0_texel_angle, reflection_probe_zero_distances,
+    REFLECTION_PROBE_NO_TILE, REFLECTION_PROBE_TILE_BORDER, REFLECTION_PROBE_TILE_DIMENSION,
+    REFLECTION_PROBE_WORLD_FIRST_MIP, ReflectionProbeClass, ReflectionProbeClassTiles,
+    ReflectionProbeWorldBinding, reflection_probe_full_colour_mip_count,
+    reflection_probe_mip_exponent, reflection_probe_mip0_texel_angle,
+    reflection_probe_zero_distances,
 };
 use postretro_render_cpu::reflection_probe_mips::{
     reflection_probe_mip_colour, reflection_probe_mips,
@@ -22,24 +24,40 @@ use super::gpu_test_harness::{offscreen_renderer_or_skip, wgsl_function};
 
 const TILE: u32 = REFLECTION_PROBE_TILE_DIMENSION;
 const BORDER: u32 = REFLECTION_PROBE_TILE_BORDER;
-const LAYERS: u32 = 2;
+/// Probes, one world slot each: a whole 2×2 layer of four, and a fifth alone
+/// on the next layer. A query's `layer` is its probe's slot.
+const LAYERS: u32 = 5;
 
 fn mips() -> u32 {
     reflection_probe_full_colour_mip_count(TILE)
 }
 
-/// A section's colour chain shape, as id 54's header gives it.
+/// A class's colour chain shape, as id 54's header gives it, and the
+/// authored mip its mip 0 holds (the table header's `w`).
 #[derive(Clone, Copy, Debug)]
 struct Shape {
     tile: u32,
     mips: u32,
+    first: u32,
 }
 
-/// The engine's: 128² tiles, every mip to one block.
+/// A whole authored chain: 128² tiles, every mip to one block.
 fn engine() -> Shape {
     Shape {
         tile: TILE,
         mips: mips(),
+        first: 0,
+    }
+}
+
+/// The world-face class of an `authored`-edge capture: the authored chain
+/// from the minimum blur down.
+fn world_class(authored: u32) -> Shape {
+    let first = REFLECTION_PROBE_WORLD_FIRST_MIP;
+    Shape {
+        tile: authored >> first,
+        mips: reflection_probe_full_colour_mip_count(authored) - first,
+        first,
     }
 }
 
@@ -63,13 +81,18 @@ fn labelled_mip(tile: u32, layer: u32, mip: u32) -> Vec<Vec3> {
 }
 
 /// A world-only level: two probes of `shape`'s labelled `Rgba16Float` mips
-/// each, stored layer-major as id 54 stores them.
+/// each in the world-face class, stored layer-major as id 54 stores them.
 fn labelled_level(shape: Shape) -> SumsLevel {
     let mut section = probe_section((0..LAYERS).map(|layer| probe(layer, &[])).collect(), &[]);
-    section.tile_dimension = shape.tile;
+    for probe in &mut section.probes {
+        probe.world_tile = probe.water_tile;
+        probe.water_tile = REFLECTION_PROBE_NO_TILE;
+    }
+    section.water = ReflectionProbeClassTiles::EMPTY;
     section.atlas_format = IRRADIANCE_FORMAT_RGBA16F;
-    section.colour_mip_count = shape.mips;
-    section.tiles = (0..LAYERS)
+    section.world.tile_dimension = shape.tile;
+    section.world.colour_mip_count = shape.mips;
+    section.world.colour = (0..LAYERS)
         .flat_map(|layer| (0..shape.mips).flat_map(move |mip| labelled_mip(shape.tile, layer, mip)))
         .flat_map(|texel| {
             [texel.x, texel.y, texel.z, 1.0]
@@ -78,7 +101,7 @@ fn labelled_level(shape: Shape) -> SumsLevel {
                 .flat_map(u16::to_le_bytes)
         })
         .collect();
-    section.distances = reflection_probe_zero_distances(LAYERS as usize, shape.tile);
+    section.world.distances = reflection_probe_zero_distances(LAYERS as usize, shape.tile);
     section.world_bindings = vec![
         ReflectionProbeWorldBinding { face: 0, probe: 0 },
         ReflectionProbeWorldBinding { face: 1, probe: 1 },
@@ -133,7 +156,7 @@ fn shader() -> String {
          pad0: u32, pad1: u32, }};\n\
          @group(0) @binding(3) var<storage, read> queries: array<Query>;\n\
          @group(0) @binding(4) var<storage, read_write> results: array<vec4<f32>>;\n\
-         {blur}\n{oct}\n{tile_uv}\n{mip}\n{colour}\n\
+         {consts}\n{blur}\n{oct}\n{tile_uv}\n{slot_layer}\n{slot_uv}\n{mip}\n{colour}\n\
          @compute @workgroup_size(1)\n\
          fn main(@builtin(global_invocation_id) id: vec3<u32>) {{\n\
              let q = queries[id.x];\n\
@@ -147,19 +170,28 @@ fn shader() -> String {
          }}\n",
         blur = include_str!("../shaders/reflection_probe_blur.wgsl"),
         oct = wgsl_function(overlay, "oct_encode_unquantized"),
+        consts = overlay
+            .lines()
+            .filter(|line| line.starts_with("const GLOSSY_PROBE_"))
+            .collect::<Vec<_>>()
+            .join("\n"),
         tile_uv = wgsl_function(fluid, "fluid_reflection_tile_uv"),
+        slot_layer = wgsl_function(overlay, "glossy_probe_slot_layer"),
+        slot_uv = wgsl_function(overlay, "glossy_probe_slot_uv"),
         mip = wgsl_function(overlay, "glossy_overlay_probe_mip"),
         colour = wgsl_function(overlay, "glossy_overlay_probe_colour"),
     )
 }
 
 /// Run `queries` through the overlay's read functions over the installed
-/// level's own colour array, its table naming `tile`.
-fn read(renderer: &Renderer, tile: u32, queries: &[Query]) -> Vec<Vec3> {
+/// level's own world-face colour array, its table naming `shape`'s tile and
+/// first mip.
+fn read(renderer: &Renderer, shape: Shape, queries: &[Query]) -> Vec<Vec3> {
     let device = &renderer.device;
     let probes = renderer
         .reflection_probes()
-        .expect("the level's probes install");
+        .expect("the level's probes install")
+        .class(ReflectionProbeClass::World);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("probe mip read test"),
         source: wgpu::ShaderSource::Wgsl(shader().into()),
@@ -191,7 +223,7 @@ fn read(renderer: &Renderer, tile: u32, queries: &[Query]) -> Vec<Vec3> {
             usage,
         })
     };
-    let table: Vec<u8> = [tile, BORDER, LAYERS, 0]
+    let table: Vec<u8> = [shape.tile, BORDER, LAYERS, shape.first]
         .into_iter()
         .flat_map(u32::to_le_bytes)
         .collect();
@@ -293,8 +325,10 @@ fn installed(shape: Shape) -> Option<Renderer> {
     Some(renderer)
 }
 
-// GPU half: the installed colour array holds every mip of id 54's
-// chain on every layer, sampled only; its distance array one level.
+// GPU half: the installed world pool holds every mip of id 54's chain for
+// every slot, four slots to a layer in a 2×2 grid at every mip, sampled
+// only; its distance array one level. Each slot's texel-centre read
+// at every mip returns its own label beside three neighbours.
 #[test]
 fn every_colour_mip_uploads_into_a_sampled_only_array() {
     let Some(renderer) = installed(engine()) else {
@@ -303,10 +337,19 @@ fn every_colour_mip_uploads_into_a_sampled_only_array() {
     let [colour, distance] = renderer
         .reflection_probes()
         .expect("the level's probes install")
+        .class(ReflectionProbeClass::World)
         .arrays();
     assert_eq!(colour.mip_level_count(), mips());
-    assert_eq!(colour.depth_or_array_layers(), LAYERS);
+    assert_eq!(
+        (colour.width(), colour.depth_or_array_layers()),
+        (2 * TILE, LAYERS.div_ceil(4)),
+        "four slots a layer, the layer twice the tile edge"
+    );
     assert_eq!(distance.mip_level_count(), 1);
+    assert_eq!(
+        (distance.width(), distance.depth_or_array_layers()),
+        (2 * TILE, LAYERS.div_ceil(4))
+    );
     for array in [colour, distance] {
         assert_eq!(
             array.usage(),
@@ -331,7 +374,7 @@ fn every_colour_mip_uploads_into_a_sampled_only_array() {
             })
         })
         .collect();
-    for (query, read) in queries.iter().zip(read(&renderer, TILE, &queries)) {
+    for (query, read) in queries.iter().zip(read(&renderer, engine(), &queries)) {
         assert_eq!(
             read,
             label(query.layer, query.mip as u32, 0, 0),
@@ -405,7 +448,7 @@ fn a_direction_reads_its_own_texel_at_every_mip_and_across_a_selection() {
         }
     }
     let plain: Vec<Query> = queries.iter().map(|(query, _)| *query).collect();
-    let reads = read(&renderer, TILE, &plain);
+    let reads = read(&renderer, engine(), &plain);
     let chains: Vec<Vec<Vec<Vec3>>> = (0..LAYERS)
         .map(|layer| {
             (0..mips())
@@ -434,10 +477,11 @@ fn a_direction_reads_its_own_texel_at_every_mip_and_across_a_selection() {
                     &chain,
                     TILE,
                     BORDER,
+                    0,
                     query.direction,
                     query.exponent,
                 );
-                let selection = reflection_probe_mips(query.exponent, TILE, mips());
+                let selection = reflection_probe_mips(query.exponent, TILE, mips(), 0);
                 // R names the mips: it pins the selection and blend exactly.
                 assert!(
                     (read.x - expected.x).abs() < 2.0e-3,
@@ -468,8 +512,11 @@ fn a_direction_reads_its_own_texel_at_every_mip_and_across_a_selection() {
 // with its full chain, select the mips render-cpu's reference gives at that
 // tile's α₀ (one index lower and higher than at 128²), and a one-mip
 // section, at 128² and 256², never reads past mip 0. The overlay reads α₀
-// from the probe table's tile dimension and the chain's length from the
-// installed array, so no engine tile size or mip count is baked in.
+// from the probe table's tile dimension and first mip and the chain's length
+// from the installed array, so no engine tile size or mip count is baked in.
+// GPU half: the world-face class of a 128² and a 256² capture (the
+// authored chain from mip 1, at the halved edge) selects as the reference
+// does at the authored α₀, its mip `first` lower.
 #[test]
 fn the_overlay_selects_the_sections_own_mips_at_every_tile_size() {
     let exponents = [
@@ -479,24 +526,34 @@ fn the_overlay_selects_the_sections_own_mips_at_every_tile_size() {
         Shape {
             tile: 64,
             mips: reflection_probe_full_colour_mip_count(64),
+            first: 0,
         },
         Shape {
             tile: 256,
             mips: reflection_probe_full_colour_mip_count(256),
+            first: 0,
         },
         Shape {
             tile: TILE,
             mips: 1,
+            first: 0,
         },
-        Shape { tile: 256, mips: 1 },
+        Shape {
+            tile: 256,
+            mips: 1,
+            first: 0,
+        },
+        world_class(TILE),
+        world_class(256),
     ];
     for shape in shapes {
         let Some(renderer) = installed(shape) else {
             return;
         };
         // Toward texel centres of the sharpest mip a selection reads, near
-        // the folds: mip 1 of a full chain, mip 0 of a one-mip one.
-        let probe_mip = 1.min(shape.mips - 1);
+        // the folds: authored mip 1 of a full chain (the world class's mip
+        // 0), mip 0 of a one-mip one.
+        let probe_mip = (1 - shape.first).min(shape.mips - 1);
         let dimension = shape.tile >> probe_mip;
         let mut queries = Vec::new();
         for layer in 0..LAYERS {
@@ -513,7 +570,7 @@ fn the_overlay_selects_the_sections_own_mips_at_every_tile_size() {
                 }
             }
         }
-        let reads = read(&renderer, shape.tile, &queries);
+        let reads = read(&renderer, shape, &queries);
         let chains: Vec<Vec<Vec<Vec3>>> = (0..LAYERS)
             .map(|layer| {
                 (0..shape.mips)
@@ -523,7 +580,8 @@ fn the_overlay_selects_the_sections_own_mips_at_every_tile_size() {
             .collect();
         let mut deepest = 0.0f32;
         for (query, read) in queries.iter().zip(reads) {
-            let selection = reflection_probe_mips(query.exponent, shape.tile, shape.mips);
+            let selection =
+                reflection_probe_mips(query.exponent, shape.tile, shape.mips, shape.first);
             let chain: Vec<&[Vec3]> = chains[query.layer as usize]
                 .iter()
                 .map(Vec::as_slice)
@@ -532,6 +590,7 @@ fn the_overlay_selects_the_sections_own_mips_at_every_tile_size() {
                 &chain,
                 shape.tile,
                 BORDER,
+                shape.first,
                 query.direction,
                 query.exponent,
             );

@@ -881,6 +881,18 @@ pub struct LevelWorld {
     /// when the level has no probes.
     #[cfg(feature = "load-prl")]
     pub reflection_probes: Option<ReflectionProbesSection>,
+    /// How `reflection_probes` reside, resolved at load from
+    /// `POSTRETRO_REFLECTION_PROBE_STREAMING` and the level
+    /// (`select_reflection_probe_residency`): `Stream` exactly when
+    /// `reflection_probe_stream` is present; all-resident otherwise, and
+    /// without probes.
+    #[cfg(feature = "load-prl")]
+    pub reflection_probe_streaming: crate::ReflectionProbeStreamingMode,
+    /// A streamed level's tile source over the retained file. Its
+    /// `reflection_probes` then holds records, bindings and relation and no
+    /// tile byte. `None` for an all-resident level.
+    #[cfg(feature = "load-prl")]
+    pub reflection_probe_stream: Option<std::sync::Arc<crate::ReflectionProbeStreamSource>>,
     /// `masks[C]` has bit `i` set when fog volume `i` overlaps cell `C`.
     /// `None` only when the map has no canonical fog volumes.
     #[cfg(feature = "load-prl")]
@@ -1056,6 +1068,8 @@ impl LevelWorld {
             environment_push_forces: Vec::new(),
             #[cfg(feature = "load-prl")]
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             #[cfg(feature = "load-prl")]
             fog_cell_masks: None,
             #[cfg(feature = "load-prl")]
@@ -1504,9 +1518,10 @@ mod tests {
     use postretro_level_format::navmesh::{NAVMESH_VERSION, NavRegion};
     use postretro_level_format::portals::{PortalRecord, PortalsSection};
     use postretro_level_format::reflection_probes::{
-        REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT, REFLECTION_PROBE_NO_LIGHT,
+        REFLECTION_DISTANCE_METRES, REFLECTION_PROBE_LIGHTS_PER_PROBE, REFLECTION_PROBE_LOBE_COUNT,
+        REFLECTION_PROBE_NO_LIGHT, REFLECTION_PROBE_NO_TILE, ReflectionProbeClassTiles,
         ReflectionProbeFluidBinding, ReflectionProbeLightShare, ReflectionProbeRecord,
-        ReflectionProbeWorldBinding,
+        ReflectionProbeRelation, ReflectionProbeWorldBinding,
     };
     use postretro_render_data::geometry::BvhLeaf;
     use postretro_test_log_capture::LogCapture;
@@ -2244,6 +2259,8 @@ mod tests {
             environment_volumes: EnvironmentVolumesSection::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,
@@ -2361,6 +2378,8 @@ mod tests {
             environment_volumes: EnvironmentVolumesSection::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,
@@ -2432,6 +2451,8 @@ mod tests {
             environment_volumes: EnvironmentVolumesSection::default(),
             environment_push_forces: Vec::new(),
             reflection_probes: None,
+            reflection_probe_streaming: Default::default(),
+            reflection_probe_stream: None,
             fog_cell_masks: None,
             navmesh: None,
             cell_draw_index: None,
@@ -3100,27 +3121,55 @@ mod tests {
             };
         }
         ReflectionProbesSection {
-            tile_dimension: 4,
             tile_border: 1,
             atlas_format: postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H,
-            colour_mip_count: 1,
+            distance_format:
+                postretro_level_format::reflection_probes::REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+            water: one_tile_class(),
+            world: ReflectionProbeClassTiles::EMPTY,
+            water_pool_bound: 0,
+            world_pool_bound: 0,
+            reflection_distance: REFLECTION_DISTANCE_METRES,
             probes: vec![ReflectionProbeRecord {
                 source_entity: 1,
                 box_min: [0.0; 3],
                 box_max: [1.0, 2.0, 1.0],
                 capture_point: [0.5, 1.002, 0.5],
-                layer: 0,
+                water_tile: 0,
+                world_tile: REFLECTION_PROBE_NO_TILE,
                 lights,
             }],
             fluid_bindings: vec![binding],
             world_bindings: Vec::new(),
-            tiles: vec![0; 16],
-            distance_format:
-                postretro_level_format::reflection_probes::REFLECTION_PROBE_DISTANCE_F16_INVERSE_L1,
+            relation: ReflectionProbeRelation::default(),
+        }
+    }
+
+    /// One 4² BC6H tile, mip 0 alone, with its distance tile.
+    fn one_tile_class() -> ReflectionProbeClassTiles {
+        ReflectionProbeClassTiles {
+            tile_dimension: 4,
+            colour_mip_count: 1,
+            colour: vec![0; 16],
             distances: postretro_level_format::reflection_probes::reflection_probe_zero_distances(
                 1, 4,
             ),
         }
+    }
+
+    /// `section` with its probe binding world `faces` too, through a
+    /// world-face tile of its own.
+    fn binding_world_faces(
+        mut section: ReflectionProbesSection,
+        faces: &[u32],
+    ) -> ReflectionProbesSection {
+        section.world_bindings = faces
+            .iter()
+            .map(|&face| ReflectionProbeWorldBinding { face, probe: 0 })
+            .collect();
+        section.probes[0].world_tile = 0;
+        section.world = one_tile_class();
+        section
     }
 
     fn load_with_reflection_probes(
@@ -3212,11 +3261,10 @@ mod tests {
     // faces; face 1 loads, face 2 refuses the level by name.
     #[test]
     fn load_prl_refuses_a_world_binding_past_the_geometry_faces() {
-        let mut inside = reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT);
-        inside.world_bindings = vec![
-            ReflectionProbeWorldBinding { face: 0, probe: 0 },
-            ReflectionProbeWorldBinding { face: 1, probe: 0 },
-        ];
+        let inside = binding_world_faces(
+            reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT),
+            &[0, 1],
+        );
         let world =
             load_with_reflection_probes(Some(&inside), "postretro_test_probe_world_faces.prl")
                 .expect("world bindings inside id 17 load");
@@ -3245,12 +3293,20 @@ mod tests {
         );
     }
 
-    // A version-2 section, built before six lobes, colour mips and
-    // world bindings, is refused by the named version error.
+    // A version-2 section (before six lobes, colour mips and world
+    // bindings) and a version-3 one (before the per-class tiles and the cell
+    // relation) are each refused by the named version error, naming a
+    // re-bake.
     #[test]
-    fn load_prl_refuses_a_version_two_reflection_probe_section() {
+    fn load_prl_refuses_a_version_two_or_three_reflection_probe_section() {
+        for version in [2u16, 3] {
+            load_prl_refuses_a_reflection_probe_section_at_version(version);
+        }
+    }
+
+    fn load_prl_refuses_a_reflection_probe_section_at_version(version: u16) {
         let mut bytes = reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT).to_bytes();
-        bytes[0..2].copy_from_slice(&2u16.to_le_bytes());
+        bytes[0..2].copy_from_slice(&version.to_le_bytes());
         let mut sections = vec![
             geometry_blob(sample_geometry()),
             bvh_blob(sample_bvh_section()),
@@ -3263,19 +3319,55 @@ mod tests {
             version: 1,
             data: bytes,
         });
-        let tmp = write_prl_fixture(sections, "postretro_test_probe_version_two.prl");
+        let tmp = write_prl_fixture(
+            sections,
+            &format!("postretro_test_probe_version_{version}.prl"),
+        );
         let result = load_prl(tmp.to_str().unwrap());
         let _ = std::fs::remove_file(&tmp);
         match result {
             Err(PrlLoadError::SectionValidation { section, message }) => {
                 assert_eq!(section, "ReflectionProbes");
                 assert!(
-                    message.starts_with("ReflectionProbesVersionMismatch: version 2, expected 3"),
+                    message.starts_with(&format!(
+                        "ReflectionProbesVersionMismatch: version {version}, expected 4"
+                    )) && message.contains("re-bake the level"),
                     "{message}"
                 );
             }
             other => panic!("expected a ReflectionProbes refusal, got {other:?}"),
         }
+    }
+
+    // Loader half: the relation names runtime cells, so the loader
+    // checks it against Cells. A relation within the cell count loads; one
+    // naming a cell at or past it fails the load naming the section.
+    #[test]
+    fn load_prl_refuses_a_reflection_probe_relation_naming_a_cell_past_the_cells() {
+        let world = load_with_reflection_probes(None, "postretro_test_probe_relation_cells.prl")
+            .expect("the fixture loads");
+        let cell_count = world.cells.len();
+        assert!(cell_count > 0, "the fixture has cells");
+        let mut inside = reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT);
+        inside.relation = ReflectionProbeRelation {
+            offsets: vec![0, 1],
+            cells: vec![cell_count as u32 - 1],
+        };
+        let world =
+            load_with_reflection_probes(Some(&inside), "postretro_test_probe_relation_inside.prl")
+                .expect("a relation inside the cells loads");
+        assert_eq!(world.reflection_probes, Some(inside.clone()));
+
+        let mut past = inside;
+        past.relation.cells = vec![cell_count as u32];
+        let message = reflection_probe_refusal(&past, "postretro_test_probe_relation_past.prl");
+        assert!(
+            message.starts_with(&format!(
+                "ReflectionProbesRelationCellPastCount: probe 0 names cell {cell_count}, past \
+                 the {cell_count} cells"
+            )),
+            "{message}"
+        );
     }
 
     // Acceptance row 2: a distance payload whose length mismatches the
@@ -3284,13 +3376,13 @@ mod tests {
     #[test]
     fn load_prl_refuses_a_reflection_probe_distance_payload_of_the_wrong_length() {
         let section = reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT);
-        let expected = section.distances.len();
+        let expected = section.water.distances.len();
         assert_eq!(expected, 4 * 4 * 2, "one 4² f16 distance tile");
         for (length, name, says) in [
             (
                 expected - 2,
                 "postretro_test_probe_distance_short.prl",
-                "distance payload",
+                "water distance region",
             ),
             (
                 expected + 2,
@@ -3299,7 +3391,7 @@ mod tests {
             ),
         ] {
             let mut wrong = section.clone();
-            wrong.distances.resize(length, 0);
+            wrong.water.distances.resize(length, 0);
             let mut sections = vec![
                 geometry_blob(sample_geometry()),
                 bvh_blob(sample_bvh_section()),
@@ -3468,11 +3560,11 @@ mod tests {
             fluid_bindings: vec![FIRST_FACE, FIRST_FACE],
             ..reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT)
         };
-        let world = |faces: [u32; 2]| ReflectionProbesSection {
-            world_bindings: faces
-                .map(|face| ReflectionProbeWorldBinding { face, probe: 0 })
-                .to_vec(),
-            ..reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT)
+        let world = |faces: [u32; 2]| {
+            binding_world_faces(
+                reflection_probes_section(FIRST_FACE, REFLECTION_PROBE_NO_LIGHT),
+                &faces,
+            )
         };
         for (section, name, refusal) in [
             (

@@ -159,14 +159,18 @@ pub(super) fn write(
     kept: &[(Plane, Face)],
     given: &[(Plane, [glam::DVec3; 3])],
     surface: impl FnMut(&Plane, &[glam::DVec3; 3]) -> Surface,
-) {
+) -> bool {
     session.lock(held.object);
     let descriptor = session.describe(held.object);
     let Some(written) = lines(session, &descriptor, &solid, kept, given, surface) else {
-        return;
+        return false;
     };
-    if let Err(reason) = session.run.reshape_brush(held.id, written, solid) {
-        session.problems.push(format!("{descriptor}: {reason}"));
+    match session.run.reshape_brush(held.id, written, solid) {
+        Ok(()) => true,
+        Err(reason) => {
+            session.problems.push(format!("{descriptor}: {reason}"));
+            false
+        }
     }
 }
 

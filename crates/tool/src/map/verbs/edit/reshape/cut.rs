@@ -3,7 +3,8 @@
 //! the cutter's volume out of each brush, splitting by the cutter's planes
 //! in a fixed order (axial first, x then y then z, low before high; then
 //! oblique, in the cutter's line order); an intersect keeps each brush's
-//! overlap with the cutter. A brush cutter that cuts goes in the same run.
+//! overlap with the cutter. A brush cutter is removed in the same run,
+//! noted when it cut nothing.
 //! What a cut leaves stays where its source stood; a split's pieces name
 //! their source.
 //!
@@ -527,7 +528,7 @@ fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held
             .unwrap_or_else(|| fresh.surface(plane, points))
     };
     if let [piece] = &pieces[..] {
-        write(
+        let written = write(
             session,
             held,
             piece.clone(),
@@ -535,8 +536,10 @@ fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held
             &given,
             |plane, points| surface(0, plane, points),
         );
-        session.run.require_volume(vec![held.id], volume);
-        return true;
+        if written {
+            session.run.require_volume(vec![held.id], volume);
+        }
+        return written;
     }
     session.lock(held.object);
     let mut written = Vec::with_capacity(pieces.len());

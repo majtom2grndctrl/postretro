@@ -89,10 +89,11 @@ const CUT_OPTIONS: &str = "  --texture <name>\n\
 The cut of a selected brush inside a linked group's instance lands in every\n\
 instance that is an exact translation of it, the plane or cutter moved by\n\
 each instance's translation; a turned or mirrored instance refuses, and so\n\
-does a selection holding a brush and its copy. A brush cutter inside a\n\
-linked instance is removed from every instance. A brush cutter is removed\n\
-even when it cut nothing, and the run notes it. A brush that is not a closed convex solid, read exactly, refuses.\n\
-The old and new shapes, and a brush cutter, pass the lock test.";
+does a selection holding a brush and its copy. A carve or intersect brush\n\
+cutter is removed from every instance it sits in, even when it cut\n\
+nothing, and the run notes that. A brush that is not a closed convex\n\
+solid, read exactly, refuses. The old and new shapes, and a brush cutter,\n\
+pass the lock test.";
 
 /// The help text for one edit verb, or `None` for a read verb.
 fn edit_verb(name: &str) -> Option<String> {
@@ -211,9 +212,9 @@ fn edit_verb(name: &str) -> Option<String> {
              brush refuses: use remove. A brush the plane crosses, with one side\n\
              kept, reports changed; one split in two (--keep both) reports its\n\
              source removed and each piece added, naming its source, where the\n\
-             source stood in its entity. The\n\
-             new face takes --texture, else the texture covering most of the\n\
-             brush's face area; every other face keeps its line.",
+             source stood in its entity. The new face takes --texture, else the\n\
+             texture covering most of the brush's face area; every other face\n\
+             keeps its line.",
             CUT_OPTIONS,
         ),
         "carve" => (
@@ -255,7 +256,8 @@ fn edit_verb(name: &str) -> Option<String> {
     };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
     if matches!(name, "push" | "clip" | "carve" | "intersect") {
-        // These verbs take no --with-refs: they rename and remove nothing.
+        // These verbs take no --with-refs: they rename nothing, and what they
+        // remove is brushes, which no key references.
         let (head, tail) = EDIT_OPTIONS
             .split_once("  --with-refs\n")
             .expect("EDIT_OPTIONS lists --with-refs");

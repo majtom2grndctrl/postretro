@@ -121,6 +121,14 @@ someone holding the previous version's bundle takes.
   `docs/map-agent-guide.md` covers the edit verbs,
   and `docs/map-friction-report.md` is a template for recording a command
   the tool lacks.
+- `postretro map leaks <map>` finds where the void outside a map reaches
+  into it: each point entity the flood reaches, and each `--from x,y,z`
+  point, with its regions and its path out. `--pointfile` writes the path to
+  `<map>.pts` for TrenchBroom's File > Load Point File. It runs the
+  `prl-build` beside it.
+- `prl-build` warns for each point entity the void reaches, naming its class
+  and origin, and `--fail-on-leak` fails a build that leaks. See "Map
+  Sealing" in `docs/level_design.md`.
 - `period_ms` is typed `float` in `postretro.fgd`, on its two classes, as the
   compiler reads it. Upgrading step 1 covers copying the new FGD.
 - Every entity but `worldspawn` has a `label` key: a stable name for map

@@ -11,9 +11,9 @@ use crate::visibility::{ExteriorProbe, VoidReach};
 
 /// A seed on, or within this distance of, a face counts as in the empty
 /// space beside it: a `player_spawn` resting on a floor, a light flush on a
-/// wall. The buried-light test draws the same line
-/// (`buried_lights::BURIED_LIGHT_SURFACE_TOLERANCE_METERS`).
-pub(crate) const SEED_SURFACE_TOLERANCE_METERS: f64 = 1.0e-3;
+/// wall. The buried-light test draws the same line.
+pub(crate) const SEED_SURFACE_TOLERANCE_METERS: f64 =
+    crate::buried_lights::BURIED_LIGHT_SURFACE_TOLERANCE_METERS;
 
 /// A point counts as outside the map's brush bounds only past this distance,
 /// so a portal centre on the bounds' face, in an opening cut through the
@@ -27,7 +27,9 @@ pub(crate) enum SeedOutcome {
     Sealed,
     /// The outside reaches it. The path is the centres of the portals a
     /// shortest chain of empty leaves crosses from the seed toward the
-    /// outside, ending at the first centre outside the map's brush bounds.
+    /// outside, stopping before the first centre outside the map's brush
+    /// bounds. It is empty when the seed already lies in the void or at its
+    /// edge.
     Leaks { path: Vec<DVec3> },
     /// The seed lies outside the map's brush bounds: it leaks, with no path.
     Outside,

@@ -416,15 +416,16 @@ pub(crate) const PARTITION_DIGEST_TARGET: &str = "partition_digest";
 
 /// The full tree's flood from outside over its own portals: the exterior
 /// leaves, their portal count for the runtime-cells log, and the void reach
-/// the leak test reads; the portals feed only these. It runs with the
-/// partition, apart from [`RuntimeCells::build`], because face extraction
-/// lists faces by it, ahead of the cells.
+/// the leak test reads; the portals feed only these.
 pub(crate) struct FullFlood {
     pub(crate) exterior: HashSet<usize>,
     pub(crate) portal_count: usize,
     pub(crate) void_reach: visibility::VoidReach,
 }
 
+/// Flood the full tree from outside. It runs with the partition, apart from
+/// [`RuntimeCells::build`], because face extraction lists faces by it,
+/// ahead of the cells.
 pub(crate) fn full_exterior_flood(tree: &BspTree) -> FullFlood {
     let full_tree_portals = portals::generate_portals(tree);
     FullFlood {

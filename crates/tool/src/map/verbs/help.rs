@@ -175,8 +175,9 @@ around the map through its open space; every point entity the build keeps,
 and every --from point, that the flood reaches leaks. Each leak prints its
 seed (the entity's descriptor, or the point), the regions it lies in, and
 its path out: the centres of the openings a shortest route crosses, from
-the seed to the map's bounds. A seed outside the map's brushes leaks with no
-path. map_note and map_region are not seeds: the build drops them.
+the seed to the map's bounds. A seed outside the map's brushes leaks marked
+outside, with no path; one in the void just inside them can leak with none.
+map_note and map_region are not seeds: the build drops them.
 
 leaks finds openings to the void, not holes where the compiler dropped a
 face: a dropped face leaves the map sealed. A room no entity stands in can
@@ -191,9 +192,10 @@ OPTIONS:
              also test this point, in map units; repeatable. A point in solid
              is skipped and noted
   --pointfile
-             write <map>.pts beside the map: the first leak's path, from its
-             seed out, for TrenchBroom's File > Load Point File. With no path
-             to write it writes none, and leaves an earlier one in place
+             write <map>.pts beside the map: the path of the first leak that
+             has one, from its seed out, for TrenchBroom's File > Load Point
+             File. With no path to write it writes none, and leaves an
+             earlier one in place
   --prl-build <path>
              the compiler to run (default: prl-build beside this tool)
   --json     print one JSON object on stdout: the leaks, or the failure;
@@ -208,8 +210,9 @@ EXIT STATUS:
      no seed was tested (no point entity, or every seed in solid: pass
      --from). Under --json a refusal carries error.kind refused, a leak the
      records
-  2  bad arguments, a map that cannot be read, no prl-build, or a map the
-     compiler rejects (its message follows)";
+  2  bad arguments, a map that cannot be read, no prl-build, a map the
+     compiler rejects (its message follows), or a map saved while the
+     compiler read it";
 
 /// The help text for one verb.
 pub(crate) fn verb(name: &str) -> String {

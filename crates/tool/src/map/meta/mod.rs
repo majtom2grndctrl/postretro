@@ -141,16 +141,10 @@ impl Meta {
                 let entity = &view.entities[index];
                 let own = meta.region_of_entity.get(&index).copied();
                 match entity.origin {
-                    Some(origin) => (0..meta.regions.len())
+                    Some(origin) => meta
+                        .regions_holding(view, origin)
+                        .into_iter()
                         .filter(|&region| Some(region) != own)
-                        .filter(|&region| {
-                            region_brushes[region].iter().any(|&brush| {
-                                view.brushes[brush]
-                                    .hull
-                                    .as_ref()
-                                    .is_some_and(|hull| hull.holds(origin))
-                            })
-                        })
                         .collect(),
                     None => {
                         let mut regions: Vec<usize> = entity

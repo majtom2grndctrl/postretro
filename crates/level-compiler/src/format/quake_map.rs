@@ -1,7 +1,8 @@
 // Quake-family .map adapter root: re-exports the angle, origin, light and
 // area-light translation children, and holds the editor-vocabulary helpers
 // (player-start, group, container, map-marker and editor-key classification,
-// and the light diagnostic label).
+// the entity diagnostic label), and the map-unit conversions to and from
+// engine space.
 // See: context/lib/build_pipeline.md §Supported Map Formats
 
 use glam::DVec3;

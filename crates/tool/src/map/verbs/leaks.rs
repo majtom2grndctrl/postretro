@@ -63,6 +63,15 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         resolve_prl_build(args, seams).map_err(|message| failure(Failure::Input(message)))?;
     let report = run_prl_build(&prl_build, Path::new(&map.file), &from)
         .map_err(|message| failure(Failure::Input(message)))?;
+    // The compiler read the file again; a save in between would pair its
+    // entity numbers with the wrong objects.
+    let unchanged =
+        std::fs::read(&map.file).is_ok_and(|bytes| bytes == map.document.source().as_bytes());
+    if !unchanged {
+        return Err(failure(Failure::Input(
+            "the map changed while the compiler read it; run leaks again".to_string(),
+        )));
+    }
     if report["probe"] == "solid" {
         return Err(failure(Failure::Refused(
             "the map's outside probe lands in solid, so it cannot be tested for leaks: the \
@@ -91,6 +100,11 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             }
         };
         let outcome = record["outcome"].as_str().unwrap_or_default();
+        if !matches!(outcome, "sealed" | "leaks" | "outside" | "solid") {
+            return Err(failure(Failure::Input(malformed(&format!(
+                "a seed with outcome `{outcome}`"
+            )))));
+        }
         if outcome == "solid" {
             skipped.push(
                 seed_fields(&index, &seed)
@@ -100,7 +114,7 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             continue;
         }
         tested += 1;
-        if !matches!(outcome, "leaks" | "outside") {
+        if outcome == "sealed" {
             continue;
         }
         let at = match &seed {
@@ -132,7 +146,6 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let mut notes = Vec::new();
     let pointfile = if args.switch("--pointfile") {
         write_pointfile(Path::new(&map.file), &leaks, &mut notes)
-            .map_err(|message| failure(Failure::Input(message)))?
     } else {
         None
     };
@@ -220,16 +233,24 @@ fn run_prl_build(prl_build: &Path, map: &Path, from: &[DVec3]) -> Result<Value, 
 }
 
 /// The map's entity a record names: the compiler numbers entities in file
-/// order, as the document does. A classname that disagrees means the file
-/// changed between the two reads.
+/// order, as the document does, and names an entity with no classname
+/// `unknown`. Any other disagreement is a compiler from another SDK.
 fn entity_seed(index: &Index<'_>, entity: u64, record: &Value) -> Result<Seed, Failure> {
     let view = &index.view;
     let found = (0..view.entities.len())
         .find(|&candidate| view.entities[candidate].source as u64 == entity)
-        .filter(|&candidate| record["classname"] == view.entity(candidate).classname());
-    found.map(Seed::Entity).ok_or_else(|| {
-        Failure::Input("the map changed while the compiler read it; run leaks again".to_string())
-    })
+        .filter(|&candidate| {
+            let classname = view.entity(candidate).classname();
+            let classname = if classname.is_empty() {
+                "unknown"
+            } else {
+                classname
+            };
+            record["classname"] == classname
+        });
+    found
+        .map(Seed::Entity)
+        .ok_or_else(|| Failure::Input(malformed(&format!("no entity {entity} of its class"))))
 }
 
 /// How a record names its seed: `seed`, the entity's descriptor, or `from`,
@@ -272,22 +293,25 @@ fn leak_json(index: &Index<'_>, leak: &Leak) -> Json {
 
 /// Write `<map>.pts` beside the map: the first leak that has a path, from
 /// its seed out, one `x y z` line per point, as TrenchBroom's Load Point
-/// File reads. With no path it writes none, and notes an earlier file left
-/// in place.
-fn write_pointfile(
-    map: &Path,
-    leaks: &[Leak],
-    notes: &mut Vec<String>,
-) -> Result<Option<String>, String> {
+/// File reads. With no path it writes none, and notes why. A write that
+/// fails is noted too: the leaks still report.
+fn write_pointfile(map: &Path, leaks: &[Leak], notes: &mut Vec<String>) -> Option<String> {
     let pointfile = map.with_extension("pts");
     let shown = pointfile.display().to_string();
     let Some(leak) = leaks.iter().find(|leak| !leak.path.is_empty()) else {
-        if pointfile.exists() {
+        let kept = if pointfile.exists() {
+            format!("; {shown} is left in place from an earlier run")
+        } else {
+            String::new()
+        };
+        if !leaks.is_empty() {
             notes.push(format!(
-                "no leak has a path to write; {shown} is left in place from an earlier run"
+                "no leak has a path to write: each leaking seed lies in the void or at its edge{kept}"
             ));
+        } else if !kept.is_empty() {
+            notes.push(format!("no leak has a path to write{kept}"));
         }
-        return Ok(None);
+        return None;
     };
     let mut text = String::new();
     for point in std::iter::once(&leak.at).chain(&leak.path) {
@@ -298,6 +322,11 @@ fn write_pointfile(
             number::coordinate(point.z)
         ));
     }
-    std::fs::write(&pointfile, text).map_err(|error| format!("write {shown}: {error}"))?;
-    Ok(Some(shown))
+    match std::fs::write(&pointfile, text) {
+        Ok(()) => Some(shown),
+        Err(error) => {
+            notes.push(format!("could not write {shown}: {error}"));
+            None
+        }
+    }
 }

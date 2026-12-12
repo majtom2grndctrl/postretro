@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
@@ -14,35 +15,37 @@ fn postretro() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_postretro"))
 }
 
-/// `prl-build` beside the built `postretro`, built there first when absent.
+/// `prl-build` beside the built `postretro`, built there once per test run
+/// so the compiler under test is never a stale one.
 fn prl_build() -> PathBuf {
-    let folder = postretro().parent().expect("the binary's folder");
-    let binary = folder.join(format!("prl-build{}", std::env::consts::EXE_SUFFIX));
-    if binary.is_file() {
-        return binary;
-    }
-    let profile = folder.file_name().and_then(|name| name.to_str());
-    let target = folder.parent().expect("the target folder");
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let mut build = Command::new(cargo);
-    build
-        .args([
-            "build",
-            "-p",
-            "postretro-level-compiler",
-            "--bin",
-            "prl-build",
-        ])
-        .arg("--target-dir")
-        .arg(target);
-    if profile == Some("release") {
-        build.arg("--release");
-    }
-    assert!(
-        build.status().expect("cargo runs").success(),
-        "prl-build builds"
-    );
-    binary
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT
+        .get_or_init(|| {
+            let folder = postretro().parent().expect("the binary's folder");
+            let profile = folder.file_name().and_then(|name| name.to_str());
+            let target = folder.parent().expect("the target folder");
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let mut build = Command::new(cargo);
+            build
+                .args([
+                    "build",
+                    "-p",
+                    "postretro-level-compiler",
+                    "--bin",
+                    "prl-build",
+                ])
+                .arg("--target-dir")
+                .arg(target);
+            if profile == Some("release") {
+                build.arg("--release");
+            }
+            assert!(
+                build.status().expect("cargo runs").success(),
+                "prl-build builds"
+            );
+            folder.join(format!("prl-build{}", std::env::consts::EXE_SUFFIX))
+        })
+        .clone()
 }
 
 /// A project folder holding the named fixtures under `maps/`.
@@ -360,16 +363,8 @@ fn bad_points_a_missing_compiler_and_a_rejected_map_exit_2() {
 #[cfg(unix)]
 #[test]
 fn a_probe_in_solid_refuses() {
-    use std::os::unix::fs::PermissionsExt;
     let project = Project::with(&["sealed"]);
-    let fake = project.root.path().join("fake-prl-build");
-    std::fs::write(
-        &fake,
-        "#!/bin/sh\necho '{\"probe\":\"solid\",\"seeds\":[]}'\n",
-    )
-    .expect("writes");
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let fake = fake.display().to_string();
+    let fake = stand_in(&project, "echo '{\"probe\":\"solid\",\"seeds\":[]}'");
     let (code, report) = project.leaks("sealed", &["--prl-build", &fake]);
     assert_eq!(code, 1, "{report}");
     assert_eq!(report["error"]["kind"], "refused");
@@ -377,6 +372,72 @@ fn a_probe_in_solid_refuses() {
         report["error"]["message"]
             .as_str()
             .is_some_and(|message| message.contains("probe lands in solid")),
+        "{report}"
+    );
+}
+
+/// A stand-in compiler running `script` with the map as `$1`.
+#[cfg(unix)]
+fn stand_in(project: &Project, script: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = project.root.path().join("fake-prl-build");
+    std::fs::write(&fake, format!("#!/bin/sh\n{script}\n")).expect("writes");
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    fake.display().to_string()
+}
+
+// A save while the compiler reads the map would pair its entity numbers
+// with the wrong objects; a report naming an outcome the tool does not know
+// is a compiler from another SDK. Both exit 2.
+#[cfg(unix)]
+#[test]
+fn a_map_saved_mid_run_and_an_unknown_outcome_exit_2() {
+    let project = Project::with(&["sealed"]);
+    let saved = stand_in(
+        &project,
+        "echo '// saved' >> \"$1\"\necho '{\"probe\":\"empty\",\"seeds\":[]}'",
+    );
+    let (code, report) = project.leaks("sealed", &["--prl-build", &saved]);
+    assert_eq!(code, 2, "{report}");
+    assert_eq!(report["error"]["kind"], "input");
+    assert!(
+        report["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("the map changed while the compiler read it")),
+        "{report}"
+    );
+
+    let unknown = stand_in(
+        &project,
+        "echo '{\"probe\":\"empty\",\"seeds\":[{\"from\":0,\"origin\":[0,0,0],\"outcome\":\"maybe\",\"path\":[]}]}'",
+    );
+    let (code, report) = project.leaks("sealed", &["--prl-build", &unknown, "--from", "0,0,0"]);
+    assert_eq!(code, 2, "{report}");
+    assert!(
+        report["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("outcome `maybe`")),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_point_file_that_cannot_be_written_is_noted_and_the_leaks_still_report() {
+    let project = Project::with(&["opened"]);
+    let blocked = project.map("opened").with_extension("pts");
+    std::fs::create_dir(&blocked).expect("a folder where the point file goes");
+    let (code, report) = project.leaks("opened", &["--pointfile"]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        report["leaks"].as_array().map(Vec::len),
+        Some(1),
+        "{report}"
+    );
+    assert_eq!(report["pointfile"], Value::Null);
+    assert!(
+        report["notes"][0]
+            .as_str()
+            .is_some_and(|note| note.starts_with("could not write")),
         "{report}"
     );
 }

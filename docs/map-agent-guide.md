@@ -261,9 +261,9 @@ Run `leaks` after any edit to brushwork. Pass `--from x,y,z`, in map units, insi
 
 `leaks` finds openings to the void, not faces the compiler dropped. A face dropped for another reason leaves the map sealed, and `leaks` exits 0.
 
-**The report.** Each leak names its seed: the entity's descriptor, or the `--from` point. It gives the seed's `regions` and its `path`: the centres of the openings a shortest route from the seed to the void crosses, in map units, ending at the map's brush bounds. The hole is where the path crosses the map's outer brushes. A seed outside the map's brushes leaks with `outside` set and no path. A seed inside a brush cannot be tested, and is listed under `skipped`.
+**The report.** Each leak names its seed: the entity's descriptor, or the `--from` point. It gives the seed's `regions` and its `path`: the centres of the openings a shortest route from the seed to the void crosses, in map units, ending at the map's brush bounds. The hole is where the path crosses the map's outer brushes. A seed outside the map's brushes leaks with `outside` set and no path, and one in the void just inside their bounds, such as the notch of an L-shaped map, can leak with no path either. A seed inside a brush cannot be tested, and is listed under `skipped`.
 
-**Point files.** `--pointfile` writes `<map>.pts` beside the map: the first leak's path, from its seed out. In TrenchBroom, File > Load Point File draws it as a line through the hole. With no leak it writes nothing, and leaves a `.pts` file from an earlier run in place, saying so under `notes`.
+**Point files.** `--pointfile` writes `<map>.pts` beside the map: the path of the first leak that has one, from its seed out. In TrenchBroom, File > Load Point File draws it as a line through the hole. With no path to write it writes nothing, and leaves a `.pts` file from an earlier run in place, saying so under `notes`. A point file that cannot be written is noted there too; the leaks still report.
 
 **The compiler.** `leaks` runs `prl-build`: the one beside `postretro`, or the one `--prl-build` names. A build warns for each point entity that leaks. `--fail-on-leak` fails a build that leaks instead:
 
@@ -275,7 +275,7 @@ prl-build maps/e1m1.map --fail-on-leak
 |---|---|
 | 0 | No seed leaks. |
 | 1 | A seed leaks. Refused: no seed could be tested (the map holds no point entity, or every seed lies in a brush; pass `--from`), or the compiler's probe of the void lands in a brush. |
-| 2 | Bad arguments, a map that cannot be read, no `prl-build`, or a map the compiler rejects; its message follows. |
+| 2 | Bad arguments, a map that cannot be read, no `prl-build`, a map the compiler rejects (its message follows), or a map saved while the compiler read it. |
 
 ## When a command is missing
 

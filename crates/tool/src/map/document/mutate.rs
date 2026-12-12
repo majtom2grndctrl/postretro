@@ -58,7 +58,7 @@ impl Entity {
     /// Put `pieces` where brush `held` stands, in order, and return the
     /// brush they replace. The first piece takes the text before it and its
     /// `// brush N` comment, so a file not numbered 0..n keeps every comment
-    /// as written; the replaced brush keeps its lines.
+    /// as written; the returned (replaced) brush keeps its face lines.
     pub(crate) fn splice_brush(&mut self, held: usize, mut pieces: Vec<Brush>) -> Brush {
         let count = pieces.len();
         if let Some(first) = pieces.first_mut() {

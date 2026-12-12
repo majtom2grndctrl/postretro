@@ -1,7 +1,8 @@
-//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`. Each opens one
-//! map, resolves its selection once against the file as read, runs its
-//! operations as one transaction, reports every object it changed, and
-//! writes atomically unless `--dry-run`.
+//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, and the geometry
+//! verbs `brush`, `push`, `clip`, `carve`, `intersect`, which make brushes
+//! and reshape them. Each opens one map, resolves its selection once against
+//! the file as read, runs its operations as one transaction, reports every
+//! object it changed, and writes atomically unless `--dry-run`.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 

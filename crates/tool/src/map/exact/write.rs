@@ -53,7 +53,7 @@ pub(crate) struct Unprintable {
     pub(crate) vertex: Point,
 }
 
-/// The face lines of `solid`. A plane `kept` holds a face for keeps that
+/// The face lines of `solid`. A plane `kept` already holds a face for keeps that
 /// face as it is; every other plane gets a new face line through three of
 /// its vertices, its surface from `surface` given the plane and the points
 /// as written. Faces come back in TrenchBroom's order.

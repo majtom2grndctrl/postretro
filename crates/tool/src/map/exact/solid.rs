@@ -80,7 +80,9 @@ impl Solid {
     }
 
     /// The solid `planes` bound, keeping only the planes that carry a face
-    /// of it: a cut's piece drops the planes the cut left behind.
+    /// of it: a cut's piece drops the planes the cut left behind. It also
+    /// collapses repeated planes, which a cut produces by re-adding the
+    /// parent's; `from_planes` refuses them as `Repeated`.
     pub(crate) fn trimmed(mut planes: Vec<Plane>) -> Result<Self, Unsound> {
         let mut seen = Vec::with_capacity(planes.len());
         planes.retain(|plane| {

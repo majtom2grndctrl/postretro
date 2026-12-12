@@ -123,6 +123,11 @@ impl Plane {
 /// A decimal as written: an optional sign, digits with at most one point,
 /// and, when `exponent` allows it, an `e` exponent. `None` for anything
 /// else, `inf` and `nan` included.
+///
+/// The exponent and the resulting power of ten are bounded: a token such as
+/// `0e-999999999` reads as zero in a double, but building `10^999999999`
+/// exactly would hang. The bounds admit every `f64` (subnormals reach about
+/// 1e-324 with up to 17 digits) and everything TrenchBroom writes.
 pub(crate) fn decimal(token: &str, exponent: bool) -> Option<Q> {
     let (mantissa, power) = match token.find(['e', 'E']) {
         Some(at) if exponent => (&token[..at], token[at + 1..].parse::<i32>().ok()?),
@@ -142,6 +147,9 @@ pub(crate) fn decimal(token: &str, exponent: bool) -> Option<Q> {
     let numerator: BigInt = format!("{whole}{fraction}").parse().ok()?;
     let numerator = if negative { -numerator } else { numerator };
     let scale = i64::from(power) - fraction.len() as i64;
+    if power.unsigned_abs() > 400 || scale.unsigned_abs() > 1100 {
+        return None;
+    }
     let ten = BigInt::from(10u32);
     let shift = num_traits::pow(ten, usize::try_from(scale.unsigned_abs()).ok()?);
     Some(if scale >= 0 {

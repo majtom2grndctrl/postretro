@@ -306,8 +306,9 @@ impl Common {
     }
 }
 
-/// Finish the transaction, report it, and write unless `--dry-run`.
 impl Session<'_> {
+    /// Finish the transaction, report it, and write unless `--dry-run`. Cut
+    /// pieces get their `source` named in the report.
     fn conclude(self, seams: &Seams<'_>) -> Result<Output, Refusal> {
         let Self {
             opening,

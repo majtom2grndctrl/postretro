@@ -29,6 +29,14 @@ fn decimal_reads_the_digits_written_and_refuses_exponents_where_typed() {
 }
 
 #[test]
+fn decimal_bounds_the_exponent_so_a_huge_one_cannot_hang() {
+    assert_eq!(decimal("0e-999999999", true), None);
+    assert_eq!(decimal("1e999999999", true), None);
+    assert_eq!(decimal("0e999999999", true), None);
+    assert!(decimal("1e-300", true).is_some());
+}
+
+#[test]
 fn printed_states_a_value_only_when_the_written_number_reads_back_as_it() {
     assert_eq!(printed(&q(75, 2)).as_deref(), Some("37.5"));
     assert_eq!(printed(&q(-1, 1)).as_deref(), Some("-1"));

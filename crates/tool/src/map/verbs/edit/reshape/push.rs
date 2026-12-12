@@ -46,11 +46,13 @@ pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Resul
     let by = match args.value("--by") {
         Some(typed) => By::Vector(point("push", typed)?),
         None => {
-            let Some(typed) = terms.pop() else {
+            // A lone term is a selection with no distance.
+            if terms.len() < 2 {
                 return Err(usage(
-                    "push needs a face selection and a distance, or --by x,y,z",
+                    "push needs a distance or --by x,y,z after its face selection",
                 ));
-            };
+            }
+            let typed = terms.pop().expect("two terms");
             By::Distance(number("push", &typed)?)
         }
     };
@@ -132,7 +134,10 @@ fn plan(session: &mut Session<'_>, selected: &[ObjectId], by: &By) -> Vec<Push> 
         let found = match copies(session, held) {
             Ok(found) => found,
             Err(reason) => {
-                session.problems.push(reason);
+                // Every selected face of the link reports the same reason.
+                if !session.problems.contains(&reason) {
+                    session.problems.push(reason);
+                }
                 continue;
             }
         };
@@ -210,10 +215,12 @@ fn reshape(
         };
         let moved = push.plane.translated(&push.by);
         if moved == push.plane {
-            session
-                .notes
-                .notes
-                .push(format!("{face}: --by runs along the face; its plane stays"));
+            let note = if push.by.0.iter().all(Zero::is_zero) {
+                format!("{face}: the distance is zero; its plane stays")
+            } else {
+                format!("{face}: --by runs along the face; its plane stays")
+            };
+            session.notes.notes.push(note);
             continue;
         }
         let Some(line) = pushed_line(&current, at, &push.plane, &push.by, sizes) else {
@@ -274,6 +281,9 @@ fn reshape(
     if solid.same_as(&first) {
         return;
     }
+    // `current` holds every plane of the trimmed solid, so `write` never asks
+    // for a face it lacks and the fallback is not reached; `current` is
+    // non-empty because `sound` accepted a solid, which has planes.
     let fallback = current[0].1.surface.clone();
     write(session, held, solid, &current, &[], |_, _| fallback.clone());
 }

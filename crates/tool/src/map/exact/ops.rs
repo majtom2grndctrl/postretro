@@ -152,7 +152,9 @@ impl Solid {
 }
 
 /// The convex hull of `points`, and the indices of the points that are not
-/// its vertices: inside it or within one of its faces.
+/// its vertices: inside it or within one of its faces. It tests every triple
+/// against every point (O(n^4) exact operations), so it suits the handful of
+/// typed points a `brush` run gives, not large inputs.
 pub(crate) fn hull(points: &[Point]) -> Result<(Solid, Vec<usize>), Unsound> {
     let mut planes: Vec<Plane> = Vec::new();
     let n = points.len();

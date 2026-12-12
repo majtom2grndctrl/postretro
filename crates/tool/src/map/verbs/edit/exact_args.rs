@@ -40,8 +40,10 @@ pub(super) fn point(verb: &str, text: &str) -> Result<Point, Refusal> {
 
 /// `x,y,z..x,y,z`, corners in any order, as least and greatest corner.
 pub(super) fn corners(verb: &str, text: &str) -> Result<(Point, Point), Refusal> {
+    // `0,0,0...64,64,64` would split as `0,0,0` .. `.64,64,64`; refuse it.
     let (a, b) = text
         .split_once("..")
+        .filter(|_| !text.contains("..."))
         .ok_or_else(|| usage(format!("{verb}: `{text}` is not a box x,y,z..x,y,z")))?;
     let (a, b) = (point(verb, a)?, point(verb, b)?);
     let low = Point(std::array::from_fn(|axis| {
@@ -60,8 +62,13 @@ pub(super) fn box_solid(low: &Point, high: &Point) -> Result<Solid, &'static str
         if low.0[axis] == high.0[axis] {
             return Err(name);
         }
-        planes.push(Plane::axial(axis, &low.0[axis]).flipped());
-        planes.push(Plane::axial(axis, &high.0[axis]));
+        // Callers may pass the corners in either order.
+        let (least, greatest) = (
+            low.0[axis].clone().min(high.0[axis].clone()),
+            low.0[axis].clone().max(high.0[axis].clone()),
+        );
+        planes.push(Plane::axial(axis, &least).flipped());
+        planes.push(Plane::axial(axis, &greatest));
     }
     Ok(Solid::from_planes(planes).expect("a box with volume is a closed solid"))
 }

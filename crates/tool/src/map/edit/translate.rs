@@ -9,6 +9,10 @@
 //! TrenchBroom computes texture coordinates in `f32`; this module does the
 //! same where the written text depends on it.
 //!
+//! The file also exports `locked_surface`, one face's texture fields for a
+//! move along its normal (used by `push`), and `face_order`, the plane sort
+//! `exact/write.rs` reuses.
+//!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::cmp::Ordering;

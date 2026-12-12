@@ -91,7 +91,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | P4 | Reuse in one drain | Eviction, then an install into the freed range | Eviction batch submitted first |
 | P5 | Large cohort | 64 clusters, then 256 | Per-drain released words, staged bytes and copies under a fixed bound |
 | P6 | Cohort across drains | A carried cluster re-targeted before its turn | Order as today; confirmed ids ascending; the re-targeted cluster stays |
-| P7 | Mandatory work mid-cohort | Ready mandatory install while departures remain | Victims leave in that drain; install lands |
+| P7 | Mandatory work mid-cohort | Ready mandatory install while departures remain | Carried departures are victims before any target; they leave in that drain; install lands; no target leaves and no pool grows while one could make the room |
 | P8 | Session ends mid-cohort | Unload, level change or generation reset | Remainder released with the session; nothing survives |
 | P9 | Departed eviction | Request drain | No departed cluster's span packed on the frame thread |
 | P10 | Room not yet clean | Install fits only in a range whose batch is out | Waits; one miss bucket; no further victim; no growth; installs when the batch lands |
@@ -107,15 +107,15 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 
 ## 6. Commitments touched
 
-- `rendering_pipeline.md` §4: *Shared storage* (a freed range is zeroed and cleared in a batch submitted before any install can reuse it), *Capacity order* (a mandatory install evicts and retries in its drain), the hysteresis timer contract ("evicted once its window passes"), and the upload-batch paragraph (each drain's promotion and eviction work reaches the GPU as one batch). Milestone 2 turns that one batch into one per landing; the open cohort question touches the timer contract.
+- `rendering_pipeline.md` §4: *Shared storage* (a freed range is zeroed and cleared in a batch submitted before any install can reuse it), *Capacity order* (a mandatory install evicts and retries in its drain), the hysteresis timer contract ("evicted once its window passes"), and the upload-batch paragraph (each drain's promotion and eviction work reaches the GPU as one batch). Milestone 2 turns that one batch into one per landing. The per-drain departure bound rewords the timer contract and puts carried departures first in capacity order.
 - `plans/done/spatial-residency--sh-bounded-pool`: set capacity order, shared storage and the R1–R3 orderings P11 extends.
 - `drafts/streaming-drain-time-budget`: its non-goals keep SH eviction outside the admission budget at "about 0.4 ms/MiB", own the oversized first item, and name the staging pool's thrash a direct fix. The mechanism does not conflict; the eviction figure is stale. Both briefs add fields to playback rows.
 - `ready/E25--seamless-seam`: streams B's first generation while A plays, so B's first session clear and both levels' evictions share A's frames. It needs an amendment naming these bounds, and one stating that two loads' eviction work shares one per-frame bound.
 
 ## 7. Options weighed
 
-1. **Bound evictions per drain**, carrying the rest. Deterministic, low risk; changes the timer contract's wording. The recommended answer to the first open question.
+1. **Bound evictions per drain**, carrying the rest. Deterministic, low risk; changes the timer contract's wording. Chosen (owner, 2026-12-12).
 2. **Lazy eviction.** Removes nearly all eviction drains on level C; under memory pressure the cost lands on install frames, fragmentation recovers later, and whole-map behaviour changes. Non-goal.
 3. **Cheaper evictions** (milestone 1): one span set per drain, less or no bridging.
-4. **Worker packing** (milestone 2).
-5. **Stagger the hysteresis timer.** No cohort forms; each cluster's departure time changes. The rival in the first open question.
+4. **Worker packing** (milestone 2). Builds whatever the checkpoint shows: frame-thread CPU will be contested by AI and by features not built yet (owner, 2026-12-12).
+5. **Stagger the hysteresis timer.** No cohort forms; each cluster's departure time changes. Rejected (owner, 2026-12-12): a teleport or fast traversal still forms a cohort.

@@ -73,7 +73,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 
 ## 3. Report facts this brief adds
 
-`streaming-frame-bounds--lightmap-compaction` builds the worst-frame report. A playback row carries `render_sh_drain`, SH admitted items and bytes, and whether SH staging created a buffer. It carries no eviction count, so the diagnosis joined 5 s telemetry windows by hand. This brief adds per-frame facts: evicted clusters, released words, staged bytes, copy commands, clusters carried over, and whether a batch was out.
+`streaming-frame-bounds--lightmap-pool` builds the worst-frame report. A playback row carries `render_sh_drain`, SH admitted items and bytes, and whether SH staging created a buffer. It carries no eviction count, so the diagnosis joined 5 s telemetry windows by hand. This brief adds per-frame facts: evicted clusters, released words, staged bytes, copy commands, clusters carried over, and whether a batch was out.
 
 ## 4. Fixtures
 

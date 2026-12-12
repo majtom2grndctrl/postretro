@@ -314,8 +314,8 @@ fn agent_guide_prints_doc_and_its_commands_exit_as_stated() {
             output.stdout, output.stderr
         );
     }
-    // The cap made `--into group#212` lands in both booths; `group#300`
-    // moved 0,64,0 earlier in the guide.
+    // The cap made `--into group#212` lands in both booths; the guide moved
+    // `group#300` by 0,64,0 earlier.
     let map = project.mod_root().join("maps/e1m1.map");
     for cap in [
         "brush[600,600,48..632,632,56]",

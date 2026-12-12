@@ -55,7 +55,7 @@ Confirm whether the diagnostic finds the real holes, find the mechanism that dro
 
 4. **Per-face near-zero-area check after triangulation.** In `geometry.rs`, post fan-triangulation, warn on emitted triangles below an area threshold — catches degenerate survivors. Reuse the `polygon_area` pattern from `portals.rs`. Unit test on a degenerate input.
 
-5. **Exterior leak pointfile.** `visibility::find_exterior_leaves` (`visibility/mod.rs:39`) flood-fills from outside the map and today only `warn!`s. Emit a pointfile tracing a leaked interior entity to the void, and offer a hard-error opt-in. State in output and spec that this does **not** cover dropped-face holes — leak detection and watertightness are complementary (solidity and portals derive from brush half-spaces, independent of the face list, so a dropped face leaves the portal graph sealed).
+5. **Exterior leak pointfile — moved to `ready/E26--map-cli-leaks`** (owner, 2026-12-11). That brief owns the leak path, the point file, the hard-error opt-in and the disclaimer that a leak report does not cover dropped-face holes. Leak detection and watertightness stay complementary: solidity and portals derive from brush half-spaces, independent of the face list, so a dropped face leaves the portal graph sealed. This draft keeps the dropped-face side.
 
 6. **Graduation decision.** Once the map set holds at zero, decide whether to add an opt-in gate (`--strict-geometry`) that fails on open edges. Default stays warn — a compiler bug must never block authoring.
 
@@ -70,7 +70,7 @@ Confirm whether the diagnostic finds the real holes, find the mechanism that dro
 1. Q1 answered in writing: the correspondence between diagnostic open edges and in-game holes on `movement-feel`, with engine evidence.
 2. If real dropped faces exist: the diagnostic reports 0 across `content/dev/maps/*.map` after the fix, or each remaining non-zero is a documented authored open. Before/after count table in completion notes. No net increase in near-zero-area faces.
 3. `geometry.rs` warns (not fails) on degenerate triangles; unit test covers it.
-4. The leak check emits a pointfile on a deliberately unsealed fixture, and its output disclaims dropped-face coverage.
+4. Moved with item 5 to `ready/E26--map-cli-leaks`.
 5. The report clusters open edges into ranked regions with a representative location and brush per region; unit test covers the clustering.
 6. Every check is a warning or opt-in gate. A default build never fails on a geometry-integrity finding. Compile determinism preserved.
 

@@ -114,5 +114,5 @@ pub use reflection_probe_stream::{
 pub use sh_stream::{
     PreparedShCluster, ShDrainBatch, ShDrainOutcome, ShStorage, ShStreamBaseMetadata,
     ShStreamDirectMetadata, ShStreamManifest, ShStreamSeamPortal, ShStreamSourceMetadata,
-    ShStreamSparseMetadata, ShStreamingMode, requested_streaming_mode,
+    ShStreamSparseMetadata, ShStreamingMode, explicit_streaming_mode, requested_streaming_mode,
 };

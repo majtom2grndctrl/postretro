@@ -135,7 +135,7 @@ pub(crate) static FLAGS: &[FlagSpec] = &[
         MOD_FLAG,
         Value::Required("NAME"),
         Group::Launch,
-        "Load the mod in content/NAME (a folder name, not a path). A relative MAP is then read inside that folder.",
+        "Load the mod in content/NAME (a folder name, not a path). A MAP must then lie inside that folder.",
     ),
     flag(
         APP_NAME_FLAG,
@@ -421,7 +421,7 @@ pub(crate) fn help_text() -> String {
     push_entry(
         &mut out,
         "MAP.prl",
-        "Level to load. With --mod, a path inside the mod folder (maps/e1m1.prl); otherwise a path from the working directory, whose mod is the map's grandparent folder (content/<mod>/maps/e1m1.prl). Without a map, the frontend menu of the mod (content/dev by default) opens.",
+        "Level to load, a path from the working directory (content/<mod>/maps/e1m1.prl). With --mod it must lie inside that mod's folder; without it, the mod is the map's grandparent folder. Without a map, the frontend menu of the mod (content/dev by default) opens.",
     );
     for group in Group::SHOWN {
         out.push('\n');

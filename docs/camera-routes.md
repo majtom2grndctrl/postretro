@@ -20,7 +20,7 @@ bin/postretro generate-camera-route content/<mod>/maps/<name>.prl --kind far-poi
 
 `-o` must name a file in an existing folder. If that file exists, it must be an earlier route: the tool refuses to overwrite the level it reads or any other file.
 
-`<mod>` is your mod's folder under `content/`. This command takes the level's path from the folder you run it in, so it needs the `content/<mod>/` part. `postretro run`, below, takes a path inside the mod folder, `maps/<name>.prl`.
+`<mod>` is your mod's folder under `content/`. Every command on this page takes the level's path from the folder you run it in, so from your project's folder it is `content/<mod>/maps/<name>.prl`.
 
 The level needs at least two rooms joined by a portal. On a level without one, the command stops and says so.
 
@@ -49,7 +49,7 @@ The same level and options always write the same route. The file records the opt
 Launch the engine with `--record-camera-route` and play normally:
 
 ```bash
-bin/postretro run maps/<name>.prl --record-camera-route routes/my-flight.txt
+bin/postretro run content/<mod>/maps/<name>.prl --record-camera-route routes/my-flight.txt
 ```
 
 The recording starts on the first frame of the first level you play. It does not start on a menu backdrop, and it skips the loading hold. It stops when that level ends or you quit, and it is written once, then. It keeps where you stood and looked, not head bob, camera roll or field-of-view kicks. It is saved at 60 poses per second, whatever frame rate you played at.
@@ -61,7 +61,7 @@ A recording takes the same stall timeout as playback, `--camera-route-stall-time
 ## Playing a route
 
 ```bash
-bin/postretro run maps/<name>.prl --camera-route routes/far-point.txt
+bin/postretro run content/<mod>/maps/<name>.prl --camera-route routes/far-point.txt
 ```
 
 The engine loads the level, waits until what the first pose sees is ready, holds that first pose, flies the route, writes a report, and exits. Your player stays at the spawn, and movement keys do nothing during the run. The diagnostic chords and the Diagnostics panel still work.
@@ -101,7 +101,7 @@ A locked screen or a sleeping display stops the window from drawing. Until the r
 - **macOS:** start the run under `caffeinate`, which holds the display and the machine awake until the command exits:
 
   ```bash
-  caffeinate -di bin/postretro run maps/<name>.prl --camera-route routes/far-point.txt
+  caffeinate -di bin/postretro run content/<mod>/maps/<name>.prl --camera-route routes/far-point.txt
   ```
 
 - **Windows:** turn on PowerToys Awake with "Keep screen on", or set **Settings → System → Power → Screen and sleep** to *Never* for the run.
@@ -115,7 +115,7 @@ The first time the bundle's engine starts, it shows the accessibility panel befo
 `POSTRETRO_PLAY_DRAIN_CAP_MIB` sets how many MiB of streamed lighting the engine may install per frame during play. The default is 8. Use a value from 1 to 32 in steps of 0.5 (1, 1.5, 2, and so on up to 32), the slider's own range. It sets the starting value of the Play drain cap slider in the Diagnostics panel's Streaming tab:
 
 ```bash
-POSTRETRO_PLAY_DRAIN_CAP_MIB=4 bin/postretro run maps/<name>.prl --camera-route routes/far-point.txt
+POSTRETRO_PLAY_DRAIN_CAP_MIB=4 bin/postretro run content/<mod>/maps/<name>.prl --camera-route routes/far-point.txt
 ```
 
 On Windows PowerShell, set the variable first with `$env:POSTRETRO_PLAY_DRAIN_CAP_MIB = "4"`, then run the command without the prefix. It stays set for the rest of that PowerShell window; clear it with `Remove-Item Env:POSTRETRO_PLAY_DRAIN_CAP_MIB`. The same goes for the other variables on this page.
@@ -199,10 +199,10 @@ A figure the trace can't settle reads `missing`, never a guess. A trace from a b
 `postretro measure-memory` plays a route and reports what used GPU and host memory over the whole run, with no one watching. It needs Python 3 on your PATH as `python3`, because the report is written by `tools/playback_trace_reduce.py`, which the bundle ships.
 
 ```bash
-<install>/bin/postretro measure-memory maps/<name>.prl
+<install>/bin/postretro measure-memory content/<mod>/maps/<name>.prl
 ```
 
-Run it from your project's folder, the one holding `postretro.toml`, where `<install>` is the SDK bundle's folder. From the bundle root it finds only the starter, which has no level. Compile the level first, as `external-projects.md` shows. The level path is inside your mod folder, as for `postretro run`. Each launch makes its own run folder, `memory-<name>-<number>`, inside the folder you name with `--out` (the folder you run it in, by default; it must already exist). Two launches never share a folder, so an earlier run's files stay where they are.
+Run it from your project's folder, the one holding `postretro.toml`, where `<install>` is the SDK bundle's folder. From the bundle root it finds only the starter, which has no level. Compile the level first, as `external-projects.md` shows. The level path is taken from the folder you run it in and must lie inside your mod folder, as for `postretro run`. Each launch makes its own run folder, `memory-<name>-<number>`, inside the folder you name with `--out` (the folder you run it in, by default; it must already exist). Two launches never share a folder, so an earlier run's files stay where they are.
 
 | Option | Default | Meaning |
 |---|---|---|

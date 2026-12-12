@@ -105,8 +105,9 @@ Or experiment in place, inside `{mod_root}/`:\n\
    debug engine auto-compiles `.ts` on load and hot-reloads edits, so you can\n\
    usually skip a manual compile. To compile by hand:\n\
    `{BIN_DIR}/{scripts_build} --in {mod_root}/start-script.ts --out {mod_root}/start-script.js`.\n\
-4. **Run a level**: `{BIN_DIR}/{tool} run maps/<name>.prl`. The path is\n\
-   relative to the mod folder.\n\
+4. **Run a level**: `{BIN_DIR}/{tool} run {mod_root}/maps/<name>.prl`. Like\n\
+   the compiler's paths, it is read from the bundle root, so your shell can\n\
+   complete it.\n\
 \n\
 Rename `[package].name` in `postretro.toml` before you release anything. The\n\
 package name is where its players' settings and saves live, so renaming it\n\
@@ -176,6 +177,7 @@ mod tests {
             "postretro-engine",
             "--baked-root",
             "content/base/maps/<name>.prl",
+            "run content/base/maps/<name>.prl",
             "docs/external-projects.md",
             "docs/level_design.md",
             "docs/scripting-reference.md",

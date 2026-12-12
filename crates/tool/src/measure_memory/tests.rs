@@ -107,13 +107,50 @@ fn bad_arguments_are_refused_by_name() {
 fn a_missing_level_stops_before_launch_naming_it() {
     let dir = tempfile::tempdir().unwrap();
     let project = project_with_level(dir.path());
-    let error = prechecks::check_content(&project, Path::new("maps/none.prl"), None)
-        .expect_err("no level, no launch");
+    let root = project.root().to_path_buf();
+    let error = prechecks::check_content(
+        &project,
+        &root,
+        Path::new("content/game/maps/none.prl"),
+        None,
+    )
+    .expect_err("no level, no launch");
     assert!(error.contains("missing content"), "{error}");
     assert!(error.contains("none.prl"), "{error}");
+    assert!(!error.contains("did you mean"), "{error}");
 
-    let found = prechecks::check_content(&project, Path::new("maps/door.prl"), None).unwrap();
+    // The level is a path from the working directory, resolved absolute so
+    // the engine, launched from the project root, opens the same file.
+    let found = prechecks::check_content(
+        &project,
+        &root,
+        Path::new("content/game/maps/door.prl"),
+        None,
+    )
+    .unwrap();
     assert_eq!(found.level, project.mod_root().join("maps/door.prl"));
+    let from_maps = root.join("content/game/maps");
+    let found =
+        prechecks::check_content(&project, &from_maps, Path::new("door.prl"), None).unwrap();
+    assert_eq!(found.level, project.mod_root().join("maps/door.prl"));
+
+    // The old mod-relative form misses from the project root, with the path to pass.
+    let error = prechecks::check_content(&project, &root, Path::new("maps/door.prl"), None)
+        .expect_err("a mod-relative path misses");
+    assert!(
+        error.contains("did you mean content/game/maps/door.prl"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_level_outside_the_mod_stops_before_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = project_with_level(dir.path());
+    std::fs::write(dir.path().join("stray.prl"), b"").unwrap();
+    let error = prechecks::check_content(&project, project.root(), Path::new("stray.prl"), None)
+        .expect_err("a level outside the mod is refused");
+    assert!(error.contains("outside the mod `game`"), "{error}");
 }
 
 #[test]
@@ -122,15 +159,21 @@ fn missing_materials_or_route_stop_before_launch() {
     let project = project_with_level(dir.path());
     let error = prechecks::check_content(
         &project,
-        Path::new("maps/door.prl"),
+        project.root(),
+        Path::new("content/game/maps/door.prl"),
         Some(&dir.path().join("no-route.txt")),
     )
     .expect_err("a named route must exist");
     assert!(error.contains("no-route.txt"), "{error}");
 
     std::fs::remove_dir_all(dir.path().join("baked/materials")).unwrap();
-    let error = prechecks::check_content(&project, Path::new("maps/door.prl"), None)
-        .expect_err("no materials, no launch");
+    let error = prechecks::check_content(
+        &project,
+        project.root(),
+        Path::new("content/game/maps/door.prl"),
+        None,
+    )
+    .expect_err("no materials, no launch");
     assert!(error.contains("baked materials"), "{error}");
 }
 

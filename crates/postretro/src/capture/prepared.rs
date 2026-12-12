@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use glam::{Mat4, Vec3};
-use postretro_level_loader::requested_streaming_mode;
+use postretro_level_loader::explicit_streaming_mode;
 
 use crate::render::{
     CaptureAdapterIdentity, CaptureGpuTimingState, CaptureGpuTimingWindow, CapturePromotionPin,
@@ -153,8 +153,9 @@ impl PreparedCapture {
         if world.sh_stream_manifest().is_some() {
             // Validate the PRL first, then enforce the sync-proof mode gate
             // (`require_sync_proof_mode`) before GPU initialization can mask
-            // its named error.
-            require_sync_proof_mode(requested_streaming_mode()?)?;
+            // its named error. An unset variable is capture's default,
+            // sync-proof; only a named mode can be refused.
+            require_sync_proof_mode(explicit_streaming_mode()?)?;
         }
         validate_lightmap_overrides(scene, &world)?;
 

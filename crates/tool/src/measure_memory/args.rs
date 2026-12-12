@@ -25,8 +25,9 @@ const MAX_SAMPLE_EVERY_S: f64 = 60.0;
 
 #[derive(Debug, Clone)]
 pub(super) struct MeasureArgs {
-    /// The level, a path inside the mod folder (`maps/<name>.prl`), as
-    /// `postretro run` takes it.
+    /// The level, a path from the working directory
+    /// (`content/<mod>/maps/<name>.prl` from the project root), as the engine
+    /// reads a map argument.
     pub(super) map: PathBuf,
     /// A route used unchanged; `None` generates one.
     pub(super) route: Option<PathBuf>,
@@ -168,7 +169,7 @@ const OPTIONS: &str = r"  --route <poses>        a camera route to play unchange
 pub(super) fn usage(message: &str) -> String {
     format!(
         "{message}\n\nUsage: postretro measure-memory <map.prl> [--route <poses> | --route-steps <n>] [--out <dir>] \
-         [--sample-every <s>] [{INSTALL_ROOT_FLAG} <dir>]\n\n<map.prl> is a path inside the mod \
-         folder (maps/<name>.prl), as `postretro run` takes it.\n\nOptions:\n{OPTIONS}"
+         [--sample-every <s>] [{INSTALL_ROOT_FLAG} <dir>]\n\n<map.prl> is a path from the working \
+         directory inside the mod folder (content/<mod>/maps/<name>.prl from the project root).\n\nOptions:\n{OPTIONS}"
     )
 }

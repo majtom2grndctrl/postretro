@@ -66,7 +66,9 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     refresh_script_types(&install_root, project.root());
     let launch_args = engine_arguments(&project, core_root, cli.engine_args);
 
-    println!(
+    // Stderr, so the engine's stdout passes through alone: a headless run
+    // prints its JSON document there, and a caller parses all of it.
+    eprintln!(
         "Launching {} in {}",
         engine.display(),
         project.root().display()
@@ -271,7 +273,11 @@ mod tests {
     #[test]
     fn launch_supplies_the_mod_the_app_name_the_baked_root_and_the_core_root() {
         assert_eq!(
-            engine_arguments(&project(), Some(core_root()), os_args(&["maps/e1m1.prl"])),
+            engine_arguments(
+                &project(),
+                Some(core_root()),
+                os_args(&["content/game/maps/e1m1.prl"])
+            ),
             os_args(&[
                 "--mod",
                 "core",
@@ -281,7 +287,7 @@ mod tests {
                 &baked_root(),
                 "--core-root",
                 "/install/core",
-                "maps/e1m1.prl",
+                "content/game/maps/e1m1.prl",
             ])
         );
     }
@@ -393,11 +399,15 @@ mod tests {
     /// never reaches the engine, which has never heard of it.
     #[test]
     fn the_install_root_is_consumed_and_never_forwarded() {
-        let parsed = parse_args(os_args(&[INSTALL_ROOT_FLAG, "/bundle", "maps/e1m1.prl"]))
-            .expect("tool arguments parse");
+        let parsed = parse_args(os_args(&[
+            INSTALL_ROOT_FLAG,
+            "/bundle",
+            "content/game/maps/e1m1.prl",
+        ]))
+        .expect("tool arguments parse");
 
         assert_eq!(parsed.named_install_root, Some(PathBuf::from("/bundle")));
-        assert_eq!(parsed.engine_args, os_args(&["maps/e1m1.prl"]));
+        assert_eq!(parsed.engine_args, os_args(&["content/game/maps/e1m1.prl"]));
     }
 
     /// Regression: `ProjectLocation::absorb` and `Overrides::absorb_only`
@@ -413,7 +423,7 @@ mod tests {
         let parsed = parse_args(os_args(&[
             "--project=/projects/game",
             "--engine=/build/postretro-engine",
-            "maps/e1m1.prl",
+            "content/game/maps/e1m1.prl",
         ]))
         .expect("the equals form of every tool flag parses");
 
@@ -423,7 +433,7 @@ mod tests {
         );
         assert_eq!(
             parsed.engine_args,
-            os_args(&["maps/e1m1.prl"]),
+            os_args(&["content/game/maps/e1m1.prl"]),
             "neither --project= nor --engine= reached the engine"
         );
     }
@@ -432,11 +442,11 @@ mod tests {
     #[test]
     fn the_install_roots_equals_form_is_also_consumed_and_never_forwarded() {
         let equals_flag = format!("{INSTALL_ROOT_FLAG}=/bundle");
-        let parsed = parse_args(os_args(&[&equals_flag, "maps/e1m1.prl"]))
+        let parsed = parse_args(os_args(&[&equals_flag, "content/game/maps/e1m1.prl"]))
             .expect("the equals form of --install-root parses");
 
         assert_eq!(parsed.named_install_root, Some(PathBuf::from("/bundle")));
-        assert_eq!(parsed.engine_args, os_args(&["maps/e1m1.prl"]));
+        assert_eq!(parsed.engine_args, os_args(&["content/game/maps/e1m1.prl"]));
     }
 
     /// A repeat is a repeat whichever form supplied the first value.
@@ -500,7 +510,7 @@ mod tests {
             "/projects/game/postretro.toml",
             "--engine",
             "/build/postretro-engine",
-            "maps/e1m1.prl",
+            "content/game/maps/e1m1.prl",
         ]))
         .expect("tool arguments parse");
 
@@ -508,7 +518,7 @@ mod tests {
             parsed.location.manifest(),
             Some(Path::new("/projects/game/postretro.toml"))
         );
-        assert_eq!(parsed.engine_args, os_args(&["maps/e1m1.prl"]));
+        assert_eq!(parsed.engine_args, os_args(&["content/game/maps/e1m1.prl"]));
     }
 
     /// A launch drives only the authoring engine, so its own `--engine` override
@@ -518,10 +528,10 @@ mod tests {
         let parsed = parse_args(os_args(&[
             "--engine",
             "/build/postretro-engine",
-            "maps/e1m1.prl",
+            "content/game/maps/e1m1.prl",
         ]))
         .expect("the one helper run drives is accepted");
-        assert_eq!(parsed.engine_args, os_args(&["maps/e1m1.prl"]));
+        assert_eq!(parsed.engine_args, os_args(&["content/game/maps/e1m1.prl"]));
     }
 
     /// A helper flag `run` does not drive is rejected outright rather than
@@ -532,7 +542,7 @@ mod tests {
         let error = parse_args(os_args(&[
             "--scripts-build",
             "/build/scripts-build",
-            "maps/e1m1.prl",
+            "content/game/maps/e1m1.prl",
         ]))
         .err()
         .expect("a helper flag a launch never drives is rejected");

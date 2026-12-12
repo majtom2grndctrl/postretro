@@ -32,8 +32,11 @@ enum Profile {
     Release,
     /// The SDK's authoring engine: debug, for TS auto-compile and hot reload,
     /// with `dev-tools`, which carries the inspector and camera-route
-    /// playback, recording and the drain-cap seed.
-    DebugDevTools,
+    /// playback, recording and the drain-cap seed, plus the agent-facing
+    /// surfaces: `observability` (headless batch runs), `observe-live` (the
+    /// localhost live channel into a windowed run) and `capture` (offscreen
+    /// frame capture).
+    DebugAuthoring,
 }
 
 impl Profile {
@@ -41,7 +44,7 @@ impl Profile {
     fn target_subdir(self) -> &'static str {
         match self {
             Self::Release => "release",
-            Self::DebugDevTools => "debug",
+            Self::DebugAuthoring => "debug",
         }
     }
 
@@ -49,7 +52,7 @@ impl Profile {
     fn features(self) -> &'static [&'static str] {
         match self {
             Self::Release => &[],
-            Self::DebugDevTools => &["dev-tools"],
+            Self::DebugAuthoring => &["dev-tools", "observability", "observe-live", "capture"],
         }
     }
 }
@@ -81,7 +84,7 @@ impl Build {
     fn describe(&self) -> String {
         match self.profile {
             Profile::Release => format!("release {}", self.binary),
-            Profile::DebugDevTools => format!("debug dev-tools {}", self.binary),
+            Profile::DebugAuthoring => format!("debug authoring {}", self.binary),
         }
     }
 }
@@ -96,7 +99,7 @@ const AUTHORING_ENGINE: Build = Build {
     package: "postretro-engine",
     binary: "postretro-engine",
     flag: "--engine",
-    profile: Profile::DebugDevTools,
+    profile: Profile::DebugAuthoring,
 };
 const PRL_BUILD: Build = Build {
     package: "postretro-level-compiler",
@@ -144,7 +147,7 @@ pub(crate) fn sdk_dist(args: Vec<OsString>) -> Result<i32, String> {
     let context = Context::prepare("sdk-dist")?;
 
     println!(
-        "Stage 1: build the debug dev-tools engine, the release engine, the compilers, \
+        "Stage 1: build the debug authoring engine, the release engine, the compilers, \
          mint-identity, and postretro"
     );
     let binaries = SDK_DIST_BUILDS
@@ -557,7 +560,13 @@ mod tests {
                 "--bin",
                 "postretro-engine",
                 "--features",
-                "dev-tools"
+                "dev-tools",
+                "--features",
+                "observability",
+                "--features",
+                "observe-live",
+                "--features",
+                "capture"
             ]
         );
         assert!(

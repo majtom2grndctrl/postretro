@@ -216,7 +216,7 @@ pub(crate) fn level_identity(source: &LevelSource, content_root: &Path) -> Strin
     }
 }
 
-fn lexical_normalize(path: PathBuf) -> PathBuf {
+pub(crate) fn lexical_normalize(path: PathBuf) -> PathBuf {
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {

@@ -11,14 +11,14 @@
 use glam::DVec3;
 use num_traits::{Signed, ToPrimitive, Zero};
 
-use super::{Held, copies, line_on, made_off_grid, off_grid, planed, sound, write};
+use super::{Held, copies, line_on, made_off_grid, planed, sound, write};
 use crate::map::document::{Brush, Face, Node};
 use crate::map::edit::translate::locked_surface;
 use crate::map::exact::{Plane, Point, Q, Solid, as_printed, face_points};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::edit::brush::plane_text;
+use crate::map::verbs::edit::brush::{off_grid_problem, plane_text};
 use crate::map::verbs::edit::exact_args::{grid, number, point};
 use crate::map::verbs::edit::{Seams, Session, open, path_and_rest};
 use crate::map::verbs::{Refusal, usage};
@@ -274,7 +274,7 @@ fn reshape(
         solid = next;
     }
     if let Some(vertex) = made_off_grid(&first, &solid, grid) {
-        let problem = off_grid(&session.describe(held.object), &vertex, grid);
+        let problem = off_grid_problem(&session.describe(held.object), &vertex, grid);
         session.problems.push(problem);
         return;
     }

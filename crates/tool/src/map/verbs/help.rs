@@ -91,8 +91,7 @@ instance that is an exact translation of it, the plane or cutter moved by\n\
 each instance's translation; a turned or mirrored instance refuses, and so\n\
 does a selection holding a brush and its copy. A brush cutter inside a\n\
 linked instance is removed from every instance. A brush cutter is removed\n\
-only when it cut at least one brush; one that cut nothing stays in the map,\n\
-noted. A brush that is not a closed convex solid, read exactly, refuses.\n\
+even when it cut nothing, and the run notes it. A brush that is not a closed convex solid, read exactly, refuses.\n\
 The old and new shapes, and a brush cutter, pass the lock test.";
 
 /// The help text for one edit verb, or `None` for a read verb.

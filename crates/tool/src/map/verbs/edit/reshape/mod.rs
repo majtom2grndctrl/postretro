@@ -7,6 +7,8 @@
 pub(super) mod cut;
 #[cfg(test)]
 mod cut_tests;
+mod cutter;
+mod exposed;
 pub(super) mod push;
 #[cfg(test)]
 mod push_tests;
@@ -17,7 +19,7 @@ use crate::map::exact::{Plane, Point, Q, Solid, faces_with, on_grid};
 use crate::map::view::ObjectId;
 
 use super::Session;
-use super::brush::{off_grid_problem, plane_text};
+use super::brush::plane_text;
 use super::exact_args::point_text;
 
 /// A brush of the map as read: where it stands and how the run names it.
@@ -116,11 +118,6 @@ pub(super) fn made_off_grid(before: &Solid, after: &Solid, grid: &Option<Q>) -> 
         .filter(|vertex| !old.contains(vertex))
         .find(|vertex| vertex.0.iter().any(|value| !on_grid(value, step)))
         .map(point_text)
-}
-
-/// Why `descriptor`'s new vertex fails the grid.
-pub(super) fn off_grid(descriptor: &str, vertex: &str, grid: &Option<Q>) -> String {
-    off_grid_problem(descriptor, vertex, grid)
 }
 
 /// The lock test on a solid a run writes, given its face lines: a hit

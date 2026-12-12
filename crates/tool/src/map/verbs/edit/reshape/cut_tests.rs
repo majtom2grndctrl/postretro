@@ -355,6 +355,13 @@ fn cutter_refusals_and_exposed_face_textures() {
         &["kind:brush", "--all", "--cutter", cutter],
         &["also selected"],
     );
+    // The selected cutter is not cut with itself, so no second refusal.
+    let output = bench.run("carve", &["kind:brush", "--all", "--cutter", cutter]);
+    assert!(
+        !output.stderr.contains("wholly inside"),
+        "{}",
+        output.stderr
+    );
     refuses(
         &bench,
         "carve",
@@ -395,6 +402,77 @@ fn cutter_refusals_and_exposed_face_textures() {
         "carve",
         &[WALL, "--cutter", "brush[0,0,0..9,9,9]"],
         &["not a closed convex solid"],
+    );
+}
+
+#[test]
+fn a_cutter_the_grammar_cannot_read_exits_2_and_writes_nothing() {
+    let bench = Bench::new(&map(&[worldspawn(&[
+        plain([0.0, 0.0, 16.0], [512.0, 16.0, 192.0]),
+        plain([224.0, -8.0, 16.0], [288.0, 24.0, 112.0]),
+    ])]));
+    let before = bench.text();
+    for cutter in ["brush[1,2", "kind:nonsense"] {
+        let output = bench.run("carve", &[WALL, "--cutter", cutter]);
+        assert_eq!(output.code, 2, "{cutter}: {output:?}");
+        assert_eq!(bench.text(), before, "{cutter} wrote");
+    }
+}
+
+#[test]
+fn a_malformed_box_or_point_names_the_word_and_exits_2() {
+    let bench = Bench::new(&wall());
+    let before = bench.text();
+    for (verb, args, says) in [
+        ("carve", vec![WALL, "0,0,0..1e2,8,8"], "exponent"),
+        (
+            "intersect",
+            vec![WALL, "0,0,0..8,8"],
+            "`8,8` is not a point",
+        ),
+        (
+            "clip",
+            vec![WALL, "256,0,0", "256,0,1e0", "256,1,0"],
+            "exponent",
+        ),
+        (
+            "clip",
+            vec![WALL, "256,0,0", "256,0", "256,1,0"],
+            "`256,0` is not a point",
+        ),
+    ] {
+        let output = bench.run(verb, &args);
+        assert_eq!(output.code, 2, "{verb} {args:?}: {output:?}");
+        assert!(
+            output.stderr.contains(says),
+            "{verb} {args:?}: {}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before, "{verb} {args:?} wrote");
+    }
+}
+
+#[test]
+fn a_brush_cutter_that_cuts_nothing_is_still_removed_and_noted() {
+    // Touching the wall at its +y face: no overlap with volume. The wall
+    // stays as it was; the cutter goes, as every brush cutter does.
+    let cutter = "brush[224,16,16..288,32,112]";
+    let bench = Bench::new(&map(&[worldspawn(&[
+        plain([0.0, 0.0, 16.0], [512.0, 16.0, 192.0]),
+        plain([224.0, 16.0, 16.0], [288.0, 32.0, 112.0]),
+    ])]));
+    let output = bench.run("carve", &[WALL, "--cutter", cutter, "--json"]);
+    ok(&output);
+    let notes = json(&output)["notes"].to_string();
+    for phrase in ["does not overlap", "the cutter cut nothing; removed"] {
+        assert!(notes.contains(phrase), "{phrase}: {notes}");
+    }
+    let after = bench.text();
+    assert!(!after.contains("( 224 32 "), "the cutter is gone: {after}");
+    assert_eq!(
+        after.matches('{').count(),
+        2,
+        "worldspawn and the wall: {after}"
     );
 }
 

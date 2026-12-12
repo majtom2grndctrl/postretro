@@ -3,31 +3,29 @@
 //! the cutter's volume out of each brush, splitting by the cutter's planes
 //! in a fixed order (axial first, x then y then z, low before high; then
 //! oblique, in the cutter's line order); an intersect keeps each brush's
-//! overlap with the cutter. A brush cutter goes in the same run. What a cut
-//! leaves stays where its source stood; a split's pieces name their source.
+//! overlap with the cutter. A brush cutter that cuts goes in the same run.
+//! What a cut leaves stays where its source stood; a split's pieces name
+//! their source.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::BTreeMap;
-
 use glam::DVec3;
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_traits::{Signed, Zero};
 
-use super::{Held, copies, lines, made_off_grid, off_grid, planed, sound, write};
-use crate::map::document::{Brush, Face, NodeId};
-use crate::map::exact::{
-    Dialect, Plane, Point, Q, Side, Solid, as_printed, face_points, new_surface,
-};
+use super::cutter::{brush_cutter, brushes_of, link_of, push_once, remove_cutter, unselected};
+use super::exposed::{dialect_of, given, most_area};
+use super::{Held, copies, lines, made_off_grid, planed, sound, write};
+use crate::map::document::NodeId;
+use crate::map::exact::{Plane, Point, Q, Side, Solid, new_surface};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
+use crate::map::verbs::edit::brush::off_grid_problem;
 use crate::map::verbs::edit::exact_args::{
     box_solid, corners, grid, number, point, texture_warning, unwritable_texture,
 };
-use crate::map::verbs::edit::remove::outermost;
 use crate::map::verbs::edit::{Seams, Session, open, path_and_rest};
 use crate::map::verbs::{Refusal, usage};
-use crate::map::view::{ObjectId, Owner};
 
 /// Which side of a clip plane stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,10 +55,10 @@ impl Verb {
 /// A plane that cuts, three points on it wound for it, and, on a brush
 /// cutter, the texture of the cutter face on it.
 #[derive(Debug, Clone)]
-struct Blade {
-    plane: Plane,
-    points: [Point; 3],
-    texture: Option<String>,
+pub(super) struct Blade {
+    pub(super) plane: Plane,
+    pub(super) points: [Point; 3],
+    pub(super) texture: Option<String>,
 }
 
 impl Blade {
@@ -75,7 +73,7 @@ impl Blade {
 
 /// What cuts: a clip's plane, or a cutter with its blades in cut order.
 #[derive(Debug, Clone)]
-enum Tool {
+pub(super) enum Tool {
     Plane(Box<Blade>),
     Cutter { solid: Solid, blades: Vec<Blade> },
 }
@@ -102,7 +100,7 @@ impl Tool {
 /// How the run was told what cuts, before the map is read.
 enum Typed {
     Plane(Box<Blade>),
-    Box(Box<(Point, Point)>),
+    Corners(Box<(Point, Point)>),
     Brush(String),
 }
 
@@ -140,7 +138,10 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let typed = match verb {
         Verb::Clip(_) => Typed::Plane(Box::new(clip_plane(&mut terms)?)),
         Verb::Carve | Verb::Intersect => {
-            let boxed = terms.last().and_then(|word| corners(name, word).ok());
+            let boxed = match terms.last() {
+                Some(word) if numeric(word) && word.contains("..") => Some(corners(name, word)?),
+                _ => None,
+            };
             match (boxed, args.value("--cutter")) {
                 (Some(_), Some(_)) => {
                     return Err(usage(format!(
@@ -149,7 +150,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                 }
                 (Some((low, high)), None) => {
                     terms.pop();
-                    Typed::Box(Box::new((low, high)))
+                    Typed::Corners(Box::new((low, high)))
                 }
                 (None, Some(cutter)) => Typed::Brush(cutter.to_string()),
                 (None, None) => {
@@ -181,7 +182,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     // The cutter, and the brushes it takes with it.
     let (tool, cutter) = match typed {
         Typed::Plane(blade) => (Some(Tool::Plane(blade)), None),
-        Typed::Box(corners) => match box_solid(&corners.0, &corners.1) {
+        Typed::Corners(typed) => match box_solid(&typed.0, &typed.1) {
             Ok(solid) => {
                 let blades = box_blades(&solid);
                 (Some(Tool::Cutter { solid, blades }), None)
@@ -193,7 +194,10 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                 (None, None)
             }
         },
-        Typed::Brush(descriptor) => brush_cutter(&mut session, &descriptor),
+        Typed::Brush(descriptor) => match brush_cutter(&mut session, &descriptor)? {
+            Some((tool, cutter)) => (Some(tool), Some(cutter)),
+            None => (None, None),
+        },
     };
 
     // Each selected brush, then its copy in every other instance of a link,
@@ -211,38 +215,42 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                             session.describe(copy.object),
                             link_of(&session, held)
                         );
-                        if !session.problems.contains(&problem) {
-                            session.problems.push(problem);
-                        }
+                        push_once(&mut session, problem);
                     } else if !work.iter().any(|(done, _)| *done == copy) {
                         work.push((copy, Some(by)));
                     }
                 }
             }
-            Err(reason) => session.problems.push(reason),
+            Err(reason) => push_once(&mut session, reason),
         }
     }
-    if let Some(cutter) = &cutter {
-        check_cutter(&mut session, cutter, &work);
-    }
+    let clear = cutter
+        .as_ref()
+        .is_none_or(|cutter| unselected(&mut session, cutter, &work));
     let Some(tool) = tool else {
         return session.finish(seams);
     };
 
+    let mut changed = false;
     for (held, by) in work {
+        // A selected cutter has refused the run; cutting it with itself
+        // would only add a second, misleading refusal.
+        if cutter
+            .as_ref()
+            .is_some_and(|cutter| cutter.removed.contains(&held))
+        {
+            continue;
+        }
         let tool = match &by {
             Some(by) => tool.translated(by),
             None => tool.clone(),
         };
-        cut(&mut session, verb, held, &tool, &grid, texture.as_deref());
+        changed |= cut(&mut session, verb, held, &tool, &grid, texture.as_deref());
     }
-    if let Some(cutter) = cutter {
-        for held in cutter.removed {
-            session.lock(held.object);
-            if let Err(reason) = session.run.remove_brush(held.id) {
-                session.problems.push(reason);
-            }
-        }
+    if let Some(cutter) = &cutter
+        && clear
+    {
+        remove_cutter(&mut session, cutter, changed);
     }
     session.finish(seams)
 }
@@ -266,10 +274,13 @@ fn clip_plane(terms: &mut Vec<String>) -> Result<Blade, Refusal> {
     }
     if terms.len() >= 4 {
         let words = &terms[terms.len() - 3..];
-        let points: Vec<Point> = words
+        let mut points = Vec::new();
+        for word in words
             .iter()
-            .filter_map(|word| point("clip", word).ok())
-            .collect();
+            .filter(|word| numeric(word) && word.contains(','))
+        {
+            points.push(point("clip", word)?);
+        }
         if let Ok(points) = <[Point; 3]>::try_from(points) {
             let Some(plane) = Plane::from_points(&points) else {
                 return Err(usage("clip: the three points lie in one line"));
@@ -283,6 +294,12 @@ fn clip_plane(terms: &mut Vec<String>) -> Result<Blade, Refusal> {
         }
     }
     Err(missing())
+}
+
+/// Whether `word` starts as a typed number does, so reads as coordinates
+/// and not as a selection term, which starts with a name.
+fn numeric(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
 }
 
 /// The plane `axis = value`, facing the axis's growth, through three points
@@ -331,164 +348,15 @@ fn polygon_points(polygon: &[Point]) -> [Point; 3] {
 
 /// Axial planes first, x then y then z, low before high; then the rest, in
 /// their own order.
-fn axial_rank(plane: &Plane) -> usize {
+pub(super) fn axial_rank(plane: &Plane) -> usize {
     match plane.axis() {
         Some(axis) => 2 * axis + usize::from(plane.normal[axis].is_positive()),
         None => 6,
     }
 }
 
-/// A `--cutter` brush: what cuts, read as written, and every brush the run
-/// removes with it.
-struct Cutter {
-    held: Held,
-    /// The cutter and its copies in the other instances of its link.
-    removed: Vec<Held>,
-}
-
-fn brush_cutter(session: &mut Session<'_>, typed: &str) -> (Option<Tool>, Option<Cutter>) {
-    let Ok(Some(object)) = session.select_option("--cutter", typed) else {
-        return (None, None);
-    };
-    let ObjectId::Brush(brush) = object else {
-        let problem = format!("--cutter names {}, not one brush", session.describe(object));
-        session.problems.push(problem);
-        return (None, None);
-    };
-    let held = Held::of_view(session, brush);
-    let Some(solid) = sound(session, held) else {
-        return (None, None);
-    };
-    let mut blades: Vec<Blade> = planed(held.brush(session))
-        .into_iter()
-        .filter_map(|(plane, face)| {
-            Some(Blade {
-                points: face_points(&face)?,
-                texture: Some(face.surface.texture.clone()),
-                plane,
-            })
-        })
-        .collect();
-    // Stable: oblique planes keep their line order.
-    blades.sort_by_key(|blade| axial_rank(&blade.plane));
-    let mut removed = vec![held];
-    match copies(session, held) {
-        Ok(found) => removed.extend(found.into_iter().map(|(copy, _)| copy)),
-        Err(reason) => session.problems.push(reason),
-    }
-    (
-        Some(Tool::Cutter { solid, blades }),
-        Some(Cutter { held, removed }),
-    )
-}
-
-/// A cutter must not be cut, and must leave no brush entity empty.
-fn check_cutter(session: &mut Session<'_>, cutter: &Cutter, work: &[(Held, Option<Point>)]) {
-    for (held, by) in work {
-        if !cutter.removed.contains(held) {
-            continue;
-        }
-        let problem = match by {
-            None if *held == cutter.held => format!(
-                "the --cutter {} is also selected; a cutter cuts the selection and goes",
-                session.describe(cutter.held.object)
-            ),
-            _ => format!(
-                "the --cutter {} is also selected: {} is its copy in another instance of `{}`",
-                session.describe(cutter.held.object),
-                session.describe(held.object),
-                link_of(session, cutter.held)
-            ),
-        };
-        session.problems.push(problem);
-        return;
-    }
-    let view = &session.index.view;
-    for held in &cutter.removed {
-        let entity = view
-            .entities
-            .iter()
-            .position(|entity| entity.source == held.entity);
-        if let Some(entity) = entity
-            && view.entities[entity].is_brush_entity()
-            && view.entities[entity].brushes.len() == 1
-        {
-            let problem = format!(
-                "removing the --cutter {} leaves {} with no brush; remove the entity instead, \
-                 or cut with a box",
-                session.describe(held.object),
-                session.describe(ObjectId::Entity(entity))
-            );
-            session.problems.push(problem);
-        }
-    }
-}
-
-/// `link:<id>` for the link `held` sits inside.
-fn link_of(session: &Session<'_>, held: Held) -> String {
-    session
-        .links
-        .place(held.entity)
-        .map(|place| format!("link:{}", session.links.links[place.link].id))
-        .unwrap_or_default()
-}
-
-/// The brushes the selection stands for: a brush itself, a brush entity's
-/// brushes, every brush in a group at any depth, a region's brush entities'
-/// brushes. Each once, in selection order.
-fn brushes_of(session: &mut Session<'_>, selected: &[ObjectId]) -> Vec<Held> {
-    let objects = outermost(&session.index, selected);
-    let mut found: Vec<usize> = Vec::new();
-    for object in objects {
-        let index = &session.index;
-        let view = &index.view;
-        let entity_brushes = |entity: usize, found: &mut Vec<usize>| {
-            found.extend(view.entities[entity].brushes.clone());
-        };
-        match object {
-            ObjectId::Brush(brush) => found.push(brush),
-            ObjectId::Entity(entity) if view.entities[entity].is_brush_entity() => {
-                entity_brushes(entity, &mut found);
-            }
-            ObjectId::Region(region) => {
-                for &entity in &index.meta.regions[region].entities {
-                    entity_brushes(entity, &mut found);
-                }
-            }
-            ObjectId::Group(group) => {
-                for (brush, held) in view.brushes.iter().enumerate() {
-                    let inside = match held.owner {
-                        Owner::World => index.contains(group, ObjectId::Brush(brush)),
-                        Owner::Entity(entity) => index.contains(group, ObjectId::Entity(entity)),
-                    };
-                    if inside {
-                        found.push(brush);
-                    }
-                }
-            }
-            _ => {
-                let problem = format!(
-                    "{} holds no brush to cut; select brushes, or a group or brush entity \
-                     holding them",
-                    session.describe(object)
-                );
-                session.problems.push(problem);
-            }
-        }
-    }
-    let mut seen = Vec::new();
-    found.retain(|brush| {
-        let fresh = !seen.contains(brush);
-        seen.push(*brush);
-        fresh
-    });
-    found
-        .into_iter()
-        .map(|brush| Held::of_view(session, brush))
-        .collect()
-}
-
-/// Cut one brush, writing what is left or refusing.
+/// Cut one brush, writing what is left or refusing. `true` when the cut
+/// changes it.
 fn cut(
     session: &mut Session<'_>,
     verb: Verb,
@@ -496,9 +364,9 @@ fn cut(
     tool: &Tool,
     grid: &Option<Q>,
     texture: Option<&str>,
-) {
+) -> bool {
     let Some(source) = sound(session, held) else {
-        return;
+        return false;
     };
     let descriptor = session.describe(held.object);
     let untouched = |session: &mut Session<'_>, why: &str| {
@@ -507,37 +375,48 @@ fn cut(
             .notes
             .push(format!("{descriptor}: {why}; untouched"));
     };
-    let pieces: Vec<Solid> = match (verb, tool) {
+    // What is left, and the volume the verify holds it to, worked out from
+    // the source: a clip's is the source less any side dropped, a carve's
+    // the source less the overlap, an intersect's the overlap.
+    let (pieces, volume): (Vec<Solid>, Q) = match (verb, tool) {
         (Verb::Clip(keep), Tool::Plane(blade)) => {
-            let empty = |side: &str| {
+            let empty = |place: &str| {
                 format!(
-                    "{descriptor} lies wholly on the {side} side of the plane, so keeping that \
-                     side leaves nothing; to delete it, use remove"
+                    "{descriptor} lies wholly {place} of the plane, so keeping that side leaves \
+                     nothing; to delete it, use remove"
                 )
             };
             match (source.side(&blade.plane), keep) {
                 (Side::Back, Keep::Front) => {
-                    session
-                        .problems
-                        .push(empty("back").replace("on the back", "off the front"));
-                    return;
+                    session.problems.push(empty("off the front side"));
+                    return false;
                 }
                 (Side::Front, Keep::Back) => {
-                    session
-                        .problems
-                        .push(empty("front").replace("on the front", "off the back"));
-                    return;
+                    session.problems.push(empty("off the back side"));
+                    return false;
                 }
                 (Side::Back | Side::Front, _) => {
                     untouched(session, "the plane does not cross it");
-                    return;
+                    return false;
                 }
                 (Side::Both, keep) => {
-                    let (back, front) = source.split(&blade.plane);
+                    let (Some(back), Some(front)) = source.split(&blade.plane) else {
+                        session.problems.push(format!(
+                            "internal error: the plane crosses {descriptor} but leaves nothing \
+                             on one side; nothing written"
+                        ));
+                        return false;
+                    };
                     match keep {
-                        Keep::Back => back.into_iter().collect(),
-                        Keep::Front => front.into_iter().collect(),
-                        Keep::Both => back.into_iter().chain(front).collect(),
+                        Keep::Back => {
+                            let volume = &source.volume - &front.volume;
+                            (vec![back], volume)
+                        }
+                        Keep::Front => {
+                            let volume = &source.volume - &back.volume;
+                            (vec![front], volume)
+                        }
+                        Keep::Both => (vec![back, front], source.volume.clone()),
                     }
                 }
             }
@@ -551,14 +430,14 @@ fn cut(
         ) => {
             let Some(overlap) = source.intersection(cutter) else {
                 untouched(session, "the cutter does not overlap it with volume");
-                return;
+                return false;
             };
             if source.within(cutter) {
                 session.problems.push(format!(
                     "{descriptor} lies wholly inside the cutter; a carve would leave nothing. To \
                      delete it, use remove"
                 ));
-                return;
+                return false;
             }
             let mut pieces = Vec::new();
             let mut remaining = source.clone();
@@ -579,23 +458,26 @@ fn cut(
                     "internal error: the carve of {descriptor} does not conserve volume; nothing \
                      written"
                 ));
-                return;
+                return false;
             }
-            pieces
+            (pieces, expected)
         }
         (Verb::Intersect, Tool::Cutter { solid: cutter, .. }) => {
             if source.within(cutter) {
                 untouched(session, "it lies wholly inside the cutter");
-                return;
+                return false;
             }
             match source.intersection(cutter) {
-                Some(overlap) => vec![overlap],
+                Some(overlap) => {
+                    let volume = overlap.volume.clone();
+                    (vec![overlap], volume)
+                }
                 None => {
                     session.problems.push(format!(
                         "the cutter misses {descriptor} or only touches it, so the intersect \
                          would leave nothing; to delete it, use remove"
                     ));
-                    return;
+                    return false;
                 }
             }
         }
@@ -603,9 +485,9 @@ fn cut(
     };
     for piece in &pieces {
         if let Some(vertex) = made_off_grid(&source, piece, grid) {
-            let problem = off_grid(&descriptor, &vertex, grid);
+            let problem = off_grid_problem(&descriptor, &vertex, grid);
             session.problems.push(problem);
-            return;
+            return false;
         }
     }
 
@@ -628,25 +510,21 @@ fn cut(
     };
     if let [piece] = &pieces[..] {
         write(session, held, piece.clone(), &kept, &given, surface);
-        return;
+        session.run.require_volume(vec![held.id], volume);
+        return true;
     }
     session.lock(held.object);
     let mut written = Vec::with_capacity(pieces.len());
     for (number, piece) in pieces.iter().enumerate() {
         let label = format!("{descriptor} (piece {})", number + 1);
         let Some(faces) = lines(session, &label, piece, &kept, &given, surface) else {
-            return;
+            return false;
         };
         written.push((faces, piece.clone()));
     }
     match session.run.split_brush(held.id, written) {
         Ok(ids) => {
-            session.run.require_volume(
-                ids.clone(),
-                pieces
-                    .iter()
-                    .fold(Q::zero(), |sum, piece| sum + &piece.volume),
-            );
+            session.run.require_volume(ids.clone(), volume);
             let source = session.index.descriptor(held.object).to_string();
             session
                 .pieces
@@ -654,69 +532,5 @@ fn cut(
         }
         Err(reason) => session.problems.push(format!("{descriptor}: {reason}")),
     }
-}
-
-/// Each blade's points as a new face on its plane, or on its plane turned
-/// round, may state them.
-fn given(blades: &[Blade]) -> Vec<(Plane, [DVec3; 3])> {
-    let mut given = Vec::new();
-    for blade in blades {
-        let printed: Option<Vec<DVec3>> = blade.points.iter().map(as_printed).collect();
-        let Some([a, b, c]) = printed.and_then(|points| <[DVec3; 3]>::try_from(points).ok()) else {
-            continue;
-        };
-        given.push((blade.plane.clone(), [a, b, c]));
-        given.push((blade.plane.flipped(), [a, c, b]));
-    }
-    given
-}
-
-/// The dialect most of `brush`'s faces use, Standard on a tie.
-fn dialect_of(brush: &Brush) -> Dialect {
-    let valve = brush
-        .faces
-        .iter()
-        .filter(|face| face.surface.states_axes())
-        .count();
-    if 2 * valve > brush.faces.len() {
-        Dialect::Valve
-    } else {
-        Dialect::Standard
-    }
-}
-
-/// The texture covering most of `brush`'s face area, as the brush spells
-/// it. Areas compare rounded to 1/1000 of a square unit; equal areas go to
-/// the first name in byte order.
-fn most_area(brush: &Brush, solid: &Solid) -> String {
-    let mut areas: BTreeMap<&str, f64> = BTreeMap::new();
-    for (plane, face) in planed(brush).iter().map(|(plane, face)| (plane, face)) {
-        let Some(at) = solid.planes.iter().position(|held| held == plane) else {
-            continue;
-        };
-        let polygon: Vec<DVec3> = solid.faces[at].iter().map(Point::approx).collect();
-        let mut twice = DVec3::ZERO;
-        for (i, &vertex) in polygon.iter().enumerate() {
-            twice += vertex.cross(polygon[(i + 1) % polygon.len()]);
-        }
-        let texture = brush_texture(brush, face);
-        *areas.entry(texture).or_default() += twice.length() / 2.0;
-    }
-    let mut best: Option<(&str, i64)> = None;
-    for (name, area) in areas {
-        let rounded = (area * 1000.0).round().to_i64().unwrap_or(i64::MAX);
-        if best.is_none_or(|(_, most)| rounded > most) {
-            best = Some((name, rounded));
-        }
-    }
-    best.map_or_else(String::new, |(name, _)| name.to_string())
-}
-
-/// `face`'s texture as `brush` spells it.
-fn brush_texture<'a>(brush: &'a Brush, face: &Face) -> &'a str {
-    brush
-        .faces
-        .iter()
-        .find(|held| held.source == face.source)
-        .map_or("", |held| held.surface.texture.as_str())
+    true
 }

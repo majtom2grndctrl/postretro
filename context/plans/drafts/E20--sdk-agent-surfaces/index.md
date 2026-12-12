@@ -5,6 +5,14 @@ Brief · compact · Epic 20 · reads: `context/lib/development_guide.md` §6.4, 
 ## Problem
 The owner, and modders' agents, cannot use the engine's agent-facing surfaces from an SDK bundle. `development_guide.md` §6.4 says these surfaces ship in the SDK's authoring engine, but that engine builds with `dev-tools` only. Batch runs, frame capture and the live introspection channel are therefore missing from every bundle, and their only drivers are xtask verbs, which do not ship. Separately, `dist` copies whatever file it is given as the player engine and nothing reports what that binary carries, so a payload holds the feature-free release engine only by convention. When this is done, a bundle alone, with no cargo and no checkout, runs a batch runspec, a capture scene and a live-channel session against a project's own map, and `docs/` tells a modder's agent how. `dist` refuses any engine that does not report itself as a release build with no diagnostic features.
 
+## Landed ahead of build
+Branch `sdk-observability-capture` (2026-12-11) built part of this brief. What remains is the `observe-live` verb and protocol crate, `--build-info` and `dist`'s identity check, the silent-flag warning, the source scan, and the docs page's telemetry and `observe-live` verb sections.
+- The authoring engine carries `dev-tools`, `observability`, `observe-live` and `capture`; the release engine none (`xtask/src/dist.rs` `Profile::DebugAuthoring`).
+- `sdk-check` bakes its fixture level with the bundle's `prl-build` and boots it through `bin/postretro run --headless`, checking the document and that a fixture `player` stands on the floor. It checks no build identity yet.
+- Engine diagnostics name no xtask command (`session/mod.rs` hint strings, `startup/session.rs` feature messages). No source scan enforces it yet.
+- `docs/agent-runs.md` covers runspecs, capture scenes and the live channel's raw protocol. It documents `map` as relative to the project root, today's behaviour: the open question below can still change that contract before 0.3.0 ships.
+- Also fixed there, outside this brief: the live hello names the launch level instead of always empty; `postretro run` prints its launch line to stderr; capture defaults to sync-proof SH when `POSTRETRO_SH_STREAMING` is unset.
+
 ## Decisions
 - **The authoring engine carries `observability`, `observe-live` and `capture` beside `dev-tools`.** This makes the §6.4 rule true. None of the three adds a dependency. `tracy` stays out because it adds one. The engine stays a debug build, for TypeScript auto-compile and hot reload (`build_pipeline.md` §SDK bundle). The bundle's `postretro-engine-release`, and every player payload engine, carry none of them.
 - **Carved out of `E20--scripted-run-capture`.** That brief keeps the scripted capture section and its proof, and builds on the features this one ships. Its bundle-gating decision, and the `docs/` page it planned, start here.
@@ -54,7 +62,7 @@ bin/postretro-engine-release --build-info
 ## Acceptance
 
 ### Automated
-- [ ] The SDK build plan gives the authoring engine `dev-tools`, `observability`, `observe-live` and `capture`. Every other shipped binary builds release with no non-default feature, and `tracy` appears in none.
+- [x] The SDK build plan gives the authoring engine `dev-tools`, `observability`, `observe-live` and `capture`. Every other shipped binary builds release with no non-default feature, and `tracy` appears in none.
 - [ ] `--build-info` prints the profile and the compiled-in diagnostic features. A release build with no features reports `release` and an empty list. A debug build carrying all four reports `debug` and all four. Neither run opens a window or creates a settings file.
 - [ ] `dist` with the default engine accepts the bundle's `postretro-engine-release`. `dist --release-engine` naming the bundle's authoring engine `bin/postretro-engine` is refused before the payload root is touched, and the message names the profile and features it found. A binary that does not answer `--build-info` is refused within the bound and leaves no process running.
 - [ ] `observe-live` against a test transport prints a `dump` reply's JSON verbatim. `events --follow` prints successive pages, advancing the cursor, and exits 0 once the transport closes. A hello with a different protocol number exits non-zero naming both numbers. A refused connection exits non-zero naming the port. An error frame exits non-zero and prints the frame.

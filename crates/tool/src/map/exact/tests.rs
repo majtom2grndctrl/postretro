@@ -102,3 +102,83 @@ fn exact_reading_names_why_a_brush_is_not_a_closed_solid() {
         Some(Unsound::NoFace { face: 6 })
     );
 }
+
+/// An exact point from whole numbers.
+fn p(x: i64, y: i64, z: i64) -> super::Point {
+    super::Point([q(x, 1), q(y, 1), q(z, 1)])
+}
+
+fn exact_box(min: [f64; 3], max: [f64; 3]) -> Solid {
+    Solid::of_brush(&brush(&cuboid(min, max, ["wall"; 6]))).expect("a box is sound")
+}
+
+#[test]
+fn split_conserves_volume_and_drops_planes_the_cut_leaves_behind() {
+    let wall = exact_box([0.0, 0.0, 16.0], [512.0, 16.0, 192.0]);
+    let cut = super::Plane::axial(0, &q(400, 1));
+    let (back, front) = wall.split(&cut);
+    let (back, front) = (back.expect("a back piece"), front.expect("a front piece"));
+    assert_eq!(&back.volume + &front.volume, wall.volume);
+    assert_eq!((back.planes.len(), front.planes.len()), (6, 6));
+    assert!(front.vertices().iter().all(|vertex| vertex.0[0] >= q(400, 1)));
+
+    // A plane on a face, or past the brush, leaves it whole on one side.
+    let on_face = super::Plane::axial(0, &q(512, 1));
+    assert_eq!(wall.side(&on_face), super::Side::Back);
+    assert!(wall.split(&on_face).1.is_none());
+}
+
+#[test]
+fn overlap_needs_volume_and_containment_reads_every_vertex() {
+    let wall = exact_box([0.0, 0.0, 16.0], [512.0, 16.0, 192.0]);
+    let doorway = exact_box([224.0, 0.0, 16.0], [288.0, 16.0, 112.0]);
+    let touching = exact_box([0.0, 16.0, 16.0], [64.0, 32.0, 64.0]);
+    assert_eq!(
+        wall.intersection(&doorway).map(|overlap| overlap.volume),
+        Some(doorway.volume.clone())
+    );
+    assert!(doorway.within(&wall));
+    assert!(!wall.within(&doorway));
+    assert!(wall.intersection(&touching).is_none());
+}
+
+#[test]
+fn hull_drops_points_inside_or_within_a_face() {
+    let mut points = vec![
+        p(256, 64, 16),
+        p(320, 64, 16),
+        p(320, 128, 16),
+        p(256, 128, 16),
+        p(256, 64, 48),
+        p(256, 128, 48),
+    ];
+    // Within the floor face, then inside.
+    points.push(p(288, 96, 16));
+    points.push(p(260, 96, 20));
+    let (solid, dropped) = super::hull(&points).expect("a wedge");
+    assert_eq!(dropped, vec![6, 7]);
+    assert_eq!(solid.planes.len(), 5);
+    // Four points in one plane bound nothing.
+    assert!(super::hull(&points[..4]).is_err());
+}
+
+#[test]
+fn written_faces_print_exactly_and_refuse_a_face_no_printed_number_states() {
+    let wall = exact_box([0.0, 0.0, 16.0], [512.0, 16.0, 192.0]);
+    let surface = |_: &super::Plane, points: &[glam::DVec3; 3]| {
+        super::new_surface("wall", super::Dialect::Standard, points)
+    };
+    let faces = super::faces(&wall, &[], surface).expect("a box prints");
+    let lines: String = faces
+        .iter()
+        .map(|face| crate::map::style::face_line(face, "\n"))
+        .collect();
+    let read = Solid::of_brush(&brush(&lines)).expect("the written box reads back");
+    assert!(read.same_as(&wall));
+
+    // A cut at a third of a unit leaves a vertex no number states.
+    let cut = super::Plane::axial(0, &q(1, 3));
+    let (piece, _) = wall.split(&cut);
+    let error = super::faces(&piece.expect("a piece"), &[], surface).expect_err("unprintable");
+    assert_eq!(error.vertex.0[0], q(1, 3));
+}

@@ -193,7 +193,7 @@ fn centres(brush: &Brush) -> Vec<DVec3> {
 
 /// TrenchBroom's face order: by boundary normal, x then y then z, then by
 /// plane distance.
-fn face_order(a: &Face, b: &Face) -> Ordering {
+pub(crate) fn face_order(a: &Face, b: &Face) -> Ordering {
     // TrenchBroom compares values, so `-0` equals `0`; `total_cmp` alone
     // would put a `-0` component first and skip the components after it.
     let by = |a: f64, b: f64| (a + 0.0).total_cmp(&(b + 0.0));

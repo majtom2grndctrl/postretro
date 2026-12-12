@@ -5,11 +5,13 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-mod solid;
 #[cfg(test)]
 mod measure;
+mod ops;
+mod solid;
 #[cfg(test)]
 mod tests;
+mod write;
 
 use num_bigint::BigInt;
 use num_integer::Integer;
@@ -19,7 +21,9 @@ use num_traits::{One, Signed, Zero};
 use crate::map::document::Face;
 use crate::map::style;
 
+pub(crate) use ops::{Side, hull, on_grid};
 pub(crate) use solid::{Solid, Unsound};
+pub(crate) use write::{Dialect, Unprintable, as_printed, faces, new_surface};
 
 /// An exact number.
 pub(crate) type Q = BigRational;

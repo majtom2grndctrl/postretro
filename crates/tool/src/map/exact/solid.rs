@@ -74,7 +74,26 @@ impl Solid {
         Self::from_planes(planes)
     }
 
+    /// The solid `planes` bound, every plane carrying a face.
     pub(crate) fn from_planes(planes: Vec<Plane>) -> Result<Self, Unsound> {
+        Self::build(planes, false)
+    }
+
+    /// The solid `planes` bound, keeping only the planes that carry a face
+    /// of it: a cut's piece drops the planes the cut left behind.
+    pub(crate) fn trimmed(mut planes: Vec<Plane>) -> Result<Self, Unsound> {
+        let mut seen = Vec::with_capacity(planes.len());
+        planes.retain(|plane| {
+            let fresh = !seen.contains(plane);
+            if fresh {
+                seen.push(plane.clone());
+            }
+            fresh
+        });
+        Self::build(planes, true)
+    }
+
+    fn build(mut planes: Vec<Plane>, drop_faceless: bool) -> Result<Self, Unsound> {
         for (face, plane) in planes.iter().enumerate() {
             if let Some(first) = planes[..face].iter().position(|held| held == plane) {
                 return Err(Unsound::Repeated { face, first });
@@ -88,6 +107,7 @@ impl Solid {
             return Err(Unsound::Empty);
         }
         let mut faces = Vec::with_capacity(planes.len());
+        let mut kept = Vec::with_capacity(planes.len());
         for (face, plane) in planes.iter().enumerate() {
             let on: Vec<Point> = vertices
                 .iter()
@@ -97,9 +117,19 @@ impl Solid {
             // Three vertices of a convex solid are never collinear, so three
             // on one plane make a face with area.
             if on.len() < 3 {
+                if drop_faceless {
+                    kept.push(false);
+                    continue;
+                }
                 return Err(Unsound::NoFace { face });
             }
+            kept.push(true);
             faces.push(wind(plane, on));
+        }
+        let mut keep = kept.into_iter();
+        planes.retain(|_| keep.next().unwrap_or(false));
+        if faces.len() < 4 {
+            return Err(Unsound::Empty);
         }
         let volume = volume(&faces);
         if !volume.is_positive() {

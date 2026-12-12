@@ -66,7 +66,12 @@ fn exact_reading_keeps_decimal_coordinates_exact() {
     let solid = Solid::of_brush(&brush(faces)).expect("a wedge is sound");
     // Half of 128 × 64 × 48.
     assert_eq!(solid.volume, q(128 * 64 * 48 / 2, 1));
-    assert!(solid.vertices().iter().any(|vertex| vertex.0[0] == q(1281, 10)));
+    assert!(
+        solid
+            .vertices()
+            .iter()
+            .any(|vertex| vertex.0[0] == q(1281, 10))
+    );
 }
 
 #[test]
@@ -120,7 +125,12 @@ fn split_conserves_volume_and_drops_planes_the_cut_leaves_behind() {
     let (back, front) = (back.expect("a back piece"), front.expect("a front piece"));
     assert_eq!(&back.volume + &front.volume, wall.volume);
     assert_eq!((back.planes.len(), front.planes.len()), (6, 6));
-    assert!(front.vertices().iter().all(|vertex| vertex.0[0] >= q(400, 1)));
+    assert!(
+        front
+            .vertices()
+            .iter()
+            .all(|vertex| vertex.0[0] >= q(400, 1))
+    );
 
     // A plane on a face, or past the brush, leaves it whole on one side.
     let on_face = super::Plane::axial(0, &q(512, 1));

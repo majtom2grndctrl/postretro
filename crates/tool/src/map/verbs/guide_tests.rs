@@ -423,9 +423,11 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
             "map --help lists `{verb}`: {}",
             help.stdout
         );
+        // `brush` names its shape before the map.
+        let shape = if verb == "brush" { "<shape> " } else { "" };
         assert!(
             help.stdout
-                .contains(&format!("postretro map {verb} <file.map>")),
+                .contains(&format!("postretro map {verb} {shape}<file.map>")),
             "map --help gives `{verb}` a usage line"
         );
         let own = run(&[verb.to_string(), "--help".to_string()]);

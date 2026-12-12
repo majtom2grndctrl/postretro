@@ -78,13 +78,17 @@ pub(crate) fn brush_shape(index: &Index<'_>, brush: usize) -> Option<Hull> {
 /// A working-tree brush's solid, or the box of its face points when it has
 /// none: its shape for the lock test after an edit moved it.
 pub(crate) fn shape_of(brush: &crate::map::document::Brush) -> Option<Hull> {
-    let planes: Vec<Option<crate::map::geometry::Plane>> = brush
-        .faces
+    shape_of_faces(&brush.faces)
+}
+
+/// [`shape_of`] for face lines not yet in a brush: a planned new brush.
+pub(crate) fn shape_of_faces(faces: &[crate::map::document::Face]) -> Option<Hull> {
+    let planes: Vec<Option<crate::map::geometry::Plane>> = faces
         .iter()
         .map(|face| crate::map::geometry::Plane::from_points(&face.points))
         .collect();
     Hull::of(&planes).or_else(|| {
-        let points = brush.faces.iter().flat_map(|face| face.points);
+        let points = faces.iter().flat_map(|face| face.points);
         box_hull(&Bounds::of_points(points)?)
     })
 }

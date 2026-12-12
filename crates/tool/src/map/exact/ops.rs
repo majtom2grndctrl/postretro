@@ -55,7 +55,9 @@ impl Plane {
 
     /// The axis this plane is perpendicular to, if any.
     pub(crate) fn axis(&self) -> Option<usize> {
-        let nonzero: Vec<usize> = (0..3).filter(|&axis| !self.normal[axis].is_zero()).collect();
+        let nonzero: Vec<usize> = (0..3)
+            .filter(|&axis| !self.normal[axis].is_zero())
+            .collect();
         match nonzero[..] {
             [axis] => Some(axis),
             _ => None,
@@ -127,7 +129,11 @@ impl Solid {
 
     pub(crate) fn translated(&self, by: &Point) -> Solid {
         Solid {
-            planes: self.planes.iter().map(|plane| plane.translated(by)).collect(),
+            planes: self
+                .planes
+                .iter()
+                .map(|plane| plane.translated(by))
+                .collect(),
             faces: self
                 .faces
                 .iter()
@@ -175,7 +181,9 @@ pub(crate) fn hull(points: &[Point]) -> Result<(Solid, Vec<usize>), Unsound> {
     }
     let solid = Solid::from_planes(planes)?;
     let vertices = solid.vertices();
-    let dropped = (0..n).filter(|&at| !vertices.contains(&points[at])).collect();
+    let dropped = (0..n)
+        .filter(|&at| !vertices.contains(&points[at]))
+        .collect();
     Ok((solid, dropped))
 }
 

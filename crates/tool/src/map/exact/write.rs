@@ -125,7 +125,13 @@ pub(crate) fn as_printed(point: &Point) -> Option<DVec3> {
 pub(crate) fn new_surface(texture: &str, dialect: Dialect, points: &[DVec3; 3]) -> Surface {
     let number = SurfaceField::Number;
     let fields = match dialect {
-        Dialect::Standard => vec![number(0.0), number(0.0), number(0.0), number(1.0), number(1.0)],
+        Dialect::Standard => vec![
+            number(0.0),
+            number(0.0),
+            number(0.0),
+            number(1.0),
+            number(1.0),
+        ],
         Dialect::Valve => {
             let [u, v] = initial_axes(points);
             let word = |text: &str| SurfaceField::Word(text.to_string());
@@ -169,7 +175,11 @@ fn initial_axes(points: &[DVec3; 3]) -> [DVec3; 2] {
 }
 
 fn cross(a: DVec3, b: DVec3) -> DVec3 {
-    DVec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    DVec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
 }
 
 /// `vm::find_abs_max_component`: the index left last by `vm::detail::sort`,

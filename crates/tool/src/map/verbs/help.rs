@@ -169,6 +169,97 @@ fn edit_verb(name: &str) -> Option<String> {
     Some(text)
 }
 
+const BRUSH: &str = "\
+Make brushes from typed corners and points, exactly: each new brush reads
+back as the solid its numbers name. A coordinate is a plain decimal, with
+no exponent form and no more digits than a map can state; any other is a
+bad argument (exit 2).
+
+  box       the box between two corners, given in either order
+  convex    the convex hull of four or more points; a point inside the hull
+            or within one of its faces is dropped and noted
+  ramp      a wedge in the box: its floor the box's floor, its slope
+            climbing toward --rise to the box's top
+  stairs    --steps boxes filling the box toward --rise, each from the
+            box's floor to its tread; every rise and every run equal
+  cylinder  a prism of --sides faces along --axis, its rim the polygon
+            TrenchBroom draws in that box, each rim vertex on the grid
+  room      six slabs --wall thick outside the box, sealing it: floor and
+            ceiling over the full outer extent, walls between them; the
+            room inside is the box typed
+
+Every vertex the run makes lies on --grid, and every new face is written
+through three vertices a map number states exactly; a shape that breaks
+either refuses and names the vertex. New faces take --texture, or the name
+a word +x=, -x=, +y=, -y=, +z= or -z= gives the faces whose normal is that
+axis direction. A texture not under the map's textures folder warns and is
+written as typed. New faces take the map's format, Valve 220 or Standard,
+by most faces (Standard on a tie or in a map with no face), aligned as
+TrenchBroom aligns a brush it makes.
+
+New brushes go after the last brush of worldspawn, or of the group, layer
+or brush entity --into names. Into a group of a linked group, they land in
+every instance, each moved by the exact translation between the instances;
+an instance turned or mirrored against the other, or one no single
+translation carries exactly, refuses and names the link. A new brush that
+overlaps a locked region refuses; one that touches it only at a face does
+not. --into a locked region's own entity always refuses.
+
+USAGE:
+  postretro map brush box <map> x,y,z..x,y,z --texture <name> [options]
+  postretro map brush convex <map> x,y,z x,y,z x,y,z x,y,z… --texture <name>
+  postretro map brush ramp <map> x,y,z..x,y,z --rise <+x|-x|+y|-y> --texture <name>
+  postretro map brush stairs <map> x,y,z..x,y,z --rise <+x|-x|+y|-y> --steps <n>
+      --texture <name>
+  postretro map brush cylinder <map> x,y,z..x,y,z --sides <n> [--axis <x|y|z>]
+      --texture <name>
+  postretro map brush room <map> x,y,z..x,y,z --wall <thickness> --texture <name>
+  each also: [+x=<name>…] [--grid <step|none>] [--into <container>]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+
+OPTIONS:
+  --texture <name>
+             the texture on every new face; required
+  +x=<name>  the texture on new faces whose normal is +x; likewise -x, +y,
+             -y, +z and -z
+  --grid <step|none>
+             the grid every new vertex lies on (default 1); none checks
+             only that each face can be written exactly
+  --into <group, layer or brush entity>
+             the container the new brushes join (default worldspawn); a
+             region that is one brush entity names that entity
+  --rise <+x|-x|+y|-y>
+             ramp and stairs: the direction they climb
+  --steps <n>
+             stairs: the number of steps, 1 or more
+  --sides <n>
+             cylinder: the number of sides, 3 or more
+  --axis <x|y|z>
+             cylinder: the axis it runs along (default z)
+  --wall <thickness>
+             room: the slabs' thickness, above 0
+  --dry-run  print the report and write nothing
+  --resolve <note>
+             remove that map_note in the same write
+  --force-lock
+             write a brush that overlaps a locked region, flagging it; a
+             locked region's own entities stay out of reach. Pass it only
+             when the author asks for it
+  --json     print one JSON object on stdout: the report, or the failure;
+             ignored beside --help, which prints text
+  -h, --help print this help
+
+EXIT STATUS:
+  0  done
+  1  refused, and nothing written: a flat or degenerate shape; a vertex
+     off the grid or one no number states; a cylinder whose rim loses a
+     side on the grid; a texture name a face line cannot hold; a locked
+     region; a linked group the brush cannot reach alike; an --into that
+     names no container; the file changed on disk or is read-only
+  2  bad arguments: an unknown shape, a missing --texture, a coordinate
+     in exponent form or with more digits than a map can state, or a map
+     that cannot be read";
+
 const LEAKS: &str = "\
 Find where the outside reaches into a map. The compiler floods the void
 around the map through its open space; every point entity the build keeps,
@@ -222,6 +313,9 @@ pub(crate) fn verb(name: &str) -> String {
     }
     if name == "leaks" {
         return LEAKS.to_string();
+    }
+    if name == "brush" {
+        return format!("{}\n\n{EDIT_AFTER}", BRUSH);
     }
     let (usage, about, takes_selection) = match name {
         "ls" => (

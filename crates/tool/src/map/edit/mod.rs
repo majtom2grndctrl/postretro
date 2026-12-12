@@ -242,7 +242,9 @@ fn holds(post: &Post, doc: &Document, reparsed: &Document) -> bool {
         Post::Volume { brushes, volume } => {
             let mut sum = <Q as num_traits::Zero>::zero();
             for &brush in brushes {
-                match reparsed_brush(doc, reparsed, brush).and_then(|held| Solid::of_brush(held).ok()) {
+                match reparsed_brush(doc, reparsed, brush)
+                    .and_then(|held| Solid::of_brush(held).ok())
+                {
                     Some(read) => sum += read.volume,
                     None => return false,
                 }

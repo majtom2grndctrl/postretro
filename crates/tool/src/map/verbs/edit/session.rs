@@ -477,7 +477,9 @@ fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, Str
         if let Some((_, source)) = pieces.iter().find(|(piece, _)| *piece == id) {
             entry
                 .reports
-                .push(crate::map::query::diff::report::Report::Source(source.clone()));
+                .push(crate::map::query::diff::report::Report::Source(
+                    source.clone(),
+                ));
         }
     }
 }

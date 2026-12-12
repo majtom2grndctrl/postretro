@@ -211,11 +211,15 @@ fn vertices(planes: &[Plane]) -> BTreeSet<Homogeneous> {
                     }
                 }
                 let inside = planes.iter().all(|plane| {
-                    dot(&plane.normal, &[point[0].clone(), point[1].clone(), point[2].clone()])
-                        <= &plane.distance * &point[3]
+                    dot(
+                        &plane.normal,
+                        &[point[0].clone(), point[1].clone(), point[2].clone()],
+                    ) <= &plane.distance * &point[3]
                 });
                 if inside {
-                    let common = point.iter().fold(BigInt::zero(), |gcd, value| gcd.gcd(value));
+                    let common = point
+                        .iter()
+                        .fold(BigInt::zero(), |gcd, value| gcd.gcd(value));
                     found.insert(point.map(|value| value / &common));
                 }
             }

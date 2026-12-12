@@ -63,6 +63,10 @@ USAGE:
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map brush <shape> <file.map> <box or points> --texture <name>
+      [+x=<name>…] [--grid <step|none>] [--into <container>] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+      (shape: box, convex, ramp, stairs, cylinder or room)
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map leaks <file.map> [--from x,y,z]… [--pointfile]
       [--prl-build <path>] [--json]
@@ -98,6 +102,8 @@ number with --all; --dry-run prints the report and writes nothing):
             region:<name> removes every entity of the region
   move      move entities, brushes or groups by x,y,z, with texture lock;
             region:<name> moves every entity of the region
+  brush     make a box, convex hull, ramp, stairs, cylinder or room of
+            brushes from typed corners, exactly
   merge-brushes  Merge adjacent brushes whose union is one convex brush and
                  whose faces draw the same afterwards. Fewer brushes compile
                  to fewer cells, portals and faces. Only worldspawn and

@@ -4433,6 +4433,7 @@ dependencies = [
  "blake3",
  "directories",
  "glam 0.33.12",
+ "libm",
  "num-bigint",
  "num-integer",
  "num-rational",

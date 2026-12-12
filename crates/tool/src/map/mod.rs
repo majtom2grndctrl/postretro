@@ -69,6 +69,15 @@ USAGE:
       (shape: box, convex, ramp, stairs, cylinder or room)
   postretro map push <file.map> <face term>… (<distance> | --by x,y,z) [--all]
       [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map clip <file.map> <term>… (x=<n> | y=<n> | z=<n> | <3 points>)
+      [--keep front|back|both] [--texture <name>] [--grid <step|none>] [--all]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map carve <file.map> <term>… (x,y,z..x,y,z | --cutter <brush>)
+      [--texture <name>] [--grid <step|none>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+  postretro map intersect <file.map> <term>… (x,y,z..x,y,z | --cutter <brush>)
+      [--texture <name>] [--grid <step|none>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map leaks <file.map> [--from x,y,z]… [--pointfile]
       [--prl-build <path>] [--json]
@@ -107,6 +116,11 @@ number with --all; --dry-run prints the report and writes nothing):
   brush     make a box, convex hull, ramp, stairs, cylinder or room of
             brushes from typed corners, exactly
   push      move brush faces along their normals, by a distance or --by x,y,z
+  clip      cut brushes by a plane, keeping one side or both
+  carve     take a cutter's volume out of the selected brushes (it cuts the
+            selection, not with it); a brush cutter goes in the same run
+  intersect cut the selected brushes down to their overlap with a cutter;
+            a brush the cutter misses refuses
   merge-brushes  Merge adjacent brushes whose union is one convex brush and
                  whose faces draw the same afterwards. Fewer brushes compile
                  to fewer cells, portals and faces. Only worldspawn and

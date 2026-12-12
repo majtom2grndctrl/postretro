@@ -53,14 +53,6 @@ pub(super) fn corners(verb: &str, text: &str) -> Result<(Point, Point), Refusal>
     Ok((low, high))
 }
 
-/// Whether `text` reads as a box.
-pub(super) fn is_box(text: &str) -> bool {
-    text.contains("..")
-        && text
-            .split("..")
-            .all(|corner| corner.split(',').count() == 3)
-}
-
 /// The solid between two corners. `Err` names the axis on which it is flat.
 pub(super) fn box_solid(low: &Point, high: &Point) -> Result<Solid, &'static str> {
     let mut planes = Vec::with_capacity(6);
@@ -182,9 +174,4 @@ pub(super) fn texture_warning(sizes: &TextureSizes, name: &str) -> Option<String
     }
     warning.push_str("; written as typed");
     Some(warning)
-}
-
-/// An exact value as the `f64` the read surface takes.
-pub(super) fn approx(value: &Q) -> f64 {
-    num_traits::ToPrimitive::to_f64(value).unwrap_or(f64::NAN)
 }

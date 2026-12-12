@@ -56,12 +56,14 @@ impl Entity {
     }
 
     /// Put `pieces` where brush `held` stands, in order, and return the
-    /// brush they replace. The first piece takes the text before it; the
-    /// replaced brush takes its own label and lines.
+    /// brush they replace. The first piece takes the text before it and its
+    /// `// brush N` comment, so a file not numbered 0..n keeps every comment
+    /// as written; the replaced brush keeps its lines.
     pub(crate) fn splice_brush(&mut self, held: usize, mut pieces: Vec<Brush>) -> Brush {
         let count = pieces.len();
         if let Some(first) = pieces.first_mut() {
             first.lead = std::mem::take(&mut self.brushes[held].lead);
+            first.label = self.brushes[held].label.take();
         }
         let mut order = Vec::with_capacity(self.order.len() + count);
         for part in std::mem::take(&mut self.order) {

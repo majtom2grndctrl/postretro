@@ -79,6 +79,19 @@ it there before saving, or that save undoes the edit. The next run warns if
 a later save dropped the edit. An edit inside a TrenchBroom linked group
 lands in every instance of its link, each in its own frame.";
 
+const CUT_OPTIONS: &str = "  --texture <name>\n\
+\x20            the texture on every face the cut exposes\n\
+\x20 --grid <step|none>\n\
+\x20            the grid every vertex the cut makes lies on (default 1);\n\
+\x20            none skips the test, and an exposed face is written through\n\
+\x20            the plane's typed points when no three of its vertices print\n\
+\n\
+A clip plane or cutter inside a linked group's instance lands in every\n\
+instance that is an exact translation of it, moved there; a turned or\n\
+mirrored instance refuses, and so does a selection holding a brush and its\n\
+copy. A brush that is not a closed convex solid, read exactly, refuses.\n\
+The old and new shapes, and a brush cutter, pass the lock test.";
+
 /// The help text for one edit verb, or `None` for a read verb.
 fn edit_verb(name: &str) -> Option<String> {
     let (usage, about, extra) = match name {
@@ -181,6 +194,57 @@ fn edit_verb(name: &str) -> Option<String> {
             "  --by x,y,z  translate each selected face's plane by this vector\n\
              \x20 --grid <step|none>\n\
              \x20            the grid every vertex the push makes lies on (default 1)",
+        ),
+        "clip" => (
+            "postretro map clip <map> <term>… (x=<n> | y=<n> | z=<n> | x,y,z x,y,z x,y,z)\n      \
+             [--keep front|back|both] [--texture <name>] [--grid <step|none>] [--all]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Cut each selected brush by a plane, as x=<n> (or y, z) or three\n\
+             points. Front is the side the axis grows toward, or the side the three\n\
+             points wind clockwise from; --keep front, back or both (default both)\n\
+             says what stays. A brush the plane misses, or one it meets only at a\n\
+             face, is untouched and noted; keeping a side that holds nothing of a\n\
+             brush refuses: use remove. A brush kept whole on one side reports\n\
+             changed; one split in two reports its source removed and each piece\n\
+             added, naming its source, where the source stood in its entity. The\n\
+             new face takes --texture, else the texture covering most of the\n\
+             brush's face area; every other face keeps its line.",
+            CUT_OPTIONS,
+        ),
+        "carve" => (
+            "postretro map carve <map> <term>… (x,y,z..x,y,z | --cutter <brush>)\n      \
+             [--texture <name>] [--grid <step|none>] [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Take a cutter's volume out of each selected brush: carve cuts the\n\
+             selection, not with it. TrenchBroom's subtract cuts other brushes\n\
+             with the selection; here the selection is what gets cut, and the\n\
+             cutter is a box, or --cutter naming one closed brush, which the run\n\
+             removes. Each brush splits by the cutter's planes in a fixed order:\n\
+             axial planes first, x then y then z, low before high, so a doorway\n\
+             leaves two full-height jambs and a lintel; then oblique planes, in\n\
+             the cutter's line order. A brush the cutter does not overlap with\n\
+             volume is untouched and noted; one wholly inside it refuses: use\n\
+             remove. One piece left reports the brush changed; several report it\n\
+             removed and each piece added, naming its source. A face the cut\n\
+             exposes takes --texture, else the brush cutter's face on that plane,\n\
+             else the texture covering most of the brush's face area. A cutter\n\
+             that is also selected, or is a brush entity's last brush, refuses.\n\
+             A group, brush entity or region stands for its brushes.",
+            CUT_OPTIONS,
+        ),
+        "intersect" => (
+            "postretro map intersect <map> <term>… (x,y,z..x,y,z | --cutter <brush>)\n      \
+             [--texture <name>] [--grid <step|none>] [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Cut each selected brush down to its overlap with a cutter: a box, or\n\
+             --cutter naming one closed brush, which the run removes. intersect\n\
+             refuses a brush its cutter misses, or only touches, rather than\n\
+             deleting it as TrenchBroom's intersection does: use remove for that.\n\
+             A brush wholly inside the cutter is untouched and noted. A face the\n\
+             cut exposes takes --texture, else the brush cutter's face on that\n\
+             plane, else the texture covering most of the brush's face area. A\n\
+             group, brush entity or region stands for its brushes.",
+            CUT_OPTIONS,
         ),
         _ => return None,
     };

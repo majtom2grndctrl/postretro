@@ -60,6 +60,18 @@ pub(crate) struct Unprintable {
 pub(crate) fn faces(
     solid: &Solid,
     kept: &[(Plane, Face)],
+    surface: impl FnMut(&Plane, &[DVec3; 3]) -> Surface,
+) -> Result<Vec<Face>, Unprintable> {
+    faces_with(solid, kept, &[], surface)
+}
+
+/// [`faces`], where a plane `given` names takes those three points, wound
+/// for it, when no three of its vertices print exactly: a cut's typed
+/// plane, or a cutter face's own points.
+pub(crate) fn faces_with(
+    solid: &Solid,
+    kept: &[(Plane, Face)],
+    given: &[(Plane, [DVec3; 3])],
     mut surface: impl FnMut(&Plane, &[DVec3; 3]) -> Surface,
 ) -> Result<Vec<Face>, Unprintable> {
     let mut faces = Vec::with_capacity(solid.planes.len());
@@ -68,10 +80,19 @@ pub(crate) fn faces(
             faces.push(face.clone());
             continue;
         }
-        let points = written_points(polygon).map_err(|vertex| Unprintable {
-            plane: plane.clone(),
-            vertex,
-        })?;
+        let fallback = given
+            .iter()
+            .find(|(held, _)| held == plane)
+            .map(|(_, points)| *points);
+        let points = match (written_points(polygon), fallback) {
+            (Ok(points), _) | (Err(_), Some(points)) => points,
+            (Err(vertex), None) => {
+                return Err(Unprintable {
+                    plane: plane.clone(),
+                    vertex,
+                });
+            }
+        };
         faces.push(Face {
             points,
             surface: surface(plane, &points),

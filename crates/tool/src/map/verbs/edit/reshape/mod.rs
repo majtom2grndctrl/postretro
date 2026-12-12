@@ -4,13 +4,16 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+pub(super) mod cut;
+#[cfg(test)]
+mod cut_tests;
 pub(super) mod push;
 #[cfg(test)]
 mod push_tests;
 
 use crate::map::document::{Brush, Face, NodeId, Surface};
 use crate::map::edit::lock::shape_of_faces;
-use crate::map::exact::{Plane, Point, Q, Solid, faces, on_grid};
+use crate::map::exact::{Plane, Point, Q, Solid, faces_with, on_grid};
 use crate::map::view::ObjectId;
 
 use super::Session;
@@ -149,12 +152,34 @@ pub(super) fn write(
     held: Held,
     solid: Solid,
     kept: &[(Plane, Face)],
+    given: &[(Plane, [glam::DVec3; 3])],
     surface: impl FnMut(&Plane, &[glam::DVec3; 3]) -> Surface,
 ) {
     session.lock(held.object);
     let descriptor = session.describe(held.object);
-    let written = match faces(&solid, kept, surface) {
-        Ok(written) => written,
+    let Some(written) = lines(session, &descriptor, &solid, kept, given, surface) else {
+        return;
+    };
+    if let Err(reason) = session.run.reshape_brush(held.id, written, solid) {
+        session.problems.push(format!("{descriptor}: {reason}"));
+    }
+}
+
+/// The face lines of `solid` as [`write`] makes them, after the lock test
+/// on them. `None` with a problem when a face cannot be printed exactly.
+pub(super) fn lines(
+    session: &mut Session<'_>,
+    descriptor: &str,
+    solid: &Solid,
+    kept: &[(Plane, Face)],
+    given: &[(Plane, [glam::DVec3; 3])],
+    surface: impl FnMut(&Plane, &[glam::DVec3; 3]) -> Surface,
+) -> Option<Vec<Face>> {
+    match faces_with(solid, kept, given, surface) {
+        Ok(written) => {
+            lock_written(session, descriptor, &written);
+            Some(written)
+        }
         Err(unprintable) => {
             session.problems.push(format!(
                 "{descriptor}: its face on plane {} needs vertex {}, which no number in a map \
@@ -162,11 +187,7 @@ pub(super) fn write(
                 plane_text(&unprintable.plane),
                 point_text(&unprintable.vertex)
             ));
-            return;
+            None
         }
-    };
-    lock_written(session, &descriptor, &written);
-    if let Err(reason) = session.run.reshape_brush(held.id, written, solid) {
-        session.problems.push(format!("{descriptor}: {reason}"));
     }
 }

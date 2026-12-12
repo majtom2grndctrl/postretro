@@ -275,7 +275,7 @@ fn reshape(
         return;
     }
     let fallback = current[0].1.surface.clone();
-    write(session, held, solid, &current, |_, _| fallback.clone());
+    write(session, held, solid, &current, &[], |_, _| fallback.clone());
 }
 
 /// Face `at` of `current` moved with its plane by `by`: its points along the

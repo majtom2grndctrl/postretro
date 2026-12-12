@@ -224,3 +224,49 @@ fn removing_an_entity_drops_what_the_run_required_of_its_brushes() {
     assert_eq!(done.doc.entities.len(), 1);
     assert!(!done.text.contains("map_note"), "{}", done.text);
 }
+
+/// A reshaped brush whose printed line reads back as the same doubles but
+/// another exact plane fails the exact compare; a split whose pieces lose
+/// volume fails the volume check. Neither writes.
+#[test]
+fn transaction_refuses_an_inexact_reshape_and_a_cut_that_loses_volume() {
+    use crate::map::exact::{Solid, faces};
+
+    let before = parse(&map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]));
+    let brush = &before.entities[0].brushes[0];
+    let solid = Solid::of_brush(brush).expect("a box");
+    let mut run = Transaction::new(&before);
+    let mut faces_now = brush.faces.clone();
+    for face in &mut faces_now {
+        face.source.text = None;
+    }
+    run.reshape_brush(brush.id, faces_now, solid.clone())
+        .expect("reshaped");
+    // `64.00000000000000001` reads as the double 64, but not as 64.
+    run.corrupt =
+        Some(|text| *text = text.replacen("( 64 64 64 )", "( 64 64 64.00000000000000001 )", 1));
+    let error = run.finish().err().expect("an inexact line is caught");
+    assert!(
+        error.contains("internal error") && error.contains("Shape"),
+        "{error}"
+    );
+
+    let mut run = Transaction::new(&before);
+    let half = solid
+        .split(&crate::map::exact::Plane::axial(
+            0,
+            &crate::map::exact::Q::from_integer(32.into()),
+        ))
+        .0
+        .expect("a half");
+    let lines = faces(&half, &[], |_, _| brush.faces[0].surface.clone()).expect("lines");
+    let ids = run
+        .split_brush(brush.id, vec![(lines, half)])
+        .expect("split");
+    run.require_volume(ids, solid.volume.clone());
+    let error = run.finish().err().expect("a lost half is caught");
+    assert!(
+        error.contains("internal error") && error.contains("Volume"),
+        "{error}"
+    );
+}

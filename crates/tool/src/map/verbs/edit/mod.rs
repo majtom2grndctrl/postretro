@@ -52,7 +52,18 @@ pub(crate) use session::record_write;
 pub(super) use session::{Common, Notes, Session};
 
 /// Every edit verb but `merge-brushes`, for dispatch and help.
-pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove", "move", "brush", "push"];
+pub(crate) const EDIT_VERBS: &[&str] = &[
+    "set",
+    "unset",
+    "add",
+    "remove",
+    "move",
+    "brush",
+    "push",
+    "clip",
+    "carve",
+    "intersect",
+];
 
 /// What a run reaches outside the map: where lost-write records live, how
 /// it asks whether TrenchBroom runs, and the `prl-build` `leaks` runs when
@@ -80,7 +91,7 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "brush" | "push" => &["--dry-run", "--force-lock"],
+        "brush" | "push" | "clip" | "carve" | "intersect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -101,6 +112,8 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
             "--wall",
         ],
         "push" => &["--resolve", "--by", "--grid"],
+        "clip" => &["--resolve", "--keep", "--grid", "--texture"],
+        "carve" | "intersect" => &["--resolve", "--cutter", "--grid", "--texture"],
         _ => &["--resolve"],
     }
 }
@@ -119,6 +132,9 @@ pub(in crate::map::verbs) fn execute(
         "move" => moves::move_(args, seams),
         "brush" => brush::brush(args, seams),
         "push" => reshape::push::push(args, seams),
+        "clip" => reshape::cut::clip(args, seams),
+        "carve" => reshape::cut::carve(args, seams),
+        "intersect" => reshape::cut::intersect(args, seams),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
     }
 }

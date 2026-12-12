@@ -12,7 +12,7 @@
 //! The bundle root is a project, so the tool works on arrival: it
 //! carries a generated `postretro.toml` and an empty starter mod at
 //! `content/base`, copied from `sdk/templates/starter/` with its entry script
-//! compiled beside it. The starter declares no levels, so the bundle bakes
+//! compiled beside it. The project's `AGENTS.md` template is copied to the bundle root. The starter declares no levels, so the bundle bakes
 //! nothing and carries no `baked/` tree.
 //!
 //! The bundle is named [`SDK_BUNDLE_NAME`] whatever project runs the command.
@@ -128,6 +128,15 @@ pub(crate) const STARTER_MOD: &str = "base";
 /// repository copies it from there.
 pub(crate) const STARTER_TEMPLATE: &str = "sdk/templates/starter";
 
+/// The coding-agent guide the starter carries. It ships in the template beside
+/// the mod's files, but belongs at the project root, beside `postretro.toml`:
+/// the bundle moves it there, and `docs/external-projects.md` tells a developer
+/// copying the starter to do the same.
+pub(crate) const STARTER_AGENTS_FILE: &str = "AGENTS.md";
+/// The project's agent guide, beside the starter rather than in it: the
+/// starter is the mod root, and the guide belongs at the project root.
+pub(crate) const AGENTS_TEMPLATE: &str = "sdk/templates/AGENTS.md";
+
 /// The engine-owned editor config the starter mod root receives a copy of.
 pub(crate) const TSCONFIG_TEMPLATE: &str = "sdk/templates/tsconfig.json";
 
@@ -150,6 +159,37 @@ mod tests {
         assert_eq!(parsed.package.name, SDK_BUNDLE_NAME);
         assert_eq!(parsed.package.mod_name, STARTER_MOD);
         assert!(parsed.recipes.is_empty(), "{marker}");
+    }
+
+    /// The starter's agent guide ships in every bundle and every project copied
+    /// from it, so it keeps `docs/`'s rules: every command bundle-runnable, no
+    /// engine-developer fixture paths, and every doc it routes to present.
+    #[test]
+    fn starter_agent_guide_follows_the_docs_rules() {
+        // Read at run time, not baked in by `env!`: this crate ships.
+        let workspace = PathBuf::from(
+            std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+        )
+        .join("../..");
+        let guide = fs::read_to_string(workspace.join(AGENTS_TEMPLATE))
+            .expect("the starter carries its agent guide");
+        for forbidden in ["cargo ", "xtask", "content/dev"] {
+            assert!(!guide.contains(forbidden), "AGENTS.md names {forbidden:?}");
+        }
+        let mut named = 0;
+        for word in guide.split(|c: char| c == '`' || c.is_whitespace()) {
+            let word = word
+                .trim_start_matches('(')
+                .trim_end_matches([':', ',', '.', ')']);
+            if word.ends_with(".md") && word != STARTER_AGENTS_FILE && !word.contains('/') {
+                named += 1;
+                assert!(
+                    workspace.join("docs").join(word).is_file(),
+                    "AGENTS.md routes to docs/{word}, which does not exist"
+                );
+            }
+        }
+        assert!(named > 0, "AGENTS.md routes to no doc");
     }
 
     /// The tool's default helper search walks from its own directory, so the

@@ -21,10 +21,10 @@ Launch all three through `bin/postretro run`, from your project's root: the fold
 ```bash
 bin/postretro run --headless runs/spawn.json
 bin/postretro run --capture scenes/hall.json
-bin/postretro run --observe-live 7777 maps/arena.prl
+bin/postretro run --observe-live 7777 content/base/maps/arena.prl
 ```
 
-**Paths in a runspec or scene are relative to the folder you run from,** not to the JSON file. The `map` key names the baked level from the project root, mod folder included: `content/base/maps/arena.prl`. That differs from the level you hand `run` on its own, which is relative to your mod folder (`maps/arena.prl`). A headless run or a capture reads the mod from the map's path: the mod folder is the one two levels above the `.prl`, so keep levels in `<mod>/maps/`.
+**Paths are relative to the folder you run from,** the project root, never to the JSON file. A runspec's or scene's `map` key and the level you hand `run` name the baked level the same way, mod folder included: `content/base/maps/arena.prl`. A headless run or a capture reads the mod from the map's path: the mod folder is the one two levels above the `.prl`, so keep levels in `<mod>/maps/`.
 
 Bake the level first. `bin/postretro dist` bakes every level your mod declares; for one level, run `bin/prl-build` as [docs/external-projects.md](external-projects.md) shows.
 

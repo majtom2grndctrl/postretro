@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result};
@@ -761,16 +761,22 @@ fn mod_content_root(name: &Path) -> Result<PathBuf> {
 
 /// The boot map to load, from the positional map argument.
 ///
-/// With `--mod`, a relative map path names a file inside that mod —
-/// `--mod dev maps/e1m1.prl` loads `content/dev/maps/e1m1.prl` — for the same
-/// reason `--mod` takes a name: every mod lives under `content/`, so typing
-/// that prefix is noise. A path that starts with `content/` anyway is refused
-/// rather than joined, since `content/dev/content/dev/maps/...` fails only as a
-/// missing file in the level load's parse, far from the argument that caused it. An
-/// absolute path stays as given.
+/// The map is a plain path from the working directory, with or without
+/// `--mod`, so the path a terminal tab-completes is the path that loads:
+/// `postretro run` pins the working directory to the project root, where
+/// `content/<mod>/maps/e1m1.prl` completes. An absolute path stays absolute.
 ///
-/// Without `--mod` the path is read from the working directory unchanged, and
-/// the content root is derived from it instead ([`content_root_from_map`]).
+/// With `--mod`, the map must exist and lie inside that mod's folder; anything
+/// else is a boot error naming the folder. The level loads with the selected
+/// mod's scripts, models, sounds and materials, and its identity — published to
+/// co-op peers and observe-live — is its path inside the content root
+/// (`path:maps/e1m1.prl`), so a map outside the folder would run against the
+/// wrong content under a machine-specific identity. An accepted map is
+/// returned as `content/<mod>/<path inside the mod>`, the form that identity
+/// strips.
+///
+/// Without `--mod` the path is returned unchanged, and the content root is
+/// derived from it instead ([`content_root_from_map`]).
 fn boot_map_path(
     args: &[String],
     map_arg: Option<&str>,
@@ -779,42 +785,70 @@ fn boot_map_path(
     let Some(map_arg) = map_arg else {
         return Ok(None);
     };
+    if mod_arg(args).is_none() {
+        return Ok(Some(PathBuf::from(map_arg)));
+    }
+    let cwd = std::env::current_dir().context("failed to read the working directory")?;
+    map_inside_mod(map_arg, content_root, &cwd).map(Some)
+}
+
+/// [`boot_map_path`]'s `--mod` rule against an explicit working directory.
+fn map_inside_mod(map_arg: &str, content_root: &Path, cwd: &Path) -> Result<PathBuf> {
+    use crate::startup::lifecycle::lexical_normalize;
+
     let map = Path::new(map_arg);
-    let Some(mod_name) = mod_arg(args) else {
-        return Ok(Some(map.to_path_buf()));
-    };
-    if map.is_absolute() {
-        return Ok(Some(map.to_path_buf()));
-    }
-    // A leading `./` is still the working directory, so `./content/...` is the
-    // same mistake as `content/...`.
-    let mut components = map
-        .components()
-        .skip_while(|component| matches!(component, Component::CurDir));
-    let names_content_dir = components
-        .next()
-        .is_some_and(|first| same_dir_name(first.as_os_str(), OsStr::new(CONTENT_DIR)));
-    if names_content_dir {
-        let name_a_map = "name a map inside it, such as `maps/<name>.prl`";
-        let hint = match components.next() {
-            Some(second) if same_dir_name(second.as_os_str(), mod_name.as_os_str()) => {
-                let within_mod: PathBuf = components.collect();
-                if within_mod.as_os_str().is_empty() {
-                    name_a_map.to_string()
-                } else {
-                    format!("pass `{}`", within_mod.to_string_lossy().replace('\\', "/"))
-                }
-            }
-            Some(_) => "to load another mod's map, name that mod with --mod".to_string(),
-            None => name_a_map.to_string(),
+    let mod_folder = slash_path(content_root);
+    let resolved = lexical_normalize(cwd.join(map));
+    if !resolved.is_file() {
+        let from = if map.is_absolute() {
+            String::new()
+        } else {
+            format!(" (relative to {})", cwd.display())
         };
-        anyhow::bail!(
-            "with --mod, a map path is relative to the mod folder `{}`; got `{map_arg}` \
-             ({hint})",
-            content_root.display().to_string().replace('\\', "/")
-        );
+        // The likeliest miss is a path inside the mod folder, the form the map
+        // argument took before it was read from the working directory.
+        let in_mod = content_root.join(map);
+        let hint = if map.is_relative() && cwd.join(&in_mod).is_file() {
+            format!("; did you mean `{}`?", slash_path(&in_mod))
+        } else {
+            String::new()
+        };
+        anyhow::bail!("map not found: `{map_arg}`{from}{hint}");
     }
-    Ok(Some(content_root.join(map)))
+    let root = lexical_normalize(cwd.join(content_root));
+    // Lexical first; then canonical, so a symlinked spelling of the same folder
+    // (`/tmp` for `/private/tmp` on macOS) is still inside it.
+    let within = strip_dir_prefix(&resolved, &root).or_else(|| {
+        let map = std::fs::canonicalize(&resolved).ok()?;
+        let root = std::fs::canonicalize(&root).ok()?;
+        strip_dir_prefix(&map, &root)
+    });
+    match within {
+        Some(within) => Ok(content_root.join(within)),
+        None => anyhow::bail!(
+            "map `{map_arg}` is outside the mod folder `{mod_folder}`; a level must lie inside \
+             the mod being run, whose scripts and assets it loads with (to run another mod's \
+             level, name that mod with --mod)"
+        ),
+    }
+}
+
+/// `path` with `root`'s components removed from its front, comparing each
+/// component the way this platform's file system names directories.
+fn strip_dir_prefix(path: &Path, root: &Path) -> Option<PathBuf> {
+    let mut components = path.components();
+    for root_component in root.components() {
+        let component = components.next()?;
+        if !same_dir_name(component.as_os_str(), root_component.as_os_str()) {
+            return None;
+        }
+    }
+    Some(components.collect())
+}
+
+/// A path for an error message, with `/` separators on every platform.
+fn slash_path(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
 }
 
 /// Windows and macOS file systems are case-insensitive by default, so
@@ -1441,27 +1475,132 @@ mod tests {
         boot_map_path(&args, map_arg.as_deref(), &content_root)
     }
 
-    /// With `--mod`, the map argument names a file inside that mod, so the
-    /// `content/<mod>/` prefix is never typed — the same rule `--mod` itself
-    /// follows. `postretro run` always passes `--mod`, so this is also
-    /// what makes `postretro run maps/e1m1.prl` load the mod's level.
+    /// A project root holding `content/my-campaign/maps/e1m1.prl` and
+    /// `content/other/maps/e1m1.prl`, for the `--mod` map rule.
+    fn project_with_two_mods() -> tempfile::TempDir {
+        let project = tempfile::tempdir().expect("temp project");
+        for mod_name in ["my-campaign", "other"] {
+            let maps = project.path().join("content").join(mod_name).join("maps");
+            std::fs::create_dir_all(&maps).expect("maps folder");
+            std::fs::write(maps.join("e1m1.prl"), b"").expect("level file");
+        }
+        std::fs::write(project.path().join("stray.prl"), b"").expect("stray level");
+        project
+    }
+
+    fn mod_map(project: &Path, map: &str) -> Result<PathBuf> {
+        map_inside_mod(map, &mod_content_root(Path::new("my-campaign"))?, project)
+    }
+
+    fn in_mod(within: &str) -> PathBuf {
+        Path::new("content/my-campaign").join(within)
+    }
+
+    /// The map argument is a path from the working directory with or without
+    /// `--mod` — `postretro run` pins that to the project root, so
+    /// `content/<mod>/maps/e1m1.prl` is what a terminal tab-completes there.
+    /// An accepted map comes back in its in-mod form, which level identity
+    /// strips to `path:maps/e1m1.prl`.
     #[test]
-    fn with_a_mod_the_map_argument_is_relative_to_the_mod_folder() {
+    fn with_a_mod_the_map_argument_is_read_from_the_working_directory() {
+        let project = project_with_two_mods();
+        for map in [
+            "content/my-campaign/maps/e1m1.prl",
+            "./content/my-campaign/maps/e1m1.prl",
+            "content/my-campaign/maps/../maps/e1m1.prl",
+        ] {
+            assert_eq!(
+                mod_map(project.path(), map).expect("a map inside the mod loads"),
+                in_mod("maps/e1m1.prl"),
+                "{map}",
+            );
+        }
+        // Case-insensitive file systems name the same folder either way.
+        if CASE_INSENSITIVE_PATHS {
+            assert_eq!(
+                mod_map(project.path(), "Content/My-Campaign/maps/e1m1.prl")
+                    .expect("a differently cased path loads"),
+                in_mod("maps/e1m1.prl"),
+            );
+        }
+    }
+
+    #[test]
+    fn with_a_mod_an_absolute_map_inside_the_mod_loads() {
+        let project = project_with_two_mods();
+        let absolute = project.path().join("content/my-campaign/maps/e1m1.prl");
         assert_eq!(
-            boot_map(&["--mod", "my-campaign", "maps/e1m1.prl"]).expect("a mod map resolves"),
-            Some(Path::new("content/my-campaign").join("maps/e1m1.prl")),
+            mod_map(project.path(), &absolute.to_string_lossy()).expect("an absolute map loads"),
+            in_mod("maps/e1m1.prl"),
         );
+        // A different spelling of the same folder through a symlink still counts.
+        let canonical = std::fs::canonicalize(&absolute).expect("canonical level");
         assert_eq!(
-            boot_map(&["maps/e1m1.prl", "--mod=my-campaign"]).expect("order does not matter"),
-            Some(Path::new("content/my-campaign").join("maps/e1m1.prl")),
-        );
-        assert_eq!(
-            boot_map(&["--mod", "my-campaign"]).expect("no map is not an error"),
-            None,
+            mod_map(project.path(), &canonical.to_string_lossy())
+                .expect("the canonical spelling loads"),
+            in_mod("maps/e1m1.prl"),
         );
     }
 
-    /// Without `--mod` nothing changes: the map is read from the working
+    /// The old mod-relative form is now an ordinary relative path; when it
+    /// misses, the error names the working directory and the path to pass.
+    #[test]
+    fn with_a_mod_a_missing_map_names_the_working_directory_and_the_likely_path() {
+        let project = project_with_two_mods();
+        let error = mod_map(project.path(), "maps/e1m1.prl")
+            .expect_err("a mod-relative path misses from the project root")
+            .to_string();
+        assert!(error.contains("map not found: `maps/e1m1.prl`"), "{error}");
+        assert!(
+            error.contains(&project.path().display().to_string()),
+            "{error}"
+        );
+        assert!(
+            error.contains("did you mean `content/my-campaign/maps/e1m1.prl`?"),
+            "{error}"
+        );
+
+        let nothing = mod_map(project.path(), "maps/nowhere.prl")
+            .expect_err("a missing map is refused")
+            .to_string();
+        assert!(nothing.contains("map not found"), "{nothing}");
+        assert!(!nothing.contains("did you mean"), "{nothing}");
+
+        let folder = mod_map(project.path(), "content/my-campaign")
+            .expect_err("the mod folder is not a map")
+            .to_string();
+        assert!(folder.contains("map not found"), "{folder}");
+    }
+
+    /// A map outside the selected mod would load with that mod's scripts and
+    /// assets under a machine-specific identity, so it is refused, naming the
+    /// folder it must lie in.
+    #[test]
+    fn with_a_mod_a_map_outside_the_mod_folder_is_refused() {
+        let project = project_with_two_mods();
+        let outside = [
+            "content/other/maps/e1m1.prl".to_string(),
+            "content/my-campaign/../other/maps/e1m1.prl".to_string(),
+            "stray.prl".to_string(),
+            project
+                .path()
+                .join("content/other/maps/e1m1.prl")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+        for map in &outside {
+            let error = mod_map(project.path(), map)
+                .expect_err("a map outside the mod is refused")
+                .to_string();
+            assert!(
+                error.contains("is outside the mod folder `content/my-campaign`"),
+                "{map}: {error}"
+            );
+            assert!(error.contains("name that mod with --mod"), "{map}: {error}");
+        }
+    }
+
+    /// Without `--mod` nothing is checked: the map is read from the working
     /// directory and the content root is derived from it.
     #[test]
     fn without_a_mod_the_map_argument_is_read_from_the_working_directory() {
@@ -1469,58 +1608,10 @@ mod tests {
             boot_map(&["content/dev/maps/campaign-test.prl"]).expect("a raw map resolves"),
             Some(PathBuf::from("content/dev/maps/campaign-test.prl")),
         );
-    }
-
-    #[test]
-    fn with_a_mod_an_absolute_map_path_stays_as_given() {
-        let absolute = std::env::temp_dir().join("elsewhere.prl");
-        let absolute_text = absolute.to_string_lossy().into_owned();
         assert_eq!(
-            boot_map(&["--mod", "my-campaign", &absolute_text]).expect("an absolute map resolves"),
-            Some(absolute),
+            boot_map(&["--mod", "my-campaign"]).expect("no map is not an error"),
+            None,
         );
-    }
-
-    /// A map that still carries the `content/` prefix is refused at boot, with
-    /// the path to pass instead, rather than joined into
-    /// `content/<mod>/content/<mod>/...` and reported only as a missing file
-    /// by the level load's parse.
-    #[test]
-    fn with_a_mod_a_content_prefixed_map_is_refused_with_the_path_to_pass() {
-        for map in [
-            "content/my-campaign/maps/e1m1.prl",
-            "./content/my-campaign/maps/e1m1.prl",
-            "content\\my-campaign\\maps\\e1m1.prl",
-            "Content/My-Campaign/maps/e1m1.prl",
-        ] {
-            // Backslash separators are Windows path semantics, and
-            // case-insensitive names are Windows and macOS semantics; elsewhere
-            // those are ordinary file names.
-            if map.contains('\\') && !cfg!(windows) {
-                continue;
-            }
-            if map.starts_with('C') && !CASE_INSENSITIVE_PATHS {
-                continue;
-            }
-            let error = boot_map(&["--mod", "my-campaign", map])
-                .expect_err("the content prefix is refused")
-                .to_string();
-            assert!(error.contains("pass `maps/e1m1.prl`"), "{map}: {error}");
-            assert!(error.contains("content/my-campaign"), "{map}: {error}");
-        }
-
-        let other = boot_map(&["--mod", "my-campaign", "content/other/maps/e1m1.prl"])
-            .expect_err("another mod's path is refused")
-            .to_string();
-        assert!(other.contains("name that mod with --mod"), "{other}");
-
-        // Naming the mod folder, or `content/` itself, has no map to point at.
-        for map in ["content/my-campaign", "content"] {
-            let error = boot_map(&["--mod", "my-campaign", map])
-                .expect_err("a directory is not a map")
-                .to_string();
-            assert!(error.contains("name a map inside it"), "{map}: {error}");
-        }
     }
 
     #[test]

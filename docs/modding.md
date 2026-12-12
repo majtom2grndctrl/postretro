@@ -31,6 +31,7 @@ system you will ship for" in [docs/distribution.md](distribution.md).
 ```
 postretro-sdk/
   postretro.toml             the starter project's marker
+  AGENTS.md                  the starter's guide for coding agents: docs and commands
   bin/
     postretro[.exe]          the command-line tool: run, dist, asset bakes, map edits
     postretro-engine[.exe]   authoring engine: debug build, --features
@@ -163,9 +164,10 @@ settings and saved state under that name — see "Where player data lives" in
    are available; see `docs/diagnostics.md` for the diagnostic keyboard chords.
 
 `bin/postretro run` forwards anything it does not recognize straight to the
-engine, so `bin/postretro run maps/<name>.prl` loads that level directly
-instead of starting at the frontend. The level path is relative to your mod's
-folder, so you leave off the `<mod-root>/` prefix.
+engine, so `bin/postretro run <mod-root>/maps/<name>.prl` loads that level
+directly instead of starting at the frontend. The level path is read from the
+project root, like the paths you pass `bin/prl-build`, so your shell completes it
+there. It must lie inside your mod's folder.
 
 ## Keeping your game in its own repository
 

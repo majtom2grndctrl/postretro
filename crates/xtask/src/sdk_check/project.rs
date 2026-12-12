@@ -20,6 +20,10 @@ pub(super) const MARKER: &str = "[package]\nname = \"my-game\"\nmod = \"base\"\n
 pub(super) const PACKAGE: &str = "my-game";
 pub(super) const MOD: &str = "base";
 
+/// The coding-agent guide the starter carries and a project keeps at its root:
+/// the tool's `STARTER_AGENTS_FILE`, pinned by a test below.
+pub(super) const AGENTS_FILE: &str = "AGENTS.md";
+
 /// The fixture level's stem: `maps/<stem>.map` in, `maps/<stem>.prl` shipped.
 pub(super) const LEVEL: &str = "sdk-check";
 
@@ -46,6 +50,16 @@ pub(super) fn create(bundle: &Path, project_root: &Path) -> Result<(), String> {
         ));
     }
     copy_tree(&starter, &mod_root)?;
+    // The same section: copy the agent guide to the project root.
+    let agents_template = bundle.join("sdk/templates").join(AGENTS_FILE);
+    let agents = project_root.join(AGENTS_FILE);
+    fs::copy(&agents_template, &agents).map_err(|error| {
+        format!(
+            "docs/external-projects.md §Starting the mod: copy {} to {}: {error}",
+            agents_template.display(),
+            agents.display()
+        )
+    })?;
 
     // §Editor setup for TypeScript: copy the tsconfig as it is. Its paths name
     // the project's own copy of the types, which `postretro run` writes.
@@ -67,6 +81,21 @@ pub(super) fn create(bundle: &Path, project_root: &Path) -> Result<(), String> {
         .map_err(|error| format!("read the starter's {}: {error}", entry.display()))?;
     write(&entry, add_fixture_declarations(&script)?.as_bytes())?;
 
+    Ok(())
+}
+
+/// The agent guide sits at the root of both projects a bundle holder has: the
+/// bundle's own starter and the external project.
+pub(super) fn check_agent_guides(bundle: &Path, project_root: &Path) -> Result<(), String> {
+    for root in [bundle, project_root] {
+        let guide = root.join(AGENTS_FILE);
+        if !guide.is_file() {
+            return Err(format!(
+                "the project at {} has no {AGENTS_FILE} at its root",
+                root.display()
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -242,6 +271,19 @@ mod tests {
             let script = format!("{import}\nexport default defineMod({{\n  {field},\n}});\n");
             assert!(add_fixture_declarations(&script).is_err(), "{field}");
         }
+    }
+
+    /// The doc tells a developer to move the agent guide, and the constant is
+    /// the file the tool's bundle moves.
+    #[test]
+    fn the_agent_guide_is_the_one_the_doc_and_the_tool_move() {
+        assert!(
+            read("docs/external-projects.md").contains(&format!("`sdk/templates/{AGENTS_FILE}`")),
+            "docs/external-projects.md no longer says where {AGENTS_FILE} goes"
+        );
+        assert!(read("crates/tool/src/sdk_dist/mod.rs").contains(&format!(
+            "pub(crate) const STARTER_AGENTS_FILE: &str = \"{AGENTS_FILE}\";"
+        )));
     }
 
     /// The marker is the doc's own example, so the doc and the check cannot

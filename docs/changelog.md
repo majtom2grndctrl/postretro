@@ -72,9 +72,22 @@ someone holding the previous version's bundle takes.
    `prl-build` now refuses it as an unknown flag. Glossy reflections are on by
    default, so delete the flag; to build without them, pass
    `--no-glossy-reflections` instead.
+9. **Name the level from your project root when you pass one to `run`.** The
+   level argument is now a path from the project root, the same as the
+   compiler's paths and a runspec's `map`, so
+   `bin/postretro run maps/<name>.prl` becomes
+   `bin/postretro run content/base/maps/<name>.prl`, with your mod's folder in
+   place of `base`. Your shell can now complete it. Update scripts and aliases
+   that pass `maps/<name>.prl`, `measure-memory`'s level among them. The old
+   form stops with `map not found` and names the path to pass. A level outside
+   your mod's folder is refused.
 
 ### Added
 
+- The SDK bundle's root carries an `AGENTS.md`, a short guide that points a
+  coding agent at these docs and the commands to run. For a game in its own
+  repository, copy `sdk/templates/AGENTS.md` to your project root; see
+  `docs/external-projects.md`.
 - The SDK's authoring engine, `bin/postretro-engine`, now has headless runs
   (`--headless <runspec.json>`), offscreen frame capture
   (`--capture <scene.json>`) and a live introspection channel

@@ -496,7 +496,7 @@ fn print_help() {
            Authoring runs, asset bakes, the weapon-mount solver and player payloads\n\
            live in `postretro`, which needs no cargo and ships inside the SDK\n\
            bundle:\n\
-             cargo run -p postretro-cli -- run --install-root . maps/campaign-test.prl\n\
+             cargo run -p postretro-cli -- run --install-root . content/dev/maps/campaign-test.prl\n\
              cargo run -p postretro-cli -- bake-model-textures <scene.gltf>\n\
              cargo run -p postretro-cli -- solve-weapon-mount <skeleton.gltf> ...\n\
              cargo run -p postretro-cli -- mint-identity dev\n\

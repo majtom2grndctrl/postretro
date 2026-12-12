@@ -110,9 +110,10 @@ COMMANDS:
   sdk-dist             Assemble the SDK bundle: engine, tools, sdk/docs/tools/core
                        and an empty starter mod; ships no game content
   run                  Launch the engine against this project, with its mod
-                       and baked materials root already correct; a level
-                       path (maps/<name>.prl) is relative to the mod;
-                       first refreshes .postretro/types/ as `types` does
+                       and baked materials root already correct, from the
+                       project root; a level path is relative to it
+                       (content/<mod>/maps/<name>.prl); first refreshes
+                       .postretro/types/ as `types` does
   types                Copy the install's script type declarations into the
                        project's .postretro/types/, which the mod's
                        tsconfig.json reads; launches nothing, for CI and

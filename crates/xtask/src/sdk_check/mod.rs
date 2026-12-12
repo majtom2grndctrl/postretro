@@ -107,6 +107,7 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     println!("sdk-check 3/6: create an external project from the bundle's starter");
     let project_root = scratch.join(project::PACKAGE);
     project::create(&installed, &project_root)?;
+    project::check_agent_guides(&installed, &project_root)?;
     let tool = installed.join("bin").join(binary_name(TOOL_STEM));
     run_checked(
         &mut bundle_tool(&tool, &project_root, "types"),

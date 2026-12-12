@@ -25,26 +25,50 @@ pub(super) struct Content {
 /// The level must exist inside the mod, and its baked materials beside the
 /// project, or every world texture loads as a placeholder and the memory read
 /// is not the map's. A given route must exist; it is used unchanged.
+///
+/// `map` is a path from the working directory `cwd`, as the engine reads a map
+/// argument; the resolved level is absolute, so the engine — launched from the
+/// project root — opens the same file. Like the engine under `--mod`, a level
+/// outside the mod folder is refused.
 pub(super) fn check_content(
     project: &Project,
+    cwd: &Path,
     map: &Path,
     route: Option<&Path>,
 ) -> Result<Content, String> {
-    if map.is_absolute() {
+    let level = std::path::absolute(cwd.join(map))
+        .map_err(|error| format!("resolve {}: {error}", map.display()))?;
+    let mod_root = project.mod_root();
+    if !level.is_file() {
+        // The likeliest miss is a path inside the mod folder, the form a level
+        // argument took before it was read from the working directory.
+        let in_mod = Path::new(project.mod_root_rel()).join(map);
+        let hint = if map.is_relative() && project.root().join(&in_mod).is_file() {
+            format!("; did you mean {}?", in_mod.display())
+        } else {
+            String::new()
+        };
         return Err(format!(
-            "missing content: {} is absolute; name the level inside the mod folder \
-             (maps/<name>.prl), as `postretro run` takes it",
-            map.display()
+            "missing content: no compiled level at {}{hint}; the level is a path from the \
+             working directory, such as {}, and is compiled from its .map by prl-build",
+            level.display(),
+            Path::new(project.mod_root_rel())
+                .join("maps/<name>.prl")
+                .display(),
         ));
     }
-    let level = project.mod_root().join(map);
-    if !level.is_file() {
+    let inside = level.starts_with(&mod_root)
+        || std::fs::canonicalize(&level)
+            .ok()
+            .zip(std::fs::canonicalize(&mod_root).ok())
+            .is_some_and(|(level, mod_root)| level.starts_with(mod_root));
+    if !inside {
         return Err(format!(
-            "missing content: no compiled level at {} ({} inside the mod `{}`); compile the \
-             .map with prl-build first",
+            "missing content: {} is outside the mod `{}` at {}; the engine loads a level only \
+             from inside the mod it runs",
             level.display(),
-            map.display(),
-            project.mod_name()
+            project.mod_name(),
+            mod_root.display(),
         ));
     }
     let materials = project.materials_root();

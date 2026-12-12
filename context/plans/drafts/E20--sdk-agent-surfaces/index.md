@@ -10,7 +10,8 @@ Branch `sdk-observability-capture` (2026-12-11) built part of this brief. What r
 - The authoring engine carries `dev-tools`, `observability`, `observe-live` and `capture`; the release engine none (`xtask/src/dist.rs` `Profile::DebugAuthoring`).
 - `sdk-check` bakes its fixture level with the bundle's `prl-build` and boots it through `bin/postretro run --headless`, checking the document and that a fixture `player` stands on the floor. It checks no build identity yet.
 - Engine diagnostics name no xtask command (`session/mod.rs` hint strings, `startup/session.rs` feature messages). No source scan enforces it yet.
-- `docs/agent-runs.md` covers runspecs, capture scenes and the live channel's raw protocol. It documents `map` as relative to the project root, today's behaviour: the open question below can still change that contract before 0.3.0 ships.
+- `docs/agent-runs.md` covers runspecs, capture scenes and the live channel's raw protocol. It documents `map` as a path from the project root, the owner's rule (Decisions).
+- Both owner decisions of 2026-12-11 below are built: the `AGENTS.md` template ships, and `run`'s level argument reads from the working directory.
 - Also fixed there, outside this brief: the live hello names the launch level instead of always empty; `postretro run` prints its launch line to stderr; capture defaults to sync-proof SH when `POSTRETRO_SH_STREAMING` is unset.
 
 ## Decisions
@@ -25,6 +26,8 @@ Branch `sdk-observability-capture` (2026-12-11) built part of this brief. What r
 - **Engine diagnostics name remedies a bundle holder can run.** No runtime message names a `cargo run -p xtask` command. This carries the `docs/` rule into the binary, since bundle users read these messages.
 - **`sdk-check` boots an engine.** It checks the build identity of both shipped engines and of the payload engine `dist` copied. From the relocated bundle, with no cargo, it runs a batch runspec on its fixture level through the bundle's tool and checks the JSON document. Capture and the live channel are not checked there. Capture needs an adapter the release runners may lack. The live channel needs a window and waits behind the first-launch hold.
 - **One `docs/` page covers agent-driven development.** It covers runspecs, capture scenes, the `observe-live` verb, the telemetry sink and `tools/telemetry_reduce.py`, using bundle-runnable commands only. It says the authoring engine is a debug build, so its timings are not shipping numbers. Release-grade timing runs through `postretro run --engine bin/postretro-engine-release` with the telemetry and timing variables (`development_guide.md` §6.4, §6.5).
+- **The starter ships an `AGENTS.md` at the project root** (owner, 2026-12-11). It is short and points a modder's coding agent at `docs/`, `docs/agent-runs.md` foremost, rather than duplicating them. Its template is `sdk/templates/AGENTS.md`, beside the starter, since the starter is the mod root. The bundle copies it to its root; `docs/external-projects.md` tells a developer to do the same, and `sdk-check` checks both roots (`build_pipeline.md` §SDK bundle).
+- **Every command-line map is a path from the working directory** (owner, 2026-12-11), so a terminal tab-completes it. Runspec and capture-scene `map` keys, and `run`'s level argument, all read `content/<mod>/maps/<name>.prl` from the project root; with `--mod` the engine refuses a map outside that mod. Catalog `path` entries in scripts stay mod-relative: they are content references, not command lines. This overturns the recommendation to resolve against `--mod`.
 - **Not this brief:**
   - Scripted-run capture: `E20--scripted-run-capture` owns it.
   - A third, optimized diagnostic engine in the bundle. The release engine with telemetry already covers measurement.
@@ -38,7 +41,7 @@ Normative for verb, argument names and output shape.
 
 ```bash
 # Windowed authoring run with the live channel on port 7777
-bin/postretro run maps/arena.prl --observe-live 7777
+bin/postretro run content/base/maps/arena.prl --observe-live 7777
 
 # One registry dump; --spec takes the same filter block as a runspec's "dump"
 bin/postretro observe-live 7777 dump
@@ -98,6 +101,4 @@ bin/postretro-engine-release --build-info
   - `docs/changelog.md` under `## Unreleased`.
 
 ## Open questions
-- Should the starter template ship an `AGENTS.md` that points a modder's agent at the new `docs/` page, so every new project carries it? The recommendation is yes, kept to a few lines. — owner — **blocks build**
 - The bound for an unanswered `--build-info` — **delegated**
-- Where `map` resolves in a runspec and a capture scene launched through `run`. Today it is relative to the working directory, which `run` pins to the project root, so `"map": "content/base/maps/arena.prl"` sits beside `run maps/arena.prl`. The `docs/` page makes whichever rule it shows a modder contract. The recommendation is to resolve `map` against `--mod` when that flag is present, the engine's rule for a map argument (`build_pipeline.md` §Authoring launch). Then both forms read `maps/arena.prl`, and runs without `--mod` keep their bytes. — owner — **blocks build**

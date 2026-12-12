@@ -13,6 +13,7 @@ mod document_tests;
 mod draw;
 mod edit;
 mod editor;
+mod exact;
 mod fgd;
 #[cfg(test)]
 mod fgd_tests;

@@ -50,6 +50,9 @@ pub(crate) enum Report {
         to: String,
     },
     Readdressed,
+    /// An added brush an edit cut from another: the source's descriptor as
+    /// read. Edit reports only; `diff` pairs by data and never splits.
+    Source(String),
 }
 
 /// One object that differs: a pair with reports, or one side alone.

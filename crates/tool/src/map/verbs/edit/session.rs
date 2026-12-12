@@ -45,6 +45,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     /// Objects the lock test has run on, so each says its refusal or its
     /// `--force-lock` flag once however many operations reach it.
     lock_tested: HashSet<ObjectId>,
+    /// Each brush a cut made, with its source's descriptor as read.
+    pub(super) pieces: Vec<(NodeId, String)>,
 }
 
 impl<'a> Session<'a> {
@@ -64,6 +66,7 @@ impl<'a> Session<'a> {
             common: Common::of(args),
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
+            pieces: Vec::new(),
         }
     }
 
@@ -171,6 +174,7 @@ impl<'a> Session<'a> {
             self.run,
             self.notes,
             &self.common,
+            &self.pieces,
             seams,
         )
     }
@@ -319,6 +323,7 @@ fn conclude(
     run: Transaction<'_>,
     notes: Notes,
     common: &Common,
+    pieces: &[(NodeId, String)],
     seams: &Seams<'_>,
 ) -> Result<Output, Refusal> {
     let input = &opening.input;
@@ -362,7 +367,7 @@ fn conclude(
         .map_err(|message| Refusal::failure(Some(file.to_string()), Failure::Refused(message)))?;
     let after = Index::build(&finished.doc);
     let sizes = TextureSizes::for_map(Path::new(file));
-    let entries = report::entries(
+    let mut entries = report::entries(
         index,
         &after,
         &Sizes {
@@ -370,6 +375,7 @@ fn conclude(
             new: &sizes,
         },
     );
+    name_sources(&after, &mut entries, pieces);
 
     // The front end puts the lost-write warning first on stderr; `--json`
     // lists it first too. Read before this write replaces the record.
@@ -454,6 +460,26 @@ fn conclude(
         stdout,
         stderr,
     })
+}
+
+/// Each added brush a cut made names its source.
+fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, String)]) {
+    if pieces.is_empty() {
+        return;
+    }
+    let view = &after.view;
+    for entry in entries.iter_mut().filter(|entry| entry.old.is_none()) {
+        let Some(ObjectId::Brush(brush)) = entry.new else {
+            continue;
+        };
+        let (entity, held) = view.brushes[brush].source;
+        let id = view.document.entities[entity].brushes[held].id;
+        if let Some((_, source)) = pieces.iter().find(|(piece, _)| *piece == id) {
+            entry
+                .reports
+                .push(crate::map::query::diff::report::Report::Source(source.clone()));
+        }
+    }
 }
 
 /// Replace `map`'s lost-write record after a write that turned `before`

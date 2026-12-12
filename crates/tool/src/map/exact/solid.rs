@@ -15,7 +15,7 @@ use super::{Plane, Point, Q, face_points};
 use crate::map::document::Brush;
 
 /// A closed convex solid with a face on every plane.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Solid {
     pub(crate) planes: Vec<Plane>,
     /// Per plane, same order: its face, wound counter-clockwise seen from

@@ -10,6 +10,7 @@ mod light;
 #[cfg(test)]
 mod light_tests;
 mod linked;
+mod linked_exact;
 #[cfg(test)]
 mod linked_tests;
 #[cfg(test)]

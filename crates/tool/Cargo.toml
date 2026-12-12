@@ -45,4 +45,7 @@ num-traits = { workspace = true }
 libm = { workspace = true }
 
 [dev-dependencies]
+# The parser the compiler reads a map with: written planes must read back
+# within one f32 step of the tool's exact value.
+shambler.workspace = true
 tempfile.workspace = true

@@ -4446,6 +4446,7 @@ dependencies = [
  "postretro-model",
  "serde",
  "serde_json",
+ "shambler",
  "tempfile",
  "toml",
 ]

@@ -86,10 +86,13 @@ const CUT_OPTIONS: &str = "  --texture <name>\n\
 \x20            none skips the test, and an exposed face is written through\n\
 \x20            the plane's typed points when no three of its vertices print\n\
 \n\
-A clip plane or cutter inside a linked group's instance lands in every\n\
-instance that is an exact translation of it, moved there; a turned or\n\
-mirrored instance refuses, and so does a selection holding a brush and its\n\
-copy. A brush that is not a closed convex solid, read exactly, refuses.\n\
+The cut of a selected brush inside a linked group's instance lands in every\n\
+instance that is an exact translation of it, the plane or cutter moved by\n\
+each instance's translation; a turned or mirrored instance refuses, and so\n\
+does a selection holding a brush and its copy. A brush cutter inside a\n\
+linked instance is removed from every instance. A brush cutter is removed\n\
+only when it cut at least one brush; one that cut nothing stays in the map,\n\
+noted. A brush that is not a closed convex solid, read exactly, refuses.\n\
 The old and new shapes, and a brush cutter, pass the lock test.";
 
 /// The help text for one edit verb, or `None` for a read verb.
@@ -178,12 +181,14 @@ fn edit_verb(name: &str) -> Option<String> {
              takes --by x,y,z, which translates its plane; an oblique face needs\n\
              it. Under --by the brush's other faces trim the moved plane, so an\n\
              oblique face's slope stays and its texture does not slide: the pushed\n\
-             face keeps its texture where it was in the world, as move does for the\n\
-             move along the face's normal. Its points move along one axis, the\n\
-             largest of its normal, by exactly the plane's move along that axis,\n\
-             unsnapped. Every other face keeps its line byte for byte; a face the\n\
-             push leaves with no part of the brush is dropped and noted. A push to\n\
-             or past the opposite side refuses: use remove. Several faces of one\n\
+             face keeps its texture where it was in the world, as `move` keeps it for\n\
+             a move along the face's normal; the face line's three points each\n\
+             move along the largest axis of the face's normal, by exactly the\n\
+             plane's move along that axis, unsnapped. Every other face keeps its\n\
+             line byte for byte; another face the push leaves with no part of the\n\
+             brush is dropped and noted. A push that carries the pushed face past\n\
+             the brush's other faces, leaving it no part of the brush, refuses, as\n\
+             does a push to or past the opposite side: use remove. Several faces of one\n\
              brush push in selection order, each reading what the last left; a\n\
              face an earlier push erased refuses. A face in a linked group pushes\n\
              in every instance that is an exact translation of its own, each\n\
@@ -204,9 +209,10 @@ fn edit_verb(name: &str) -> Option<String> {
              points wind clockwise from; --keep front, back or both (default both)\n\
              says what stays. A brush the plane misses, or one it meets only at a\n\
              face, is untouched and noted; keeping a side that holds nothing of a\n\
-             brush refuses: use remove. A brush kept whole on one side reports\n\
-             changed; one split in two reports its source removed and each piece\n\
-             added, naming its source, where the source stood in its entity. The\n\
+             brush refuses: use remove. A brush the plane crosses, with one side\n\
+             kept, reports changed; one split in two (--keep both) reports its\n\
+             source removed and each piece added, naming its source, where the\n\
+             source stood in its entity. The\n\
              new face takes --texture, else the texture covering most of the\n\
              brush's face area; every other face keeps its line.",
             CUT_OPTIONS,
@@ -249,7 +255,20 @@ fn edit_verb(name: &str) -> Option<String> {
         _ => return None,
     };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
-    text.push_str(EDIT_OPTIONS);
+    if matches!(name, "push" | "clip" | "carve" | "intersect") {
+        // These verbs take no --with-refs: they rename and remove nothing.
+        let (head, tail) = EDIT_OPTIONS
+            .split_once("  --with-refs\n")
+            .expect("EDIT_OPTIONS lists --with-refs");
+        let (_, tail) = tail
+            .split_once("  --json ")
+            .expect("EDIT_OPTIONS lists --json after --with-refs");
+        text.push_str(head);
+        text.push_str("  --json ");
+        text.push_str(tail);
+    } else {
+        text.push_str(EDIT_OPTIONS);
+    }
     if !extra.is_empty() {
         text.push('\n');
         text.push_str(extra);
@@ -304,7 +323,7 @@ USAGE:
   postretro map brush cylinder <map> x,y,z..x,y,z --sides <n> [--axis <x|y|z>]
       --texture <name>
   postretro map brush room <map> x,y,z..x,y,z --wall <thickness> --texture <name>
-  each also: [+x=<name>…] [--grid <step|none>] [--into <container>]
+  each also: [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]
       [--dry-run] [--resolve <note>] [--force-lock] [--json]
 
 OPTIONS:
@@ -405,7 +424,7 @@ pub(crate) fn verb(name: &str) -> String {
         return LEAKS.to_string();
     }
     if name == "brush" {
-        return format!("{}\n\n{EDIT_AFTER}", BRUSH);
+        return format!("{BRUSH}\n\n{EDIT_AFTER}");
     }
     let (usage, about, takes_selection) = match name {
         "ls" => (

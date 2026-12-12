@@ -64,9 +64,11 @@ USAGE:
   postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map brush <shape> <file.map> <box or points> --texture <name>
-      [+x=<name>…] [--grid <step|none>] [--into <container>] [--dry-run]
-      [--resolve <note>] [--force-lock] [--json]
-      (shape: box, convex, ramp, stairs, cylinder or room)
+      [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+      (shape: box, convex, ramp, stairs, cylinder or room; ramp and stairs
+      take --rise <+x|-x|+y|-y>, stairs also --steps <n>, cylinder --sides <n>
+      [--axis <x|y|z>], room --wall <thickness>)
   postretro map push <file.map> <face term>… (<distance> | --by x,y,z) [--all]
       [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]
   postretro map clip <file.map> <term>… (x=<n> | y=<n> | z=<n> | <3 points>)

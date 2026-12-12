@@ -132,7 +132,7 @@ Every sound field is optional; an unknown key inside `sounds` is rejected. An ev
 | Own pawn | A sound anchored on the pawn the listener is attached to plays unpositioned on SFX, at full level, avoiding panning at near-zero distance. The treatment is fixed at admission for the voice's life: a listener pawn change never re-treats a live sound. Every other pawn's sounds spatialize, including a remote co-op player's fire heard on the host. |
 | Non-finite guard | No non-finite position reaches kira. The listener keeps its last finite pose, a contact set skips non-finite contacts, and an anchor with no finite point is dropped with a warning and its slot released. |
 
-**Level lifetime.** Unload, restart and return-to-frontend all pass through level unload, which fades every world-anchored sound — positional and own-pawn alike — over 150 ms and releases its slot, before the level's sounds are released. No sound outlives its world or follows an entity key into the next level. Unanchored sounds (music, UI) are untouched.
+**Level lifetime.** Unload, restart and return-to-frontend all pass through level unload, which fades every world-anchored sound — positional and own-pawn alike — over 150 ms and releases its slot, before the level's sounds are released. No sound outlives its world or follows an entity key into the next level. Unanchored sounds (music, UI) are untouched. The exception is a seamless swap *(not built yet; `entity_model.md` §7e)*: own-pawn voices and voices anchored inside the seam re-anchor through the landmark mapping and play on, and every other world voice fades as unload's do.
 
 ### Captions and direction cues (decided, not yet built)
 

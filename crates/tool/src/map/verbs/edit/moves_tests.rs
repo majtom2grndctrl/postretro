@@ -90,6 +90,7 @@ fn diff(old: &Path, new: &Path) -> serde_json::Value {
     let seams = Seams {
         cache: None,
         detector: &detector,
+        prl_build: None,
     };
     let args = [old.as_os_str(), new.as_os_str(), "--json".as_ref()]
         .map(OsString::from)

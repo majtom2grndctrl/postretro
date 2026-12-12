@@ -4,6 +4,8 @@
 // and the light diagnostic label).
 // See: context/lib/build_pipeline.md §Supported Map Formats
 
+use glam::DVec3;
+
 // Angle conversion lives in its own child module so the compiler's library
 // target can expose it to cross-crate placement tests without the rest of
 // this adapter.
@@ -72,15 +74,28 @@ pub fn is_map_marker_classname(classname: &str) -> bool {
     MAP_MARKER_CLASSNAMES.contains(&classname)
 }
 
-/// Diagnostic name for a light, in the `.map` vocabulary a mapper searches
-/// for in the editor: entity index in file order, classname, and the origin
-/// string exactly as authored. Shared stages print it verbatim.
-pub(crate) fn light_source_label(
+/// Diagnostic name for a point entity, in the `.map` vocabulary a mapper
+/// searches for in the editor: entity index in file order, classname, and
+/// the origin string exactly as authored. Shared stages print it verbatim.
+pub(crate) fn entity_source_label(
     entity_index: usize,
     classname: &str,
     authored_origin: &str,
 ) -> String {
     format!("entity {entity_index} '{classname}' at origin \"{authored_origin}\"")
+}
+
+/// An engine position (metres, Y-up) in map units (Quake units, Z-up): the
+/// inverse of the parse's swizzle and scale. The leak report leaves the
+/// compiler in the author's units through it.
+pub(crate) fn engine_to_map_units(engine: DVec3, format: crate::map_format::MapFormat) -> DVec3 {
+    DVec3::new(-engine.z, -engine.x, engine.y) / format.units_to_meters()
+}
+
+/// A position in map units as the parse places one: swizzled to Y-up and
+/// scaled to metres.
+pub(crate) fn map_units_to_engine(units: DVec3, format: crate::map_format::MapFormat) -> DVec3 {
+    crate::parse::quake_to_engine(units) * format.units_to_meters()
 }
 
 /// Reserved KVP keys stripped from the generic map-entity property bag at

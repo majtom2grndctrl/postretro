@@ -39,6 +39,9 @@ pub(crate) struct OccluderPartition {
     pub(crate) full_exterior: HashSet<usize>,
     /// The full tree's portal count, for the runtime-cells log.
     pub(crate) full_tree_portal_count: usize,
+    /// The full tree's void flood, which the leak test reads instead of
+    /// [`Self::full_exterior`].
+    pub(crate) void_reach: visibility::VoidReach,
     /// Each recognised door's planes and closed bounds: the collapse never
     /// undoes a split on a door's plane whose sides' open leaves reach it.
     pub(crate) doors: Vec<collapse::DoorPlanes>,
@@ -102,6 +105,7 @@ pub(crate) fn partition_with_occluders(
         result,
         full_exterior,
         full_tree_portal_count,
+        void_reach,
     } = world_faces::extract_world_faces(tree, &tier, brushes);
     let doors = doors
         .iter()
@@ -126,6 +130,7 @@ pub(crate) fn partition_with_occluders(
         tier,
         full_exterior,
         full_tree_portal_count,
+        void_reach,
         doors,
         split_hints: Vec::new(),
         pitch_m,
@@ -409,14 +414,24 @@ impl RuntimeCells {
 /// Log target of [`RuntimeCells::log_digest`]: `RUST_LOG=info,partition_digest=debug`.
 pub(crate) const PARTITION_DIGEST_TARGET: &str = "partition_digest";
 
-/// The full tree's exterior leaves, flooded over its own portals, and their
-/// portal count for the runtime-cells log; the portals feed only the flood.
-/// It runs with the partition, apart from [`RuntimeCells::build`], because
-/// face extraction lists faces by it, ahead of the cells.
-pub(crate) fn full_exterior_flood(tree: &BspTree) -> (HashSet<usize>, usize) {
+/// The full tree's flood from outside over its own portals: the exterior
+/// leaves, their portal count for the runtime-cells log, and the void reach
+/// the leak test reads; the portals feed only these. It runs with the
+/// partition, apart from [`RuntimeCells::build`], because face extraction
+/// lists faces by it, ahead of the cells.
+pub(crate) struct FullFlood {
+    pub(crate) exterior: HashSet<usize>,
+    pub(crate) portal_count: usize,
+    pub(crate) void_reach: visibility::VoidReach,
+}
+
+pub(crate) fn full_exterior_flood(tree: &BspTree) -> FullFlood {
     let full_tree_portals = portals::generate_portals(tree);
-    let full_exterior = visibility::find_exterior_leaves(tree, &full_tree_portals);
-    (full_exterior, full_tree_portals.len())
+    FullFlood {
+        exterior: visibility::find_exterior_leaves(tree, &full_tree_portals),
+        portal_count: full_tree_portals.len(),
+        void_reach: visibility::void_reach(tree, &full_tree_portals),
+    }
 }
 
 pub(crate) mod collapse;

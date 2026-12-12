@@ -49,6 +49,7 @@ impl Bench {
         let seams = Seams {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
+            prl_build: None,
         };
         crate::map::verbs::execute_with(verb, args, &seams)
     }
@@ -70,6 +71,7 @@ impl Bench {
         let seams = Seams {
             cache: Some(self.cache.path().to_path_buf()),
             detector: &detector,
+            prl_build: None,
         };
         crate::map::merge::execute_with(args, &seams)
     }

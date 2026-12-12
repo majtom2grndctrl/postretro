@@ -130,6 +130,25 @@ pub struct EntityInfo {
     pub origin: Option<DVec3>,
 }
 
+/// One point the leak test starts from: a point entity the build keeps,
+/// written by the source-format adapter. Shared stages test `point`, print
+/// `source_label` verbatim, and hand `entity` and `authored` back to the
+/// adapter, which reports them in its own units.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LeakSeed {
+    /// The entity's position among the source file's entities.
+    pub entity: usize,
+    pub classname: String,
+    /// The canonical point the entity means, engine metres: where it is
+    /// tested.
+    pub point: DVec3,
+    /// The position as authored, engine metres, before the classname's
+    /// canonical point (`format/quake_map/entity_origin.rs`).
+    pub authored: DVec3,
+    /// How an author finds the entity, in the source's vocabulary.
+    pub source_label: String,
+}
+
 /// One non-light, non-worldspawn map entity collected for the runtime
 /// classname dispatch. `angles` is engine-convention Euler radians (pitch,
 /// yaw, roll) — the format adapter (`format/quake_map.rs`) converts at the
@@ -819,6 +838,10 @@ pub struct MapData {
     /// entities are resolved by their owning subsystems.
     pub entity_brushes: Vec<(String, usize)>,
     pub entities: Vec<EntityInfo>,
+    /// Every point entity the build keeps whose origin parses, in source
+    /// entity order: the leak test's seeds. Map-tooling markers are not
+    /// among them.
+    pub leak_seeds: Vec<LeakSeed>,
     pub lights: Vec<MapLight>,
     /// Dynamic-light carrier links resolved after both lights and movers exist.
     pub carried_light_links: Vec<CarriedLightLink>,

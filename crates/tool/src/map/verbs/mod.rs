@@ -12,6 +12,7 @@ pub(crate) mod edit;
 mod guide_tests;
 pub(crate) mod help;
 pub(crate) mod json;
+mod leaks;
 mod read;
 #[cfg(test)]
 mod refs_tests;
@@ -38,7 +39,7 @@ use crate::map::view::ObjectId;
 /// [`edit::EDIT_VERBS`].
 pub(crate) const VERBS: &[&str] = &[
     "ls", "show", "get", "find", "textures", "stats", "measure", "notes", "refs", "diff",
-    "changes", "render",
+    "changes", "render", "leaks",
 ];
 
 /// One map as read, and how to name it.
@@ -134,6 +135,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         "diff" => read::diff(&args),
         "changes" => read::changes(&args),
         "render" => render::render(&args),
+        "leaks" => leaks::leaks(&args, seams),
         _ => Err(Refusal::failure(
             None,
             Failure::Usage(format!("unknown map command `{verb}`")),
@@ -190,6 +192,11 @@ fn spec(verb: &str) -> Spec {
         "render" => Spec {
             valued: &["--plan", "--section", "--elevation", "-o"],
             switches: &["--marks"],
+            ..Spec::default()
+        },
+        "leaks" => Spec {
+            valued: &["--from", "--prl-build"],
+            switches: &["--pointfile"],
             ..Spec::default()
         },
         verb if edit::EDIT_VERBS.contains(&verb) => Spec {

@@ -9,6 +9,8 @@ mod tests;
 
 use std::collections::HashMap;
 
+use glam::DVec3;
+
 use crate::map::view::{Bounds, ObjectId, Owner, View};
 
 pub(crate) const REGION_CLASS: &str = "map_region";
@@ -210,6 +212,25 @@ impl Meta {
             }
             ObjectId::Worldspawn | ObjectId::Group(_) | ObjectId::Layer(_) => Vec::new(),
         }
+    }
+
+    /// The regions whose solid holds `point`, by index, ascending: the rule
+    /// a point entity's origin follows.
+    pub(crate) fn regions_holding(&self, view: &View<'_>, point: DVec3) -> Vec<usize> {
+        (0..self.regions.len())
+            .filter(|&region| {
+                self.regions[region]
+                    .entities
+                    .iter()
+                    .flat_map(|&entity| view.entities[entity].brushes.clone())
+                    .any(|brush| {
+                        view.brushes[brush]
+                            .hull
+                            .as_ref()
+                            .is_some_and(|hull| hull.holds(point))
+                    })
+            })
+            .collect()
     }
 
     /// The objects standing for regions that several entities form.

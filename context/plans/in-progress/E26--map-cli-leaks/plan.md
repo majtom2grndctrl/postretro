@@ -41,9 +41,9 @@ read at: 67d84842
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Compiler leak core: void reach with parents, seed records from the Quake adapter, map-unit inverse, seed lookup with 1 mm tolerance, path to bounds; unit tests on synthetic trees and small maps (opening point, R1, R5) | integrating executor | — | |
-| 2 | `prl-build --leaks` / `--leak-from`: JSON on stdout, skipping precheck, cache, chart dump, data script, telemetry; CLI tests (A8, A9) | integrating executor | 1 | |
-| 3 | Ordinary build: per-entity warning, `--fail-on-leak`, help text; CLI test (A10, A16) and gate unit test (A15) | integrating executor | 1 | |
-| 4 | Tool `map leaks`: args, `prl-build` run, translation, descriptors and regions, exit statuses, `--pointfile`, help; process tests | integrating executor | 2 | |
+| 1 | Compiler leak core: void reach with parents, seed records from the Quake adapter, map-unit inverse, seed lookup with 1 mm tolerance, path to bounds; unit tests on synthetic trees and small maps (opening point, R1, R5) | integrating executor | — |done: `leaks::tests` (11 pass) |
+| 2 | `prl-build --leaks` / `--leak-from`: JSON on stdout, skipping precheck, cache, chart dump, data script, telemetry; CLI tests (A8, A9) | integrating executor | 1 |done: `leaks_cli` (4 pass), `leak_report::tests` |
+| 3 | Ordinary build: per-entity warning, `--fail-on-leak`, help text; CLI test (A10, A16) and gate unit test (A15) | integrating executor | 1 |done: `leaks_cli`, `leaks::tests` |
+| 4 | Tool `map leaks`: args, `prl-build` run, translation, descriptors and regions, exit statuses, `--pointfile`, help; process tests | integrating executor | 2 |done: `map_leaks` (8 pass) |
 | 5 | Docs: `map-agent-guide.md`, `level_design.md`; guide test runs the leaks lines; context `not built yet` markers | integrating executor | 4 | |
 | 6 | Preflight, review panel, fix loop | integrating executor | 5 | |

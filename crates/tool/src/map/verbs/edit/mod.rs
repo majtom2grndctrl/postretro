@@ -50,19 +50,24 @@ pub(super) use session::{Common, Notes, Session};
 /// Every edit verb but `merge-brushes`, for dispatch and help.
 pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove", "move"];
 
-/// What a run reaches outside the map: where lost-write records live, and
-/// how it asks whether TrenchBroom runs. Tests pass their own.
+/// What a run reaches outside the map: where lost-write records live, how
+/// it asks whether TrenchBroom runs, and the `prl-build` `leaks` runs when
+/// no `--prl-build` names one. Tests pass their own.
 pub(crate) struct Seams<'a> {
     pub(crate) cache: Option<PathBuf>,
     pub(crate) detector: &'a dyn Detector,
+    /// `None` finds it beside this tool.
+    pub(crate) prl_build: Option<PathBuf>,
 }
 
 impl Seams<'static> {
-    /// The user's cache and the host's process list.
+    /// The user's cache, the host's process list and the tool's own
+    /// `prl-build`.
     pub(crate) fn system() -> Self {
         Self {
             cache: lost_write::cache_root(),
             detector: &editor::System,
+            prl_build: None,
         }
     }
 }

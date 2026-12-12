@@ -54,15 +54,24 @@ enum FloodLog {
     Quiet,
 }
 
-fn flood_exterior(tree: &BspTree, portals: &[Portal], log_mode: FloodLog) -> HashSet<usize> {
-    if tree.leaves.is_empty() {
-        return HashSet::new();
-    }
+/// Where the exterior flood starts: the leaf holding a point one unit past
+/// the maximum corner of every leaf's bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExteriorProbe {
+    /// No leaf carries bounds: nothing to flood.
+    NoBounds,
+    /// The probe lands in a solid leaf, so the outside cannot be told.
+    Solid,
+    /// The empty leaf the flood starts from.
+    Empty(usize),
+}
 
+/// The exterior flood's start, shared by the build's exterior set and the
+/// leak test so both read the same outside.
+pub fn exterior_probe(tree: &BspTree) -> ExteriorProbe {
     // Compute AABB over all leaf bounds. Skip faceless leaves whose bounds are
     // still the empty sentinel (min=+INF, max=-INF) so they don't poison the
     // extent.
-    let mut map_min = DVec3::splat(f64::INFINITY);
     let mut map_max = DVec3::splat(f64::NEG_INFINITY);
     let mut had_bounds = false;
     for leaf in &tree.leaves {
@@ -70,32 +79,150 @@ fn flood_exterior(tree: &BspTree, portals: &[Portal], log_mode: FloodLog) -> Has
         if !b.is_valid() {
             continue;
         }
-        map_min = map_min.min(b.min);
         map_max = map_max.max(b.max);
         had_bounds = true;
     }
 
     if !had_bounds {
-        return HashSet::new();
+        return ExteriorProbe::NoBounds;
     }
 
     // Probe one unit outside the AABB's maximum corner. Any point outside the
     // sealed volume lands in the exterior region.
     let probe = map_max + DVec3::splat(1.0);
     let seed = partition::find_leaf_for_point(tree, probe);
-
     if tree.leaves[seed].is_solid {
-        if log_mode == FloodLog::Quiet {
+        ExteriorProbe::Solid
+    } else {
+        ExteriorProbe::Empty(seed)
+    }
+}
+
+/// Every empty leaf the outside reaches over `portals`, with the step each
+/// took toward the probe: the void flood the leak test reads. It is computed
+/// apart from the build's exterior set, so a change to which leaves a build
+/// treats as exterior cannot hide a leak (`build_pipeline.md` §Read
+/// surface).
+#[derive(Debug, Clone)]
+pub struct VoidReach {
+    probe: ExteriorProbe,
+    /// For each leaf the flood reached, its distance in portals from the
+    /// probe leaf, and the neighbour one portal nearer with the centre of
+    /// the portal between them; the probe leaf holds no step.
+    reached: Vec<Option<(usize, Option<VoidStep>)>>,
+}
+
+/// One portal crossed toward the outside.
+#[derive(Debug, Clone, Copy)]
+struct VoidStep {
+    toward: usize,
+    centre: DVec3,
+}
+
+impl VoidReach {
+    pub fn probe(&self) -> ExteriorProbe {
+        self.probe
+    }
+
+    /// The flood's portal count from the probe to `leaf`, `None` when it
+    /// does not reach it.
+    pub fn depth(&self, leaf: usize) -> Option<usize> {
+        self.reached
+            .get(leaf)
+            .copied()
+            .flatten()
+            .map(|(depth, _)| depth)
+    }
+
+    /// The centres of the portals a shortest chain of empty leaves crosses
+    /// from `leaf` to the probe leaf, nearest `leaf` first; empty when the
+    /// flood does not reach it.
+    pub fn path_out(&self, leaf: usize) -> Vec<DVec3> {
+        let mut path = Vec::new();
+        let mut at = leaf;
+        while let Some(Some((_, Some(step)))) = self.reached.get(at) {
+            path.push(step.centre);
+            at = step.toward;
+        }
+        path
+    }
+}
+
+/// Flood the outside over `portals` from the shared probe, breadth first,
+/// keeping each reached leaf's step toward it.
+pub fn void_reach(tree: &BspTree, portals: &[Portal]) -> VoidReach {
+    let probe = exterior_probe(tree);
+    let mut reached: Vec<Option<(usize, Option<VoidStep>)>> = vec![None; tree.leaves.len()];
+    let ExteriorProbe::Empty(seed) = probe else {
+        return VoidReach { probe, reached };
+    };
+    // Adjacency in portal order, so the first parent a leaf takes is
+    // deterministic.
+    let mut adjacency: Vec<Vec<(usize, usize)>> = vec![Vec::new(); tree.leaves.len()];
+    for (index, portal) in portals.iter().enumerate() {
+        adjacency[portal.front_leaf].push((portal.back_leaf, index));
+        adjacency[portal.back_leaf].push((portal.front_leaf, index));
+    }
+    reached[seed] = Some((0, None));
+    let mut queue = VecDeque::from([seed]);
+    while let Some(leaf) = queue.pop_front() {
+        let depth = reached[leaf].map_or(0, |(depth, _)| depth);
+        for &(neighbour, portal) in &adjacency[leaf] {
+            if tree.leaves[neighbour].is_solid || reached[neighbour].is_some() {
+                continue;
+            }
+            reached[neighbour] = Some((
+                depth + 1,
+                Some(VoidStep {
+                    toward: leaf,
+                    centre: polygon_centre(&portals[portal].polygon),
+                }),
+            ));
+            queue.push_back(neighbour);
+        }
+    }
+    VoidReach { probe, reached }
+}
+
+/// A convex portal polygon's area centroid, so a vertex left on an edge by
+/// clipping does not pull it off centre; the vertex mean for a polygon with
+/// no area, and the origin for an empty one.
+fn polygon_centre(polygon: &[DVec3]) -> DVec3 {
+    let Some(&first) = polygon.first() else {
+        return DVec3::ZERO;
+    };
+    let mean = polygon.iter().copied().sum::<DVec3>() / polygon.len() as f64;
+    let mut weighted = DVec3::ZERO;
+    let mut total = 0.0;
+    for pair in polygon[1..].windows(2) {
+        let area = (pair[0] - first).cross(pair[1] - first).length();
+        weighted += (first + pair[0] + pair[1]) / 3.0 * area;
+        total += area;
+    }
+    if total > f64::EPSILON {
+        weighted / total
+    } else {
+        mean
+    }
+}
+
+fn flood_exterior(tree: &BspTree, portals: &[Portal], log_mode: FloodLog) -> HashSet<usize> {
+    let seed = match exterior_probe(tree) {
+        ExteriorProbe::NoBounds => return HashSet::new(),
+        ExteriorProbe::Empty(seed) => seed,
+        ExteriorProbe::Solid => {
+            if log_mode == FloodLog::Quiet {
+                return HashSet::new();
+            }
+            log::warn!(
+                "Exterior probe landed in a solid leaf — exterior culling is disabled for this \
+                 compile (no leaves classified as exterior, all geometry treated as interior). \
+                 The map likely has a boundary leak: a brush touches or extends past the outer \
+                 AABB so the void seed point falls inside solid space."
+            );
             return HashSet::new();
         }
-        log::warn!(
-            "Exterior probe landed in a solid leaf — exterior culling is disabled for this \
-             compile (no leaves classified as exterior, all geometry treated as interior). \
-             The map likely has a boundary leak: a brush touches or extends past the outer \
-             AABB so the void seed point falls inside solid space."
-        );
-        return HashSet::new();
-    }
+    };
 
     // Adjacency: for each leaf index, list of neighbor leaves via portals.
     let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); tree.leaves.len()];

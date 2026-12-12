@@ -1,0 +1,303 @@
+//! `leaks`: run `prl-build`'s leak-only mode on one map and report each seed
+//! the outside reaches, by descriptor or point, with its regions and its
+//! path out; `--pointfile` writes the first path for TrenchBroom.
+//!
+//! See: context/lib/build_pipeline.md §Read surface
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use glam::DVec3;
+use serde_json::Value;
+
+use super::args::Args;
+use super::edit::Seams;
+use super::json::{Fields, Json};
+use super::{Refusal, loaded, path_and_terms, printed, usage};
+use crate::binaries::{Helper, Overrides};
+use crate::map::index::Index;
+use crate::map::index::number;
+use crate::map::output::{Failure, Output};
+use crate::map::query::regions_json;
+use crate::map::view::ObjectId;
+
+/// What one seed is: an entity of the map, by view index, or a `--from`
+/// point.
+enum Seed {
+    Entity(usize),
+    From(DVec3),
+}
+
+/// One seed the outside reaches.
+struct Leak {
+    seed: Seed,
+    /// Where a point file starts: the entity's origin, or the point.
+    at: DVec3,
+    /// The seed lies outside the map's brush bounds, so it has no path.
+    outside: bool,
+    path: Vec<DVec3>,
+}
+
+pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
+    let (path, rest) = path_and_terms(args, "leaks", false)?;
+    if !rest.is_empty() {
+        return Err(usage("leaks takes one map and no selection"));
+    }
+    let from: Vec<DVec3> = args
+        .valued
+        .iter()
+        .filter(|(name, _)| *name == "--from")
+        .map(|(_, value)| {
+            parse_point(value).ok_or_else(|| {
+                usage(format!(
+                    "--from takes a point x,y,z of three numbers, not `{value}`"
+                ))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let input = loaded(&path, false)?;
+    let map = &input.maps[0];
+    let failure = |failure: Failure| Refusal::failure(Some(map.file.clone()), failure);
+    let prl_build =
+        resolve_prl_build(args, seams).map_err(|message| failure(Failure::Input(message)))?;
+    let report = run_prl_build(&prl_build, Path::new(&map.file), &from)
+        .map_err(|message| failure(Failure::Input(message)))?;
+    if report["probe"] == "solid" {
+        return Err(failure(Failure::Refused(
+            "the map's outside probe lands in solid, so it cannot be tested for leaks: the \
+             compiler probes a point past the corner of the map's bounds"
+                .to_string(),
+        )));
+    }
+
+    let index = Index::build(&map.document);
+    let seeds = report["seeds"]
+        .as_array()
+        .ok_or_else(|| failure(Failure::Input(malformed("no seeds"))))?;
+    let mut leaks = Vec::new();
+    let mut skipped = Vec::new();
+    let mut tested = 0;
+    for record in seeds {
+        let seed = match (record["entity"].as_u64(), record["from"].as_u64()) {
+            (Some(entity), _) => entity_seed(&index, entity, record).map_err(&failure)?,
+            (None, Some(argument)) => Seed::From(
+                *from
+                    .get(argument as usize)
+                    .ok_or_else(|| failure(Failure::Input(malformed("a --from out of range"))))?,
+            ),
+            (None, None) => {
+                return Err(failure(Failure::Input(malformed("a seed with no source"))));
+            }
+        };
+        let outcome = record["outcome"].as_str().unwrap_or_default();
+        if outcome == "solid" {
+            skipped.push(
+                seed_fields(&index, &seed)
+                    .with("reason", "lies in solid")
+                    .build(),
+            );
+            continue;
+        }
+        tested += 1;
+        if !matches!(outcome, "leaks" | "outside") {
+            continue;
+        }
+        let at = match &seed {
+            Seed::Entity(entity) => index.view.entities[*entity].origin.unwrap_or_default(),
+            Seed::From(point) => *point,
+        };
+        let path = record["path"]
+            .as_array()
+            .map(|points| points.iter().filter_map(point_of).collect())
+            .unwrap_or_default();
+        leaks.push(Leak {
+            seed,
+            at,
+            outside: outcome == "outside",
+            path,
+        });
+    }
+    if tested == 0 {
+        let why = if seeds.is_empty() {
+            "the map holds no point entity to test from"
+        } else {
+            "every seed lies in solid"
+        };
+        return Err(failure(Failure::Refused(format!(
+            "{why}; pass --from x,y,z inside each room to test"
+        ))));
+    }
+
+    let mut notes = Vec::new();
+    let pointfile = if args.switch("--pointfile") {
+        write_pointfile(Path::new(&map.file), &leaks, &mut notes)
+            .map_err(|message| failure(Failure::Input(message)))?
+    } else {
+        None
+    };
+
+    let out = Fields::new()
+        .with("file", map.file.as_str())
+        .with(
+            "leaks",
+            Json::Array(leaks.iter().map(|leak| leak_json(&index, leak)).collect()),
+        )
+        .with("skipped", Json::Array(skipped))
+        .with("pointfile", pointfile)
+        .with("notes", notes)
+        .build();
+    let code = i32::from(!leaks.is_empty());
+    if args.json {
+        return Ok(printed(code, out.to_json(), String::new()));
+    }
+    Ok(printed(code, out.to_text(), String::new()))
+}
+
+/// `x,y,z`: three finite numbers.
+fn parse_point(value: &str) -> Option<DVec3> {
+    let parts: Vec<f64> = value
+        .split(',')
+        .map(|part| part.trim().parse::<f64>().ok().filter(|n| n.is_finite()))
+        .collect::<Option<_>>()?;
+    match parts.as_slice() {
+        &[x, y, z] => Some(DVec3::new(x, y, z)),
+        _ => None,
+    }
+}
+
+fn point_of(value: &Value) -> Option<DVec3> {
+    let array = value.as_array()?;
+    match array.as_slice() {
+        [x, y, z] => Some(DVec3::new(x.as_f64()?, y.as_f64()?, z.as_f64()?)),
+        _ => None,
+    }
+}
+
+fn malformed(what: &str) -> String {
+    format!("prl-build's leak report is malformed: {what}; is it a prl-build from this SDK?")
+}
+
+/// `--prl-build`, else a test's seam, else the binary beside this tool.
+fn resolve_prl_build(args: &Args, seams: &Seams<'_>) -> Result<PathBuf, String> {
+    let mut overrides = Overrides::default();
+    if let Some(path) = args.value("--prl-build") {
+        overrides.absorb_only(
+            Helper::PrlBuild.flag(),
+            Some(&OsString::from(path)),
+            &[Helper::PrlBuild],
+        )?;
+    } else if let Some(path) = &seams.prl_build {
+        return Ok(path.clone());
+    }
+    overrides.resolve(Helper::PrlBuild)
+}
+
+/// Run the leak-only mode, with no stdin, and read its one JSON object. A
+/// map the compiler rejects fails with the compiler's own message.
+fn run_prl_build(prl_build: &Path, map: &Path, from: &[DVec3]) -> Result<Value, String> {
+    let mut command = Command::new(prl_build);
+    command.arg(map).arg("--leaks");
+    for point in from {
+        command
+            .arg("--leak-from")
+            .arg(format!("{},{},{}", point.x, point.y, point.z));
+    }
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("run {}: {error}", prl_build.display()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message = stderr
+            .lines()
+            .rev()
+            .find_map(|line| line.strip_prefix("Error: "))
+            .unwrap_or(stderr.trim());
+        return Err(format!("the compiler rejects the map: {message}"));
+    }
+    serde_json::from_slice(&output.stdout).map_err(|error| malformed(&error.to_string()))
+}
+
+/// The map's entity a record names: the compiler numbers entities in file
+/// order, as the document does. A classname that disagrees means the file
+/// changed between the two reads.
+fn entity_seed(index: &Index<'_>, entity: u64, record: &Value) -> Result<Seed, Failure> {
+    let view = &index.view;
+    let found = (0..view.entities.len())
+        .find(|&candidate| view.entities[candidate].source as u64 == entity)
+        .filter(|&candidate| record["classname"] == view.entity(candidate).classname());
+    found.map(Seed::Entity).ok_or_else(|| {
+        Failure::Input("the map changed while the compiler read it; run leaks again".to_string())
+    })
+}
+
+/// How a record names its seed: `seed`, the entity's descriptor, or `from`,
+/// the point.
+fn seed_fields(index: &Index<'_>, seed: &Seed) -> Fields {
+    match seed {
+        Seed::Entity(entity) => Fields::new()
+            .with(
+                "seed",
+                Json::descriptor(index.descriptor(ObjectId::Entity(*entity))),
+            )
+            .with("from", Json::Null),
+        Seed::From(point) => Fields::new()
+            .with("seed", Json::Null)
+            .with("from", Json::point(*point)),
+    }
+}
+
+fn leak_json(index: &Index<'_>, leak: &Leak) -> Json {
+    let regions = match leak.seed {
+        Seed::Entity(entity) => regions_json(index, ObjectId::Entity(entity)),
+        Seed::From(point) => Json::Array(
+            index
+                .meta
+                .regions_holding(&index.view, point)
+                .into_iter()
+                .map(|region| Json::descriptor(index.descriptor(index.meta.regions[region].object)))
+                .collect(),
+        ),
+    };
+    let mut fields = seed_fields(index, &leak.seed);
+    fields.push("regions", regions);
+    fields.push("outside", leak.outside);
+    fields.push(
+        "path",
+        Json::Array(leak.path.iter().map(|&point| Json::point(point)).collect()),
+    );
+    fields.build()
+}
+
+/// Write `<map>.pts` beside the map: the first leak that has a path, from
+/// its seed out, one `x y z` line per point, as TrenchBroom's Load Point
+/// File reads. With no path it writes none, and notes an earlier file left
+/// in place.
+fn write_pointfile(
+    map: &Path,
+    leaks: &[Leak],
+    notes: &mut Vec<String>,
+) -> Result<Option<String>, String> {
+    let pointfile = map.with_extension("pts");
+    let shown = pointfile.display().to_string();
+    let Some(leak) = leaks.iter().find(|leak| !leak.path.is_empty()) else {
+        if pointfile.exists() {
+            notes.push(format!(
+                "no leak has a path to write; {shown} is left in place from an earlier run"
+            ));
+        }
+        return Ok(None);
+    };
+    let mut text = String::new();
+    for point in std::iter::once(&leak.at).chain(&leak.path) {
+        text.push_str(&format!(
+            "{} {} {}\n",
+            number::coordinate(point.x),
+            number::coordinate(point.y),
+            number::coordinate(point.z)
+        ));
+    }
+    std::fs::write(&pointfile, text).map_err(|error| format!("write {shown}: {error}"))?;
+    Ok(Some(shown))
+}

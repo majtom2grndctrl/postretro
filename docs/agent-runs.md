@@ -20,7 +20,7 @@ Launch all three through `bin/postretro run`, from your project's root: the fold
 
 ```bash
 bin/postretro run --headless runs/spawn.json
-POSTRETRO_SH_STREAMING=sync-proof bin/postretro run --capture scenes/hall.json
+bin/postretro run --capture scenes/hall.json
 bin/postretro run --observe-live 7777 maps/arena.prl
 ```
 
@@ -212,7 +212,7 @@ bin/postretro run --headless check-spawn.json > spawn.json
 ## Frame capture
 
 ```bash
-POSTRETRO_SH_STREAMING=sync-proof bin/postretro run --capture <scene.json>
+bin/postretro run --capture <scene.json>
 ```
 
 A capture loads the level, renders one frame offscreen at the resolution you ask for, writes it to a PNG and exits. No window opens, but it needs a GPU.
@@ -227,7 +227,7 @@ A capture shows the level as authored, at the instant it loads. It runs no scrip
 
 On one machine the same scene gives the same PNG bytes every time, so you can compare a capture before and after a change. Another GPU rounds differently, so keep reference images per machine.
 
-**Set `POSTRETRO_SH_STREAMING=sync-proof` when you capture.** A level whose probe lighting streams, as levels from the current `prl-build` usually do, is refused without it: the capture exits with an error naming the variable.
+**A capture shows lighting once streaming has caught up.** Levels from the current `prl-build` stream their probe lighting as the player moves. A capture picks the same lighting the player's streaming would for that camera, but reads all of it before it draws, so it never shows the brief fallback a player can see while data arrives, and the same scene gives the same image every time. To see how streaming keeps up during play, fly a camera route ([camera-routes.md](camera-routes.md)). Leave `POSTRETRO_SH_STREAMING` unset; a capture refuses `async`.
 
 ### Capture scene
 
@@ -351,7 +351,7 @@ A capture prints nothing to stdout. Scene errors name the key and the allowed ra
 
 ```bash
 mkdir captures
-POSTRETRO_SH_STREAMING=sync-proof bin/postretro run --capture hall.json
+bin/postretro run --capture hall.json
 ```
 
 This shows the hall with its door fully open. Change the light, rebuild the level, set `output` to `captures/hall-after.png` and capture again.

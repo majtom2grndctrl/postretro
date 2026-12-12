@@ -147,6 +147,8 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- A capture no longer needs `POSTRETRO_SH_STREAMING=sync-proof`: with the
+  variable unset it reads streamed probe lighting in full before it draws.
 - `bin/postretro run` prints its `Launching …` line to stderr, so everything
   the engine writes to stdout passes through alone: `bin/postretro run
   --headless spec.json > out.json` leaves `out.json` pure JSON.

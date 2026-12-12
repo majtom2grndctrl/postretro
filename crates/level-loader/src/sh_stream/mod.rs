@@ -28,14 +28,29 @@ use crate::prl::PrlLoadError;
 /// A PRL without id 50 ignores this setting and loads whole, refused by name
 /// if any SH body is omitted.
 pub fn requested_streaming_mode() -> Result<ShStreamingMode, PrlLoadError> {
+    Ok(explicit_streaming_mode()?.unwrap_or(ShStreamingMode::Async))
+}
+
+/// The mode `POSTRETRO_SH_STREAMING` names, or `None` when it is unset. A
+/// caller with its own default reads this: static capture runs sync-proof
+/// unless the variable names another mode.
+pub fn explicit_streaming_mode() -> Result<Option<ShStreamingMode>, PrlLoadError> {
     match std::env::var("POSTRETRO_SH_STREAMING") {
-        Err(std::env::VarError::NotPresent) => Ok(ShStreamingMode::Async),
-        Ok(value) if value == "off" => Ok(ShStreamingMode::Off),
-        Ok(value) if value == "sync-proof" => Ok(ShStreamingMode::SyncProof),
-        Ok(value) if value == "async" => Ok(ShStreamingMode::Async),
-        Ok(value) => Err(PrlLoadError::InvalidShStreamingMode { value }),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Ok(value) => parse_streaming_mode(&value).map(Some),
         Err(std::env::VarError::NotUnicode(_)) => Err(PrlLoadError::InvalidShStreamingMode {
             value: "<non-unicode>".into(),
+        }),
+    }
+}
+
+fn parse_streaming_mode(value: &str) -> Result<ShStreamingMode, PrlLoadError> {
+    match value {
+        "off" => Ok(ShStreamingMode::Off),
+        "sync-proof" => Ok(ShStreamingMode::SyncProof),
+        "async" => Ok(ShStreamingMode::Async),
+        _ => Err(PrlLoadError::InvalidShStreamingMode {
+            value: value.to_owned(),
         }),
     }
 }

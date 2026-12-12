@@ -331,3 +331,20 @@ fn animation_count_is_bounded_by_the_metadata_tail_before_allocation() {
     let error = parse_animation_tail(&[], u32::MAX).unwrap_err();
     assert!(format!("{error}").contains("descriptor headers are truncated"));
 }
+
+#[test]
+fn streaming_mode_values_parse_by_name_and_refuse_anything_else() {
+    assert_eq!(parse_streaming_mode("off").unwrap(), ShStreamingMode::Off);
+    assert_eq!(
+        parse_streaming_mode("sync-proof").unwrap(),
+        ShStreamingMode::SyncProof
+    );
+    assert_eq!(
+        parse_streaming_mode("async").unwrap(),
+        ShStreamingMode::Async
+    );
+    assert!(matches!(
+        parse_streaming_mode("sync_proof"),
+        Err(PrlLoadError::InvalidShStreamingMode { value }) if value == "sync_proof"
+    ));
+}

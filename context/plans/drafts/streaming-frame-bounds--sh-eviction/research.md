@@ -1,0 +1,121 @@
+# streaming-frame-bounds--sh-eviction: research
+
+Measurements, source facts, fixtures and pins behind `index.md`. Source read at 5fa1f39c7. The measured build was `main` 8b26ec51d; the cited files are unchanged between the two.
+
+## 1. Measurements
+
+Diagnosed and reproduced 2026-12-12. Release with `dev-tools`, GTX 1660 Super (Vulkan), 1600×900 windowed, no vsync, frame-locked camera-route playback, 600 hold frames, production drain cap (8 MiB), `POSTRETRO_CPU_TIMING=1`, `POSTRETRO_GPU_TIMING=1`. Routes: `generate-camera-route --steps 300`, far-point and smoothed, default seed. Twelve runs over six levels: three engine fixtures and three levels from outside this repository, described here by their properties. The scratch artefacts are not kept; this section is the record.
+
+**Where eviction bursts appear.**
+
+| Level | Evictions per run | Worst `render_sh_drain` frame admitting nothing |
+|---|---|---|
+| C (external, SH-dense) | 694–790 clusters | 86–103 ms across the original runs; 80.0 ms on the baseline replay; 77.9 ms instrumented |
+| `stress-warren-mini-glossy` | 126 clusters | up to 18 ms |
+| The other four levels (eight runs) | none | no frame over 2.7 ms in this stage |
+
+No SH pool grew in any run. Level C's run medians were 4.9–5.9 ms per frame and its p99 17.4–17.6 ms.
+
+**Level C, instrumented replay, smoothed route.** Every drain over 10 ms that admitted nothing was evicting: 14 of them, evicting 11–74 clusters. The largest and a spread of the rest (ms unless noted):
+
+| Evicted clusters | Released probe words | Sparse rows cleared | Staged MiB | Copy commands | Eviction loop | Upload submit | Stage total | New staging buffer |
+|---|---|---|---|---|---|---|---|---|
+| 49 | 221,510 | 8,781 | 44.5 | 7,029 | 55.1 | 22.7 | 77.8 | yes |
+| 74 | 200,796 | 11,089 | 31.4 | 8,423 | 57.2 | 20.4 | 77.6 | yes |
+| 33 | 247,376 | 7,855 | 22.2 | 4,134 | 43.8 | 12.7 | 56.5 | yes |
+| 33 | 247,376 | 7,855 | 22.2 | 4,134 | 44.1 | 9.6 | 53.7 | no |
+| 40 | 140,748 | 6,741 | 18.4 | 5,668 | 32.7 | 10.4 | 43.2 | no |
+| 14 | 183,827 | 5,696 | 15.5 | 2,815 | 31.3 | 6.7 | 38.0 | no |
+| 11 | 68,154 | 2,875 | 7.2 | 1,479 | 13.2 | 2.8 | 16.0 | no |
+| 16 | 29,085 | 1,702 | 8.5 | 1,244 | 10.6 | 3.1 | 13.7 | no |
+
+Means over all such drains: 0.30 ms per 1,000 released words, 2.1 ms per staged MiB.
+
+**Inside the 77 ms drains** (three drains, 49–74 clusters):
+
+| Step | Time |
+|---|---|
+| Eviction loop | 55–57 ms |
+| — sample-word spans and moment texels | 21–31 ms |
+| — compose-word spans | 5.5–17 ms |
+| — word and row-reference release | 10 ms |
+| — sparse-row clears | 4.2–4.8 ms |
+| — node release | 2.1–2.4 ms |
+| Upload submit | 20–23 ms |
+| — new 48 MiB staging buffer | 4–6.5 ms |
+| — map and copy | 4–6.6 ms |
+| — `encoder.finish` over 7,000–8,400 copies | 5.4–6.8 ms |
+
+About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors is 1.7 MiB staged once, so the mirrors were staged about 23 times over. The ratio is arithmetic on measured bytes; the mechanism is read from source (§2).
+
+**Ruled out on those frames.** Promotion, mover depth tiles, target apply and install each took under 0.01 ms. A new staging buffer is a consequence of the batch size: eviction drains that reused a pooled buffer still took 38–54 ms.
+
+**Frames move between runs.** Spike frames shift by up to about 120 frames from run to run, because hysteresis expires on the clock while poses advance one per frame. Proof by frame index is therefore not repeatable; proof by window and by work counts is.
+
+**Session clear.** The first generation's `clear_session` took 406 ms during Settling on level C and staged 74 MB.
+
+**Oversized first items (non-goal, recorded for its owner).** Only `stress-warren-mini-glossy` shows them: 34 and 31 route frames admitted exactly one SH cluster of 8.0–14.8 MiB over the 8 MiB cap. Their charged intervals had a median of 19.8–19.9 ms and a maximum of 36–40 ms, with `render_sh_drain` up to 34 ms. Nine of the far-point run's ten worst frames, and six of the smoothed run's, are charged to one.
+
+**Inferred, not measured.** One span set per drain with no eviction bridging: 10–20 times fewer staged bytes, a 77 ms drain to about 20–25 ms. The release bookkeeping, about 19 ms of it on those drains, remains. A bound near 15,000 released words per drain would keep an eviction drain near 5 ms and clear the largest cohort in about 15 drains.
+
+## 2. Source facts
+
+- The `render_sh_drain` stage brackets one call, `Renderer::drain_sh_residency`: the residency drain, then the mover depth-tile write.
+- **Cohort.** `ShResidencyController::update_targets` stamps every cluster that left the horizon this frame with the same `hysteresis_started_at`. `unsuppressed_target_classes` keeps a departed cluster as a Hysteresis target while the stamp is younger than `HYSTERESIS_SECONDS` (2.0). `departed_eviction_order` returns every Sampleable cluster outside the targets, unpinned and not mandatory, and `begin_drain` puts the whole list in the batch on every drain unless the pool holds the whole map.
+- **One loop.** `ShResidencyState::promote_and_evict` evicts every requested cluster that is installed and not re-targeted, in ascending id, into one `StagedUploads` batch, submitted before `install_ready`.
+- **Per-cluster packing.** `evict` walks the cluster's patches, releasing each word; a word another reference keeps is skipped. It then calls `upload_changed_compose_words` and `upload_sample_words_and_moments` with that cluster's released words alone. Both go through `pack_word_upload_spans`, which merges changed words into a span whenever the gap is at most `WORD_SPAN_MAX_GAP` (256) and copies the mirror's bytes for the whole span. A cluster's probes sit in a box of the dense grid, so its rows are separated by runs of other clusters' words; those runs are bridged, and a neighbour evicted in the same drain bridges back over them.
+- **Moment texels.** `pack_moment_upload_spans` emits one row span per x-run and stacks equal rows in y. It reads the G channel from `ProbeDepthTileReferences` at pack time.
+- **Sparse rows.** `evict` clears one CSR pair per freed sparse row through `StagedUploads::write_buffer`, then releases row references once per affinity row.
+- **Capacity victims.** `pool_admission.rs` evicts victims in rounds inside the install pass, each round in its own batch submitted before the install retries.
+- **Session clear.** `apply_targets` calls `clear_session` on every new generation, the first included. It clears every sparse row pair, writes the whole compose mirror, and stages a sample-word and moment update for every dense index of the grid.
+- **Staging.** `StagingPool::acquire` returns the smallest pooled buffer that fits, else creates one mapped at creation: a batch larger than every pooled buffer always creates.
+- **Request contract.** An eviction is a request until the renderer confirms it (`ShDrainOutcome::evicted`); the controller tolerates an unconfirmed request, since a re-targeted cluster already goes unconfirmed.
+
+## 3. Report facts this brief adds
+
+`streaming-frame-bounds--lightmap-compaction` builds the worst-frame report. A playback row carries `render_sh_drain`, SH admitted items and bytes, and whether SH staging created a buffer. It carries no eviction count, so the diagnosis joined 5 s telemetry windows by hand. This brief adds per-frame facts: evicted clusters, released words, staged bytes, copy commands, clusters carried over, and whether a batch was out.
+
+## 4. Fixtures
+
+- **Synthetic cohort (automated rows).** A renderer-level residency state, as the shared-storage and upload-order tests build: clusters laid as interleaved boxes over one probe volume, some sharing nodes and words, installed and promoted, then requested as one cohort. Sizes: 16, 64 and 256 clusters. Staged bytes, copy commands and released words are counted behind `cfg(test)`. The byte-for-byte row runs on the GPU upload-order fixture.
+- **`stress-warren-mini-glossy` (manual rows).** It evicts 126 clusters per run with zero-admission drains up to 18 ms: the shape at reduced size.
+- **Gap.** No engine fixture measured reaches level C's cohorts of 49–74 clusters and 200,000 or more words. The synthetic cohort carries that scale for the pass-or-fail rows. A larger engine stress map whose route evicts cohorts of 40 or more clusters would make the manual rows stronger; none was measured.
+
+## 5. Pins
+
+| Id | Scenario | Ordering | Expected |
+|---|---|---|---|
+| P1 | Cohort of interleaved clusters | One drain | Each changed word staged once per mirror, each moment texel once |
+| P2 | Mixed drain | Promotion and eviction touch one word; shared word, last reference; shared word, reference live | GPU contents equal the per-cluster path's |
+| P3 | Batching edges | Zero evictions; one cluster | Staged bytes and GPU contents as today |
+| P4 | Reuse in one drain | Eviction, then an install into the freed range | Eviction batch submitted first |
+| P5 | Large cohort | 64 clusters, then 256 | Per-drain released words, staged bytes and copies under a fixed bound |
+| P6 | Cohort across drains | A carried cluster re-targeted before its turn | Order as today; confirmed ids ascending; the re-targeted cluster stays |
+| P7 | Mandatory work mid-cohort | Ready mandatory install while departures remain | Victims leave in that drain; install lands |
+| P8 | Session ends mid-cohort | Unload, level change or generation reset | Remainder released with the session; nothing survives |
+| P9 | Departed eviction | Request drain | No departed cluster's span packed on the frame thread |
+| P10 | Room not yet clean | Install fits only in a range whose batch is out | Waits; one miss bucket; no further victim; no growth; installs when the batch lands |
+| P11 | Evict then install | Batch out; cluster re-requested and its payload ready | Eviction writes land first; resident after, references once, no stale zero |
+| P12 | Reference rewrite | Tile reference changes while a batch writing that texel is out | Texel carries the rewritten reference |
+| P13 | Promotion meets a batch | A word promoted while an eviction batch naming it is out | Later state wins |
+| P14 | Fast batch | Packing done before the next drain | Submitted in that drain, once |
+| P15 | Session ends with a batch out | Unload, level change, generation reset | Batch dropped; no old write in the next pool |
+| P16 | Session clear in play | New generation on a frame that draws a world | Per-drain bounds held; first install after the clear's last batch |
+| P17 | Compose meets a batch | Compose pass between an eviction's bookkeeping and its batch landing | No sampleable word reads a freed row or node |
+| P18 | Admission | A drain with a cohort leaving or a batch out | Same admitted items, order and bytes as without |
+| P19 | Clear before first frame | Settling, and capture's synchronous path | First drawn frame sees the clear complete |
+
+## 6. Commitments touched
+
+- `rendering_pipeline.md` §4: *Shared storage* (a freed range is zeroed and cleared in a batch submitted before any install can reuse it), *Capacity order* (a mandatory install evicts and retries in its drain), the hysteresis timer contract ("evicted once its window passes"), and the upload-batch paragraph (each drain's promotion and eviction work reaches the GPU as one batch). Milestone 2 turns that one batch into one per landing; the open cohort question touches the timer contract.
+- `plans/done/spatial-residency--sh-bounded-pool`: set capacity order, shared storage and the R1–R3 orderings P11 extends.
+- `drafts/streaming-drain-time-budget`: its non-goals keep SH eviction outside the admission budget at "about 0.4 ms/MiB", own the oversized first item, and name the staging pool's thrash a direct fix. The mechanism does not conflict; the eviction figure is stale. Both briefs add fields to playback rows.
+- `ready/E25--seamless-seam`: streams B's first generation while A plays, so B's first session clear and both levels' evictions share A's frames. It needs an amendment naming these bounds, and one stating that two loads' eviction work shares one per-frame bound.
+
+## 7. Options weighed
+
+1. **Bound evictions per drain**, carrying the rest. Deterministic, low risk; changes the timer contract's wording. The recommended answer to the first open question.
+2. **Lazy eviction.** Removes nearly all eviction drains on level C; under memory pressure the cost lands on install frames, fragmentation recovers later, and whole-map behaviour changes. Non-goal.
+3. **Cheaper evictions** (milestone 1): one span set per drain, less or no bridging.
+4. **Worker packing** (milestone 2).
+5. **Stagger the hysteresis timer.** No cohort forms; each cluster's departure time changes. The rival in the first open question.

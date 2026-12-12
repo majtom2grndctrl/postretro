@@ -100,7 +100,7 @@ USAGE:
                 [--seed <u64>] [--steps <n>] [--pitch <degrees>] [--hfov <degrees>]
                 [--walk far-point|random] [--speed <m/s>] [--turn-cap <deg/s>]
                 -o|--out <out-file>
-  postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
+  postretro map <command> <file.map> [args...]
   postretro measure-memory <map.prl> [--route <poses> | --route-steps <n>]
                 [--out <dir>] [--sample-every <s>] [--install-root <dir>]
                 [--project <dir> | --manifest <path>] [--engine <path>]
@@ -135,11 +135,15 @@ COMMANDS:
                        decimal or hex (0x...); --pitch -89 to 89; --hfov 60
                        to 130. --walk, --speed and --turn-cap apply only to
                        --kind smoothed.
-  map                  Edit a TrenchBroom .map in place, changing only the
-                       lines an edit must; needs no project. merge-brushes
-                       merges adjacent brushes that are one convex brush and
-                       draw the same merged. `postretro map --help`
-                       has the details.
+  map                  Read, check and edit TrenchBroom .map files; needs no
+                       project. Read, writing no map: ls, find, show, get,
+                       textures, stats, measure, notes, refs, diff, changes,
+                       render, and leaks, which finds where the void outside
+                       a map reaches into it. Edit one map in place: set,
+                       unset, add, remove, move, merge-brushes.
+                       `postretro map --help` gives each command's usage;
+                       `postretro map --agent-guide` prints the guide for
+                       agents and scripts.
   measure-memory       Measure what uses GPU and host memory on a map, with no
                        one watching: checks the content, the install, the
                        engine, python3 and the first-launch panel before

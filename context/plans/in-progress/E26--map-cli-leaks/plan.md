@@ -86,7 +86,7 @@ A fresh agent got only the built `postretro` and `prl-build` and one map: the `a
 Result: pass, 14 commands. A plain `leaks` exited 0. The agent listed the brushes, found the second room, and reran with `--from 128,640,64 --pointfile`, which exited 1 with the path 256,640,64 → 272,640,64. It then named the opening exactly, with its centre, and wrote the `.pts` file.
 
 Friction it reported:
-- `postretro --help` still describes `map` as "Edit a TrenchBroom .map in place" and lists only `merge-brushes`, so `leaks` shows only under `postretro map --help`. This predates this brief.
+- `postretro --help` still describes `map` as "Edit a TrenchBroom .map in place" and lists only `merge-brushes`, so `leaks` shows only under `postretro map --help`. This predates this brief. Fixed at the owner's request: the `map` entry names every read and edit command, and `guide_tests::top_level_help_names_every_map_command` holds it to the verb lists.
 - `leaks` gives no warning that an enclosed space went untested. The agent worked out the second room from `find kind:brush`.
 - The path gives the line through the opening, not its size. The agent used `measure` on the brushes on either side.
 - `seed: none` beside a `from` point read at first as "nothing tested".

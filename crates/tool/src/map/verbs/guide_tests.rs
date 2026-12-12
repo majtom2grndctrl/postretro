@@ -438,6 +438,28 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
     }
 }
 
+/// `postretro --help` names every `map` command, so a new verb is findable
+/// from the top-level help.
+#[test]
+fn top_level_help_names_every_map_command() {
+    let entry = crate::HELP
+        .split_once("\n  map ")
+        .and_then(|(_, rest)| rest.split_once("\n  measure-memory"))
+        .map(|(entry, _)| entry.split_whitespace().collect::<Vec<_>>().join(" "))
+        .expect("the help has a map entry");
+    let mut commands: Vec<&str> = super::VERBS.to_vec();
+    commands.extend(super::edit::EDIT_VERBS);
+    commands.push("merge-brushes");
+    for command in commands {
+        assert!(
+            entry
+                .split([' ', ',', ':', '.'])
+                .any(|word| word == command),
+            "postretro --help names `map {command}`: {entry}"
+        );
+    }
+}
+
 #[test]
 fn render_help_names_marks_and_its_window_rule() {
     let help = run(&["render".to_string(), "--help".to_string()]);

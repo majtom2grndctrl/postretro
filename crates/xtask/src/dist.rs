@@ -33,8 +33,9 @@ enum Profile {
     /// The SDK's authoring engine: debug, for TS auto-compile and hot reload,
     /// with `dev-tools`, which carries the inspector and camera-route
     /// playback, recording and the drain-cap seed, plus the agent-facing
-    /// surfaces: `observability` (headless batch runs) and `capture`
-    /// (offscreen frame capture).
+    /// surfaces: `observability` (headless batch runs), `observe-live` (the
+    /// localhost live channel into a windowed run) and `capture` (offscreen
+    /// frame capture).
     DebugAuthoring,
 }
 
@@ -51,7 +52,7 @@ impl Profile {
     fn features(self) -> &'static [&'static str] {
         match self {
             Self::Release => &[],
-            Self::DebugAuthoring => &["dev-tools", "observability", "capture"],
+            Self::DebugAuthoring => &["dev-tools", "observability", "observe-live", "capture"],
         }
     }
 }
@@ -562,6 +563,8 @@ mod tests {
                 "dev-tools",
                 "--features",
                 "observability",
+                "--features",
+                "observe-live",
                 "--features",
                 "capture"
             ]

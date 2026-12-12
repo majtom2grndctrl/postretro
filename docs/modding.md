@@ -15,7 +15,7 @@ to run against on arrival.
 |---|---|---|
 | Audience | You, building a game | Someone who plays your game |
 | Game content | None — an empty starter mod | Your game, baked |
-| Engine build | **Debug** `bin/postretro-engine`, built with `--features dev-tools,observability,capture`, plus an optimized `bin/postretro-engine-release` | Release |
+| Engine build | **Debug** `bin/postretro-engine`, built with `--features dev-tools,observability,observe-live,capture`, plus an optimized `bin/postretro-engine-release` | Release |
 | Compilers, FGD, TS typings, docs, tools, the `postretro` command | Included | Not included |
 | Folder name | `postretro-sdk` | your package name |
 
@@ -34,7 +34,7 @@ postretro-sdk/
   bin/
     postretro[.exe]          the command-line tool: run, dist, asset bakes, map edits
     postretro-engine[.exe]   authoring engine: debug build, --features
-                             dev-tools,observability,capture
+                             dev-tools,observability,observe-live,capture
     postretro-engine-release[.exe]  optimized engine — what a player payload carries
     prl-build[.exe]          level compiler (release build)
     scripts-build[.exe]      TypeScript -> JS compiler (release build); the

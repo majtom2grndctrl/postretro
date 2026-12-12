@@ -7,7 +7,8 @@
 //! docs, and runs the bundle's `bin/postretro dist` in it. A pass proves a
 //! game developer holding only a bundle can ship a level.
 //!
-//! It runs no engine. The bundle's engines carry no headless or capture mode,
+//! It runs no engine. The authoring engine carries headless and capture modes,
+//! but this check does not drive them yet; the release engine carries neither;
 //! and the one bounded windowed run (camera-route playback) waits behind the
 //! first-launch accessibility panel of an app name that has never launched.
 //!
@@ -100,7 +101,7 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     project::check_editor_types(&project_root)?;
 
     println!(
-        "sdk-check 4/6: boot check skipped — the bundle's engines have no headless mode, \
+        "sdk-check 4/6: boot check skipped — no headless or capture run is scripted yet, \
          and camera-route playback waits behind a fresh app name's first-launch panel"
     );
 

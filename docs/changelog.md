@@ -75,6 +75,11 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- The SDK's authoring engine, `bin/postretro-engine`, now has headless runs
+  (`--headless <runspec.json>`) and offscreen frame capture
+  (`--capture <scene.json>`), so a script or coding agent can check your maps
+  without a window. The release engine, which player payloads carry, has
+  neither. See "Why the SDK ships a debug engine" in `docs/modding.md`.
 - Water reflection probes stream. A level may keep more probes than the old
   limit of 256 per level, as long as each room's reachable set of probes fits
   the pool. A reflection that loads during play fades in.

@@ -15,7 +15,7 @@ to run against on arrival.
 |---|---|---|
 | Audience | You, building a game | Someone who plays your game |
 | Game content | None — an empty starter mod | Your game, baked |
-| Engine build | **Debug** `bin/postretro-engine`, built with `--features dev-tools`, plus an optimized `bin/postretro-engine-release` | Release |
+| Engine build | **Debug** `bin/postretro-engine`, built with `--features dev-tools,observability,capture`, plus an optimized `bin/postretro-engine-release` | Release |
 | Compilers, FGD, TS typings, docs, tools, the `postretro` command | Included | Not included |
 | Folder name | `postretro-sdk` | your package name |
 
@@ -33,7 +33,8 @@ postretro-sdk/
   postretro.toml             the starter project's marker
   bin/
     postretro[.exe]          the command-line tool: run, dist, asset bakes, map edits
-    postretro-engine[.exe]   authoring engine: debug build, --features dev-tools
+    postretro-engine[.exe]   authoring engine: debug build, --features
+                             dev-tools,observability,capture
     postretro-engine-release[.exe]  optimized engine — what a player payload carries
     prl-build[.exe]          level compiler (release build)
     scripts-build[.exe]      TypeScript -> JS compiler (release build); the
@@ -186,6 +187,12 @@ already be compiled ahead of time, which is what a `dist` run does when it
 packages a player payload. A modder needs both halves — debug for the
 edit-and-see loop, `dev-tools` for the inspector — so `bin/postretro-engine` is
 a debug build with that feature enabled.
+
+It also carries two modes built for scripts and coding agents: `--headless
+<runspec.json>` runs a level with no window and prints a JSON report, and
+`--capture <scene.json>` renders one frame offscreen to a PNG. Neither opens a
+window, so they suit batch checks of your own maps. The release engine has
+neither.
 
 The bundle also carries `bin/postretro-engine-release`, an optimized engine with default
 features. That is the engine a player payload gets, and the one `dist` copies.

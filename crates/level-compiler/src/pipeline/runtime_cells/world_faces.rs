@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use super::full_exterior_flood;
+use super::{FullFlood, full_exterior_flood};
 use crate::map_data::BrushVolume;
 use crate::partition::{self, BspTree, OccluderTier, PartitionResult, PocketScope};
 use crate::portals;
@@ -20,6 +20,8 @@ pub(super) struct WorldFaces {
     pub(super) full_exterior: HashSet<usize>,
     /// Those portals' count, for the runtime-cells log.
     pub(super) full_tree_portal_count: usize,
+    /// The same portals' void flood, for the leak test.
+    pub(super) void_reach: crate::visibility::VoidReach,
 }
 
 /// Flood `tree` from outside, group each of `tier`'s leaves into interior
@@ -29,7 +31,11 @@ pub(super) fn extract_world_faces(
     tier: &OccluderTier,
     brushes: &[BrushVolume],
 ) -> WorldFaces {
-    let (full_exterior, full_tree_portal_count) = full_exterior_flood(&tree);
+    let FullFlood {
+        exterior: full_exterior,
+        portal_count: full_tree_portal_count,
+        void_reach,
+    } = full_exterior_flood(&tree);
     let pockets = portals::interior_pockets(&tree, tier, &full_exterior);
     let result = partition::pocket_faces(
         tree,
@@ -44,5 +50,6 @@ pub(super) fn extract_world_faces(
         result,
         full_exterior,
         full_tree_portal_count,
+        void_reach,
     }
 }

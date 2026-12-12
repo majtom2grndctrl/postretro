@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use super::{StageId, begin_stage, finish_stage, runtime_cells, stage_units};
 use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
-use crate::{map_data, partition};
+use crate::{leaks, map_data, partition};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
 /// brush came from a recognized static editor group. A name two groups share
@@ -44,9 +44,12 @@ pub(crate) fn watertight_open_edge_provenance(
 /// and the world faces per (side, pre-collapse pocket). Every face reader
 /// (area-light exposure, the watertightness check, the runtime cells,
 /// geometry and the leaf face counts) reads these faces, after the flood.
+/// The leak test runs on the same flood's portals: each leaking point entity
+/// warns, and `fail_on_leak` fails the build on one.
 pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
     verbose: bool,
+    fail_on_leak: bool,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
 ) -> anyhow::Result<runtime_cells::OccluderPartition> {
@@ -68,6 +71,16 @@ pub(super) fn run_partitioning(
     );
     if verbose {
         partition::log_stats(&partition.result.tree, &partition.result.faces);
+    }
+    let leaks = leaks::check(
+        &partition.result.tree,
+        &partition.void_reach,
+        &map_data.brush_volumes,
+        map_data.leak_seeds.iter().map(|seed| seed.point),
+    );
+    leaks::warn_leaks(&leaks, &map_data.leak_seeds);
+    if fail_on_leak {
+        leaks::fail_on_leak(&leaks, &map_data.leak_seeds)?;
     }
     Ok(partition)
 }

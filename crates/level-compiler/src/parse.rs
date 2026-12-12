@@ -13,7 +13,7 @@ use shambler::entity::EntityId;
 use crate::format::quake_map;
 use crate::map_data::{
     BrushPlane, BrushSide, BrushVolume, EntityInfo, EntityShadowParams, KinematicMoveMode,
-    LightType, MapAreaLight, MapAssembly, MapData, MapEntityRecord, MapFogVolume,
+    LeakSeed, LightType, MapAreaLight, MapAssembly, MapData, MapEntityRecord, MapFogVolume,
     MapKinematicMover, MapKinematicWaypoint, MapLight, MapLightmapScaleRegion,
     MapStreamingHintRegion, MapStreamingPriorityRegion, MapTriggerVolume, NavParams,
     TextureProjection,
@@ -1056,6 +1056,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
 
     // Collect entity info and entity brush counts
     let mut entities = Vec::new();
+    let mut leak_seeds = Vec::new();
     let mut entity_brushes_summary = Vec::new();
     let mut entity_classnames: Vec<String> = Vec::new();
     // Lights translate to the canonical format as we walk entities — they
@@ -1335,8 +1336,9 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         let classname =
             get_property(&geo_map, entity_id, "classname").unwrap_or_else(|| "unknown".to_string());
         // Swizzle axes then apply unit scale: origin is a position, not a direction.
-        let origin = get_property(&geo_map, entity_id, "origin")
-            .and_then(|s| parse_origin(&s))
+        let authored_origin =
+            get_property(&geo_map, entity_id, "origin").and_then(|s| parse_origin(&s));
+        let origin = authored_origin
             .map(|v| quake_map::canonical_entity_origin(&classname, v))
             .map(|v| quake_to_engine(v) * scale);
 
@@ -1377,6 +1379,27 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             continue;
         }
 
+        // Every kept point entity seeds the leak test, from the point its
+        // classname means.
+        let is_point_entity = *entity_id != worldspawn_id
+            && geo_map
+                .entity_brushes
+                .get(entity_id)
+                .is_none_or(|brushes| brushes.is_empty());
+        if is_point_entity && let (Some(point), Some(authored)) = (origin, authored_origin) {
+            leak_seeds.push(LeakSeed {
+                entity: entities.len() - 1,
+                classname: classname.clone(),
+                point,
+                authored: quake_to_engine(authored) * scale,
+                source_label: quake_map::entity_source_label(
+                    entities.len() - 1,
+                    &classname,
+                    &get_property(&geo_map, entity_id, "origin").unwrap_or_default(),
+                ),
+            });
+        }
+
         // Lights: translate the property bag into a canonical `MapLight`.
         // Errors block compilation; warnings are logged inside the translator.
         if quake_map::is_light_classname(&classname) {
@@ -1397,7 +1420,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                         })?,
                     );
                     lights.push(light);
-                    light_source_labels.push(quake_map::light_source_label(
+                    light_source_labels.push(quake_map::entity_source_label(
                         entities.len() - 1,
                         &classname,
                         &get_property(&geo_map, entity_id, "origin").unwrap_or_default(),
@@ -2070,6 +2093,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         brush_owner_digests,
         entity_brushes: entity_brushes_summary,
         entities,
+        leak_seeds,
         lights,
         carried_light_links,
         light_start_active_defaults,

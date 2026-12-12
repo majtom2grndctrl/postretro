@@ -204,10 +204,17 @@ fn run_after_parsing(
         tier,
         full_exterior: full_exterior_leaves,
         full_tree_portal_count,
+        void_reach: _,
         doors,
         split_hints,
         pitch_m,
-    } = partition_stage::run_partitioning(&map_data, args.verbose, &reporter, &mut timings)?;
+    } = partition_stage::run_partitioning(
+        &map_data,
+        args.verbose,
+        args.fail_on_leak,
+        &reporter,
+        &mut timings,
+    )?;
 
     let (buried_lights, light_setup_span) =
         light_setup_stage::resolve_area_and_buried_lights(args, &mut map_data, &result)?;

@@ -63,11 +63,13 @@ USAGE:
   postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
+  postretro map leaks <file.map> [--from x,y,z]… [--pointfile]
+      [--prl-build <path>] [--json]
   postretro map --agent-guide     print the guide for agents and scripts
 
-READ COMMANDS (write no map, and render writes only its -o image; a
-directory walks every .map under it, skipping TrenchBroom's autosave/
-folders):
+READ COMMANDS (write no map: render writes only its -o image, and leaks
+only <map>.pts under --pointfile; a directory walks every .map under it,
+skipping TrenchBroom's autosave/ folders):
   ls        summarize each map: counts, layers, groups, regions, notes
   find      list the descriptor of every object a selection matches
   show      everything the map says about one object
@@ -80,6 +82,9 @@ folders):
   diff      what changed between two versions of a map
   changes   what changed in a map since a git revision, by region
   render    draw a plan, section or elevation of a map as SVG or PNG
+  leaks     where the outside reaches into a map: each entity or --from
+            point it reaches, with its path out (runs prl-build; exit 1 on
+            a leak; --pointfile writes <map>.pts)
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 

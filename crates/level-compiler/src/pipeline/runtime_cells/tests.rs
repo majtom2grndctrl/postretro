@@ -678,7 +678,7 @@ fn no_runtime_portal_leads_into_solid_or_joins_interior_to_exterior() {
     let slot = Cells::of(&filled_slot());
     let slot_leaf = slot.leaf_at([300.0, 238.0, 100.0]);
     let tree = &slot.partition.result.tree;
-    let (_, full_tree_portal_count) = super::full_exterior_flood(tree);
+    let full_tree_portal_count = super::full_exterior_flood(tree).portal_count;
     let pre_pass = RuntimeCells::build(
         tree,
         &slot.partition.tier,

@@ -169,10 +169,59 @@ fn edit_verb(name: &str) -> Option<String> {
     Some(text)
 }
 
+const LEAKS: &str = "\
+Find where the outside reaches into a map. The compiler floods the void
+around the map through its open space; every point entity the build keeps,
+and every --from point, that the flood reaches leaks. Each leak prints its
+seed (the entity's descriptor, or the point), the regions it lies in, and
+its path out: the centres of the openings a shortest route crosses, from
+the seed to the map's bounds. A seed outside the map's brushes leaks marked
+outside, with no path; one in the void just inside them can leak with none.
+map_note and map_region are not seeds: the build drops them.
+
+leaks finds openings to the void, not holes where the compiler dropped a
+face: a dropped face leaves the map sealed. A room no entity stands in can
+leak unseen, so test it with --from.
+
+USAGE:
+  postretro map leaks <map> [--from x,y,z]… [--pointfile] [--prl-build <path>]
+      [--json]
+
+OPTIONS:
+  --from x,y,z
+             also test this point, in map units; repeatable. A point in solid
+             is skipped and noted
+  --pointfile
+             write <map>.pts beside the map: the path of the first leak that
+             has one, from its seed out, for TrenchBroom's File > Load Point
+             File. With no path to write it writes none, and leaves an
+             earlier one in place. A write that fails is noted; the leaks
+             still report
+  --prl-build <path>
+             the compiler to run (default: prl-build beside this tool)
+  --json     print one JSON object on stdout: the leaks, or the failure;
+             ignored beside --help, which prints text
+  -h, --help print this help
+
+Writes no map, and nothing else unless --pointfile is given.
+
+EXIT STATUS:
+  0  no seed leaks
+  1  a seed leaks; or refused: the map's outside probe lands in solid, or
+     no seed was tested (no point entity, or every seed in solid: pass
+     --from). Under --json a refusal carries error.kind refused, a leak the
+     records
+  2  bad arguments, a map that cannot be read, no prl-build, a map the
+     compiler rejects (its message follows), a map saved while the
+     compiler read it, or a report from a prl-build of another SDK";
+
 /// The help text for one verb.
 pub(crate) fn verb(name: &str) -> String {
     if let Some(text) = edit_verb(name) {
         return text;
+    }
+    if name == "leaks" {
+        return LEAKS.to_string();
     }
     let (usage, about, takes_selection) = match name {
         "ls" => (

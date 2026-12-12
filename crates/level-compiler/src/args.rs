@@ -183,6 +183,16 @@ pub(crate) struct Args {
     /// diagnostic that writes an uncoded build of the same layout, never the
     /// default.
     pub(crate) section_codec: postretro_level_format::coded_plane::BlockCodec,
+    /// `--fail-on-leak`: a build whose leak test finds a leaking point
+    /// entity, or cannot run because its outside probe lands in solid,
+    /// fails. Without it a leak warns.
+    pub(crate) fail_on_leak: bool,
+    /// `--leaks`: the leak-only mode. Parse, partition and flood, print the
+    /// leak records as one JSON object on stdout, and stop: no bake, no
+    /// output, no cache (`leak_report.rs`).
+    pub(crate) leaks: bool,
+    /// `--leak-from`: extra seeds for `--leaks`, in map units as typed.
+    pub(crate) leak_from: Vec<glam::DVec3>,
 }
 
 impl Args {
@@ -255,6 +265,9 @@ pub(crate) fn help_text() -> String {
          --dump-chart-hashes <DIR>  As --dump-chart-texels, but only per-chart hashes: small enough for a large map, though a difference cannot be located to a texel (default: off)\n    \
          --pack-heuristic <NAME>    Diagnostic: pack every cell's lightmap blocks with one heuristic, one of {pack_heuristics}, instead of keeping the smallest of all (default: all)\n    \
          --section-codec <zstd|raw> Diagnostic: store lightmap and shadow-mask planes, SH payload chunks and the cell residency set raw instead of as checksummed zstd frames, for an uncoded A/B build of the same layout (default: zstd)\n    \
+         --fail-on-leak             Fail the build when the outside reaches a point entity through an opening to the void, or when the outside probe lands in solid so the build cannot tell; without it each leaking point entity warns (default: off)\n    \
+         --leaks                    Leak-only mode for `postretro map leaks`: parse, partition and flood, print the leak records as one JSON object on stdout, and stop. Writes no PRL, no baked material and no cache entry, and reads no stdin (default: off)\n    \
+         --leak-from <X,Y,Z>        With --leaks, also test this point, in map units; repeatable (default: none)\n    \
          -h, --help                 Print this help and exit\n",
         probe = sh_bake::DEFAULT_PROBE_SPACING,
         density = lightmap_bake::DEFAULT_TEXEL_DENSITY_METERS,
@@ -358,6 +371,9 @@ where
     let mut chart_dump: Option<chart_dump::ChartDumpConfig> = None;
     let mut pack_heuristic = None;
     let mut section_codec = postretro_level_format::coded_plane::BlockCodec::default();
+    let mut fail_on_leak = false;
+    let mut leaks = false;
+    let mut leak_from: Vec<glam::DVec3> = Vec::new();
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -640,6 +656,18 @@ where
                     .find(|codec| codec.name() == name)
                     .ok_or_else(|| anyhow::anyhow!("--section-codec must be zstd or raw"))?;
             }
+            "--fail-on-leak" => {
+                fail_on_leak = true;
+            }
+            "--leaks" => {
+                leaks = true;
+            }
+            "--leak-from" => {
+                let value = flag_value(&mut args, "--leak-from")?;
+                leak_from.push(parse_point(&value).ok_or_else(|| {
+                    anyhow::anyhow!("--leak-from must be three numbers x,y,z, got `{value}`")
+                })?);
+            }
             _ if input.is_none() && !arg.starts_with('-') => {
                 input = Some(PathBuf::from(arg));
             }
@@ -664,6 +692,15 @@ where
     // did not type.
     if release && bake_fidelity.is_some() {
         anyhow::bail!("--release always bakes high fidelity; remove --bake-fidelity or --release");
+    }
+
+    if !leak_from.is_empty() && !leaks {
+        anyhow::bail!("--leak-from seeds the leak-only mode; pass --leaks with it");
+    }
+    if leaks && fail_on_leak {
+        anyhow::bail!(
+            "--fail-on-leak gates a build; --leaks reports leaks without building, so pass one"
+        );
     }
 
     let output = output.unwrap_or_else(|| input.with_extension("prl"));
@@ -710,5 +747,20 @@ where
         chart_dump,
         pack_heuristic,
         section_codec,
+        fail_on_leak,
+        leaks,
+        leak_from,
     })
+}
+
+/// `x,y,z`: three finite numbers.
+fn parse_point(value: &str) -> Option<glam::DVec3> {
+    let parts: Vec<f64> = value
+        .split(',')
+        .map(|part| part.trim().parse::<f64>().ok().filter(|n| n.is_finite()))
+        .collect::<Option<_>>()?;
+    match parts.as_slice() {
+        &[x, y, z] => Some(glam::DVec3::new(x, y, z)),
+        _ => None,
+    }
 }

@@ -56,6 +56,8 @@ pub mod geometry;
 pub mod geometry_utils;
 pub mod governor;
 pub mod kinematic_geometry;
+mod leak_report;
+pub(crate) mod leaks;
 pub mod light_namespaces;
 pub(crate) mod light_seed_axis;
 pub mod lightmap_bake;
@@ -657,6 +659,11 @@ fn should_run_config_screen(reporter_mode: ReporterMode, args: &Args) -> bool {
 fn main() -> anyhow::Result<()> {
     let started = Instant::now();
     let args = parse_args()?;
+    // The leak-only mode bakes nothing, so it opens no telemetry run, cache
+    // or output folder.
+    if args.leaks {
+        return leak_report::run(&args);
+    }
     // Telemetry starts once arguments parse: `--help` and a rejected argument
     // exit inside parsing and write nothing. A panic unwinding out of the bake
     // writes `run_end` from the guard, under either reporter.

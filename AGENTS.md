@@ -18,7 +18,7 @@ Authoring runs, asset bakes, the weapon-mount solver, and distribution assembly 
 
 ```bash
 cargo run -p postretro-cli -- --help                     # full usage
-cargo run -p postretro-cli -- run --install-root . maps/campaign-test.prl
+cargo run -p postretro-cli -- run --install-root . content/dev/maps/campaign-test.prl
 cargo run -p postretro-cli -- bake-model-textures <scene.gltf>
 cargo run -p postretro-cli -- solve-weapon-mount <skeleton.gltf> --weapon <weapon.gltf> --check
 cargo run -p postretro-cli -- mint-identity dev

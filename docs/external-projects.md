@@ -48,6 +48,7 @@ Nothing about the project changes when you move or replace the install.
 ```
 my-game/
   postretro.toml        the project marker
+  AGENTS.md             a guide for coding agents, from sdk/templates/
   content/base/         your game
     maps/               .map sources and the .prl the compiler writes
     textures/<collection>/
@@ -98,6 +99,10 @@ smallest entry script the engine accepts — a name, an id and a version — and
 boots to the engine's fallback menu until you add levels. Change those three
 fields to your game's own.
 
+Then copy `sdk/templates/AGENTS.md` from your install to your project root,
+beside `postretro.toml`. It tells a coding agent working in your repository where the
+docs are and which commands to run.
+
 ## Editor setup for TypeScript
 
 Copy `sdk/templates/tsconfig.json` from your install into `content/base/`. It
@@ -145,10 +150,11 @@ postretro run
 That launches the install's authoring engine with the working directory pinned to
 your project root, your content mounted, and the baked materials root already
 pointed at your `baked/`. Anything the tool does not recognize forwards straight
-to the engine, so `postretro run maps/arena.prl` opens that level directly.
-A level path is relative to your mod's folder, not the project root, so there is
-no `content/base/` to type. Engine flags you pass yourself win over the tool's
-defaults rather than being shadowed.
+to the engine, so `postretro run content/base/maps/arena.prl` opens that level
+directly. A relative level path is read from the project root, where the engine
+runs, so run the command from there and your shell completes the path. The level
+must lie inside your mod's folder. Engine flags you pass yourself win over the
+tool's defaults rather than being shadowed.
 
 The tool also passes your package name to the engine as `--app-name`, so an
 authoring run reads and writes the same settings and saves your shipped game's

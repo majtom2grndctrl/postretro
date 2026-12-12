@@ -110,6 +110,7 @@
 - **Status effects / damage over time / burn, shock, corrode / damaging fluids, lava, slime / script damage running impact policies** → `scripting.md` §2 (Impact-policy evaluation, Status declarations) · `entity_model.md` §Components (Status effects) · co-op: `networking.md` §What gates, and what replicates instead
 - **Knockback / hit impulses / rocket jumping** → `entity_model.md` §Components (Knockback) · `movement.md` §6 · `networking.md` §Game-logic-owned apply invariant
 - **Game / mod author docs (human-facing, not agent context)** → `docs/` — every command there must be runnable from an SDK bundle alone; `cargo run -p xtask -- …` never appears in it, and no command names `content/dev`, which the bundle does not ship
+- **Agent-facing engine modes for modders (human-facing reference) / runspec and capture scene fields / live channel framing and verbs** → `docs/agent-runs.md`; the contracts behind it are `networking.md` §Not netcode: the live introspection channel, `rendering_pipeline.md` §7.8 (Frame capture, Capture measurement) and `build_pipeline.md` §SDK bundle
 - **Game content in an author's own repository, outside an engine install (human-facing walkthrough)** → `docs/external-projects.md`; the contract behind it is `build_pipeline.md` §Baked texture mips and §Distribution packaging
 - **Collision (world/entity)** → `entity_model.md` §7
 - **Radial entity query / one-to-many overlap / all entities within radius / non-ray query family** → `entity_model.md` §7 (Radial entity overlap)

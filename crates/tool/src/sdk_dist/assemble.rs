@@ -13,7 +13,10 @@ use crate::project::MARKER_FILE;
 
 use super::copy::{BundleFilter, copy_bundle_tree, is_tagged_cache_dir};
 use super::readme::{render_bundle_manifest, render_readme};
-use super::{BIN_DIR, SDK_BUNDLE_NAME, STARTER_MOD, STARTER_TEMPLATE, TSCONFIG_TEMPLATE};
+use super::{
+    AGENTS_TEMPLATE, BIN_DIR, SDK_BUNDLE_NAME, STARTER_AGENTS_FILE, STARTER_MOD, STARTER_TEMPLATE,
+    TSCONFIG_TEMPLATE,
+};
 use crate::binaries::{ENGINE_STEM, RELEASE_ENGINE_STEM, TOOL_STEM};
 
 /// The binaries a bundle ships. Each is built elsewhere and named by a flag.
@@ -64,6 +67,7 @@ pub(super) fn assemble_bundle(
         .collect::<Result<_, _>>()?;
     let starter = crate::engine_trees::resolve(target.install_root, STARTER_TEMPLATE)?;
     let tsconfig = target.install_root.join(TSCONFIG_TEMPLATE);
+    let agents_template = target.install_root.join(AGENTS_TEMPLATE);
     if !tsconfig.is_file() {
         return Err(format!(
             "sdk-dist stage 5: engine-owned template {} not found",
@@ -115,6 +119,16 @@ pub(super) fn assemble_bundle(
             )
         })?;
     }
+    // The agent guide is the project's, not the mod's: it sits beside the
+    // marker, where a coding agent started at the project root looks for it.
+    let agents_at_root = target.bundle_root.join(STARTER_AGENTS_FILE);
+    fs::copy(&agents_template, &agents_at_root).map_err(|error| {
+        format!(
+            "sdk-dist stage 5: install {} as {}: {error}",
+            agents_template.display(),
+            agents_at_root.display()
+        )
+    })?;
     let maps = mod_root.join("maps");
     fs::create_dir_all(&maps).map_err(|error| {
         format!(
@@ -177,9 +191,9 @@ fn write_bundle_file(bundle_root: &Path, name: &str, contents: &str) -> Result<(
 }
 
 /// Completion check for the bundle. It confirms the required entries exist —
-/// the engines, the compilers, the tool, the project marker, every engine-owned
-/// tree (`sdk/`, `docs/`, `tools/`, and each `core/` subtree in its own right),
-/// and the starter mod — and refuses the two ways game content could reach a
+/// the engines, the compilers, the tool, the project marker and its agent guide,
+/// every engine-owned tree (`sdk/`, `docs/`, `tools/`, and each `core/` subtree
+/// in its own right), and the starter mod — and refuses the two ways game content could reach a
 /// bundle: a mod under `content/` other than the starter, and a `baked/` tree.
 pub(super) fn sweep_sdk_bundle(bundle_root: &Path) -> Result<(), String> {
     let mod_dir = starter_mod_root(bundle_root);
@@ -187,6 +201,7 @@ pub(super) fn sweep_sdk_bundle(bundle_root: &Path) -> Result<(), String> {
 
     let required_files = [
         bundle_root.join(MARKER_FILE),
+        bundle_root.join(STARTER_AGENTS_FILE),
         bin_dir.join(binary_name(ENGINE_STEM)),
         bin_dir.join(binary_name(RELEASE_ENGINE_STEM)),
         bin_dir.join(binary_name("prl-build")),
@@ -333,6 +348,7 @@ mod tests {
             fs::create_dir_all(core.join(subtree)).unwrap();
         }
         fs::write(root.join(MARKER_FILE), "[package]\n").unwrap();
+        fs::write(root.join(STARTER_AGENTS_FILE), "# agents").unwrap();
         for types in ["sdk/types", crate::script_types::TYPES_DIR] {
             fs::create_dir_all(root.join(types)).unwrap();
             for name in crate::script_types::DECLARATIONS {
@@ -524,6 +540,7 @@ mod tests {
     fn sweep_requires_everything_the_bundles_own_tool_runs_need() {
         for required in [
             PathBuf::from(MARKER_FILE),
+            PathBuf::from(STARTER_AGENTS_FILE),
             PathBuf::from(BIN_DIR).join(binary_name(TOOL_STEM)),
             PathBuf::from(BIN_DIR).join(binary_name(ENGINE_STEM)),
             PathBuf::from(BIN_DIR).join(binary_name(RELEASE_ENGINE_STEM)),

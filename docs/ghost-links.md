@@ -465,7 +465,7 @@ copy B's. Until its cue, each closet stays shut and its monsters asleep.
 bin/prl-build content/base/maps/ghost-links.map \
   --baked-root baked --cache-dir .build-caches/prl-cache \
   -o content/base/maps/ghost-links.prl
-bin/postretro run maps/ghost-links.prl
+bin/postretro run content/base/maps/ghost-links.prl
 ```
 
 Run a host and a client on one machine as in
@@ -480,9 +480,9 @@ in copy A.
 
 ```bash
 # Terminal 1
-bin/postretro run maps/ghost-links.prl --host
+bin/postretro run content/base/maps/ghost-links.prl --host
 # Terminal 2
-POSTRETRO_NET_LAG=45,60,5 bin/postretro run maps/ghost-links.prl --connect 127.0.0.1:27015
+POSTRETRO_NET_LAG=45,60,5 bin/postretro run content/base/maps/ghost-links.prl --connect 127.0.0.1:27015
 ```
 
 Use your mod's folder in place of `content/base`; see [Compiling Your Map](level_design.md#compiling-your-map).

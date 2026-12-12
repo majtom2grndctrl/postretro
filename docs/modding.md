@@ -15,7 +15,7 @@ to run against on arrival.
 |---|---|---|
 | Audience | You, building a game | Someone who plays your game |
 | Game content | None — an empty starter mod | Your game, baked |
-| Engine build | **Debug** `bin/postretro-engine`, built with `--features dev-tools`, plus an optimized `bin/postretro-engine-release` | Release |
+| Engine build | **Debug** `bin/postretro-engine`, built with `--features dev-tools,observability,observe-live,capture`, plus an optimized `bin/postretro-engine-release` | Release |
 | Compilers, FGD, TS typings, docs, tools, the `postretro` command | Included | Not included |
 | Folder name | `postretro-sdk` | your package name |
 
@@ -31,9 +31,11 @@ system you will ship for" in [docs/distribution.md](distribution.md).
 ```
 postretro-sdk/
   postretro.toml             the starter project's marker
+  AGENTS.md                  the starter's guide for coding agents: docs and commands
   bin/
     postretro[.exe]          the command-line tool: run, dist, asset bakes, map edits
-    postretro-engine[.exe]   authoring engine: debug build, --features dev-tools
+    postretro-engine[.exe]   authoring engine: debug build, --features
+                             dev-tools,observability,observe-live,capture
     postretro-engine-release[.exe]  optimized engine — what a player payload carries
     prl-build[.exe]          level compiler (release build)
     scripts-build[.exe]      TypeScript -> JS compiler (release build); the
@@ -162,9 +164,10 @@ settings and saved state under that name — see "Where player data lives" in
    are available; see `docs/diagnostics.md` for the diagnostic keyboard chords.
 
 `bin/postretro run` forwards anything it does not recognize straight to the
-engine, so `bin/postretro run maps/<name>.prl` loads that level directly
-instead of starting at the frontend. The level path is relative to your mod's
-folder, so you leave off the `<mod-root>/` prefix.
+engine, so `bin/postretro run <mod-root>/maps/<name>.prl` loads that level
+directly instead of starting at the frontend. The level path is read from the
+project root, like the paths you pass `bin/prl-build`, so your shell completes it
+there. It must lie inside your mod's folder.
 
 ## Keeping your game in its own repository
 
@@ -186,6 +189,14 @@ already be compiled ahead of time, which is what a `dist` run does when it
 packages a player payload. A modder needs both halves — debug for the
 edit-and-see loop, `dev-tools` for the inspector — so `bin/postretro-engine` is
 a debug build with that feature enabled.
+
+It also carries three modes built for scripts and coding agents: `--headless
+<runspec.json>` runs a level with no window and prints a JSON report,
+`--capture <scene.json>` renders one frame offscreen to a PNG, and
+`--observe-live <PORT>` opens a local port on a windowed run so a script can
+read the world's state and the engine's events while you play. The first two
+open no window, so they suit batch checks of your own maps. The release engine
+has none of them. See [docs/agent-runs.md](agent-runs.md).
 
 The bundle also carries `bin/postretro-engine-release`, an optimized engine with default
 features. That is the engine a player payload gets, and the one `dist` copies.
@@ -211,6 +222,8 @@ If you want to type-check your scripts, run `tsc --noEmit` yourself;
   network lag for co-op testing.
 - `docs/camera-routes.md` — generating, recording and playing camera routes
   to measure how a level streams.
+- `docs/agent-runs.md` — headless runs, offscreen frame capture and the live
+  channel, for scripts and coding agents that check your maps.
 - `docs/distribution.md` — producing a lean, shippable player build.
 - `docs/external-projects.md` — keeping your game in its own repository.
 - `docs/changelog.md` — what changed in each version, and how to upgrade.

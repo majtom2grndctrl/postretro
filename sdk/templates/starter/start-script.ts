@@ -8,7 +8,8 @@
 // `bin/prl-build` (the bundle README gives the flags). An entry in the
 // manifest's `maps` catalog ships the level in a distribution and lets a menu
 // of your own offer it. The engine's fallback menu lists no levels, so until
-// you write that menu, open a level with `bin/postretro run maps/<name>.prl`.
+// you write that menu, open a level with
+// `bin/postretro run content/base/maps/<name>.prl`.
 import { defineMod } from "postretro";
 
 export default defineMod({

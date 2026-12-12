@@ -61,7 +61,7 @@ pub(crate) fn faces(
     solid: &Solid,
     kept: &[(Plane, Face)],
     surface: impl FnMut(&Plane, &[DVec3; 3]) -> Surface,
-) -> Result<Vec<Face>, Unprintable> {
+) -> Result<Vec<Face>, Box<Unprintable>> {
     faces_with(solid, kept, &[], surface)
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn faces_with(
     kept: &[(Plane, Face)],
     given: &[(Plane, [DVec3; 3])],
     mut surface: impl FnMut(&Plane, &[DVec3; 3]) -> Surface,
-) -> Result<Vec<Face>, Unprintable> {
+) -> Result<Vec<Face>, Box<Unprintable>> {
     let mut faces = Vec::with_capacity(solid.planes.len());
     for (plane, polygon) in solid.planes.iter().zip(&solid.faces) {
         if let Some((_, face)) = kept.iter().find(|(held, _)| held == plane) {
@@ -87,10 +87,10 @@ pub(crate) fn faces_with(
         let points = match (written_points(polygon), fallback) {
             (Ok(points), _) | (Err(_), Some(points)) => points,
             (Err(vertex), None) => {
-                return Err(Unprintable {
+                return Err(Box::new(Unprintable {
                     plane: plane.clone(),
-                    vertex,
-                });
+                    vertex: *vertex,
+                }));
             }
         };
         faces.push(Face {
@@ -110,7 +110,7 @@ pub(crate) fn faces_with(
 /// face line states them: the first triple, from the least vertex around
 /// the face, whose points all print exactly. `Err` names the first vertex
 /// that does not when no triple prints.
-fn written_points(polygon: &[Point]) -> Result<[DVec3; 3], Point> {
+fn written_points(polygon: &[Point]) -> Result<[DVec3; 3], Box<Point>> {
     let n = polygon.len();
     let start = (0..n).min_by_key(|&at| &polygon[at]).unwrap_or(0);
     let order: Vec<&Point> = (0..n).map(|step| &polygon[(start + step) % n]).collect();
@@ -126,7 +126,7 @@ fn written_points(polygon: &[Point]) -> Result<[DVec3; 3], Point> {
         }
     }
     let first = text.iter().position(Option::is_none).unwrap_or(0);
-    Err(order[first].clone())
+    Err(Box::new(order[first].clone()))
 }
 
 /// The point as the doubles its printed text reads back as, when that text

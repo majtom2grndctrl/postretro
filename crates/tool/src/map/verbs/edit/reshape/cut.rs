@@ -76,14 +76,14 @@ impl Blade {
 /// What cuts: a clip's plane, or a cutter with its blades in cut order.
 #[derive(Debug, Clone)]
 enum Tool {
-    Plane(Blade),
+    Plane(Box<Blade>),
     Cutter { solid: Solid, blades: Vec<Blade> },
 }
 
 impl Tool {
     fn translated(&self, by: &Point) -> Self {
         match self {
-            Self::Plane(blade) => Self::Plane(blade.translated(by)),
+            Self::Plane(blade) => Self::Plane(Box::new(blade.translated(by))),
             Self::Cutter { solid, blades } => Self::Cutter {
                 solid: solid.translated(by),
                 blades: blades.iter().map(|blade| blade.translated(by)).collect(),
@@ -93,7 +93,7 @@ impl Tool {
 
     fn blades(&self) -> &[Blade] {
         match self {
-            Self::Plane(blade) => std::slice::from_ref(blade),
+            Self::Plane(blade) => std::slice::from_ref(&**blade),
             Self::Cutter { blades, .. } => blades,
         }
     }
@@ -101,8 +101,8 @@ impl Tool {
 
 /// How the run was told what cuts, before the map is read.
 enum Typed {
-    Plane(Blade),
-    Box(Point, Point),
+    Plane(Box<Blade>),
+    Box(Box<(Point, Point)>),
     Brush(String),
 }
 
@@ -138,7 +138,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let name = verb.name();
     let (path, mut terms) = path_and_rest(args, name)?;
     let typed = match verb {
-        Verb::Clip(_) => Typed::Plane(clip_plane(&mut terms)?),
+        Verb::Clip(_) => Typed::Plane(Box::new(clip_plane(&mut terms)?)),
         Verb::Carve | Verb::Intersect => {
             let boxed = terms.last().and_then(|word| corners(name, word).ok());
             match (boxed, args.value("--cutter")) {
@@ -149,7 +149,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                 }
                 (Some((low, high)), None) => {
                     terms.pop();
-                    Typed::Box(low, high)
+                    Typed::Box(Box::new((low, high)))
                 }
                 (None, Some(cutter)) => Typed::Brush(cutter.to_string()),
                 (None, None) => {
@@ -181,7 +181,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     // The cutter, and the brushes it takes with it.
     let (tool, cutter) = match typed {
         Typed::Plane(blade) => (Some(Tool::Plane(blade)), None),
-        Typed::Box(low, high) => match box_solid(&low, &high) {
+        Typed::Box(corners) => match box_solid(&corners.0, &corners.1) {
             Ok(solid) => {
                 let blades = box_blades(&solid);
                 (Some(Tool::Cutter { solid, blades }), None)

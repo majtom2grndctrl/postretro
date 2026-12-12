@@ -4,6 +4,8 @@ Quick-reference for the engine's diagnostic keyboard chords, plus simulated netw
 
 To fly the camera along a repeatable route and measure how a level streams, see [camera-routes.md](camera-routes.md).
 
+To let a script or coding agent run a level without a window, capture a frame offscreen, or read a running game's state, see [agent-runs.md](agent-runs.md).
+
 ---
 
 ## Chord table

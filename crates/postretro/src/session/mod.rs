@@ -1216,10 +1216,18 @@ impl ScriptingCore {
 // server attaches one to this same path later. See:
 // context/plans/done/agentic-observability.
 
-/// Shared hint naming the observe launcher, used by both headless preconditions.
+/// Remedy for a missing `scripts-build`. Bundle holders read it, so it names
+/// what they can check, never a checkout-only command.
 #[cfg(feature = "observability")]
-const OBSERVE_LAUNCH_HINT: &str = "launch headless via `cargo run -p xtask -- observe <runspec>`, which builds \
-     the `scripts-build` sidecar before running";
+const SCRIPTS_BUILD_HINT: &str = "it must sit beside the engine executable, as it does in an SDK \
+     bundle's `bin/`";
+
+/// Remedy for a headless run whose mod has no start script. The mod root is the
+/// runspec map's grandparent (`<mod>/maps/<name>.prl`).
+#[cfg(feature = "observability")]
+const START_SCRIPT_HINT: &str = "the runspec's `map` must be `<mod>/maps/<name>.prl`, relative to the \
+     working directory, in a mod folder holding `start-script.ts`, `start-script.js` or \
+     `start-script.luau`";
 
 /// Reduced session-lifetime container for headless runs: the scripting core and
 /// the classname dispatch table, plus the content root derived from the runspec
@@ -1280,14 +1288,14 @@ fn require_scripts_build_sidecar() -> Result<()> {
     )
 }
 
-/// Pure core of [`require_scripts_build_sidecar`]: error naming the observe
-/// launcher when the sidecar is absent.
+/// Pure core of [`require_scripts_build_sidecar`]: error naming where the
+/// sidecar must sit when it is absent.
 #[cfg(feature = "observability")]
 fn require_scripts_build_present(present: bool) -> Result<()> {
     if present {
         Ok(())
     } else {
-        anyhow::bail!("[Headless] `scripts-build` sidecar not found; {OBSERVE_LAUNCH_HINT}");
+        anyhow::bail!("[Headless] `scripts-build` sidecar not found; {SCRIPTS_BUILD_HINT}");
     }
 }
 
@@ -1303,7 +1311,7 @@ pub(crate) fn require_headless_mod_manifest(manifest_present: bool) -> Result<()
         Ok(())
     } else {
         anyhow::bail!(
-            "[Headless] mod-init produced no manifest (missing start-script); {OBSERVE_LAUNCH_HINT}"
+            "[Headless] mod-init produced no manifest (missing start-script); {START_SCRIPT_HINT}"
         );
     }
 }
@@ -1318,14 +1326,12 @@ mod headless_tests {
     }
 
     #[test]
-    fn scripts_build_absent_errors_and_names_observe_launcher() {
+    fn scripts_build_absent_errors_and_names_where_it_belongs() {
         let err = require_scripts_build_present(false).expect_err("absent sidecar must reject");
         let msg = format!("{err}");
         assert!(msg.contains("scripts-build"), "names the sidecar: {msg}");
-        assert!(
-            msg.contains("cargo run -p xtask -- observe"),
-            "names the observe launcher: {msg}",
-        );
+        assert!(msg.contains("beside the engine"), "names where: {msg}");
+        assert!(!msg.contains("xtask"), "bundle-runnable remedy: {msg}");
     }
 
     #[test]
@@ -1334,17 +1340,15 @@ mod headless_tests {
     }
 
     #[test]
-    fn headless_mod_manifest_none_errors_and_names_observe_launcher() {
+    fn headless_mod_manifest_none_errors_and_names_the_mod_layout() {
         let err = require_headless_mod_manifest(false).expect_err("None manifest must reject");
         let msg = format!("{err}");
         assert!(
             msg.contains("manifest"),
             "names the missing manifest: {msg}"
         );
-        assert!(
-            msg.contains("cargo run -p xtask -- observe"),
-            "names the observe launcher: {msg}",
-        );
+        assert!(msg.contains("start-script"), "names the script: {msg}");
+        assert!(!msg.contains("xtask"), "bundle-runnable remedy: {msg}");
     }
 }
 

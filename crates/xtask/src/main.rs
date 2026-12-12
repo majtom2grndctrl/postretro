@@ -487,8 +487,9 @@ fn print_help() {
                                 content/dev ships in no bundle\n\
            sdk-check            Build the SDK bundle as sdk-dist does, copy it outside the\n\
                                 repository, create an external project from its starter\n\
-                                with one fixture level, and run the bundle's own\n\
-                                `bin/postretro dist` there, then verify the payload.\n\
+                                with one fixture level, bake and boot that level headless\n\
+                                with the bundle's own tools, then run the bundle's\n\
+                                `bin/postretro dist` there and verify the payload.\n\
                                 Slow (debug and release engine builds); keeps its temp\n\
                                 directory on failure\n\n\
          CONTENT TOOLING:\n\

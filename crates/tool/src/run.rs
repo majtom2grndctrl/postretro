@@ -66,7 +66,9 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     refresh_script_types(&install_root, project.root());
     let launch_args = engine_arguments(&project, core_root, cli.engine_args);
 
-    println!(
+    // Stderr, so the engine's stdout passes through alone: a headless run
+    // prints its JSON document there, and a caller parses all of it.
+    eprintln!(
         "Launching {} in {}",
         engine.display(),
         project.root().display()

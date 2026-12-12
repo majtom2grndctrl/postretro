@@ -210,8 +210,8 @@ pub(crate) fn build_session() -> Result<BootSession> {
         {
             let _ = scene_arg;
             eprintln!(
-                "[Capture] `--capture` requires the `capture` feature; \\
-                 launch via `cargo run -p xtask -- capture <scene.json>`"
+                "[Capture] `--capture` requires the `capture` feature; \
+                 run it with an SDK bundle's authoring engine, `bin/postretro-engine`"
             );
             crate::telemetry::end_run_before_exit(1, "capture");
             std::process::exit(1);
@@ -234,7 +234,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
             let _ = runspec_arg;
             eprintln!(
                 "[Headless] `--headless` requires the `observability` feature; \
-                 launch via `cargo run -p xtask -- observe <runspec>`"
+                 run it with an SDK bundle's authoring engine, `bin/postretro-engine`"
             );
             crate::telemetry::end_run_before_exit(1, "headless");
             std::process::exit(1);
@@ -294,9 +294,16 @@ pub(crate) fn build_session() -> Result<BootSession> {
 
     #[cfg(feature = "observe-live")]
     let observe_live = observe_live_port.map(|port| {
-        let map = active_level_source
+        // The level the run was launched with; empty for a frontend launch.
+        // No level is active yet, so this is the boot map, not the live one.
+        let map = map_path
             .as_ref()
-            .map(|source| crate::startup::lifecycle::level_identity(source, &content_root))
+            .map(|path| {
+                crate::startup::lifecycle::level_identity(
+                    &LevelSource::Path(path.clone()),
+                    &content_root,
+                )
+            })
             .unwrap_or_default();
         crate::observe_live::spawn_observe_live_transport(
             port,

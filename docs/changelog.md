@@ -76,10 +76,12 @@ someone holding the previous version's bundle takes.
 ### Added
 
 - The SDK's authoring engine, `bin/postretro-engine`, now has headless runs
-  (`--headless <runspec.json>`) and offscreen frame capture
-  (`--capture <scene.json>`), so a script or coding agent can check your maps
-  without a window. The release engine, which player payloads carry, has
-  neither. See "Why the SDK ships a debug engine" in `docs/modding.md`.
+  (`--headless <runspec.json>`), offscreen frame capture
+  (`--capture <scene.json>`) and a live introspection channel
+  (`--observe-live <PORT>`), so a script or coding agent can check your maps
+  without a window or read a running game's state over a local port. The
+  release engine, which player payloads carry, has none of them. See
+  `docs/agent-runs.md`.
 - Water reflection probes stream. A level may keep more probes than the old
   limit of 256 per level, as long as each room's reachable set of probes fits
   the pool. A reflection that loads during play fades in.
@@ -145,6 +147,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- `bin/postretro run` prints its `Launching …` line to stderr, so everything
+  the engine writes to stdout passes through alone: `bin/postretro run
+  --headless spec.json > out.json` leaves `out.json` pure JSON.
 - A map compiles to the same bytes on every OS. The compiler's trigonometry
   and powers no longer come from the OS's maths library, which rounds some
   results differently on Windows and macOS.

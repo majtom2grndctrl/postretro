@@ -4,13 +4,16 @@
 //! two things an SDK bundle's recipient lacks. This command builds the bundle
 //! exactly as `sdk-dist` does, copies it to a temp directory with no repository
 //! above it, makes an external game project there by following the bundle's own
-//! docs, and runs the bundle's `bin/postretro dist` in it. A pass proves a
-//! game developer holding only a bundle can ship a level.
+//! docs, bakes its fixture level with the bundle's `bin/prl-build` and boots it
+//! headless through `bin/postretro run --headless`, then runs the bundle's
+//! `bin/postretro dist` in it. A pass proves a game developer holding only a
+//! bundle can build, run and ship a level.
 //!
-//! It runs no engine. The authoring engine carries headless and capture modes,
-//! but this check does not drive them yet; the release engine carries neither;
-//! and the one bounded windowed run (camera-route playback) waits behind the
-//! first-launch accessibility panel of an app name that has never launched.
+//! The headless run is the only engine boot. It opens no window and needs no
+//! GPU, so it runs on CI runners that have no adapter; capture needs one, and
+//! camera-route playback, the one windowed run that exits on its own, waits
+//! behind the first-launch accessibility panel of an app name that has never
+//! launched.
 //!
 //! See: context/lib/build_pipeline.md §Distribution packaging (§SDK bundle)
 
@@ -23,6 +26,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use crate::dist::{self, binary_name};
 use crate::{run_checked, workspace_root};
 
+mod headless;
 mod project;
 mod verify;
 
@@ -34,6 +38,9 @@ const SDK_BUNDLE_NAME: &str = "postretro-sdk";
 /// The tool's binary in a bundle's `bin/`; the tool's `TOOL_STEM`, pinned by a
 /// test below.
 const TOOL_STEM: &str = "postretro";
+/// The level compiler in a bundle's `bin/`; the tool's `Helper::PrlBuild`
+/// stem, pinned by a test below.
+const PRL_BUILD_STEM: &str = "prl-build";
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     if let Some(extra) = args.first() {
@@ -72,8 +79,15 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
 
 /// The bundle's own tool, run from `project_root` as a recipient would.
 fn bundle_tool(tool: &Path, project_root: &Path, verb: &str) -> Command {
-    let mut command = Command::new(tool);
-    command.current_dir(project_root).arg(verb);
+    let mut command = bundle_command(tool, project_root);
+    command.arg(verb);
+    command
+}
+
+/// Any bundle binary, run from `project_root` as a recipient would.
+fn bundle_command(program: &Path, project_root: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.current_dir(project_root);
     // A recipient's shell has no cargo in it. Nothing the tool reads should
     // come from this process's cargo environment, so none of it is inherited.
     for (key, _) in std::env::vars_os() {
@@ -101,8 +115,15 @@ fn check_outside_repository(bundle: &Path, scratch: &Path) -> Result<(), String>
     project::check_editor_types(&project_root)?;
 
     println!(
-        "sdk-check 4/6: boot check skipped — no headless or capture run is scripted yet, \
-         and camera-route playback waits behind a fresh app name's first-launch panel"
+        "sdk-check 4/6: bake the fixture level with bin/prl-build and boot it with \
+         bin/postretro run --headless"
+    );
+    let prl_build = installed.join("bin").join(binary_name(PRL_BUILD_STEM));
+    headless::bake_fixture(&prl_build, &project_root)?;
+    let report = headless::boot(&tool, &project_root)?;
+    println!(
+        "  headless run passed: {} entity records, player standing at {:?}",
+        report.entities, report.player
     );
 
     println!("sdk-check 5/6: bin/postretro dist in the project");
@@ -216,6 +237,7 @@ mod tests {
         assert!(binaries.contains(&format!(
             "pub(crate) const TOOL_STEM: &str = \"{TOOL_STEM}\";"
         )));
+        assert!(binaries.contains(&format!("Self::PrlBuild => &[\"{PRL_BUILD_STEM}\"],")));
         assert!(
             read("crates/tool/src/script_types.rs").contains(&format!(
                 "pub(crate) const TYPES_DIR: &str = \"{}\";",

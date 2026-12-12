@@ -35,7 +35,7 @@ read at: 67d84842
 | A15 `--fail-on-leak` fails a probe-in-solid build naming why; without it the build passes with today's warning | compiler unit test of the gate on a synthetic tree (see Corrections) | achievable as stated (proof by parts) | pass by parts — `leaks::tests` gate on a synthetic tree names the probe; the build without the flag reaches no gate (`partition_stage` calls it only under `--fail-on-leak`), and the probe-in-solid warning is the existing `flood_exterior` one, unchanged. No end-to-end build test: an ordinary map cannot put the probe in solid |
 | A16 agent-surface `postretro map leaks` lines run in the guide test with stated exits; `prl-build … --fail-on-leak` runs in a compiler CLI test on leaking and sealed fixtures | guide test + compiler CLI test | achievable as stated | pass — `guide_tests::agent_guide_prints_doc_and_its_commands_exit_as_stated` (three `leaks` lines, exit 0 on the guide's sealed map); `leaks_cli` runs `--fail-on-leak` on leaking and sealed fixtures |
 | M1 TrenchBroom 2026.2 Load Point File draws the path out through the opening | owner, in TrenchBroom | manual | outstanding — owner, TrenchBroom 2026.2 |
-| M2 fresh agent with only `--help` and `--agent-guide` finds a planted leak in an entity-less room and names the opening | owner, agent trial | manual | outstanding — owner, agent trial |
+| M2 fresh agent with only `--help` and `--agent-guide` finds a planted leak in an entity-less room and names the opening | owner, agent trial | manual | pass — agent trial in the session, below |
 
 ## Tasks
 
@@ -78,3 +78,17 @@ Left:
 - The compiler and the tool read a malformed origin differently (`"1 x 2 3"`); both parsers predate this brief, and the byte guard keeps it from misreporting a seed's identity.
 - `entity_seed` scans entities per record (O(entities × seeds)); small at map scale.
 - `build_pipeline.md` *(not built yet)* markers move at land-the-plane.
+
+## M2 trial
+
+A fresh agent got only the built `postretro` and `prl-build` and one map: the `annex` fixture without its `annex` region, as `station.map`. The hall holds the map's only entity, a light, and is sealed. A second room, with no entity and no region, has a 64×64 opening in its +x wall (x 256–272, y 608–672, z 32–96). The hand-off: "check whether it leaks; if it does, tell me exactly where the hole is". The agent could learn the tools only from their help and the guide.
+
+Result: pass, 14 commands. A plain `leaks` exited 0. The agent listed the brushes, found the second room, and reran with `--from 128,640,64 --pointfile`, which exited 1 with the path 256,640,64 → 272,640,64. It then named the opening exactly, with its centre, and wrote the `.pts` file.
+
+Friction it reported:
+- `postretro --help` still describes `map` as "Edit a TrenchBroom .map in place" and lists only `merge-brushes`, so `leaks` shows only under `postretro map --help`. This predates this brief.
+- `leaks` gives no warning that an enclosed space went untested. The agent worked out the second room from `find kind:brush`.
+- The path gives the line through the opening, not its size. The agent used `measure` on the brushes on either side.
+- `seed: none` beside a `from` point read at first as "nothing tested".
+- `map --help` plus `--agent-guide` is about 35 KB; the agent's tool truncated it.
+- An artifact of the trial setup: the guide's friction-report template lives in a bundle's `docs/`, which the trial folder did not hold.

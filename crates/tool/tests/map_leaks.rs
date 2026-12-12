@@ -295,6 +295,12 @@ fn leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_pa
         json!([{"seed": "light@2000,2000,2000", "from": null, "regions": [], "outside": true, "path": []}])
     );
     assert_eq!(report["pointfile"], Value::Null);
+    assert!(
+        report["notes"][0]
+            .as_str()
+            .is_some_and(|note| note.contains("lies in the void or at its edge")),
+        "{report}"
+    );
     assert!(!project.map("note-outside").with_extension("pts").exists());
 }
 
@@ -376,11 +382,17 @@ fn a_probe_in_solid_refuses() {
     );
 }
 
-/// A stand-in compiler running `script` with the map as `$1`.
+/// A stand-in compiler running `script` with the map as `$1`. Each gets its
+/// own file: rewriting one that just ran can meet "text file busy".
 #[cfg(unix)]
 fn stand_in(project: &Project, script: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
-    let fake = project.root.path().join("fake-prl-build");
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let fake = project.root.path().join(format!(
+        "fake-prl-build-{}",
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&fake, format!("#!/bin/sh\n{script}\n")).expect("writes");
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     fake.display().to_string()
@@ -440,4 +452,20 @@ fn a_point_file_that_cannot_be_written_is_noted_and_the_leaks_still_report() {
             .is_some_and(|note| note.starts_with("could not write")),
         "{report}"
     );
+}
+
+// The compiler names an entity with no classname key `unknown`, and one with
+// an empty classname by its empty name; the tool pairs both with the map.
+#[test]
+fn entities_with_no_or_an_empty_classname_pair_with_the_compiler() {
+    let project = Project::with(&["sealed"]);
+    let sealed = std::fs::read_to_string(project.map("sealed")).expect("the map reads");
+    for (name, keys) in [
+        ("keyless", "\"origin\" \"96 96 64\""),
+        ("blank", "\"classname\" \"\"\n\"origin\" \"96 96 64\""),
+    ] {
+        std::fs::write(project.map(name), format!("{sealed}{{\n{keys}\n}}\n")).expect("writes");
+        let (code, report) = project.leaks(name, &[]);
+        assert_eq!(code, 0, "{name}: {report}");
+    }
 }

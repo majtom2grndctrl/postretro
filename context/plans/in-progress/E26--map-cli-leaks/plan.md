@@ -63,7 +63,18 @@ Acted on:
 - `map_leaks` could run a stale `prl-build` → it builds once per run.
 - Drift: `quake_map.rs` header, `full_exterior_flood` doc, `SeedOutcome::Leaks` wording; the tolerance reuses the buried-light constant; region-of-a-point rule kept in `Meta::regions_holding` alone.
 
+Round 2, on the fix commit alone (adversarial and contract lenses). No 🔴. Acted on:
+- 🟡 Regression: an entity with `"classname" ""` failed, since the compiler names only a missing key `unknown` → the tool compares the key's value, `unknown` when absent (`map_leaks::entities_with_no_or_an_empty_classname_pair_with_the_compiler`).
+- The byte guard now runs before a compiler rejection is reported, so a save that breaks the map mid-run reads as a changed map.
+- A failed point-file write over an earlier file says the earlier path is still there.
+- Each stand-in compiler gets its own file (exec right after a rewrite can meet "text file busy").
+- The empty-path note is asserted on the `note-outside` fixture.
+- Help names the write-failure note; help and guide list a report from another SDK's `prl-build` under exit 2.
+
+Stopped after round 2: its fixes are small and each is under a test.
+
 Left:
+- `map_leaks` builds `prl-build` for debug or release only; under a custom `--profile` it reads that profile's folder unbuilt.
 - The compiler and the tool read a malformed origin differently (`"1 x 2 3"`); both parsers predate this brief, and the byte guard keeps it from misreporting a seed's identity.
 - `entity_seed` scans entities per record (O(entities × seeds)); small at map scale.
 - `build_pipeline.md` *(not built yet)* markers move at land-the-plane.

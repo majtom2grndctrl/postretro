@@ -61,10 +61,9 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let failure = |failure: Failure| Refusal::failure(Some(map.file.clone()), failure);
     let prl_build =
         resolve_prl_build(args, seams).map_err(|message| failure(Failure::Input(message)))?;
-    let report = run_prl_build(&prl_build, Path::new(&map.file), &from)
-        .map_err(|message| failure(Failure::Input(message)))?;
+    let report = run_prl_build(&prl_build, Path::new(&map.file), &from);
     // The compiler read the file again; a save in between would pair its
-    // entity numbers with the wrong objects.
+    // entity numbers with the wrong objects, or explain its rejection.
     let unchanged =
         std::fs::read(&map.file).is_ok_and(|bytes| bytes == map.document.source().as_bytes());
     if !unchanged {
@@ -72,6 +71,7 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             "the map changed while the compiler read it; run leaks again".to_string(),
         )));
     }
+    let report = report.map_err(|message| failure(Failure::Input(message)))?;
     if report["probe"] == "solid" {
         return Err(failure(Failure::Refused(
             "the map's outside probe lands in solid, so it cannot be tested for leaks: the \
@@ -240,13 +240,11 @@ fn entity_seed(index: &Index<'_>, entity: u64, record: &Value) -> Result<Seed, F
     let found = (0..view.entities.len())
         .find(|&candidate| view.entities[candidate].source as u64 == entity)
         .filter(|&candidate| {
-            let classname = view.entity(candidate).classname();
-            let classname = if classname.is_empty() {
-                "unknown"
-            } else {
-                classname
-            };
-            record["classname"] == classname
+            record["classname"]
+                == view
+                    .entity(candidate)
+                    .property("classname")
+                    .unwrap_or("unknown")
         });
     found
         .map(Seed::Entity)
@@ -325,7 +323,12 @@ fn write_pointfile(map: &Path, leaks: &[Leak], notes: &mut Vec<String>) -> Optio
     match std::fs::write(&pointfile, text) {
         Ok(()) => Some(shown),
         Err(error) => {
-            notes.push(format!("could not write {shown}: {error}"));
+            let kept = if pointfile.is_file() {
+                format!("; {shown} still holds an earlier run's path")
+            } else {
+                String::new()
+            };
+            notes.push(format!("could not write {shown}: {error}{kept}"));
             None
         }
     }

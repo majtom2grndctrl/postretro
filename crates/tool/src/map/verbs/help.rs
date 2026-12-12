@@ -195,7 +195,8 @@ OPTIONS:
              write <map>.pts beside the map: the path of the first leak that
              has one, from its seed out, for TrenchBroom's File > Load Point
              File. With no path to write it writes none, and leaves an
-             earlier one in place
+             earlier one in place. A write that fails is noted; the leaks
+             still report
   --prl-build <path>
              the compiler to run (default: prl-build beside this tool)
   --json     print one JSON object on stdout: the leaks, or the failure;
@@ -211,8 +212,8 @@ EXIT STATUS:
      --from). Under --json a refusal carries error.kind refused, a leak the
      records
   2  bad arguments, a map that cannot be read, no prl-build, a map the
-     compiler rejects (its message follows), or a map saved while the
-     compiler read it";
+     compiler rejects (its message follows), a map saved while the
+     compiler read it, or a report from a prl-build of another SDK";
 
 /// The help text for one verb.
 pub(crate) fn verb(name: &str) -> String {

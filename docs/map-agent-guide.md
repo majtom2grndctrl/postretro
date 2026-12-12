@@ -275,7 +275,7 @@ prl-build maps/e1m1.map --fail-on-leak
 |---|---|
 | 0 | No seed leaks. |
 | 1 | A seed leaks. Refused: no seed could be tested (the map holds no point entity, or every seed lies in a brush; pass `--from`), or the compiler's probe of the void lands in a brush. |
-| 2 | Bad arguments, a map that cannot be read, no `prl-build`, a map the compiler rejects (its message follows), or a map saved while the compiler read it. |
+| 2 | Bad arguments, a map that cannot be read, no `prl-build`, a map the compiler rejects (its message follows), a map saved while the compiler read it, or a report from a `prl-build` of another SDK. |
 
 ## When a command is missing
 

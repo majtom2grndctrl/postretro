@@ -1,7 +1,7 @@
 # E26--map-cli-leaks — plan of record
 
 mode: compact
-status: active
+status: done
 read at: 67d84842
 
 ## Corrections
@@ -34,7 +34,7 @@ read at: 67d84842
 | A14 `map_note` not reported; light outside brushes reported as outside, no path; `--pointfile` first path or none | tool process test | achievable as stated | pass — `map_leaks::leaks_writes_only_its_point_file_and_leaves_an_earlier_one_when_none_has_a_path` (note-outside fixture) |
 | A15 `--fail-on-leak` fails a probe-in-solid build naming why; without it the build passes with today's warning | compiler unit test of the gate on a synthetic tree (see Corrections) | achievable as stated (proof by parts) | pass by parts — `leaks::tests` gate on a synthetic tree names the probe; the build without the flag reaches no gate (`partition_stage` calls it only under `--fail-on-leak`), and the probe-in-solid warning is the existing `flood_exterior` one, unchanged. No end-to-end build test: an ordinary map cannot put the probe in solid |
 | A16 agent-surface `postretro map leaks` lines run in the guide test with stated exits; `prl-build … --fail-on-leak` runs in a compiler CLI test on leaking and sealed fixtures | guide test + compiler CLI test | achievable as stated | pass — `guide_tests::agent_guide_prints_doc_and_its_commands_exit_as_stated` (three `leaks` lines, exit 0 on the guide's sealed map); `leaks_cli` runs `--fail-on-leak` on leaking and sealed fixtures |
-| M1 TrenchBroom 2026.2 Load Point File draws the path out through the opening | owner, in TrenchBroom | manual | outstanding — owner, TrenchBroom 2026.2 |
+| M1 TrenchBroom 2026.2 Load Point File draws the path out through the opening | owner, in TrenchBroom | manual | pass — owner, on Windows: `opened.map`'s point file drew the line through the hole |
 | M2 fresh agent with only `--help` and `--agent-guide` finds a planted leak in an entity-less room and names the opening | owner, agent trial | manual | pass — agent trial in the session, below |
 
 ## Tasks

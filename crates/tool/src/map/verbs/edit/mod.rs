@@ -26,6 +26,7 @@ mod refs_tests;
 mod remove;
 #[cfg(test)]
 mod remove_tests;
+mod reshape;
 mod session;
 mod set;
 #[cfg(test)]
@@ -51,7 +52,7 @@ pub(crate) use session::record_write;
 pub(super) use session::{Common, Notes, Session};
 
 /// Every edit verb but `merge-brushes`, for dispatch and help.
-pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove", "move", "brush"];
+pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove", "move", "brush", "push"];
 
 /// What a run reaches outside the map: where lost-write records live, how
 /// it asks whether TrenchBroom runs, and the `prl-build` `leaks` runs when
@@ -79,7 +80,7 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "brush" => &["--dry-run", "--force-lock"],
+        "brush" | "push" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -99,6 +100,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
             "--sides",
             "--wall",
         ],
+        "push" => &["--resolve", "--by", "--grid"],
         _ => &["--resolve"],
     }
 }
@@ -116,6 +118,7 @@ pub(in crate::map::verbs) fn execute(
         "remove" => remove::remove(args, seams),
         "move" => moves::move_(args, seams),
         "brush" => brush::brush(args, seams),
+        "push" => reshape::push::push(args, seams),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
     }
 }

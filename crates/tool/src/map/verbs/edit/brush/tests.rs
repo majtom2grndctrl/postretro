@@ -3,13 +3,10 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use std::ffi::OsString;
-
 use num_traits::Zero;
 
-use super::super::Seams;
 use super::super::exact_args::{box_solid, plane_direction};
-use super::super::tests::{Bench, Fixed, json};
+use super::super::tests::{Bench, json};
 use crate::map::document::{Document, Entity};
 use crate::map::exact::{Plane, Point, Q, Solid, face_points, hull};
 use crate::map::output::Output;
@@ -17,16 +14,7 @@ use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
 /// Run `postretro map brush <shape> <map> <rest>…`.
 fn brush(bench: &Bench, shape: &str, rest: &[&str]) -> Output {
-    let mut args: Vec<OsString> = vec![OsString::from(shape), OsString::from(&bench.path)];
-    args.extend(rest.iter().map(OsString::from));
-    let detector = Fixed(bench.detection);
-    let cache = tempfile::tempdir().expect("a temp dir");
-    let seams = Seams {
-        cache: Some(cache.path().to_path_buf()),
-        detector: &detector,
-        prl_build: None,
-    };
-    crate::map::verbs::execute_with("brush", args, &seams)
+    bench.run_brush(shape, rest)
 }
 
 fn ok(output: &Output) {

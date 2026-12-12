@@ -17,7 +17,6 @@ use super::exact_args::{
 };
 use super::{Seams, Session, open};
 use crate::map::document::NodeId;
-use crate::map::edit::lock::shape_of_faces;
 use crate::map::exact::{Dialect, Plane, Q, Solid, faces, new_surface};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
@@ -336,21 +335,7 @@ fn add(
                 continue;
             }
         };
-        if let Some(shape) = shape_of_faces(&written) {
-            for hit in session.locks.solid(&shape) {
-                if session.common.force_lock {
-                    session
-                        .notes
-                        .notes
-                        .push(format!("{descriptor}: added inside {hit} (--force-lock)"));
-                } else {
-                    session.problems.push(format!(
-                        "{descriptor} would lie in {hit}; pass --force-lock only when the author \
-                         asks for it"
-                    ));
-                }
-            }
-        }
+        super::reshape::lock_written(session, &descriptor, &written);
         if let Err(reason) = session.run.add_brush(entity, written, solid) {
             session.problems.push(reason);
         }

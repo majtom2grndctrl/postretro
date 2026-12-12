@@ -15,7 +15,7 @@ use std::cmp::Ordering;
 
 use glam::DVec3;
 
-use crate::map::document::{Brush, Face, SurfaceField};
+use crate::map::document::{Brush, Face, Surface, SurfaceField};
 use crate::map::geometry::{Hull, Plane};
 use crate::map::query::diff::lock::paraxial_axes;
 use crate::map::query::diff::textures::Size;
@@ -206,6 +206,14 @@ pub(crate) fn face_order(a: &Face, b: &Face) -> Ordering {
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
     }
+}
+
+/// Face line `line` of `brush` with its texture fields as `move` writes
+/// them for the whole brush moved by `delta`: texture lock about the face's
+/// centre in `brush`. Its points are left to the caller.
+pub(crate) fn locked_surface(brush: &Brush, line: usize, delta: DVec3, size: Size) -> Surface {
+    let centre = centres(brush)[line];
+    translate_face(&brush.faces[line], delta, centre, size).surface
 }
 
 /// Move `brush` by `delta` with texture lock, `size` giving each texture's

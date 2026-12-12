@@ -156,6 +156,32 @@ fn edit_verb(name: &str) -> Option<String> {
              into or out of a locked region refuses.",
             "",
         ),
+        "push" => (
+            "postretro map push <map> <face term>… (<distance> | --by x,y,z) [--all]\n      \
+             [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Move brush faces along their normals: a face descriptor such as\n\
+             brush[0,0,0..64,64,64]:+z, or kind:face with other terms. An axial face\n\
+             takes a distance along its outward normal, negative inward. Any face\n\
+             takes --by x,y,z, which translates its plane; an oblique face needs\n\
+             it. Under --by the brush's other faces trim the moved plane, so an\n\
+             oblique face's slope stays and its texture does not slide: the pushed\n\
+             face keeps its texture where it was in the world, as move does for the\n\
+             move along the face's normal. Its points move along one axis, the\n\
+             largest of its normal, by exactly the plane's move along that axis,\n\
+             unsnapped. Every other face keeps its line byte for byte; a face the\n\
+             push leaves with no part of the brush is dropped and noted. A push to\n\
+             or past the opposite side refuses: use remove. Several faces of one\n\
+             brush push in selection order, each reading what the last left; a\n\
+             face an earlier push erased refuses. A face in a linked group pushes\n\
+             in every instance that is an exact translation of its own, each\n\
+             once; a turned or mirrored instance refuses. Every vertex the push\n\
+             makes lies on --grid (default 1; none skips the test), or the run\n\
+             refuses and names it. A brush that is not a closed convex solid,\n\
+             read exactly, refuses.",
+            "  --by x,y,z  translate each selected face's plane by this vector\n\
+             \x20 --grid <step|none>\n\
+             \x20            the grid every vertex the push makes lies on (default 1)",
+        ),
         _ => return None,
     };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");

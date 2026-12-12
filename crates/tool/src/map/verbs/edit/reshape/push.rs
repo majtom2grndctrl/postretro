@@ -11,8 +11,8 @@
 use glam::DVec3;
 use num_traits::{Signed, ToPrimitive, Zero};
 
-use super::{Held, copies, line_on, made_off_grid, planed, sound, write};
-use crate::map::document::{Brush, Face, Node};
+use super::{Held, copies, line_on, made_off_grid, planed, push_once, sound, write};
+use crate::map::document::{Face, Node};
 use crate::map::edit::translate::locked_surface;
 use crate::map::exact::{Plane, Point, Q, Solid, as_printed, face_points};
 use crate::map::output::Output;
@@ -135,9 +135,7 @@ fn plan(session: &mut Session<'_>, selected: &[ObjectId], by: &By) -> Vec<Push> 
             Ok(found) => found,
             Err(reason) => {
                 // Every selected face of the link reports the same reason.
-                if !session.problems.contains(&reason) {
-                    session.problems.push(reason);
-                }
+                push_once(session, reason);
                 continue;
             }
         };
@@ -324,11 +322,8 @@ fn pushed_line(
         .sum::<f64>()
         .sqrt();
     let delta = plane.unit_normal() * (rise.to_f64().unwrap_or(0.0) / length);
-    let brush = Brush {
-        faces: current.iter().map(|(_, face)| face.clone()).collect(),
-        ..placeholder()
-    };
-    let surface = locked_surface(&brush, at, delta, sizes.size(&face.surface.texture));
+    let faces: Vec<Face> = current.iter().map(|(_, face)| face.clone()).collect();
+    let surface = locked_surface(&faces, at, delta, sizes.size(&face.surface.texture));
     Some(Face {
         points,
         surface,
@@ -337,17 +332,4 @@ fn pushed_line(
             text: None,
         },
     })
-}
-
-/// A brush with no faces and no text, to hold faces for the texture lock.
-fn placeholder() -> Brush {
-    Brush {
-        id: crate::map::document::NodeId(u32::MAX),
-        label: None,
-        faces: Vec::new(),
-        lead: String::new(),
-        open: String::new(),
-        tail: String::new(),
-        close: String::new(),
-    }
 }

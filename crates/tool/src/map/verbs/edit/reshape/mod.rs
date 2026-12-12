@@ -85,6 +85,14 @@ pub(super) fn copies(session: &Session<'_>, held: Held) -> Result<Vec<(Held, Poi
         .collect())
 }
 
+/// Push `problem` unless the run already holds it: a link that cannot be
+/// mirrored refuses once, however many of its brushes the run reaches.
+pub(super) fn push_once(session: &mut Session<'_>, problem: String) {
+    if !session.problems.contains(&problem) {
+        session.problems.push(problem);
+    }
+}
+
 /// The face line of `brush` on `plane`, read exactly.
 pub(super) fn line_on(brush: &Brush, plane: &Plane) -> Option<usize> {
     brush.faces.iter().position(|face| {

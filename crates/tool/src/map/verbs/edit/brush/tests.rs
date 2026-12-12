@@ -3,13 +3,17 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use glam::DVec3;
 use num_traits::Zero;
 
 use super::super::exact_args::{box_solid, plane_direction};
 use super::super::tests::{Bench, json};
-use crate::map::document::{Document, Entity};
+use crate::map::document::{Brush, Document, Entity, SurfaceField};
+use crate::map::edit::translate::translate_brush;
 use crate::map::exact::{Plane, Point, Q, Solid, face_points, hull};
 use crate::map::output::Output;
+use crate::map::query::diff::textures::NOT_FOUND;
+use crate::map::style::face_line;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
 /// Run `postretro map brush <shape> <map> <rest>…`.
@@ -685,6 +689,31 @@ fn into_a_point_only_link_moves_by_the_exact_origin_difference() {
         1,
         &["no exact translation", "link:lamps"],
     );
+    // Stairs add one brush per step; the link refuses once.
+    let output = brush(
+        &bench,
+        "stairs",
+        &[
+            "600,0,0..632,32,32",
+            "--rise",
+            "+x",
+            "--steps",
+            "4",
+            "--texture",
+            "rock",
+            "--into",
+            "group#1",
+            "--grid",
+            "none",
+        ],
+    );
+    assert_eq!(output.code, 1, "{output:?}");
+    assert_eq!(
+        output.stderr.matches("no exact translation").count(),
+        1,
+        "{}",
+        output.stderr
+    );
 }
 
 #[test]
@@ -782,5 +811,137 @@ fn a_linked_copy_in_a_locked_region_refuses_and_force_writes_every_instance() {
     assert_same(
         &solids(&document.entities[2])[1..],
         &[cuboid("200,0,32", "232,32,48")],
+    );
+}
+
+/// Link `stall` in two instances, each a 32-unit cube, the second `shift`
+/// along x: Valve, or Standard when `standard_faces`. With `movers`, each
+/// instance also holds a mover whose `origin` key reads the same in both:
+/// moving an instance leaves a brush entity's origin where it is.
+fn stalls(shift: f64, standard_faces: bool, movers: bool) -> String {
+    let cube = |low: [f64; 3], high: [f64; 3]| {
+        if standard_faces {
+            standard(low, high)
+        } else {
+            plain(low, high)
+        }
+    };
+    let transform = format!("1 0 0 {shift} 0 1 0 0 0 0 1 0 0 0 0 1");
+    let group = |number: usize, id: &str, at: f64| {
+        let mut keys = vec![
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_name", "stall"),
+            ("_tb_id", id),
+            ("_tb_linked_group_id", "stall"),
+        ];
+        if id == "2" {
+            keys.push(("_tb_transformation", transform.as_str()));
+        }
+        entity(
+            number,
+            &keys,
+            &[cube([at, 0.0, 0.0], [at + 32.0, 32.0, 32.0])],
+        )
+    };
+    let mover = |number: usize, id: &str, at: f64| {
+        entity(
+            number,
+            &[
+                ("classname", "kinematic_mover"),
+                ("origin", "16 80 16"),
+                ("_tb_group", id),
+            ],
+            &[cube([at, 64.0, 0.0], [at + 32.0, 96.0, 32.0])],
+        )
+    };
+    let mut entities = vec![worldspawn(&[]), group(1, "1", 0.0), group(2, "2", shift)];
+    if movers {
+        entities.extend([mover(3, "1", 0.0), mover(4, "2", shift)]);
+    }
+    map(&entities)
+}
+
+/// `brush`'s face lines as written.
+fn face_lines(brush: &Brush) -> Vec<String> {
+    brush
+        .faces
+        .iter()
+        .map(|face| face_line(face, "\n"))
+        .collect()
+}
+
+#[test]
+fn into_a_link_a_fraction_apart_lands_in_each_instance_with_texture_lock() {
+    // `x = 0` and its copy `x = 200.5` reduce to normals of different
+    // lengths; the translation still solves.
+    let bench = Bench::new(&stalls(200.5, true, false));
+    ok(&brush(
+        &bench,
+        "box",
+        &[
+            "0,0,32..32,32,48",
+            "--texture",
+            "rock",
+            "--into",
+            "group#1",
+            "--grid",
+            "0.5",
+        ],
+    ));
+    let document = parse(&bench.text());
+    assert_same(
+        &solids(&document.entities[1])[1..],
+        &[cuboid("0,0,32", "32,32,48")],
+    );
+    assert_same(
+        &solids(&document.entities[2])[1..],
+        &[cuboid("200.5,0,32", "232.5,32,48")],
+    );
+    // The copy's faces are the selected brush's as `move` carries them, not
+    // fresh default alignment: Standard offsets along x shift by the half
+    // unit, wrapped by the unknown texture's one texel.
+    let (selected, copy) = (
+        &document.entities[1].brushes[1],
+        &document.entities[2].brushes[1],
+    );
+    let mut twin = selected.clone();
+    translate_brush(&mut twin, DVec3::new(200.5, 0.0, 0.0), |_| NOT_FOUND);
+    assert_eq!(face_lines(copy), face_lines(&twin));
+    assert!(
+        copy.faces
+            .iter()
+            .any(|face| face.surface.fields.first() == Some(&SurfaceField::Number(-0.5))),
+        "{:?}",
+        face_lines(copy)
+    );
+}
+
+#[test]
+fn a_brush_entitys_origin_key_does_not_pin_its_link() {
+    let before = stalls(200.0, false, true);
+    let bench = Bench::new(&before);
+    ok(&brush(
+        &bench,
+        "box",
+        &["0,0,32..32,32,48", "--texture", "rock", "--into", "group#1"],
+    ));
+    let document = parse(&bench.text());
+    assert_same(
+        &solids(&document.entities[2])[1..],
+        &[cuboid("200,0,32", "232,32,48")],
+    );
+
+    // A reshape of the mover's brush lands in both movers.
+    let bench = Bench::new(&before);
+    ok(&bench.run("push", &["brush[0,64,0..32,96,32]:+z", "16"]));
+    let document = parse(&bench.text());
+    assert_same(
+        &solids(&document.entities[3]),
+        &[cuboid("0,64,0", "32,96,48")],
+    );
+    assert_same(
+        &solids(&document.entities[4]),
+        &[cuboid("200,64,0", "232,96,48")],
     );
 }

@@ -10,8 +10,8 @@
 //! same where the written text depends on it.
 //!
 //! The file also exports `locked_surface`, one face's texture fields for a
-//! move along its normal (used by `push`), and `face_order`, the plane sort
-//! `exact/write.rs` reuses.
+//! brush moved (used by `push` and by faces carried into linked copies), and
+//! `face_order`, the plane sort `exact/write.rs` reuses.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -170,17 +170,15 @@ fn translate_face(face: &Face, delta: DVec3, centre: DVec3, size: Size) -> Face 
 }
 
 /// Each face's centre: the average of its polygon's vertices, as
-/// TrenchBroom takes it; the average of its three points where the brush
-/// bounds no solid.
-fn centres(brush: &Brush) -> Vec<DVec3> {
-    let planes: Vec<Option<Plane>> = brush
-        .faces
+/// TrenchBroom takes it; the average of its three points where the faces
+/// bound no solid.
+fn centres(faces: &[Face]) -> Vec<DVec3> {
+    let planes: Vec<Option<Plane>> = faces
         .iter()
         .map(|face| Plane::from_points(&face.points))
         .collect();
     let hull = Hull::of(&planes);
-    brush
-        .faces
+    faces
         .iter()
         .enumerate()
         .map(|(line, face)| {
@@ -212,18 +210,18 @@ pub(crate) fn face_order(a: &Face, b: &Face) -> Ordering {
     }
 }
 
-/// Face line `line` of `brush` with its texture fields as `move` writes
-/// them for the whole brush moved by `delta`: texture lock about the face's
-/// centre in `brush`. Its points are left to the caller.
-pub(crate) fn locked_surface(brush: &Brush, line: usize, delta: DVec3, size: Size) -> Surface {
-    let centre = centres(brush)[line];
-    translate_face(&brush.faces[line], delta, centre, size).surface
+/// Face line `line` of a brush holding `faces`, with its texture fields as
+/// `move` writes them for the whole brush moved by `delta`: texture lock
+/// about the face's centre in that brush. Its points are left to the caller.
+pub(crate) fn locked_surface(faces: &[Face], line: usize, delta: DVec3, size: Size) -> Surface {
+    let centre = centres(faces)[line];
+    translate_face(&faces[line], delta, centre, size).surface
 }
 
 /// Move `brush` by `delta` with texture lock, `size` giving each texture's
 /// size. Its label and the text around it stay; every face line reprints.
 pub(crate) fn translate_brush(brush: &mut Brush, delta: DVec3, size: impl Fn(&str) -> Size) {
-    let centres = centres(brush);
+    let centres = centres(&brush.faces);
     let mut faces: Vec<Face> = brush
         .faces
         .iter()

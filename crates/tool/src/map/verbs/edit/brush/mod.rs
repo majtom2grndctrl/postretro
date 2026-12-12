@@ -9,15 +9,18 @@ mod shapes;
 #[cfg(test)]
 mod tests;
 
+use glam::DVec3;
 use num_traits::Signed;
 
 use super::exact_args::{
     axis_texture, bounds_text, corners, grid, number, off_grid, plane_direction, point,
     texture_warning, unwritable_texture,
 };
+use super::linked_exact::Carried;
+use super::reshape::push_once;
 use super::{Seams, Session, open};
-use crate::map::document::NodeId;
-use crate::map::exact::{Dialect, Plane, Q, Solid, faces, new_surface};
+use crate::map::document::{Face, NodeId};
+use crate::map::exact::{Dialect, Plane, Point, Q, Solid, faces, new_surface};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -36,6 +39,8 @@ pub(super) struct Textures {
 }
 
 impl Textures {
+    /// The name a face on `plane` takes: the `+x=`-style word for its
+    /// direction, the last such word when several name it, else the default.
     pub(super) fn for_plane(&self, plane: &Plane) -> &str {
         plane_direction(plane)
             .and_then(|(axis, positive)| {
@@ -107,7 +112,15 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     };
     let dialect = Dialect::of(session.run.before);
     for solid in solids {
-        add(&mut session, container, &solid, &textures, dialect, &grid);
+        add(
+            &mut session,
+            container,
+            &solid,
+            &textures,
+            dialect,
+            &grid,
+            &sizes,
+        );
     }
     session.finish(seams)
 }
@@ -242,6 +255,8 @@ fn container(session: &mut Session<'_>, into: Option<&str>) -> Result<Option<Con
             let view = &session.index.view;
             let source = match object {
                 ObjectId::Group(group) => Some(view.groups[group].source),
+                // The default layer has no entity of its own: its brushes
+                // are worldspawn's.
                 ObjectId::Layer(layer) => view.layers[layer].source.or(view.worldspawn),
                 ObjectId::Worldspawn => view.worldspawn,
                 ObjectId::Entity(entity) if view.entities[entity].is_brush_entity() => {
@@ -272,8 +287,14 @@ fn container(session: &mut Session<'_>, into: Option<&str>) -> Result<Option<Con
     }))
 }
 
+/// A target's entity, its solid, and for a copy its instance group and
+/// translation.
+type Target = (NodeId, Solid, Option<(usize, Point)>);
+
 /// Add `solid` to `container`, and to its copy in every other instance of
 /// a link it sits inside, each moved by that instance's exact translation.
+/// A copy's faces carry the selected instance's faces with texture lock, as
+/// TrenchBroom's linked-group sync leaves them.
 fn add(
     session: &mut Session<'_>,
     container: Container,
@@ -281,8 +302,9 @@ fn add(
     textures: &Textures,
     dialect: Dialect,
     grid: &Option<Q>,
+    sizes: &TextureSizes,
 ) {
-    let mut targets = vec![(container.entity, solid.clone(), None)];
+    let mut targets: Vec<Target> = vec![(container.entity, solid.clone(), None)];
     if let Some(place) = session.links.place(container.source) {
         let document = session.index.view.document;
         match session.links.exact_counterparts(document, place) {
@@ -295,22 +317,29 @@ fn add(
                     targets.push((
                         session.run.before.entities[copy.entity].id,
                         solid.translated(&copy.by),
-                        Some(group),
+                        Some((group, copy.by)),
                     ));
                 }
             }
             Err(reason) => {
-                session.problems.push(reason);
+                // A multi-brush shape reaches the link once per brush.
+                push_once(session, reason);
                 return;
             }
         }
     }
+    let fresh = |plane: &Plane, points: &[DVec3; 3]| {
+        new_surface(textures.for_plane(plane), dialect, points)
+    };
+    // The selected instance's lines, the first target's. When they fail,
+    // the run refuses, so a copy left with fresh faces is never written.
+    let mut selected: Option<Vec<Face>> = None;
     for (entity, solid, instance) in targets {
         let descriptor = bounds_text(&solid);
-        let descriptor = match instance {
-            Some(group) => format!(
+        let descriptor = match &instance {
+            Some((group, _)) => format!(
                 "the new {descriptor} in linked instance {}",
-                session.describe(ObjectId::Group(group))
+                session.describe(ObjectId::Group(*group))
             ),
             None => format!("the new {descriptor}"),
         };
@@ -320,8 +349,15 @@ fn add(
                 .push(off_grid_problem(&descriptor, &vertex, grid));
             continue;
         }
+        let carried = match (&instance, &selected) {
+            (Some((_, by)), Some(lines)) => Some(Carried::new(lines.clone(), by)),
+            _ => None,
+        };
         let written = faces(&solid, &[], |plane, points| {
-            new_surface(textures.for_plane(plane), dialect, points)
+            carried
+                .as_ref()
+                .and_then(|carried| carried.surface(plane, sizes))
+                .unwrap_or_else(|| fresh(plane, points))
         });
         let written = match written {
             Ok(written) => written,
@@ -335,6 +371,9 @@ fn add(
                 continue;
             }
         };
+        if instance.is_none() {
+            selected = Some(written.clone());
+        }
         super::reshape::lock_written(session, &descriptor, &written);
         if let Err(reason) = session.run.add_brush(entity, written, solid) {
             session.problems.push(reason);

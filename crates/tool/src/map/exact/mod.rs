@@ -41,6 +41,10 @@ impl Point {
         Self(std::array::from_fn(|axis| &self.0[axis] + &other.0[axis]))
     }
 
+    pub(crate) fn negated(&self) -> Self {
+        Self(std::array::from_fn(|axis| -&self.0[axis]))
+    }
+
     pub(crate) fn dot(&self, other: &Self) -> Q {
         &self.0[0] * &other.0[0] + &self.0[1] * &other.0[1] + &self.0[2] * &other.0[2]
     }

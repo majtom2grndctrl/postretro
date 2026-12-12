@@ -1,17 +1,23 @@
 //! Linked instances for the geometry verbs: an edit lands only in instances
 //! that are exact translations of the selected one. The translation is
-//! solved from the members' planes and written origins and must carry every
-//! member exactly; a turned or mirrored instance refuses until `rotate`
-//! brings TrenchBroom's texture lock for rotations.
+//! solved from the members' planes and point entities' origins and must
+//! carry every member exactly. A turned or mirrored instance refuses:
+//! carrying a face through a rotation needs TrenchBroom's texture-lock rule
+//! for rotations, which this tool does not have.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use glam::DMat3;
+use glam::{DMat3, DVec3};
+use num_bigint::BigInt;
+use num_integer::Integer;
 use num_traits::Zero;
 
 use super::linked::{Links, Place};
-use crate::map::document::{Document, Entity};
+use crate::map::document::{Document, Entity, Face, Surface};
+use crate::map::edit::translate::locked_surface;
 use crate::map::exact::{Plane, Point, Q, decimal, face_points};
+use crate::map::query::diff::textures::TextureSizes;
+use crate::map::view::containers::GROUP_CLASS;
 
 /// The same child in another instance, and the exact translation from the
 /// selected instance's frame into that one's.
@@ -67,10 +73,10 @@ impl Links {
 }
 
 /// The one translation `t` with every member of `from` plus `t` exactly its
-/// counterpart in `to`: each brush plane onto the plane of its copy with
-/// the same normal, each written origin onto the copy's.
+/// counterpart in `to`: each brush plane onto the plane of its copy facing
+/// the same way, each point entity's origin onto the copy's.
 fn translation(document: &Document, from: &[usize], to: &[usize]) -> Option<Point> {
-    // Each equation reads `normal · t = shift`.
+    // Each equation reads `direction · t = shift`.
     let mut equations: Vec<(Point, Q)> = Vec::new();
     for (&a, &b) in from.iter().zip(to) {
         let (original, copy) = (&document.entities[a], &document.entities[b]);
@@ -82,11 +88,16 @@ fn translation(document: &Document, from: &[usize], to: &[usize]) -> Option<Poin
             if ours.len() != theirs.len() {
                 return None;
             }
-            for plane in &ours {
-                let partner = theirs.iter().find(|held| held.normal == plane.normal)?;
-                let shift = Q::from_integer(&partner.distance - &plane.distance);
-                equations.push((plane.normal_point(), shift));
+            for (direction, at) in &ours {
+                let (_, there) = theirs.iter().find(|(held, _)| held == direction)?;
+                equations.push((direction.clone(), there - at));
             }
+        }
+        // The link proof reads no origin on a brush entity or a group, and
+        // `move` leaves a brush entity's in place: only a point entity's
+        // says where its copy went.
+        if !original.brushes.is_empty() || original.classname() == GROUP_CLASS {
+            continue;
         }
         match (origin(original), origin(copy)) {
             (Some(ours), Some(theirs)) => {
@@ -104,15 +115,32 @@ fn translation(document: &Document, from: &[usize], to: &[usize]) -> Option<Poin
     let solved = solve(&equations)?;
     equations
         .iter()
-        .all(|(normal, shift)| &normal.dot(&solved) == shift)
+        .all(|(direction, shift)| &direction.dot(&solved) == shift)
         .then_some(solved)
 }
 
-fn planes(brush: &crate::map::document::Brush) -> Option<Vec<Plane>> {
+/// Each face's plane as its direction, the normal with the common factor of
+/// its three components divided out, and its distance along that direction.
+/// A `Plane` divides out the factor its distance shares too, so a plane and
+/// its copy a fraction away can read different normals: `x = 0` is
+/// `(-1,0,0,0)`, `x = 200.5` is `(-2,0,0,-401)`. By direction they pair,
+/// and their distances compare on one scale.
+fn planes(brush: &crate::map::document::Brush) -> Option<Vec<(Point, Q)>> {
     brush
         .faces
         .iter()
-        .map(|face| Plane::from_points(&face_points(face)?))
+        .map(|face| {
+            let plane = Plane::from_points(&face_points(face)?)?;
+            let common = plane
+                .normal
+                .iter()
+                .fold(BigInt::zero(), |gcd, value| gcd.gcd(value));
+            let direction = plane
+                .normal
+                .clone()
+                .map(|value| Q::new(value, common.clone()));
+            Some((Point(direction), Q::new(plane.distance, common)))
+        })
         .collect()
 }
 
@@ -126,7 +154,7 @@ fn origin(entity: &Entity) -> Option<Point> {
     Some(Point(words.try_into().ok()?))
 }
 
-/// `t` from the first three equations whose normals are independent.
+/// `t` from the first three equations whose directions are independent.
 fn solve(equations: &[(Point, Q)]) -> Option<Point> {
     for (i, a) in equations.iter().enumerate() {
         for (j, b) in equations.iter().enumerate().skip(i + 1) {
@@ -150,4 +178,40 @@ fn solve(equations: &[(Point, Q)]) -> Option<Point> {
         }
     }
     None
+}
+
+/// The selected instance's new face lines, carried into a linked copy: each
+/// of the copy's new faces takes the selected face's surface moved by the
+/// translation with texture lock, as `move` writes it, so the copy reads as
+/// TrenchBroom's linked-group sync leaves it.
+pub(super) struct Carried {
+    faces: Vec<Face>,
+    back: Point,
+    delta: DVec3,
+}
+
+impl Carried {
+    /// `faces`, one brush of the selected instance as written, carried by
+    /// `by`.
+    pub(super) fn new(faces: Vec<Face>, by: &Point) -> Self {
+        Self {
+            faces,
+            back: by.negated(),
+            delta: by.approx(),
+        }
+    }
+
+    /// The surface of the copy's face on `plane`: the selected face on that
+    /// plane moved back, with texture lock about its centre in the selected
+    /// brush. `None` when the selected brush has no face there.
+    pub(super) fn surface(&self, plane: &Plane, sizes: &TextureSizes) -> Option<Surface> {
+        let back = plane.translated(&self.back);
+        let line = self.faces.iter().position(|face| {
+            face_points(face)
+                .and_then(|points| Plane::from_points(&points))
+                .is_some_and(|held| held == back)
+        })?;
+        let size = sizes.size(&self.faces[line].surface.texture);
+        Some(locked_surface(&self.faces, line, self.delta, size))
+    }
 }

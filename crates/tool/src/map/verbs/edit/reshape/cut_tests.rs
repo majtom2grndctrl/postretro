@@ -3,13 +3,17 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use glam::DVec3;
 use num_traits::Zero;
 
 use super::super::exact_args::box_solid;
 use super::super::tests::{Bench, json};
-use crate::map::document::Document;
+use crate::map::document::{Brush, Document, Surface};
+use crate::map::edit::translate::translate_brush;
 use crate::map::exact::{Point, Q, Solid};
 use crate::map::output::Output;
+use crate::map::query::diff::textures::NOT_FOUND;
+use crate::map::style::face_line;
 use crate::map::test_maps::{cuboid, entity, map, parse, plain, worldspawn};
 
 fn ok(output: &Output) {
@@ -704,6 +708,42 @@ fn linked_cuts_land_in_every_instance_and_refuse_what_cannot() {
         &["brush[0,0,0..32,32,32]", "x=8", "--grid", "none"],
         &["link:booth"],
     );
+}
+
+#[test]
+fn a_linked_copys_exposed_face_carries_the_selected_one_with_texture_lock() {
+    let bench = Bench::new(&booths(SHIFTED, &[], &[]));
+    ok(&bench.run(
+        "carve",
+        &[
+            "brush[0,0,0..32,32,32]",
+            "16,-8,-8..40,40,40",
+            "--texture",
+            "cut",
+        ],
+    ));
+    let document = parse(&bench.text());
+    let (selected, copy) = (
+        &document.entities[1].brushes[0],
+        &document.entities[2].brushes[0],
+    );
+    let exposed = |brush: &Brush| -> Vec<(String, Surface)> {
+        brush
+            .faces
+            .iter()
+            .filter(|face| face.surface.texture == "cut")
+            .map(|face| (face_line(face, "\n"), face.surface.clone()))
+            .collect()
+    };
+    // The copy's exposed face is the selected one as `move` carries it:
+    // the Valve rotation turns as the lock turns it, where a fresh face
+    // would read 0.
+    let mut twin = selected.clone();
+    translate_brush(&mut twin, DVec3::new(200.0, 0.0, 0.0), |_| NOT_FOUND);
+    let (copy, twin, selected) = (exposed(copy), exposed(&twin), exposed(selected));
+    assert_eq!(copy.len(), 1, "{copy:?}");
+    assert_eq!(copy, twin);
+    assert_ne!(copy[0].1, selected[0].1);
 }
 
 #[test]

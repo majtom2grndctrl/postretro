@@ -355,6 +355,11 @@ fn push_refuses_an_unsound_brush_and_a_locked_region_by_old_or_new_shape() {
 /// Link `booth` in two instances 200 apart along x, each a 32-unit cube
 /// whose top is `top`, the second's placement `second`, and `extra` after.
 fn booths(second: &str, extra: &[String]) -> String {
+    booths_at(200.0, second, extra)
+}
+
+/// [`booths`] with the second instance `shift` along x.
+fn booths_at(shift: f64, second: &str, extra: &[String]) -> String {
     let group = |number: usize, id: &str, at: f64, transform: Option<&str>| {
         let mut keys = vec![
             ("classname", "func_group"),
@@ -376,7 +381,7 @@ fn booths(second: &str, extra: &[String]) -> String {
     let mut entities = vec![
         worldspawn(&[]),
         group(1, "1", 0.0, None),
-        group(2, "2", 200.0, Some(second)),
+        group(2, "2", shift, Some(second)),
     ];
     entities.extend_from_slice(extra);
     map(&entities)
@@ -440,4 +445,19 @@ fn linked_push_lands_once_in_each_instance_and_turned_or_locked_copies_refuse() 
     assert!(notes.contains("brush[200,0,0..232,32,32]"), "{notes}");
     let document = parse(&bench.text());
     assert!(solid(&document, 2, 0).same_as(&boxed("200,0,0", "232,32,48")));
+}
+
+#[test]
+fn a_push_in_a_link_a_fraction_apart_lands_in_each_instance() {
+    // `x = 0` and its copy `x = 200.5` reduce to normals of different
+    // lengths; the translation still solves.
+    let shifted = "1 0 0 200.5 0 1 0 0 0 0 1 0 0 0 0 1";
+    let bench = Bench::new(&booths_at(200.5, shifted, &[]));
+    ok(&bench.run(
+        "push",
+        &["brush[0,0,0..32,32,32]:+z", "16", "--grid", "0.5"],
+    ));
+    let document = parse(&bench.text());
+    assert!(solid(&document, 1, 0).same_as(&boxed("0,0,0", "32,32,48")));
+    assert!(solid(&document, 2, 0).same_as(&boxed("200.5,0,0", "232.5,32,48")));
 }

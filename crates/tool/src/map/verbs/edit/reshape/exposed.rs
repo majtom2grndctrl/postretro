@@ -1,5 +1,6 @@
 //! The faces a cut exposes: the points a blade may state them by, the
-//! dialect they take, and the texture covering most of the source brush.
+//! texture and dialect they take, and in a linked copy, the selected
+//! brush's faces carried there.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -8,10 +9,86 @@ use std::collections::BTreeMap;
 use glam::DVec3;
 use num_traits::ToPrimitive;
 
-use super::cut::Blade;
-use super::planed;
-use crate::map::document::Brush;
-use crate::map::exact::{Dialect, Plane, Point, Solid, as_printed};
+use super::cut::{Blade, Tool};
+use super::{Held, planed};
+use crate::map::document::{Brush, Surface};
+use crate::map::exact::{Dialect, Plane, Point, Solid, as_printed, faces_with, new_surface};
+use crate::map::verbs::edit::Session;
+use crate::map::verbs::edit::linked_exact::Carried;
+
+/// How one brush's cut surfaces the faces it exposes.
+pub(super) struct Exposed<'a> {
+    texture: Option<&'a str>,
+    blades: &'a [Blade],
+    /// The texture covering most of the source brush.
+    fallback: String,
+    dialect: Dialect,
+}
+
+impl<'a> Exposed<'a> {
+    /// For a cut of `brush`, read as `source`, by `blades`.
+    pub(super) fn of(
+        brush: &Brush,
+        source: &Solid,
+        blades: &'a [Blade],
+        texture: Option<&'a str>,
+    ) -> Self {
+        Self {
+            texture,
+            blades,
+            fallback: most_area(brush, source),
+            dialect: dialect_of(brush),
+        }
+    }
+
+    /// A new face's surface: `--texture`; else, on a cutter face's plane,
+    /// that face's texture; else the fallback. Default alignment in the
+    /// brush's dialect.
+    pub(super) fn surface(&self, plane: &Plane, points: &[DVec3; 3]) -> Surface {
+        let name = self
+            .texture
+            .map(str::to_string)
+            .or_else(|| {
+                self.blades
+                    .iter()
+                    .find(|blade| &blade.plane.flipped() == plane || &blade.plane == plane)
+                    .and_then(|blade| blade.texture.clone())
+            })
+            .unwrap_or_else(|| self.fallback.clone());
+        new_surface(&name, self.dialect, points)
+    }
+}
+
+/// For a linked copy's cut, the selected brush's own lines for each piece,
+/// moved back by `by`, to carry into the copy. `tool` is the selected
+/// brush's, untranslated. `None` for a piece the selected brush cannot
+/// write: its own cut then refuses the run.
+pub(super) fn carried(
+    session: &Session<'_>,
+    original: Held,
+    by: &Point,
+    pieces: &[Solid],
+    tool: &Tool,
+    texture: Option<&str>,
+) -> Vec<Option<Carried>> {
+    let brush = original.brush(session);
+    let Ok(source) = Solid::of_brush(brush) else {
+        return Vec::new();
+    };
+    let kept = planed(brush);
+    let given = given(tool.blades());
+    let fresh = Exposed::of(brush, &source, tool.blades(), texture);
+    let back = by.negated();
+    pieces
+        .iter()
+        .map(|piece| {
+            let selected = piece.translated(&back);
+            let surface = |plane: &Plane, points: &[DVec3; 3]| fresh.surface(plane, points);
+            let lines = faces_with(&selected, &kept, &given, surface).ok()?;
+            Some(Carried::new(lines, by))
+        })
+        .collect()
+}
 
 /// Each blade's points as a new face on its plane, or on its plane turned
 /// round, may state them.
@@ -29,7 +106,7 @@ pub(super) fn given(blades: &[Blade]) -> Vec<(Plane, [DVec3; 3])> {
 }
 
 /// The dialect most of `brush`'s faces use, Standard on a tie.
-pub(super) fn dialect_of(brush: &Brush) -> Dialect {
+fn dialect_of(brush: &Brush) -> Dialect {
     let valve = brush
         .faces
         .iter()
@@ -45,7 +122,7 @@ pub(super) fn dialect_of(brush: &Brush) -> Dialect {
 /// The texture covering most of `brush`'s face area, as the brush spells
 /// it. Areas compare rounded to 1/1000 of a square unit; equal areas go to
 /// the first name in byte order.
-pub(super) fn most_area(brush: &Brush, solid: &Solid) -> String {
+fn most_area(brush: &Brush, solid: &Solid) -> String {
     let faces = planed(brush);
     let mut areas: BTreeMap<&str, f64> = BTreeMap::new();
     for (plane, face) in &faces {

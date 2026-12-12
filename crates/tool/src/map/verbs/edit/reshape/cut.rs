@@ -12,11 +12,11 @@
 use glam::DVec3;
 use num_traits::{Signed, Zero};
 
-use super::cutter::{brush_cutter, brushes_of, link_of, push_once, remove_cutter, unselected};
-use super::exposed::{dialect_of, given, most_area};
-use super::{Held, copies, lines, made_off_grid, planed, sound, write};
+use super::cutter::{brush_cutter, brushes_of, link_of, remove_cutter, unselected};
+use super::exposed::{Exposed, carried, given};
+use super::{Held, copies, lines, made_off_grid, planed, push_once, sound, write};
 use crate::map::document::NodeId;
-use crate::map::exact::{Plane, Point, Q, Side, Solid, new_surface};
+use crate::map::exact::{Plane, Point, Q, Side, Solid};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -89,12 +89,26 @@ impl Tool {
         }
     }
 
-    fn blades(&self) -> &[Blade] {
+    pub(super) fn blades(&self) -> &[Blade] {
         match self {
             Self::Plane(blade) => std::slice::from_ref(&**blade),
             Self::Cutter { blades, .. } => blades,
         }
     }
+}
+
+/// A brush to cut, and for a linked copy, the selected brush it copies and
+/// the translation onto it.
+pub(super) type Work = (Held, Option<(Held, Point)>);
+
+/// What every brush of one run is cut with.
+struct Job<'a> {
+    verb: Verb,
+    /// As selected, untranslated.
+    tool: &'a Tool,
+    grid: &'a Option<Q>,
+    texture: Option<&'a str>,
+    sizes: &'a TextureSizes,
 }
 
 /// How the run was told what cuts, before the map is read.
@@ -200,9 +214,8 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         },
     };
 
-    // Each selected brush, then its copy in every other instance of a link,
-    // moved there by that instance's translation.
-    let mut work: Vec<(Held, Option<Point>)> = brushes.iter().map(|&held| (held, None)).collect();
+    // Each selected brush, then its copy in every other instance of a link.
+    let mut work: Vec<Work> = brushes.iter().map(|&held| (held, None)).collect();
     for &held in &brushes {
         match copies(&session, held) {
             Ok(found) => {
@@ -217,7 +230,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                         );
                         push_once(&mut session, problem);
                     } else if !work.iter().any(|(done, _)| *done == copy) {
-                        work.push((copy, Some(by)));
+                        work.push((copy, Some((held, by))));
                     }
                 }
             }
@@ -231,8 +244,15 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         return session.finish(seams);
     };
 
+    let job = Job {
+        verb,
+        tool: &tool,
+        grid: &grid,
+        texture: texture.as_deref(),
+        sizes: &sizes,
+    };
     let mut changed = false;
-    for (held, by) in work {
+    for (held, from) in work {
         // A selected cutter has refused the run; cutting it with itself
         // would only add a second, misleading refusal.
         if cutter
@@ -241,11 +261,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         {
             continue;
         }
-        let tool = match &by {
-            Some(by) => tool.translated(by),
-            None => tool.clone(),
-        };
-        changed |= cut(&mut session, verb, held, &tool, &grid, texture.as_deref());
+        changed |= cut(&mut session, &job, held, from.as_ref());
     }
     if let Some(cutter) = &cutter
         && clear
@@ -355,18 +371,20 @@ pub(super) fn axial_rank(plane: &Plane) -> usize {
     }
 }
 
-/// Cut one brush, writing what is left or refusing. `true` when the cut
-/// changes it.
-fn cut(
-    session: &mut Session<'_>,
-    verb: Verb,
-    held: Held,
-    tool: &Tool,
-    grid: &Option<Q>,
-    texture: Option<&str>,
-) -> bool {
+/// Cut one brush, writing what is left or refusing. A linked copy, `from`
+/// the selected brush by a translation, is cut by the tool moved there. `true`
+/// when the cut changes it.
+fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held, Point)>) -> bool {
     let Some(source) = sound(session, held) else {
         return false;
+    };
+    let moved;
+    let tool = match from {
+        Some((_, by)) => {
+            moved = job.tool.translated(by);
+            &moved
+        }
+        None => job.tool,
     };
     let descriptor = session.describe(held.object);
     let untouched = |session: &mut Session<'_>, why: &str| {
@@ -378,7 +396,7 @@ fn cut(
     // What is left, and the volume the verify holds it to, worked out from
     // the source: a clip's is the source less any side dropped, a carve's
     // the source less the overlap, an intersect's the overlap.
-    let (pieces, volume): (Vec<Solid>, Q) = match (verb, tool) {
+    let (pieces, volume): (Vec<Solid>, Q) = match (job.verb, tool) {
         (Verb::Clip(keep), Tool::Plane(blade)) => {
             let empty = |place: &str| {
                 format!(
@@ -484,8 +502,8 @@ fn cut(
         _ => unreachable!("each verb gets its own tool"),
     };
     for piece in &pieces {
-        if let Some(vertex) = made_off_grid(&source, piece, grid) {
-            let problem = off_grid_problem(&descriptor, &vertex, grid);
+        if let Some(vertex) = made_off_grid(&source, piece, job.grid) {
+            let problem = off_grid_problem(&descriptor, &vertex, job.grid);
             session.problems.push(problem);
             return false;
         }
@@ -494,22 +512,29 @@ fn cut(
     let brush = held.brush(session).clone();
     let kept = planed(&brush);
     let given = given(tool.blades());
-    let dialect = dialect_of(&brush);
-    let fallback = most_area(&brush, &source);
-    let surface = |plane: &Plane, points: &[DVec3; 3]| {
-        let name = texture
-            .map(str::to_string)
-            .or_else(|| {
-                tool.blades()
-                    .iter()
-                    .find(|blade| &blade.plane.flipped() == plane || &blade.plane == plane)
-                    .and_then(|blade| blade.texture.clone())
-            })
-            .unwrap_or_else(|| fallback.clone());
-        new_surface(&name, dialect, points)
+    let fresh = Exposed::of(&brush, &source, tool.blades(), job.texture);
+    // A copy's new faces carry the selected brush's, as TrenchBroom's
+    // linked-group sync leaves them.
+    let carried = match from {
+        Some((original, by)) => carried(session, *original, by, &pieces, job.tool, job.texture),
+        None => Vec::new(),
+    };
+    let surface = |at: usize, plane: &Plane, points: &[DVec3; 3]| {
+        carried
+            .get(at)
+            .and_then(Option::as_ref)
+            .and_then(|carried| carried.surface(plane, job.sizes))
+            .unwrap_or_else(|| fresh.surface(plane, points))
     };
     if let [piece] = &pieces[..] {
-        write(session, held, piece.clone(), &kept, &given, surface);
+        write(
+            session,
+            held,
+            piece.clone(),
+            &kept,
+            &given,
+            |plane, points| surface(0, plane, points),
+        );
         session.run.require_volume(vec![held.id], volume);
         return true;
     }
@@ -517,7 +542,10 @@ fn cut(
     let mut written = Vec::with_capacity(pieces.len());
     for (number, piece) in pieces.iter().enumerate() {
         let label = format!("{descriptor} (piece {})", number + 1);
-        let Some(faces) = lines(session, &label, piece, &kept, &given, surface) else {
+        let faces = lines(session, &label, piece, &kept, &given, |plane, points| {
+            surface(number, plane, points)
+        });
+        let Some(faces) = faces else {
             return false;
         };
         written.push((faces, piece.clone()));

@@ -3,9 +3,9 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::cut::{Blade, Tool, axial_rank};
-use super::{Held, copies, planed, sound};
-use crate::map::exact::{Point, face_points};
+use super::cut::{Blade, Tool, Work, axial_rank};
+use super::{Held, copies, planed, push_once, sound};
+use crate::map::exact::face_points;
 use crate::map::verbs::Refusal;
 use crate::map::verbs::edit::Session;
 use crate::map::verbs::edit::remove::outermost;
@@ -63,11 +63,7 @@ pub(super) fn brush_cutter(
 
 /// Whether the cutter stays out of the work: a cutter that is also
 /// selected, or is a selected brush's copy, refuses.
-pub(super) fn unselected(
-    session: &mut Session<'_>,
-    cutter: &Cutter,
-    work: &[(Held, Option<Point>)],
-) -> bool {
+pub(super) fn unselected(session: &mut Session<'_>, cutter: &Cutter, work: &[Work]) -> bool {
     let Some((held, by)) = work.iter().find(|(held, _)| cutter.removed.contains(held)) else {
         return true;
     };
@@ -122,14 +118,6 @@ pub(super) fn remove_cutter(session: &mut Session<'_>, cutter: &Cutter, cut: boo
         if let Err(reason) = session.run.remove_brush(held.id) {
             session.problems.push(reason);
         }
-    }
-}
-
-/// Push `problem` unless the run already holds it: a link that cannot be
-/// mirrored refuses once, however many of its brushes the run reaches.
-pub(super) fn push_once(session: &mut Session<'_>, problem: String) {
-    if !session.problems.contains(&problem) {
-        session.problems.push(problem);
     }
 }
 

@@ -302,6 +302,7 @@ mod tests {
             )),
             ComponentKind::Weapon => {
                 ComponentValue::Weapon(WeaponComponent::from_descriptor(&WeaponDescriptor {
+                    secondary_route: None,
                     sounds: None,
                     knockback: None,
                     damage: 10.0,

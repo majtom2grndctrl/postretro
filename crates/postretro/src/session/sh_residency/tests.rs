@@ -145,11 +145,19 @@ fn sync_proof_reads_fill_the_read_counters() {
 }
 
 #[test]
-fn capture_mode_gate_requires_sync_proof() {
-    assert!(require_sync_proof_mode(ShStreamingMode::SyncProof).is_ok());
-    let async_error = require_sync_proof_mode(ShStreamingMode::Async).unwrap_err();
-    assert!(async_error.to_string().contains("static capture requires"));
-    let late_off_error = require_sync_proof_mode(ShStreamingMode::Off).unwrap_err();
+fn capture_mode_gate_defaults_to_sync_proof_and_refuses_a_named_other_mode() {
+    assert!(
+        require_sync_proof_mode(None).is_ok(),
+        "unset is capture's default"
+    );
+    assert!(require_sync_proof_mode(Some(ShStreamingMode::SyncProof)).is_ok());
+    let async_error = require_sync_proof_mode(Some(ShStreamingMode::Async)).unwrap_err();
+    assert!(
+        async_error
+            .to_string()
+            .contains("static capture runs sync-proof")
+    );
+    let late_off_error = require_sync_proof_mode(Some(ShStreamingMode::Off)).unwrap_err();
     assert!(late_off_error.to_string().contains("changed to off"));
     assert!(require_loaded_streaming_mode(ShStreamingMode::Async).is_ok());
 }

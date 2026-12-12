@@ -458,17 +458,22 @@ impl Drop for ShStreamingSession {
 
 /// Applies the sync-proof mode gate after the loader has already validated a
 /// streamed manifest: static capture streams SH only in sync-proof mode.
-/// Legacy/off never has a manifest to reach it.
+/// `explicit` is the mode `POSTRETRO_SH_STREAMING` names; unset (`None`) is
+/// capture's default, sync-proof, never the player default. Legacy/off never
+/// has a manifest to reach it.
 #[cfg(any(test, feature = "capture"))]
-pub(crate) fn require_sync_proof_mode(mode: ShStreamingMode) -> Result<()> {
-    match mode {
-        ShStreamingMode::SyncProof => Ok(()),
-        ShStreamingMode::Async => {
-            bail!("[SH streaming] static capture requires POSTRETRO_SH_STREAMING=sync-proof")
+pub(crate) fn require_sync_proof_mode(explicit: Option<ShStreamingMode>) -> Result<()> {
+    match explicit {
+        None | Some(ShStreamingMode::SyncProof) => Ok(()),
+        Some(ShStreamingMode::Async) => {
+            bail!(
+                "[SH streaming] static capture runs sync-proof; unset POSTRETRO_SH_STREAMING \
+                 or set it to sync-proof"
+            )
         }
         // The loader yields a legacy `ShStorage` for `off`, so reaching this
         // branch means the environment changed after the map load.
-        ShStreamingMode::Off => bail!(
+        Some(ShStreamingMode::Off) => bail!(
             "[SH streaming] mode changed to off after this streamed map was loaded; reload the map"
         ),
     }

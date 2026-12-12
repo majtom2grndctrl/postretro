@@ -193,7 +193,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     let given_route = args.route.as_deref().map(absolute).transpose()?;
 
     // Every check before launch, each naming its cause.
-    let content = prechecks::check_content(&project, &args.map, given_route.as_deref())?;
+    let content = prechecks::check_content(&project, &cwd, &args.map, given_route.as_deref())?;
     let install_root = match &args.install_root {
         Some(root) => absolute(root)?,
         None => engine_trees::default_install_root()?,
@@ -240,8 +240,13 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     println!("  route: {}", route.line);
     println!("  engine: {}", engine.display());
 
-    let launch_args =
-        engine_launch_args(&project, core_root, &args.map, &route.path, &paths.record);
+    let launch_args = engine_launch_args(
+        &project,
+        core_root,
+        &content.level,
+        &route.path,
+        &paths.record,
+    );
     let (mut child, sampling, machine_watch) =
         launch(&engine, &project, launch_args, &paths, &args)?;
     // Printed now, so a run that hangs can be found and stopped by its pid.

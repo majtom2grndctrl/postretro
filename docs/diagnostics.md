@@ -4,6 +4,8 @@ Quick-reference for the engine's diagnostic keyboard chords, plus simulated netw
 
 To fly the camera along a repeatable route and measure how a level streams, see [camera-routes.md](camera-routes.md).
 
+To let a script or coding agent run a level without a window, capture a frame offscreen, or read a running game's state, see [agent-runs.md](agent-runs.md).
+
 ---
 
 ## Chord table
@@ -109,10 +111,10 @@ A typical two-terminal test from the bundle root:
 
 ```bash
 # Terminal 1: host
-bin/postretro run maps/<name>.prl --host
+bin/postretro run content/base/maps/<name>.prl --host
 
 # Terminal 2: client with simulated lag (bare --host listens on port 27015)
-POSTRETRO_NET_LAG=75,30,5 bin/postretro run maps/<name>.prl --connect 127.0.0.1:27015
+POSTRETRO_NET_LAG=75,30,5 bin/postretro run content/base/maps/<name>.prl --connect 127.0.0.1:27015
 ```
 
 A `--connect` client needs no map: it loads whatever the host is running. It

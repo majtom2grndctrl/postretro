@@ -1105,7 +1105,13 @@ across machines. It runs the same soft-knee tonemap into a capture-only
 `Rgba8UnormSrgb` target after the bloom composite, then reads it back. PNG bytes therefore stay deterministic RGBA8 while capture
 includes scene bloom and excludes transient screen effects. Renderer owns the
 readback (per the boundary rule). Capture never presents, so it stays outside
-the photosensitivity limiter and never enters its history.
+the photosensitivity limiter and never enters its history. Where SH streams, capture runs
+sync-proof: the player's demand selection, every demanded read finished before
+the frame, nothing evicted. A capture therefore shows settled lighting and
+stays byte-deterministic; streaming under play is a camera-route measurement.
+An unset `POSTRETRO_SH_STREAMING` is capture's own default, never the player
+default `async`; a named `async` is refused, and `off` loads whole where the
+bake carries the bodies (`build_pipeline.md` §PRL section IDs).
 
 **Capture measurement.** An optional measurement mode prepares the same static
 capture scene once, warms it up, then renders repeated samples without PNG readback in the

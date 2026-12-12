@@ -54,6 +54,7 @@ bin/prl-build <content-root>/maps/input.map \
 | `--reflection-probe-cache-max-size <SIZE>` | `8GiB` | How much disk the reflection probes' own part of the build cache may keep, on top of `--cache-max-size`. See [The build cache](#the-build-cache). |
 | `--no-cache` | off | Build cold: neither read nor write the cache. See [The build cache](#the-build-cache). |
 | `--release` | off | Build the map to ship: every lighting stage bakes fresh, the cache is neither read nor written, and movers bake at `high`. Slow. Texture sidecars already in `baked/` are reused. `bin/postretro dist` passes it for you. |
+| `--fail-on-leak` | off | Fail the build when the void outside the map reaches a point entity, or when the compiler cannot tell because its probe of the void lands in a brush. Without it a leak only warns. See [Map Sealing](#map-sealing). |
 | `-v`, `--verbose` | off | Prints each compilation step — useful when something goes wrong |
 
 **`--baked-root` is worth getting right.** It names the directory that *contains* `materials/` — `baked`, not `baked/materials` — and the engine takes a flag of the same name meaning the same thing. If the compiler writes its texture sidecars somewhere the engine does not read them, nothing fails: the engine substitutes a placeholder for every world material and logs a warning, so the level loads with every surface flat grey. `bin/postretro run` points the engine at the right directory for you, and `bin/postretro dist` points the compiler at it. The only time you supply it yourself is a direct `prl-build` call like the one above. See [docs/external-projects.md](external-projects.md).
@@ -1324,7 +1325,19 @@ The helper writes `.prm` sidecars under your project's `baked/materials/`. Those
 
 Your map must be a sealed, airtight box of brushes. The compiler flood-fills outward from outside the map and marks any reachable leaf as exterior — those leaves produce no geometry.
 
-A **leak** is a gap in your brush hull. If you have a leak, interior rooms can vanish or the compile can behave unexpectedly. Fix it before compiling; the compiler reports which leaf it reached from outside.
+A **leak** is a gap in your brush hull. The flood pours through it and drops the faces of every room it reaches, so a room that leaks loses its walls.
+
+**The build warns** for each point entity the flood reaches, naming its class and origin in map units:
+
+```
+[Compiler] Leak: entity 4 'light' at origin "128 640 64" is reachable from outside the map, so the faces around it are dropped. Run `postretro map leaks` on the map for its path out.
+```
+
+The build still succeeds. Pass `--fail-on-leak` to make a leak fail it, as a release check would.
+
+**Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
+
+`leaks` finds openings to the void, not faces the compiler dropped for another reason. A map it calls sealed can still lose a face.
 
 ---
 
@@ -1434,7 +1447,7 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | `period_ms` missing | A `*_curve` key is present but no cycle length | Add `period_ms` to the same entity |
 | Lightmap atlas layer overflow | Too many surfaces at the current texel density, or a `_lightmap_scale` region too fine | Raise `--lightmap-density` (coarser texels), lower the region's `_lightmap_scale`, or split the map |
 | Animated block count exceeds the block-table cap | More faces lie within animated lights' reach than the animated lightmap can hold | Shrink animated lights' `_falloff_range`, make some of them static, or split the map |
-| Exterior leak | Gap in the brush hull | Seal the map and check the compiler output for the breach location |
+| `Leak: entity N '<class>' at origin "x y z" is reachable from outside the map` (a warning; an error under `--fail-on-leak`) | Gap in the brush hull | Run `bin/postretro map leaks <map> --pointfile` and load the point file in TrenchBroom to find the hole. See [Map Sealing](#map-sealing). |
 | `ai_attack_pool` has an empty `member_tag` | An attack pool names no members | Set `member_tag` to the tag its enemies carry |
 | … `ai_attack_pool` … share `_tags` … | Two attack pools carry the same tag, so a trigger on it would reach both | Give each pool its own tag |
 | `ai_attack_pool` has a `member_tag` with whitespace | A member tag is one tag, so a space-separated list matches nothing | Set `member_tag` to a single tag with no spaces |

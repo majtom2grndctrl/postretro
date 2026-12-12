@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project. The read verbs write no map, and `render` writes only the image you name with `-o`. The edit verbs (`set`, `unset`, `add`, `remove`, `move`) change one map in place; see [Editing](#editing).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project. The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`) change one map in place; see [Editing](#editing).
 
 ## Quick start
 
@@ -21,6 +21,9 @@ postretro map diff maps/e1m1.map scratch/e1m1-sketch.map                 # exit 
 postretro map render maps/e1m1.map class:light in:arrival_hall --plan 64 --marks -o hall.png   # exit 0
 postretro map refs maps/e1m1.map door_east                               # exit 0
 postretro map notes maps/e1m1.map --json                                 # exit 0
+postretro map leaks maps/e1m1.map                                        # exit 0
+postretro map leaks maps/e1m1.map --from 256,192,96 --json               # exit 0
+postretro map leaks maps/e1m1.map --pointfile                            # exit 0
 postretro map show maps/e1m1.map label:no_such_lamp                      # exit 1
 postretro map find maps/e1m1.map 'bounds:1,2'                            # exit 2
 ```
@@ -32,7 +35,7 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | Exit status | Meaning |
 |---|---|
 | 0 | Done. `find` with no match is still 0, with an empty result. |
-| 1 | Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
+| 1 | `leaks` found a leak; see [Leaks](#leaks). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
 Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label or name) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message.
@@ -53,8 +56,9 @@ Messages go to stderr, each prefixed `postretro map:`. A name that matches nothi
 | `diff <old.map> <new.map>` | What changed between two versions of a map. |
 | `changes <map> [--since <rev>]` | The map against its version at a git revision, grouped by region. |
 | `render <map> [terms…] <view> -o <file>` | An orthographic image of part of a map. |
+| `leaks <map> [--from x,y,z]… [--pointfile]` | Each point entity, or `--from` point, the void outside the map reaches, with its path out. |
 
-A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`. `diff`, `changes`, `measure` and `render` read one map; a directory exits 2.
+A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`. `diff`, `changes`, `measure`, `render` and `leaks` read one map; a directory exits 2.
 
 `refs` names a key on a group or layer TrenchBroom will drop (`ls` warns of these) as `dropped group "x" (_tb_id "3")`; under `--json` that row's `descriptor` is `null` and `container` names it.
 
@@ -244,6 +248,34 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 | 0 | Done, or nothing to change. |
 | 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`; a key, value or object the edit cannot take, on any object; a locked region; a map reference a rename or removal would leave; a light the compiler would refuse; a linked group that cannot be edited alike; the file changed on disk or is read-only. |
 | 2 | Bad arguments, a malformed term, or a map that cannot be read. |
+
+## Leaks
+
+```sh
+postretro map leaks <map> [--from x,y,z]… [--pointfile] [--prl-build <path>]
+```
+
+A leak is an opening from the void around the map into its rooms. The compiler drops every face the void reaches, so a room that leaks loses its walls. `leaks` asks the compiler whether the void reaches each point entity it keeps, and each `--from` point. `map_note` and `map_region` are not tested: the build drops them.
+
+Run `leaks` after any edit to brushwork. Pass `--from x,y,z`, in map units, inside every room you made that holds no entity: a room no entity stands in can leak unseen.
+
+`leaks` finds openings to the void, not faces the compiler dropped. A face dropped for another reason leaves the map sealed, and `leaks` exits 0.
+
+**The report.** Each leak names its seed: the entity's descriptor, or the `--from` point. It gives the seed's `regions` and its `path`: the centres of the openings a shortest route from the seed to the void crosses, in map units, ending at the map's brush bounds. The hole is where the path crosses the map's outer brushes. A seed outside the map's brushes leaks with `outside` set and no path. A seed inside a brush cannot be tested, and is listed under `skipped`.
+
+**Point files.** `--pointfile` writes `<map>.pts` beside the map: the first leak's path, from its seed out. In TrenchBroom, File > Load Point File draws it as a line through the hole. With no leak it writes nothing, and leaves a `.pts` file from an earlier run in place, saying so under `notes`.
+
+**The compiler.** `leaks` runs `prl-build`: the one beside `postretro`, or the one `--prl-build` names. A build warns for each point entity that leaks. `--fail-on-leak` fails a build that leaks instead:
+
+```sh
+prl-build maps/e1m1.map --fail-on-leak
+```
+
+| Exit status | Meaning |
+|---|---|
+| 0 | No seed leaks. |
+| 1 | A seed leaks. Refused: no seed could be tested (the map holds no point entity, or every seed lies in a brush; pass `--from`), or the compiler's probe of the void lands in a brush. |
+| 2 | Bad arguments, a map that cannot be read, no `prl-build`, or a map the compiler rejects; its message follows. |
 
 ## When a command is missing
 

@@ -45,5 +45,5 @@ read at: 67d84842
 | 2 | `prl-build --leaks` / `--leak-from`: JSON on stdout, skipping precheck, cache, chart dump, data script, telemetry; CLI tests (A8, A9) | integrating executor | 1 |done: `leaks_cli` (4 pass), `leak_report::tests` |
 | 3 | Ordinary build: per-entity warning, `--fail-on-leak`, help text; CLI test (A10, A16) and gate unit test (A15) | integrating executor | 1 |done: `leaks_cli`, `leaks::tests` |
 | 4 | Tool `map leaks`: args, `prl-build` run, translation, descriptors and regions, exit statuses, `--pointfile`, help; process tests | integrating executor | 2 |done: `map_leaks` (8 pass) |
-| 5 | Docs: `map-agent-guide.md`, `level_design.md`; guide test runs the leaks lines; context `not built yet` markers | integrating executor | 4 | |
+| 5 | Docs: `map-agent-guide.md`, `level_design.md`; guide test runs the leaks lines; context `not built yet` markers | integrating executor | 4 | done: `guide_tests` (7 pass; the guide's map gains a sealed hull and the mover's waypoints so `prl-build` accepts it). The `build_pipeline.md` markers move at land-the-plane with the other `context/lib/` edits |
 | 6 | Preflight, review panel, fix loop | integrating executor | 5 | |

@@ -5,15 +5,68 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
+use super::edit::Seams;
 use crate::map::output::Output;
 use crate::map::query::diff::tests::fixtures::{
     NO_OFFSETS, cube, ent, group, light, map, textured_box, ws,
 };
 
+/// `leaks` runs the workspace's `prl-build`; every other verb runs as
+/// `postretro map` does.
 fn run(args: &[String]) -> Output {
+    if args.first().map(String::as_str) == Some("leaks") {
+        let seams = Seams {
+            prl_build: Some(prl_build()),
+            ..Seams::system()
+        };
+        return super::execute_with(
+            "leaks",
+            args[1..].iter().map(OsString::from).collect(),
+            &seams,
+        );
+    }
     crate::map::execute(args.iter().map(OsString::from).collect())
+}
+
+/// The workspace's `prl-build`, built once per test run; Cargo names the
+/// executable it built.
+fn prl_build() -> PathBuf {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT
+        .get_or_init(|| {
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let output = Command::new(cargo)
+                .args([
+                    "build",
+                    "--quiet",
+                    "-p",
+                    "postretro-level-compiler",
+                    "--bin",
+                    "prl-build",
+                    "--message-format=json",
+                ])
+                .output()
+                .expect("cargo runs");
+            assert!(
+                output.status.success(),
+                "prl-build builds: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .find_map(|message| {
+                    (message["target"]["name"] == "prl-build")
+                        .then(|| message["executable"].as_str().map(PathBuf::from))
+                        .flatten()
+                })
+                .expect("cargo names the prl-build executable")
+        })
+        .clone()
 }
 
 fn guide_path() -> PathBuf {
@@ -24,8 +77,9 @@ fn guide_path() -> PathBuf {
     .join("../../docs/map-agent-guide.md")
 }
 
-/// A map holding every object the guide's commands name. `lamp_x` moves
-/// the labelled lamp, for the sketch `diff` reads.
+/// A map holding every object the guide's commands name, inside a sealed
+/// hull so `leaks` finds no leak. `lamp_x` moves the labelled lamp, for
+/// the sketch `diff` reads.
 fn e1m1(lamp_x: f64) -> String {
     let floor = textured_box(
         [0.0; 3],
@@ -54,8 +108,20 @@ fn e1m1(lamp_x: f64) -> String {
             ),
         ]
     };
+    let slab =
+        |min: [f64; 3], max: [f64; 3]| textured_box(min, max, "hull_wall", NO_OFFSETS, 1.0, false);
+    let hull = [
+        slab([-80.0, -80.0, -80.0], [2128.0, 1104.0, -64.0]),
+        slab([-80.0, -80.0, 576.0], [2128.0, 1104.0, 592.0]),
+        slab([-80.0, -80.0, -64.0], [-64.0, 1104.0, 576.0]),
+        slab([2112.0, -80.0, -64.0], [2128.0, 1104.0, 576.0]),
+        slab([-64.0, -80.0, -64.0], [2112.0, -64.0, 576.0]),
+        slab([-64.0, 1088.0, -64.0], [2112.0, 1104.0, 576.0]),
+    ];
+    let mut world = vec![floor, cube([300.0, 0.0, 0.0], 64.0)];
+    world.extend(hull);
     let mut entities = vec![
-        ws(&[floor, cube([300.0, 0.0, 0.0], 64.0)]),
+        ws(&world),
         ent(
             &[("classname", "map_region"), ("name", "arrival_hall")],
             &[crate::map::test_maps::plain(
@@ -104,6 +170,19 @@ fn e1m1(lamp_x: f64) -> String {
     ];
     entities.extend(booth("212", 600.0));
     entities.extend(booth("300", 800.0));
+    for (name, next, z) in [
+        ("door_open", Some("door_shut"), 48.0),
+        ("door_shut", None, 112.0),
+    ] {
+        let origin = format!("1232 32 {z}");
+        let mut keys = vec![
+            ("classname", "kinematic_waypoint"),
+            ("name", name),
+            ("origin", origin.as_str()),
+        ];
+        keys.extend(next.map(|next| ("next", next)));
+        entities.push(ent(&keys, &[]));
+    }
     map(&entities)
 }
 
@@ -273,6 +352,11 @@ fn agent_guide_states_required_facts() {
         "A warning you expected at this stage of the work",
         "Weigh an unexpected warning against your task before you go on",
         "copy `docs/map-friction-report.md`",
+        // Leaks: when to run it, rooms with no entity, what it does not find.
+        "Run `leaks` after any edit to brushwork.",
+        "inside every room you made that holds no entity",
+        "`leaks` finds openings to the void, not faces the compiler dropped.",
+        "prl-build maps/e1m1.map --fail-on-leak",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }
@@ -281,6 +365,37 @@ fn agent_guide_states_required_facts() {
         assert!(
             !line.contains("content/dev"),
             "no content/dev path in the guide: {line}"
+        );
+    }
+}
+
+#[test]
+fn leaks_help_and_level_design_say_what_leaks_finds() {
+    let help = run(&["leaks".to_string(), "--help".to_string()]);
+    assert_eq!(help.code, 0);
+    let flat = help.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+    for phrase in [
+        "leaks finds openings to the void, not holes where the compiler dropped a face",
+        "A room no entity stands in can leak unseen, so test it with --from.",
+    ] {
+        assert!(flat.contains(phrase), "leaks --help states: {phrase}");
+    }
+    let map_help = run(&["--help".to_string()]).stdout;
+    assert!(
+        map_help.contains("postretro map leaks <file.map>"),
+        "{map_help}"
+    );
+    let level_design =
+        std::fs::read_to_string(guide_path().with_file_name("level_design.md")).expect("the doc");
+    for phrase in [
+        "| `--fail-on-leak` | off |",
+        "is reachable from outside the map, so the faces around it are dropped.",
+        "choose File > Load Point File and open it",
+        "`leaks` finds openings to the void, not faces the compiler dropped",
+    ] {
+        assert!(
+            level_design.contains(phrase),
+            "level_design.md states: {phrase}"
         );
     }
 }
@@ -368,6 +483,8 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
 
 #[test]
 fn read_verbs_change_no_file() {
+    // Built before the snapshots: the build writes under target/.
+    prl_build();
     let project = Project::new();
     let out = tempfile::tempdir().expect("a temp dir");
     let map = project
@@ -400,6 +517,7 @@ fn read_verbs_change_no_file() {
         ],
         vec!["notes", &maps],
         vec!["refs", &map, "door_east"],
+        vec!["leaks", &map, "--from", "256,192,96"],
         vec!["diff", &map, &sketch],
         vec!["changes", &map],
         vec![

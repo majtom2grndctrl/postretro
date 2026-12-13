@@ -66,6 +66,15 @@ Each row runs against a temporary `--trenchbroom-dir`.
 - [ ] A game folder holding another project's marker refuses, names both and names `--force`; with `--force` the marker names this project. Another folder whose config declares the same `name` refuses and names it, with or without `--force`, and is left as it was.
 - [ ] A manual install with `CompilationProfiles.cfg` and `GameEngineProfiles.cfg` and no marker refuses and names `--force`; with `--force` the install writes its entries and both profile files keep their bytes.
 - [ ] A game folder that is a link to an SDK `sdk/TrenchBroom/`: install makes it a real folder, and every file under the link's former target keeps its bytes.
+- [ ] A game folder whose `GameConfig.cfg` and `postretro.fgd` are links into an SDK `sdk/TrenchBroom/`: with `--force`, the folder holds the generated config and the install's own links, and every file under the SDK tree keeps its bytes (research P1).
+- [ ] One project installed by walk, then by a relative `--project` with `..`, then through a linked path: no run refuses, and the marker and the game path hold the canonical project root (research P2).
+- [ ] A run made to fail after its first write into a new game folder: the next run completes without `--force`. A run made to fail before the preference write leaves `Preferences.json` byte-identical (research P3).
+- [ ] `--dry-run` against a folder holding another project's marker refuses as the run would, with the same exit status, and writes nothing (research P4).
+- [ ] A relative `--trenchbroom-dir` installs into that folder under the working directory, and every path written is absolute (research P5).
+- [ ] A `definitions` entry with `\`, an absolute path or `..` refuses and names it. An entry that is a link inside the project to a file outside it installs (research P6).
+- [ ] An install root without `sdk/TrenchBroom/GameConfig.cfg` refuses, naming the path and `--install-root`, and writes nothing.
+- [ ] `mod_root = "content/dev"` still refuses with the message naming `mod = "dev"`. `mod_roo` refuses with a close match that is not `mod_root` (research P8).
+- [ ] `postretro --help` lists `trenchbroom install`. `postretro trenchbroom` with no verb, or an unknown verb, prints usage and exits 2; with `--help` it prints usage and exits 0.
 - [ ] With linking made to fail, each linked entry is copied and the report lists the copies.
 - [ ] `[trenchbroom] gmae = "x"`, `[trenchbroom.face_default]`, a top-level `[trenchbrom]` and an unknown `[package]` key each refuse by name with a close match, in `trenchbroom install`, in `postretro run`, and in a `postretro map` edit of a map inside the project. `scale = [2]` refuses naming the key. A manifest with only known keys reads as before.
 - [ ] A project FGD named `postretro.fgd`, two FGDs with one file name, a missing FGD, or a path outside the project refuses and names the entry.
@@ -73,6 +82,7 @@ Each row runs against a temporary `--trenchbroom-dir`.
 - [ ] The user folder resolves to the per-platform path on each OS the test runs on.
 - [ ] The engine binary and `prl-build` read no `[trenchbroom]` key (grep gate).
 - [ ] Every command in `docs/level_design.md` runs from a bundle and passes its test.
+- [ ] `docs/modding.md` names `postretro trenchbroom install`, and `docs/changelog.md` gives the upgrade step (grep gate).
 
 ### Manual
 - [ ] Owner, TrenchBroom 2026.2 on macOS: after install and a restart, the project's game is listed with its name; a new map opens with textures from the mod; see-through volumes draw; a class from a project FGD is in the entity browser; a new brush takes the project's face scale.
@@ -80,7 +90,7 @@ Each row runs against a temporary `--trenchbroom-dir`.
 - [ ] Two projects with different `game` names installed on one machine each open their own maps with their own textures.
 
 ## Path
-- Seams: `crate::project` (walk, `--project`, `--manifest`); `crate::engine_trees::resolve` for `sdk/`; `crate::manifest` (no `deny_unknown_fields` today, so unknown keys are ignored; the `[trenchbroom]` refusal is new); `map::editor` (TrenchBroom process detection); `main.rs` `HELP` and dispatch; `map::execute` (verb-group precedent).
+- Seams: `crate::project` (walk, `--project`, `--manifest`); `crate::engine_trees::resolve` for `sdk/`; `crate::manifest` (no `deny_unknown_fields` today, so unknown keys are ignored; strictness over the whole manifest is new, and `manifest::tests::ignores_unrelated_package_keys` inverts); `map::editor` (TrenchBroom process detection: private to `map`, so its `Detector` and `Detection` need lifting, and its notice text is about maps; the install writes its own); `main.rs` `HELP` and dispatch; `map::execute` (verb-group precedent).
 - Precedent: the game team's setup script (private repo, available from the owner) does rename, searchpath, face defaults, links with a Windows copy fallback, and the preference write. It refuses while TrenchBroom runs; this brief warns, as map writes do.
 - No symlink or junction code exists in the workspace. On Windows, a directory junction needs no rights and may serve `assets/`; a file link needs Developer Mode, so FGDs fall back to copies.
 - First slice: the manifest reader with its refusals, since `E26--map-cli-face-edits` waits on it.

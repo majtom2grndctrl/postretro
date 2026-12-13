@@ -481,10 +481,11 @@ fn print_help() {
                                 --mermaid the diagram, or query --rdeps / --deps of a crate\n\
            sdk-dist             Build the authoring and release binaries, then assemble the\n\
                                 host-native SDK bundle through postretro: the\n\
-                                authoring engine (debug + dev-tools), the release engine,\n\
-                                the compilers, postretro itself, sdk/docs/tools/core,\n\
-                                and an empty starter mod. It ships no game content;\n\
-                                content/dev ships in no bundle\n\
+                                authoring engine (debug, with dev-tools and the agent-run\n\
+                                features observability, observe-live and capture), the\n\
+                                release engine, the compilers, postretro itself,\n\
+                                sdk/docs/tools/core, and an empty starter mod. It ships\n\
+                                no game content; content/dev ships in no bundle\n\
            sdk-check            Build the SDK bundle as sdk-dist does, copy it outside the\n\
                                 repository, create an external project from its starter\n\
                                 with one fixture level, bake and boot that level headless\n\

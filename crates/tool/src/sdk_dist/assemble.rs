@@ -21,7 +21,8 @@ use crate::binaries::{ENGINE_STEM, RELEASE_ENGINE_STEM, TOOL_STEM};
 
 /// The binaries a bundle ships. Each is built elsewhere and named by a flag.
 pub(super) struct BundleBinaries {
-    /// Debug, `--features dev-tools`: the engine every authoring run launches.
+    /// Debug, with `dev-tools`, `observability`, `observe-live` and `capture`:
+    /// the engine every authoring run launches.
     pub(super) authoring_engine: PathBuf,
     /// Optimized, default features: the engine `bin/postretro dist` copies
     /// into every player payload built with this bundle.

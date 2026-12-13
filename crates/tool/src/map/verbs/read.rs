@@ -524,6 +524,13 @@ pub(crate) fn diff_text(
             }
             _ => {
                 let _ = writeln!(out, "added: {}", text("new"));
+                // The first three fields are `kind`, `old` and `new`; the rest are reports.
+                if fields.len() > 3 {
+                    let reports = Json::Object(fields.iter().skip(3).cloned().collect());
+                    for line in reports.to_text().lines() {
+                        let _ = writeln!(out, "  {line}");
+                    }
+                }
             }
         }
     }

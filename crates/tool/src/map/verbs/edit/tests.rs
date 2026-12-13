@@ -54,6 +54,19 @@ impl Bench {
         crate::map::verbs::execute_with(verb, args, &seams)
     }
 
+    /// Run `postretro map brush <shape> <this map> <rest>…`.
+    pub(crate) fn run_brush(&self, shape: &str, rest: &[&str]) -> Output {
+        let mut args: Vec<OsString> = vec![OsString::from(shape), OsString::from(&self.path)];
+        args.extend(rest.iter().map(OsString::from));
+        let detector = Fixed(self.detection);
+        let seams = Seams {
+            cache: Some(self.cache.path().to_path_buf()),
+            detector: &detector,
+            prl_build: None,
+        };
+        crate::map::verbs::execute_with("brush", args, &seams)
+    }
+
     pub(crate) fn text(&self) -> String {
         std::fs::read_to_string(&self.path).expect("the map reads")
     }

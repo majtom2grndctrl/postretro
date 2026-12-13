@@ -56,11 +56,13 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
             "--help" | "-h" => parsed.help = true,
             "--all" if spec.all => parsed.all = true,
             "--" if spec.second && parsed.second.is_none() => parsed.second = Some(Vec::new()),
-            // A negative number, such as `move`'s `-64,0,0`, is a word.
+            // A negative number, such as `move`'s `-64,0,0`, is a word; so
+            // is a texture word for a negative axis, `-z=<name>`.
             option
                 if option.starts_with('-')
                     && option.len() > 1
-                    && !option[1..].starts_with(|c: char| c.is_ascii_digit() || c == '.') =>
+                    && !option[1..].starts_with(|c: char| c.is_ascii_digit() || c == '.')
+                    && !is_axis_word(option) =>
             {
                 if let Some(&name) = spec.valued.iter().find(|&&name| name == option) {
                     let value = args
@@ -81,4 +83,10 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
         }
     }
     Ok(parsed)
+}
+
+/// `-x=…`, `-y=…` or `-z=…`: a face's texture by its normal, not an option.
+fn is_axis_word(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    bytes.len() > 2 && matches!(bytes[1], b'x' | b'y' | b'z') && bytes[2] == b'='
 }

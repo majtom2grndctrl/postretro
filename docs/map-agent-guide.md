@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project. The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`) change one map in place; see [Editing](#editing).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project. The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, and the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`) change one map in place; see [Editing](#editing) and [Building and reshaping brushes](#building-and-reshaping-brushes).
 
 ## Quick start
 
@@ -248,6 +248,61 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 | 0 | Done, or nothing to change. |
 | 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`; a key, value or object the edit cannot take, on any object; a locked region; a map reference a rename or removal would leave; a light the compiler would refuse; a linked group that cannot be edited alike; the file changed on disk or is read-only. |
 | 2 | Bad arguments, a malformed term, or a map that cannot be read. |
+
+## Building and reshaping brushes
+
+The brush verbs make brushes and change their shape. They are edit verbs: everything in [Editing](#editing) holds for them, the report, the lock test, linked groups and the exit statuses included. The commands below build a floor, a wall with two doorways, a ramp, stairs, a column and a sealed room, in order; each line reads the map the lines before it leave.
+
+```sh
+postretro map brush box maps/e1m1.map 0,0,0..512,384,16 --texture concrete/floor_01                    # exit 0
+postretro map brush box maps/e1m1.map 0,0,16..512,16,192 --texture concrete/wall_02 +z=trim/cap         # exit 0
+postretro map brush box maps/e1m1.map 96,-8,16..160,24,144 --texture concrete/reveal                    # exit 0
+postretro map carve maps/e1m1.map 'brush[0,0,16..512,16,192]' 224,0,16..288,16,112 --texture concrete/reveal   # exit 0
+postretro map carve maps/e1m1.map 'brush[0,0,16..224,16,192]' --cutter 'brush[96,-8,16..160,24,144]'    # exit 0
+postretro map push maps/e1m1.map 'brush[288,0,16..512,16,192]:+z' 32                                    # exit 0
+postretro map clip maps/e1m1.map 'brush[288,0,16..512,16,224]' x=400 --keep both                        # exit 0
+postretro map brush ramp maps/e1m1.map 0,64,16..128,128,64 --rise +x --texture metal/plate              # exit 0
+postretro map push maps/e1m1.map 'brush[0,64,16..128,128,64]:(-0.3511,0,0.9363)' --by 0,0,6             # exit 0
+postretro map brush stairs maps/e1m1.map 0,256,16..128,320,80 --rise +x --steps 4 --texture concrete/step   # exit 0
+postretro map brush cylinder maps/e1m1.map 384,192,16..448,256,192 --axis z --sides 8 --texture metal/column   # exit 0
+postretro map brush convex maps/e1m1.map 256,64,16 320,64,16 320,128,16 256,128,16 256,64,48 256,128,48 --texture metal/plate   # exit 0
+postretro map brush box maps/e1m1.map 600,600,48..632,632,56 --texture trim/cap --into group#212        # exit 0
+postretro map brush room maps/e1m1.map 0,1536,0..512,1920,192 --wall 16 --texture concrete/wall_02      # exit 0
+postretro map intersect maps/e1m1.map 'brush[0,0,0..512,384,16]' 0,0,0..256,384,16                      # exit 0
+postretro map leaks maps/e1m1.map --from 256,1728,96                                                    # exit 0
+```
+
+| Verb | What it does |
+|---|---|
+| `brush box <map> x,y,z..x,y,z` | The box between two corners, given in either order. |
+| `brush convex <map> x,y,z x,y,z x,y,z x,y,z…` | The convex hull of four or more points. A point inside the hull, or within one of its faces, is dropped and noted. |
+| `brush ramp <map> <box> --rise <±x\|±y>` | A wedge: its floor the box's floor, its slope climbing toward `--rise` to the box's top. |
+| `brush stairs <map> <box> --rise <±x\|±y> --steps <n>` | `--steps` boxes filling the box toward `--rise`, each from the box's floor to its tread, every rise and run equal. |
+| `brush cylinder <map> <box> --sides <n> [--axis x\|y\|z]` | A prism along `--axis` (default z), its rim the polygon TrenchBroom draws in that box. |
+| `brush room <map> <box> --wall <n>` | Six slabs `--wall` thick outside the box, sealing it. The room inside is the box typed. |
+| `push <map> <face terms…> <distance>` | Moves each selected axial face along its outward normal; a negative distance moves it in. An oblique face needs `--by`. |
+| `push <map> <face terms…> --by x,y,z` | Translates each selected face's plane by the vector. |
+| `clip <map> <terms…> x=<n>` | Cuts each selected brush by a plane, `x=`, `y=` or `z=`, or three points. `--keep front`, `back` or `both` (the default) says what stays; front is the side the axis grows toward. |
+| `carve <map> <terms…> <box>` | Takes a box out of each selected brush, or the brush `--cutter` names, which the run removes. |
+| `intersect <map> <terms…> <box>` | Cuts each selected brush down to its overlap with a box, or with the brush `--cutter` names, which the run removes. |
+
+**Exact numbers.** A typed coordinate is a plain decimal, read and computed exactly. Exponent form, or more digits than a map can state, is a bad argument (exit status 2). Every result is a closed convex solid, decided without a tolerance, and every face line written states three points that lie exactly on its plane. A brush you reshape must read, exactly, as a closed convex solid with a face on every plane; one that does not refuses and is named.
+
+**The grid.** Every vertex a run makes or moves lies on `--grid` (default 1), or the run refuses and names the vertex. Vertices the run leaves where they were are not tested. Many oblique cuts put a vertex off grid 1; pass a finer grid, or `--grid none`, which skips the test.
+
+**Textures.** The `brush` verbs need `--texture`. A word `+z=<name>`, or any signed axis, gives the faces with that normal another texture, as `+z=trim/cap` caps the wall. A face `clip`, `carve` or `intersect` exposes takes `--texture`; else the cutter brush's face on that plane; else the texture covering most of the brush's face area. A new face takes TrenchBroom's default alignment. For `brush`, it is in the format most of the map's faces use; for a face `clip`, `carve` or `intersect` exposes, in the format most of its own brush's faces use. A texture the map's textures folder lacks warns and is written.
+
+**Placement.** A new brush goes after the last brush of worldspawn, or of the group, layer or brush entity `--into` names. The pieces a cut leaves stay in their entity, where the brush stood.
+
+**Push.** A pushed face keeps its texture where it was in the world, as `move` keeps it. Every other face keeps its line byte for byte; a face the push leaves with no part of the brush is dropped and noted. On an oblique face, `push --by` translates the face's plane, and the brush's other faces trim it: the slope stays, and the texture does not slide along it. A push that reaches or passes the brush's opposite side refuses: use `remove`. A push that carries the pushed face past the brush's other faces, leaving it no part of the brush, refuses. That differs from another face the push leaves with no part of the brush, which is dropped and noted. Several faces of one brush push in selection order, each push reading what the last left. A face an earlier push in the run erased refuses.
+
+**Where carve and intersect differ from TrenchBroom.** `carve` cuts the selection, not with it: TrenchBroom's subtract cuts other brushes with the selected one, but here the selected brushes are what gets cut. `intersect` refuses a brush its cutter misses, or only touches, rather than deleting it as TrenchBroom's intersection does: use `remove` for that. A cut acts on the selection only, never on whatever else the cutter crosses. A brush cutter is removed in the same run, from every linked instance it sits in: left in place, it would fill the hole a carve opens. One that cut nothing is removed too, and the run notes it. `carve` splits each brush by the cutter's axial planes first, x then y then z, low before high, so a doorway leaves two full-height jambs and a lintel.
+
+**Linked groups.** A brush made `--into` a linked group, or a reshape inside one, lands in every instance that is an exact translation of the selected one, as the cap `--into group#212` lands in both booths. In each other instance, its new faces take the selected instance's alignment moved with texture lock, as `move` writes it, so TrenchBroom's sync finds the copies alike. An instance turned or mirrored against it refuses the run and names the link.
+
+**The report.** A brush that stays one brush reports as changed. A brush split into several reports its source removed and each piece added, naming its `source`. A cutter brush reports as removed.
+
+Run `leaks` after building, with `--from` inside each room you made, as the last command does for the room.
 
 ## Leaks
 

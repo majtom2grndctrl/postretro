@@ -1,15 +1,19 @@
-//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`. Each opens one
-//! map, resolves its selection once against the file as read, runs its
-//! operations as one transaction, reports every object it changed, and
-//! writes atomically unless `--dry-run`.
+//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, and the geometry
+//! verbs `brush`, `push`, `clip`, `carve`, `intersect`, which make brushes
+//! and reshape them. Each opens one map, resolves its selection once against
+//! the file as read, runs its operations as one transaction, reports every
+//! object it changed, and writes atomically unless `--dry-run`.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod add;
+mod brush;
+mod exact_args;
 mod light;
 #[cfg(test)]
 mod light_tests;
 mod linked;
+mod linked_exact;
 #[cfg(test)]
 mod linked_tests;
 #[cfg(test)]
@@ -23,6 +27,7 @@ mod refs_tests;
 mod remove;
 #[cfg(test)]
 mod remove_tests;
+mod reshape;
 mod session;
 mod set;
 #[cfg(test)]
@@ -48,7 +53,18 @@ pub(crate) use session::record_write;
 pub(super) use session::{Common, Notes, Session};
 
 /// Every edit verb but `merge-brushes`, for dispatch and help.
-pub(crate) const EDIT_VERBS: &[&str] = &["set", "unset", "add", "remove", "move"];
+pub(crate) const EDIT_VERBS: &[&str] = &[
+    "set",
+    "unset",
+    "add",
+    "remove",
+    "move",
+    "brush",
+    "push",
+    "clip",
+    "carve",
+    "intersect",
+];
 
 /// What a run reaches outside the map: where lost-write records live, how
 /// it asks whether TrenchBroom runs, and the `prl-build` `leaks` runs when
@@ -76,6 +92,7 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
+        "brush" | "push" | "clip" | "carve" | "intersect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -84,6 +101,20 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
 pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
     match verb {
         "add" => &["--resolve", "--origin", "--into"],
+        "brush" => &[
+            "--resolve",
+            "--texture",
+            "--grid",
+            "--into",
+            "--rise",
+            "--steps",
+            "--axis",
+            "--sides",
+            "--wall",
+        ],
+        "push" => &["--resolve", "--by", "--grid"],
+        "clip" => &["--resolve", "--keep", "--grid", "--texture"],
+        "carve" | "intersect" => &["--resolve", "--cutter", "--grid", "--texture"],
         _ => &["--resolve"],
     }
 }
@@ -100,6 +131,11 @@ pub(in crate::map::verbs) fn execute(
         "add" => add::add(args, seams),
         "remove" => remove::remove(args, seams),
         "move" => moves::move_(args, seams),
+        "brush" => brush::brush(args, seams),
+        "push" => reshape::push::push(args, seams),
+        "clip" => reshape::cut::clip(args, seams),
+        "carve" => reshape::cut::carve(args, seams),
+        "intersect" => reshape::cut::intersect(args, seams),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
     }
 }

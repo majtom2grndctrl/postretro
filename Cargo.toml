@@ -83,6 +83,13 @@ bytemuck = { version = "1", features = ["derive"] }
 # Map parsing (level compiler)
 shambler = "0.2"
 
+# Exact rational geometry (map tool's geometry verbs): plane coefficients and
+# vertex determinants pass 2^120, past any fixed-width integer.
+num-bigint = "0.4"
+num-integer = "0.1"
+num-rational = { version = "0.4", default-features = false, features = ["std", "num-bigint"] }
+num-traits = "0.2"
+
 # Audio. `default-features = false` drops the decoders the engine never uses
 # (mp3/flac and the rest of kira's default set) from the release binary; we
 # enable only what the asset loader needs: the cpal backend (`DefaultBackend`)

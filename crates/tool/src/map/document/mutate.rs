@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
-use super::{Brush, Document, Entity, Node, NodeId, Part};
+use super::{Brush, Document, Entity, Face, Node, NodeId, Part};
 
 /// Keys TrenchBroom writes after an entity's own, from its tree: a new key
 /// goes before them, where its next save would put it.
@@ -53,6 +53,40 @@ impl Entity {
         self.brushes = survivors;
         self.order = order;
         removed
+    }
+
+    /// Put `pieces` where brush `held` stands, in order, and return the
+    /// brush they replace. The first piece takes the text before it and its
+    /// `// brush N` comment, so a file not numbered 0..n keeps every comment
+    /// as written; the returned (replaced) brush keeps its face lines.
+    pub(crate) fn splice_brush(&mut self, held: usize, mut pieces: Vec<Brush>) -> Brush {
+        let count = pieces.len();
+        if let Some(first) = pieces.first_mut() {
+            first.lead = std::mem::take(&mut self.brushes[held].lead);
+            first.label = self.brushes[held].label.take();
+        }
+        let mut order = Vec::with_capacity(self.order.len() + count);
+        for part in std::mem::take(&mut self.order) {
+            match part {
+                Part::Brush(index) if index == held => {
+                    order.extend((held..held + count).map(Part::Brush));
+                }
+                Part::Brush(index) if index > held => order.push(Part::Brush(index + count - 1)),
+                other => order.push(other),
+            }
+        }
+        self.order = order;
+        let mut removed = self.brushes.splice(held..=held, pieces);
+        let replaced = removed.next().expect("the brush was there");
+        drop(removed);
+        if count == 0 {
+            // No piece takes the text before it: the next node does.
+            match self.brushes.get_mut(held) {
+                Some(next) => next.lead.insert_str(0, &replaced.lead),
+                None => self.tail.insert_str(0, &replaced.lead),
+            }
+        }
+        replaced
     }
 
     /// Append `brush` after the entity's last brush, printed with no text
@@ -169,6 +203,21 @@ impl Document {
         })
     }
 
+    /// A new brush holding `faces`, unlabelled; renumbering labels it
+    /// where the file numbers its brushes.
+    pub(crate) fn new_brush(&mut self, faces: Vec<Face>) -> Brush {
+        let newline = self.newline;
+        Brush {
+            id: self.fresh_id(),
+            label: None,
+            faces,
+            lead: String::new(),
+            open: format!("{{{newline}"),
+            tail: String::new(),
+            close: format!("}}{newline}"),
+        }
+    }
+
     /// A new entity with `properties`, no brushes and nothing printed yet.
     pub(crate) fn new_entity(&mut self, properties: Vec<(String, String)>) -> Entity {
         let newline = self.newline;
@@ -202,5 +251,27 @@ impl Document {
             None => self.trailing.insert_str(0, &entity.lead),
         }
         entity
+    }
+}
+
+impl Brush {
+    /// Give the brush `faces`. Text before each face line stays where it
+    /// was, by position, as the faces under it change; text before a line
+    /// the brush no longer has joins the brush's tail.
+    pub(crate) fn set_faces(&mut self, mut faces: Vec<Face>) {
+        let mut leads: Vec<String> = self
+            .faces
+            .iter_mut()
+            .map(|face| std::mem::take(&mut face.source.lead))
+            .collect();
+        for face in &mut faces {
+            face.source.lead.clear();
+        }
+        let extra: String = leads.drain(faces.len().min(leads.len())..).collect();
+        for (face, lead) in faces.iter_mut().zip(leads) {
+            face.source.lead = lead;
+        }
+        self.tail.insert_str(0, &extra);
+        self.faces = faces;
     }
 }

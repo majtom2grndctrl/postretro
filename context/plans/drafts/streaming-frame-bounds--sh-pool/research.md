@@ -112,7 +112,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | P23 | Compose meets the spread | An animated light recomposes rows every frame of the spread | After the swap the new generation holds the old one's base words, rows and latest composed words |
 | P24 | Session ends mid-spread | Unload, level change, generation reset | New generation dropped whole; none of it sampled; old released with the session |
 | P25 | Synchronous growth | Capture's synchronous path grows a pool | Returns with the swap done and every copy submitted |
-| P26 | Unwritten room and the retired generation | Swap's first frame; the retirement completing | Every layer and buffer range written by a copy or a zeroing slice before the swap, so its first binding submission zeroes nothing; the retired generation dropped off the frame thread |
+| P26 | Unwritten room and the retired generation | Swap's first frame; the retirement completing | Every layer and buffer range written before the swap, by a copy or the upload thread's chunked zeroing, so its first binding submission zeroes nothing; the retired generation dropped off the frame thread |
 
 ## 6. Commitments touched
 
@@ -130,3 +130,4 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 5. **Stagger the hysteresis timer.** No cohort forms; each cluster's departure time changes. Rejected (owner, 2026-12-12): a teleport or fast traversal still forms a cohort.
 6. **Leave growth as is**, since no measured run grew. Rejected (owner, 2026-12-12): E25 grows pools while a second level is held, and a growth's creation and copies grow with the pool.
 7. **Create the generation on the frame thread unless the checkpoint shows creation slow.** Rejected (owner, 2026-12-12), as `lightmap-pool` `research.md` §7 option 8: a large generation is a driver allocation of its own, untimed on either perf target.
+8. **Zero on reuse.** Eviction becomes bookkeeping alone, and the install that reuses a slot zeroes the stale references to it in its own batch, which still meets §4 (Shared storage)'s rule that a freed range is clean before reuse. It would remove eviction staging, milestone 2's worker and the wait for clean room, and shrink the session clear. Costs: a reverse index from slot to probe words; probes that are not resident keep sampling the departed cluster's light until reuse, so misses stop matching the picture; and §4's shared-storage text changes. Raised by the direction review, 2026-12-12; not measured.

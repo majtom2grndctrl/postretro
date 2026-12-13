@@ -102,7 +102,7 @@ No engine fixture reproduces the compaction or grows a pool, so this brief makes
 | P17 | Admission | A drain with a plan out, or a repack or growth spreading | Same admitted items, order and bytes as without |
 | P18 | Growth asked | The drain whose chain failed, then drains until the generation arrives | No texture created and no demand packed on the frame thread; creation runs ahead of queued level-load jobs; pairs count as misses until the swap |
 | P19 | Growth spread | Layer slices on consecutive drains, then the swap | Per-drain layer bound held; draws sample the old generation until the swap drain; every block samples its own texels on both sides; old generation retires after its submitted work |
-| P20 | Unwritten layers and the retired generation | Swap's first frame; the retirement completing | Every layer written by a copy or a zeroing slice before the swap, so its first binding submission zeroes nothing; the retired generation dropped off the frame thread |
+| P20 | Unwritten layers and the retired generation | Swap's first frame; the retirement completing | Every layer written before the swap, by a copy or the upload thread's chunked zeroing, so its first binding submission zeroes nothing; the retired generation dropped off the frame thread |
 
 ## 6. Commitments touched
 
@@ -122,3 +122,4 @@ No engine fixture reproduces the compaction or grows a pool, so this brief makes
 6. **Leave the pool free to change while a plan is out**, dropping stale plans. Never delays an install. Rejected (owner, 2026-12-12): under steady churn, which fast traversal makes, a plan may never land.
 7. **Leave growth as it is**, on the evidence that no measured run grew. Rejected (owner, 2026-12-12): growth is §4's net for demand the bound does not model, E25 leans on it while a second level is held, and its allocation and copy grow with the pool.
 8. **Create the generation on the frame thread unless the checkpoint shows creation slow.** wgpu-core's part is constant, and a small generation fits an existing memory block in microseconds. Rejected (owner, 2026-12-12): a large generation is a driver allocation of its own, untimed on either perf target, and a bottleneck that can be predicted is bounded now.
+9. **A resumable planner time-sliced on the frame thread.** Loses no layouts, unlike option 3, and stays within a per-frame bound. Excluded by the offload decision (owner, 2026-12-12): the work leaves the frame thread rather than spreading across it.

@@ -43,6 +43,7 @@ Blocks the large maps: no retexture or alignment; new faces at scale 1; geometry
 ## Face defaults source
 
 - Reading TrenchBroom's per-user games folder makes output differ per machine: an agent in CI or a cloud sandbox has no TrenchBroom, so it would write `1 1` where the author's machine writes `2 2`. Rejected for that reason.
+- Rejected rival: a game config file kept in the project and linked into TrenchBroom. It is TrenchBroom's native file, but the project's copy drifts from SDK updates to tags and excludes; generating TrenchBroom's config from `postretro.toml` picks those up.
 - No SDK command installs TrenchBroom's game files today. `docs/level_design.md` has authors copy or link `sdk/TrenchBroom/` by hand and edit `searchpath` in the copy; projects with their own config copy the `tags` block by hand.
 - Texture names: TrenchBroom matches them without regard to case, and the compiler lowercases them (`build_pipeline.md` §Texture name resolution). A case variant is the same texture to every reader, so `rename-texture` matches the same way.
 

@@ -83,7 +83,7 @@ No engine fixture reproduces the compaction or grows a pool, so this brief makes
 
 | Id | Scenario | Ordering | Expected |
 |---|---|---|---|
-| P1 | A drain's pair needs a repack | Request drain | No downward pass, packing or copy-order step on the frame thread; model unchanged by the repack |
+| P1 | A drain's pair needs a repack | Request drain | No downward pass, packing, copy-order step or pool copy on the frame thread; model unchanged by the repack |
 | P2 | Pairs wait on a repack | Drains between request and the last slice | Pairs kept, no growth, one miss bucket per drawn block-frame; installed in the drain the last slice lands |
 | P3 | Pool held while a plan is out | An install, eviction, free or growth would reach the pool; or a from-empty reset | Nothing reaches the pool; a reset drops the plan whole, no copy, new plan only if still needed |
 | P4 | Targets change while a plan is out | Target delta before landing, placements unchanged | Plan applies; departed blocks free after; new targets reserve next demand pass |
@@ -123,3 +123,4 @@ No engine fixture reproduces the compaction or grows a pool, so this brief makes
 7. **Leave growth as it is**, on the evidence that no measured run grew. Rejected (owner, 2026-12-12): growth is §4's net for demand the bound does not model, E25 leans on it while a second level is held, and its allocation and copy grow with the pool.
 8. **Create the generation on the frame thread unless the checkpoint shows creation slow.** wgpu-core's part is constant, and a small generation fits an existing memory block in microseconds. Rejected (owner, 2026-12-12): a large generation is a driver allocation of its own, untimed on either perf target, and a bottleneck that can be predicted is bounded now.
 9. **A resumable planner time-sliced on the frame thread.** Loses no layouts, unlike option 3, and stays within a per-frame bound. Excluded by the offload decision (owner, 2026-12-12): the work leaves the frame thread rather than spreading across it.
+10. **Copy the pool for the worker.** A memory copy with no search, but a frame-thread step that grows with the pool, the bounded rule's one exception. Rejected (owner, 2026-12-12): the hold already makes the pool immutable, so the worker reads it in place and the rule keeps no exception.

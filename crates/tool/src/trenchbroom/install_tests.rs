@@ -715,6 +715,26 @@ fn rename_moves_the_install_and_the_game_path() {
     assert!(prefs["Games/B/Path"].is_string(), "{prefs}");
 }
 
+// A former folder's config, hand-edited to a shipped game's name, never
+// costs that game its path.
+#[test]
+fn rename_keeps_the_key_of_a_shipped_game_a_former_config_names() {
+    let fixture = Fixture::new();
+    fixture.manifest("[trenchbroom]\ngame = \"A\"\n");
+    fixture.installed(&[]);
+    fixture.write("tb/games/A/GameConfig.cfg", "{\"name\": \"Quake\"}");
+    let mut prefs = fixture.prefs();
+    prefs["Games/Quake/Path"] = serde_json::json!("/games/quake");
+    fixture.write("tb/Preferences.json", &prefs.to_string());
+    fixture.manifest("[trenchbroom]\ngame = \"B\"\n");
+    fixture.installed(&[]);
+
+    let prefs = fixture.prefs();
+    assert_eq!(prefs["Games/Quake/Path"], "/games/quake", "{prefs}");
+    assert!(prefs.get("Games/A/Path").is_none(), "{prefs}");
+    assert!(prefs["Games/B/Path"].is_string(), "{prefs}");
+}
+
 // Research P9: every refusal for B runs before A or the preferences change.
 #[test]
 fn rename_into_a_refusing_folder_touches_nothing_and_dry_run_lists_the_removals() {

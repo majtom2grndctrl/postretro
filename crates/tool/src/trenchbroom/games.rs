@@ -42,11 +42,24 @@ pub(super) fn shipped_shadowed(game: &str, folder: &str) -> Option<&'static str>
         .map(|(name, _)| *name)
 }
 
-/// `name` with case folded as APFS and NTFS fold it, closer than
-/// `to_lowercase` alone: through upper case, `ſ` folds to `s` and a dotless
-/// `ı` to `i`. Unicode normalization is out of reach.
+/// `name` with case folded one character to one, as a case-insensitive
+/// file system's table does: through upper case, `ſ` folds to `s` and a
+/// dotless `ı` to `i`, while a character whose case maps to several (`ß` to
+/// `SS`) stays itself, since `straße` and `strasse` are two files there.
+/// Unicode normalization is out of reach.
 pub(super) fn fold(name: &str) -> String {
-    name.to_uppercase().to_lowercase()
+    fn single(mut mapped: impl Iterator<Item = char>) -> Option<char> {
+        match (mapped.next(), mapped.next()) {
+            (Some(only), None) => Some(only),
+            _ => None,
+        }
+    }
+    name.chars()
+        .map(|character| {
+            let upper = single(character.to_uppercase()).unwrap_or(character);
+            single(upper.to_lowercase()).unwrap_or(upper)
+        })
+        .collect()
 }
 
 /// Whether two names in one folder name one entry on this host's file
@@ -60,14 +73,14 @@ pub(super) fn same_folder(a: &str, b: &str) -> bool {
 }
 
 /// Whether `name` is a device name Windows reserves, ignoring case, any
-/// extension, and the trailing spaces and dots Windows strips: no file or
-/// folder of that name can exist there.
+/// extension, and the trailing spaces Windows strips: no file or folder of
+/// that name can exist there.
 pub(super) fn windows_reserved(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()
         .unwrap_or(name)
-        .trim_end_matches([' ', '.'])
+        .trim_end_matches(' ')
         .to_ascii_uppercase();
     match stem.as_str() {
         "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
@@ -161,9 +174,11 @@ mod tests {
     }
 
     #[test]
-    fn fold_matches_names_apfs_and_ntfs_hold_as_one() {
+    fn fold_maps_each_character_to_one_and_leaves_expanding_ones() {
         assert_eq!(fold("Po\u{17f}tretro.FGD"), "postretro.fgd");
         assert_eq!(fold("\u{131}nclude"), "include");
+        assert_eq!(fold("Stra\u{df}e.fgd"), "stra\u{df}e.fgd");
+        assert_ne!(fold("stra\u{df}e.fgd"), fold("strasse.fgd"));
     }
 
     #[test]

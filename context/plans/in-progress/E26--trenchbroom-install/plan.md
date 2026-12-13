@@ -20,7 +20,7 @@ read at: 68b5c007
 
 ## AC-to-proof
 
-Tests named `trenchbroom::…` and `manifest::…` are `postretro-cli` unit tests; `tests/trenchbroom_cli.rs` runs the binary. Every install test runs against a temporary `--trenchbroom-dir`. Results from `cargo test -p postretro-cli` at the review-fix commit: 849 unit tests plus every integration target pass; clippy `-D warnings` passes on Linux and on `x86_64-pc-windows-gnu`.
+Tests named `trenchbroom::…` and `manifest::…` are `postretro-cli` unit tests; `tests/trenchbroom_cli.rs` runs the binary. Every install test runs against a temporary `--trenchbroom-dir`. Results at the final review-fix commit: `cargo test -p postretro-cli` runs 855 unit tests plus every integration target, all passing, and `cargo test -p xtask` passes; `cargo fmt --check`, workspace clippy `-D warnings`, clippy `-D warnings` for `x86_64-pc-windows-gnu` (the `#[cfg(windows)]` junction and path code type-check) and `cargo check --release` pass. The full workspace `cargo test --no-fail-fast` passed at preflight (20568 tests) before the review fixes, which touch only `postretro-cli` and `docs/`.
 
 | AC | Proof | Status | Result |
 |---|---|---|---|
@@ -71,4 +71,20 @@ Tests named `trenchbroom::…` and `manifest::…` are `postretro-cli` unit test
 | 3 | `trenchbroom` verb group: args, help, exit codes, `main.rs` help and dispatch | integrating executor | 1 | done: `tests/trenchbroom_cli.rs` |
 | 4 | Install: user folder, folder name, shipped list, config and FGD generation, marker, survey and refusals, step plan, apply with links or copies, preferences, report, dry-run | integrating executor | 1, 2, 3 | done: `trenchbroom::install_tests` (30 tests), module units |
 | 5 | Docs, bundle README, changelog, grep gates | integrating executor | 4 | done: `trenchbroom::docs_tests`, `sdk_dist::readme` README gate |
-| 6 | Preflight, review panel, fixes | integrating executor | 5 | |
+| 6 | Preflight, review panel, fixes | integrating executor | 5 | done: three review rounds, below |
+
+## Review loop
+
+- Round 1, full panel (two tracers, two contract verifiers, adversarial tester on opus; hygiene and drift on sonnet). Acted on:
+  - Docs: the changelog moved FGD classes after `--force`, which replaces `postretro.fgd`; `postretro map` was said to read `face_defaults`; the `--force`, rename and exit-status wording did not match.
+  - Strictness: `[recipe]` suggested `[recipes]`, a spelling the reader refuses.
+  - Install: a case-only definition rename deleted its own new link; a linked game folder was planned through the link; marker order on that path; an interrupted rename kept the former key; copy order broke "up to date"; a failed link could copy through a link; link sources inside the game folder; errors other than not-found read as absent; names the folder, key or marker cannot hold; leftover scratch files; preferences read long before writing; a partial run's report; Windows junction quoting.
+- Round 2, one opus pass on the fix diff (tracer and adversarial lenses). Acted on: case fold as file systems fold; `cmd /D /V:OFF`; a former config's declared name; copies settled before a stop at the preference; device names; the link-source check limited to what the run removes or replaces; `resolved()` canonicalising; five tests strengthened, four added.
+- Round 3, one opus pass on the round-2 diff. Acted on: the fold maps one character to one (`ß` stays itself); a shipped game's or another folder's declared name is never removed.
+- Deliberately left:
+  - Unicode normalization (NFC and NFD name one file on APFS): needs a new dependency.
+  - Case-insensitive mounts on Linux and case-sensitive APFS: case follows the host OS.
+  - No lock against two concurrent runs: copies go through scratch and rename, so neither writes through a link.
+  - An SDK nested in a non-entry subfolder of the game folder: contrived.
+  - Scratch files from a killed run stay: they are litter to the folder check.
+  - Whether TrenchBroom on Windows rewrites `Games/<game>/Path`, and whether `read_link` on a junction equals the canonical target: owner row M2.

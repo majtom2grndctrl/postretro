@@ -94,8 +94,16 @@ pub(super) fn plan(inputs: &Inputs) -> Result<Plan, String> {
             .iter()
             .flat_map(|(_, marker, declares)| std::iter::once(&marker.game).chain(*declares)),
     );
+    // A name a shipped game or a folder not this project's declares is never
+    // this project's to remove, whatever a hand-edited config says.
+    let owned_elsewhere = |name: &String| {
+        games::SHIPPED.iter().any(|(shipped, _)| shipped == name)
+            || others.iter().any(|(_, other)| {
+                other.ours(manifest).is_none() && other.declares.as_ref() == Some(name)
+            })
+    };
     for name in candidates {
-        if name != game && !former_names.contains(name) {
+        if name != game && !former_names.contains(name) && !owned_elsewhere(name) {
             former_names.push(name.clone());
         }
     }

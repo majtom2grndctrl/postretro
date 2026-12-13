@@ -42,25 +42,43 @@ pub(super) fn shipped_shadowed(game: &str, folder: &str) -> Option<&'static str>
         .map(|(name, _)| *name)
 }
 
+/// `name` with case folded as APFS and NTFS fold it, closer than
+/// `to_lowercase` alone: through upper case, `ſ` folds to `s` and a dotless
+/// `ı` to `i`. Unicode normalization is out of reach.
+pub(super) fn fold(name: &str) -> String {
+    name.to_uppercase().to_lowercase()
+}
+
 /// Whether two names in one folder name one entry on this host's file
 /// system: case folds on macOS and Windows, beyond ASCII as theirs do.
 pub(super) fn same_folder(a: &str, b: &str) -> bool {
     if cfg!(any(target_os = "macos", target_os = "windows")) {
-        a.to_lowercase() == b.to_lowercase()
+        fold(a) == fold(b)
     } else {
         a == b
     }
 }
 
-/// Whether `name` is a device name Windows reserves, ignoring case and any
-/// extension: no file or folder of that name can exist there.
+/// Whether `name` is a device name Windows reserves, ignoring case, any
+/// extension, and the trailing spaces and dots Windows strips: no file or
+/// folder of that name can exist there.
 pub(super) fn windows_reserved(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches([' ', '.'])
+        .to_ascii_uppercase();
     match stem.as_str() {
-        "CON" | "PRN" | "AUX" | "NUL" => true,
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
         _ => ["COM", "LPT"].iter().any(|prefix| {
-            stem.strip_prefix(prefix)
-                .is_some_and(|rest| matches!(rest.as_bytes(), [b'1'..=b'9']))
+            stem.strip_prefix(prefix).is_some_and(|rest| {
+                let mut digits = rest.chars();
+                matches!(
+                    (digits.next(), digits.next()),
+                    (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+                )
+            })
         }),
     }
 }
@@ -108,13 +126,44 @@ mod tests {
     }
 
     #[test]
-    fn windows_device_names_are_reserved_in_any_case_and_with_any_extension() {
-        for name in ["CON", "con", "Aux", "nul.fgd", "COM1", "lpt9.txt", "PRN"] {
+    fn windows_device_names_are_reserved_in_any_case_with_any_extension_or_trailing_space() {
+        for name in [
+            "CON",
+            "con",
+            "Aux",
+            "nul.fgd",
+            "COM1",
+            "lpt9.txt",
+            "PRN",
+            "COM0",
+            "lpt0",
+            "COM\u{b9}",
+            "lpt\u{b3}.fgd",
+            "CONIN$",
+            "conout$.txt",
+            "CON .fgd",
+            "nul ",
+            "AUX.",
+        ] {
             assert!(windows_reserved(name), "{name}");
         }
-        for name in ["CONSOLE", "COM0", "COM10", "LPT", "Postretro", "my_con.fgd"] {
+        for name in [
+            "CONSOLE",
+            "COM10",
+            "LPT",
+            "COM\u{2074}",
+            "CONIN",
+            "Postretro",
+            "my_con.fgd",
+        ] {
             assert!(!windows_reserved(name), "{name}");
         }
+    }
+
+    #[test]
+    fn fold_matches_names_apfs_and_ntfs_hold_as_one() {
+        assert_eq!(fold("Po\u{17f}tretro.FGD"), "postretro.fgd");
+        assert_eq!(fold("\u{131}nclude"), "include");
     }
 
     #[test]

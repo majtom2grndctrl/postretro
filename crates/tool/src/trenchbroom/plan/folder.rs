@@ -26,8 +26,8 @@ pub(super) struct Claim {
     pub(super) note: Option<String>,
     /// The folder starts empty this run, so every entry is planned.
     pub(super) fresh: bool,
-    /// The folder, canonical, when it stands as a real folder: the
-    /// install's link targets must lie outside it.
+    /// The folder, canonical, when it stands as a real folder: no link
+    /// source may be, or lie under, one of the install's entries in it.
     pub(super) existing: Option<PathBuf>,
 }
 
@@ -198,7 +198,7 @@ fn survey(game_folder: &Path) -> Result<Folder, String> {
 /// sign that someone installed a game there by hand.
 fn is_litter(name: &str) -> bool {
     matches!(
-        name.to_lowercase().as_str(),
+        games::fold(name).as_str(),
         ".ds_store" | "thumbs.db" | "desktop.ini"
     ) || is_scratch(name)
 }
@@ -251,9 +251,7 @@ pub(super) fn others(games_dir: &Path, current: &str) -> Result<Vec<(PathBuf, Ot
             continue;
         }
         let is_link = fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink());
-        let declares = fs::read_to_string(path.join(CONFIG_FILE))
-            .ok()
-            .and_then(|text| declared_name(&text));
+        let declares = declares(&path);
         let marker = if is_link {
             Found::None
         } else {
@@ -263,6 +261,13 @@ pub(super) fn others(games_dir: &Path, current: &str) -> Result<Vec<(PathBuf, Ot
     }
     others.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(others)
+}
+
+/// The game `folder`'s config declares, if it holds one that reads.
+pub(super) fn declares(folder: &Path) -> Option<String> {
+    fs::read_to_string(folder.join(CONFIG_FILE))
+        .ok()
+        .and_then(|text| declared_name(&text))
 }
 
 /// A game config's `name`. TrenchBroom's own configs are not always JSON

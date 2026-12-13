@@ -118,7 +118,8 @@ impl Linker for SystemLinker {
 /// A junction through `cmd`'s `mklink /J`. `cmd` parses its own command
 /// line, so each path is quoted here, verbatim; a path `cmd` would misread
 /// (a `"`, or a `%` it expands even inside quotes) is an error, and the
-/// entry falls back to a copy.
+/// entry falls back to a copy. `/D` skips any AutoRun command, and `/V:OFF`
+/// keeps delayed expansion from reading a `!` in a path.
 #[cfg(windows)]
 fn junction(target: &Path, link: &Path) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
@@ -136,7 +137,7 @@ fn junction(target: &Path, link: &Path) -> io::Result<()> {
     };
     let command = format!("mklink /J {} {}", quoted(link)?, quoted(target)?);
     let status = std::process::Command::new("cmd")
-        .arg("/C")
+        .args(["/D", "/V:OFF", "/C"])
         .raw_arg(command)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -156,10 +157,14 @@ pub(super) struct Applied {
     pub(super) copies: Vec<PathBuf>,
 }
 
-/// A run that failed partway: the steps before `done` ran.
+/// A run that failed partway: the steps before `done` ran. `done` equal to
+/// the step count means every step ran and recording their outcome in the
+/// marker failed.
 pub(super) struct Stopped {
     pub(super) done: usize,
     pub(super) error: String,
+    /// Entries copied before the stop because a link was refused.
+    pub(super) copies: Vec<PathBuf>,
 }
 
 /// Run `steps` in order. `before_step` runs ahead of each, by index: a
@@ -169,19 +174,42 @@ pub(super) fn apply(
     linker: &dyn Linker,
     before_step: &dyn Fn(usize) -> Result<(), String>,
 ) -> Result<Applied, Stopped> {
-    let mut copies = Vec::new();
+    let mut applied = Applied {
+        written: 0,
+        copies: Vec::new(),
+    };
+    match run_steps(steps, linker, before_step, &mut applied) {
+        Ok(()) => Ok(applied),
+        Err(mut stopped) => {
+            stopped.copies = applied.copies;
+            Err(stopped)
+        }
+    }
+}
+
+fn run_steps(
+    steps: &[Step],
+    linker: &dyn Linker,
+    before_step: &dyn Fn(usize) -> Result<(), String>,
+    applied: &mut Applied,
+) -> Result<(), Stopped> {
     // Each link's outcome, by entry name: a copy or a link. Every marker
     // written records them, and the last one written is rewritten before the
     // preference when a later link's outcome differs from what it recorded.
     let mut outcomes: Vec<(String, bool)> = Vec::new();
     let mut marker: Option<(PathBuf, Marker)> = None;
-    let mut written = 0;
     for (index, step) in steps.iter().enumerate() {
-        let stopped = |error: String| Stopped { done: index, error };
-        before_step(index).map_err(stopped)?;
+        let stopped = |error: String| Stopped {
+            done: index,
+            error,
+            copies: Vec::new(),
+        };
+        // Settled ahead of the stop hook too, so a run stopped at the
+        // preference has recorded every copy it made.
         if matches!(step, Step::Preferences { .. }) {
             settle_marker(&mut marker, &outcomes).map_err(stopped)?;
         }
+        before_step(index).map_err(stopped)?;
         let failed = |error: io::Error| stopped(format!("{}: {error}", step.describe()));
         match step {
             Step::CreateFolder { path } => fs::create_dir_all(path).map_err(failed)?,
@@ -201,7 +229,7 @@ pub(super) fn apply(
                     Ok(()) => false,
                     Err(_) => {
                         copy_into_place(target, path).map_err(failed)?;
-                        copies.push(path.clone());
+                        applied.copies.push(path.clone());
                         true
                     }
                 };
@@ -224,13 +252,13 @@ pub(super) fn apply(
                 write_entry(&current.path, &bytes).map_err(failed)?;
             }
         }
-        written += 1;
+        applied.written += 1;
     }
     settle_marker(&mut marker, &outcomes).map_err(|error| Stopped {
         done: steps.len(),
         error,
-    })?;
-    Ok(Applied { written, copies })
+        copies: Vec::new(),
+    })
 }
 
 /// `marker` with each link's outcome in its copies, kept sorted as `plan`

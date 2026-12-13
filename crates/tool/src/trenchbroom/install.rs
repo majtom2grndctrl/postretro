@@ -106,29 +106,31 @@ pub(super) fn execute(
         let _ = writeln!(stdout, "  {}", step.describe());
     }
     let mut copies: Vec<String> = plan.kept_copies.clone();
+    let mut code = 0;
     let mut stderr = String::new();
     if plan.steps.is_empty() {
         let _ = writeln!(stdout, "Up to date: nothing to write.");
     } else if dry_run {
         let _ = writeln!(stdout, "Dry run: nothing written.");
     } else {
-        let applied = match apply::apply(&plan.steps, seams.linker, seams.before_step) {
-            Ok(applied) => applied,
-            Err(stopped) => return Ok(stopped_partway(stdout, &plan.steps, &stopped)),
-        };
-        copies.extend(applied.copies.iter().map(|path| {
-            path.file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        }));
-        let _ = writeln!(stdout, "Installed: {} writes.", applied.written);
-        if let Some(notice) = notice(seams.detector.detect()) {
-            let _ = writeln!(stderr, "{notice}");
+        match apply::apply(&plan.steps, seams.linker, seams.before_step) {
+            Ok(applied) => {
+                copies.extend(file_names(&applied.copies));
+                let _ = writeln!(stdout, "Installed: {} writes.", applied.written);
+                if let Some(notice) = notice(seams.detector.detect()) {
+                    let _ = writeln!(stderr, "{notice}");
+                }
+            }
+            Err(stopped) => {
+                copies.extend(file_names(&stopped.copies));
+                stderr = stopped_partway(&mut stdout, plan.steps.len(), &stopped);
+                code = 1;
+            }
         }
     }
     if !copies.is_empty() {
-        // True of a copy this run made and of one an earlier run made that
-        // still matches its source.
+        // True of a copy this run made, a run stopped partway included, and
+        // of one an earlier run made that still matches its source.
         let _ = writeln!(
             stdout,
             "Copied, not linked, where the system refused a link. A copy does not follow its \
@@ -139,31 +141,45 @@ pub(super) fn execute(
         }
     }
     Ok(Output {
-        code: 0,
+        code,
         stdout,
         stderr,
     })
 }
 
-/// The output of a run whose steps failed partway: the steps it planned
-/// and how far it got, then the error, exit status 1. The marker went
-/// first, so a run again finishes without --force.
-fn stopped_partway(mut stdout: String, steps: &[apply::Step], stopped: &apply::Stopped) -> Output {
-    let _ = writeln!(
-        stdout,
-        "Stopped partway: {} of {} steps done.",
-        stopped.done,
-        steps.len()
-    );
-    Output {
-        code: 1,
-        stdout,
-        stderr: format!(
-            "postretro trenchbroom install: {}\nRun `postretro trenchbroom install` again to \
-             finish.\n",
-            stopped.error
-        ),
+fn file_names(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// How far a run that failed got, on `stdout`, and the error it returns
+/// for stderr; the run exits 1. The marker went first, so a run again
+/// finishes without --force.
+fn stopped_partway(stdout: &mut String, steps: usize, stopped: &apply::Stopped) -> String {
+    if stopped.done == steps {
+        let _ = writeln!(
+            stdout,
+            "Stopped at the end: all {steps} steps finished, but recording which entries are \
+             copies in the install marker failed."
+        );
+    } else {
+        let _ = writeln!(
+            stdout,
+            "Stopped partway: {} of {steps} steps done.",
+            stopped.done
+        );
     }
+    format!(
+        "postretro trenchbroom install: {}\nRun `postretro trenchbroom install` again to \
+         finish.\n",
+        stopped.error
+    )
 }
 
 /// The line an install that wrote prints while TrenchBroom may be running.
@@ -290,12 +306,13 @@ fn resolve(mut args: Args, working_directory: &Path) -> Result<Inputs, String> {
 
 /// `path` with its links and `..` resolved as far as it exists; a part that
 /// does not exist yet, such as a TrenchBroom folder never created, follows
-/// as written, and a `..` after it steps back over it.
+/// as written, and a `..` after it steps back over it. What exists after
+/// such a step back, a link among it, resolves too.
 fn resolved(path: &Path) -> PathBuf {
     if let Ok(real) = fs::canonicalize(path) {
         return real;
     }
-    match (path.parent(), path.components().next_back()) {
+    let lexical = match (path.parent(), path.components().next_back()) {
         (Some(parent), Some(Component::ParentDir)) => {
             let base = resolved(parent);
             base.parent()
@@ -303,7 +320,8 @@ fn resolved(path: &Path) -> PathBuf {
         }
         (Some(parent), Some(Component::Normal(name))) => resolved(parent).join(name),
         _ => path.to_path_buf(),
-    }
+    };
+    fs::canonicalize(&lexical).unwrap_or(lexical)
 }
 
 #[cfg(test)]
@@ -318,5 +336,16 @@ mod tests {
         assert_eq!(resolved(&root.join("missing/../tb")), root.join("tb"));
         assert_eq!(resolved(&root.join("a/b/../..")), root);
         assert_eq!(resolved(&root.join("new/tb")), root.join("new/tb"));
+        // A link reached after stepping back over a missing part resolves.
+        #[cfg(unix)]
+        {
+            fs::create_dir(root.join("real")).unwrap();
+            std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+            assert_eq!(resolved(&root.join("missing/../link")), root.join("real"));
+            assert_eq!(
+                resolved(&root.join("missing/../link/tb")),
+                root.join("real/tb")
+            );
+        }
     }
 }

@@ -67,35 +67,58 @@ pub(super) fn plan(inputs: &Inputs) -> Result<Plan, String> {
         ));
     }
     let claim = folder::claim(&game_folder, manifest, inputs.force)?;
-    if let Some(existing) = &claim.existing {
-        check_sources_outside(inputs, &wants, existing)?;
-    }
 
     // A rename within this folder: its marker names this project under
     // another game. A rename across folders: another folder's marker does.
-    let renamed_here: Option<String> = claim
-        .prior
-        .as_ref()
-        .filter(|prior| prior.names(manifest) && prior.game != *game)
+    let ours_here = claim.prior.as_ref().filter(|prior| prior.names(manifest));
+    let renamed_here: Option<String> = ours_here
+        .filter(|prior| prior.game != *game)
         .map(|prior| prior.game.clone());
-    let former_folders: Vec<(&PathBuf, &Marker)> = others
+    let former_folders: Vec<(&PathBuf, &Marker, Option<&String>)> = others
         .iter()
         .filter_map(|(path, other)| {
             other
                 .ours(manifest)
                 .filter(|marker| marker.game != *game)
-                .map(|marker| (path, marker))
+                .map(|marker| (path, marker, other.declares.as_ref()))
         })
         .collect();
-    let mut former_names: Vec<String> = renamed_here.iter().cloned().collect();
-    for (_, marker) in &former_folders {
-        if !former_names.contains(&marker.game) {
-            former_names.push(marker.game.clone());
+    // Every name a folder of this project's was installed under, or its
+    // config declares, but `game`: each one's key goes. A config declares a
+    // name its marker does not record yet when a rename stopped between the
+    // preference and the marker's last write.
+    let declared_here = ours_here.and_then(|_| folder::declares(&game_folder));
+    let mut former_names: Vec<String> = Vec::new();
+    let candidates = renamed_here.iter().chain(&declared_here).chain(
+        former_folders
+            .iter()
+            .flat_map(|(_, marker, declares)| std::iter::once(&marker.game).chain(*declares)),
+    );
+    for name in candidates {
+        if name != game && !former_names.contains(name) {
+            former_names.push(name.clone());
         }
     }
 
     let diff = diff_entries(&game_folder, &wants, claim.prior.as_ref(), claim.fresh);
     let wanted_names: Vec<String> = wants.iter().map(|(name, _)| name.clone()).collect();
+
+    // Every path this run removes or replaces, as a canonical folder and an
+    // entry name: no link source may be one or lie under one.
+    let mut replaced: Vec<(PathBuf, &str)> = Vec::new();
+    if let Some(existing) = &claim.existing {
+        for name in wanted_names.iter().chain(&diff.stale) {
+            replaced.push((existing.clone(), name.as_str()));
+        }
+        replaced.push((existing.clone(), MARKER_FILE));
+    }
+    for (folder, marker, _) in &former_folders {
+        let canonical = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+        for entry in marker.removable_entries().chain([MARKER_FILE]) {
+            replaced.push((canonical.clone(), entry));
+        }
+    }
+    check_sources_kept(&wants, &replaced)?;
     // Until the preference is written, a marker keeps the game name the
     // folder recorded, so a run stopped before it still finds the former
     // name's key to remove (research P10).
@@ -117,11 +140,10 @@ pub(super) fn plan(inputs: &Inputs) -> Result<Plan, String> {
     })?;
 
     let marker_path = game_folder.join(MARKER_FILE);
-    let on_disk = claim.prior.as_ref().filter(|prior| prior.names(manifest));
     let mut claimed = wanted_names.clone();
     claimed.extend(diff.stale.iter().cloned());
     let first = marker_for(&claimed, recorded_game);
-    let first_written = on_disk != Some(&first);
+    let first_written = ours_here != Some(&first);
 
     // The marker first, so a run stopped partway leaves a folder the next
     // run knows as its own (research P3).
@@ -174,7 +196,7 @@ pub(super) fn plan(inputs: &Inputs) -> Result<Plan, String> {
             marker: finished,
         });
     }
-    for (folder, marker) in &former_folders {
+    for (folder, marker, _) in &former_folders {
         for entry in marker.removable_entries() {
             steps.push(Step::Remove {
                 path: folder.join(entry),
@@ -265,12 +287,12 @@ fn wanted_entries(inputs: &Inputs) -> Result<Vec<(String, Want)>, String> {
         let mut names: Vec<(String, &String)> = Vec::new();
         for entry in &settings.definitions {
             let name = entry.rsplit('/').next().unwrap_or(entry).to_string();
-            let folded = name.to_lowercase();
+            let folded = games::fold(&name);
             let listed = |what: &str| format!("`{entry}` under `[trenchbroom] definitions` {what}");
             if reserved
                 .iter()
                 .chain(PROFILES.iter())
-                .any(|kept| kept.to_lowercase() == folded)
+                .any(|kept| games::fold(kept) == folded)
             {
                 return Err(listed(&format!(
                     "is named `{name}`, a name the install keeps for its own entry; rename the file"
@@ -287,7 +309,7 @@ fn wanted_entries(inputs: &Inputs) -> Result<Vec<(String, Want)>, String> {
                     "holds a `\"`, which an FGD `@include` cannot quote; rename the file",
                 ));
             }
-            if let Some((_, other)) = names.iter().find(|(seen, _)| seen.to_lowercase() == folded) {
+            if let Some((_, other)) = names.iter().find(|(seen, _)| games::fold(seen) == folded) {
                 if *other == entry {
                     return Err(listed("is listed twice; remove one"));
                 }
@@ -319,34 +341,47 @@ fn wanted_entries(inputs: &Inputs) -> Result<Vec<(String, Want)>, String> {
     Ok(wants)
 }
 
-/// Refuses a link's source, or the SDK's game, lying inside the game folder:
-/// the install replaces the folder's entries, so it would remove the source
-/// and then link to what it removed.
-fn check_sources_outside(
-    inputs: &Inputs,
+/// Refuses a link source that is, or lies under, a path in `replaced` (a
+/// canonical folder and an entry name): the install would remove or replace
+/// it, then link to what it removed. A source elsewhere in a game folder
+/// stays, as everything there but the install's own entries does.
+fn check_sources_kept(
     wants: &[(String, Want)],
-    game_folder: &Path,
+    replaced: &[(PathBuf, &str)],
 ) -> Result<(), String> {
-    let mut sources = vec![inputs.sdk.clone()];
     for (_, want) in wants {
-        if let Want::Link { target, .. } = want {
-            sources.push(fs::canonicalize(target).unwrap_or_else(|_| target.clone()));
+        let Want::Link { target, .. } = want else {
+            continue;
+        };
+        let source = fs::canonicalize(target).unwrap_or_else(|_| target.clone());
+        // The entry's name compares as the file system does; the folder is
+        // canonical, so it reads as `source` spells it.
+        let doomed = replaced.iter().find(|(folder, entry)| {
+            source
+                .strip_prefix(folder)
+                .ok()
+                .and_then(|rest| rest.components().next())
+                .is_some_and(|first| {
+                    games::same_folder(&first.as_os_str().to_string_lossy(), entry)
+                })
+        });
+        if let Some((folder, entry)) = doomed {
+            let entry = folder.join(entry);
+            let place = if source == entry {
+                "is".to_string()
+            } else {
+                format!("lies under {}, which is", entry.display())
+            };
+            return Err(format!(
+                "{}, a source the install links to, {place} one of the install's own entries: \
+                 the install would remove or replace it, then link to what it removed. Move the \
+                 source out of TrenchBroom's games folder (the SDK's game back to \
+                 `sdk/TrenchBroom/` under its install); --force does not override this.",
+                source.display()
+            ));
         }
     }
-    match sources
-        .iter()
-        .find(|source| source.starts_with(game_folder))
-    {
-        Some(inside) => Err(format!(
-            "{} lies inside the game folder {}, whose entries the install replaces: it would \
-             remove the file and then link to it. Move it out of TrenchBroom's games folder (the \
-             SDK's game back to `sdk/TrenchBroom/` under its install); --force does not override \
-             this.",
-            inside.display(),
-            game_folder.display()
-        )),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 /// The steps that bring the folder's entries to `wants`.

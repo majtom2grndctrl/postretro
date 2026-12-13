@@ -2,7 +2,7 @@
 
 Brief · resumable · Epic 25 U3 · reads: `context/lib/boot_sequence.md` §1 (Settling, Loading screen), §3, §4, §8, §9 · `context/lib/rendering_pipeline.md` §2, §4, §12 · `context/plans/large-map-spatial-residency.md` §Residency budget tiers · `context/lib/resource_management.md` §5.3 · `context/lib/build_pipeline.md` §PRL section IDs, §Custom FGD, §Compiler pipeline · `context/lib/entity_model.md` §7c (Life states and corpses), §7e · `context/lib/networking.md` §Slot lifecycle · `context/lib/ui.md` §1.1 · `context/lib/audio.md` §1, §5 · `context/lib/testing_guide.md` §Resource bounds · hub `drafts/E25--map-transitions/` (Direction, D1–D3, D6–D11, U3, AC 10–21, Invariants, U3 pinned orderings) · read at 1f9cf67
 
-**Sequence:** after U1 (`done/level-load-pipeline/`), U2 (`done/E25--landmark-level-change/`) and `done/reflection-probe-streaming/`. U4 and U5 build on it.
+**Sequence:** after U1 (`done/level-load-pipeline/`), U2 (`done/E25--landmark-level-change/`), `done/reflection-probe-streaming/`, and the `streaming-frame-bounds--` briefs (`ready/streaming-frame-bounds--lightmap-pool/`, `drafts/streaming-frame-bounds--sh-pool/`). U4 and U5 build on it.
 
 ## Problem
 Owner-raised; Epic 25's third unit. A seam crossing still unloads the current map behind a loading screen, and `mode` `seamless` reaches no runtime code. Engine limits block a crossing without one. Level streaming state exists once per session and is built at commit, so no level can stream until it is the active one. And two levels' streamed pools at full size would not both fit the memory target: one heavy route alone already nears it (`research.md` §6). That overflow is anticipated, not measured; levels are expected to grow (`index.md` §1.1).
@@ -212,6 +212,7 @@ Added:
 - The generated prefetch distance's figures, by the Prefetch region rule — **delegated**: measured on the reference pairs; reported.
 - Commit-edge Line C mark names and the swap log line's fields — **delegated**.
 - Whether six-face walks fit the host's frame on the street stress map — **delegated**: measured; a dedicated entry only if they do not.
+- How this brief meets `rendering_pipeline.md` §4, Streaming frame bounds: two loads' repack, eviction and growth slices share one per-frame bound; which cap growth and resize copies charge, since resize copies charge the install cap here and growth slices there are uncharged; and how a growth's hold and spread meet the fit guard, since a growth the guard holds keeps the playing level's waiters past the wait ceiling and a spread lengthens the guard's wait. — **blocks build**
 ## Boundary inventory
 
 | Name | Rust | PRL / FGD | TS | Luau |

@@ -119,7 +119,7 @@ No engine fixture reproduces the compaction or grows a pool, so this brief makes
 | P29 | Reports during a growth | Drains between a growth request and its swap | Layers, band headroom and the grew flag read the live generation; the growth warning logs once, at the swap; no refused band block re-requested on layers not yet live |
 | P30 | Growth after a jam | Pairs jam behind a retiring generation or the device limit; it clears; demand unchanged | The growth takes the last failed chain's size, floored at what the pairs need; no demand packed on the frame thread |
 | P31 | Busy worker | A plan requested while the worker or a level load's decode jobs are busy | Picked up ahead of every queued decode or level-load job; a job already running is the most it waits behind. Frames per plan are reported by the manual run |
-| P32 | Result not ready | Production, fixed-count or ready landing | No drain waits on the worker or the upload thread; the result lands at the first drain after it is ready; only the synchronous preload and test harnesses wait |
+| P32 | Result not ready | Production, a plan past its fixed count, or a generation not yet arrived | No drain waits on the worker or the upload thread; the result lands at the first drain after it is ready; only the synchronous preload and test harnesses wait |
 | P33 | Small growth | Live layers fit one slice | Layer copies and the swap land in the drain the generation arrives; the waiting pairs seat in the first drain after, in the room the growth reserved |
 | P34 | Applying a plan | The plan lands; slices on the following drains | Frame-thread model work per drain grows with the slice, not the pool |
 | P35 | Band pairs during a hold | A band pair would be offered while its level's pools are held | Not offered during the hold; offered again in the first drain after the outcome that ends it; no refusal recorded against it |
@@ -138,6 +138,8 @@ No engine fixture reproduces the compaction or grows a pool, so this brief makes
 | P48 | Hold whose own chain failed at the device limit | The chain fails; the growth it needs lies past the limit; the hold ends; demand unchanged | No new plan: P41 holds and the pairs defer |
 | P49 | Landing drain fails | The drain that applies a plan or a failed plan's growth request fails | The plan is kept and applies in the next drain; the hold stays out; the controller owes no target reset |
 | P50 | Plan overruns its count | The worker returns the plan after its fixed drain count has passed | Lands in the first drain after it is ready; the overrun is reported; no drain waits on the worker |
+| P51 | Waiters beside the post-hold delta | First drain after a hold; the delta targets new mandatory blocks with no room; a waiter's half in the pool its plan did not repack holds no reserved room | The delta's target changes and frees apply, then the waiters seat, then room is held for the changed targets; no reservation the delta makes takes a waiter's room |
+| P52 | From-empty reset spread over drains | A mid-level from-empty reset whose frees, entry writes or target applies land over several drains | No entry of the old residency addresses a rect a new pair took, in any submission; after every outcome the targets the renderer applied equal the ones the controller sent; the reset drain's pairs still take any rect (P38) |
 
 ## 6. Commitments touched
 

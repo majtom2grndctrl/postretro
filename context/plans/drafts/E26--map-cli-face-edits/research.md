@@ -6,6 +6,8 @@ Read at 2aed80523, 2026-12-13. Findings that inform the brief without deciding i
 
 Works: light and entity retunes (21 lights in one run, 32 linked sconces in one edit, diffs show only changed lines); simple rooms, doorways and stairs on small maps, still compiling; `leaks` in about 2 s on a large kit map; groups and linked groups survive.
 
+Asked of the next release: face retexture and alignment, a default face scale, rotate and duplicate, wildcards in `label:` lookups, geometry edits across turned prefab copies.
+
 Blocks the large maps: no retexture or alignment; new faces at scale 1; geometry edits refused in turned prefab copies; no rotate, copy or prefab placement (a row of 8 lights took 8 runs); a move rewrites Valve rotation fields and the team's prefab sync flags the instance as hand-edited.
 
 ## Tool today

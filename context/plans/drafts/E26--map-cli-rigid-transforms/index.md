@@ -5,7 +5,7 @@ Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map ed
 **Sequence:** seventh stride of Epic 26, after `E26--map-cli-face-edits`, whose texture-lock transform it consumes. `drafts/map-cli--prefab-map` follows: its `place` builds on `clone`.
 
 ## Problem
-The same 0.3.0 trial (`E26--map-cli-face-edits` §Problem) found two more gaps that keep prefab-heavy maps generated. No verb turns, flips or copies anything: placing a row of eight lights took eight `add` runs, and a turned copy of a fixture cannot be made at all. Geometry verbs refuse inside any linked instance turned or mirrored against the selected one, which covers most kit prefab placements. The tool lacked TrenchBroom's texture-lock rule for rotations; face edits supply it. When done, an agent rotates by quarter turns, mirrors and clones selections, repeating a clone along a step. Geometry verbs land in every exact instance of a link, turned and mirrored alike. Labels with a wildcard point the agent at the form that matches many.
+The same 0.3.0 trial (`E26--map-cli-face-edits` §Problem) found two more gaps that keep prefab-heavy maps generated. No verb turns, flips or copies anything: placing a row of eight lights took eight `add` runs, and a turned copy of a fixture cannot be made at all. Geometry verbs refuse inside any linked instance turned or mirrored against the selected one, which covers most kit prefab placements. The tool lacked TrenchBroom's texture-lock rule for rotations; face edits supply it. When done, an agent rotates by quarter turns, mirrors and clones selections, repeating a clone along a step. Geometry verbs land in every exact instance of a link, turned and mirrored alike. A `label:` term with a wildcard, which the trial asked for, points the agent at the form that matches many.
 
 ## Decisions
 - **Verbs.** `rotate`, `mirror`, `clone`. Each is an edit verb under `build_pipeline.md` §Edit verbs, unchanged. Selections take entities, brushes, groups and whole linked instances, as `move` does.
@@ -18,9 +18,9 @@ The same 0.3.0 trial (`E26--map-cli-face-edits` §Problem) found two more gaps t
 - **Groups and linked instances.** A whole group or instance turns, mirrors or clones as one. Its `_tb_transformation` composes with the motion, as TrenchBroom writes it. A member inside a linked instance turns or mirrors in every instance, in each instance's frame (entity-edits policy). A clone writes fresh `_tb_id`s for every group it copies, unique in the file. Whether a cloned linked instance keeps its link id follows TrenchBroom's own Duplicate (Open questions). The other form is a flag.
 - **Cloned keys are copied verbatim,** as TrenchBroom's duplicate copies them. A `label` or `name` a clone duplicates is listed as a warning; the original's descriptor may fall through to its geometric form, which the report shows as readdressed.
 - **Geometry verbs land in turned and mirrored instances.** The refusal in `exact_counterparts` narrows to instances whose motion is not exact: a linear part outside signed axis permutations, or a translation that does not carry members exactly. A carried face takes the texture-lock transform. The rest of the brush-geometry linked rule is unchanged.
-- **Wildcard labels.** `label:` stays an exact address (`build_pipeline.md` §Read surface: descriptors select exactly one object). A `label:` term holding `*` or `?` refuses and gives `key:label=<glob>`, which already matches labels by glob.
+- **Wildcard labels.** `label:` stays an exact address (`build_pipeline.md` §Read surface: descriptors select exactly one object). A `label:` term holding `*` or `?` that matches no printed descriptor refuses and gives `key:label=<glob>`, which already matches labels by glob. A label spelled with a literal `*` still selects its entity, since descriptors match first.
 - **Layer placement.** TrenchBroom vocabulary, inside the tool crate. No compiler, PRL or FGD change.
-- **Docs.** `docs/map-agent-guide.md` and `--help` gain the verbs, the clone-a-row pattern, and `key:label=<glob>` for many labels.
+- **Docs.** `docs/map-agent-guide.md` and `--help` gain the verbs, the clone-a-row pattern, and `key:label=<glob>` for many labels. The clone-a-row pattern says that cloning a labelled entity stops its label addressing the source, and gives the form that still does.
 - **Non-goals.**
   - Arbitrary angles and turns about horizontal axes (design doc §8).
   - Prefab files, `place`, `update-prefabs`, `extract`, `unlink`: `drafts/map-cli--prefab-map`.
@@ -57,7 +57,7 @@ postretro map set maps/e1m1.map 'key:label=hall_sconce_*' --all light*=0.8
 - [ ] An instance whose motion is not a signed axis permutation, or whose translation is off by 0.00005, refuses and names the link.
 
 **Wildcard labels**
-- [ ] `label:hall_*` refuses and names `key:label=hall_*`; `key:label=hall_*` selects every matching label.
+- [ ] `label:hall_*` refuses and names `key:label=hall_*`; `key:label=hall_*` selects every matching label. An entity labelled `lamp*` still selects by `label:lamp*`.
 
 **Surface**
 - [ ] Every new command in `docs/map-agent-guide.md` runs from a bundle and passes its test; `--help` lists each verb.
@@ -70,6 +70,7 @@ postretro map set maps/e1m1.map 'key:label=hall_sconce_*' --all light*=0.8
 ## Path
 - Seams: the face-edits transform; `merge::linked::Motion` (rigid motion and proof); `verbs::edit::moves` (selection expansion and lock test for a moved object, both places); `edit::facing::turned`; `verbs::edit::linked_exact::Links::exact_counterparts` (the refusal to narrow); `exact` kernel (exact solids under an integer linear map).
 - Shape: one motion-application path that `move`, `rotate`, `mirror` and `clone` share, parameterised by a rigid motion. Rival: a verb-per-transform path copying `move`; rejected, the lock, linked and grid rules would fork.
+- Rival to `--count`: `apply` (design doc §5, §7 step 5), one transaction over many operations, keeping loops in recipes. `--count` stays: design doc §4.2 names it, it is bounded arithmetic, and `apply` covers neither turns nor turned instances. Rows with varied keys or uneven spacing take N runs until `apply` lands.
 - First slice: lift the turned-instance refusal for `push` alone, proving the transform on exact geometry before any new verb.
 - Clone face order: copy face lines in the source's order, then rewrite only carried fields; TrenchBroom reorders on save only when a turn changes which face sorts first.
 

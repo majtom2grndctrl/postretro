@@ -245,7 +245,10 @@ mod tests {
             "{error}"
         );
         assert!(!error.contains("did you mean"), "{error}");
-        assert!(error.contains("`[package]`. It may hold only `name`, `mod`."), "{error}");
+        assert!(
+            error.contains("`[package]`. It may hold only `name`, `mod`."),
+            "{error}"
+        );
     }
 
     #[test]

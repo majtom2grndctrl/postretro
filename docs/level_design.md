@@ -21,7 +21,7 @@ From your own project's repository, give the full path to the install's `bin/pos
 
 Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map, with the Standard or Valve map format. Both UV projections compile and can coexist in one file. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
 
-**Run it again** after you install a newer SDK, and after you change `[trenchbroom]` in `postretro.toml`. A run that would change nothing writes nothing and says so. The entity definitions and editor models are links to their sources, so an FGD you edit reaches TrenchBroom without another run: choose File > Reload Entity Definitions in TrenchBroom. Where your system refuses a link, as Windows does without Developer Mode, the install copies the file instead and lists the copies; a copy goes stale until the next run. `--dry-run` prints every write the run would make and writes nothing.
+**Run it again** after you install a newer SDK, and after you change `[trenchbroom]` in `postretro.toml`. A run that would change nothing writes nothing and says so. The entity definitions and editor models are links to their sources, so an FGD you edit reaches TrenchBroom without another run: choose File > Reload Entity Definitions in TrenchBroom. Where your system refuses a link, as Windows does without Developer Mode, the install copies the file instead and lists the copies. A copy does not follow its source: run the install again after the source changes. `--dry-run` prints every write the run would make and writes nothing.
 
 ```bash
 bin/postretro trenchbroom install --dry-run

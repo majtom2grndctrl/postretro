@@ -42,13 +42,26 @@ pub(super) fn shipped_shadowed(game: &str, folder: &str) -> Option<&'static str>
         .map(|(name, _)| *name)
 }
 
-/// Whether two folder names under `games/` name one folder on this host's
-/// file system: case folds on macOS and Windows.
+/// Whether two names in one folder name one entry on this host's file
+/// system: case folds on macOS and Windows, beyond ASCII as theirs do.
 pub(super) fn same_folder(a: &str, b: &str) -> bool {
     if cfg!(any(target_os = "macos", target_os = "windows")) {
-        a.eq_ignore_ascii_case(b)
+        a.to_lowercase() == b.to_lowercase()
     } else {
         a == b
+    }
+}
+
+/// Whether `name` is a device name Windows reserves, ignoring case and any
+/// extension: no file or folder of that name can exist there.
+pub(super) fn windows_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    match stem.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" => true,
+        _ => ["COM", "LPT"].iter().any(|prefix| {
+            stem.strip_prefix(prefix)
+                .is_some_and(|rest| matches!(rest.as_bytes(), [b'1'..=b'9']))
+        }),
     }
 }
 
@@ -92,6 +105,16 @@ mod tests {
         );
         assert_eq!(shipped_shadowed("quake", "quake"), Some("Quake"));
         assert_eq!(shipped_shadowed("Postretro", "Postretro"), None);
+    }
+
+    #[test]
+    fn windows_device_names_are_reserved_in_any_case_and_with_any_extension() {
+        for name in ["CON", "con", "Aux", "nul.fgd", "COM1", "lpt9.txt", "PRN"] {
+            assert!(windows_reserved(name), "{name}");
+        }
+        for name in ["CONSOLE", "COM0", "COM10", "LPT", "Postretro", "my_con.fgd"] {
+            assert!(!windows_reserved(name), "{name}");
+        }
     }
 
     #[test]

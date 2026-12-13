@@ -7,7 +7,7 @@
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::editor_process::{Detection, Detector, System};
 use crate::engine_trees::{self, INSTALL_ROOT_FLAG};
@@ -34,7 +34,8 @@ pub(super) struct Seams<'a> {
 }
 
 /// Everything one run prints, and its exit status. A refusal is an `Err`
-/// instead, which `main` prints with exit status 1.
+/// instead, which `main` prints with exit status 1; a run stopped partway
+/// is an `Output` with status 1, so the steps it planned still print.
 #[derive(Debug)]
 pub(super) struct Output {
     pub(super) code: i32,
@@ -111,7 +112,10 @@ pub(super) fn execute(
     } else if dry_run {
         let _ = writeln!(stdout, "Dry run: nothing written.");
     } else {
-        let applied = apply::apply(&plan.steps, seams.linker, seams.before_step)?;
+        let applied = match apply::apply(&plan.steps, seams.linker, seams.before_step) {
+            Ok(applied) => applied,
+            Err(stopped) => return Ok(stopped_partway(stdout, &plan.steps, &stopped)),
+        };
         copies.extend(applied.copies.iter().map(|path| {
             path.file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -123,10 +127,12 @@ pub(super) fn execute(
         }
     }
     if !copies.is_empty() {
+        // True of a copy this run made and of one an earlier run made that
+        // still matches its source.
         let _ = writeln!(
             stdout,
-            "Copied, not linked, since the system refused a link; each copy goes stale until \
-             the next run:"
+            "Copied, not linked, where the system refused a link. A copy does not follow its \
+             source: run the install again after the source changes."
         );
         for name in &copies {
             let _ = writeln!(stdout, "  {}", plan.game_folder.join(name).display());
@@ -137,6 +143,27 @@ pub(super) fn execute(
         stdout,
         stderr,
     })
+}
+
+/// The output of a run whose steps failed partway: the steps it planned
+/// and how far it got, then the error, exit status 1. The marker went
+/// first, so a run again finishes without --force.
+fn stopped_partway(mut stdout: String, steps: &[apply::Step], stopped: &apply::Stopped) -> Output {
+    let _ = writeln!(
+        stdout,
+        "Stopped partway: {} of {} steps done.",
+        stopped.done,
+        steps.len()
+    );
+    Output {
+        code: 1,
+        stdout,
+        stderr: format!(
+            "postretro trenchbroom install: {}\nRun `postretro trenchbroom install` again to \
+             finish.\n",
+            stopped.error
+        ),
+    }
 }
 
 /// The line an install that wrote prints while TrenchBroom may be running.
@@ -263,13 +290,33 @@ fn resolve(mut args: Args, working_directory: &Path) -> Result<Inputs, String> {
 
 /// `path` with its links and `..` resolved as far as it exists; a part that
 /// does not exist yet, such as a TrenchBroom folder never created, follows
-/// as written.
+/// as written, and a `..` after it steps back over it.
 fn resolved(path: &Path) -> PathBuf {
     if let Ok(real) = fs::canonicalize(path) {
         return real;
     }
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => resolved(parent).join(name),
+    match (path.parent(), path.components().next_back()) {
+        (Some(parent), Some(Component::ParentDir)) => {
+            let base = resolved(parent);
+            base.parent()
+                .map_or_else(|| base.clone(), Path::to_path_buf)
+        }
+        (Some(parent), Some(Component::Normal(name))) => resolved(parent).join(name),
         _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolved_steps_back_over_a_folder_not_there_yet() {
+        let temp = tempfile::tempdir().expect("temporary folder");
+        let root = fs::canonicalize(temp.path()).unwrap();
+        assert_eq!(resolved(&root.join("missing/..")), root);
+        assert_eq!(resolved(&root.join("missing/../tb")), root.join("tb"));
+        assert_eq!(resolved(&root.join("a/b/../..")), root);
+        assert_eq!(resolved(&root.join("new/tb")), root.join("new/tb"));
     }
 }

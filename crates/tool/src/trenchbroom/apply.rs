@@ -9,14 +9,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::marker::Marker;
-use super::preferences::path_key;
+use super::preferences::{self, path_key};
 
 pub(super) enum Step {
     CreateFolder {
         path: PathBuf,
     },
-    /// The install marker, written before the folder's other entries and
-    /// again once the entries have settled.
+    /// The install marker: written before the folder's other entries, again
+    /// once the entries have settled, and, after a rename within the folder,
+    /// once more after the preference, recording the new name.
     Marker {
         path: PathBuf,
         marker: Marker,
@@ -36,9 +37,12 @@ pub(super) enum Step {
     Remove {
         path: PathBuf,
     },
+    /// `game`'s path set and each `removed` name's key gone. The file is
+    /// read again when the step runs, so a write TrenchBroom made since the
+    /// plan is kept; `path` is where the plan found it.
     Preferences {
+        user_folder: PathBuf,
         path: PathBuf,
-        bytes: Vec<u8>,
         game: String,
         content: String,
         removed: Vec<String>,
@@ -111,14 +115,29 @@ impl Linker for SystemLinker {
     }
 }
 
+/// A junction through `cmd`'s `mklink /J`. `cmd` parses its own command
+/// line, so each path is quoted here, verbatim; a path `cmd` would misread
+/// (a `"`, or a `%` it expands even inside quotes) is an error, and the
+/// entry falls back to a copy.
 #[cfg(windows)]
 fn junction(target: &Path, link: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+
+    let quoted = |path: &Path| -> io::Result<String> {
+        let text = path
+            .to_str()
+            .ok_or_else(|| io::Error::other("a path that is not Unicode"))?;
+        // The plain form of a canonical path, as a user would type it.
+        let text = super::plan::without_verbatim_prefix(text);
+        if text.contains(['"', '%']) {
+            return Err(io::Error::other("a path cmd cannot quote"));
+        }
+        Ok(format!("\"{text}\""))
+    };
+    let command = format!("mklink /J {} {}", quoted(link)?, quoted(target)?);
     let status = std::process::Command::new("cmd")
         .arg("/C")
-        .arg("mklink")
-        .arg("/J")
-        .arg(link)
-        .arg(target)
+        .raw_arg(command)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()?;
@@ -130,9 +149,17 @@ fn junction(target: &Path, link: &Path) -> io::Result<()> {
 }
 
 pub(super) struct Applied {
+    /// Steps that wrote: all of them, less a preference step that found
+    /// the file already as wanted.
     pub(super) written: usize,
     /// Entries copied because a link was refused.
     pub(super) copies: Vec<PathBuf>,
+}
+
+/// A run that failed partway: the steps before `done` ran.
+pub(super) struct Stopped {
+    pub(super) done: usize,
+    pub(super) error: String,
 }
 
 /// Run `steps` in order. `before_step` runs ahead of each, by index: a
@@ -141,7 +168,7 @@ pub(super) fn apply(
     steps: &[Step],
     linker: &dyn Linker,
     before_step: &dyn Fn(usize) -> Result<(), String>,
-) -> Result<Applied, String> {
+) -> Result<Applied, Stopped> {
     let mut copies = Vec::new();
     // Each link's outcome, by entry name: a copy or a link. Every marker
     // written records them, and the last one written is rewritten before the
@@ -150,11 +177,12 @@ pub(super) fn apply(
     let mut marker: Option<(PathBuf, Marker)> = None;
     let mut written = 0;
     for (index, step) in steps.iter().enumerate() {
-        before_step(index)?;
+        let stopped = |error: String| Stopped { done: index, error };
+        before_step(index).map_err(stopped)?;
         if matches!(step, Step::Preferences { .. }) {
-            settle_marker(&mut marker, &outcomes)?;
+            settle_marker(&mut marker, &outcomes).map_err(stopped)?;
         }
-        let failed = |error: io::Error| format!("{}: {error}", step.describe());
+        let failed = |error: io::Error| stopped(format!("{}: {error}", step.describe()));
         match step {
             Step::CreateFolder { path } => fs::create_dir_all(path).map_err(failed)?,
             Step::Marker {
@@ -162,18 +190,17 @@ pub(super) fn apply(
                 marker: wanted,
             } => {
                 let recorded = with_outcomes(wanted, &outcomes);
-                write_entry(path, &recorded.to_bytes()?).map_err(failed)?;
+                let bytes = recorded.to_bytes().map_err(stopped)?;
+                write_entry(path, &bytes).map_err(failed)?;
                 marker = Some((path.clone(), recorded));
             }
-            Step::Write { path, bytes } | Step::Preferences { path, bytes, .. } => {
-                write_entry(path, bytes).map_err(failed)?;
-            }
+            Step::Write { path, bytes } => write_entry(path, bytes).map_err(failed)?,
             Step::Link { path, target, dir } => {
                 remove_entry(path).map_err(failed)?;
                 let copied = match linker.link(target, path, *dir) {
                     Ok(()) => false,
                     Err(_) => {
-                        copy_tree(target, path).map_err(failed)?;
+                        copy_into_place(target, path).map_err(failed)?;
                         copies.push(path.clone());
                         true
                     }
@@ -181,14 +208,33 @@ pub(super) fn apply(
                 outcomes.push((file_name(path), copied));
             }
             Step::Remove { path } => remove_entry(path).map_err(failed)?,
+            Step::Preferences {
+                user_folder,
+                game,
+                content,
+                removed,
+                ..
+            } => {
+                let current = preferences::read(user_folder)
+                    .map_err(|error| stopped(format!("{}: {error}", step.describe())))?;
+                // Already as wanted: TrenchBroom, or another run, wrote it.
+                let Some(bytes) = current.updated(game, content, removed) else {
+                    continue;
+                };
+                write_entry(&current.path, &bytes).map_err(failed)?;
+            }
         }
         written += 1;
     }
-    settle_marker(&mut marker, &outcomes)?;
+    settle_marker(&mut marker, &outcomes).map_err(|error| Stopped {
+        done: steps.len(),
+        error,
+    })?;
     Ok(Applied { written, copies })
 }
 
-/// `marker` with each link's outcome in its copies.
+/// `marker` with each link's outcome in its copies, kept sorted as `plan`
+/// keeps them, so a run that changes nothing compares equal.
 fn with_outcomes(marker: &Marker, outcomes: &[(String, bool)]) -> Marker {
     let mut recorded = marker.clone();
     for (name, copied) in outcomes {
@@ -197,6 +243,8 @@ fn with_outcomes(marker: &Marker, outcomes: &[(String, bool)]) -> Marker {
             recorded.copies.push(name.clone());
         }
     }
+    recorded.copies.sort();
+    recorded.copies.dedup();
     recorded
 }
 
@@ -222,8 +270,34 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Marks a scratch name: `.<entry>.postretro-<pid>.tmp`.
+const SCRATCH_TAG: &str = ".postretro-";
+
+/// The scratch path an entry is built at before it is renamed into place:
+/// hidden, beside the entry, and named for this process, so two runs never
+/// share one.
+fn scratch_path(path: &Path) -> PathBuf {
+    path.with_file_name(format!(
+        ".{}{SCRATCH_TAG}{}.tmp",
+        file_name(path),
+        std::process::id()
+    ))
+}
+
+/// Whether `name` is a scratch name some run of the install left behind.
+pub(super) fn is_scratch(name: &str) -> bool {
+    name.starts_with('.')
+        && name
+            .strip_suffix(".tmp")
+            .and_then(|rest| rest.rsplit_once(SCRATCH_TAG))
+            .is_some_and(|(_, pid)| {
+                !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit())
+            })
+}
+
 /// Write `bytes` at `path` whole: through a scratch file renamed into place,
-/// after removing whatever link or folder stood there.
+/// after removing whatever link or folder stood there. A failed write leaves
+/// no scratch file behind.
 fn write_entry(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -231,11 +305,27 @@ fn write_entry(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink() || meta.is_dir()) {
         remove_entry(path)?;
     }
-    let scratch = path.with_file_name(format!(".{}.{}.tmp", file_name(path), std::process::id()));
-    fs::write(&scratch, bytes)?;
-    fs::rename(&scratch, path).inspect_err(|_| {
+    let scratch = scratch_path(path);
+    let result = fs::write(&scratch, bytes).and_then(|()| fs::rename(&scratch, path));
+    if result.is_err() {
         let _ = fs::remove_file(&scratch);
-    })
+    }
+    result
+}
+
+/// Copy `source` to `path` as a link's fallback: into a scratch path, then
+/// renamed into place, so the copy never follows a link that appeared at
+/// `path` meanwhile, as another run's might, into its target.
+fn copy_into_place(source: &Path, path: &Path) -> io::Result<()> {
+    let scratch = scratch_path(path);
+    remove_entry(&scratch)?;
+    let result = copy_tree(source, &scratch)
+        .and_then(|()| remove_entry(path))
+        .and_then(|()| fs::rename(&scratch, path));
+    if result.is_err() {
+        let _ = remove_entry(&scratch);
+    }
+    result
 }
 
 /// Remove what stands at `path`: a link as a link, never walking into its
@@ -302,5 +392,24 @@ pub(super) fn same_tree(source: &Path, copy: &Path) -> bool {
     } else {
         copy.is_file()
             && matches!((fs::read(source), fs::read(copy)), (Ok(left), Ok(right)) if left == right)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_names_are_known_as_scratch_and_entries_are_not() {
+        let scratch = scratch_path(Path::new("/tb/games/Postretro/GameConfig.cfg"));
+        assert!(is_scratch(&file_name(&scratch)), "{}", scratch.display());
+        for entry in [
+            "GameConfig.cfg",
+            ".tmp",
+            ".a.postretro-x.tmp",
+            "a.postretro-12.tmp",
+        ] {
+            assert!(!is_scratch(entry), "{entry}");
+        }
     }
 }

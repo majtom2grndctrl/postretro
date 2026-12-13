@@ -3,7 +3,6 @@
 //!
 //! See: context/lib/build_pipeline.md §The project marker
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -183,6 +182,51 @@ fn link_target(path: &Path) -> PathBuf {
 
 fn config(folder: &Path) -> serde_json::Value {
     serde_json::from_slice(&fs::read(folder.join("GameConfig.cfg")).unwrap()).unwrap()
+}
+
+/// The step lines a run printed, each continuation line dropped.
+fn step_lines(stdout: &str) -> Vec<&str> {
+    stdout
+        .lines()
+        .take_while(|line| {
+            !["Up to date", "Dry run", "Installed", "Stopped"]
+                .iter()
+                .any(|end| line.starts_with(end))
+        })
+        .filter(|line| line.starts_with("  ") && !line.starts_with("       "))
+        .collect()
+}
+
+/// The index of the first step whose line starts with `verb`.
+fn step_index(stdout: &str, verb: &str) -> usize {
+    step_lines(stdout)
+        .iter()
+        .position(|line| line.trim_start().starts_with(verb))
+        .unwrap_or_else(|| panic!("no `{verb}` step\n{stdout}"))
+}
+
+/// A `before_step` that stops the run ahead of step `at`.
+fn stop_at(at: usize) -> impl Fn(usize) -> Result<(), String> {
+    move |index| {
+        if index == at {
+            Err("stopped".to_string())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The paths listed under the report's copies heading, sorted.
+fn listed_copies(stdout: &str) -> Vec<String> {
+    let mut copies: Vec<String> = stdout
+        .lines()
+        .skip_while(|line| !line.starts_with("Copied, not linked"))
+        .skip(1)
+        .take_while(|line| line.starts_with("  "))
+        .map(|line| line.trim().to_string())
+        .collect();
+    copies.sort();
+    copies
 }
 
 const EVERY_KEY: &str = "[trenchbroom]\ngame = \"My Game\"\ndefinitions = [\"tools/my_game.fgd\"]\n\
@@ -771,31 +815,27 @@ fn one_project_by_three_paths_is_one_project() {
     );
 }
 
-// Research P3: the marker first, the preference last.
+// Research P3: the marker first, the preference after every entry.
 #[test]
 fn stopped_run_completes_without_force_and_leaves_preferences_alone() {
     let fixture = with_every_key();
     fixture.write("tb/Preferences.json", "{\"Games/Quake/Path\": \"/quake\"}");
     let prefs_before = fs::read(fixture.user().join("Preferences.json")).unwrap();
-    let ran = Cell::new(0);
-    let stop_after_two = |index: usize| {
-        ran.set(index);
-        if index == 2 {
-            Err("stopped".to_string())
-        } else {
-            Ok(())
-        }
-    };
-    let error = fixture
-        .run_with(
-            &[],
-            &fixture.project(),
-            &SystemLinker,
-            &Quiet,
-            &stop_after_two,
-        )
-        .unwrap_err();
-    assert_eq!(error, "stopped");
+    let stopped = fixture
+        .run_with(&[], &fixture.project(), &SystemLinker, &Quiet, &stop_at(2))
+        .expect("reports the stop");
+    assert_eq!(stopped.code, 1, "{stopped:?}");
+    assert!(
+        stopped.stdout.contains("Stopped partway: 2 of "),
+        "{}",
+        stopped.stdout
+    );
+    assert!(stopped.stderr.contains("stopped"), "{}", stopped.stderr);
+    assert!(
+        stopped.stderr.contains("again to finish"),
+        "{}",
+        stopped.stderr
+    );
     assert!(fixture.games("MyGame").join(MARKER_FILE).is_file());
     assert_eq!(
         fs::read(fixture.user().join("Preferences.json")).unwrap(),
@@ -808,26 +848,66 @@ fn stopped_run_completes_without_force_and_leaves_preferences_alone() {
     // A stop just before the preference: every entry written, the file as it was.
     let fresh = with_every_key();
     fresh.write("tb/Preferences.json", "{\"Games/Quake/Path\": \"/quake\"}");
-    let planned = fresh
-        .installed(&["--dry-run"])
-        .stdout
-        .lines()
-        .filter(|line| line.starts_with("  ") && !line.starts_with("       "))
-        .count();
-    let before_prefs = |index: usize| {
-        if index + 1 == planned {
-            Err("stopped".to_string())
-        } else {
-            Ok(())
-        }
-    };
-    fresh
-        .run_with(&[], &fresh.project(), &SystemLinker, &Quiet, &before_prefs)
-        .unwrap_err();
+    let at = step_index(&fresh.installed(&["--dry-run"]).stdout, "set ");
+    let stopped = fresh
+        .run_with(&[], &fresh.project(), &SystemLinker, &Quiet, &stop_at(at))
+        .expect("reports the stop");
+    assert_eq!(stopped.code, 1, "{stopped:?}");
     assert_eq!(
         fs::read(fresh.user().join("Preferences.json")).unwrap(),
         prefs_before
     );
+}
+
+// Research P10: a rename within one folder stopped before the preference.
+// The marker still records the former name, so the next run removes its key.
+#[test]
+fn rename_within_one_folder_stopped_at_the_preference_finishes_next_run() {
+    let fixture = Fixture::new();
+    fixture.manifest("[trenchbroom]\ngame = \"My Game\"\n");
+    fixture.installed(&[]);
+    fixture.manifest("[trenchbroom]\ngame = \"MyGame\"\n");
+    let at = step_index(&fixture.installed(&["--dry-run"]).stdout, "set ");
+    let stopped = fixture
+        .run_with(&[], &fixture.project(), &SystemLinker, &Quiet, &stop_at(at))
+        .expect("reports the stop");
+    assert_eq!(stopped.code, 1, "{stopped:?}");
+    assert_eq!(fixture.marker("MyGame").game, "My Game");
+    assert!(fixture.prefs()["Games/My Game/Path"].is_string());
+
+    let output = fixture.installed(&[]);
+    assert!(output.stdout.contains("Installed"), "{}", output.stdout);
+    let prefs = fixture.prefs();
+    assert!(prefs.get("Games/My Game/Path").is_none(), "{prefs}");
+    assert!(prefs["Games/MyGame/Path"].is_string(), "{prefs}");
+    assert_eq!(fixture.marker("MyGame").game, "MyGame");
+    let again = fixture.installed(&[]);
+    assert!(again.stdout.contains("Up to date"), "{}", again.stdout);
+}
+
+// Research P9 and P10: a rename across folders stopped before the
+// preference keeps the former folder's marker, so the next run finds it.
+#[test]
+fn rename_across_folders_stopped_at_the_preference_finishes_next_run() {
+    let fixture = Fixture::new();
+    fixture.manifest("[trenchbroom]\ngame = \"A\"\n");
+    fixture.installed(&[]);
+    fixture.manifest("[trenchbroom]\ngame = \"B\"\n");
+    let at = step_index(&fixture.installed(&["--dry-run"]).stdout, "set ");
+    let stopped = fixture
+        .run_with(&[], &fixture.project(), &SystemLinker, &Quiet, &stop_at(at))
+        .expect("reports the stop");
+    assert_eq!(stopped.code, 1, "{stopped:?}");
+    assert_eq!(fixture.marker("A").game, "A");
+    assert!(fixture.prefs()["Games/A/Path"].is_string());
+
+    let output = fixture.installed(&[]);
+    assert!(output.stdout.contains("Installed"), "{}", output.stdout);
+    let prefs = fixture.prefs();
+    assert!(prefs.get("Games/A/Path").is_none(), "{prefs}");
+    assert!(prefs["Games/B/Path"].is_string(), "{prefs}");
+    let left: Vec<PathBuf> = snapshot(&fixture.games("A")).into_keys().collect();
+    assert_eq!(left, [PathBuf::new()], "folder A keeps none of the install");
 }
 
 // Research P4: every refusal check runs before the plan prints.
@@ -912,6 +992,28 @@ fn reserved_duplicate_or_missing_definitions_refuse_naming_the_entry() {
             "`b/x.fgd`",
         ),
         ("[\"tools/missing.fgd\"]", &[][..], "`tools/missing.fgd`"),
+        (
+            "[\"tools/assets\"]",
+            &["tools/assets"][..],
+            "`tools/assets` under `[trenchbroom] definitions` is named `assets`, a name the \
+             install keeps",
+        ),
+        (
+            "[\"tools/Postretro.FGD\"]",
+            &["tools/Postretro.FGD"][..],
+            "a name the install keeps",
+        ),
+        (
+            "[\"a/x.fgd\", \"a/x.fgd\"]",
+            &["a/x.fgd"][..],
+            "`a/x.fgd` under `[trenchbroom] definitions` is listed twice",
+        ),
+        // Never written: Windows could not hold the file the row needs.
+        (
+            "[\"tools/aux.fgd\"]",
+            &[][..],
+            "device name Windows reserves",
+        ),
     ] {
         let fixture = Fixture::new();
         fixture.manifest(&format!("[trenchbroom]\ndefinitions = {definitions}\n"));
@@ -922,6 +1024,94 @@ fn reserved_duplicate_or_missing_definitions_refuse_naming_the_entry() {
         assert!(error.contains(named), "{definitions}: {error}");
         assert!(!fixture.user().exists(), "{definitions}");
     }
+}
+
+// A `games` the install cannot list is no empty one: it refuses, as
+// `--dry-run` does, and writes nothing.
+#[test]
+fn games_that_is_a_file_refuses_and_dry_run_refuses_alike() {
+    let fixture = Fixture::new();
+    fixture.write("tb/games", "not a folder\n");
+    let before = snapshot(&fixture.user());
+    let error = fixture.run(&[]).unwrap_err();
+    assert!(
+        error.contains(&fixture.user().join("games").display().to_string()),
+        "{error}"
+    );
+    assert!(error.contains("--trenchbroom-dir"), "{error}");
+    assert_eq!(fixture.run(&["--dry-run"]).unwrap_err(), error);
+    assert_eq!(snapshot(&fixture.user()), before);
+}
+
+#[test]
+fn folder_holding_only_os_litter_installs_without_force() {
+    let fixture = Fixture::new();
+    fixture.write("tb/games/Postretro/.DS_Store", "litter");
+    fixture.installed(&[]);
+    assert_eq!(fixture.marker("Postretro").game, "Postretro");
+}
+
+// A source the install would replace with a link to itself refuses, even
+// under --force: the SDK's game moved into the game folder and linked back,
+// or a project FGD linking into the game folder.
+#[cfg(unix)]
+#[test]
+fn link_sources_inside_the_game_folder_refuse_even_under_force() {
+    let moved = Fixture::new();
+    fs::create_dir_all(moved.user().join("games")).unwrap();
+    fs::rename(moved.sdk(), moved.games("Postretro")).unwrap();
+    std::os::unix::fs::symlink(moved.games("Postretro"), moved.sdk()).unwrap();
+    let before = snapshot(&moved.user());
+    let error = moved.run(&["--force"]).unwrap_err();
+    assert!(error.contains("lies inside the game folder"), "{error}");
+    assert!(
+        error.contains(&moved.games("Postretro").display().to_string()),
+        "{error}"
+    );
+    assert_eq!(snapshot(&moved.user()), before);
+
+    let linked = Fixture::new();
+    linked.write("tb/games/Postretro/my.fgd", "// the only copy\n");
+    fs::create_dir_all(linked.project().join("tools")).unwrap();
+    std::os::unix::fs::symlink(
+        linked.games("Postretro").join("my.fgd"),
+        linked.project().join("tools/my.fgd"),
+    )
+    .unwrap();
+    linked.manifest("[trenchbroom]\ndefinitions = [\"tools/my.fgd\"]\n");
+    let before = snapshot(&linked.user());
+    let error = linked.run(&["--force"]).unwrap_err();
+    assert!(
+        error.contains(
+            &linked
+                .games("Postretro")
+                .join("my.fgd")
+                .display()
+                .to_string()
+        ),
+        "{error}"
+    );
+    assert_eq!(snapshot(&linked.user()), before);
+}
+
+// A project path TOML cannot record refuses before the first write, not
+// after the folder is made.
+#[cfg(target_os = "linux")]
+#[test]
+fn project_path_the_marker_cannot_record_refuses_before_any_write() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let fixture = Fixture::new();
+    let project = fixture.root.join(std::ffi::OsStr::from_bytes(b"g\xffame"));
+    fs::create_dir_all(project.join("content/base")).unwrap();
+    fs::write(
+        project.join("postretro.toml"),
+        "[package]\nname = \"game\"\nmod = \"base\"\n",
+    )
+    .unwrap();
+    let result = fixture.run_with(&[], &project, &SystemLinker, &Quiet, &|_| Ok(()));
+    assert!(result.is_err(), "{result:?}");
+    assert!(!fixture.user().exists());
 }
 
 #[test]
@@ -937,13 +1127,22 @@ fn install_root_without_the_sdk_config_refuses_and_writes_nothing() {
     assert!(!fixture.user().exists());
 }
 
-#[test]
-fn failed_links_copy_and_the_report_lists_the_copies() {
-    let fixture = with_every_key();
+/// A run whose every link is refused, as Windows without symlink rights
+/// refuses them.
+fn run_without_links(fixture: &Fixture) -> Output {
     let output = fixture
         .run_with(&[], &fixture.project(), &NoLinks, &Quiet, &|_| Ok(()))
         .expect("installs");
+    assert_eq!(output.code, 0, "{output:?}");
+    output
+}
+
+#[test]
+fn failed_links_copy_and_the_report_lists_the_copies() {
+    let fixture = with_every_key();
+    let output = run_without_links(&fixture);
     let folder = fixture.games("MyGame");
+    let mut expected = Vec::new();
     for name in ["postretro-sdk.fgd", "my_game.fgd", "assets"] {
         let entry = folder.join(name);
         assert!(
@@ -953,14 +1152,14 @@ fn failed_links_copy_and_the_report_lists_the_copies() {
                 .is_symlink(),
             "{name}"
         );
-        assert!(
-            output.stdout.contains(&entry.display().to_string()),
-            "{name}\n{}",
-            output.stdout
-        );
+        expected.push(entry.display().to_string());
     }
+    expected.sort();
+    assert_eq!(listed_copies(&output.stdout), expected, "{}", output.stdout);
     assert!(
-        output.stdout.contains("goes stale until the next run"),
+        output
+            .stdout
+            .contains("run the install again after the source changes"),
         "{}",
         output.stdout
     );
@@ -968,17 +1167,96 @@ fn failed_links_copy_and_the_report_lists_the_copies() {
         fs::read_to_string(folder.join("assets/models/editor/fog_lamp.obj")).unwrap(),
         "o lamp\n"
     );
-    let mut copies = fixture.marker("MyGame").copies;
-    copies.sort();
-    assert_eq!(copies, ["assets", "my_game.fgd", "postretro-sdk.fgd"]);
+    assert_eq!(
+        fixture.marker("MyGame").copies,
+        ["assets", "my_game.fgd", "postretro-sdk.fgd"]
+    );
 
-    // Where links stay refused, a second run with current copies writes nothing.
+    // Where links stay refused, a second run with current copies writes
+    // nothing, and still lists the copies it keeps.
     let before = snapshot(&fixture.user());
-    let again = fixture
-        .run_with(&[], &fixture.project(), &NoLinks, &Quiet, &|_| Ok(()))
-        .expect("runs");
+    let again = run_without_links(&fixture);
     assert!(again.stdout.contains("Up to date"), "{}", again.stdout);
+    assert_eq!(listed_copies(&again.stdout), expected, "{}", again.stdout);
     assert_eq!(snapshot(&fixture.user()), before);
+}
+
+// The marker records copies in one order whichever run copied them, so a
+// run after a re-copy changes nothing.
+#[test]
+fn a_recopied_source_leaves_the_next_run_up_to_date() {
+    let fixture = with_every_key();
+    run_without_links(&fixture);
+    fixture.write(
+        "install/sdk/TrenchBroom/postretro.fgd",
+        "// newer classes\n",
+    );
+    run_without_links(&fixture);
+    assert_eq!(
+        fs::read_to_string(fixture.games("MyGame").join("postretro-sdk.fgd")).unwrap(),
+        "// newer classes\n"
+    );
+    let before = snapshot(&fixture.user());
+    let again = run_without_links(&fixture);
+    assert!(again.stdout.contains("Up to date"), "{}", again.stdout);
+    assert!(step_lines(&again.stdout).is_empty(), "{}", again.stdout);
+    assert_eq!(snapshot(&fixture.user()), before);
+}
+
+#[test]
+fn dropped_definitions_go_and_the_marker_records_what_stays() {
+    let fixture = with_every_key();
+    run_without_links(&fixture);
+    let project_before = snapshot(&fixture.project().join("tools"));
+    fixture.manifest(&EVERY_KEY.replace("definitions = [\"tools/my_game.fgd\"]\n", ""));
+    let output = run_without_links(&fixture);
+    let folder = fixture.games("MyGame");
+    for gone in ["my_game.fgd", "postretro-sdk.fgd"] {
+        assert!(
+            fs::symlink_metadata(folder.join(gone)).is_err(),
+            "{gone}\n{}",
+            output.stdout
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(folder.join("postretro.fgd")).unwrap(),
+        SDK_FGD,
+        "a copy of the SDK's FGD"
+    );
+    let marker = fixture.marker("MyGame");
+    assert_eq!(
+        marker.entries,
+        ["GameConfig.cfg", "postretro.fgd", "assets"]
+    );
+    assert_eq!(marker.copies, ["assets", "postretro.fgd"]);
+    assert_eq!(snapshot(&fixture.project().join("tools")), project_before);
+    let again = run_without_links(&fixture);
+    assert!(again.stdout.contains("Up to date"), "{}", again.stdout);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_becomes_a_link_once_the_system_allows_one_and_its_source_changes() {
+    let fixture = Fixture::new();
+    run_without_links(&fixture);
+    fixture.write(
+        "install/sdk/TrenchBroom/postretro.fgd",
+        "// newer classes\n",
+    );
+    let output = fixture.installed(&[]);
+    let folder = fixture.games("Postretro");
+    assert_eq!(
+        link_target(&folder.join("postretro.fgd")),
+        fixture.sdk().join("postretro.fgd")
+    );
+    // The editor models still match their source, so their copy stays.
+    assert_eq!(fixture.marker("Postretro").copies, ["assets"]);
+    assert_eq!(
+        listed_copies(&output.stdout),
+        [folder.join("assets").display().to_string()],
+        "{}",
+        output.stdout
+    );
 }
 
 #[test]

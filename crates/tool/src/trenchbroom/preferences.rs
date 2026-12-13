@@ -13,7 +13,10 @@ use serde_json::{Map, Value};
 
 pub(super) const PREFERENCES_FILE: &str = "Preferences.json";
 
-/// TrenchBroom joins the key with `/` on every platform (`pathAsGenericQString`).
+/// TrenchBroom joins the key with `/` on every platform (`pathAsGenericQString`),
+/// which on Windows also turns a `\` inside the name into `/`; so a `game`
+/// holding either refuses in `plan`, and this key is TrenchBroom's for every
+/// name that reaches it.
 pub(super) fn path_key(game: &str) -> String {
     format!("Games/{game}/Path")
 }
@@ -27,7 +30,9 @@ pub(super) struct Preferences {
 
 /// Read the user folder's preferences. A missing file reads as empty and is
 /// created on write; a file that does not parse as a JSON object refuses,
-/// since TrenchBroom itself stops reading and writing preferences then.
+/// since TrenchBroom itself stops reading and writing preferences then. The
+/// install reads it when it plans and again just before it writes, since
+/// TrenchBroom may write the file in between.
 pub(super) fn read(user_folder: &Path) -> Result<Preferences, String> {
     let named = user_folder.join(PREFERENCES_FILE);
     let path = match fs::symlink_metadata(&named) {

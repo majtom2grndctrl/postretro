@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::games;
+
 /// TrenchBroom reads only `GameConfig.cfg` and the files it names, so any
 /// other name is free.
 pub(super) const MARKER_FILE: &str = "postretro-install.toml";
@@ -32,7 +34,8 @@ pub(super) struct Marker {
     pub(super) game: String,
     /// The install's own entries, by file name.
     pub(super) entries: Vec<String>,
-    /// Entries written as copies because the platform refused a link.
+    /// Entries written as copies because the platform refused a link,
+    /// sorted, so one outcome always records the same marker.
     #[serde(default)]
     pub(super) copies: Vec<String>,
 }
@@ -60,14 +63,19 @@ impl Marker {
     }
 
     /// The recorded entries the install may remove: plain names, never the
-    /// marker or a profile, whatever a hand-edited marker says.
+    /// marker or a profile, whatever a hand-edited marker says, in any case
+    /// the file system folds to one of them.
     pub(super) fn removable_entries(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(String::as_str).filter(|entry| {
             let plain = !entry.is_empty()
                 && *entry != "."
                 && *entry != ".."
                 && !entry.contains(['/', '\\', ':']);
-            plain && *entry != MARKER_FILE && !PROFILES.contains(entry)
+            plain
+                && !PROFILES
+                    .iter()
+                    .chain([&MARKER_FILE])
+                    .any(|kept| games::same_folder(kept, entry))
         })
     }
 }
@@ -101,14 +109,18 @@ mod tests {
                 "CompilationProfiles.cfg".to_string(),
                 "../escape".to_string(),
                 MARKER_FILE.to_string(),
+                "GAMEENGINEPROFILES.CFG".to_string(),
             ],
             copies: vec!["assets".to_string()],
         };
         let text = String::from_utf8(marker.to_bytes().unwrap()).unwrap();
         assert_eq!(toml::from_str::<Marker>(&text).unwrap(), marker);
-        assert_eq!(
-            marker.removable_entries().collect::<Vec<_>>(),
-            ["GameConfig.cfg", "assets"]
-        );
+        // Where the file system folds case, a profile in another case is
+        // the profile itself.
+        let mut removable = vec!["GameConfig.cfg", "assets"];
+        if !cfg!(any(target_os = "macos", target_os = "windows")) {
+            removable.push("GAMEENGINEPROFILES.CFG");
+        }
+        assert_eq!(marker.removable_entries().collect::<Vec<_>>(), removable);
     }
 }

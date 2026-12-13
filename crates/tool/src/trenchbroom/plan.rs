@@ -4,6 +4,8 @@
 //!
 //! See: context/lib/build_pipeline.md §The project marker
 
+mod folder;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,8 +14,8 @@ use crate::manifest::TrenchBroom;
 use super::apply::{Step, same_tree};
 use super::games;
 use super::generate::{self, ASSETS_DIR, CONFIG_FILE, FGD_FILE, SDK_FGD_FILE};
-use super::marker::{self, Found, MARKER_FILE, Marker, PROFILES};
-use super::preferences;
+use super::marker::{MARKER_FILE, Marker, PROFILES};
+use super::preferences::{self, path_key};
 
 /// Everything an install reads, resolved: paths absolute, the project's
 /// canonical, so one project reached by three paths is one project.
@@ -33,20 +35,9 @@ pub(super) struct Plan {
     pub(super) steps: Vec<Step>,
     /// Said whether or not anything is written.
     pub(super) notes: Vec<String>,
-    /// Entries left as copies from an earlier run, which go stale until the
-    /// next run.
+    /// Entries an earlier run copied where a link was refused, which still
+    /// match their sources and so stay as they are.
     pub(super) kept_copies: Vec<String>,
-}
-
-/// How the game folder stands before the install.
-enum Folder {
-    Absent,
-    /// A link, as a hand install made; never read or written through.
-    Link(PathBuf),
-    Real {
-        marker: Found,
-        holds_files: bool,
-    },
 }
 
 /// One entry the install wants in its folder.
@@ -57,259 +48,132 @@ enum Want {
 
 pub(super) fn plan(inputs: &Inputs) -> Result<Plan, String> {
     let game = &inputs.settings.game;
-    let folder_name = games::folder_name(game);
-    if folder_name.is_empty() {
-        return Err(format!(
-            "game `{game}` leaves no folder name: a TrenchBroom game folder keeps the name's \
-             ASCII letters, digits, `-` and `_`. Set `[trenchbroom] game` to a name holding some."
-        ));
-    }
-    if let Some(shipped) = games::shipped_shadowed(game, &folder_name) {
-        return Err(format!(
-            "game `{game}` would shadow `{shipped}`, a game TrenchBroom ships, for every map that \
-             names it. Set `[trenchbroom] game` to another name; --force does not override this."
-        ));
-    }
+    let manifest = &inputs.manifest;
+    let folder_name = checked_folder_name(game)?;
     let wants = wanted_entries(inputs)?;
 
     let games_dir = inputs.user_folder.join("games");
     let game_folder = games_dir.join(&folder_name);
-    let mut notes = Vec::new();
-    let others = other_folders(&games_dir, &folder_name)?;
-    if let Some((folder, _)) = others
+    let others = folder::others(&games_dir, &folder_name)?;
+    if let Some((path, _)) = others
         .iter()
-        .find(|(_, other)| other.declares.as_deref() == Some(game))
+        .find(|(_, other)| other.declares.as_deref() == Some(game.as_str()))
     {
         return Err(format!(
             "{} also declares the TrenchBroom game `{game}`. TrenchBroom loads both and picks one \
              unpredictably, and the install never touches a folder not its own. Rename or remove \
              that game, or set `[trenchbroom] game` to another name; --force does not override this.",
-            folder.display()
+            path.display()
         ));
     }
-
-    let folder = survey(&game_folder)?;
-    let mut steps = Vec::new();
-    // The marker this folder already holds that the install may build on:
-    // its entries are the install's own, and its copies need no re-copy.
-    let mut prior: Option<Marker> = None;
-    let refuse = |what: String| {
-        format!(
-            "{what}\nTo install beside it, set `[trenchbroom] game` in {} to another name; to \
-             take the folder for this project, run again with --force.",
-            inputs.manifest.display()
-        )
-    };
-    match folder {
-        Folder::Absent => steps.push(Step::CreateFolder {
-            path: game_folder.clone(),
-        }),
-        Folder::Link(target) => {
-            if !inputs.force {
-                return Err(refuse(format!(
-                    "{} is a link to {}, as a hand install made, not a folder this install wrote. \
-                     With --force it becomes a real folder, keeping copies of the compilation \
-                     and engine profiles.",
-                    game_folder.display(),
-                    target.display()
-                )));
-            }
-            let profiles = PROFILES
-                .iter()
-                .filter_map(|name| {
-                    fs::read(game_folder.join(name))
-                        .ok()
-                        .map(|bytes| (*name, bytes))
-                })
-                .collect::<Vec<_>>();
-            steps.push(Step::Remove {
-                path: game_folder.clone(),
-            });
-            steps.push(Step::CreateFolder {
-                path: game_folder.clone(),
-            });
-            for (name, bytes) in profiles {
-                steps.push(Step::Write {
-                    path: game_folder.join(name),
-                    bytes,
-                });
-            }
-        }
-        Folder::Real {
-            marker: Found::Marker(found),
-            ..
-        } if found.names(&inputs.manifest) => {
-            prior = Some(found);
-        }
-        Folder::Real {
-            marker: Found::Marker(found),
-            ..
-        } if !found.manifest.exists() => {
-            notes.push(format!(
-                "note: {} was installed for {}, which no longer exists, as when a project moves; \
-                 this project takes it.",
-                game_folder.display(),
-                found.manifest.display()
-            ));
-            prior = Some(found);
-        }
-        Folder::Real {
-            marker: Found::Marker(found),
-            ..
-        } => {
-            if !inputs.force {
-                return Err(refuse(format!(
-                    "{} holds the TrenchBroom game of another project, {}; this project is {}.",
-                    game_folder.display(),
-                    found.manifest.display(),
-                    inputs.manifest.display()
-                )));
-            }
-        }
-        Folder::Real {
-            marker: Found::Unreadable(error),
-            ..
-        } => {
-            if !inputs.force {
-                return Err(refuse(format!(
-                    "{} holds an install marker that does not read ({error}).",
-                    game_folder.display()
-                )));
-            }
-        }
-        Folder::Real {
-            marker: Found::None,
-            holds_files,
-        } => {
-            if holds_files && !inputs.force {
-                return Err(refuse(format!(
-                    "{} holds files but no install marker, as a game installed by hand does. \
-                     With --force the install writes its own entries and leaves the rest, the \
-                     compilation and engine profiles among them.",
-                    game_folder.display()
-                )));
-            }
-        }
+    let claim = folder::claim(&game_folder, manifest, inputs.force)?;
+    if let Some(existing) = &claim.existing {
+        check_sources_outside(inputs, &wants, existing)?;
     }
 
-    // Former names: every marker naming this project under another game.
-    let mut former_names: Vec<String> = Vec::new();
-    if let Some(prior) = prior
+    // A rename within this folder: its marker names this project under
+    // another game. A rename across folders: another folder's marker does.
+    let renamed_here: Option<String> = claim
+        .prior
         .as_ref()
-        .filter(|prior| prior.names(&inputs.manifest) && prior.game != *game)
-    {
-        former_names.push(prior.game.clone());
-    }
+        .filter(|prior| prior.names(manifest) && prior.game != *game)
+        .map(|prior| prior.game.clone());
     let former_folders: Vec<(&PathBuf, &Marker)> = others
         .iter()
-        .filter_map(|(path, other)| other.ours(&inputs.manifest).map(|marker| (path, marker)))
+        .filter_map(|(path, other)| {
+            other
+                .ours(manifest)
+                .filter(|marker| marker.game != *game)
+                .map(|marker| (path, marker))
+        })
         .collect();
+    let mut former_names: Vec<String> = renamed_here.iter().cloned().collect();
     for (_, marker) in &former_folders {
-        if marker.game != *game && !former_names.contains(&marker.game) {
+        if !former_names.contains(&marker.game) {
             former_names.push(marker.game.clone());
         }
     }
 
-    // The folder's entries. The marker goes first, so a run stopped partway
-    // leaves a folder the next run knows as its own.
-    let prior_entries: Vec<String> = prior
-        .as_ref()
-        .map(|prior| prior.removable_entries().map(str::to_string).collect())
-        .unwrap_or_default();
-    let prior_copies: Vec<String> = prior
-        .as_ref()
-        .map(|prior| prior.copies.clone())
-        .unwrap_or_default();
-    let mut entry_steps = Vec::new();
-    let mut copies = Vec::new();
-    let mut kept_copies = Vec::new();
-    for (name, want) in &wants {
-        let path = game_folder.join(name);
-        let was_copy = prior_copies.contains(name);
-        match want {
-            Want::File(bytes) => {
-                let current = fs::symlink_metadata(&path)
-                    .is_ok_and(|meta| meta.is_file())
-                    .then(|| fs::read(&path).ok())
-                    .flatten();
-                if current.as_ref() != Some(bytes) {
-                    entry_steps.push(Step::Write {
-                        path,
-                        bytes: bytes.clone(),
-                    });
-                }
-            }
-            Want::Link { target, dir } => {
-                let linked = fs::symlink_metadata(&path)
-                    .is_ok_and(|meta| meta.file_type().is_symlink())
-                    && fs::read_link(&path).is_ok_and(|current| current == *target);
-                if linked {
-                    continue;
-                }
-                if was_copy && same_tree(target, &path) {
-                    copies.push(name.clone());
-                    kept_copies.push(name.clone());
-                    continue;
-                }
-                if was_copy {
-                    copies.push(name.clone());
-                }
-                entry_steps.push(Step::Link {
-                    path,
-                    target: target.clone(),
-                    dir: *dir,
-                });
-            }
-        }
-    }
+    let diff = diff_entries(&game_folder, &wants, claim.prior.as_ref(), claim.fresh);
     let wanted_names: Vec<String> = wants.iter().map(|(name, _)| name.clone()).collect();
-    let stale: Vec<&String> = prior_entries
-        .iter()
-        .filter(|entry| !wanted_names.contains(entry))
-        .collect();
-    for entry in &stale {
-        entry_steps.push(Step::Remove {
-            path: game_folder.join(entry),
-        });
-    }
-    let mut claimed = wanted_names.clone();
-    claimed.extend(stale.iter().map(|entry| (*entry).clone()));
-    let marker_for = |entries: Vec<String>| Marker {
+    // Until the preference is written, a marker keeps the game name the
+    // folder recorded, so a run stopped before it still finds the former
+    // name's key to remove (research P10).
+    let recorded_game = renamed_here.as_deref().unwrap_or(game.as_str());
+    let marker_for = |entries: &[String], game: &str| Marker {
         project: inputs.project_root.clone(),
-        manifest: inputs.manifest.clone(),
-        game: game.clone(),
-        entries,
-        copies: copies.clone(),
+        manifest: manifest.clone(),
+        game: game.to_string(),
+        entries: entries.to_vec(),
+        copies: diff.copies.clone(),
     };
+    let finished = marker_for(&wanted_names, game);
+    // A path TOML cannot hold refuses here, before anything is written.
+    finished.to_bytes().map_err(|error| {
+        format!(
+            "{error}; the project is at {}. Move it to a path that is valid UTF-8, then run again.",
+            inputs.project_root.display()
+        )
+    })?;
+
     let marker_path = game_folder.join(MARKER_FILE);
-    let on_disk = match &prior {
-        Some(prior) if prior.names(&inputs.manifest) => Some(prior.clone()),
-        _ => None,
-    };
-    let first = marker_for(claimed);
-    let first_written = on_disk.as_ref() != Some(&first);
+    let on_disk = claim.prior.as_ref().filter(|prior| prior.names(manifest));
+    let mut claimed = wanted_names.clone();
+    claimed.extend(diff.stale.iter().cloned());
+    let first = marker_for(&claimed, recorded_game);
+    let first_written = on_disk != Some(&first);
+
+    // The marker first, so a run stopped partway leaves a folder the next
+    // run knows as its own (research P3).
+    let mut steps = claim.opening;
     if first_written {
         steps.push(Step::Marker {
             path: marker_path.clone(),
             marker: first.clone(),
         });
     }
+    steps.extend(claim.profiles);
     // A link may fall back to a copy, or a copy become a link. A marker this
     // run writes is settled to record which (`apply`); with none written,
     // one follows the links.
-    let links_planned = entry_steps
+    let links_planned = diff
+        .entries
         .iter()
         .any(|step| matches!(step, Step::Link { .. }));
-    steps.extend(entry_steps);
-    let last = marker_for(wanted_names);
+    // Stale entries go before any entry is written, so a removal can never
+    // take a fresh entry that a case-folding file system names alike.
+    steps.extend(diff.removals);
+    steps.extend(diff.entries);
+    let last = marker_for(&wanted_names, recorded_game);
     if last != first || (links_planned && !first_written) {
         steps.push(Step::Marker {
-            path: marker_path,
+            path: marker_path.clone(),
             marker: last,
         });
     }
 
-    // A former folder keeps everything but the install's entries and marker.
+    // Then the preference: a run stopped before it leaves the file as it
+    // was, and every record of a former name in place for the next run.
+    let prefs = preferences::read(&inputs.user_folder)?;
+    let content = display_path(&inputs.project_root.join(crate::manifest::CONTENT_DIR));
+    if prefs.updated(game, &content, &former_names).is_some() {
+        steps.push(Step::Preferences {
+            user_folder: inputs.user_folder.clone(),
+            path: prefs.path.clone(),
+            game: game.clone(),
+            content,
+            removed: former_names,
+        });
+    }
+    // Last, the records of the former name: the marker takes the new one,
+    // and a former folder loses the install's entries and its marker,
+    // keeping everything else.
+    if renamed_here.is_some() {
+        steps.push(Step::Marker {
+            path: marker_path,
+            marker: finished,
+        });
+    }
     for (folder, marker) in &former_folders {
         for entry in marker.removable_entries() {
             steps.push(Step::Remove {
@@ -321,25 +185,52 @@ pub(super) fn plan(inputs: &Inputs) -> Result<Plan, String> {
         });
     }
 
-    // The preference last: a run stopped before it leaves the file as it was.
-    let prefs = preferences::read(&inputs.user_folder)?;
-    let content = display_path(&inputs.project_root.join(crate::manifest::CONTENT_DIR));
-    if let Some(bytes) = prefs.updated(game, &content, &former_names) {
-        steps.push(Step::Preferences {
-            path: prefs.path.clone(),
-            bytes,
-            game: game.clone(),
-            content,
-            removed: former_names,
-        });
-    }
-
     Ok(Plan {
         game_folder,
         steps,
-        notes,
-        kept_copies,
+        notes: claim.note.into_iter().collect(),
+        kept_copies: diff.kept_copies,
     })
+}
+
+/// The game's folder name, refusing a `game` that the folder, the marker or
+/// TrenchBroom's preference key could not hold as written.
+fn checked_folder_name(game: &str) -> Result<String, String> {
+    let rename = "Set `[trenchbroom] game` to another name";
+    if game.chars().any(char::is_control) {
+        return Err(format!(
+            "game `{}` holds a control character, such as a line break, which TrenchBroom's \
+             game list and preferences cannot hold. {rename}.",
+            game.escape_debug()
+        ));
+    }
+    if game.contains(['/', '\\']) {
+        return Err(format!(
+            "game `{game}` holds a `/` or `\\`, which TrenchBroom reads as a folder break in its \
+             preference key `{}`. {rename}.",
+            path_key(game)
+        ));
+    }
+    let folder_name = games::folder_name(game);
+    if folder_name.is_empty() {
+        return Err(format!(
+            "game `{game}` leaves no folder name: a TrenchBroom game folder keeps the name's \
+             ASCII letters, digits, `-` and `_`. Set `[trenchbroom] game` to a name holding some."
+        ));
+    }
+    if games::windows_reserved(&folder_name) {
+        return Err(format!(
+            "game `{game}` makes the folder `{folder_name}`, a device name Windows reserves; the \
+             install refuses it on every system, so a project installs alike everywhere. {rename}."
+        ));
+    }
+    if let Some(shipped) = games::shipped_shadowed(game, &folder_name) {
+        return Err(format!(
+            "game `{game}` would shadow `{shipped}`, a game TrenchBroom ships, for every map that \
+             names it. {rename}; --force does not override this."
+        ));
+    }
+    Ok(folder_name)
 }
 
 /// The entries the folder should hold, by name, in write order. Each
@@ -368,17 +259,27 @@ fn wanted_entries(inputs: &Inputs) -> Result<Vec<(String, Want)>, String> {
     if settings.definitions.is_empty() {
         wants.push((FGD_FILE.to_string(), sdk_link(sdk_fgd, false)));
     } else {
+        // Names compare with case folded on every system, so a project
+        // refuses or installs alike on Linux, macOS and Windows.
+        let reserved = [FGD_FILE, SDK_FGD_FILE, MARKER_FILE, CONFIG_FILE, ASSETS_DIR];
         let mut names: Vec<(String, &String)> = Vec::new();
         for entry in &settings.definitions {
             let name = entry.rsplit('/').next().unwrap_or(entry).to_string();
+            let folded = name.to_lowercase();
             let listed = |what: &str| format!("`{entry}` under `[trenchbroom] definitions` {what}");
-            if [FGD_FILE, SDK_FGD_FILE, MARKER_FILE, CONFIG_FILE]
+            if reserved
                 .iter()
                 .chain(PROFILES.iter())
-                .any(|reserved| games::same_folder(reserved, &name))
+                .any(|kept| kept.to_lowercase() == folded)
             {
                 return Err(listed(&format!(
                     "is named `{name}`, a name the install keeps for its own entry; rename the file"
+                )));
+            }
+            if games::windows_reserved(&name) {
+                return Err(listed(&format!(
+                    "is named `{name}`, a device name Windows reserves; the install refuses it on \
+                     every system, so rename the file"
                 )));
             }
             if name.contains('"') {
@@ -386,10 +287,10 @@ fn wanted_entries(inputs: &Inputs) -> Result<Vec<(String, Want)>, String> {
                     "holds a `\"`, which an FGD `@include` cannot quote; rename the file",
                 ));
             }
-            if let Some((_, other)) = names
-                .iter()
-                .find(|(seen, _)| games::same_folder(seen, &name))
-            {
+            if let Some((_, other)) = names.iter().find(|(seen, _)| seen.to_lowercase() == folded) {
+                if *other == entry {
+                    return Err(listed("is listed twice; remove one"));
+                }
                 return Err(listed(&format!(
                     "shares the file name `{name}` with `{other}`; both land in one game folder, \
                      so rename one"
@@ -418,112 +319,152 @@ fn wanted_entries(inputs: &Inputs) -> Result<Vec<(String, Want)>, String> {
     Ok(wants)
 }
 
-/// Another folder under `games/`: the game its config declares, and its
-/// install marker. A folder that is a link holds no marker the install
-/// reads.
-struct Other {
-    declares: Option<String>,
-    marker: Found,
-}
-
-impl Other {
-    fn ours(&self, manifest: &Path) -> Option<&Marker> {
-        match &self.marker {
-            Found::Marker(marker) if marker.names(manifest) => Some(marker),
-            _ => None,
+/// Refuses a link's source, or the SDK's game, lying inside the game folder:
+/// the install replaces the folder's entries, so it would remove the source
+/// and then link to what it removed.
+fn check_sources_outside(
+    inputs: &Inputs,
+    wants: &[(String, Want)],
+    game_folder: &Path,
+) -> Result<(), String> {
+    let mut sources = vec![inputs.sdk.clone()];
+    for (_, want) in wants {
+        if let Want::Link { target, .. } = want {
+            sources.push(fs::canonicalize(target).unwrap_or_else(|_| target.clone()));
         }
     }
-}
-
-fn other_folders(games_dir: &Path, current: &str) -> Result<Vec<(PathBuf, Other)>, String> {
-    let Ok(entries) = fs::read_dir(games_dir) else {
-        return Ok(Vec::new());
-    };
-    let mut others = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| format!("list {}: {error}", games_dir.display()))?;
-        let name = entry.file_name();
-        if games::same_folder(&name.to_string_lossy(), current) {
-            continue;
-        }
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let is_link = fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink());
-        let declares = fs::read_to_string(path.join(CONFIG_FILE))
-            .ok()
-            .and_then(|text| declared_name(&text));
-        let marker = if is_link {
-            Found::None
-        } else {
-            marker::read(&path)
-        };
-        others.push((path, Other { declares, marker }));
-    }
-    others.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(others)
-}
-
-/// A game config's `name`. TrenchBroom's own configs are not always JSON
-/// (`Generic`'s keys are bare), so past a JSON parse this takes the first
-/// `name` key followed by a quoted string.
-fn declared_name(text: &str) -> Option<String> {
-    if let Ok(serde_json::Value::Object(config)) = serde_json::from_str(text) {
-        return config
-            .get("name")
-            .and_then(|name| name.as_str())
-            .map(str::to_string);
-    }
-    let mut rest = text;
-    while let Some(at) = rest.find("name") {
-        let before = rest[..at].chars().next_back();
-        let after = rest[at + 4..].trim_start_matches('"').trim_start();
-        rest = &rest[at + 4..];
-        if before.is_some_and(|character| character.is_alphanumeric() || character == '_') {
-            continue;
-        }
-        let Some(value) = after.strip_prefix(':').map(str::trim_start) else {
-            continue;
-        };
-        if let Some(quoted) = value.strip_prefix('"') {
-            return quoted.split('"').next().map(str::to_string);
-        }
-    }
-    None
-}
-
-fn survey(game_folder: &Path) -> Result<Folder, String> {
-    let Ok(meta) = fs::symlink_metadata(game_folder) else {
-        return Ok(Folder::Absent);
-    };
-    if meta.file_type().is_symlink() {
-        let target = fs::read_link(game_folder).unwrap_or_default();
-        return Ok(Folder::Link(target));
-    }
-    if !meta.is_dir() {
-        return Err(format!(
-            "{} is a file where TrenchBroom's game folder belongs; move it aside",
+    match sources
+        .iter()
+        .find(|source| source.starts_with(game_folder))
+    {
+        Some(inside) => Err(format!(
+            "{} lies inside the game folder {}, whose entries the install replaces: it would \
+             remove the file and then link to it. Move it out of TrenchBroom's games folder (the \
+             SDK's game back to `sdk/TrenchBroom/` under its install); --force does not override \
+             this.",
+            inside.display(),
             game_folder.display()
-        ));
+        )),
+        None => Ok(()),
     }
-    let holds_files = fs::read_dir(game_folder)
-        .map_err(|error| format!("list {}: {error}", game_folder.display()))?
-        .next()
-        .is_some();
-    Ok(Folder::Real {
-        marker: marker::read(game_folder),
-        holds_files,
-    })
+}
+
+/// The steps that bring the folder's entries to `wants`.
+struct Diff {
+    /// The prior marker's entries the project no longer wants.
+    stale: Vec<String>,
+    removals: Vec<Step>,
+    entries: Vec<Step>,
+    /// The entries the marker records as copies, sorted as `apply` keeps
+    /// them, so an unchanged run plans no marker write.
+    copies: Vec<String>,
+    kept_copies: Vec<String>,
+}
+
+/// Diff `wants` against the folder. A `fresh` folder starts empty this run,
+/// so nothing at its paths now counts; names compare as the file system
+/// does.
+fn diff_entries(
+    game_folder: &Path,
+    wants: &[(String, Want)],
+    prior: Option<&Marker>,
+    fresh: bool,
+) -> Diff {
+    let wanted = |entry: &str| {
+        wants
+            .iter()
+            .any(|(name, _)| games::same_folder(name, entry))
+    };
+    let stale: Vec<String> = prior
+        .into_iter()
+        .flat_map(Marker::removable_entries)
+        .filter(|entry| !wanted(entry))
+        .map(str::to_string)
+        .collect();
+    let removals = stale
+        .iter()
+        .map(|entry| Step::Remove {
+            path: game_folder.join(entry),
+        })
+        .collect();
+    let prior_copies: &[String] = prior
+        .map(|prior| prior.copies.as_slice())
+        .unwrap_or_default();
+
+    let mut entries = Vec::new();
+    let mut copies = Vec::new();
+    let mut kept_copies = Vec::new();
+    for (name, want) in wants {
+        let path = game_folder.join(name);
+        let was_copy = prior_copies
+            .iter()
+            .any(|copy| games::same_folder(copy, name));
+        match want {
+            Want::File(bytes) => {
+                let current = (!fresh)
+                    .then(|| {
+                        fs::symlink_metadata(&path)
+                            .is_ok_and(|meta| meta.is_file())
+                            .then(|| fs::read(&path).ok())
+                            .flatten()
+                    })
+                    .flatten();
+                if current.as_ref() != Some(bytes) {
+                    entries.push(Step::Write {
+                        path,
+                        bytes: bytes.clone(),
+                    });
+                }
+            }
+            Want::Link { target, dir } => {
+                let linked = !fresh
+                    && fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink())
+                    && fs::read_link(&path).is_ok_and(|current| current == *target);
+                if linked {
+                    continue;
+                }
+                if was_copy && same_tree(target, &path) {
+                    copies.push(name.clone());
+                    kept_copies.push(name.clone());
+                    continue;
+                }
+                if was_copy {
+                    copies.push(name.clone());
+                }
+                entries.push(Step::Link {
+                    path,
+                    target: target.clone(),
+                    dir: *dir,
+                });
+            }
+        }
+    }
+    copies.sort();
+    copies.dedup();
+    Diff {
+        stale,
+        removals,
+        entries,
+        copies,
+        kept_copies,
+    }
 }
 
 /// A path as TrenchBroom writes one: the host's separator, and no `\\?\`
 /// prefix, which `canonicalize` adds on Windows.
 pub(super) fn display_path(path: &Path) -> String {
-    let text = path.display().to_string();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
-        _ => text,
+    without_verbatim_prefix(&path.display().to_string())
+}
+
+/// `text` without Windows' verbatim prefix: `\\?\C:\x` reads `C:\x`, and
+/// `\\?\UNC\server\share` reads `\\server\share`.
+pub(super) fn without_verbatim_prefix(text: &str) -> String {
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        text.to_string()
     }
 }
 
@@ -532,15 +473,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn declared_name_reads_json_and_bare_key_configs() {
+    fn game_names_the_folder_marker_or_preference_key_cannot_hold_refuse() {
+        for (game, says) in [
+            ("My\nGame", "control character"),
+            ("Tab\tGame", "control character"),
+            ("Mods/Game", "`/` or `\\`"),
+            ("Mods\\Game", "`/` or `\\`"),
+            ("CON", "device name Windows reserves"),
+            ("Lpt1", "device name Windows reserves"),
+            ("A.U.X", "device name Windows reserves"),
+            ("!!", "leaves no folder name"),
+            ("Quake", "a game TrenchBroom ships"),
+        ] {
+            let error = checked_folder_name(game).unwrap_err();
+            assert!(error.contains(says), "{game:?}: {error}");
+            assert!(error.contains("`[trenchbroom] game`"), "{game:?}: {error}");
+        }
+        assert_eq!(checked_folder_name("Console").unwrap(), "Console");
+        assert_eq!(checked_folder_name("My Game!").unwrap(), "MyGame");
+    }
+
+    #[test]
+    fn verbatim_prefixes_read_as_trenchbroom_and_cmd_write_paths() {
+        assert_eq!(without_verbatim_prefix(r"\\?\C:\Games\x"), r"C:\Games\x");
         assert_eq!(
-            declared_name("{\"version\": 9, \"name\": \"Postretro\"}").as_deref(),
-            Some("Postretro")
+            without_verbatim_prefix(r"\\?\UNC\server\share\x"),
+            r"\\server\share\x"
         );
-        assert_eq!(
-            declared_name("{\n    version: 9,\n    name: \"Generic\",\n}").as_deref(),
-            Some("Generic")
-        );
-        assert_eq!(declared_name("{ \"filename\": \"x\" }"), None);
+        assert_eq!(without_verbatim_prefix("/home/x"), "/home/x");
     }
 }

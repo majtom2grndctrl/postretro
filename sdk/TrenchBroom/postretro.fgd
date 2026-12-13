@@ -24,7 +24,7 @@
     // default 16 m; a present-but-empty value fails the build. Capped at the
     // level's baked visibility lead. 0 = only what players' cells can see.
     ai_wake_lead(float) : "AI wake lead (m)" : "" : "Optional. Leave unset (remove the key) for the default 16 m; an empty value fails the build. How far past each player's cell, in metres, NPCs still count as seen and keep full-rate AI. A value above the level's baked visibility reach is capped with a warning. 0 keeps only the cells players can see. A negative or non-finite value fails the build."
-    corpse_budget(integer) : "Corpse budget (optional)" : "" : "Maximum ordinary enemy corpses left in the level. Remove the key to use the mod or engine budget. 0 removes each ordinary corpse as soon as its death settles. Values above the engine ceiling are capped at load."
+    corpse_budget(integer) : "Corpse budget (optional)" : :"Maximum ordinary enemy corpses left in the level. Remove the key to use the mod or engine budget. 0 removes each ordinary corpse as soon as its death settles. Values above the engine ceiling are capped at load."
     // Per-map lightmap density opt-in (meters per texel). Smaller = finer
     // shadows but larger atlas. Default 0.025 m/texel; only fidelity-critical
     // maps need to author this. Non-finite / <= 0 values are warned and the

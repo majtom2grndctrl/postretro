@@ -106,12 +106,13 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | P17 | Compose meets a batch | Compose pass between an eviction's bookkeeping and its batch landing | No sampleable word reads a freed row or node |
 | P18 | Admission | A drain with a cohort leaving, a batch out or a growth spreading | Same admitted items, order and bytes as without |
 | P19 | Clear before first frame | Settling, and capture's synchronous path | First drawn frame sees the clear complete |
-| P20 | Growth asked | Mandatory install no victim can place | No texture or buffer created in that drain; the upload thread creates the generation; waiting clusters are misses until it goes live |
+| P20 | Growth asked | Mandatory install no victim can place | No texture or buffer created in that drain; the upload thread creates the generation ahead of queued level-load jobs; waiting clusters are misses until it goes live |
 | P21 | Growth at scale | Pool of N, then 4N, fragmented | Per-drain copied layers and row bytes under a fixed bound, swap drain included; `place` work per demanded node and row under a fixed bound |
 | P22 | Hold | Install, eviction or growth while a family's growth is out | None writes the family; mandatory work waits as a miss and installs at or after the swap; carried departures leave after it |
 | P23 | Compose meets the spread | An animated light recomposes rows every frame of the spread | After the swap the new generation holds the old one's base words, rows and latest composed words |
 | P24 | Session ends mid-spread | Unload, level change, generation reset | New generation dropped whole; none of it sampled; old released with the session |
 | P25 | Synchronous growth | Capture's synchronous path grows a pool | Returns with the swap done and every copy submitted |
+| P26 | Unwritten room and the retired generation | Swap's first frame; the retirement completing | Every layer and buffer range written by a copy or a zeroing slice before the swap, so its first binding submission zeroes nothing; the retired generation dropped off the frame thread |
 
 ## 6. Commitments touched
 

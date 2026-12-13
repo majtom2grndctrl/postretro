@@ -8,13 +8,13 @@ Levels are made in **TrenchBroom** and compiled to `.prl` files that the engine 
 
 ### Setting Up TrenchBroom
 
-The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: a game configuration, the entity definitions `postretro.fgd`, and the editor models under `assets/`. `postretro trenchbroom install` sets it up in TrenchBroom for your project. Run it from your project root, or anywhere inside the project:
+The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: a game configuration, the entity definitions `postretro.fgd`, and the editor models under `assets/`. `postretro trenchbroom install` sets it up in TrenchBroom for your project. Run the install's `postretro` from your project root, or from anywhere inside the project. The command below is written from the SDK bundle's root:
 
 ```bash
 bin/postretro trenchbroom install
 ```
 
-From your own project's repository, run the install's `bin/postretro`, such as `/opt/postretro-sdk/bin/postretro trenchbroom install`. The command reads the `[trenchbroom]` table of your `postretro.toml` and writes TrenchBroom's games folder:
+From your own project's repository, give the full path to the install's `bin/postretro`, such as `/opt/postretro-sdk/bin/postretro trenchbroom install`, or put the install's `bin/` on your `PATH` and run `postretro trenchbroom install`. The command reads the `[trenchbroom]` table of your `postretro.toml` and writes TrenchBroom's games folder:
 
 - **The game,** named `Postretro` unless you name it: the game configuration with your mod's folder as its search path, an entity definitions file carrying Postretro's classes and your own, and the editor models.
 - **The game path,** set to your project's `content/` folder, so TrenchBroom finds your mod's textures under `<content-root>/textures/`.
@@ -44,13 +44,13 @@ rotation = 0
 |-----|---------|-------------|
 | `game` | `Postretro` | The game's name in TrenchBroom, and in each map's `// Game:` line. It is a display name: changing it moves no player's saves. TrenchBroom's folder for it keeps the name's ASCII letters, digits, `-` and `_`, so `My Game!` lives in `MyGame`. A name TrenchBroom ships a game under, such as `Quake`, is refused. |
 | `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
-| `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). `postretro map` reads the same table. |
+| `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). |
 
 `postretro.toml` refuses a key it does not know, naming it and the key it is closest to, so a misspelling never falls back to a default without a word.
 
-**Renaming your game.** Change `game` and run the install again. It moves the game to the new name's folder and removes the old name's game path. A map headed with the old name then opens TrenchBroom's game dialog: choose your game there, or change the map's first line, `// Game: <old name>`, to the new name in a text editor while TrenchBroom has it closed.
+**Renaming your game.** Change `game` and run the install again. It moves the game to the new name's folder and removes the old name's game path. The old folder's compilation and engine profiles stay there and are not carried over, and going back to the old name is refused, since the folder holds files but no marker of this project's install: run it with `--force`. A map headed with the old name then opens TrenchBroom's game dialog: choose your game there, or change the map's first line, `// Game: <old name>`, to the new name in a text editor while TrenchBroom has it closed.
 
-**Two projects on one machine** each need their own `game`. The install refuses a games folder that holds another project's game, naming both projects, and refuses a name another game in TrenchBroom's games folder already declares. A folder you set up by hand, before this command existed, is refused too. To take one for this project, run the install with `--force`: it writes its own files and leaves the rest, the compilation and engine profiles TrenchBroom keeps there among them.
+**Two projects on one machine** each need their own `game`. The install refuses a games folder that holds another project's game, naming both projects, and refuses a name another game in TrenchBroom's games folder already declares, or a game TrenchBroom ships. A folder you set up by hand, before this command existed, is refused too. `--force` takes over only another project's folder or one set up by hand: it replaces the install's own entries (`GameConfig.cfg`, `postretro.fgd`, `assets/` and linked FGDs) and keeps the compilation and engine profiles TrenchBroom keeps there. A name another folder declares, or a game TrenchBroom ships, needs another `game`; `--force` does not override it.
 
 **TrenchBroom's folder.** The install writes to `~/Library/Application Support/TrenchBroom` on macOS, `%APPDATA%\TrenchBroom` on Windows and `~/.TrenchBroom` on Linux. For a portable TrenchBroom, name its folder with `--trenchbroom-dir <folder>`. While TrenchBroom runs, the install still writes, then warns: restart TrenchBroom, and if the game path did not take, run the install again.
 

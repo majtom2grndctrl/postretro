@@ -1,6 +1,6 @@
 //! `[trenchbroom]`: the project's TrenchBroom game name, its own FGDs, and
-//! its defaults for new brush faces. One reader, which `trenchbroom install`
-//! and `map` both call; the engine learns nothing of it.
+//! its defaults for new brush faces. One reader for the table, used by
+//! `trenchbroom install`; the engine learns nothing of it.
 //!
 //! See: context/lib/build_pipeline.md §The project marker
 
@@ -67,8 +67,9 @@ pub(super) fn read(found: Option<&Value>) -> Result<TrenchBroom, String> {
             .map(|item| match item {
                 Value::String(path) if slash_components(path).is_some() => Ok(path.clone()),
                 Value::String(path) => Err(format!(
-                    "`[trenchbroom] definitions`: `{path}` must be a `/` path inside the \
-                     project, relative to its root, with no `..`"
+                    "`[trenchbroom] definitions`: `{path}` must be a path inside the \
+                     project, relative to its root, written with `/` and no empty, `.` or \
+                     `..` parts"
                 )),
                 _ => Err(
                     "`[trenchbroom] definitions` must be a list of paths, as in \

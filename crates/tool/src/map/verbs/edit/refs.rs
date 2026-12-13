@@ -158,8 +158,8 @@ pub(super) fn guard(
         )
     };
     let mut scripts = BTreeMap::new();
-    // Map edits read the manifest from `E26--map-cli-face-edits` on; until
-    // then a manifest that does not read only drops the script warnings.
+    // The rename guard proceeds without the mod-script warnings when the
+    // manifest does not read; `map refs` and `trenchbroom install` refuse it.
     let _ = scripts_for(map, before, &mut scripts);
 
     let mut rewrites: Vec<(NodeId, String, String, String)> = Vec::new();

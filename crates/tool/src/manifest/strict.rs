@@ -100,17 +100,21 @@ fn walk(table: &Table, path: &[&str], fields: &'static [Field]) -> Result<(), St
 /// The refusal for `key`, which `fields` does not hold: what it is, where,
 /// the closest live key, and every key the table may hold.
 fn unknown(path: &[&str], key: &str, found: &Value, fields: &[Field]) -> String {
-    let spelled = |name: &str, table: bool| -> String {
+    let spelled = |name: &str, shape: Option<&Shape>| -> String {
         let mut full = path.to_vec();
         full.push(name);
-        if table {
-            format!("`[{}]`", full.join("."))
-        } else {
-            format!("`{name}`")
+        match shape {
+            Some(Shape::Tables(_)) => format!("`[[{}]]`", full.join(".")),
+            Some(Shape::Table(_)) => format!("`[{}]`", full.join(".")),
+            _ => format!("`{name}`"),
         }
     };
+    let is_tables = matches!(found, Value::Array(items)
+        if !items.is_empty() && items.iter().all(Value::is_table));
     let what = if found.is_table() {
-        format!("unknown table {}", spelled(key, true))
+        format!("unknown table {}", spelled(key, Some(&Shape::Table(&[]))))
+    } else if is_tables {
+        format!("unknown table {}", spelled(key, Some(&Shape::Tables(&[]))))
     } else {
         let place = match path {
             [] => "at the top level".to_string(),
@@ -119,11 +123,11 @@ fn unknown(path: &[&str], key: &str, found: &Value, fields: &[Field]) -> String 
         };
         format!("unknown key `{key}` {place}")
     };
-    let live = |field: &Field| spelled(field.name, !matches!(field.shape, Shape::Value));
+    let live = |field: &Field| spelled(field.name, Some(&field.shape));
     let suggestion = close_match(key, fields.iter().map(|field| field.name))
         .and_then(|name| fields.iter().find(|field| field.name == name))
         .map(|field| format!("; did you mean {}?", live(field)))
-        .unwrap_or_default();
+        .unwrap_or_else(|| ".".to_string());
     let known: Vec<String> = fields.iter().map(live).collect();
     format!("{what}{suggestion} It may hold only {}.", known.join(", "))
 }
@@ -241,7 +245,20 @@ mod tests {
             "{error}"
         );
         assert!(!error.contains("did you mean"), "{error}");
-        assert!(error.contains("`name`, `mod`"), "{error}");
+        assert!(error.contains("`[package]`. It may hold only `name`, `mod`."), "{error}");
+    }
+
+    #[test]
+    fn a_misspelled_recipes_table_suggests_the_array_spelling() {
+        let error = refusal("[recipe]\noutput = \"maps/a.prl\"\n");
+        assert!(error.contains("unknown table `[recipe]`"), "{error}");
+        assert!(error.contains("did you mean `[[recipes]]`?"), "{error}");
+        let error = refusal("[[recipe]]\noutput = \"maps/a.prl\"\n");
+        assert!(error.contains("unknown table `[[recipe]]`"), "{error}");
+        assert!(error.contains("did you mean `[[recipes]]`?"), "{error}");
+        let error = refusal("zzz = 1\n");
+        assert!(error.contains("`[[recipes]]`"), "{error}");
+        assert!(!error.contains("`[recipes]`"), "{error}");
     }
 
     #[test]

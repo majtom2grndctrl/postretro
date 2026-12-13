@@ -49,14 +49,17 @@ OPTIONS:
                            to the one holding this executable.
   --force                  Take a game folder this project's install did
                            not write: another project's, or a hand
-                           install. Only the install's own entries are
-                           written; compilation and engine profiles stay.
+                           install. The install's own entries
+                           (GameConfig.cfg, postretro.fgd, assets, linked
+                           FGDs) are replaced; compilation and engine
+                           profiles stay.
   --dry-run                Print every write the run would make, and
                            write nothing.
 
 EXIT STATUS:
   0  installed, or nothing to change
-  1  refused, and nothing written
+  1  refused, and nothing written; or failed partway: run it again to
+     finish
   2  bad arguments
 ";
 

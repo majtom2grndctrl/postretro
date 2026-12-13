@@ -7,14 +7,16 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
-1. **Set TrenchBroom up with the new command.** From your project root, run
-   `bin/postretro trenchbroom install` (from your own repository, the
-   install's `bin/postretro`), then restart TrenchBroom. If you installed the
-   game by hand, the command refuses the hand-made folder: run it again with
-   `--force`, which keeps your compilation and engine profiles there. Your maps
-   keep opening: the game is still named `Postretro` unless you name it.
-   If you added classes to a copy of `postretro.fgd`, move them into an FGD of
-   your own and list it under `[trenchbroom] definitions` in `postretro.toml`.
+1. **Set TrenchBroom up with the new command.** If you added classes to a
+   copy of `postretro.fgd`, first move them into an FGD of your own and list
+   it under `[trenchbroom] definitions` in `postretro.toml`. Then, from your
+   project root, run `bin/postretro trenchbroom install` (from your own
+   repository, the install's `bin/postretro`), and restart TrenchBroom. If
+   you installed the game by hand, the command refuses the hand-made folder:
+   run it again with `--force`, which replaces `GameConfig.cfg`,
+   `postretro.fgd` and `assets/` and keeps your compilation and engine
+   profiles there. Your maps keep opening: the game is still named
+   `Postretro` unless you name it.
    See "Setting Up TrenchBroom" in `docs/level_design.md`.
 2. **Remove any key `postretro.toml` refuses.** The manifest now refuses a
    table or key it does not know, where it ignored one before, naming it and

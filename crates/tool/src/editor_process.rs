@@ -2,7 +2,7 @@
 //! not see it until it reloads: a map write (`map::editor`) and a game
 //! install (`trenchbroom`). Detection warns and never refuses.
 //!
-//! See: context/lib/build_pipeline.md §Edit verbs
+//! See: context/lib/build_pipeline.md §Edit verbs · §The project marker
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Detection {

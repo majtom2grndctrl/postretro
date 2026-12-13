@@ -98,7 +98,7 @@ impl Manifest {
         let trenchbroom = trenchbroom::read(table.get("trenchbroom"))?;
         let raw: RawManifest = toml::Value::Table(table)
             .try_into()
-            .map_err(|error| format!("{error}"))?;
+            .map_err(|error| error.to_string().trim_end().to_string())?;
         let mod_name = validate_package(&raw.package)?;
 
         let mut outputs = HashSet::new();
@@ -347,6 +347,14 @@ mod = "dev"
             );
             assert!(error.contains("mod = \"dev\""), "{error}");
         }
+    }
+
+    /// A value of the wrong type names the key it sits under.
+    #[test]
+    fn a_mistyped_package_name_names_its_key() {
+        let error = Manifest::parse("[package]\nname = 3\nmod = \"dev\"\n").unwrap_err();
+        assert!(error.contains("in `package.name`"), "{error}");
+        assert_eq!(error, error.trim_end());
     }
 
     #[test]

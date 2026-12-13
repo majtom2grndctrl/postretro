@@ -55,12 +55,20 @@ Tests named `trenchbroom::…` and `manifest::…` are `postretro-cli` unit test
 | A29 P7 `mod_root`, `mod_roo` | `manifest::tests::the_retired_key_check_runs_before_strictness`, `manifest::strict::tests::close_matches_come_from_live_keys_only` | achievable as stated | pass |
 | A30 detection warns / unavailable note | `trenchbroom::install_tests::install_notice_warns_while_trenchbroom_runs_and_notes_unavailable_detection` | achievable as stated | pass |
 | A31 help and exit statuses | `tests/trenchbroom_cli.rs::help_lists_the_verb_group_and_usage_errors_exit_two` | achievable as stated | pass |
-| A32 per-platform user folder | `trenchbroom::games::tests::user_folder_resolves_per_platform` | achievable as stated | pass on Linux; the macOS and Windows arms run only on those hosts (owner M1, M2) |
+| A32 per-platform user folder | `trenchbroom::games::tests::user_folder_resolves_per_platform` | achievable as stated | pass on Linux and macOS (local run, 2026-12-13); the Windows arm runs only there (owner M2) |
 | A33 engine and `prl-build` read no `[trenchbroom]` | `trenchbroom::docs_tests::engine_and_compiler_read_no_trenchbroom_table` | achievable as stated | pass |
 | A34 docs commands and grep gates | `trenchbroom::docs_tests::*`, `sdk_dist::readme::tests::readme_sets_trenchbroom_up_with_the_command_not_a_copy` | achievable as stated | pass |
-| M1 owner, macOS TrenchBroom 2026.2 | owner, in-editor | manual | outstanding |
+| M1 owner, macOS TrenchBroom 2026.2 | owner, in-editor | manual | partly passed (owner, 2026-12-13): after a real `--force` install over the owner's hand-made `Postretro` folder and a restart, the game is listed, a new map shows the mod's textures, and volumes draw see-through. Outstanding: a class from a project FGD and a new brush taking the project's face scale, which need a project that sets them |
 | M2 owner, Windows without symlink rights | owner, in-editor | manual | outstanding; the junction code type-checks for Windows but has not run there |
-| M3 two projects on one machine | owner, in-editor | manual | outstanding |
+| M3 two projects on one machine | owner, in-editor | manual | install side passed on a copy of the owner's TrenchBroom folder (2026-12-13): a second project under the default name refuses naming the first, and as `Project B` installs beside it with its own `Games/Project B/Path` and face defaults while the first stays up to date. Outstanding: both games open in the editor |
+
+### Local verification (macOS, 2026-12-13)
+
+Intel Mac, APFS, on `claude/happy-gates-llerqp` with `main` merged in.
+- `cargo test -p postretro-cli`: 853 unit tests plus every integration target pass; the 8 ignored are measurements and owner-save style fixtures that predate this branch.
+- `cargo run -p xtask -- sdk-check` passes (622 s): the relocated bundle bakes, boots headless and packages the fixture project with no cargo and no `--install-root`.
+- The built `postretro` against a copy of the owner's TrenchBroom folder (a hand-made `Postretro` with `GameConfig.cfg` and `postretro.fgd` linked into the checkout's `sdk/`, a linked game of another checkout, a third project's game): the hand-made folder refuses naming both remedies (A11); `--force --dry-run` leaves the folder byte-identical (A7); `--force` writes the marker, the config and the `assets` link, keeps `GameEngineProfiles.cfg`, and replaces the linked config without writing through it, the checkout's `sdk/` unchanged (A13); the config differs from the SDK's only in `searchpath`; a second run writes nothing (A6); a misspelled `[trenchbroom.face_default]` refuses with its close match (A28).
+- The same run on the owner's real folder: three writes, profiles kept, `Preferences.json` byte-identical, since `Games/Postretro/Path` already named the checkout's `content/`.
 
 ## Tasks
 

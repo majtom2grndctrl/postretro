@@ -12,6 +12,7 @@ impl Order<'_> {
         if let Some(from) = from {
             debug_assert_ne!(from.layer, to.layer, "a copy within one subresource");
             self.leave(block, from.layer);
+            self.retally_in_the_way(block, from, false);
         }
         // A block with no texels yet takes its place without a copy.
         if let (Some(from), true) = (from, m.src.is_some()) {
@@ -23,6 +24,7 @@ impl Order<'_> {
             });
         }
         self.enter(block, to);
+        self.retally_in_the_way(block, to, true);
         self.s.hops.push(Hop {
             block,
             from,
@@ -30,7 +32,10 @@ impl Order<'_> {
         });
     }
 
+    /// Undo hops back to `mark`. No landing is in progress: a landing that
+    /// fails ends before its build undoes it.
     pub(super) fn undo_to(&mut self, mark: usize) {
+        debug_assert!(self.s.landing_on.is_none(), "an undo inside a landing");
         while self.s.hops.len() > mark {
             let hop = self.s.hops.pop().expect("above the mark");
             let now = self.s.at[hop.block as usize].expect("a hop left a place");
@@ -46,18 +51,29 @@ impl Order<'_> {
     }
 
     fn leave(&mut self, block: u32, layer: u32) {
+        let m = &self.input.moves[block as usize];
+        let at = self.s.at[block as usize].expect("a block leaves a place");
         let occupants = &mut self.s.occupants[layer as usize];
-        let was = occupants
-            .iter()
-            .position(|&other| other == block)
-            .expect("a block sits in its layer's occupants");
+        let was = self.s.occupant_at[block as usize] as usize;
+        debug_assert_eq!(
+            occupants[was], block,
+            "a block sits in its layer's occupants"
+        );
         occupants.swap_remove(was);
-        self.s.used[layer as usize] -= texels(&self.input.moves[block as usize]);
+        if let Some(&moved) = occupants.get(was) {
+            self.s.occupant_at[moved as usize] = was as u32;
+        }
+        self.s.used[layer as usize] -= texels(m);
+        self.s.grid.leave(layer, block, at, m);
     }
 
     fn enter(&mut self, block: u32, at: BlockPlacement) {
-        self.s.occupants[at.layer as usize].push(block);
-        self.s.used[at.layer as usize] += texels(&self.input.moves[block as usize]);
+        let m = &self.input.moves[block as usize];
+        let occupants = &mut self.s.occupants[at.layer as usize];
+        self.s.occupant_at[block as usize] = occupants.len() as u32;
+        occupants.push(block);
+        self.s.used[at.layer as usize] += texels(m);
         self.s.at[block as usize] = Some(at);
+        self.s.grid.enter(at.layer, block, at, m);
     }
 }

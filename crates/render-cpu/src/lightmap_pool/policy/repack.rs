@@ -18,6 +18,11 @@ use super::plan::{EvictionReason, PoolCopy};
 use super::reservation::RepackScope;
 use super::{LightmapPoolModel, placement_of};
 
+// This thread's downward passes [0] and the shelf allocator's work within
+// them [1], shelves and spans examined, for the tests that guard it.
+#[cfg(test)]
+thread_local!(pub(super) static DOWNWARD_WORK: std::cell::Cell<[u64; 2]> = const { std::cell::Cell::new([0; 2]) });
+
 /// An item a repack must seat.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RepackEntry {
@@ -47,6 +52,8 @@ impl LightmapPoolModel {
         pending: &[u32],
         scope: RepackScope,
     ) -> bool {
+        #[cfg(test)]
+        let examined = postretro_level_format::lightmap_pool::work_counters::read();
         let limit = self.pools[kind].layers;
         let checkpoint = self.journal.len();
         let mut keep = std::mem::take(&mut self.scratch.repack_keep);
@@ -138,6 +145,12 @@ impl LightmapPoolModel {
         self.scratch.repack_band = band;
         self.scratch.repack_waiting = waiting;
         self.scratch.repack_residents = residents;
+        #[cfg(test)]
+        DOWNWARD_WORK.with(|work| {
+            let [passes, allocator] = work.get();
+            let now = postretro_level_format::lightmap_pool::work_counters::read();
+            work.set([passes + 1, allocator + now - examined]);
+        });
         fits
     }
 

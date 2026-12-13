@@ -286,14 +286,14 @@ impl Lockstep {
 }
 
 /// What a history drives: one model, or several in lockstep.
-trait Driven {
+pub(super) trait Driven {
     fn is_resident(&self, block: u32) -> bool;
     fn drain(&mut self, request: DrainRequest<'_>);
 }
 
 /// Drive `history` as `compaction_proptests` does, every pair in the drain
 /// its target arrives.
-fn drive_packing_history(history: &History, extents: &[(u32, u32)], layers: u32, driven: &mut dyn Driven) {
+pub(super) fn drive_packing_history(history: &History, extents: &[(u32, u32)], layers: u32, driven: &mut dyn Driven) {
     let count = extents.len();
     let all = if count == 64 { u64::MAX } else { (1 << count) - 1 };
     let (mut mandatory_set, mut band_set) = (0u64, 0u64);
@@ -337,7 +337,7 @@ fn drive_packing_history(history: &History, extents: &[(u32, u32)], layers: u32,
 
 /// A hallway history's blocks, drawn from the mix, and the generator that
 /// goes on to draw its steps.
-fn hallway_blocks(seed: u64, layers: u32) -> (Vec<(u32, u32)>, Rng) {
+pub(super) fn hallway_blocks(seed: u64, layers: u32) -> (Vec<(u32, u32)>, Rng) {
     let mix = hallway_mix();
     let mut rng = Rng::new(seed);
     let extents = (0..BLOCKS_PER_LAYER * layers as usize)
@@ -349,7 +349,7 @@ fn hallway_blocks(seed: u64, layers: u32) -> (Vec<(u32, u32)>, Rng) {
 /// Drive a hallway history as `compaction_scale_tests` does: departures a
 /// few at a time, arrivals while the demand packs into all but `spare`
 /// layers, and band blocks in whatever gaps they find.
-fn drive_hallway_history(
+pub(super) fn drive_hallway_history(
     extents: &[(u32, u32)],
     mut rng: Rng,
     layers: u32,
@@ -436,7 +436,7 @@ impl Driven for LockstepRun<'_> {
     }
 }
 
-fn run_proptest_histories(cases: u32, run: impl Fn(&History)) {
+pub(super) fn run_proptest_histories(cases: u32, run: impl Fn(&History)) {
     let config = Config {
         cases,
         failure_persistence: None,

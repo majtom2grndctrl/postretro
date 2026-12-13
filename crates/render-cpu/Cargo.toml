@@ -27,6 +27,9 @@ postretro-render-data.workspace = true
 postretro-visibility.workspace = true
 
 [dev-dependencies]
+# The shelf allocator's work counters, for the tests that bound a repack's
+# allocator work.
+postretro-level-format = { workspace = true, features = ["gltf-resolve", "work-counters"] }
 postretro-lighting.workspace = true
 proptest.workspace = true
 postretro-test-log-capture.workspace = true

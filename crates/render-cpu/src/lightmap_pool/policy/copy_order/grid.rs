@@ -1,0 +1,354 @@
+// Copy order's spatial index: block ids per coarse cell, and occupancy per aligned row of texels.
+// See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
+//
+// Selection, ranking and clearing ask which blocks lie on a rect: the cells
+// answer from the blocks near it, never the layer's whole list. A cell is
+// about one block's side, so a query reads a few blocks however full the
+// layer is. Free-space search asks where a block fits: each candidate row is
+// answered from occupancy bits, a word per 64 aligned texels across, however
+// many blocks cross it. Every hop updates both, and both are rebuilt from the
+// input at the start of each build order.
+
+use super::super::super::BlockPlacement;
+use super::{BlockMove, texels};
+
+/// Most cells along a layer's side. Past it, cells grow: a pool of tiny
+/// blocks still clears a bounded index per build order.
+const MAX_CELLS_PER_SIDE: u32 = 64;
+
+#[derive(Debug, Default)]
+pub(super) struct Grid {
+    /// A cell's side is `1 << shift` texels.
+    shift: u32,
+    cells_per_side: usize,
+    /// Block ids per cell of each array layer, where the blocks sit now.
+    occupants: Vec<Vec<u32>>,
+    /// Block ids per cell of each target layer, at their target rects.
+    targets: Vec<Vec<u32>>,
+    /// The query that last found each block, so a block over several cells
+    /// is found once.
+    seen: Vec<u32>,
+    query: u32,
+    /// Texels per occupancy bit along each side: every place and extent in
+    /// the input is a multiple of it, so bits describe the layout exactly.
+    unit: u32,
+    /// Occupancy bit rows per layer, and words per bit row.
+    lines: usize,
+    line_words: usize,
+    /// Occupancy: `[array layer][bit row][word]`, a set bit held.
+    bits: Vec<u64>,
+    /// Bottom edges of each array layer's blocks, ascending and distinct,
+    /// with how many blocks end there: with 0, the rows a free place can
+    /// start on.
+    bottoms: Vec<Vec<(u32, u32)>>,
+    /// One band's occupancy, then the places a block fits in it.
+    band: Vec<u64>,
+    fits: Vec<u64>,
+}
+
+impl Grid {
+    #[cfg(test)]
+    pub(super) fn capacities(&self) -> [usize; 7] {
+        [
+            self.occupants.capacity(),
+            self.targets.capacity(),
+            self.seen.capacity(),
+            self.bits.capacity(),
+            self.bottoms.capacity(),
+            self.band.capacity(),
+            self.fits.capacity(),
+        ]
+    }
+
+    /// Size the index for `moves` and empty it: `layers` target layers and
+    /// one more array layer, the spare.
+    pub(super) fn reset(&mut self, moves: &[BlockMove], layers: u32, edge: u32) {
+        let mut unit = edge;
+        let mut area = 0u64;
+        for m in moves {
+            debug_assert!(m.width > 0 && m.height > 0, "a block with no texels: {m:?}");
+            for at in m.src.iter().chain([&m.dst]) {
+                unit = gcd(gcd(unit, at.x), at.y);
+            }
+            unit = gcd(gcd(unit, m.width), m.height);
+            area += texels(m);
+        }
+        let unit = unit.max(1);
+        let side = (area / moves.len().max(1) as u64).isqrt().max(1);
+        let mut shift = 63 - side.leading_zeros();
+        while edge.div_ceil(1 << shift) > MAX_CELLS_PER_SIDE {
+            shift += 1;
+        }
+        self.shift = shift;
+        self.cells_per_side = edge.div_ceil(1 << shift) as usize;
+        let plane = self.cells_per_side.pow(2);
+        let array_layers = layers as usize + 1;
+        self.occupants.iter_mut().for_each(Vec::clear);
+        self.occupants
+            .resize_with((array_layers * plane).max(self.occupants.len()), Vec::new);
+        self.targets.iter_mut().for_each(Vec::clear);
+        self.targets
+            .resize_with((layers as usize * plane).max(self.targets.len()), Vec::new);
+        self.seen.clear();
+        self.seen.resize(moves.len(), 0);
+        self.query = 0;
+        self.unit = unit;
+        self.lines = (edge / unit) as usize;
+        self.line_words = self.lines.div_ceil(64);
+        self.bits.clear();
+        self.bits
+            .resize(array_layers * self.lines * self.line_words, 0);
+        self.bottoms.iter_mut().for_each(Vec::clear);
+        self.bottoms
+            .resize_with(array_layers.max(self.bottoms.len()), Vec::new);
+        self.band.clear();
+        self.band.resize(self.line_words, 0);
+        self.fits.clear();
+        self.fits.resize(self.line_words, 0);
+        #[cfg(test)]
+        super::count_work_by(2, (array_layers * plane + self.bits.len()) as u64);
+    }
+
+    /// `block`, of `m`'s extent, now sits at `at` in array layer `layer`.
+    pub(super) fn enter(&mut self, layer: u32, block: u32, at: BlockPlacement, m: &BlockMove) {
+        let plane = layer as usize * self.cells_per_side.pow(2);
+        for cell in self.cells(at, m) {
+            self.occupants[plane + cell].push(block);
+        }
+        self.paint(layer, at, m, true);
+        let bottoms = &mut self.bottoms[layer as usize];
+        let bottom = at.y + m.height;
+        match bottoms.binary_search_by_key(&bottom, |&(y, _)| y) {
+            Ok(found) => bottoms[found].1 += 1,
+            Err(insert) => bottoms.insert(insert, (bottom, 1)),
+        }
+    }
+
+    /// `block` leaves `at` in array layer `layer`.
+    pub(super) fn leave(&mut self, layer: u32, block: u32, at: BlockPlacement, m: &BlockMove) {
+        let plane = layer as usize * self.cells_per_side.pow(2);
+        for cell in self.cells(at, m) {
+            let occupants = &mut self.occupants[plane + cell];
+            #[cfg(test)]
+            super::count_work_by(2, occupants.len() as u64);
+            let was = occupants
+                .iter()
+                .position(|&other| other == block)
+                .expect("a block sits in every cell it covers");
+            occupants.swap_remove(was);
+        }
+        self.paint(layer, at, m, false);
+        let bottoms = &mut self.bottoms[layer as usize];
+        let found = bottoms
+            .binary_search_by_key(&(at.y + m.height), |&(y, _)| y)
+            .expect("a block's bottom edge is counted");
+        bottoms[found].1 -= 1;
+        if bottoms[found].1 == 0 {
+            bottoms.remove(found);
+        }
+    }
+
+    /// `block`'s target rect, in target layer `dst.layer`.
+    pub(super) fn add_target(&mut self, block: u32, m: &BlockMove) {
+        let plane = m.dst.layer as usize * self.cells_per_side.pow(2);
+        for cell in self.cells(m.dst, m) {
+            self.targets[plane + cell].push(block);
+        }
+    }
+
+    /// Into `found`, once each, the blocks in array layer `layer` whose cells
+    /// meet a rect of `m`'s extent at `at`: every block that could overlap
+    /// it, and some that do not.
+    pub(super) fn occupants_near(
+        &mut self,
+        layer: u32,
+        at: BlockPlacement,
+        m: &BlockMove,
+        found: &mut Vec<u32>,
+    ) {
+        self.near(false, layer, at, m, found);
+    }
+
+    /// The same, for target rects in target layer `target`.
+    pub(super) fn targets_near(
+        &mut self,
+        target: u32,
+        at: BlockPlacement,
+        m: &BlockMove,
+        found: &mut Vec<u32>,
+    ) {
+        self.near(true, target, at, m, found);
+    }
+
+    fn near(
+        &mut self,
+        targets: bool,
+        plane: u32,
+        at: BlockPlacement,
+        m: &BlockMove,
+        found: &mut Vec<u32>,
+    ) {
+        found.clear();
+        if self.query == u32::MAX {
+            self.seen.fill(0);
+            self.query = 0;
+        }
+        self.query += 1;
+        let base = plane as usize * self.cells_per_side.pow(2);
+        let lists = if targets {
+            &self.targets
+        } else {
+            &self.occupants
+        };
+        for cell in self.cells(at, m) {
+            let list = &lists[base + cell];
+            #[cfg(test)]
+            super::count_work_by(2, list.len() as u64);
+            for &block in list {
+                if self.seen[block as usize] != self.query {
+                    self.seen[block as usize] = self.query;
+                    found.push(block);
+                }
+            }
+        }
+    }
+
+    /// Cell indices, within a layer, that a rect of `m`'s extent at `at` meets.
+    fn cells(&self, at: BlockPlacement, m: &BlockMove) -> impl Iterator<Item = usize> + use<> {
+        let (shift, side) = (self.shift, self.cells_per_side);
+        let (x0, x1) = (at.x >> shift, (at.x + m.width - 1) >> shift);
+        let (y0, y1) = (at.y >> shift, (at.y + m.height - 1) >> shift);
+        (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| y as usize * side + x as usize))
+    }
+
+    /// Distinct rows a free-space search in `layer` starts from: 0 and each
+    /// bottom edge.
+    pub(super) fn rows(&self, layer: u32) -> usize {
+        1 + self.bottoms[layer as usize].len()
+    }
+
+    /// Topmost, then leftmost, place in `layer` where a `width`×`height` rect
+    /// meets no block: on the first candidate row, 0 or a bottom edge, where
+    /// one fits, at the leftmost place it fits there.
+    pub(super) fn free_spot(
+        &mut self,
+        layer: u32,
+        width: u32,
+        height: u32,
+        edge: u32,
+    ) -> Option<(u32, u32)> {
+        for candidate in 0..self.rows(layer) {
+            let y = match candidate {
+                0 => 0,
+                _ => self.bottoms[layer as usize][candidate - 1].0,
+            };
+            if y + height > edge {
+                return None;
+            }
+            #[cfg(test)]
+            super::count_work(3);
+            if let Some(x) = self.leftmost_fit(layer, y, width, height) {
+                return Some((x, y));
+            }
+        }
+        None
+    }
+
+    /// Leftmost `x` where a `width`×`height` rect at row `y` of `layer` meets
+    /// no block and stays inside the layer.
+    fn leftmost_fit(&mut self, layer: u32, y: u32, width: u32, height: u32) -> Option<u32> {
+        let unit = self.unit;
+        let words = self.line_words;
+        let first = (layer as usize * self.lines + (y / unit) as usize) * words;
+        let lines = (height / unit) as usize;
+        self.band.fill(0);
+        for line in self.bits[first..first + lines * words].chunks_exact(words) {
+            for (band, &word) in self.band.iter_mut().zip(line) {
+                *band |= word;
+            }
+        }
+        // Free bits; those past the layer's edge count as held.
+        for (fit, &band) in self.fits.iter_mut().zip(&self.band) {
+            *fit = !band;
+        }
+        let tail = self.lines % 64;
+        if tail != 0 {
+            self.fits[words - 1] &= (1u64 << tail) - 1;
+        }
+        // A bit stays set where `run` free bits start; doubling `run` each
+        // step until it reaches the block's width.
+        let wide = (width / unit) as usize;
+        let mut run = 1;
+        while run < wide {
+            let by = run.min(wide - run);
+            shift_and(&mut self.fits, by);
+            run += by;
+            #[cfg(test)]
+            super::count_work_by(2, words as u64);
+        }
+        #[cfg(test)]
+        super::count_work_by(2, (lines + 1) as u64 * words as u64);
+        let (word, &fit) = self.fits.iter().enumerate().find(|&(_, &fit)| fit != 0)?;
+        Some((word as u32 * 64 + fit.trailing_zeros()) * unit)
+    }
+
+    /// Set or clear the occupancy bits a rect of `m`'s extent at `at` covers.
+    fn paint(&mut self, layer: u32, at: BlockPlacement, m: &BlockMove, held: bool) {
+        let unit = self.unit;
+        let words = self.line_words;
+        let (start, end) = ((at.x / unit) as usize, ((at.x + m.width) / unit) as usize);
+        let first_line = layer as usize * self.lines + (at.y / unit) as usize;
+        let lines = (m.height / unit) as usize;
+        for line in first_line..first_line + lines {
+            let row = &mut self.bits[line * words..(line + 1) * words];
+            for (word, bits) in row
+                .iter_mut()
+                .enumerate()
+                .take(end.div_ceil(64))
+                .skip(start / 64)
+            {
+                let low = start.max(word * 64) - word * 64;
+                let high = end.min(word * 64 + 64) - word * 64;
+                let mask = if high - low == 64 {
+                    u64::MAX
+                } else {
+                    ((1u64 << (high - low)) - 1) << low
+                };
+                debug_assert_eq!(
+                    *bits & mask,
+                    if held { 0 } else { mask },
+                    "occupancy out of step"
+                );
+                if held {
+                    *bits |= mask;
+                } else {
+                    *bits &= !mask;
+                }
+            }
+            #[cfg(test)]
+            super::count_work_by(2, (end.div_ceil(64) - start / 64) as u64);
+        }
+    }
+}
+
+/// `bits[p] &= bits[p + by]` for every bit `p`, bits past the end read clear.
+fn shift_and(bits: &mut [u64], by: usize) {
+    let (words, offset) = (by / 64, by % 64);
+    for at in 0..bits.len() {
+        let low = bits.get(at + words).copied().unwrap_or(0);
+        let shifted = if offset == 0 {
+            low
+        } else {
+            let high = bits.get(at + words + 1).copied().unwrap_or(0);
+            (low >> offset) | (high << (64 - offset))
+        };
+        bits[at] &= shifted;
+    }
+}
+
+fn gcd(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}

@@ -4,7 +4,7 @@
 use std::cmp::Reverse;
 
 use super::super::super::BlockPlacement;
-use super::{BlockMove, LAYERS_TRIED_FOR_CLEARING, Order, texels};
+use super::{LAYERS_TRIED_FOR_CLEARING, Order, texels};
 
 impl Order<'_> {
     /// Keep a layer empty for the next target layer, if one can clear. A
@@ -81,7 +81,8 @@ impl Order<'_> {
     /// Topmost, then leftmost, free place for `block` in `layer`. A free rect
     /// slides up until it touches something, so the top and the far edges of
     /// what is in the layer hold every row worth testing, and they stay aligned
-    /// because every edge in the pool is.
+    /// because every edge in the pool is. The search is charged its candidate
+    /// rows squared, the cost it was tuned on, whatever the grid spends.
     fn free_spot(&mut self, block: u32, layer: u32) -> Option<BlockPlacement> {
         #[cfg(test)]
         super::count_work(1);
@@ -90,49 +91,12 @@ impl Order<'_> {
         if self.s.used[layer as usize] + texels(&m) > u64::from(edge) * u64::from(edge) {
             return None;
         }
-        let mut rows = std::mem::take(&mut self.s.rows);
-        rows.clear();
-        rows.push(0);
-        rows.extend(self.placed(layer).map(|(at, o)| at.y + o.height));
-        rows.sort_unstable();
-        rows.dedup();
-        self.work_left = self.work_left.saturating_sub(rows.len().pow(2));
-        let spot = rows
-            .iter()
-            .take_while(|&&y| y + m.height <= edge)
-            .find_map(|&y| {
-                self.free_x_in_row(&m, layer, y)
-                    .map(|x| BlockPlacement { layer, x, y })
-            });
-        self.s.rows = rows;
-        spot
-    }
-
-    /// Leftmost `x` where `m` fits between what crosses the row at `y`.
-    fn free_x_in_row(&mut self, m: &BlockMove, layer: u32, y: u32) -> Option<u32> {
-        let mut spans = std::mem::take(&mut self.s.spans);
-        spans.clear();
-        spans.extend(
-            self.placed(layer)
-                .filter(|(at, o)| at.y < y + m.height && y < at.y + o.height)
-                .map(|(at, o)| (at.x, at.x + o.width)),
-        );
-        spans.sort_unstable();
-        let mut x = 0;
-        for &(start, end) in &spans {
-            if x + m.width <= start {
-                break;
-            }
-            x = x.max(end);
-        }
-        self.s.spans = spans;
-        (x + m.width <= self.input.edge).then_some(x)
-    }
-
-    fn placed(&self, layer: u32) -> impl Iterator<Item = (BlockPlacement, &BlockMove)> + '_ {
-        self.s.occupants[layer as usize].iter().map(|&other| {
-            let at = self.s.at[other as usize].expect("an occupant has a place");
-            (at, &self.input.moves[other as usize])
-        })
+        self.work_left = self
+            .work_left
+            .saturating_sub(self.s.grid.rows(layer).pow(2));
+        self.s
+            .grid
+            .free_spot(layer, m.width, m.height, edge)
+            .map(|(x, y)| BlockPlacement { layer, x, y })
     }
 }

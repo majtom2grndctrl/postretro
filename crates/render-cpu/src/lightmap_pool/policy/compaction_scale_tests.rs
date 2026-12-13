@@ -410,11 +410,11 @@ fn capped_synthetic_pool_compacts_with_hundreds_of_blocks_a_layer_at_both_sizes(
             let slot = pool.model.slot_of(block).unwrap();
             gpu.land(block, placement_of(slot), slot.width, slot.height);
         }
-        WORK.with(|work| work.set([0; 2]));
+        WORK.with(|work| work.set([0; 4]));
         let start = std::time::Instant::now();
         pool.plan_compaction();
         let elapsed = start.elapsed();
-        let [overlap_tests, free_space_probes] = WORK.with(|work| work.get());
+        let [overlap_tests, free_space_probes, ..] = WORK.with(|work| work.get());
 
         let plan = pool.model.plan();
         let Some(RepackKind::Compaction(stats)) = plan.pools[POOL].repack else {

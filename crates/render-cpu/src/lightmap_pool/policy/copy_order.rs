@@ -20,18 +20,28 @@
 // happened, not that no order exists.
 //
 // The order's steps live beside this file: `landing` builds target layers,
-// `parking` finds free space and clears layers, `layout` simulates hops.
+// `parking` finds free space and clears layers, `layout` simulates hops, and
+// `grid` indexes the layout by place so no step scans a whole layer per block.
+// The planner before that index is kept as `reference`, for tests, and
+// `checked` runs it beside the indexed one to compare.
 
+#[cfg(test)]
+pub(super) mod checked;
+mod grid;
 mod landing;
 mod layout;
 mod parking;
 #[cfg(test)]
+mod reference;
+#[cfg(test)]
 mod tests;
 
 use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 use super::super::BlockPlacement;
 use super::plan::PoolCopy;
+use grid::Grid;
 
 /// One block a compaction plans around.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +97,8 @@ pub(super) struct CopyOrderScratch {
     at: Vec<Option<BlockPlacement>>,
     /// Block indices per array layer, the spare last.
     occupants: Vec<Vec<u32>>,
+    /// Each placed block's index in its layer's `occupants`.
+    occupant_at: Vec<u32>,
     /// Texels held per array layer.
     used: Vec<u64>,
     /// Layers no target layer has claimed yet.
@@ -103,13 +115,27 @@ pub(super) struct CopyOrderScratch {
     clearing: Vec<u32>,
     /// `(texels held, layer)`, the fullest first, for one park.
     fullest: Vec<(Reverse<u64>, u32)>,
-    /// Candidate `y`s of one free-space search, and the `(start, end)` of what
-    /// crosses one of them.
-    rows: Vec<u32>,
-    spans: Vec<(u32, u32)>,
     hops: Vec<Hop>,
     /// The pool layer each target layer landed on.
     pub homes: Vec<u32>,
+    /// Where blocks sit and where they go, by place.
+    grid: Grid,
+    /// What one grid query found.
+    found: Vec<u32>,
+    /// The landing in progress, `(target, layer)`: while it runs, each hop
+    /// updates the texels in the way of the blocks still waiting.
+    landing_on: Option<(u32, u32)>,
+    /// Per block: waiting to land in the landing in progress, and its texels
+    /// in the way there.
+    waiting: Vec<bool>,
+    in_the_way: Vec<u64>,
+    /// Waiting blocks by `(texels in the way, largest, block)`, least first.
+    /// An entry whose count has since changed is stale and skipped.
+    next_to_land: BinaryHeap<Reverse<(u64, Reverse<u64>, u32)>>,
+    /// `(ordered, budget left)` after each build order the last plan tried,
+    /// for the reference comparison.
+    #[cfg(test)]
+    attempts: Vec<(bool, usize)>,
 }
 
 impl CopyOrderScratch {
@@ -120,8 +146,8 @@ impl CopyOrderScratch {
     }
 
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> [usize; 14] {
-        [
+    pub(super) fn capacities(&self) -> Vec<usize> {
+        let mut capacities = vec![
             self.at.capacity(),
             self.occupants.capacity(),
             self.used.capacity(),
@@ -132,11 +158,16 @@ impl CopyOrderScratch {
             self.ranked.capacity(),
             self.clearing.capacity(),
             self.fullest.capacity(),
-            self.rows.capacity(),
-            self.spans.capacity(),
             self.hops.capacity(),
             self.homes.capacity(),
-        ]
+            self.occupant_at.capacity(),
+            self.found.capacity(),
+            self.waiting.capacity(),
+            self.in_the_way.capacity(),
+            self.next_to_land.capacity(),
+        ];
+        capacities.extend(self.grid.capacities());
+        capacities
     }
 }
 
@@ -173,7 +204,18 @@ pub(super) fn plan_copy_order(
     scratch: &mut CopyOrderScratch,
     copies: &mut Vec<PoolCopy>,
 ) -> Result<CopyOrderStats, NoCopyOrder> {
+    #[cfg(test)]
+    let planner = checked::planner();
+    #[cfg(test)]
+    if planner == checked::Planner::Reference {
+        return checked::plan_into(input, scratch, copies);
+    }
     let start = copies.len();
+    #[cfg(test)]
+    scratch.attempts.clear();
+    #[cfg(test)]
+    let started = std::time::Instant::now();
+    let mut found = Err(NoCopyOrder);
     for build_order in [BuildOrder::TallestFirst, BuildOrder::ShortestFirst] {
         let mut order = Order {
             input,
@@ -183,12 +225,21 @@ pub(super) fn plan_copy_order(
             work_left: WORK_PER_BLOCK * input.moves.len(),
         };
         order.begin(build_order);
-        if order.run() {
-            return Ok(order.stats());
+        let ordered = order.run();
+        #[cfg(test)]
+        order.s.attempts.push((ordered, order.work_left));
+        if ordered {
+            found = Ok(order.stats());
+            break;
         }
         copies.truncate(start);
     }
-    Err(NoCopyOrder)
+    #[cfg(test)]
+    if planner == checked::Planner::Checked {
+        let micros = started.elapsed().as_micros() as u64;
+        checked::compare(input, scratch, &copies[start..], found, micros);
+    }
+    found
 }
 
 struct Order<'a> {
@@ -220,12 +271,25 @@ impl Order<'_> {
         s.homes.clear();
         s.homes.resize(targets, u32::MAX);
         s.hops.clear();
+        s.grid.reset(moves, layers, self.input.edge);
+        s.landing_on = None;
+        s.waiting.clear();
+        s.waiting.resize(moves.len(), false);
+        s.in_the_way.clear();
+        s.in_the_way.resize(moves.len(), 0);
+        s.next_to_land.clear();
+        s.occupant_at.clear();
+        s.occupant_at.resize(moves.len(), u32::MAX);
         for (block, m) in moves.iter().enumerate() {
             if let Some(src) = m.src {
-                s.occupants[src.layer as usize].push(block as u32);
+                let occupants = &mut s.occupants[src.layer as usize];
+                s.occupant_at[block] = occupants.len() as u32;
+                occupants.push(block as u32);
                 s.used[src.layer as usize] += texels(m);
+                s.grid.enter(src.layer, block as u32, src, m);
             }
             s.by_target[m.dst.layer as usize].push(block as u32);
+            s.grid.add_target(block as u32, m);
         }
         s.todo.clear();
         s.todo
@@ -274,16 +338,23 @@ fn overlap(at_a: BlockPlacement, a: &BlockMove, at_b: BlockPlacement, b: &BlockM
         && at_b.y < at_a.y + a.height
 }
 
-// This thread's rect-overlap tests [0] and free-space probes [1], for the
-// tests that report planner work.
+// This thread's planner work, for the tests that count it: rect-overlap tests
+// [0], free-space probes [1], index work [2] (grid cell entries and occupancy
+// words read or written; for the reference, each block a free-space row search
+// reads), and candidate rows a free-space search tried [3].
 #[cfg(test)]
-thread_local!(pub(super) static WORK: std::cell::Cell<[u64; 2]> = const { std::cell::Cell::new([0; 2]) });
+thread_local!(pub(super) static WORK: std::cell::Cell<[u64; 4]> = const { std::cell::Cell::new([0; 4]) });
 
 #[cfg(test)]
 fn count_work(kind: usize) {
+    count_work_by(kind, 1);
+}
+
+#[cfg(test)]
+fn count_work_by(kind: usize, by: u64) {
     WORK.with(|work| {
-        work.set(std::array::from_fn(|at| {
-            work.get()[at] + u64::from(at == kind)
-        }))
+        let mut counts = work.get();
+        counts[kind] += by;
+        work.set(counts);
     });
 }

@@ -68,8 +68,38 @@ impl Shelf {
     fn free_span(&self, width: u32) -> Option<usize> {
         self.spans
             .iter()
+            .inspect(|_| count_work())
             .position(|s| !s.used() && s.width >= width)
     }
+}
+
+/// The allocator's work on this thread: every shelf and span a call examined.
+/// Tests that bound a repack's allocator work read it; production builds
+/// leave the feature off and count nothing.
+#[cfg(feature = "work-counters")]
+pub mod work_counters {
+    use std::cell::Cell;
+
+    thread_local!(static EXAMINED: Cell<u64> = const { Cell::new(0) });
+
+    /// Shelves and spans examined on this thread since the last take.
+    pub fn take() -> u64 {
+        EXAMINED.with(Cell::take)
+    }
+
+    pub fn read() -> u64 {
+        EXAMINED.with(Cell::get)
+    }
+
+    pub(super) fn add() {
+        EXAMINED.with(|examined| examined.set(examined.get() + 1));
+    }
+}
+
+#[inline(always)]
+fn count_work() {
+    #[cfg(feature = "work-counters")]
+    work_counters::add();
 }
 
 /// One pool layer.
@@ -117,6 +147,7 @@ impl ShelfLayer {
         let occupied = |slack: u32| {
             self.shelves
                 .iter()
+                .inspect(|_| count_work())
                 .enumerate()
                 .filter(|(_, s)| !s.is_empty() && s.height >= height && s.height - height <= slack)
                 .filter_map(|(i, s)| s.free_span(width).map(|span| (s.height, i, span)))
@@ -127,6 +158,7 @@ impl ShelfLayer {
             .or_else(|| {
                 self.shelves
                     .iter()
+                    .inspect(|_| count_work())
                     .enumerate()
                     .filter(|(_, s)| s.is_empty() && s.height >= height && self.width >= width)
                     .min_by_key(|(i, s)| (s.height, *i))
@@ -174,6 +206,7 @@ impl ShelfLayer {
         let shelf_index = self
             .shelves
             .iter()
+            .inspect(|_| count_work())
             .position(|s| s.y == y)
             .ok_or(StaleFree)?;
         let shelf = &mut self.shelves[shelf_index];
@@ -181,6 +214,7 @@ impl ShelfLayer {
         let mut span_index = shelf
             .spans
             .iter()
+            .inspect(|_| count_work())
             .position(|s| s.x == x && s.width == width && s.owner == expected)
             .ok_or(StaleFree)?;
         shelf.spans[span_index].owner = None;
@@ -225,6 +259,7 @@ impl ShelfLayer {
         let index = self
             .shelves
             .iter()
+            .inspect(|_| count_work())
             .position(|s| s.y <= y && y < s.y + s.height)
             .ok_or(RestoreConflict)?;
         let shelf = &self.shelves[index];
@@ -237,6 +272,7 @@ impl ShelfLayer {
         let span_free = shelf
             .spans
             .iter()
+            .inspect(|_| count_work())
             .any(|s| !s.used() && s.x <= x && x + width <= s.x + s.width);
         if shelf.y != y || !span_free {
             return Err(RestoreConflict);
@@ -295,6 +331,7 @@ impl ShelfLayer {
         let span_index = shelf
             .spans
             .iter()
+            .inspect(|_| count_work())
             .position(|s| !s.used() && s.x <= x && x + width <= s.x + s.width)
             .expect("checked above: the rect lies in one free span");
         let span = shelf.spans[span_index];
@@ -387,6 +424,7 @@ impl BlockPool {
         };
         let placed = self.layers[..searchable]
             .iter_mut()
+            .inspect(|_| count_work())
             .enumerate()
             .find_map(|(index, layer)| {
                 layer

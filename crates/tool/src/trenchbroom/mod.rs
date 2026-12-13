@@ -6,6 +6,8 @@
 use std::ffi::OsString;
 
 mod apply;
+#[cfg(test)]
+mod docs_tests;
 mod games;
 mod generate;
 mod install;

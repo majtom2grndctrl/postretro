@@ -8,24 +8,57 @@ Levels are made in **TrenchBroom** and compiled to `.prl` files that the engine 
 
 ### Setting Up TrenchBroom
 
-The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: the game configuration `GameConfig.cfg`, the entity definitions `postretro.fgd` it names, and the editor models under `assets/` (TrenchBroom loads a game's editor models from the `assets` folder beside its configuration). Install it once per machine.
+The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: a game configuration, the entity definitions `postretro.fgd`, and the editor models under `assets/`. `postretro trenchbroom install` sets it up in TrenchBroom for your project. Run it from your project root, or anywhere inside the project:
 
-1. **Find TrenchBroom's per-user games folder.** Each folder inside it is one game.
-   - macOS: `~/Library/Application Support/TrenchBroom/games/`
-   - Windows: `%AppData%\TrenchBroom\games\`
+```bash
+bin/postretro trenchbroom install
+```
 
-   If yours is elsewhere, look in TrenchBroom's preferences, where the games are listed, for the folder it reads custom games from. Create `games/` if it does not exist.
-2. **Add a `Postretro` folder there** holding the whole of `sdk/TrenchBroom/`: `GameConfig.cfg`, `postretro.fgd` and `assets/`. If your mod folder is named `base`, you can link `Postretro` to `sdk/TrenchBroom/` instead, so a newer SDK reaches TrenchBroom without another copy. Otherwise copy the folder, since step 3 edits the copy, and repeat the copy whenever you install a newer SDK.
-3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. The configuration names only `base`: for a mod folder with another name, change `searchpath` in your copied `GameConfig.cfg` to that name.
-4. **Choose Postretro** when you create a map, with the Standard or Valve map format. A map saved this way reopens with the same game. Both Standard and Valve 220 UV projections compile and can coexist in one file.
+From your own project's repository, run the install's `bin/postretro`, such as `/opt/postretro-sdk/bin/postretro trenchbroom install`. The command reads the `[trenchbroom]` table of your `postretro.toml` and writes TrenchBroom's games folder:
+
+- **The game,** named `Postretro` unless you name it: the game configuration with your mod's folder as its search path, an entity definitions file carrying Postretro's classes and your own, and the editor models.
+- **The game path,** set to your project's `content/` folder, so TrenchBroom finds your mod's textures under `<content-root>/textures/`.
+
+Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map, with the Standard or Valve map format. Both UV projections compile and can coexist in one file. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
+
+**Run it again** after you install a newer SDK, and after you change `[trenchbroom]` in `postretro.toml`. A run that would change nothing writes nothing and says so. The entity definitions and editor models are links to their sources, so an FGD you edit reaches TrenchBroom without another run: choose File > Reload Entity Definitions in TrenchBroom. Where your system refuses a link, as Windows does without Developer Mode, the install copies the file instead and lists the copies; a copy goes stale until the next run. `--dry-run` prints every write the run would make and writes nothing.
+
+```bash
+bin/postretro trenchbroom install --dry-run
+```
+
+**The `[trenchbroom]` table.** Every key is optional:
+
+```toml
+[trenchbroom]
+game = "My Game"
+definitions = ["tools/my_game.fgd"]
+
+[trenchbroom.face_defaults]
+scale = [2, 2]
+offset = [0, 0]
+rotation = 0
+```
+
+| Key | Default | What it does |
+|-----|---------|-------------|
+| `game` | `Postretro` | The game's name in TrenchBroom, and in each map's `// Game:` line. It is a display name: changing it moves no player's saves. TrenchBroom's folder for it keeps the name's ASCII letters, digits, `-` and `_`, so `My Game!` lives in `MyGame`. A name TrenchBroom ships a game under, such as `Quake`, is refused. |
+| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
+| `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). `postretro map` reads the same table. |
+
+`postretro.toml` refuses a key it does not know, naming it and the key it is closest to, so a misspelling never falls back to a default without a word.
+
+**Renaming your game.** Change `game` and run the install again. It moves the game to the new name's folder and removes the old name's game path. A map headed with the old name then opens TrenchBroom's game dialog: choose your game there, or change the map's first line, `// Game: <old name>`, to the new name in a text editor while TrenchBroom has it closed.
+
+**Two projects on one machine** each need their own `game`. The install refuses a games folder that holds another project's game, naming both projects, and refuses a name another game in TrenchBroom's games folder already declares. A folder you set up by hand, before this command existed, is refused too. To take one for this project, run the install with `--force`: it writes its own files and leaves the rest, the compilation and engine profiles TrenchBroom keeps there among them.
+
+**TrenchBroom's folder.** The install writes to `~/Library/Application Support/TrenchBroom` on macOS, `%APPDATA%\TrenchBroom` on Windows and `~/.TrenchBroom` on Linux. For a portable TrenchBroom, name its folder with `--trenchbroom-dir <folder>`. While TrenchBroom runs, the install still writes, then warns: restart TrenchBroom, and if the game path did not take, run the install again.
 
 Throughout this document `<content-root>` means the mod folder itself, not its `textures/` subdirectory: `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
 
 **Loading only the FGD.** A map opened under another game, with `sdk/TrenchBroom/postretro.fgd` loaded as its entity definitions and the texture path pointed at `<content-root>/textures/`, still has every Postretro entity. It lacks what the game configuration adds: see-through volumes (see [See-Through Volumes](#see-through-volumes)) and a texture browser that hides specular, normal and other sibling maps.
 
-**Projects with their own game configuration.** Copy the `tags` block from `sdk/TrenchBroom/GameConfig.cfg` into yours, or volumes draw solid.
-
-**Labels and your own entity classes.** Every entity but `worldspawn` has a `label` key: a stable name you give it, which `postretro map` commands print and select it by (`docs/map-agent-guide.md` describes them). It is not the scripting `name`, and the compiler drops it, so it never reaches the game. Classes get the key from the `MapLabel` base in `postretro.fgd`. When you add your own classes to the FGD, inherit `MapLabel` on each one: `@PointClass base(MapLabel) = …` for a class with no other base, or add it to an existing list, as in `base(EntitySpawn, MapLabel)`.
+**Labels and your own entity classes.** Every entity but `worldspawn` has a `label` key: a stable name you give it, which `postretro map` commands print and select it by (`docs/map-agent-guide.md` describes them). It is not the scripting `name`, and the compiler drops it, so it never reaches the game. Classes get the key from the `MapLabel` base in `postretro.fgd`. Put your own classes in an FGD file of your own, list it under `definitions` in `[trenchbroom]`, and run `bin/postretro trenchbroom install` again; never edit `postretro.fgd`, which the next SDK replaces. Inherit `MapLabel` on each class: `@PointClass base(MapLabel) = …` for a class with no other base, or add it to an existing list, as in `base(EntitySpawn, MapLabel)`.
 
 ### Compiling Your Map
 

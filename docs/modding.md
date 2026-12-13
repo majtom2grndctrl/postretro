@@ -107,11 +107,17 @@ settings and saved state under that name — see "Where player data lives" in
 
 ## The authoring loop
 
-1. **Author a level in TrenchBroom.** Install the Postretro game from
-   `sdk/TrenchBroom/` (the game configuration, its entity definitions and
-   the editor models under `assets/`) into TrenchBroom's games folder, and
-   set its game path to the folder that contains `<mod-root>/`: "Setting Up
-   TrenchBroom" in `docs/level_design.md` has the steps. Save maps under
+1. **Author a level in TrenchBroom.** Set TrenchBroom up for your project,
+   then restart it:
+
+   ```bash
+   bin/postretro trenchbroom install
+   ```
+
+   It installs the Postretro game from `sdk/TrenchBroom/` and points its game
+   path at your project's `content/`. Run it again after a newer SDK or a
+   change to `[trenchbroom]` in `postretro.toml`. "Setting Up TrenchBroom" in
+   `docs/level_design.md` describes its settings. Save maps under
    `<mod-root>/maps/`. The same document is the entity and lighting
    reference.
 

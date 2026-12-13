@@ -69,5 +69,5 @@ Tests live in `crates/tool/src/trenchbroom/` unit suites unless named otherwise;
 | 2 | Lift TrenchBroom detection out of `map::editor` | integrating executor | — | done: `editor_process.rs`; `map::editor` keeps the map write notice |
 | 3 | `trenchbroom` verb group: args, help, exit codes, `main.rs` help and dispatch | integrating executor | 1 | done: `tests/trenchbroom_cli.rs` |
 | 4 | Install: user folder, folder name, shipped list, config and FGD generation, marker, survey and refusals, step plan, apply with links or copies, preferences, report, dry-run | integrating executor | 1, 2, 3 | done: `trenchbroom::install_tests` (30 tests), module units |
-| 5 | Docs, bundle README, changelog, grep gates | integrating executor | 4 | |
+| 5 | Docs, bundle README, changelog, grep gates | integrating executor | 4 | done: `trenchbroom::docs_tests`, `sdk_dist::readme` README gate |
 | 6 | Preflight, review panel, fixes | integrating executor | 5 | |

@@ -392,6 +392,67 @@ fn the_hallway_tour_at_its_27_layer_bound_compacts_without_growth() {
     gpu.assert_matches(&model);
 }
 
+/// The capped synthetic pool's history reaches a compaction at both sizes, not
+/// only a downward repack, and the compaction finds an order whose copies run
+/// on rects. Its figures print under `--nocapture`: blocks per layer,
+/// mandatory blocks, copies, the planner's overlap tests and free-space
+/// probes, and the compacting drain's wall time on this machine, which is
+/// reported and never asserted.
+#[test]
+fn capped_synthetic_pool_compacts_with_hundreds_of_blocks_a_layer_at_both_sizes() {
+    use super::capped_pool_fixtures::{CAPPED_LAYERS, CappedPool, CappedSize};
+    use super::copy_order::WORK;
+
+    for size in [CappedSize::Base, CappedSize::Doubled] {
+        let mut pool = CappedPool::build(size);
+        let mut gpu = RectMirror::default();
+        for &block in pool.model.resident_blocks() {
+            let slot = pool.model.slot_of(block).unwrap();
+            gpu.land(block, placement_of(slot), slot.width, slot.height);
+        }
+        WORK.with(|work| work.set([0; 2]));
+        let start = std::time::Instant::now();
+        pool.plan_compaction();
+        let elapsed = start.elapsed();
+        let [overlap_tests, free_space_probes] = WORK.with(|work| work.get());
+
+        let plan = pool.model.plan();
+        let Some(RepackKind::Compaction(stats)) = plan.pools[POOL].repack else {
+            panic!("{size:?}: the drain repacked {:?}", plan.pools[POOL].repack);
+        };
+        assert!(!plan.pools[POOL].compaction_rolled_back, "{size:?}");
+        assert_eq!(plan.pools[POOL].growth, None, "{size:?}");
+        let copies = plan.pools[POOL].copies.len();
+        gpu.execute(plan);
+        gpu.assert_matches(&pool.model);
+
+        let residents = pool.model.resident_blocks();
+        let mandatory = residents
+            .iter()
+            .filter(|&&block| !pool.model.is_band(block))
+            .count();
+        let per_layer = residents.len() / CAPPED_LAYERS as usize;
+        println!(
+            "capped synthetic pool {size:?}: {} drains of history, {} blocks in {CAPPED_LAYERS} \
+             layers ({per_layer} a layer), {mandatory} mandatory; compaction {copies} copies, \
+             {stats:?}; {overlap_tests} overlap tests, {free_space_probes} free-space probes; \
+             {:.1} ms",
+            pool.drains,
+            residents.len(),
+            elapsed.as_secs_f64() * 1000.0,
+        );
+        assert!(
+            per_layer >= 200 * size.factor(),
+            "{size:?}: only {per_layer} blocks a layer"
+        );
+        assert!(
+            mandatory * 100 >= residents.len() * 97,
+            "{size:?}: only {mandatory} of {} mandatory",
+            residents.len()
+        );
+    }
+}
+
 /// The tour's pool as dumped, every resident placed where it sat, and the
 /// arrivals that forced its compaction, not yet targeted.
 pub(super) fn hallway_tour_model() -> (LightmapPoolModel, Vec<u32>) {

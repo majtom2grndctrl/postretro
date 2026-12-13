@@ -90,7 +90,7 @@ A route made for a different bake of the level is caught when the level loads, n
 
 Rebuilding a level that changes its rooms invalidates the routes made for it. Generate them again.
 
-Only the bundle's authoring engine, `bin/postretro-engine`, which `bin/postretro run` starts, plays and records routes. The release engine, `bin/postretro-engine-release`, is a player build: it logs a warning for `--camera-route`, `--record-camera-route` and `--present-mode` and runs as if they were not there.
+Only the bundle's authoring engine, `bin/postretro-engine`, which `bin/postretro run` starts, plays and records routes. The release engine, `bin/postretro-engine-release`, is a player build: it logs a warning for `--camera-route`, `--record-camera-route`, `--present-mode` and `--lightmap-first-generation` and runs as if they were not there.
 
 A run that can't finish exits with an error and still writes its report, marked aborted with the reason. That happens when the level changes, unloads or reloads mid-run, when you join a game from the menu before or during the run, or when no frame of the run shows before the stall timeout. Closing the window or quitting before the route ends also writes the report marked aborted, and the engine exits with an error. If the engine stops on an error of its own mid-run, the report names that error.
 
@@ -121,6 +121,16 @@ POSTRETRO_PLAY_DRAIN_CAP_MIB=4 bin/postretro run content/<mod>/maps/<name>.prl -
 On Windows PowerShell, set the variable first with `$env:POSTRETRO_PLAY_DRAIN_CAP_MIB = "4"`, then run the command without the prefix. It stays set for the rest of that PowerShell window; clear it with `Remove-Item Env:POSTRETRO_PLAY_DRAIN_CAP_MIB`. The same goes for the other variables on this page.
 
 A value the engine can't read, or one outside that range or between its steps, logs a warning and keeps the default. The loading hold uses its own budget of 32 MiB, larger than the default, either way.
+
+### Starting the lightmap pools small for a growth test
+
+`--lightmap-first-generation <lightmap>,<mask>` starts each streamed level's lightmap pool and mask pool at those layer counts, in place of the size the level asks for. It is for growth tests: a pool started small has to grow, and later compact, as a route walks the level, so the report shows what those frames cost. Both figures are whole numbers from 1. A level with no mask pool ignores the second figure, and the graphics card's limit on texture layers still caps both. It works with or without `--camera-route`:
+
+```bash
+bin/postretro run content/<mod>/maps/<name>.prl --camera-route routes/far-point.txt --lightmap-first-generation 2,2
+```
+
+Leave it off for any run that measures what a player sees.
 
 ## The report
 

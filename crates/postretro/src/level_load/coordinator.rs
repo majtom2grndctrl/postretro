@@ -620,6 +620,7 @@ impl PrepShared {
                 &level,
                 &payloads,
                 &shared.inputs.device_limits,
+                shared.inputs.lightmap_first_generation,
             )))
         });
         let level = Arc::clone(world);

@@ -442,6 +442,8 @@ impl Order<'_> {
     /// what is in the layer hold every row worth testing, and they stay aligned
     /// because every edge in the pool is.
     fn free_spot(&mut self, block: u32, layer: u32) -> Option<BlockPlacement> {
+        #[cfg(test)]
+        count_work(1);
         let m = self.input.moves[block as usize];
         let edge = self.input.edge;
         if self.s.used[layer as usize] + texels(&m) > u64::from(edge) * u64::from(edge) {
@@ -585,10 +587,26 @@ fn texels(m: &BlockMove) -> u64 {
 /// Whether rects of `a`'s and `b`'s extents overlap at these places, in one
 /// layer.
 fn overlap(at_a: BlockPlacement, a: &BlockMove, at_b: BlockPlacement, b: &BlockMove) -> bool {
+    #[cfg(test)]
+    count_work(0);
     at_a.x < at_b.x + b.width
         && at_b.x < at_a.x + a.width
         && at_a.y < at_b.y + b.height
         && at_b.y < at_a.y + a.height
+}
+
+// This thread's rect-overlap tests [0] and free-space probes [1], for the
+// tests that report planner work.
+#[cfg(test)]
+thread_local!(pub(super) static WORK: std::cell::Cell<[u64; 2]> = const { std::cell::Cell::new([0; 2]) });
+
+#[cfg(test)]
+fn count_work(kind: usize) {
+    WORK.with(|work| {
+        work.set(std::array::from_fn(|at| {
+            work.get()[at] + u64::from(at == kind)
+        }))
+    });
 }
 
 #[cfg(test)]

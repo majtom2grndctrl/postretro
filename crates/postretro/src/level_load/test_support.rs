@@ -266,6 +266,7 @@ pub(crate) fn inputs_for(map: &Path, prm_cache_root: &Path) -> LevelPrepInputs {
         audio_enabled: true,
         models: prediction_inputs(&[], false),
         upload: None,
+        lightmap_first_generation: Default::default(),
         hooks: PrepTestHooks::default(),
     }
 }

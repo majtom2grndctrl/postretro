@@ -8,8 +8,8 @@ use std::io::Write as _;
 use super::app_dirs::APP_NAME_FLAG;
 use super::camera_route_flags::{
     CAMERA_ROUTE_FEATURE, CAMERA_ROUTE_FLAG, CAMERA_ROUTE_HOLD_FLAG, CAMERA_ROUTE_PACING_FLAG,
-    CAMERA_ROUTE_REPORT_FLAG, CAMERA_ROUTE_STALL_TIMEOUT_FLAG, PRESENT_MODE_FLAG,
-    RECORD_CAMERA_ROUTE_FLAG,
+    CAMERA_ROUTE_REPORT_FLAG, CAMERA_ROUTE_STALL_TIMEOUT_FLAG, LIGHTMAP_FIRST_GENERATION_FLAG,
+    PRESENT_MODE_FLAG, RECORD_CAMERA_ROUTE_FLAG,
 };
 use super::start_pose::START_POSE_FLAG;
 
@@ -250,6 +250,12 @@ pub(crate) static FLAGS: &[FlagSpec] = &[
         Value::Required("vsync|no-vsync"),
         CAMERA_ROUTE_FEATURE,
         "Swapchain present mode from the first frame. Default: vsync.",
+    ),
+    gated(
+        LIGHTMAP_FIRST_GENERATION_FLAG,
+        Value::Required("LIGHTMAP,MASK"),
+        CAMERA_ROUTE_FEATURE,
+        "Start each streamed level's lightmap and mask pools at these layer counts, from 1, in place of the level's own sizing, so a walk grows them. For growth tests only.",
     ),
     FlagSpec {
         short: Some(HELP_SHORT_FLAG),

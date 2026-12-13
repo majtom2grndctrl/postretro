@@ -1,0 +1,237 @@
+// The capped synthetic pool: the hallway's block mix crowded into four layers and driven to a compaction.
+// See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
+//
+// Compaction planning is expensive when hundreds of small blocks crowd each
+// layer of a small capped pool: one held a frame for about 190 ms on a pool of
+// four layers holding 919 blocks, 891 of them mandatory. The hallway's
+// extents are shrunk so about 900 fill four 2048² layers as that pool's did. A
+// history fills the pool with mandatory demand up to what still packs from
+// scratch, cycles a few dozen band blocks through its gaps so it fragments,
+// and runs until a ready mandatory pair forces a compaction. The doubled size
+// draws twice the blocks at half the texels each: per-layer fill stays, and
+// blocks per layer double.
+
+use postretro_level_loader::LightmapTarget;
+
+use super::compaction_scale_tests::{
+    Rng, SCALE_ALIGN, SCALE_EDGE, hallway_mix, scratch_layers,
+};
+use super::pool_test_fixtures::*;
+use super::*;
+
+/// The pool under test's layers, plus its spare.
+pub(super) const CAPPED_LAYERS: u32 = 4;
+
+/// The hallway's extents shrink by this on each side at the first size: about
+/// 1,040 of them, aligned, cover four layers.
+const SHRINK: u32 = 5;
+
+/// Blocks drawn at the first size. The demand settles near 900, so arrivals
+/// keep finding blocks nobody targets.
+const CANDIDATES: usize = 1400;
+
+/// Band targets at the first size. Mandatory arrivals evict most of them from
+/// a full pool, so under 3% of what it holds is band: at least 97% is
+/// mandatory, as on the hallway's pool.
+const BAND_TARGETS: usize = 40;
+
+/// Drains a history may take to reach its compaction.
+const MAX_DRAINS: usize = 2000;
+
+const SEED: u64 = 7;
+
+/// Which capped pool: about 900 blocks, or twice that at half the texels each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CappedSize {
+    Base,
+    Doubled,
+}
+
+impl CappedSize {
+    pub(super) fn factor(self) -> usize {
+        match self {
+            CappedSize::Base => 1,
+            CappedSize::Doubled => 2,
+        }
+    }
+}
+
+/// One drain of a history, as the controller would send it.
+#[derive(Debug, Default)]
+struct Step {
+    set: Vec<LightmapTarget>,
+    remove: Vec<u32>,
+    ready: Vec<u32>,
+}
+
+/// A capped pool one drain before its compaction: the model as the history
+/// left it, and the drain that compacts it.
+pub(super) struct CappedPool {
+    pub model: LightmapPoolModel,
+    pub set: Vec<LightmapTarget>,
+    pub remove: Vec<u32>,
+    pub ready: Vec<u32>,
+    /// Drains the history ran before the compacting one.
+    pub drains: usize,
+}
+
+impl CappedPool {
+    /// Run the history to its first compaction, then replay it on a fresh
+    /// model up to the drain before. The draw and the history are seeded and
+    /// fixed, so every build returns the same pool.
+    pub(super) fn build(size: CappedSize) -> Self {
+        let extents = capped_extents(size);
+        let mut steps = Vec::new();
+        let mut model = capped_model(&extents);
+        let mut history = History::new(size);
+        loop {
+            assert!(
+                steps.len() < MAX_DRAINS,
+                "the {size:?} capped pool reached no compaction in {MAX_DRAINS} drains"
+            );
+            let step = history.next(&extents, &model);
+            let plan = model.plan_drain(request(&step));
+            let pool = &plan.pools[POOL];
+            assert_eq!(pool.growth, None, "the demand packs, so it needs no growth");
+            let compacts =
+                matches!(pool.repack, Some(RepackKind::Compaction(_))) || pool.compaction_rolled_back;
+            if compacts {
+                let mut replayed = capped_model(&extents);
+                for step in &steps {
+                    replayed.plan_drain(request(step));
+                }
+                let drains = steps.len();
+                return Self {
+                    model: replayed,
+                    set: step.set,
+                    remove: step.remove,
+                    ready: step.ready,
+                    drains,
+                };
+            }
+            steps.push(step);
+        }
+    }
+
+    /// Plan the compacting drain.
+    pub(super) fn plan_compaction(&mut self) -> &DrainPlan {
+        self.model.plan_drain(DrainRequest {
+            target_reset: None,
+            target_set: &self.set,
+            target_remove: &self.remove,
+            ready: &self.ready,
+        })
+    }
+}
+
+fn request(step: &Step) -> DrainRequest<'_> {
+    DrainRequest {
+        target_reset: None,
+        target_set: &step.set,
+        target_remove: &step.remove,
+        ready: &step.ready,
+    }
+}
+
+fn capped_model(extents: &[(u32, u32)]) -> LightmapPoolModel {
+    let model = test_model(extents.to_vec(), SCALE_ALIGN, SCALE_EDGE, CAPPED_LAYERS, u32::MAX)
+        .expect("every capped extent fits a layer");
+    assert_eq!(model.pool(POOL).layers(), CAPPED_LAYERS);
+    model
+}
+
+/// The hallway mix drawn with replacement and shrunk. The doubled size halves
+/// each block's longer side, so it holds half the texels.
+fn capped_extents(size: CappedSize) -> Vec<(u32, u32)> {
+    let mix = hallway_mix();
+    let mut rng = Rng::new(SEED);
+    (0..CANDIDATES * size.factor())
+        .map(|_| {
+            let (w, h) = mix[rng.below(mix.len())];
+            let (w, h) = (w.div_ceil(SHRINK), h.div_ceil(SHRINK));
+            match size {
+                CappedSize::Base => (w, h),
+                CappedSize::Doubled if w >= h => (w.div_ceil(2), h),
+                CappedSize::Doubled => (w, h.div_ceil(2)),
+            }
+        })
+        .collect()
+}
+
+/// What a history has targeted, and the generator that draws its drains.
+struct History {
+    rng: Rng,
+    factor: usize,
+    /// Mandatory targets: every one packs from scratch into the pool.
+    demand: Vec<u32>,
+    band: Vec<u32>,
+}
+
+impl History {
+    fn new(size: CappedSize) -> Self {
+        Self {
+            // Its own stream: the draw of extents does not shift the history.
+            rng: Rng::new(SEED.wrapping_add(1)),
+            factor: size.factor(),
+            demand: Vec::new(),
+            band: Vec::new(),
+        }
+    }
+
+    /// The next drain: a few band targets leave and a few mandatory ones,
+    /// arrivals join while the demand still packs into the pool, and new band
+    /// targets refill the band. Every new target's pair is ready at once.
+    fn next(&mut self, extents: &[(u32, u32)], model: &LightmapPoolModel) -> Step {
+        let rng = &mut self.rng;
+        let mut step = Step::default();
+        for _ in 0..rng.below(4 * self.factor) {
+            if !self.band.is_empty() {
+                step.remove.push(self.band.swap_remove(rng.below(self.band.len())));
+            }
+        }
+        for _ in 0..rng.below(5 * self.factor) {
+            if !self.demand.is_empty() {
+                step.remove.push(self.demand.swap_remove(rng.below(self.demand.len())));
+            }
+        }
+        let taken = |block: u32, demand: &[u32], band: &[u32], step: &Step| {
+            demand.contains(&block)
+                || band.contains(&block)
+                || step.remove.contains(&block)
+                || step.set.iter().any(|t| t.block == block)
+        };
+        for _ in 0..4 * self.factor + rng.below(30 * self.factor) {
+            let block = rng.below(extents.len()) as u32;
+            if taken(block, &self.demand, &self.band, &step) {
+                continue;
+            }
+            self.demand.push(block);
+            if scratch_layers(extents, &self.demand) <= CAPPED_LAYERS {
+                step.set.push(mandatory(block));
+                if !model.is_resident(block) {
+                    step.ready.push(block);
+                }
+            } else {
+                self.demand.pop();
+            }
+        }
+        let band_targets = BAND_TARGETS * self.factor;
+        for _ in 0..band_targets {
+            if self.band.len() >= band_targets {
+                break;
+            }
+            let block = rng.below(extents.len()) as u32;
+            if taken(block, &self.demand, &self.band, &step) {
+                continue;
+            }
+            self.band.push(block);
+            step.set.push(band(block, rng.below(8) as u32));
+            if !model.is_resident(block) {
+                step.ready.push(block);
+            }
+        }
+        // A band target the pool refused or evicted stays targeted and cycles
+        // out at a later band departure, like any other.
+        step
+    }
+}

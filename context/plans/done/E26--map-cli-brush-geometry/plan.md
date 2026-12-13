@@ -1,7 +1,7 @@
 # E26--map-cli-brush-geometry — plan of record
 
 mode: resumable
-status: approved
+status: done
 read at: 5fa1f39c
 
 Source checked against the brief's `read at` 1f9cf67f0: every symbol the Decisions and Path cite exists as described. Since then only `verbs/edit/mod.rs` changed under `crates/tool/src/map/`, for `leaks`, and none of the cited seams moved.

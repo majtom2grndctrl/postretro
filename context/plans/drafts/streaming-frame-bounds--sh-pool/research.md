@@ -80,7 +80,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 
 ## 3. Report facts this brief adds
 
-`streaming-frame-bounds--lightmap-pool` builds the worst-frame report. A playback row carries `render_sh_drain`, SH admitted items and bytes, and whether SH staging created a buffer. It carries no eviction count, so the diagnosis joined 5 s telemetry windows by hand. This brief adds per-frame facts: evicted clusters, released words and rows, staged bytes, copy commands, clusters carried over, and whether a batch was out.
+`streaming-frame-bounds--lightmap-pool` builds the worst-frame report. A playback row carries `render_sh_drain`, SH admitted items and bytes, and whether SH staging created a buffer. It carries no eviction count, so the diagnosis joined 5 s telemetry windows by hand. This brief adds per-frame facts: evicted clusters, released words and rows, staged bytes, copy commands, clusters carried over, clusters waiting and the longest wait so far in drains, whether a batch was out, and a growth's dense slots and sparse rows copied. It also lists the worst frame by both drains summed (Acceptance, Report).
 
 ## 4. Fixtures
 
@@ -106,7 +106,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | P11 | Evict then install | Batch out; cluster re-requested and its payload ready, or another cluster first-writes a probe word the batch zeroes | Eviction writes land first; resident after, references once, no stale zero |
 | P12 | Reference rewrite | Tile reference changes while a batch writing that texel is out | Texel carries the rewritten reference |
 | P13 | Promotion meets a batch | A word promoted while an eviction batch naming it is out | Later state wins |
-| P14 | Fast batch | Packing done before the next drain | Submitted in that drain, once |
+| P14 | Fast batch | Packing done before the next drain | Submitted in that drain, once; in the walk harness and model tests, submitted a fixed count of drains after its request |
 | P15 | Session ends with a batch out | Unload, level change, generation reset | Batch dropped; no old write in the next pool |
 | P16 | Replacement clear in play | A controller replaces one over a live pool, on a frame that draws a world | Per-drain bounds held; first install after the clear's last batch |
 | P17 | Compose meets a batch | Compose pass between an eviction's bookkeeping and its batch landing | No sampleable word reads a freed row or node |
@@ -114,7 +114,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | P19 | Clear before first frame | Settling after a replacement; a level's first Settling, capture's included | After a replacement the first drawn frame sees the clear complete; a first generation, capture's included, stages none |
 | P20 | Growth asked | Mandatory install no victim can place | No texture or buffer created and nothing sized in that drain; the upload thread creates the generation ahead of queued level-load jobs; waiting clusters are misses until it goes live |
 | P21 | Growth at scale | Pool of N, then 4N, fragmented | Each frame-thread `place` call, the retirement check's, the walk's opening call and each victim round's, under a fixed bound per demanded node and row |
-| P22 | Sizing hold, then dual write | Install, eviction or growth while the worker sizes, then from the new generation's arrival to the swap | While sizing, no install, eviction or growth writes the pool and no allocator, node slot or storage reference changes; compose, promotion and tile-reference texels go on; the batch carries no ready cluster; from the size's return, no further growth on the family; from arrival, each write to the family lands in both generations, and earlier writes reach it through the slices |
+| P22 | Sizing hold, then dual write | Install, eviction or growth while the worker sizes, then from the new generation's arrival to the swap | While sizing, no install, eviction or growth writes the pool and no allocator, node slot or storage reference changes; compose, promotion and tile-reference texels go on; the batch carries no ready cluster; target changes apply in their drain; from the size's return, installs that fit and evictions go on and no further growth starts on the family; from arrival, each write to the family lands in both generations, and earlier writes reach it through the slices |
 | P23 | Compose meets the spread | An animated light recomposes rows every frame of the spread | After the swap the new generation holds the old one's base words, rows and latest composed words |
 | P24 | Session ends mid-spread | Unload, level change, generation reset | New generation dropped whole; none of it sampled; old released with the session |
 | P25 | Synchronous growth | Capture's synchronous path grows a pool | Returns with the swap done and every copy submitted |
@@ -154,7 +154,9 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | P59 | Swap's own drain | The drain that lands the last slice and swaps carries the growth's waiters, uncharged | None of them installs in that drain; each returns to the controller and installs from the first drain after the swap, charged first (P52) |
 | P60 | Growth refused off the drain | Sizing meets the device limit or the whole-map cap, or creation fails on the upload thread | Nothing is created or kept; the hold ends in the drain the outcome arrives; the clusters that asked are refused there as today's growing drain refuses them, with today's warning |
 | P61 | Past the old size mid-spread | A mandatory, then an optional install, each placing only past the old size between the size's return and the swap, creation included | The mandatory install walks its victims under the limit first and waits for the swap only once they are spent; the optional one is refused and suppressed as today |
-| P62 | Mover-channel growth | The id-57 pool grows; at N and 4N cells | Copies land under the slice bound per drain; no compose pass binds a buffer not yet whole; the swap's rebind reaches a dense generation in flight |
+| P62 | Mover-channel growth | The id-57 pool grows; at N and 4N cells | Copies land under the slice bound per drain; no compose pass binds a buffer not yet whole; the swap's rebind reaches a dense or sparse generation in flight |
+| P63 | Frames during a replacement clear | A replacement clear spans drains; frames draw between its batches | Each probe samples either the word and storage the old session left, whole, or the invalid word; no live word names a node, row or compose word the clear has already written |
+| P69 | Wait bucket | A cluster waits on eviction writes, the eviction limit, a replacement clear or a growth; another is parked behind a retiring generation | Each drawn frame of the first counts in the wait's bucket alone; the parked one stays in held by drain budget |
 
 ## 6. Commitments touched
 
@@ -186,7 +188,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 18. **Name the controller's walks as measured exceptions.** Rejected (owner, 2026-12-12): `lightmap-pool` takes its own in, and the shared rule admits none.
 19. **Hold the growing family through the spread.** Simpler: no write reaches two generations. Rejected (owner, 2026-12-13): it stops installs that fit and evictions for a spread that grows with the pool, so bigger levels trip the wait ceiling by design. Growth keeps addresses, so writing both generations waits only the clusters past the old size; the short sizing hold stays.
 20. **Clear the first generation in its first drain**, as today. Rejected (owner, 2026-12-13): the pool was created moments before at load, so the clear is load setup a drain happened to run; creating it clean removes the clear from play for E25's second level too.
-21. **Freeze every write while the worker sizes.** Simpler to prove. Rejected (owner, 2026-12-13): sizing reads neither compose's atlases nor tile-reference texels, and freezing them stops animated lights and mover depth tiles, which the cyberpunk look leans on.
+21. **Freeze every write while the worker sizes.** Simpler to prove. Rejected (owner, 2026-12-13): sizing reads neither compose's atlases, tile-reference texels nor the sample words promotion writes, which growth never replaces, and freezing them stops animated lights and mover depth tiles, which the cyberpunk look leans on.
 22. **Wait for the swap with any install past the old size.** Rejected (owner, 2026-12-13): victims can make room inside the old size, as today's capacity order has them do, and an optional install waiting on a growth would be a new class of wait.
 23. **Leave the mover-channel growth in its drain.** Rejected (owner, 2026-12-13): movers are doors, closets and reveal geometry, so that pool grows at set-pieces, where a hitch is most visible, and the shared rule admits no exception.
 24. **One per-frame streaming budget both drains charge.** Rejected (owner, 2026-12-13), as `lightmap-pool`'s option 22: the drains count different work on resources that differ by target, and a split's idle share costs late frames, not a hitch.

@@ -1,0 +1,101 @@
+# streaming-frame-bounds--lightmap-pool — plan of record
+
+mode: resumable
+status: proposed
+read at: 250015c89
+
+No file under `render-cpu`, the renderer's lightmap and upload code, `lightmap_streaming`, or playback changed between the brief's read (5fa1f39c7) and 250015c89. Every symbol that Decisions and Path cite was re-read at 250015c89, and every claim holds. No Decision premise is false.
+
+## Corrections
+- Path names crates by package. The files are under `crates/render-cpu` (`postretro-render-cpu`), `crates/renderer` and `crates/postretro` (`postretro-engine`). `upload_thread.rs` is `crates/renderer/src/render/upload_thread.rs`. `compose_plan_oracle.rs` is `crates/renderer/src/render/sh_streaming/compose_plan_oracle.rs`. Same files; no plan change.
+- "`repack_with` runs the whole-demand downward pass, then compaction, then the drain-pairs downward pass" → the first two steps run only while the pool's compaction is unspent (`placement.rs:220-231`). The drain-pairs downward pass always runs. "Today's whole chain" includes that gate, so the worker's input carries each pool's spent flag. The latched reopen (Path, Demand seams) is evaluated at the head of the chain, as the Path says.
+- "`pairs_failed_last_drain` reads a pair deferred last drain as a jam" → it reads the drain's whole pair list as a jam only when every pair in it was deferred last drain and demand has not changed (`placement.rs:193-198`). P23's fix marks hold-deferred pairs so that they never satisfy that test.
+- `abort_drain` is two functions: the model's (`policy/journal.rs:115`, called from `stream.rs:333`) and the controller's (`lightmap_streaming/drain.rs:216`, which sets `needs_target_reset`). P22 changes the controller's. P12 keeps the model's.
+- File sizes that bind the build (`development_guide.md` §2.1). `copy_order.rs` is 689 lines and splits before milestone 1 adds code. `lightmap_streaming/controller.rs` is 743 lines and splits before the hold adds code. `stream.rs` (462) and `pair.rs` (315) take slices and growth state, and split where those land. Every split is behaviour-preserving and committed on its own.
+
+## Delegated answers
+- **Milestone 2 parameters** (frames a plan may take, the hold ceiling, copies and growth layers per drain within lightmap's share, both shares and the ceiling for the two). Open until the checkpoint (Task 5). SH's baseline drain time is read from the same baseline records' `render_sh_drain` column. If `sh-pool`'s checkpoint 1 has landed by then, its SH drain facts are used instead. Recorded here when proposed.
+- **Worker placement** (its own renderer thread, or a job on the decode pool). Decided at the checkpoint from the measured plan time and decode-pool load, per Path. P31 holds either way.
+- **Capped synthetic pool shape.** The hallway mix (`compaction_fixtures/hallway_block_extents.txt`) drawn to about 900 blocks in 4 layers plus the spare, 97% mandatory, with a history that cycles a few dozen band blocks until a ready pair forces a compaction. The 2N variant doubles the count at half the extents. The draw is seeded and fixed in the fixture.
+- **Work counters.** Counted work (rect-overlap tests, free-space probes, model writes, items walked) goes through test-only counters, `#[cfg(test)]`, with no cost in production.
+
+## AC-to-proof
+
+Numbering follows the Acceptance list in order.
+
+| AC | Row (short) | Proof | Status |
+|---|---|---|---|
+| 1 | M1 planner = reference on scale histories, proptest pools, capped pool | equivalence test against the kept reference planner (as `compose_plan_oracle.rs`) | achievable as stated |
+| 2 | Compaction landing N does ≤ k·N overlap tests and probes at N≈900 and 2N; the reference fails | counted test on the capped synthetic pool, plus an assertion that the reference exceeds k·N | achievable as stated |
+| 3 | Downward pass allocator work under fixed ceilings at both sizes | counted regression guard | achievable as stated |
+| 4 | Request drain plans nothing on the frame thread; pool state has no clone; model unchanged (P1) | model test with counters + a compile-time no-`Clone` assertion | achievable as stated |
+| 5 | Worker plan = today's frame-thread chain (kind, copies, homes, band drops, failure, growth size) | equivalence test against the kept frame-thread chain | achievable as stated |
+| 6 | Changed-target drain packs no demand and walks no whole pool (P36) | counted test at N and 2N | achievable as stated |
+| 7 | Apply and slice drains bounded by slice size (P34) | counted test at N and 2N | achievable as stated |
+| 8 | Waiting pairs held at the controller, uncharged ride, own miss bucket on every surface (P2) | controller and session tests + report/surface tests | achievable as stated |
+| 9 | Nothing reaches either pool while a plan is out; a reset drops the plan (P3) | model + renderer stream tests | achievable as stated |
+| 10 | Reset or unload waits on nothing; worker stops within k units (P37) | handshake-ordered worker test (`testing_guide.md` §Concurrent order) + counted cancel interval | achievable as stated |
+| 11 | No target or pair reaches a held renderer; delta nets; idle controller still parks empty batches (P4, P45) | controller tests + contract-error test | achievable as stated |
+| 12 | Failed held drain owes no target reset (P22) | controller test | achievable as stated |
+| 13 | Hold-deferred pairs get the chain before growth, except at the device limit (P23, P48) | model test | achievable as stated |
+| 14 | Post-hold drain order: delta, waiters, room, first try; band waiter in band order (P44, P51, P53) | model + controller validation tests | achievable as stated |
+| 15 | Band pairs not offered during a hold, offered after (P35) | controller test | achievable as stated |
+| 16 | Request goes out only once the drain submits; a failed request drain sends nothing (P24) | stream test with an injected execute failure | achievable as stated |
+| 17 | One plan per level; a gated pool's chain doesn't run (P5, P54) | model test | achievable as stated |
+| 18 | Stale result discarded off the frame thread (P25) | handshake-ordered worker test | achievable as stated |
+| 19 | Plan applies once, in its landing drain (P6) | stream test | achievable as stated |
+| 20 | No production drain waits; harness overrun lands when ready (P32) | stream test with a held worker | achievable as stated |
+| 21 | Plan request ahead of queued decode or load jobs (P31) | handshake-ordered queue test | achievable as stated |
+| 22 | No layout → spent demand, one warning, growth requested (P7) | model test + log assertion | achievable as stated |
+| 23 | One pool repacks, the other grows, in one hold (P39) | model + stream test | achievable as stated |
+| 24 | Device-limit gate and its lifts; band departure lifts nothing (P41, P46) | model tests over a moving-camera history | achievable as stated |
+| 25 | Request drain seats only hold waiters; plan input = today's after them (P42) | model equivalence test | achievable as stated |
+| 26 | Bounded from-empty reset: no stale entry, applied = sent (P52) | model + controller test at N and 2N | achievable as stated |
+| 27 | Victim rebuild, target reset, from-empty walk, refusal lift bounded per drain (P43) | counted tests at N and 2N | achievable as stated |
+| 28 | Both-pool plan: today's order, one table write per moved block per slice (P8) | model + stream test | achievable as stated |
+| 29 | Retirement during a hold leaves the meter; worker reads nothing it writes (P21) | stream test | achievable as stated |
+| 30 | Reset between slices ends the repack (P38) | model test | achievable as stated |
+| 31 | Unload, level change, decline drop plan or generation; next level unaffected (P9) | session lifecycle test | achievable as stated |
+| 32 | Settling waits on a planned pair or the timeout (P14) | settle test | achievable as stated |
+| 33 | Synchronous preload drives the hold to its end; none deferred (P15, P47) | preload test | achievable as stated |
+| 34 | Harness/model fixed landing count; repeats agree; overrun reported (P16, P50) | repeat-run test | achievable as stated |
+| 35 | No repack, growth or waiter charged; admission otherwise as today (P17) | admission tests | achievable as stated |
+| 36 | Grep gate: planning worker names no wgpu type | source-scan test | achievable as stated |
+| 37 | Per-drain copy bound; every block samples its own texels after each slice; spare empty (P10) | rect mirror test + GPU pool-sample harness (`pool_sample_harness.rs`) | achievable as stated |
+| 38 | Small repack completes in its applying drain (P11) | stream test | achievable as stated |
+| 39 | Failure on slice k: nothing submitted, resume at k, decline leaves valid entries; failed landing keeps plan (P12, P49) | stream tests with injected failures | achievable as stated |
+| 40 | Nothing reaches a pool mid-spread; no pending rect re-tenanted (P13) | model test | achievable as stated |
+| 41 | Growth request creates nothing and packs nothing on the frame thread (P18) | stream test + counters | achievable as stated |
+| 42 | Growth after a jam takes the last failed size (P30) | model test | achievable as stated |
+| 43 | Per-drain layer bound at 4 and 16 layers; old generation sampled until swap (P19) | stream test + GPU pool-sample harness | achievable as stated |
+| 44 | Small growth swaps in the arrival drain (P33) | stream test | achievable as stated |
+| 45 | Every new layer written before the swap; zeroing paced; retired drop off the frame thread (P20) | upload-thread write-ledger test (test-only ledger) | achievable as stated |
+| 46 | Retired drop only after its work; at most two generations (P28) | handshake-ordered upload-thread test | achievable as stated |
+| 47 | Unlive generation drops off the frame thread (P27) | upload-thread test | achievable as stated |
+| 48 | Reset during growth drops the generation; no entry past live layers (P26) | model + stream test | achievable as stated |
+| 49 | Growth drains and freeing drains walk no whole pool; bounded retry (P40) | counted test at N and 2N | achievable as stated |
+| 50 | Reports read the live generation until the swap; warning once at the swap (P29) | stream test + log assertion | achievable as stated |
+| 51 | Worst-frame report from a playback record alone; window-close flags; docs | reducer unittests over a fixture record + row-field tests | achievable as stated |
+| 52 | Stress-map runs: baseline, M1, M2; ceilings stop for the owner | owner, 1660 Super, in their terminal (commands handed over) | manual |
+| 53 | Grown stress-map runs: baseline and M2 | owner, 1660 Super, in their terminal | manual |
+| 54 | Same runs on the Mac | Mac remote agent on the pushed branch | manual |
+| 55 | Playtest: a repack or growth reads as a brief flash at most | owner, in-engine | manual |
+
+## Tasks
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | **Parked-layout model (riskiest premise).** In `render-cpu`, a pool model that can hold a mid-repack layout: blocks at rects no shelf made. It applies a compaction plan's hops in bounded slices, with no `commit_target` replay. After every slice, every resident block's rect is disjoint and its table entry addresses its own texels on the rect mirror. The last slice ends at the plan's homes with the spare empty, and later free, place and reserve calls stay valid. Proof: property tests over the proptest pools and the hallway scale histories. If the model cannot hold a parked layout, stop for the owner: milestone 2's slicing rests on it. | integrating executor | — | |
+| 2 | **Worst-frame report.** `RowDrain` gains repack kind and copies per pool, growth and layers copied (admitted bytes, cold staging and `pool_grew` exist today). A `stages` mode in `tools/playback_trace_reduce.py` (with modules in `tools/playback_reduce/` and unittests) gives, per CPU stage, the worst unmarked route frame, the row its interval is charged to, that frame's drain facts and the window-close flag, with figures given with and without window-close rows. `docs/camera-routes.md` covers it. Milestone 2's fields (plan in flight, post-hold delta size, uncharged bytes) join in Task 10. AC 51 in part. | worker, sequential | — | |
+| 3 | **Fixtures and launch seed.** The capped synthetic pool at N≈900 and 2N in `compaction_scale_tests.rs`'s family (Delegated answers). A stress map from `tools/gen_stress_map.py`, sized to bake in minutes and to compact with 200 or more blocks per layer, its parameters recorded here. A `dev-tools` launch seed for `first_generation_override`, declared in `cli_flags.rs`. | integrating executor | 1 | |
+| 4 | **Baseline run (checkpoint 1).** Hand the owner PowerShell commands for the stress-map run on both generated routes, release with `dev-tools`, frame-locked, timing on. Reduce the records with Task 2's report and record the baseline here. | integrating executor, owner | 2, 3 | |
+| 5 | **Milestone 1: bounded selection, same plans.** Split `copy_order.rs` first, in its own commit. Cache each waiting block's texels in the way and update only blocks a hop overlaps, over a coarse per-layer grid that `free_spot` shares; `free_spot` still spends `rows²`. Keep today's planner as the reference (`#[cfg(test)]`). AC 1–3. Then the M1 replay for the owner, and the checkpoint proposal in Delegated answers: plan frames, hold ceiling, copies and growth layers per drain, both shares and the ceiling for the two, and worker placement. The proposal is reported, and the build continues unless the owner redirects. | integrating executor, owner (replay run) | 1, 4 | |
+| 6 | **Bounded apply and copy slices, frame thread (checkpoint 3).** The renderer applies a plan through Task 1's model a slice per drain, each slice one submission. Failure on slice k undoes the drain and resumes at k. A reset between slices ends the repack. Nothing else reaches a pool mid-spread. Slices on the GPU pool-sample harness. AC 7, 30, 37–40. | integrating executor | 5 | |
+| 7 | **Level hold and controller contract.** Split `controller.rs` first. The outcome gains a held bit. The controller withholds targets and pairs while held, nets `pending_delta`, marks waiters, rides them uncharged, keeps band pairs out, parks an empty batch per frame, and owes no reset on a held failure. The hold's own miss bucket goes on every surface: capture report, walk tallies, live diagnostics, Streaming tab and §4's bucket list. Post-hold drain order. Settling and synchronous preload drive the hold through. AC 8, 9, 11–15, 25, 32, 33, 35. | integrating executor | 6 | |
+| 8 | **Worker planning.** The worker runs the whole chain over the held pools in place: `Arc`-shared state with no `Clone`, a scratch model for the downward pass, and the frame-thread writes (`release_retirement`'s flag, `drain`, `pair_stamp`) moved out of the shared state. Request on submit, one plan per level, the device-limit gate, stale-result discard, cancel checks, the fixed landing count in harness and model tests, a priority lane ahead of queued jobs, a failed plan to growth, and the grep gate. The frame-thread chain stays as the equivalence reference. AC 4, 5, 10, 16–24, 28, 29, 31, 34, 36. | integrating executor | 7 | |
+| 9 | **Demand pass and level walks, bounded.** The whole-demand pack moves to the worker, with a latched reopen checked at the chain's head. Room is held per changed target, with a bounded retry. The victim list after a rollback, the target reset after a failed drain, the mid-level from-empty reset, and the refusal lift are each bounded per drain. AC 6, 26, 27, 49 (the free half). | integrating executor | 8 | |
+| 10 | **Growth spread.** An upload-thread lane for in-play jobs ahead of queued ones, carrying the pool's memory claim. Creation; zeroing of uncopied layers paced through `ChunkedWrites` under the slice bound; a test-only write ledger; layer-range `copy_layers_into` slices; the swap; the retired generation dropped off the frame thread once its work is done; at most two generations; a reset during growth; reports on the live generation until the swap. Report fields for milestone 2. AC 41–50, 51 (rest). | integrating executor | 8, 9 | |
+| 11 | **Preflight and review loop.** `/preflight`, then `/review-panel` and `/fix-review-findings` until clean; the full gate once, with `dev-tools` and `capture` features. | integrating executor | 10 | |
+| 12 | **Measurements and manual handoff.** M2 stress-map and grown runs (owner terminal), the Mac runs (remote agent on the pushed branch), the playtest. Results here; a figure over its ceiling stops for the owner. AC 52–55. | integrating executor, owner | 11 | |
+
+Tasks run sequentially on the feature branch, one writer at a time. Cargo runs one build at a time (user Cargo config `jobs = 4`). Task 2 touches no file Task 1 does, so it may run beside Task 1 in a worktree without Cargo, with the integrating executor checking after the merge.

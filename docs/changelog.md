@@ -141,6 +141,15 @@ someone holding the previous version's bundle takes.
   `docs/map-agent-guide.md` covers the edit verbs,
   and `docs/map-friction-report.md` is a template for recording a command
   the tool lacks.
+- `postretro map` builds and reshapes brushes in place. `brush box`,
+  `convex`, `ramp`, `stairs`, `cylinder` and `room` make new brushes; `push`
+  moves faces, and `clip`, `carve` and `intersect` cut brushes by a plane, a
+  box or a cutter brush. Coordinates are read and computed exactly, every
+  result is a closed convex brush whose new vertices sit on `--grid`, and
+  pushed faces keep their texture where it was in the world. They are edit
+  verbs: they refuse inside a locked region and land in every instance of a
+  TrenchBroom linked group, as the other edit verbs do. See "Building and
+  reshaping brushes" in `docs/map-agent-guide.md`.
 - `postretro map leaks <map>` finds where the void outside a map reaches
   into it: each point entity the flood reaches, and each `--from x,y,z`
   point, with its regions and its path out. `--pointfile` writes the path to

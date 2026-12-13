@@ -200,6 +200,29 @@ impl PoolState {
         slot
     }
 
+    /// Move resident `item`'s placement to `slot` and return the one it held,
+    /// leaving the allocator alone: a compaction's hop, or its undo.
+    pub(super) fn repoint(&mut self, item: u32, slot: Slot) -> Slot {
+        let previous = self.slots[item as usize]
+            .replace(slot)
+            .expect("repoint a resident item");
+        self.used_texels[previous.layer as usize] -=
+            u64::from(previous.width) * u64::from(previous.height);
+        let layer = slot.layer as usize;
+        if layer >= self.used_texels.len() {
+            self.used_texels.resize(layer + 1, 0);
+        }
+        self.used_texels[layer] += u64::from(slot.width) * u64::from(slot.height);
+        previous
+    }
+
+    /// Placed texels per allocator layer, trailing empty layers left out.
+    #[cfg(test)]
+    pub(super) fn used_texels(&self) -> Vec<u64> {
+        let used = self.used_texels.iter().rposition(|&texels| texels > 0);
+        self.used_texels[..used.map_or(0, |last| last + 1)].to_vec()
+    }
+
     /// What the pool's usable layers hold now, in texels of its `edge`²
     /// layers: placements slot-aligned, room held for demand, and the free
     /// room either leaves. The spare layer is never counted.

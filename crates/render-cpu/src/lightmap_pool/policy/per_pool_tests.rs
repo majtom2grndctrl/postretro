@@ -31,6 +31,9 @@ macro_rules! pool_suites {
             mod occupancy_tests {
                 include!("occupancy_tests.rs");
             }
+            mod parked_tests {
+                include!("parked_tests.rs");
+            }
             mod proptests {
                 include!("proptests.rs");
             }

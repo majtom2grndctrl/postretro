@@ -136,6 +136,40 @@ fn a_refused_restore_leaves_the_layer_untouched() {
     );
 }
 
+// A compaction builds its finished allocator in an emptied pool instead of
+// freeing the live one and replaying onto it: the two must be one state, owner
+// ids included, or the next allocation sequence diverges.
+#[test]
+fn emptied_pool_equals_the_pool_with_every_allocation_freed() {
+    let mut pool = BlockPool::new(64, Some(4));
+    let extents = [
+        (32, 24),
+        (16, 16),
+        (64, 8),
+        (8, 40),
+        (40, 40),
+        (24, 64),
+        (4, 4),
+    ];
+    let mut slots: Vec<Slot> = extents
+        .iter()
+        .map(|&(w, h)| pool.allocate(w, h).unwrap())
+        .collect();
+    pool.free(slots.remove(2)).unwrap();
+    slots.push(pool.allocate(16, 8).unwrap());
+    assert!(pool.extent() > 1, "the blocks span layers");
+    let emptied = pool.emptied();
+    for slot in [5, 0, 3, 6, 1, 2, 4].map(|at| slots[at]) {
+        pool.free(slot).unwrap();
+    }
+    assert_eq!(pool, emptied);
+    assert_eq!(
+        pool.allocate(8, 8),
+        emptied.clone().allocate(8, 8),
+        "same next owner"
+    );
+}
+
 #[test]
 fn allocate_at_rebuilds_a_packed_layer_on_another_layer_and_refuses_taken_rects() {
     let mut packed = BlockPool::new(64, None);

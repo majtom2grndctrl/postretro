@@ -104,6 +104,12 @@ pub(super) struct CopyOrderScratch {
 }
 
 impl CopyOrderScratch {
+    /// The block each hop of the last planned order moved, in order. A block
+    /// with texels took exactly one copy per hop.
+    pub(super) fn hop_blocks(&self) -> impl Iterator<Item = u32> + '_ {
+        self.hops.iter().map(|hop| hop.block)
+    }
+
     #[cfg(test)]
     pub(super) fn capacities(&self) -> [usize; 14] {
         [

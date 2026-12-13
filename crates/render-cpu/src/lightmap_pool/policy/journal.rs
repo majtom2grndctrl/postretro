@@ -66,6 +66,40 @@ pub(super) enum JournalOp {
         kind: PoolKind,
         previous: bool,
     },
+    /// A compaction's hop moved `item`'s placement; its allocator changes
+    /// only when the finished layout installs.
+    Repoint {
+        kind: PoolKind,
+        item: u32,
+        previous: Slot,
+    },
+    /// A compaction of `kind`'s pool was parked to apply.
+    Park {
+        kind: PoolKind,
+    },
+    /// A slice advanced `kind`'s parked compaction from `previous` copies
+    /// applied, `None` before its first slice.
+    Slice {
+        kind: PoolKind,
+        previous: Option<u32>,
+    },
+    /// `kind`'s parked compaction swapped its finished allocator in.
+    InstallLayout {
+        kind: PoolKind,
+    },
+    /// `item` held room the installed allocator already holds; undo leaves
+    /// that allocator to the install's own undo.
+    HoldSeat {
+        kind: PoolKind,
+        item: u32,
+    },
+    /// `item`'s room left with the allocator an install replaced, which
+    /// keeps it, so undo only holds it again.
+    DropRoom {
+        kind: PoolKind,
+        item: u32,
+        slot: Slot,
+    },
 }
 
 /// A block's state when the drain first touched it, so the plan's outputs
@@ -292,6 +326,22 @@ impl LightmapPoolModel {
             JournalOp::CompactionGate { kind, previous } => {
                 self.pools[kind].room.compaction_spent = previous;
             }
+            JournalOp::Repoint {
+                kind,
+                item,
+                previous,
+            } => {
+                self.pools[kind].repoint(item, previous);
+            }
+            JournalOp::Park { kind } => {
+                self.parked[kind].pop();
+            }
+            JournalOp::Slice { kind, previous } => self.rewind_slice(kind, previous),
+            JournalOp::InstallLayout { kind } => self.uninstall_layout(kind),
+            JournalOp::HoldSeat { kind, item } => {
+                self.pools[kind].room.take(item);
+            }
+            JournalOp::DropRoom { kind, item, slot } => self.pools[kind].room.hold(item, slot),
         }
     }
 

@@ -67,6 +67,7 @@ impl LightmapPoolModel {
     fn plan_drain_inner(&mut self, request: DrainRequest<'_>, from_empty: bool) -> &DrainPlan {
         self.drain += 1;
         self.journal.clear();
+        self.clear_parked_compactions();
         self.touched.clear();
         self.plan.clear();
         self.scratch.victims_built = false;
@@ -230,7 +231,7 @@ impl LightmapPoolModel {
             .then_some(RepackKind::Downward)
     }
 
-    fn finish(&mut self) {
+    pub(super) fn finish(&mut self) {
         for list in [&self.scratch.never_refused, &self.scratch.band_ready] {
             for &block in list {
                 let Some(placement) = self.placement(block) else {

@@ -11,6 +11,7 @@ use super::{DrainPlan, LightmapPoolModel, PoolCopy, PoolGrowth};
 /// One pool texture. Each texel records which item's data it holds: a block
 /// id in the lightmap pool, a plane in the mask pool, so a block's two planes
 /// stay told apart.
+#[derive(Clone)]
 pub(super) struct TextureMirror {
     edge: u32,
     layers: u32,
@@ -99,6 +100,7 @@ impl TextureMirror {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct GpuMirror {
     pools: PerPool<TextureMirror>,
     table: Vec<BlockTableEntry>,
@@ -169,6 +171,11 @@ impl GpuMirror {
         self.pools[kind].assert_holds(item, place, width, height);
     }
 
+    /// One copy within `kind`'s pool, as a slice of a repack records it.
+    pub(super) fn copy(&mut self, kind: PoolKind, copy: &PoolCopy) {
+        self.pools[kind].copy(copy);
+    }
+
     pub(super) fn execute(&mut self, plan: &DrainPlan) {
         for kind in PoolKind::ALL {
             if let Some(growth) = plan.pools[kind].growth {
@@ -200,6 +207,16 @@ impl GpuMirror {
     /// samples its own block's texels and its own planes in usable layers of
     /// the active pools.
     pub(super) fn assert_matches(&self, model: &LightmapPoolModel) {
+        self.assert_matches_within(model, false);
+    }
+
+    /// [`assert_matches`](Self::assert_matches) between a repack's slices,
+    /// where an entry may sample a block parked in the spare.
+    pub(super) fn assert_matches_mid_repack(&self, model: &LightmapPoolModel) {
+        self.assert_matches_within(model, true);
+    }
+
+    fn assert_matches_within(&self, model: &LightmapPoolModel, spare_allowed: bool) {
         for kind in PoolKind::ALL {
             let (mirror, pool) = (&self.pools[kind], model.pool(kind));
             assert_eq!(mirror.layers, pool.layers(), "{} pool layers", kind.name());
@@ -223,7 +240,9 @@ impl GpuMirror {
             else {
                 continue;
             };
-            let (pools, layers) = (&self.pools, |kind: PoolKind| self.pools[kind].layers);
+            let (pools, layers) = (&self.pools, |kind: PoolKind| {
+                self.pools[kind].layers + u32::from(spare_allowed)
+            });
             assert!(
                 lightmap.layer < layers(PoolKind::Lightmap),
                 "block {block} in the spare"

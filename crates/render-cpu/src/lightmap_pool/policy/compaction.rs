@@ -3,7 +3,8 @@
 //
 // Works on one pool's placements and spare, knowing nothing of any other pool.
 // The target is packed and its copy order planned before the model changes, so
-// a target with no order leaves nothing to undo and no partial copy list.
+// a target with no order leaves nothing to undo and no partial copy list. A
+// planned target applies through `parked`, never by replaying the pool.
 
 use postretro_level_format::lightmap_pool::PoolKind;
 
@@ -11,9 +12,10 @@ use super::super::{BlockPool, Slot};
 use super::copy_order::{
     BlockMove, CopyOrderInput, CopyOrderScratch, CopyOrderStats, plan_copy_order,
 };
+#[cfg(test)]
 use super::plan::EvictionReason;
 use super::reservation::RepackScope;
-use super::{LightmapPoolModel, placement_of};
+use super::{JournalOp, LightmapPoolModel, placement_of};
 
 /// How one attempt at a target layout ended.
 enum Layout {
@@ -34,12 +36,13 @@ pub(super) struct CompactionScratch {
     /// `keep` and `waiting` together, tallest first.
     whole: Vec<u32>,
     /// Resident band items, nearest lead first.
-    band: Vec<u32>,
+    pub(super) band: Vec<u32>,
     /// Every placed item in packing order, the order that replays the layout
     /// into the pool. A slot's layer numbers the target's layers.
-    target: Vec<(u32, Slot)>,
-    moves: Vec<BlockMove>,
-    copy_order: CopyOrderScratch,
+    pub(super) target: Vec<(u32, Slot)>,
+    /// `target`'s items, each from where its texels are, if anywhere.
+    pub(super) moves: Vec<BlockMove>,
+    pub(super) copy_order: CopyOrderScratch,
 }
 
 impl CompactionScratch {
@@ -90,10 +93,11 @@ impl LightmapPoolModel {
         pending: &[u32],
         c: &mut CompactionScratch,
     ) -> Option<CopyOrderStats> {
+        let copies_from = self.plan.pools[kind].copies.len();
         self.sort_demand(kind, pending, c);
         let mut layout = self.try_layout(kind, RepackScope::WholeDemand, c);
         if matches!(layout, Layout::Planned(_)) {
-            return self.commit_layout(kind, layout, c);
+            return self.commit_layout(kind, layout, c, copies_from);
         }
         self.spend_compaction(kind);
         if matches!(layout, Layout::DoesNotPack) {
@@ -109,19 +113,37 @@ impl LightmapPoolModel {
             );
             self.plan.pools[kind].compaction_rolled_back = true;
         }
-        self.commit_layout(kind, layout, c)
+        self.commit_layout(kind, layout, c, copies_from)
     }
 
+    /// Park the planned target with its copies, from `copies_from` on in the
+    /// plan, and apply it. Each slice records its own copies.
     fn commit_layout(
         &mut self,
         kind: PoolKind,
         layout: Layout,
         c: &CompactionScratch,
+        copies_from: usize,
     ) -> Option<CopyOrderStats> {
         let Layout::Planned(stats) = layout else {
             return None;
         };
-        self.commit_target(kind, c);
+        #[cfg(test)]
+        if matches!(self.slicing, super::parked_checks::Slicing::Reference) {
+            self.commit_target(kind, c);
+            return Some(stats);
+        }
+        let parked = self.park_compaction(kind, c, &self.plan.pools[kind].copies[copies_from..]);
+        self.plan.pools[kind].copies.truncate(copies_from);
+        self.parked[kind].push(parked);
+        self.journal.push(JournalOp::Park { kind });
+        #[cfg(test)]
+        if self.apply_slices_for_test(kind) {
+            return Some(stats);
+        }
+        // Until the level hold exists, a compaction applies whole in the
+        // drain that plans it.
+        self.apply_compaction_slice(kind, usize::MAX);
         Some(stats)
     }
 
@@ -238,12 +260,14 @@ impl LightmapPoolModel {
         .ok()
     }
 
-    /// Move the pool to the planned target. Replaying the packing order
-    /// rebuilds the packed shelves on the layers the planner landed them on.
-    /// A band item left out of the target drops its block from both pools, and
-    /// a target left out holds no room. An item with no texels takes reserved
-    /// room, never a placement: nothing is uploading into it until its whole
-    /// pair lands.
+    /// The reference apply the parked compaction must match: move the pool to
+    /// the planned target in one step, replaying the whole pool. Replaying the
+    /// packing order rebuilds the packed shelves on the layers the planner
+    /// landed them on. A band item left out of the target drops its block from
+    /// both pools, and a target left out holds no room. An item with no
+    /// texels takes reserved room, never a placement: nothing is uploading
+    /// into it until its whole pair lands.
+    #[cfg(test)]
     fn commit_target(&mut self, kind: PoolKind, c: &CompactionScratch) {
         self.return_all_room(kind);
         for &item in c.keep.iter().chain(&c.band) {
@@ -251,6 +275,15 @@ impl LightmapPoolModel {
                 self.release_item(kind, item, EvictionReason::Pressure);
             }
         }
+        // The parked compaction builds its allocator from empty instead of
+        // replaying onto this one, which holds that only if nothing else
+        // stays allocated.
+        assert_eq!(
+            self.pools[kind].allocator,
+            self.pools[kind].allocator.emptied(),
+            "the {} pool's allocator still holds something after the releases",
+            kind.name(),
+        );
         for (&(item, slot), planned) in c.target.iter().zip(&c.moves) {
             let home = c.copy_order.homes[slot.layer as usize];
             let placed = self.pools[kind]

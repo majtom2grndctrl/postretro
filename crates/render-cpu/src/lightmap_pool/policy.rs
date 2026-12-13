@@ -6,6 +6,7 @@ mod copy_order;
 mod growth;
 mod journal;
 mod pair;
+mod parked;
 mod placement;
 mod plan;
 mod pool_state;
@@ -111,6 +112,12 @@ pub struct LightmapPoolModel {
     /// compaction holds that the downward pass does not.
     #[cfg(test)]
     downward_only: bool,
+    /// How a compaction applies under test: whole, replayed, or in slices.
+    #[cfg(test)]
+    slicing: parked_checks::Slicing,
+    /// Each pool's compactions in this drain, the newest applying, each kept
+    /// through the drain that ends it so the drain can still undo.
+    parked: PerPool<Vec<parked::ParkedCompaction>>,
     journal: Vec<JournalOp>,
     drain: u64,
     touch_stamp: Vec<u64>,
@@ -160,6 +167,9 @@ impl LightmapPoolModel {
             growth_sizing: growth::GrowthSizing::default(),
             #[cfg(test)]
             downward_only: false,
+            #[cfg(test)]
+            slicing: parked_checks::Slicing::default(),
+            parked: PerPool::default(),
             journal: Vec::new(),
             drain: 0,
             touch_stamp: vec![0; count],
@@ -388,5 +398,7 @@ fn placement_of(slot: Slot) -> BlockPlacement {
 mod gpu_mirror;
 #[cfg(test)]
 mod pair_tests;
+#[cfg(test)]
+mod parked_checks;
 #[cfg(test)]
 mod per_pool_tests;

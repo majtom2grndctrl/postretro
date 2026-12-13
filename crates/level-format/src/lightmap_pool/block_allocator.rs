@@ -345,6 +345,19 @@ impl BlockPool {
         }
     }
 
+    /// An empty pool of this one's edge, cap and layer count whose owner ids
+    /// continue from this one's, so a layout built in it can replace this
+    /// pool with no owner id shared between them. Equal to this pool once
+    /// every allocation in it is freed.
+    pub fn emptied(&self) -> Self {
+        Self {
+            edge: self.edge,
+            layers: vec![ShelfLayer::new(self.edge, self.edge); self.layers.len()],
+            max_layers: self.max_layers,
+            next_owner: self.next_owner,
+        }
+    }
+
     /// First fit by layer index, opening a layer when none fits and the cap
     /// allows. Refuses a zero-width or zero-height request.
     pub fn allocate(&mut self, width: u32, height: u32) -> Option<Slot> {

@@ -12,15 +12,15 @@ use std::collections::HashMap;
 use super::pool_test_fixtures::*;
 use super::*;
 
-const SCALE_EDGE: u32 = 2048;
-const SCALE_ALIGN: u32 = 4;
+pub(super) const SCALE_EDGE: u32 = 2048;
+pub(super) const SCALE_ALIGN: u32 = 4;
 
 /// One block per arrival of the mix, drawn with replacement: enough for a
 /// history to refill any pool here many times over.
-const BLOCKS_PER_LAYER: usize = 40;
+pub(super) const BLOCKS_PER_LAYER: usize = 40;
 
 /// The hallway's block extents as `width height count` lines.
-fn hallway_mix() -> Vec<(u32, u32)> {
+pub(super) fn hallway_mix() -> Vec<(u32, u32)> {
     let text = include_str!("compaction_fixtures/hallway_block_extents.txt");
     let mut numbers = text.split_whitespace().map(|n| n.parse::<u32>().unwrap());
     let mut mix = Vec::new();
@@ -32,14 +32,14 @@ fn hallway_mix() -> Vec<(u32, u32)> {
     mix
 }
 
-struct Rng(u64);
+pub(super) struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
     }
 
-    fn below(&mut self, bound: usize) -> usize {
+    pub(super) fn below(&mut self, bound: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -103,7 +103,7 @@ impl RectMirror {
 }
 
 /// Layers a from-scratch pack of `set` fills, if it fits at all.
-fn scratch_layers(extents: &[(u32, u32)], set: &[u32]) -> u32 {
+pub(super) fn scratch_layers(extents: &[(u32, u32)], set: &[u32]) -> u32 {
     let demand: Vec<(u32, u32)> = set.iter().map(|&b| extents[b as usize]).collect();
     crate::lightmap_pool::place_all_resident(&demand, SCALE_ALIGN, SCALE_EDGE)
         .map_or(u32::MAX, |pool| pool.layer_count)
@@ -370,6 +370,31 @@ fn compaction_hunt_at_real_scale() {
 // residents, 89.8% full, and no block's shelf with room for it.
 #[test]
 fn the_hallway_tour_at_its_27_layer_bound_compacts_without_growth() {
+    let (mut model, arrivals) = hallway_tour_model();
+    let mut gpu = RectMirror::default();
+    for &block in model.resident_blocks() {
+        let slot = model.slot_of(block).unwrap();
+        gpu.land(block, placement_of(slot), slot.width, slot.height);
+    }
+
+    let set: Vec<LightmapTarget> = arrivals.iter().map(|&block| mandatory(block)).collect();
+    let plan = model.plan_drain(DrainRequest {
+        target_reset: None,
+        target_set: &set,
+        target_remove: &[],
+        ready: &arrivals,
+    });
+    assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));
+    assert!(!plan.pools[POOL].compaction_rolled_back);
+    assert_eq!(plan.pools[POOL].growth, None);
+    assert_eq!(plan.installed, arrivals);
+    gpu.execute(plan);
+    gpu.assert_matches(&model);
+}
+
+/// The tour's pool as dumped, every resident placed where it sat, and the
+/// arrivals that forced its compaction, not yet targeted.
+pub(super) fn hallway_tour_model() -> (LightmapPoolModel, Vec<u32>) {
     let text = include_str!("compaction_fixtures/hallway_tour_27_layers.txt");
     let mut numbers = text.split_whitespace().map(|n| n.parse::<u32>().unwrap());
     let mut next = || numbers.next().unwrap();
@@ -421,25 +446,10 @@ fn the_hallway_tour_at_its_27_layer_bound_compacts_without_growth() {
     // The dumped layout is the pool's, so nothing holds room in it yet.
     model.return_all_room(PoolKind::Lightmap);
     model.return_all_room(PoolKind::Mask);
-    let mut gpu = RectMirror::default();
     for (block, &(layer, x, y, w, h, _)) in placed.iter().enumerate() {
         let slot = model.pools[POOL].allocator.allocate_at(layer, x, y, w, h).unwrap();
         model.place(POOL, item(block as u32), slot);
         place_other_half(&mut model, block as u32);
-        gpu.land(block as u32, placement_of(slot), w, h);
     }
-
-    let set: Vec<LightmapTarget> = arrivals.iter().map(|&block| mandatory(block)).collect();
-    let plan = model.plan_drain(DrainRequest {
-        target_reset: None,
-        target_set: &set,
-        target_remove: &[],
-        ready: &arrivals,
-    });
-    assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));
-    assert!(!plan.pools[POOL].compaction_rolled_back);
-    assert_eq!(plan.pools[POOL].growth, None);
-    assert_eq!(plan.installed, arrivals);
-    gpu.execute(plan);
-    gpu.assert_matches(&model);
+    (model, arrivals)
 }

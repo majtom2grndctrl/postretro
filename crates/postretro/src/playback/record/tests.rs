@@ -7,10 +7,11 @@ use std::time::{Duration, Instant};
 
 use postretro_renderer::{
     GpuTimingSupport, PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan,
+    PlaybackPoolCounters,
 };
 use postretro_stage_timing::{StageFrame, StageSet};
 
-use super::row::{CPU_COLUMNS, cpu_labels};
+use super::row::{CPU_COLUMNS, RowRepack, cpu_labels};
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::cpu_timing::{CpuFrameTimer, FrameStage, StreamingStage, TimingGate};
@@ -302,8 +303,7 @@ fn playback_row_drain_columns_carry_admission_cold_growth_and_late_counts() {
     let before = PlaybackDrainCounters {
         lightmap_staging_created: 2,
         sh_staging_created: 1,
-        lightmap_pool_growths: 0,
-        mask_pool_growths: 0,
+        ..PlaybackDrainCounters::default()
     };
     let warm = RowDrain::new(
         crate::streaming::request::PerResource([
@@ -325,18 +325,101 @@ fn playback_row_drain_columns_carry_admission_cold_growth_and_late_counts() {
 
     let after = PlaybackDrainCounters {
         sh_staging_created: 2,
-        lightmap_pool_growths: 1,
+        lightmap_pool: PlaybackPoolCounters {
+            growths: 1,
+            growth_layers_copied: 4,
+            ..PlaybackPoolCounters::default()
+        },
         ..before
     };
     let cold = RowDrain::new(DrainAdmission::default(), before, after, (None, None));
     assert!(cold.cold && cold.cold_sh && !cold.cold_lightmap);
     assert!(cold.pool_grew && cold.lightmap_pool_grew && !cold.mask_pool_grew);
+    assert_eq!(cold.lightmap_pool_growth_layers_copied, 4);
+    assert_eq!(cold.lightmap_pool_repack, RowRepack::None);
     let json = serde_json::to_value(cold).unwrap();
     assert!(
         json["lightmap_late_block_frames"].is_null(),
         "a resource that does not stream reads null"
     );
     assert_eq!(json["sh_admitted_bytes"], 0);
+    assert_eq!(json["lightmap_pool_growth_layers_copied"], 4);
+    assert_eq!(json["mask_pool_growth_layers_copied"], 0);
+    assert_eq!(json["lightmap_pool_repack"], "none");
+    assert_eq!(json["lightmap_pool_compaction_failed"], false);
+}
+
+// The worst-frame report reads each pool's repack kind, its copies and the
+// layers a growth copied off the row; counters are cumulative, so a row
+// carries only the work done between its frame's two reads.
+#[test]
+fn playback_row_drain_columns_carry_each_pools_repack_kind_copies_and_growth_layers() {
+    let pool = |repacks, compactions, compaction_rollbacks, repack_copies, growths, layers| {
+        PlaybackPoolCounters {
+            repacks,
+            compactions,
+            compaction_rollbacks,
+            repack_copies,
+            growths,
+            growth_layers_copied: layers,
+        }
+    };
+    let before = PlaybackDrainCounters {
+        lightmap_pool: pool(3, 1, 1, 40, 1, 2),
+        mask_pool: pool(2, 0, 0, 9, 0, 0),
+        ..PlaybackDrainCounters::default()
+    };
+    // The lightmap pool compacts (its repack count moves with it); the mask
+    // pool's compaction finds no copy order, so it falls back to a downward
+    // repack and grows from 3 layers.
+    let after = PlaybackDrainCounters {
+        lightmap_pool: pool(4, 2, 1, 1_116, 1, 2),
+        mask_pool: pool(3, 0, 1, 15, 1, 3),
+        ..before
+    };
+    let drain = RowDrain::new(DrainAdmission::default(), before, after, (None, None));
+    assert_eq!(drain.lightmap_pool_repack, RowRepack::Compaction);
+    assert_eq!(drain.lightmap_pool_repack_copies, 1_076);
+    assert!(!drain.lightmap_pool_grew);
+    assert_eq!(drain.lightmap_pool_growth_layers_copied, 0);
+    assert_eq!(drain.mask_pool_repack, RowRepack::Downward);
+    assert_eq!(drain.mask_pool_repack_copies, 6);
+    assert!(drain.mask_pool_grew && drain.pool_grew);
+    assert_eq!(drain.mask_pool_growth_layers_copied, 3);
+    assert!(drain.mask_pool_compaction_failed, "a rollback this frame");
+    assert!(
+        !drain.lightmap_pool_compaction_failed,
+        "an earlier frame's rollback is not this frame's"
+    );
+
+    let json = serde_json::to_value(drain).unwrap();
+    assert_eq!(json["lightmap_pool_repack"], "compaction");
+    assert_eq!(json["lightmap_pool_repack_copies"], 1_076);
+    assert_eq!(json["mask_pool_repack"], "downward");
+    assert_eq!(json["mask_pool_repack_copies"], 6);
+    assert_eq!(json["mask_pool_growth_layers_copied"], 3);
+    assert_eq!(json["lightmap_pool_growth_layers_copied"], 0);
+    assert_eq!(json["mask_pool_compaction_failed"], true);
+    assert_eq!(json["lightmap_pool_compaction_failed"], false);
+
+    let idle = RowDrain::new(DrainAdmission::default(), after, after, (None, None));
+    assert_eq!(idle.lightmap_pool_repack, RowRepack::None);
+    assert_eq!(idle.mask_pool_repack_copies, 0);
+    assert!(!idle.pool_grew);
+    assert!(!idle.mask_pool_compaction_failed);
+
+    // The fields ride the row: a pushed row serializes them flat in `drain`.
+    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 1));
+    record.push_row(
+        plan(RowKind::Route, 0),
+        Some(9),
+        UNMARKED,
+        RowFill::new(None, drain),
+    );
+    let row = &serde_json::to_value(&record).unwrap()["rows"][0]["drain"];
+    assert_eq!(row["lightmap_pool_repack"], "compaction");
+    assert_eq!(row["mask_pool_growth_layers_copied"], 3);
+    assert_eq!(row["mask_pool_compaction_failed"], true);
 }
 
 fn sample(frame: u64, whole: PlaybackGpuSpan) -> PlaybackGpuSample {

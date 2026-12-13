@@ -1,0 +1,308 @@
+"""Tests for the playback reducer's stages mode (`playback_trace_reduce.py stages`).
+
+Every record is synthetic and built here in the shape the engine writes
+(`crates/postretro/src/playback/record/`, schema v2): rows with `cpu_ns` in
+nanoseconds, `interval_us` in microseconds, and the drain columns of
+`record/row.rs`, each pool's repack kind, copies and growth layers included.
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+
+def load_reducer_module():
+    script = Path(__file__).parents[1] / "playback_trace_reduce.py"
+    spec = importlib.util.spec_from_file_location("playback_trace_reduce_stages_test", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+R = load_reducer_module()
+# Loading the script puts its modules' folder on the path.
+from playback_reduce import stages_render as SR, stages_summary as S  # noqa: E402
+
+DRAIN = dict(
+    lightmap_admitted_items=0, lightmap_admitted_bytes=0, sh_admitted_items=0,
+    sh_admitted_bytes=0, cold=False, cold_lightmap=False, cold_sh=False, pool_grew=False,
+    lightmap_pool_grew=False, mask_pool_grew=False,
+    lightmap_pool_repack="none", lightmap_pool_compaction_failed=False,
+    lightmap_pool_repack_copies=0, lightmap_pool_growth_layers_copied=0,
+    mask_pool_repack="none", mask_pool_compaction_failed=False, mask_pool_repack_copies=0,
+    mask_pool_growth_layers_copied=0,
+    lightmap_late_block_frames=0, sh_late_cluster_frames=0)
+
+STAGES = ("total", "work", "lightmap_residency", "lightmap_drain", "render_sh_drain")
+
+
+def row(frame, phase="route", interval_us=16_000, changes=(), gap=False, cpu="steady",
+        **drain):
+    fields = dict(DRAIN)
+    fields.update(drain)
+    if cpu == "steady":
+        cpu = {"total": 10_000_000, "work": 8_000_000, "lightmap_residency": 200_000,
+               "lightmap_drain": 300_000, "render_sh_drain": None}
+    return {"frame": frame, "phase": phase, "pose": frame, "route_time_s": None,
+            "interval_us": None if frame == 0 else interval_us, "changes": list(changes),
+            "gap": gap, "cpu_ns": cpu, "ticks": None if cpu is None else 1, "drain": fields,
+            "gpu": None}
+
+
+def record(rows, cpu_timing="enabled", schema="postretro.camera_route_playback.v2"):
+    timing = {"state": cpu_timing,
+              "reason": None if cpu_timing == "enabled" else "POSTRETRO_CPU_TIMING=1 enables it"}
+    return {"header": {"schema": schema, "pacing": "frame-locked", "hold_frames": 2,
+                       "outcome": "complete", "abort_reason": None, "cpu_timing": timing},
+            "rows": rows, "life_states": [], "memory_windows": []}
+
+
+def with_cpu(r, **stages):
+    r["cpu_ns"] = dict(r["cpu_ns"], **stages)
+    return r
+
+
+def run_cli(*args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = R.main(list(args))
+    return code, out.getvalue(), err.getvalue()
+
+
+def stage(summary, label):
+    return next(s for s in summary["stages"] if s["stage"] == label)
+
+
+class ChargingTests(unittest.TestCase):
+    def setUp(self):
+        # Frames 0-1 hold, 2-9 route. Frame 4 does the worst lightmap drain
+        # and compacts; its own time is row 5's interval. Row 7 is the worst
+        # interval, so it charges frame 6.
+        rows = [row(0, "hold"), row(1, "hold")] + [row(k) for k in range(2, 10)]
+        with_cpu(rows[4], lightmap_drain=189_000_000, total=200_000_000)
+        rows[4]["drain"].update(lightmap_pool_repack="compaction",
+                                lightmap_pool_repack_copies=1_076,
+                                lightmap_admitted_items=3, lightmap_admitted_bytes=65_536)
+        rows[5]["interval_us"] = 201_000
+        rows[7]["interval_us"] = 250_000
+        with_cpu(rows[6], render_sh_drain=40_000_000)
+        rows[6]["drain"].update(mask_pool_repack="downward", mask_pool_repack_copies=6,
+                                mask_pool_grew=True, pool_grew=True,
+                                mask_pool_growth_layers_copied=3, cold_sh=True, cold=True,
+                                sh_admitted_items=2, sh_admitted_bytes=4_096)
+        self.summary = S.summarize_stages(record(rows))
+
+    def test_a_stages_worst_frame_names_the_row_after_it_as_its_interval(self):
+        worst = stage(self.summary, "lightmap_drain")["worst"]
+        self.assertEqual(worst["frame"], 4)
+        self.assertEqual(worst["stage_ns"], 189_000_000)
+        self.assertEqual(worst["interval_row"], 5)
+        self.assertEqual(worst["interval_us"], 201_000, "frame 4's time is row 5's interval")
+        self.assertFalse(worst["window_close"])
+
+    def test_a_compaction_frames_drain_facts_name_its_kind_copies_and_bytes(self):
+        facts = stage(self.summary, "lightmap_drain")["worst"]["drain"]
+        self.assertEqual(facts["pools"]["lightmap"]["repack"], "compaction")
+        self.assertEqual(facts["pools"]["lightmap"]["repack_copies"], 1_076)
+        self.assertEqual(facts["pools"]["mask"]["repack"], "none")
+        self.assertEqual(facts["admitted_bytes"], {"lightmap": 65_536, "sh": 0})
+        self.assertFalse(facts["pools"]["lightmap"]["grew"])
+        text = SR.facts_text(facts)
+        self.assertIn("lightmap pool compaction x1076", text)
+        self.assertIn("lm 3/64.0 KiB", text)
+        self.assertNotIn("mask pool", text, "a pool that did nothing is left out")
+
+    def test_a_compaction_with_no_copy_order_reads_failed_beside_its_fallback(self):
+        # The planner's whole search ran, then the pool fell back to the
+        # downward pass: the repack kind alone would hide the cost.
+        rows = [row(k) for k in range(0, 4)]
+        with_cpu(rows[2], lightmap_drain=150_000_000)
+        rows[2]["drain"].update(lightmap_pool_compaction_failed=True,
+                                lightmap_pool_repack="downward", lightmap_pool_repack_copies=4)
+        facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]["drain"]
+        self.assertTrue(facts["pools"]["lightmap"]["compaction_failed"])
+        self.assertFalse(facts["pools"]["mask"]["compaction_failed"])
+        self.assertIn("lightmap pool compaction failed, downward x4", SR.facts_text(facts))
+        rows[2]["drain"].update(lightmap_pool_repack="none", lightmap_pool_repack_copies=0)
+        facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]["drain"]
+        self.assertIn("lightmap pool compaction failed", SR.facts_text(facts))
+
+    def test_a_worst_interval_charges_the_frame_before_it(self):
+        worst = self.summary["worst_rows"][0]
+        self.assertEqual((worst["row"], worst["interval_us"]), (7, 250_000))
+        self.assertEqual(worst["charged_frame"], 6)
+        self.assertEqual(worst["cpu_ns"]["render_sh_drain"], 40_000_000)
+        pools = worst["drain"]["pools"]
+        self.assertEqual(pools["mask"], {"repack": "downward", "compaction_failed": False,
+                                         "repack_copies": 6, "grew": True,
+                                         "growth_layers_copied": 3})
+        self.assertEqual(worst["drain"]["cold"], {"lightmap": False, "sh": True})
+        text = SR.facts_text(worst["drain"])
+        self.assertIn("mask pool downward x6, grew (3 layers copied)", text)
+        self.assertIn("cold sh", text)
+        self.assertEqual(self.summary["worst_rows"][1]["row"], 5)
+        self.assertEqual(self.summary["worst_rows"][1]["charged_frame"], 4)
+
+    def test_the_first_route_rows_interval_charges_the_last_hold_frame(self):
+        # Row 2 is a route row; its interval is hold frame 1's time.
+        rows = self.summary["worst_rows"]
+        first = next(entry for entry in rows if entry["row"] == 2)
+        self.assertEqual((first["charged_frame"], first["charged_phase"]), (1, "hold"))
+
+    def test_figures_cover_unmarked_route_rows_only(self):
+        self.assertEqual(self.summary["record"]["unmarked_route_rows"], 8)
+        self.assertEqual(self.summary["intervals"]["all"]["n"], 8)
+        self.assertEqual(self.summary["intervals"]["all"]["max_us"], 250_000)
+
+
+class MarkedRowTests(unittest.TestCase):
+    def test_hold_no_draw_change_and_gap_rows_leave_every_figure(self):
+        rows = [row(k) for k in range(0, 8)]
+        rows[0]["phase"] = "hold"
+        rows[1]["phase"] = "no_draw"
+        rows[2]["gap"] = True
+        rows[2]["interval_us"] = 900_000
+        for r in rows[6:]:
+            r["changes"] = ["vsync"]
+        for r in (rows[0], rows[1], rows[2], rows[6]):
+            with_cpu(r, lightmap_drain=500_000_000)
+        rows[6]["interval_us"] = 800_000
+        summary = S.summarize_stages(record(rows))
+        self.assertEqual(summary["record"]["unmarked_route_rows"], 3)
+        self.assertEqual(summary["intervals"]["all"]["max_us"], 16_000)
+        worst = stage(summary, "lightmap_drain")
+        self.assertEqual(worst["ran"], 3)
+        self.assertEqual(worst["worst"]["stage_ns"], 300_000, "no marked frame is a worst")
+        self.assertEqual([r["row"] for r in summary["worst_rows"]], [3, 4, 5])
+
+    def test_a_worst_frames_interval_row_reports_its_marks(self):
+        rows = [row(k) for k in range(0, 4)]
+        with_cpu(rows[2], lightmap_drain=9_000_000)
+        rows[3]["gap"] = True
+        worst = stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]
+        self.assertEqual(worst["interval_row_marks"], ["gap"])
+        self.assertIn("(gap)", SR.interval_cell(worst))
+
+    def test_the_last_frames_interval_row_is_missing(self):
+        rows = [row(k) for k in range(0, 3)]
+        with_cpu(rows[2], lightmap_drain=9_000_000)
+        worst = stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]
+        self.assertIsNone(worst["interval_us"])
+        self.assertEqual(worst["interval_note"], "the record holds no row after it")
+
+
+class WindowCloseTests(unittest.TestCase):
+    def setUp(self):
+        rows = [row(k) for k in range(0, 250)]
+        # Window closes ride rows 120 and 240; frame 119's drain is worst.
+        rows[120]["interval_us"] = 60_000
+        rows[240]["interval_us"] = 55_000
+        rows[50]["interval_us"] = 30_000
+        with_cpu(rows[119], lightmap_drain=20_000_000)
+        with_cpu(rows[30], lightmap_drain=5_000_000)
+        self.summary = S.summarize_stages(record(rows))
+
+    def test_rows_whose_frame_is_a_multiple_of_the_window_are_flagged(self):
+        flags = {entry["row"]: entry["window_close"] for entry in self.summary["worst_rows"]}
+        self.assertTrue(flags[120] and flags[240])
+        self.assertFalse(flags[50])
+        self.assertEqual(self.summary["record"]["window_close_rows"], 2)
+        self.assertFalse(S.is_window_close(0), "frame 0 closes no window")
+
+    def test_interval_figures_are_given_with_and_without_window_close_rows(self):
+        self.assertEqual(self.summary["intervals"]["all"]["max_us"], 60_000)
+        self.assertEqual(self.summary["intervals"]["all"]["n"], 249)
+        kept = self.summary["intervals"]["without_window_close"]
+        self.assertEqual((kept["n"], kept["max_us"]), (247, 30_000))
+        self.assertEqual(self.summary["worst_rows_without_window_close"][0]["row"], 50)
+        self.assertNotIn(120, [e["row"] for e in self.summary["worst_rows_without_window_close"]])
+
+    def test_a_stages_worst_is_given_without_frames_whose_interval_closes_a_window(self):
+        lightmap = stage(self.summary, "lightmap_drain")
+        self.assertEqual(lightmap["worst"]["frame"], 119)
+        self.assertTrue(lightmap["worst"]["window_close"])
+        self.assertEqual(lightmap["worst_without_window_close"]["frame"], 30)
+        text = SR.render_stages_text(self.summary)
+        self.assertIn("worst without them", text)
+        self.assertIn("window-close rows left out", text)
+
+
+class AbsentStageTests(unittest.TestCase):
+    def test_cpu_timing_off_reads_unavailable_with_its_reason(self):
+        rows = [row(k, cpu=None) for k in range(0, 5)]
+        summary = S.summarize_stages(record(rows, cpu_timing="disabled"))
+        self.assertEqual(summary["stages"], [])
+        self.assertIn("POSTRETRO_CPU_TIMING=1", summary["stages_unavailable"])
+        self.assertEqual(summary["intervals"]["all"]["n"], 4, "intervals need no timing")
+        self.assertIn("unavailable: CPU timing was off",
+                      SR.render_stages_text(summary))
+
+    def test_a_stage_that_never_ran_reads_absent_not_zero(self):
+        rows = [row(k) for k in range(0, 5)]
+        sh = stage(S.summarize_stages(record(rows)), "render_sh_drain")
+        self.assertEqual(sh["ran"], 0)
+        self.assertIsNone(sh["worst"])
+        self.assertEqual(sh["absent"], "it ran on no unmarked route frame")
+
+    def test_a_stage_absent_on_some_frames_counts_only_those_it_ran(self):
+        rows = [row(k) for k in range(0, 5)]
+        with_cpu(rows[3], render_sh_drain=0)
+        with_cpu(rows[4], render_sh_drain=7)
+        sh = stage(S.summarize_stages(record(rows)), "render_sh_drain")
+        self.assertEqual(sh["ran"], 2, "a zero ran; a null did not")
+        self.assertEqual(sh["worst"]["frame"], 4)
+
+    def test_a_record_from_before_the_repack_columns_reads_them_unrecorded(self):
+        rows = [row(k) for k in range(0, 4)]
+        for r in rows:
+            for key in [k for k in r["drain"]
+                        if "repack" in k or "layers_copied" in k or "compaction_failed" in k]:
+                del r["drain"][key]
+        with_cpu(rows[2], lightmap_drain=9_000_000)
+        facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")[
+            "worst"]["drain"]
+        self.assertIsNone(facts["pools"]["lightmap"]["repack"])
+        self.assertIn("lightmap pool repack unrecorded", SR.facts_text(facts))
+
+
+class CliTests(unittest.TestCase):
+    def write(self, tmp, data):
+        path = Path(tmp) / "run.playback.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def test_text_and_json_from_a_record_alone(self):
+        rows = [row(k) for k in range(0, 6)]
+        with_cpu(rows[3], lightmap_drain=12_000_000)
+        rows[3]["drain"].update(lightmap_pool_repack="compaction", lightmap_pool_repack_copies=9)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, record(rows))
+            code, text, err = run_cli("stages", "--record", str(path))
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn("Worst unmarked route frame per CPU stage", text)
+            self.assertIn("lightmap pool compaction x9", text)
+            code, out, _ = run_cli("stages", "--record", str(path), "--json")
+            self.assertEqual(code, 0)
+            summary = json.loads(out)
+            self.assertEqual(summary["schema"], "postretro.playback_stages.v1")
+            self.assertEqual([s["stage"] for s in summary["stages"]], list(STAGES))
+
+    def test_another_schema_or_a_malformed_record_exits_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, record([row(0)], schema="postretro.camera_route_playback.v1"))
+            code, _, err = run_cli("stages", "--record", str(path))
+            self.assertEqual(code, 2)
+            self.assertIn("stages mode reads only `postretro.camera_route_playback.v2`", err)
+            bad = record([row(0), row(1)])
+            bad["rows"][1]["cpu_ns"]["lightmap_drain"] = "slow"
+            code, _, err = run_cli("stages", "--record", str(self.write(tmp, bad)))
+            self.assertEqual(code, 2)
+            self.assertIn("cpu_ns.lightmap_drain", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

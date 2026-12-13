@@ -226,6 +226,9 @@ impl LightmapStreamState {
                     .as_ref()
                     .expect("a pool that grew has a generation");
                 c.growths[kind] += 1;
+                c.growth_layers_copied[kind] += pool
+                    .growth
+                    .map_or(0, |growth| u64::from(growth.from_layers));
                 c.pool_texture_sets[kind] += 1;
                 c.pool_layers[kind] = self.model.pool(kind).layers();
                 c.active_pool_bytes[kind] = generation.live.bytes();

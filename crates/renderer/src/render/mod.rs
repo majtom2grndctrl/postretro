@@ -363,7 +363,7 @@ pub use reflection_probe_streaming::{
     ReflectionProbeDrainOutcome, ReflectionProbeInstall,
 };
 #[cfg(feature = "dev-tools")]
-pub use renderer_playback::PlaybackDrainCounters;
+pub use renderer_playback::{PlaybackDrainCounters, PlaybackPoolCounters};
 pub use renderer_render_frame::{FrameScene, ShDrainFrameResult};
 pub use renderer_splash::PresentationDrawInput;
 pub use residency::{

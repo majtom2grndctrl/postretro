@@ -34,6 +34,8 @@ pub struct LightmapStreamCounters {
     pub repack_copy_commands: PerPool<u64>,
     /// Drains that grew a new generation of each pool.
     pub growths: PerPool<u64>,
+    /// Live layers those growths copied into their new generations.
+    pub growth_layers_copied: PerPool<u64>,
     /// Texture sets created for each pool on this level: the first plus one
     /// per growth, none for a pool with nothing to hold. A repack never adds
     /// one.

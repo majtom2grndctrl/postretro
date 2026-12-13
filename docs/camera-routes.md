@@ -135,9 +135,15 @@ The report is a JSON file. Its header records:
 The schema is `postretro.camera_route_playback.v2`. The report also lists every change to the pawn's life state during the run, each with a `changes` list that names what changed (`pawn`, `life_state`, `teleport` or `life_state_table`). Scripts, movers and damage still act on the held pawn, so a death or a teleport shows up here. A change before the route's first frame, while the level settled, has `frame` `null`. `memory_windows` copies each memory window event the run wrote (described below).
 
 It then holds one row per held or flown frame. Each row has:
-- the frame time
+- the frame time (`interval_us`). It runs from the previous frame's start to this frame's start, so it is the time the previous frame took.
 - the bytes and items of lightmap and probe lighting installed that frame
 - whether that install had to create a new upload buffer (`cold`) or grow a lightmap pool
+- for each of the lightmap pool and the shadow-mask pool (`lightmap_pool_…` and `mask_pool_…` in the row's `drain`):
+  - `_repack`: how the frame's install rearranged the pool to make room. `none`; `downward`, which moved blocks only to the same or a lower layer; or `compaction`, which packed the pool again from scratch, the costly kind.
+  - `_compaction_failed`: whether a compaction was tried and found no order to copy the blocks in. The search still took its full time, then the pool kept its layout and fell back to `downward` or grew, so `_repack` alone doesn't show it.
+  - `_repack_copies`: how many blocks that rearrangement copied
+  - `_grew`: whether the pool grew
+  - `_growth_layers_copied`: how many full layers the growth copied into the bigger pool
 - how many lightmap blocks and probe clusters the frame drew before they were ready
 
 Some rows are marked, and they stay in the report:
@@ -153,6 +159,29 @@ To add per-stage CPU times to each row, set `POSTRETRO_CPU_TIMING=1`. On GPUs th
 With `POSTRETRO_TELEMETRY=<file>`, the run also writes one `playback_window` event per 120 rows to the telemetry file, and a final partial one for the rows left when the run ends: frame-time p99, frames over 33 ms, the streaming stages' CPU maximum, and late block and cluster counts. After each, a `playback_memory_window` event carries the memory snapshot for the same window, and the engine also writes one for the span before the first row (loading and settling). It names the pawn life-state changes and teleports since the previous event and carries `unix_ms`, when the window closed. A run that is killed keeps its memory series to its last window. The report copies these events as `memory_windows`.
 
 The report is written by staged rename: the engine writes the whole file beside the path and then renames it, so a killed run leaves no partial report and an earlier report stays whole. If the rename fails, the finished report stays as `<report name>.<pid>.partial`, and the error names that file.
+
+### Finding the worst frames
+
+The reducer's `stages` mode reads one report on its own and says which frames were slowest and what their streaming installs were doing. Run the route with `POSTRETRO_CPU_TIMING=1` so the rows carry per-stage CPU times, then:
+
+```bash
+python3 tools/playback_trace_reduce.py stages --record far-point.playback.json
+```
+
+It prints:
+- the run's median, 99th-percentile and worst frame time
+- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies, whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied, and whether an install created an upload buffer.
+- the ten slowest frame times, each beside the frame that took it, with that frame's main CPU stages and the same install facts
+
+Every figure covers flown rows only. Hold, no-draw, change-marked and gap-marked rows are left out.
+
+A row's frame time belongs to the frame before it, while the row's CPU times and install facts belong to its own frame. The reducer pairs them for you: a slow stage on frame 41 is shown with row 42's frame time, and a slow frame time on row 42 is shown with frame 41's stages and installs.
+
+The engine writes its 120-row telemetry window and memory snapshot at the end of a frame, so every row whose frame is a multiple of 120 carries that work in its frame time. Those rows are marked `close`. The run's frame-time figures, each stage's slowest frame and the slowest frame times are also given with those rows left out.
+
+The bundle's engine runs slower than a shipped game, so read its times for which frames stand out, not for how long they take (see *Timing figures need a measurement build*).
+
+A stage that didn't run on any flown frame says so rather than reading zero. With CPU timing off, the stage list reads unavailable. A report from before the repack and growth fields existed shows them as `?`. Add `--json` for everything the reducer computed.
 
 ### GPU time on a Mac
 

@@ -4,7 +4,9 @@
 // See: context/lib/rendering_pipeline.md §12
 
 use postretro_renderer::cpu_stages::RenderStage;
-use postretro_renderer::{PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan};
+use postretro_renderer::{
+    PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan, PlaybackPoolCounters,
+};
 use postretro_stage_timing::{FrameRecord, StageKind, StageSet};
 use serde::Serialize;
 use serde::ser::SerializeMap;
@@ -85,8 +87,8 @@ impl Serialize for RowCpu {
 }
 
 /// What a frame's drains did: per-resource admission against the shared
-/// budget, whether a drain's staging pool created a buffer (cold) or a
-/// lightmap pool grew, and the frame's late counts.
+/// budget, whether a drain's staging pool created a buffer (cold), what each
+/// lightmap-family pool's repack and growth did, and the frame's late counts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct RowDrain {
     pub(crate) lightmap_admitted_items: usize,
@@ -103,12 +105,51 @@ pub(crate) struct RowDrain {
     pub(crate) pool_grew: bool,
     pub(crate) lightmap_pool_grew: bool,
     pub(crate) mask_pool_grew: bool,
+    pub(crate) lightmap_pool_repack: RowRepack,
+    /// A lightmap pool compaction found no copy order: the planner ran in
+    /// full, then the layout stood and the pool fell back to the downward
+    /// pass or growth, so the repack kind alone reads `none` or `downward`.
+    pub(crate) lightmap_pool_compaction_failed: bool,
+    /// Block copies the lightmap pool's repack planned; each records once
+    /// per plane texture.
+    pub(crate) lightmap_pool_repack_copies: u64,
+    /// Live layers the lightmap pool's growth copied into its new generation.
+    pub(crate) lightmap_pool_growth_layers_copied: u64,
+    pub(crate) mask_pool_repack: RowRepack,
+    pub(crate) mask_pool_compaction_failed: bool,
+    pub(crate) mask_pool_repack_copies: u64,
+    pub(crate) mask_pool_growth_layers_copied: u64,
     /// Lightmap blocks the frame drew while not installed; `null` when the
     /// level's lightmap does not stream.
     pub(crate) lightmap_late_block_frames: Option<u32>,
     /// SH clusters the frame drew while not Sampleable; `null` when the
     /// level's SH does not stream.
     pub(crate) sh_late_cluster_frames: Option<u32>,
+}
+
+/// The repack a frame's lightmap drain ran on one pool: the strongest, should
+/// the frame drain twice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RowRepack {
+    #[default]
+    None,
+    /// Blocks moved only to the same or a lower layer.
+    Downward,
+    /// The pool packed its demand from scratch.
+    Compaction,
+}
+
+impl RowRepack {
+    fn of(work: PlaybackPoolCounters) -> Self {
+        if work.compactions > 0 {
+            Self::Compaction
+        } else if work.repacks > 0 {
+            Self::Downward
+        } else {
+            Self::None
+        }
+    }
 }
 
 impl RowDrain {
@@ -120,8 +161,10 @@ impl RowDrain {
     ) -> Self {
         let cold_lightmap = after.lightmap_cold_since(before);
         let cold_sh = after.sh_cold_since(before);
-        let lightmap_pool_grew = after.lightmap_pool_grew_since(before);
-        let mask_pool_grew = after.mask_pool_grew_since(before);
+        let lightmap = after.lightmap_pool.since(before.lightmap_pool);
+        let mask = after.mask_pool.since(before.mask_pool);
+        let lightmap_pool_grew = lightmap.growths > 0;
+        let mask_pool_grew = mask.growths > 0;
         Self {
             lightmap_admitted_items: admission[StreamResource::LightmapBlock].admitted,
             lightmap_admitted_bytes: admission[StreamResource::LightmapBlock].bytes,
@@ -133,6 +176,14 @@ impl RowDrain {
             pool_grew: lightmap_pool_grew || mask_pool_grew,
             lightmap_pool_grew,
             mask_pool_grew,
+            lightmap_pool_repack: RowRepack::of(lightmap),
+            lightmap_pool_compaction_failed: lightmap.compaction_rollbacks > 0,
+            lightmap_pool_repack_copies: lightmap.repack_copies,
+            lightmap_pool_growth_layers_copied: lightmap.growth_layers_copied,
+            mask_pool_repack: RowRepack::of(mask),
+            mask_pool_compaction_failed: mask.compaction_rollbacks > 0,
+            mask_pool_repack_copies: mask.repack_copies,
+            mask_pool_growth_layers_copied: mask.growth_layers_copied,
             lightmap_late_block_frames: late.0,
             sh_late_cluster_frames: late.1,
         }

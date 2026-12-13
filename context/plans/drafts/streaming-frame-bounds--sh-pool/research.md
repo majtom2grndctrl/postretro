@@ -129,3 +129,4 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 4. **Worker packing** (milestone 2). Builds whatever the checkpoint shows: frame-thread CPU will be contested by AI and by features not built yet (owner, 2026-12-12).
 5. **Stagger the hysteresis timer.** No cohort forms; each cluster's departure time changes. Rejected (owner, 2026-12-12): a teleport or fast traversal still forms a cohort.
 6. **Leave growth as is**, since no measured run grew. Rejected (owner, 2026-12-12): E25 grows pools while a second level is held, and a growth's creation and copies grow with the pool.
+7. **Create the generation on the frame thread unless the checkpoint shows creation slow.** Rejected (owner, 2026-12-12), as `lightmap-pool` `research.md` §7 option 8: a large generation is a driver allocation of its own, untimed on either perf target.

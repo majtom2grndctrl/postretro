@@ -8,7 +8,8 @@ someone holding the previous version's bundle takes.
 ### Upgrading
 
 1. **Copy the TrenchBroom game again if you copied it.** `postretro.fgd` gained
-   the `label` key. If your games folder links to `sdk/TrenchBroom/`, there is
+   the `label` key and types `period_ms` as a float. If your games folder links
+   to `sdk/TrenchBroom/`, there is
    nothing to do. If it holds a copy, replace the copy with the new bundle's
    `sdk/TrenchBroom/`, then redo your `searchpath` change if you made one.
 2. **Inherit `MapLabel` in your own FGD classes,** if you add classes, so they
@@ -49,8 +50,9 @@ someone holding the previous version's bundle takes.
    `commands: { dash: { label: "Dash" } }` becomes
    `commands: [configureCommand("dash", { label: "Dash" })]`. In Luau, call
    `Postretro.configureCommand`. List order now decides conflicts and
-   controls-panel ties in Luau too. See "Input commands and the `input` block"
-   in `docs/scripting-reference.md`.
+   controls-panel ties in Luau too. In TypeScript, replace the
+   `ModInputCommands` type with `ModInputCommand[]`. See "Input
+   commands and the `input` block" in `docs/scripting-reference.md`.
 6. **Pass the weapon's value to `defineAttack`,** if an enemy attack names its
    weapon. `weapon` now takes the weapon's `defineEntity` value, and a name
    string fails load: `defineAttack({ weapon: "rifle" })` becomes
@@ -79,8 +81,8 @@ someone holding the previous version's bundle takes.
    `bin/postretro run content/base/maps/<name>.prl`, with your mod's folder in
    place of `base`. Your shell can now complete it. Update scripts and aliases
    that pass `maps/<name>.prl`, `measure-memory`'s level among them. The old
-   form stops with `map not found` and names the path to pass. A level outside
-   your mod's folder is refused.
+   form stops with `map not found`, naming the path to pass when the level is in
+   your mod's folder. A level outside your mod's folder is refused.
 
 ### Added
 
@@ -92,9 +94,10 @@ someone holding the previous version's bundle takes.
   (`--headless <runspec.json>`), offscreen frame capture
   (`--capture <scene.json>`) and a live introspection channel
   (`--observe-live <PORT>`), so a script or coding agent can check your maps
-  without a window or read a running game's state over a local port. The
-  release engine, which player payloads carry, has none of them. See
-  `docs/agent-runs.md`.
+  without a window or read a running game's state over a local port. A
+  capture loads all the streamed probe lighting its view needs before it
+  draws, so every capture shows settled light. The release engine, which player
+  payloads carry, has none of them. See `docs/agent-runs.md`.
 - Water reflection probes stream. A level may keep more probes than the old
   limit of 256 per level, as long as each room's reachable set of probes fits
   the pool. A reflection that loads during play fades in.
@@ -105,6 +108,14 @@ someone holding the previous version's bundle takes.
   as water's do. `prl-build --no-glossy-reflections` opts out, and the
   `--glossy-reflections` flag is removed. See "Glossy reflections" in
   `docs/level_design.md`.
+- Reflection probes bake faster after an edit: only the probes the edit can
+  reach capture again, and the result matches a build from scratch. They keep
+  their own part of the build cache, 8 GiB by default, which
+  `prl-build --reflection-probe-cache-max-size` changes.
+  `--reflection-probe-tile` sets how sharp water and glossy reflections are,
+  `128` (the default), `256` or `512` texels per probe; each step costs about
+  four times the compile time and video memory. See "The build cache" and
+  "Fluid reflections" in `docs/level_design.md`.
 - Attack modes: `defineAttackMode` declares a configuration a weapon offers,
   such as semi, burst and auto, or shock and corrosive. A weapon lists its
   modes in `modes` and may set `defaultMode`, `modeSwitchMs` and
@@ -112,24 +123,22 @@ someone holding the previous version's bundle takes.
   `cycle_attack_mode_next`, `cycle_attack_mode_previous` and
   `select_attack_mode_1` … `_10` commands, or on alt-fire with
   `attackMode.cycle()` or `attackMode.select(mode)`. An enemy attack fires a
-  mode with `defineAttack({ weapon, mode })`; `weapon` takes the weapon's
-  `defineEntity` value, and a name string now fails load. Read the mode with
+  mode with `defineAttack({ weapon, mode })`, its `weapon` now the weapon's
+  `defineEntity` value (Upgrading step 6). Read the mode with
   `attackMode.is(mode)` and the `player.weapon.mode`, `modeIndex` and
   `modeLabel` slots. See "Attack modes" in `docs/scripting-reference.md`.
 - `configureCommand(command, settings)` configures one engine command's
   default bindings and controls-panel row, from any file. Both SDKs type the
   command as `CommandId`, so an editor that reads the SDK types flags a
-  misspelled ID in Luau too.
-  Listing a command again overrides its earlier entry in place, logged at
-  info level.
+  misspelled ID in Luau too. Listing a command again overrides its earlier
+  entry in place, logged at info level.
 - `postretro map` reads maps: `ls`, `find`, `show`, `get`, `textures`,
   `stats`, `measure`, `notes`, `refs`, `diff`, `changes` and `render`. Every
   result names its object by a descriptor that survives the next save, and
   every command has `--json`. None writes a map. `postretro map --agent-guide`
   prints `docs/map-agent-guide.md`, the guide for agents and scripts.
-  `render --marks` numbers the selected objects on the image and the output
-  maps each number to its descriptor; it replaces `--descriptors`, which
-  builds before this release had.
+  `render --marks` numbers the selected objects on the image, and the output
+  maps each number to its descriptor.
 - `postretro map` edits maps in place: `set`, `unset`, `add`, `remove` and
   `move`. An edit changes only the lines it must and is replaced atomically.
   It checks keys against the engine's FGD, refuses inside a locked region
@@ -158,8 +167,8 @@ someone holding the previous version's bundle takes.
 - `prl-build` warns for each point entity the void reaches, naming its class
   and origin, and `--fail-on-leak` fails a build that leaks. See "Map
   Sealing" in `docs/level_design.md`.
-- `period_ms` is typed `float` in `postretro.fgd`, on its two classes, as the
-  compiler reads it. Upgrading step 1 covers copying the new FGD.
+- `period_ms` is typed `float` in `postretro.fgd`, as the compiler reads it.
+  Upgrading step 1 covers copying the new FGD.
 - Every entity but `worldspawn` has a `label` key: a stable name for map
   tools, separate from the scripting `name`. The compiler drops it.
 - `postretro measure-memory <level>` plays a camera route unattended, samples
@@ -169,16 +178,14 @@ someone holding the previous version's bundle takes.
   `playback_memory_window` event after each `playback_window`, so a run that is
   killed keeps its memory series.
 - The Diagnostics panel's Performance tab has a Memory block: what uses GPU
-  memory, per family and per streaming pool. The live observation channel
-  gains a matching `memory` section, requested with `dump.memory`.
-- A report is written by staged rename: a run that dies mid-write leaves any
-  earlier report whole. If the final rename fails, the finished report stays as
-  `<name>.<pid>.partial`, and the error names it.
+  memory, per family and per streaming pool. The live channel reports the same
+  figures in its `memory` section, requested with `dump.memory`.
+- A camera-route report is written by staged rename: a run that dies
+  mid-write leaves any earlier report whole. If the final rename fails, the
+  finished report stays as `<name>.<pid>.partial`, and the error names it.
 
 ### Changed
 
-- A capture no longer needs `POSTRETRO_SH_STREAMING=sync-proof`: with the
-  variable unset it reads streamed probe lighting in full before it draws.
 - `bin/postretro run` prints its `Launching …` line to stderr, so everything
   the engine writes to stdout passes through alone: `bin/postretro run
   --headless spec.json > out.json` leaves `out.json` pure JSON.

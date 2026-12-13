@@ -107,11 +107,14 @@ pub(crate) fn key_matches(index: &Index<'_>, file: &str, name: &str) -> Vec<Json
 /// the compiler resolves it beside the map, and inside a project every
 /// `.ts` and `.luau` under the mod root, plus each `.js` with no `.ts` of
 /// the same stem beside it. Keyed by the real path, so each is read once.
+///
+/// A map with no `postretro.toml` above it has no mod scripts, and that is no
+/// error. A manifest that is found but does not read is the reader's refusal.
 pub(crate) fn scripts_for(
     map_path: &Path,
     index: &Index<'_>,
     into: &mut BTreeMap<PathBuf, PathBuf>,
-) {
+) -> Result<(), String> {
     let map_dir = map_path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
@@ -140,10 +143,10 @@ pub(crate) fn scripts_for(
     }
     // The project that holds the map, wherever the tool runs from.
     let Ok(start) = fs::canonicalize(map_dir) else {
-        return;
+        return Ok(());
     };
-    let Ok(project) = Project::discover(&start) else {
-        return;
+    let Some(project) = Project::discover_if_any(&start)? else {
+        return Ok(());
     };
     let mut pending = vec![project.mod_root()];
     let mut seen = std::collections::HashSet::new();
@@ -169,6 +172,7 @@ pub(crate) fn scripts_for(
             }
         }
     }
+    Ok(())
 }
 
 /// Whether the character can be part of a script identifier.

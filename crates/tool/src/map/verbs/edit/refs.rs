@@ -158,7 +158,9 @@ pub(super) fn guard(
         )
     };
     let mut scripts = BTreeMap::new();
-    scripts_for(map, before, &mut scripts);
+    // Map edits read the manifest from `E26--map-cli-face-edits` on; until
+    // then a manifest that does not read only drops the script warnings.
+    let _ = scripts_for(map, before, &mut scripts);
 
     let mut rewrites: Vec<(NodeId, String, String, String)> = Vec::new();
     for (token, changes) in tokens {

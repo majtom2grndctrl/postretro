@@ -14,6 +14,7 @@ read at: 68b5c007
 - `@include` in an FGD resolves against the including file's folder and refuses an absolute path or one leaving the base folder by `..`, judged lexically; the file opens through the OS, so a symlinked include target is followed (`FgdParser::handleInclude`). The generated `postretro.fgd` includes sibling names only.
 - `Games/<game>/Path`: the key joins with `/` on every platform (`pathAsGenericQString`); the value is the native path string, `\` on Windows (`pathAsQString` uses `wstring()`). The install writes the key with `/` and the value with the host's separator.
 - TrenchBroom locks `Preferences.json` with a `Preferences.json.lck` `QLockFile` while it reads or writes. The install does not take that lock; it warns while TrenchBroom runs, as the brief decides.
+- `edit` verbs (`map::verbs::edit::refs::guard`) keep skipping mod scripts when the manifest does not read: the brief moves map edits onto the manifest in `E26--map-cli-face-edits`, and only `refs` refuses here.
 - Whether TrenchBroom follows a symlinked FGD, `assets/` and a Windows junction, and reads the generated config: not runnable here (no TrenchBroom, no macOS or Windows host). Owner manual rows 1–2 carry it; source reading says POSIX links resolve (`Disk::openFile`, the research's `Disk::find`).
 
 ## AC-to-proof
@@ -64,9 +65,9 @@ Tests live in `crates/tool/src/trenchbroom/` unit suites unless named otherwise;
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Strict manifest reader with close matches, `[trenchbroom]` table and shape refusals; `refs` refuses a found manifest that does not read | integrating executor | — | |
-| 2 | Lift TrenchBroom detection out of `map::editor` | integrating executor | — | |
-| 3 | `trenchbroom` verb group: args, help, exit codes, `main.rs` help and dispatch | integrating executor | 1 | |
-| 4 | Install: user folder, folder name, shipped list, config and FGD generation, marker, survey and refusals, step plan, apply with links or copies, preferences, report, dry-run | integrating executor | 1, 2, 3 | |
+| 1 | Strict manifest reader with close matches, `[trenchbroom]` table and shape refusals; `refs` refuses a found manifest that does not read | integrating executor | — | done: `manifest::{strict,trenchbroom}` units, `tests/trenchbroom_cli.rs` |
+| 2 | Lift TrenchBroom detection out of `map::editor` | integrating executor | — | done: `editor_process.rs`; `map::editor` keeps the map write notice |
+| 3 | `trenchbroom` verb group: args, help, exit codes, `main.rs` help and dispatch | integrating executor | 1 | done: `tests/trenchbroom_cli.rs` |
+| 4 | Install: user folder, folder name, shipped list, config and FGD generation, marker, survey and refusals, step plan, apply with links or copies, preferences, report, dry-run | integrating executor | 1, 2, 3 | done: `trenchbroom::install_tests` (30 tests), module units |
 | 5 | Docs, bundle README, changelog, grep gates | integrating executor | 4 | |
 | 6 | Preflight, review panel, fixes | integrating executor | 5 | |

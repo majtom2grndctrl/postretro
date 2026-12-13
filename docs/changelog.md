@@ -3,7 +3,7 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
-## Unreleased
+## 0.3.0 — 2026-12-12
 
 ### Upgrading
 

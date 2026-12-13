@@ -68,6 +68,11 @@ Each row runs against a temporary `--trenchbroom-dir`.
 - [ ] A game folder that is a link to an SDK `sdk/TrenchBroom/` holding both profile files refuses and names `--force`. With `--force` it becomes a real folder holding the install's entries and copies of both profile files, and every file under the link's former target keeps its bytes.
 - [ ] A game folder whose `GameConfig.cfg` and `postretro.fgd` are links into an SDK `sdk/TrenchBroom/`: with `--force`, the folder holds the generated config and the install's own links, and every file under the SDK tree keeps its bytes (research P1).
 - [ ] After `game` changes from `A` to `B`: folder `B` holds the install; folder `A` keeps only what the install did not write; `Games/A/Path` is gone and `Games/B/Path` is set.
+- [ ] After `game` changes from `A` to `B` where folder `B` holds another project's marker, the run refuses, and folder `A` and `Games/A/Path` are as they were; `--dry-run` of a rename that would proceed lists `A`'s removals (research P9).
+- [ ] After `game` changes from `My Game` to `MyGame`, folder `MyGame` holds the install, `Games/My Game/Path` is gone, and `Games/MyGame/Path` is set (research P10).
+- [ ] After `game` changes from `A` to `B` with folder `A`'s entries linked, every file under the SDK's `sdk/TrenchBroom/` and every project FGD keeps its bytes (research P11).
+- [ ] `game = "Half-Life"` (a shipped name) and `game = "Half Life"` (a shipped folder, ignoring case) each refuse, naming the shipped game (research P12).
+- [ ] `refs` on a map with no `postretro.toml` above it lists its refs without mod scripts, as before (research P8).
 - [ ] One project installed by walk, then by a relative `--project` with `..`, then through a linked path: no run refuses, and the marker and the game path hold the canonical project root (research P2).
 - [ ] A run made to fail after its first write into a new game folder: the next run completes without `--force`. A run made to fail before the preference write leaves `Preferences.json` byte-identical (research P3).
 - [ ] `--dry-run` against a folder holding another project's marker refuses as the run would, with the same exit status, and writes nothing (research P4).

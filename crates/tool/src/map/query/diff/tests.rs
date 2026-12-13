@@ -39,6 +39,7 @@ pub(super) fn summarize(old: &Index<'_>, new: &Index<'_>, entries: &[Entry]) -> 
                         Report::Container { from, to } => format!("container[{from}->{to}]"),
                         Report::Renamed { from, to } => format!("renamed[{from}->{to}]"),
                         Report::Readdressed => "readdressed".to_string(),
+                        Report::Source(from) => format!("source[{from}]"),
                     })
                     .collect();
                 format!(

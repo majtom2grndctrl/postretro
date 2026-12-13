@@ -141,7 +141,8 @@ COMMANDS:
                        textures, stats, measure, notes, refs, diff, changes,
                        render, and leaks, which finds where the void outside
                        a map reaches into it. Edit one map in place: set,
-                       unset, add, remove, move, merge-brushes.
+                       unset, add, remove, move, brush, push, clip,
+                       carve, intersect, merge-brushes.
                        `postretro map --help` gives each command's usage;
                        `postretro map --agent-guide` prints the guide for
                        agents and scripts.

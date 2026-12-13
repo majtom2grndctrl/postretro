@@ -314,6 +314,69 @@ fn agent_guide_prints_doc_and_its_commands_exit_as_stated() {
             output.stdout, output.stderr
         );
     }
+    // The cap made `--into group#212` lands in both booths; the guide moved
+    // `group#300` by 0,64,0 earlier.
+    let map = project.mod_root().join("maps/e1m1.map");
+    for cap in [
+        "brush[600,600,48..632,632,56]",
+        "brush[800,664,48..832,696,56]",
+    ] {
+        let found = run(&[
+            "find".to_string(),
+            map.display().to_string(),
+            cap.to_string(),
+        ]);
+        assert_eq!(found.code, 0, "{cap}: {}{}", found.stdout, found.stderr);
+        assert!(found.stdout.contains(cap), "{cap}: {}", found.stdout);
+    }
+    let text = std::fs::read_to_string(&map).expect("the edited map");
+    assert_reads_back(&text);
+}
+
+/// `text` prints back byte for byte, and the compiler's parser reads each
+/// face point within one `f32` step of the decimal the tool wrote.
+fn assert_reads_back(text: &str) {
+    use crate::map::document::Document;
+    use crate::map::exact::{Q, face_points};
+    use num_traits::Signed;
+
+    let document = Document::parse(text.to_string()).expect("the map parses");
+    assert_eq!(document.print(), text, "parse and print change no byte");
+
+    // As the compiler normalizes a map: blank and comment lines dropped,
+    // each line trimmed. The guide's map holds no multi-line value.
+    let normalized: String = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let (rest, read) =
+        shambler::shalrath::parser::repr::parse_map(&normalized).expect("the compiler parses");
+    assert!(rest.trim().is_empty(), "the compiler reads the whole map");
+    assert_eq!(read.0.len(), document.entities.len());
+    let mut faces = 0;
+    for (entity, compiled) in document.entities.iter().zip(&read.0) {
+        assert_eq!(entity.brushes.len(), compiled.brushes.0.len());
+        for (brush, compiled) in entity.brushes.iter().zip(&compiled.brushes.0) {
+            assert_eq!(brush.faces.len(), compiled.0.len());
+            for (face, compiled) in brush.faces.iter().zip(&compiled.0) {
+                let exact = face_points(face).expect("each face's points read exactly");
+                let plane = &compiled.plane;
+                for (point, read) in exact.iter().zip([&plane.v0, &plane.v1, &plane.v2]) {
+                    for (value, read) in point.0.iter().zip([read.x, read.y, read.z]) {
+                        let step = Q::from_float(read.next_up() - read)
+                            .expect("a finite step")
+                            .max(Q::from_float(read - read.next_down()).expect("a finite step"));
+                        let off = (Q::from_float(read).expect("a finite read") - value).abs();
+                        assert!(off <= step, "{value} reads as {read}");
+                    }
+                }
+                faces += 1;
+            }
+        }
+    }
+    assert!(faces > 0);
 }
 
 #[test]
@@ -357,6 +420,13 @@ fn agent_guide_states_required_facts() {
         "inside every room you made that holds no entity",
         "`leaks` finds openings to the void, not faces the compiler dropped.",
         "prl-build maps/e1m1.map --fail-on-leak",
+        // Brushes: the oblique push, and where carve and intersect differ
+        // from TrenchBroom.
+        "On an oblique face, `push --by` translates the face's plane, and the brush's other faces trim it",
+        "the texture does not slide along it",
+        "`carve` cuts the selection, not with it",
+        "`intersect` refuses a brush its cutter misses, or only touches, rather than deleting it as TrenchBroom's intersection does",
+        "Exponent form, or more digits than a map can state, is a bad argument (exit status 2).",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }
@@ -401,6 +471,32 @@ fn leaks_help_and_level_design_say_what_leaks_finds() {
 }
 
 #[test]
+fn carve_intersect_and_push_help_state_where_they_differ() {
+    for (verb, phrases) in [
+        ("carve", &["carve cuts the selection, not with it"][..]),
+        (
+            "intersect",
+            &[
+                "intersect refuses a brush its cutter misses, or only touches, rather than deleting it as TrenchBroom's intersection does",
+            ][..],
+        ),
+        (
+            "push",
+            &[
+                "Under --by the brush's other faces trim the moved plane, so an oblique face's slope stays and its texture does not slide",
+            ][..],
+        ),
+    ] {
+        let help = run(&[verb.to_string(), "--help".to_string()]);
+        assert_eq!(help.code, 0);
+        let flat = help.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+        for phrase in phrases {
+            assert!(flat.contains(phrase), "{verb} --help states: {phrase}");
+        }
+    }
+}
+
+#[test]
 fn friction_report_template_is_in_docs() {
     let template = guide_path().with_file_name("map-friction-report.md");
     let text = std::fs::read_to_string(&template).expect("the friction-report template");
@@ -423,9 +519,11 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
             "map --help lists `{verb}`: {}",
             help.stdout
         );
+        // `brush` names its shape before the map.
+        let shape = if verb == "brush" { "<shape> " } else { "" };
         assert!(
             help.stdout
-                .contains(&format!("postretro map {verb} <file.map>")),
+                .contains(&format!("postretro map {verb} {shape}<file.map>")),
             "map --help gives `{verb}` a usage line"
         );
         let own = run(&[verb.to_string(), "--help".to_string()]);

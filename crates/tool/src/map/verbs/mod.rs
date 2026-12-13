@@ -156,6 +156,8 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
     };
     let paths = match verb {
         "diff" => &args.positionals[..args.positionals.len().min(2)],
+        // `brush <shape> <map>`.
+        "brush" => &args.positionals[args.positionals.len().min(1)..args.positionals.len().min(2)],
         _ => &args.positionals[..args.positionals.len().min(1)],
     };
     let mut out = String::new();

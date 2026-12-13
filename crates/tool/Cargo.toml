@@ -35,6 +35,17 @@ directories = { workspace = true }
 serde_json = { workspace = true }
 # `map` read verbs: texture sizes and rendered images are PNG.
 png = { workspace = true }
+# `map` geometry verbs decide closed, convex, on-grid and overlap exactly:
+# big-integer planes and rational vertices (build_pipeline.md §Edit verbs).
+num-bigint = { workspace = true }
+num-integer = { workspace = true }
+num-rational = { workspace = true }
+num-traits = { workspace = true }
+# `brush cylinder` rim angles: the same bits on every OS, so a written map is too.
+libm = { workspace = true }
 
 [dev-dependencies]
+# The parser the compiler reads a map with: written planes must read back
+# within one f32 step of the tool's exact value.
+shambler.workspace = true
 tempfile.workspace = true

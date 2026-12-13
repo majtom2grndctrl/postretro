@@ -45,6 +45,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     /// Objects the lock test has run on, so each says its refusal or its
     /// `--force-lock` flag once however many operations reach it.
     lock_tested: HashSet<ObjectId>,
+    /// Each brush a cut made, with its source's descriptor as read.
+    pub(super) pieces: Vec<(NodeId, String)>,
 }
 
 impl<'a> Session<'a> {
@@ -64,6 +66,7 @@ impl<'a> Session<'a> {
             common: Common::of(args),
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
+            pieces: Vec::new(),
         }
     }
 
@@ -164,15 +167,7 @@ impl<'a> Session<'a> {
         if !self.problems.is_empty() {
             return Err(refused(&self.opening.input, &self.problems));
         }
-        conclude(
-            self.opening,
-            &self.index,
-            &self.links,
-            self.run,
-            self.notes,
-            &self.common,
-            seams,
-        )
+        self.conclude(seams)
     }
 
     /// `--resolve <note>`: one `map_note`, removed in the same write. A
@@ -311,149 +306,180 @@ impl Common {
     }
 }
 
-/// Finish the transaction, report it, and write unless `--dry-run`.
-fn conclude(
-    opening: &Opening,
-    index: &Index<'_>,
-    links: &Links,
-    run: Transaction<'_>,
-    notes: Notes,
-    common: &Common,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    let input = &opening.input;
-    let file = input.typed.as_str();
-    let mut notes = notes;
-    let before_objects = report::objects(&index.view);
-    let describe = |entity: &crate::map::document::Entity| match before_objects.get(&entity.id) {
-        Some(&object) => {
-            let mut text = shell_word(index.descriptor(object)).into_owned();
-            let source = run
-                .before
-                .entities
-                .iter()
-                .position(|held| held.id == entity.id);
-            if let Some(place) = source.and_then(|source| links.place(source)) {
-                let group = ObjectId::Group(links.instance_group(place));
-                let _ = write!(
-                    text,
-                    " (in linked instance {} of `link:{}`)",
-                    shell_word(index.descriptor(group)),
-                    links.links[place.link].id
+impl Session<'_> {
+    /// Finish the transaction, report it, and write unless `--dry-run`. Cut
+    /// pieces get their `source` named in the report.
+    fn conclude(self, seams: &Seams<'_>) -> Result<Output, Refusal> {
+        let Self {
+            opening,
+            index,
+            links,
+            run,
+            notes,
+            common,
+            pieces,
+            ..
+        } = self;
+        let (index, links, common) = (&index, &links, &common);
+        let input = &opening.input;
+        let file = input.typed.as_str();
+        let mut notes = notes;
+        let before_objects = report::objects(&index.view);
+        let describe = |entity: &crate::map::document::Entity| match before_objects.get(&entity.id)
+        {
+            Some(&object) => {
+                let mut text = shell_word(index.descriptor(object)).into_owned();
+                let source = run
+                    .before
+                    .entities
+                    .iter()
+                    .position(|held| held.id == entity.id);
+                if let Some(place) = source.and_then(|source| links.place(source)) {
+                    let group = ObjectId::Group(links.instance_group(place));
+                    let _ = write!(
+                        text,
+                        " (in linked instance {} of `link:{}`)",
+                        shell_word(index.descriptor(group)),
+                        links.links[place.link].id
+                    );
+                }
+                text
+            }
+            None => format!(
+                "the new {}{}",
+                entity.classname(),
+                entity
+                    .property("origin")
+                    .map(|origin| format!(" at {origin}"))
+                    .unwrap_or_default()
+            ),
+        };
+        let problems = light::check(run.before, &run.doc, describe, &mut notes);
+        if !problems.is_empty() {
+            return Err(refused(input, &problems));
+        }
+        let finished = run.finish().map_err(|message| {
+            Refusal::failure(Some(file.to_string()), Failure::Refused(message))
+        })?;
+        let after = Index::build(&finished.doc);
+        let sizes = TextureSizes::for_map(Path::new(file));
+        let mut entries = report::entries(
+            index,
+            &after,
+            &Sizes {
+                old: &sizes,
+                new: &sizes,
+            },
+        );
+        name_sources(&after, &mut entries, &pieces);
+
+        // The front end puts the lost-write warning first on stderr; `--json`
+        // lists it first too. Read before this write replaces the record.
+        let lost = match &seams.cache {
+            Some(root) if common.json => {
+                let read = &input.maps[0].document;
+                lost_write::lost(root, Path::new(file), read, &opening.opened.text)
+                    .map(|loss| loss.messages())
+                    .unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        let mut warnings = notes.warnings;
+        let changed = finished.text != opening.opened.text;
+        let write = changed && !common.dry_run;
+        if write {
+            opening
+                .opened
+                .replace_with(&finished.text)
+                .map_err(|message| {
+                    Refusal::failure(Some(file.to_string()), Failure::Refused(message))
+                })?;
+            if let Some(notice) = editor::write_notice(seams.detector.detect()) {
+                warnings.push(notice);
+            }
+            if let Some(root) = &seams.cache {
+                lost_write::store(
+                    root,
+                    Path::new(file),
+                    &finished.doc,
+                    written_objects(index, &after, &entries),
                 );
             }
-            text
         }
-        None => format!(
-            "the new {}{}",
-            entity.classname(),
-            entity
-                .property("origin")
-                .map(|origin| format!(" at {origin}"))
-                .unwrap_or_default()
-        ),
-    };
-    let problems = light::check(run.before, &run.doc, describe, &mut notes);
-    if !problems.is_empty() {
-        return Err(refused(input, &problems));
-    }
-    let finished = run
-        .finish()
-        .map_err(|message| Refusal::failure(Some(file.to_string()), Failure::Refused(message)))?;
-    let after = Index::build(&finished.doc);
-    let sizes = TextureSizes::for_map(Path::new(file));
-    let entries = report::entries(
-        index,
-        &after,
-        &Sizes {
-            old: &sizes,
-            new: &sizes,
-        },
-    );
 
-    // The front end puts the lost-write warning first on stderr; `--json`
-    // lists it first too. Read before this write replaces the record.
-    let lost = match &seams.cache {
-        Some(root) if common.json => {
-            let read = &input.maps[0].document;
-            lost_write::lost(root, Path::new(file), read, &opening.opened.text)
-                .map(|loss| loss.messages())
-                .unwrap_or_default()
-        }
-        _ => Vec::new(),
-    };
-    let mut warnings = notes.warnings;
-    let changed = finished.text != opening.opened.text;
-    let write = changed && !common.dry_run;
-    if write {
-        opening
-            .opened
-            .replace_with(&finished.text)
-            .map_err(|message| {
-                Refusal::failure(Some(file.to_string()), Failure::Refused(message))
-            })?;
-        if let Some(notice) = editor::write_notice(seams.detector.detect()) {
-            warnings.push(notice);
-        }
-        if let Some(root) = &seams.cache {
-            lost_write::store(
-                root,
-                Path::new(file),
-                &finished.doc,
-                written_objects(index, &after, &entries),
-            );
-        }
-    }
-
-    let mut stderr = String::new();
-    let mut printed: Vec<&String> = Vec::new();
-    for warning in &warnings {
-        if !printed.contains(&warning) {
-            printed.push(warning);
-            let _ = writeln!(stderr, "postretro map: {file}: {warning}");
-        }
-    }
-    if common.json {
-        let mut fields = Fields::new()
-            .with("file", file)
-            .with("written", write)
-            .with("dry_run", common.dry_run);
-        if let Json::Object(more) =
-            crate::map::query::diff::entries_json(index, &after, &entries).build()
-        {
-            for (key, value) in more {
-                fields.push(&key, value);
+        let mut stderr = String::new();
+        let mut printed: Vec<&String> = Vec::new();
+        for warning in &warnings {
+            if !printed.contains(&warning) {
+                printed.push(warning);
+                let _ = writeln!(stderr, "postretro map: {file}: {warning}");
             }
         }
-        let strings = |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
-        fields.push("notes", strings(&notes.notes));
-        let listed: Vec<String> = lost.into_iter().chain(warnings.iter().cloned()).collect();
-        fields.push("warnings", strings(&listed));
-        return Ok(Output {
+        if common.json {
+            let mut fields = Fields::new()
+                .with("file", file)
+                .with("written", write)
+                .with("dry_run", common.dry_run);
+            if let Json::Object(more) =
+                crate::map::query::diff::entries_json(index, &after, &entries).build()
+            {
+                for (key, value) in more {
+                    fields.push(&key, value);
+                }
+            }
+            let strings =
+                |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
+            fields.push("notes", strings(&notes.notes));
+            let listed: Vec<String> = lost.into_iter().chain(warnings.iter().cloned()).collect();
+            fields.push("warnings", strings(&listed));
+            return Ok(Output {
+                code: 0,
+                stdout: fields.build().to_json(),
+                stderr,
+            });
+        }
+        let mut stdout = crate::map::verbs::read::diff_text(index, &after, &entries);
+        for note in &notes.notes {
+            let _ = writeln!(stdout, "note: {note}");
+        }
+        if write {
+            let _ = writeln!(
+                stdout,
+                "Wrote {file}. Reopen it in TrenchBroom before saving there."
+            );
+        } else if common.dry_run {
+            let _ = writeln!(stdout, "Dry run; {file} is unchanged.");
+        } else {
+            let _ = writeln!(stdout, "Nothing changed; {file} is unchanged.");
+        }
+        Ok(Output {
             code: 0,
-            stdout: fields.build().to_json(),
-            stderr,
-        });
-    }
-    let mut stdout = crate::map::verbs::read::diff_text(index, &after, &entries);
-    for note in &notes.notes {
-        let _ = writeln!(stdout, "note: {note}");
-    }
-    if write {
-        let _ = writeln!(
             stdout,
-            "Wrote {file}. Reopen it in TrenchBroom before saving there."
-        );
-    } else if common.dry_run {
-        let _ = writeln!(stdout, "Dry run; {file} is unchanged.");
-    } else {
-        let _ = writeln!(stdout, "Nothing changed; {file} is unchanged.");
+            stderr,
+        })
     }
-    Ok(Output {
-        code: 0,
-        stdout,
-        stderr,
-    })
+}
+
+/// Each added brush a cut made names its source.
+fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, String)]) {
+    if pieces.is_empty() {
+        return;
+    }
+    let view = &after.view;
+    for entry in entries.iter_mut().filter(|entry| entry.old.is_none()) {
+        let Some(ObjectId::Brush(brush)) = entry.new else {
+            continue;
+        };
+        let (entity, held) = view.brushes[brush].source;
+        let id = view.document.entities[entity].brushes[held].id;
+        if let Some((_, source)) = pieces.iter().find(|(piece, _)| *piece == id) {
+            entry
+                .reports
+                .push(crate::map::query::diff::report::Report::Source(
+                    source.clone(),
+                ));
+        }
+    }
 }
 
 /// Replace `map`'s lost-write record after a write that turned `before`

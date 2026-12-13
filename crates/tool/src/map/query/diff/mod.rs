@@ -76,6 +76,7 @@ fn reports_json(new: &Index<'_>, reports: &[Report], fields: &mut Fields) {
                 );
             }
             Report::Readdressed => fields.push("readdressed", true),
+            Report::Source(from) => fields.push("source", Json::descriptor(from)),
         }
     }
 }

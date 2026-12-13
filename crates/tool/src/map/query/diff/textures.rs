@@ -84,6 +84,16 @@ impl TextureSizes {
         }
     }
 
+    /// Whether TrenchBroom finds a texture named `texture`.
+    pub(crate) fn knows(&self, texture: &str) -> bool {
+        !GameConfig::get().excludes(texture) && self.files.contains_key(&texture.to_lowercase())
+    }
+
+    /// Every texture name the tree holds, lowercased, as TrenchBroom keys them.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
     /// The size TrenchBroom wraps a face named `texture` by.
     pub(crate) fn size(&self, texture: &str) -> Size {
         if GameConfig::get().excludes(texture) {

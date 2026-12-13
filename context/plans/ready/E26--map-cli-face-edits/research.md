@@ -49,7 +49,7 @@ Blocks the large maps: no retexture or alignment; new faces at scale 1; geometry
 
 ## Manifest reads (owner, 2026-12-13)
 
-Every `postretro map` edit verb reads `postretro.toml` before planning; a manifest the shared reader refuses exits 2, input. The install brief's pin P8 says `refs` "refuses" without an exit status; promotion makes `refs` exit 2 too, so one manifest error reads one way in every map command.
+Every `postretro map` edit verb reads `postretro.toml` before planning; a manifest the shared reader refuses exits 1, refused, as `trenchbroom install`, `run` and `refs` exit on it as built: one reader, one exit status in every command (owner, 2026-12-13, revising the same day's exit 2).
 
 ## Pins
 

@@ -1,6 +1,6 @@
 # E26--map-cli-face-edits — research
 
-Read at 2aed80523, 2026-12-13. Findings that inform the brief without deciding it.
+Read at 2aed80523, 2026-12-13; reconciled with `ready/E26--trenchbroom-install/` at b1f76eee7. Findings that inform the brief without deciding it.
 
 ## Trial report (game team, 0.3.0)
 
@@ -29,7 +29,7 @@ Blocks the large maps: no retexture or alignment; new faces at scale 1; geometry
 
 ## TrenchBroom (current master, read 2026-12-13; re-pin against v2026.2)
 
-- `faceattribs.defaults` takes `offset`, `scale`, `rotation` (plus surface fields): `parseFaceAttribsDefaults` in `ParseGameConfig.cpp`; `BrushBuilder` applies them to new faces. Config versions 9 and 10 parse.
+- `faceattribs.defaults` takes `offset`, `scale` (ignored unless two values), `rotation`, plus surface fields and `materialName`; `BrushBuilder` applies them to new faces. v2026.2 reads config version 9 only; master reads 9 and 10. Pinned against v2026.2 in `ready/E26--trenchbroom-install/research.md` (`parseFaceAttribsConfig`, `ParseGameConfig::checkVersion`).
 - Valve lock (`ParallelUvCoordSystem::transform`): axes become columns of `worldToTex * inverse(M)`; rotation += `computeRotationAngle`, normalised and corrected to 4 places; offset recomputed so the face centre keeps its UV, wrapped by texture size. Scale never changes. Exact for quarter turns. Mirroring is carried in the axes, not the scale sign.
 - Standard lock (`ParaxialUvCoordSystem::transform`): axes fixed per normal; rotation and scale recomputed from projected old axes (U if width ≥ height, else V; sign flip on one plane index); offset through the invariant point. Exact for axis-aligned quarter turns apart from the U/V choice.
 - Valve rotation is a stored field; `measureAngle` is a UI helper only.

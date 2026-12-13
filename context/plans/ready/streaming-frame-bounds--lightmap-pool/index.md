@@ -116,4 +116,5 @@ Pins live in `research.md` §5. Timing figures are measure-and-report. Work coun
 ## Open questions
 - Milestone 2's parameters, frames a plan may take, the hold ceiling, and copies and growth layers per drain: the executor proposes them from the checkpoint's measurement and reports them. — **delegated**
 - The miss bucket a repack or growth wait counts in: its own, or `deferred by the pool`. Its own names the lever. — **delegated**
+- How lightmap and SH streaming share one frame: one budget both drains charge, or a split sized together (`sh-pool`'s open question). It settles before the checkpoint proposes per-drain limits. — **blocks build**
 

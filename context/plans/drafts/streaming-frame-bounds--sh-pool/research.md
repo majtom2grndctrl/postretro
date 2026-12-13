@@ -1,4 +1,4 @@
-# streaming-frame-bounds--sh-eviction: research
+# streaming-frame-bounds--sh-pool: research
 
 Measurements, source facts, fixtures and pins behind `index.md`. Source read at 5fa1f39c7. The measured build was `main` 8b26ec51d; the cited files are unchanged between the two.
 
@@ -69,6 +69,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 - **Capacity victims.** `pool_admission.rs` evicts victims in rounds inside the install pass, each round in its own batch submitted before the install retries.
 - **Session clear.** `apply_targets` calls `clear_session` on every new generation, the first included. It clears every sparse row pair, writes the whole compose mirror, and stages a sample-word and moment update for every dense index of the grid.
 - **Staging.** `StagingPool::acquire` returns the smallest pooled buffer that fits, else creates one mapped at creation: a batch larger than every pooled buffer always creates.
+- **Growth.** `install_admitted` waits behind a retiring generation (`GpuRetirementPressure`), then evicts victims, then calls `grow_to_mandatory_demand`, which places the whole mandatory union (`mandatory_demand`, `place`) and grows once to it. `grow_dense` creates the replacement atlases (`DenseTextures::new`: base, total, and the direct base and composed pools where the level has them), a grid buffer and bind groups, records one whole-extent `copy_texture` per atlas, rebinds compose, submits once, and keeps the old generation until that submission's work is done. `grow_sparse` builds whole replacement compose carriers and copies every retained row the same way. Both run inside the drain on the frame thread and record their time in `PoolGrowthCounters`. `place` clones the dense allocator and every sparse family's `FirstFitRanges` per call.
 - **Request contract.** An eviction is a request until the renderer confirms it (`ShDrainOutcome::evicted`); the controller tolerates an unconfirmed request, since a re-targeted cluster already goes unconfirmed.
 
 ## 3. Report facts this brief adds
@@ -79,6 +80,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 
 - **Synthetic cohort (automated rows).** A renderer-level residency state, as the shared-storage and upload-order tests build: clusters laid as interleaved boxes over one probe volume, some sharing nodes and words, installed and promoted, then requested as one cohort. Sizes: 16, 64 and 256 clusters. Staged bytes, copy commands and released words are counted behind `cfg(test)`. The byte-for-byte row runs on the GPU upload-order fixture.
 - **`stress-warren-mini-glossy` (manual rows).** It evicts 126 clusters per run with zero-admission drains up to 18 ms: the shape at reduced size.
+- **Grown run (manual rows).** No measured run grew a pool, since a walk within the stored bound never grows (§4, Growth net). The brief adds a `dev-tools` launch seed that sizes the SH pool's first generation below the bound, so `stress-warren-mini-glossy`'s route grows it. The run proves growth only: its residency is not the shipped one.
 - **Gap.** No engine fixture measured reaches level C's cohorts of 49–74 clusters and 200,000 or more words. The synthetic cohort carries that scale for the pass-or-fail rows. A larger engine stress map whose route evicts cohorts of 40 or more clusters would make the manual rows stronger; none was measured.
 
 ## 5. Pins
@@ -102,12 +104,18 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | P15 | Session ends with a batch out | Unload, level change, generation reset | Batch dropped; no old write in the next pool |
 | P16 | Session clear in play | New generation on a frame that draws a world | Per-drain bounds held; first install after the clear's last batch |
 | P17 | Compose meets a batch | Compose pass between an eviction's bookkeeping and its batch landing | No sampleable word reads a freed row or node |
-| P18 | Admission | A drain with a cohort leaving or a batch out | Same admitted items, order and bytes as without |
+| P18 | Admission | A drain with a cohort leaving, a batch out or a growth spreading | Same admitted items, order and bytes as without |
 | P19 | Clear before first frame | Settling, and capture's synchronous path | First drawn frame sees the clear complete |
+| P20 | Growth asked | Mandatory install no victim can place | No texture or buffer created in that drain; the upload thread creates the generation; waiting clusters are misses until it goes live |
+| P21 | Growth at scale | Pool of N, then 4N, fragmented | Per-drain copied layers and row bytes under a fixed bound, swap drain included; `place` work per demanded node and row under a fixed bound |
+| P22 | Hold | Install, eviction or growth while a family's growth is out | None writes the family; mandatory work waits as a miss and installs at or after the swap; carried departures leave after it |
+| P23 | Compose meets the spread | An animated light recomposes rows every frame of the spread | After the swap the new generation holds the old one's base words, rows and latest composed words |
+| P24 | Session ends mid-spread | Unload, level change, generation reset | New generation dropped whole; none of it sampled; old released with the session |
+| P25 | Synchronous growth | Capture's synchronous path grows a pool | Returns with the swap done and every copy submitted |
 
 ## 6. Commitments touched
 
-- `rendering_pipeline.md` §4: *Shared storage* (a freed range is zeroed and cleared in a batch submitted before any install can reuse it), *Capacity order* (a mandatory install evicts and retries in its drain), the hysteresis timer contract ("evicted once its window passes"), and the upload-batch paragraph (each drain's promotion and eviction work reaches the GPU as one batch). Milestone 2 turns that one batch into one per landing. The per-drain departure bound rewords the timer contract and puts carried departures first in capacity order.
+- `rendering_pipeline.md` §4: *Shared storage* (a freed range is zeroed and cleared in a batch submitted before any install can reuse it), *Capacity order* (a mandatory install evicts and retries in its drain), the hysteresis timer contract ("evicted once its window passes"), and the upload-batch paragraph (each drain's promotion and eviction work reaches the GPU as one batch). Milestone 2 turns that one batch into one per landing. The per-drain departure bound rewords the timer contract and puts carried departures first in capacity order. *Pool size* ("every growth holds two pools alive") and *Capacity order* (one growth in the drain that needs it): growth slices keep both pools alive for the spread and make mandatory work wait on a growth as it waits on a retiring generation. When a pool grows and how far is unchanged.
 - `plans/done/spatial-residency--sh-bounded-pool`: set capacity order, shared storage and the R1–R3 orderings P11 extends.
 - `drafts/streaming-drain-time-budget`: its non-goals keep SH eviction outside the admission budget at "about 0.4 ms/MiB", own the oversized first item, and name the staging pool's thrash a direct fix. The mechanism does not conflict; the eviction figure is stale. Both briefs add fields to playback rows.
 - `ready/E25--seamless-seam`: streams B's first generation while A plays, so B's first session clear and both levels' evictions share A's frames. It needs an amendment naming these bounds, and one stating that two loads' eviction work shares one per-frame bound.
@@ -119,3 +127,4 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 3. **Cheaper evictions** (milestone 1): one span set per drain, less or no bridging.
 4. **Worker packing** (milestone 2). Builds whatever the checkpoint shows: frame-thread CPU will be contested by AI and by features not built yet (owner, 2026-12-12).
 5. **Stagger the hysteresis timer.** No cohort forms; each cluster's departure time changes. Rejected (owner, 2026-12-12): a teleport or fast traversal still forms a cohort.
+6. **Leave growth as is**, since no measured run grew. Rejected (owner, 2026-12-12): E25 grows pools while a second level is held, and a growth's creation and copies grow with the pool.

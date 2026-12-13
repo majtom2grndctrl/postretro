@@ -68,7 +68,7 @@ The defect was found with a one-off reducer over the playback record and the run
 - Rows whose frame is a multiple of 120 carry the playback window's close (log lines, telemetry, memory snapshot) in their interval, unmarked. Six or seven of level A's worst ten were such rows. The report flags them and gives figures with and without them.
 - The record's rows already carry `lightmap_drain`, `lightmap_residency` and `render_sh_drain` per frame. They carry no repack kind, copy count or eviction count, so the reducer joined 5 s telemetry windows to guess which frame compacted. Row fields for those facts remove the guess.
 
-Other worst-frame causes it surfaced, none in this brief's scope: SH eviction bursts and oversized SH first items (`streaming-frame-bounds--sh-eviction`), one 398 ms interval on `campaign-test` whose charged frame did 2.6 ms of CPU (unexplained, outside the recorded frame), and a blocking file open when music starts.
+Other worst-frame causes it surfaced, none in this brief's scope: SH eviction bursts and oversized SH first items (`streaming-frame-bounds--sh-pool`), one 398 ms interval on `campaign-test` whose charged frame did 2.6 ms of CPU (unexplained, outside the recorded frame), and a blocking file open when music starts.
 
 ## 4. Fixtures
 

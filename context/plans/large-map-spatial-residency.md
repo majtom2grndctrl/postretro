@@ -191,7 +191,9 @@ bullets below are leanings, not decisions.
     data, and higher tiers are opt-in for hardware that can hold them.
   - No pop-in on interior maps, including large arenas. A tier is valid for a map only
     when every camera cell's mandatory set fits it, so a miss fallback cannot stand in
-    for residency.
+    for residency. Exception (owner, 2026-12-12): an item whose room waits on a repack,
+    growth or eviction writes may land a few frames late rather than hold a frame
+    (`rendering_pipeline.md` §4, Streaming frame bounds).
   - Draw distance is limited: shorter than open-world games, longer than classic Quake.
   - For scale, streamed SH has rarely exceeded about 40 MB in owner walks on Windows.
 - **Mandatory overshoot.** Visible, pinned and owner-closure data is never evicted, so a

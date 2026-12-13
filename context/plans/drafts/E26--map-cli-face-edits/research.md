@@ -37,8 +37,14 @@ Blocks the large maps: no retexture or alignment; new faces at scale 1; geometry
 ## Game side, not engine work
 
 - The team's prefab sync compares each face's rotation field raw (tolerance 1e-6). Its generator writes rotation 0 for every face, turned axes included. TrenchBroom's own move rewrites the field (design doc §10), so the sync would flag an editor move too. Fix belongs in the sync: compare projection, not the field.
-- Its generator defaults to scale 1 and passes 2 per prefab; its TrenchBroom setup writes `faceattribs.defaults.scale = [2, 2]` into a game config generated from the SDK's. That generated config is what this brief reads.
+- Its generator defaults to scale 1 and passes 2 per prefab. Its TrenchBroom setup script writes `faceattribs.defaults.scale = [2, 2]` into a game config it generates in TrenchBroom's per-user games folder from the SDK's, with the value as a constant in the script. So the editor's value already has its source in the game's repo; the per-user config is generated output.
 - Engine dev maps: 125,679 face lines at `1 1`, a handful at other scales. The default is a project value, not an engine constant.
+
+## Face defaults source
+
+- Reading TrenchBroom's per-user games folder makes output differ per machine: an agent in CI or a cloud sandbox has no TrenchBroom, so it would write `1 1` where the author's machine writes `2 2`. Rejected for that reason.
+- No SDK command installs TrenchBroom's game files today. `docs/level_design.md` has authors copy or link `sdk/TrenchBroom/` by hand and edit `searchpath` in the copy; projects with their own config copy the `tags` block by hand.
+- Texture names: TrenchBroom matches them without regard to case, and the compiler lowercases them (`build_pipeline.md` §Texture name resolution). A case variant is the same texture to every reader, so `rename-texture` matches the same way.
 
 ## Pins
 
@@ -50,4 +56,5 @@ Blocks the large maps: no retexture or alignment; new faces at scale 1; geometry
 | LK-2 | `face set scale=2,2` in one instance; a copy's offset or rotation differed from the source's carried face before the edit | the whole source face is carried, not the one field | the copy's face line equals the carried source face; the report flags that copy |
 | LK-3 | the same swap by `retexture` in one turned instance, and by `rename-texture` | `retexture` carries the edited face; `rename-texture` renames each face in place | `rename-texture` leaves every alignment field byte-identical in every instance |
 | DA-1 | one run creates several faces of one texture, or resets every face of it | the tally counts the map as read, never faces the run writes | every new or reset face in the run takes one scale, whatever the operation order |
+| RT-3 | `rename-texture stone/a stone/b` over a map holding `STONE/A` and `stone/a` | match without regard to case, as readers do | both renamed to `stone/b` as typed |
 | FT-1 | `face align fit` on a texture whose PNG is found but whose size cannot be read | `fit` treats it as not found | refuses and names the file |

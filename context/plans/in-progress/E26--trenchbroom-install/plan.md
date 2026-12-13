@@ -7,6 +7,7 @@ read at: 68b5c007
 ## Corrections
 - Source unchanged under `crates/`, `sdk/` and `docs/` between the brief's `2aed80523` and `68b5c007`; the Decision reads stand.
 - TrenchBroom's bundled games live under `app/TrenchBroom/resources/games/` at v2026.2, not `app/resources/games/`. No Decision depends on the path.
+- Research P3 says `Preferences.json` is written last. On a rename it is now followed by the marker taking the new name and the former folder's cleanup, so a run stopped before the preference still records the former name whose key goes (P10). Same meaning: a stop before the preference leaves the file byte-identical.
 - `Generic`'s shipped `GameConfig.cfg` uses bare keys (`version: 9`, `name: "Generic"`), so a user folder's config is not always JSON. The same-`name` scan reads a strict JSON config and falls back to the first top-level `name` key; a config that yields no name declares none.
 
 ## Delegated answers
@@ -19,47 +20,47 @@ read at: 68b5c007
 
 ## AC-to-proof
 
-Tests live in `crates/tool/src/trenchbroom/` unit suites unless named otherwise; every install test runs against a temporary `--trenchbroom-dir`.
+Tests named `trenchbroom::…` and `manifest::…` are `postretro-cli` unit tests; `tests/trenchbroom_cli.rs` runs the binary. Every install test runs against a temporary `--trenchbroom-dir`. Results from `cargo test -p postretro-cli` at the review-fix commit: 849 unit tests plus every integration target pass; clippy `-D warnings` passes on Linux and on `x86_64-pc-windows-gnu`.
 
-| AC | Proof | Status |
-|---|---|---|
-| A1 every key → config, generated FGD, links, marker | `install_with_every_key_writes_config_fgd_links_and_marker` | achievable as stated |
-| A2 no `definitions` → FGD links SDK, no `postretro-sdk.fgd` | `install_without_definitions_links_the_sdk_fgd` | achievable as stated |
-| A3 no table → `Postretro`, no defaults | `install_without_a_table_installs_postretro` | achievable as stated |
-| A4 folder sanitising, empty refuses, shipped refuses under `--force` | `game_folder_*`, `shipped_game_refuses_even_under_force` | achievable as stated |
-| A5 `Preferences.json` keep/create/unparseable | `preferences_*` | achievable as stated |
-| A6 second run writes nothing; face change rewrites only config | `second_run_writes_nothing_*` | achievable as stated |
-| A7 `--dry-run` lists every write, folder byte-identical | `dry_run_lists_every_write_and_writes_nothing` | achievable as stated |
-| A8 foreign marker / same `name` elsewhere | `foreign_marker_*`, `another_folder_declaring_the_name_*` | achievable as stated |
-| A9 moved-project marker adopted; `--manifest other.toml` marker refuses | `marker_of_a_moved_project_*`, `marker_of_another_manifest_*` | achievable as stated |
-| A10 A→B→A with profiles refuses, `--force` keeps profiles | `renamed_back_*` | achievable as stated |
-| A11 manual install refuses, `--force` keeps profiles | `manual_install_*` | achievable as stated |
-| A12 linked game folder refuses; `--force` real folder + profile copies | `linked_game_folder_*` | achievable as stated (POSIX symlink in test) |
-| A13 P1 linked config and FGD into SDK | `linked_entries_into_the_sdk_*` | achievable as stated |
-| A14 rename A→B | `rename_moves_the_install_*` | achievable as stated |
-| A15 P9 rename into a refusing B | `rename_into_a_refusing_folder_*` | achievable as stated |
-| A16 P10 `My Game` → `MyGame` | `rename_within_one_folder_*` | achievable as stated |
-| A17 P11 rename leaves link targets | `rename_removes_links_as_links` | achievable as stated |
-| A18 P12 `Half-Life`, `Half Life` | `shipped_game_*` | achievable as stated |
-| A19 P8 `refs` with no manifest | `crates/tool/tests/trenchbroom_manifest.rs` | achievable as stated |
-| A20 P2 walk, `..`, linked path | `one_project_by_three_paths_*` | achievable as stated |
-| A21 P3 stop after first write; stop before prefs | `stopped_run_*` (fault seam) | achievable as stated |
-| A22 P4 dry-run refuses alike | `dry_run_refuses_as_the_run_would` | achievable as stated |
-| A23 P5 relative `--trenchbroom-dir` | `relative_trenchbroom_dir_*` (binary test) | achievable as stated |
-| A24 P6 `definitions` path rule; link out of project installs | manifest unit + `definition_linking_outside_*` | achievable as stated |
-| A25 reserved / duplicate / missing FGD names | `definition_*_refuses` | achievable as stated |
-| A26 install root without the SDK config | `install_root_without_the_sdk_config_refuses` | achievable as stated |
-| A27 linking fails → copies listed | `failed_links_copy_and_report` (linker seam) | achievable as stated |
-| A28 strict manifest in install, `run`, `refs`; shape refusals | manifest units + `crates/tool/tests/trenchbroom_manifest.rs` | achievable as stated |
-| A29 P7 `mod_root`, `mod_roo` | manifest units | achievable as stated |
-| A30 detection warns / unavailable note | `install_notice_*` (detector seam) | achievable as stated |
-| A31 help and exit statuses | `crates/tool/tests/trenchbroom_manifest.rs` | achievable as stated |
-| A32 per-platform user folder | `user_folder_resolves_per_platform` (Linux here) | achievable as stated; macOS and Windows arms run only on those hosts |
-| A33 engine and `prl-build` read no `[trenchbroom]` (grep gate) | `engine_and_compiler_read_no_trenchbroom_table` | achievable as stated |
-| A34 docs commands and grep gates | `docs_*` gates | achievable as stated |
-| M1 owner, macOS TrenchBroom 2026.2 | owner, in-editor | manual |
-| M2 owner, Windows without symlink rights | owner, in-editor | manual |
-| M3 two projects on one machine | owner, in-editor | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| A1 every key → config, generated FGD, links, marker | `trenchbroom::install_tests::install_with_every_key_writes_config_fgd_links_and_marker` | achievable as stated | pass |
+| A2 no `definitions` → FGD links SDK, no `postretro-sdk.fgd` | `trenchbroom::install_tests::install_without_definitions_links_the_sdk_fgd` | achievable as stated | pass |
+| A3 no table → `Postretro`, no defaults | `trenchbroom::install_tests::install_without_a_table_installs_postretro` | achievable as stated | pass |
+| A4 folder sanitising, empty refuses, shipped refuses under `--force` | `trenchbroom::install_tests::game_folder_drops_characters_and_an_empty_or_shipped_name_refuses` | achievable as stated | pass |
+| A5 `Preferences.json` keep/create/unparseable | `trenchbroom::install_tests::preferences_keep_other_keys_create_a_missing_file_and_refuse_one_that_does_not_parse` | achievable as stated | pass |
+| A6 second run writes nothing; face change rewrites only config | `trenchbroom::install_tests::second_run_writes_nothing_and_a_face_defaults_change_rewrites_only_the_config` | achievable as stated | pass |
+| A7 `--dry-run` lists every write, folder byte-identical | `trenchbroom::install_tests::dry_run_lists_every_write_and_writes_nothing` | achievable as stated | pass |
+| A8 foreign marker / same `name` elsewhere | `trenchbroom::install_tests::foreign_marker_refuses_naming_both_and_force_takes_the_folder`, `another_folder_declaring_the_name_refuses_even_under_force` | achievable as stated | pass |
+| A9 moved-project marker adopted; `--manifest other.toml` marker refuses | `trenchbroom::install_tests::marker_of_a_moved_project_is_adopted_with_a_note`, `marker_of_another_manifest_in_the_same_folder_refuses` | achievable as stated | pass |
+| A10 A→B→A with profiles refuses, `--force` keeps profiles | `trenchbroom::install_tests::renamed_back_to_a_folder_holding_profiles_refuses_and_force_keeps_them` | achievable as stated | pass |
+| A11 manual install refuses, `--force` keeps profiles | `trenchbroom::install_tests::manual_install_refuses_and_force_keeps_its_profiles` | achievable as stated | pass |
+| A12 linked game folder refuses; `--force` real folder + profile copies | `trenchbroom::install_tests::linked_game_folder_refuses_and_force_makes_a_real_folder_with_profile_copies` | achievable as stated | pass |
+| A13 P1 linked config and FGD into SDK | `trenchbroom::install_tests::linked_entries_into_the_sdk_are_replaced_not_written_through` | achievable as stated | pass |
+| A14 rename A→B | `trenchbroom::install_tests::rename_moves_the_install_and_the_game_path` | achievable as stated | pass |
+| A15 P9 rename into a refusing B | `trenchbroom::install_tests::rename_into_a_refusing_folder_touches_nothing_and_dry_run_lists_the_removals` | achievable as stated | pass |
+| A16 P10 `My Game` → `MyGame` | `trenchbroom::install_tests::rename_within_one_folder_moves_the_game_path`, `rename_within_one_folder_stopped_at_the_preference_finishes_next_run` | achievable as stated | pass |
+| A17 P11 rename leaves link targets | `trenchbroom::install_tests::rename_removes_links_as_links` | achievable as stated | pass |
+| A18 P12 `Half-Life`, `Half Life` | `trenchbroom::install_tests::shipped_game_names_and_folders_refuse_even_under_force` | achievable as stated | pass |
+| A19 P8 `refs` with no manifest | `tests/trenchbroom_cli.rs::refs_on_a_map_outside_any_project_lists_its_refs` | achievable as stated | pass |
+| A20 P2 walk, `..`, linked path | `trenchbroom::install_tests::one_project_by_three_paths_is_one_project` | achievable as stated | pass |
+| A21 P3 stop after first write; stop before prefs | `trenchbroom::install_tests::stopped_run_completes_without_force_and_leaves_preferences_alone`, `trenchbroom::install_tests::rename_across_folders_stopped_at_the_preference_finishes_next_run` | achievable as stated | pass |
+| A22 P4 dry-run refuses alike | `trenchbroom::install_tests::dry_run_refuses_as_the_run_would`, `trenchbroom::install_tests::games_that_is_a_file_refuses_and_dry_run_refuses_alike` | achievable as stated | pass |
+| A23 P5 relative `--trenchbroom-dir` | `trenchbroom::install_tests::relative_trenchbroom_dir_installs_under_the_working_directory` | achievable as stated | pass |
+| A24 P6 `definitions` path rule; link out of project installs | `manifest::trenchbroom::tests::a_definition_outside_the_project_refuses_naming_it`, `trenchbroom::install_tests::definition_linking_outside_the_project_installs` | achievable as stated | pass |
+| A25 reserved / duplicate / missing FGD names | `trenchbroom::install_tests::reserved_duplicate_or_missing_definitions_refuse_naming_the_entry` | achievable as stated | pass |
+| A26 install root without the SDK config | `trenchbroom::install_tests::install_root_without_the_sdk_config_refuses_and_writes_nothing` | achievable as stated | pass |
+| A27 linking fails → copies listed | `trenchbroom::install_tests::failed_links_copy_and_the_report_lists_the_copies`, `trenchbroom::install_tests::a_recopied_source_leaves_the_next_run_up_to_date` | achievable as stated | pass |
+| A28 strict manifest in install, `run`, `refs`; shape refusals | `manifest::strict::tests::*`, `manifest::trenchbroom::tests::a_value_of_the_wrong_shape_refuses_naming_the_key`, `trenchbroom::install_tests::install_reads_a_strict_manifest`, `tests/trenchbroom_cli.rs::every_command_reading_the_manifest_refuses_an_unknown_key_with_its_close_match` | achievable as stated | pass |
+| A29 P7 `mod_root`, `mod_roo` | `manifest::tests::the_retired_key_check_runs_before_strictness`, `manifest::strict::tests::close_matches_come_from_live_keys_only` | achievable as stated | pass |
+| A30 detection warns / unavailable note | `trenchbroom::install_tests::install_notice_warns_while_trenchbroom_runs_and_notes_unavailable_detection` | achievable as stated | pass |
+| A31 help and exit statuses | `tests/trenchbroom_cli.rs::help_lists_the_verb_group_and_usage_errors_exit_two` | achievable as stated | pass |
+| A32 per-platform user folder | `trenchbroom::games::tests::user_folder_resolves_per_platform` | achievable as stated | pass on Linux; the macOS and Windows arms run only on those hosts (owner M1, M2) |
+| A33 engine and `prl-build` read no `[trenchbroom]` | `trenchbroom::docs_tests::engine_and_compiler_read_no_trenchbroom_table` | achievable as stated | pass |
+| A34 docs commands and grep gates | `trenchbroom::docs_tests::*`, `sdk_dist::readme::tests::readme_sets_trenchbroom_up_with_the_command_not_a_copy` | achievable as stated | pass |
+| M1 owner, macOS TrenchBroom 2026.2 | owner, in-editor | manual | outstanding |
+| M2 owner, Windows without symlink rights | owner, in-editor | manual | outstanding; the junction code type-checks for Windows but has not run there |
+| M3 two projects on one machine | owner, in-editor | manual | outstanding |
 
 ## Tasks
 

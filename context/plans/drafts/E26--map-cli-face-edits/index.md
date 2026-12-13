@@ -1,0 +1,88 @@
+# E26--map-cli-face-edits
+
+Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map editing, §Read surface, §Edit verbs · `context/research/map-editor-cli.md` §4.2, §6.5, §10 · read at 2aed80523
+
+**Sequence:** sixth stride of Epic 26, after Brush geometry. `E26--map-cli-rigid-transforms` follows and builds on this brief's texture-lock transform.
+
+## Problem
+A game team trialled `postretro map` 0.3.0 on its levels (2026-12) and kept its large maps generated for two face-level reasons. No verb writes a face: `set` refuses a face with "keys belong to entities", and nothing changes a face's texture, offset, scale or rotation, so texture-swap rounds and kit stone swaps still run through a generator. Every face a geometry verb creates takes scale `1 1`, a literal in the face writer, while that team's maps use `2 2` and its TrenchBroom game config makes new faces `2 2` in the editor. Both are capability gaps, not defects in shipped behaviour. When done, an agent retextures and realigns faces, and renames a texture across a map tree. A new face takes the alignment the author's TrenchBroom would give it: the map's own scale for that texture, else the game config's defaults. Face edits inside linked groups reach every instance, turned and mirrored ones included, as TrenchBroom's sync leaves them.
+
+## Decisions
+- **Verbs.** `retexture`, `rename-texture`, `face set`, `face align`. Each is an edit verb under `build_pipeline.md` §Edit verbs, unchanged: one transaction, `--dry-run`, `--json`, `--resolve`, `--force-lock`, locks, report, lost-write record, exit statuses.
+  - `retexture <map> <selection> <texture>` sets the texture name on every selected face. A selected brush, entity, group or region stands for its faces. Alignment fields are kept, as TrenchBroom's replace keeps them.
+  - `rename-texture <old> <new> <path>...` renames exact, byte-equal names across `.map` files and directories, recursively. Every file is planned first. Any refusal in any file writes nothing anywhere. Each file then saves atomically on its own; an I/O failure partway reports which files were written.
+  - `face set <map> <faces> <field>=<value>...` with fields `offset`, `scale`, `rotation` (and `+=` and `*=` relative ops, as entity `set` has). `rotation` on a Valve 220 face turns its axes about the normal and records the field, as TrenchBroom's rotate does; on a Standard face it sets the field.
+  - `face align <map> <faces> reset|plane|fit [u,v]`. `reset`: the face's default alignment (below), axes from the face's normal. `plane`: Valve 220 only, axes in the face's own plane, as TrenchBroom's align-to-face; on a Standard face it refuses and names the format. `fit`: scale so the texture repeats `u,v` times across the face (default `1,1`), sized by `diff`'s texture rule; a texture not found refuses.
+  - A new texture name not found by `diff`'s texture rule warns with close matches and is written (geometry verbs' precedent).
+- **New-face alignment follows the author's editor** (owner, 2026-12-13). One source of truth: the game config TrenchBroom loads for the map. A map may override it by what it already holds. A new face, from any create or cut verb or `face align reset`, takes:
+  - scale: the most common scale among the map's faces with the same texture name, so a map's art direction holds per texture (architecture at `2 2`, metal accents at `1 1`). A texture the map does not yet hold, or a tie, takes the game config's default;
+  - offset and rotation: the game config's defaults;
+  - where no game config is found: TrenchBroom's built-in defaults, offset 0, rotation 0, scale `1 1`.
+  No value is copied into `postretro.toml` or any other file: a second copy of the value drifts (owner).
+- **Finding the game config.** The map's `// Game: <name>` first line names the game, as TrenchBroom reads it. The tool looks in TrenchBroom's user games folder (the per-platform path `docs/level_design.md` names) for a game config whose `name` matches. `--game-config <path>` overrides the search. A header naming the SDK's game, with no installed match, reads the SDK config embedded in the tool. A header naming any other game with no match warns, naming the game and the folder searched, and uses built-in defaults. The config's `faceattribs.defaults` keys (`offset`, `scale`, `rotation`) are the only fields this brief reads.
+- **One texture-lock transform for every rigid motion.** A port of TrenchBroom v2026.2's texture-lock rule: `ParallelUvCoordSystem::transform` for Valve 220 and `ParaxialUvCoordSystem::transform` for Standard, under any rotation or mirror plus translation. Offsets wrap by the texture size `diff`'s texture rule finds. Translation lock (`build_pipeline.md` §Edit verbs) becomes the pure-translation case of this one rule: one rule, so no motion picks its own. This brief's consumer is linked instances. `E26--map-cli-rigid-transforms` consumes it next for `rotate`, `mirror`, `clone` and the geometry verbs.
+- **Linked groups.** A face edit inside a linked instance lands in every instance: the edited face in each instance's frame, carried by that instance's motion through the transform above, turned and mirrored instances included. This closes the turned-instance gap for face edits only; geometry verbs keep refusing turned instances until rigid transforms lands. A link whose instances are not proved copies refuses and names it (entity-edits policy, `build_pipeline.md` §Edit verbs).
+- **The Valve rotation field is written as TrenchBroom writes it,** under every edit here: TrenchBroom recomputes it on a move, so an edit that rewrites it matches the next editor save (design doc §10). A tool that compares that field raw flags an edit TrenchBroom itself would make. That is the tool's defect to fix, not this brief's.
+- **Layer placement.** TrenchBroom vocabulary, inside the tool crate. No compiler, PRL or FGD change. The game config reader is the tool's; the engine and compiler never read it.
+- **Docs.** `docs/map-agent-guide.md` and `--help` gain the verbs. `docs/level_design.md` §TrenchBroom setup says a project sets new-face defaults in its game config's `faceattribs.defaults`, and that `postretro map` reads the same file.
+- **Non-goals.**
+  - `rotate`, `mirror`, `clone`, and geometry verbs inside turned instances: `E26--map-cli-rigid-transforms`.
+  - A per-run scale flag on the create verbs: `face set` follows in a second run, and a third source of the value is what the owner rejected.
+  - Reading the game config's `tags` and material excludes from the installed config: `render` and `diff` keep the embedded SDK config. The resolver is the seam if a project's own tags ever need it.
+  - `face align` world-aligned modes beyond `reset`, and texture-lock toggles: every edit here locks.
+  - Surface flags and content flags: the Postretro config declares none.
+
+### Agent surface
+Normative for verb names, argument order and field names. `// Proposed design`.
+
+```sh
+postretro map retexture maps/e1m1.map 'texture:stone/kit_a_*' --all stone/kit_b_wall
+postretro map rename-texture stone/kit_a_wall stone/kit_b_wall maps/ prefabs/
+postretro map face set maps/e1m1.map 'brush[0,0,16..512,16,192]:+y' scale=2,2 offset+=16,0
+postretro map face align maps/e1m1.map 'brush[0,0,0..128,128,48]:(0,-0.6,0.8)' plane
+postretro map face align maps/e1m1.map 'group#212/kind:face' --all fit 2,1
+```
+
+## Acceptance
+
+### Automated
+**Face verbs**
+- [ ] `retexture` on a brush changes the texture name on each of its faces and no other byte of the face lines; alignment fields keep their text.
+- [ ] `rename-texture` over a directory of three maps renames every exact match, leaves a name differing only in case, and reports per file. With one map holding the name inside a locked region, nothing is written anywhere and the refusal names that map.
+- [ ] `face set scale=2,2` and `offset+=16,0` change only those fields. `rotation+=90` on a Valve face turns its axes a quarter about the normal and the projected texture turns with it; on a Standard face only the field changes.
+- [ ] `face align plane` on an oblique Valve face gives axes in the face's plane; on a Standard face it refuses and names the format. `fit 2,1` on a 256-wide face of a 64-texel texture sets scale so two repeats span it; on a missing texture it refuses.
+- [ ] A face edit inside a locked region refuses; with `--force-lock` it lands and is flagged.
+
+**Default alignment**
+- [ ] A map whose `stone/a` faces are mostly `2 2`: `brush box --texture stone/a` writes `2 2`. A texture the map does not hold takes the game config's default scale.
+- [ ] A map headed `// Game: X` with `--game-config` pointing at a config whose `faceattribs.defaults.scale` is `[2,2]`: new faces of a new texture take `2 2`. The same map with no config found warns, naming `X` and the folder searched, and writes `1 1`.
+- [ ] A `// Game: Postretro` map with no installed config reads the embedded SDK config and does not warn.
+- [ ] A cut verb's exposed face takes the same rule, by its chosen texture.
+
+**Texture lock**
+- [ ] Projection invariant: for every vertex of a brush carried by a quarter turn, a half turn, and a mirror in each axis, plus a translation, the texture coordinate after equals the one before, modulo texture size, within float32 error. Valve 220 and Standard.
+- [ ] Pure translation through the new rule writes the same bytes as shipped `move` on every `content/dev/maps` brush (regression guard: one rule replaced two).
+- [ ] Fixtures ported from TrenchBroom v2026.2's own UV coordinate-system tests give TrenchBroom's numbers.
+
+**Linked groups**
+- [ ] In a three-instance link, one instance a quarter turn and one mirrored: `face set`, `face align` and `retexture` in one instance land in all three; each copy's face equals the edited face carried by that copy's motion; the instances still prove copies.
+- [ ] A geometry verb in a turned instance still refuses and names the link.
+
+**Surface**
+- [ ] Every new command in `docs/map-agent-guide.md` runs from a bundle and passes its test; `--help` lists each verb.
+
+### Manual
+- [ ] Owner, TrenchBroom 2026.2: after `face set`, `face align plane` and `retexture` in a turned and a mirrored linked instance, the map opens with no unlink notice, the textures look as the tool reported, and a save changes no face line.
+- [ ] Owner: a new brush made in TrenchBroom and one made by `brush box` with the same texture, on a project whose game config sets scale 2, read the same alignment.
+
+## Path
+- Seams: `exact::write::new_surface` (the `1 1` literal; takes the resolved default instead); `edit::translate::{translate_face, locked_surface, lock_rotation}` (translation lock to fold into the general rule); `verbs::edit::linked::{prove, Rigid}` and `merge::linked::Motion` (instance motions, already rotation and mirror aware); `edit::facing::turned` (precedent for porting a TrenchBroom rule with a pinned source); `game_config::GameConfig` (embedded parse, to grow a resolver); `query::diff::textures::TextureSizes` (texture sizes for wrap and `fit`).
+- Shape: a UV module holding TrenchBroom's two coordinate systems, with one `transform(face, motion, size)` entry that translation, linked copies and later rotate share. Rival: separate rotate-only lock code beside translation lock; rejected, two rules drift and diff would need both.
+- First slice: port the transform and its TrenchBroom tests, then run the pure-translation regression row over `content/dev/maps`. A byte difference there falsifies "one rule" before any verb exists.
+- Face correspondence across instances: `Motion::face_order` already pairs faces by moved plane.
+- `crates/tool/src/map/edit/translate.rs` and `verbs/edit/` files near ~800 lines split first, behaviour-preserving, own commit.
+
+## Open questions
+- Which config version introduced `faceattribs.defaults`, and the exact key spellings in v2026.2's `ParseGameConfig.cpp` — **delegated**: read the source, record it in the plan of record.
+- TrenchBroom's per-platform user games folder, and whether it also searches its bundled games — **delegated**: follow `docs/level_design.md` and TrenchBroom's source; record it.
+- TrenchBroom's `computeRotationAngle` for a pure translation: design doc §10 observed `0` become `270`; a read of current master suggests a delta near 0 — **delegated**: pin it from v2026.2 source and the shipped `move`; if shipped `move` is wrong, stop for the owner.

@@ -93,7 +93,7 @@ Read all three files. Merge rows that pin the same ordering — lenses cannot se
 
 - Append `research-row` findings to the pin table, and `acceptance-row` findings to Acceptance, each row citing its pin.
 - Apply a completion to an existing row only when it does not change the measurement. When in doubt it does.
-- Everything targeted `owner` goes in the report, grouped by section, with the proposed text. A review pass applies only what the table's *Review pass* column allows, whatever the severity.
+- Everything targeted `owner` goes in the report, grouped by section, with the proposed text. Before asking, zoom out as `/draft-session` step 4 says, and bring that reasoning with each recommendation. A review pass applies only what the table's *Review pass* column allows, whatever the severity.
 
 Read the diff against the snapshot, not the result. Then re-read Decisions against the rows you added: a row that is only satisfiable by a mechanism no Decision names is a missing Decision, and that is an owner item too.
 

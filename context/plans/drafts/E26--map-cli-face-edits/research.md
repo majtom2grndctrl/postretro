@@ -39,3 +39,15 @@ Blocks the large maps: no retexture or alignment; new faces at scale 1; geometry
 - The team's prefab sync compares each face's rotation field raw (tolerance 1e-6). Its generator writes rotation 0 for every face, turned axes included. TrenchBroom's own move rewrites the field (design doc §10), so the sync would flag an editor move too. Fix belongs in the sync: compare projection, not the field.
 - Its generator defaults to scale 1 and passes 2 per prefab; its TrenchBroom setup writes `faceattribs.defaults.scale = [2, 2]` into a game config generated from the SDK's. That generated config is what this brief reads.
 - Engine dev maps: 125,679 face lines at `1 1`, a handful at other scales. The default is a project value, not an engine constant.
+
+## Pins
+
+| Id | Scenario | Ordering | Expected |
+|---|---|---|---|
+| RT-1 | `rename-texture` over three maps; the second is read-only, or changed on disk after the plan | every file's read-only and unchanged-on-disk test runs before the first write | nothing written anywhere; exit 1; the refusal names the second map |
+| RT-2 | `rename-texture` given two paths that reach one map (a file and its folder, or a symlink) | paths deduplicate by canonical path before planning | the map is planned and written once and reported once; exit 0 |
+| LK-1 | a relative `face set` selects the same face in two instances of one link | the first selected instance in file order is the source; later selections of that face are copies | the op applies once; every instance ends with the source's result carried by its motion |
+| LK-2 | `face set scale=2,2` in one instance; a copy's offset or rotation differed from the source's carried face before the edit | the whole source face is carried, not the one field | the copy's face line equals the carried source face; the report flags that copy |
+| LK-3 | the same swap by `retexture` in one turned instance, and by `rename-texture` | `retexture` carries the edited face; `rename-texture` renames each face in place | `rename-texture` leaves every alignment field byte-identical in every instance |
+| DA-1 | one run creates several faces of one texture, or resets every face of it | the tally counts the map as read, never faces the run writes | every new or reset face in the run takes one scale, whatever the operation order |
+| FT-1 | `face align fit` on a texture whose PNG is found but whose size cannot be read | `fit` treats it as not found | refuses and names the file |

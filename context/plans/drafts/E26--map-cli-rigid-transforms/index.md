@@ -9,20 +9,20 @@ The same 0.3.0 trial (`E26--map-cli-face-edits` §Problem) found two more gaps t
 
 ## Decisions
 - **Verbs.** `rotate`, `mirror`, `clone`. Each is an edit verb under `build_pipeline.md` §Edit verbs, unchanged. Selections take entities, brushes, groups and whole linked instances, as `move` does.
-  - `rotate <map> <selection> <90|180|270> [--about x,y,z]`: about the vertical only. Default pivot: the one TrenchBroom's rotate uses (Open questions). Design doc §8 keeps arbitrary angles out; a quarter turn about another axis has no consumer yet.
+  - `rotate <map> <selection> <90|180|270> [--about x,y,z]`: about the vertical only. Default pivot: the one TrenchBroom's rotate uses (Open questions).
   - `mirror <map> <selection> x|y|z [--about <coordinate>]`: flips across the plane normal to that axis, by default where TrenchBroom's flip puts it. Settles design doc owner decision 7 (owner, 2026-12-13).
   - `clone <map> <selection> --by x,y,z [--turn 90|180|270 --about x,y,z] [--count N]`: writes N copies, copy *i* carried by *i* steps. Each step is a translation, or a turn about the pivot then the translation. Default count 1.
-  - Every vertex a run moves lies on `--grid` (default 1, `none` skips it), or the run refuses and names it (geometry verbs' rule). Brushes carry exactly: a quarter turn or axis mirror about a grid point maps grid points to grid points.
+  - Every vertex a run moves lies on `--grid` (default 1, `none` skips it), or the run refuses and names it (geometry verbs' rule).
 - **Texture lock always.** Every face carried takes `E26--map-cli-face-edits`'s transform: one rule for move, rotate, mirror, clone and linked copies. No unlocked mode.
 - **Entities carry their facing.** Origins and `angle`, `angles` and `mangle` turn and mirror by the rule entity edits pinned from TrenchBroom (`edit::facing::turned`). A class whose facing rule is unpinned refuses a turn or mirror and names the class.
 - **Groups and linked instances.** A whole group or instance turns, mirrors or clones as one. Its `_tb_transformation` composes with the motion, as TrenchBroom writes it. A member inside a linked instance turns or mirrors in every instance, in each instance's frame (entity-edits policy). A clone writes fresh `_tb_id`s for every group it copies, unique in the file. Whether a cloned linked instance keeps its link id follows TrenchBroom's own Duplicate (Open questions). The other form is a flag.
 - **Cloned keys are copied verbatim,** as TrenchBroom's duplicate copies them. A `label` or `name` a clone duplicates is listed as a warning; the original's descriptor may fall through to its geometric form, which the report shows as readdressed.
-- **Geometry verbs land in turned and mirrored instances.** The refusal in `exact_counterparts` narrows to instances whose motion is not exact: a linear part outside signed axis permutations, or a translation that does not carry members exactly. A carried face takes the texture-lock transform. The rest of the brush-geometry linked rule is unchanged.
+- **Geometry verbs land in turned and mirrored instances.** The refusal in `exact_counterparts` narrows to instances whose motion is not exact: a linear part outside signed axis permutations, or a translation that does not carry members exactly.
 - **Wildcard labels.** `label:` stays an exact address (`build_pipeline.md` §Read surface: descriptors select exactly one object). A `label:` term holding `*` or `?` that matches no printed descriptor refuses and gives `key:label=<glob>`, which already matches labels by glob. A label spelled with a literal `*` still selects its entity, since descriptors match first.
 - **Layer placement.** TrenchBroom vocabulary, inside the tool crate. No compiler, PRL or FGD change.
 - **Docs.** `docs/map-agent-guide.md` and `--help` gain the verbs, the clone-a-row pattern, and `key:label=<glob>` for many labels. The clone-a-row pattern says that cloning a labelled entity stops its label addressing the source, and gives the form that still does.
 - **Non-goals.**
-  - Arbitrary angles and turns about horizontal axes (design doc §8).
+  - Arbitrary angles (design doc §8), and quarter turns about horizontal axes: no consumer yet.
   - Prefab files, `place`, `update-prefabs`, `extract`, `unlink`: `drafts/map-cli--prefab-map`.
   - Renaming labels or names on clones: no rule is clearly right, and the warning names each duplicate.
   - `drop`, `attach`, `to-group`, `to-layer`, `ungroup`, `protect`: later steps of design doc §4.2.
@@ -44,16 +44,25 @@ postretro map set maps/e1m1.map 'key:label=hall_sconce_*' --all light*=0.8
 ### Automated
 **Verbs**
 - [ ] `clone --by 128,0,0 --count 7` of a light writes seven lights at 128-unit steps; keys equal the source's; the report warns once per duplicated `label`.
+- [ ] `clone --count 0`, a negative count, or a fraction is bad arguments, exit status 2; `--count 1` writes what no `--count` writes (research RG-1).
+- [ ] A clone step that returns a copy onto its source refuses and names the copy: `--by 0,0,0` with no turn, and a 180 step's second copy. Copy *i* of a turned clone is the source under the step applied *i* times, pivot fixed in the world (research RG-2).
+- [ ] Cloning a selection that holds a group, a linked instance among them, and one of its members writes one copy of each: the member inside the group's copy, never twice.
+- [ ] Cloning a member inside a linked instance adds the copy to that member's group in every instance, each carried by that instance's motion, the step turned into its frame; the instances still prove copies (research RG-3).
+- [ ] After `clone` of an entity labelled `hall_sconce_1`, the report lists the source as readdressed to its geometric form, and that form selects it. After a clone duplicates the label `lamp*`, `label:lamp*` refuses and names `key:label=lamp*`.
 - [ ] `rotate 90` four times returns a brush to its starting solid and its faces to the same projection, modulo texture size; Valve 220 and Standard.
 - [ ] `rotate` turns a light's `mangle` and a spawn's `angle` by the pinned rule; a class with an unpinned facing rule refuses and names it.
+- [ ] `mirror x` and `mirror z` write a light's `mangle` and a spawn's `angle` as the pinned rule writes them; a class with an unpinned facing rule refuses `mirror` and names it (research RG-7).
+- [ ] `rotate` and `mirror` with no `--about` turn about the pivot TrenchBroom 2026.2 uses, as recorded in the plan of record, on a selection whose bounds centre is off the grid.
+- [ ] A rotate whose selection holds a member and its counterpart in a turned or mirrored instance turns each once: the copy first in file order leads, the other takes the carried turn, and the report lists it once; the instances still prove copies (research RG-4).
 - [ ] `mirror x` of a brush gives the mirrored solid, faces in TrenchBroom's order, projection preserved.
 - [ ] A pivot that puts a moved vertex off the grid refuses and names the vertex; `--grid none` lets it through.
 - [ ] Cloning a group writes fresh `_tb_id`s unique in the file; nested groups too.
 - [ ] Rotating a whole linked instance changes it alone and composes its `_tb_transformation`; rotating a member inside it lands in every instance.
-- [ ] A turn or clone inside a locked region refuses; with `--force-lock` it lands and is flagged.
+- [ ] `rotate` or `mirror` of an object in a locked region refuses, and so does one that carries an object into it; a clone whose copy lands in it refuses. A clone of a source inside a locked region whose copies land outside it writes, unflagged. With `--force-lock` each lands and is flagged (research RG-5).
+- [ ] Cloning a group that holds a locked `map_region` refuses unless `--force-lock`, since the copies sit in the copied lock; the copied region's `name` warns as a duplicate. A `map_note` copies as any entity (research RG-8).
 
 **Turned instances**
-- [ ] In a link with one instance a quarter turn and one mirrored, `brush box --into`, `push`, `clip` and `carve` in one instance land in all three; each copy's solid is the result carried by that copy's motion; carried faces equal the transform's output; the instances still prove copies.
+- [ ] In a link with one instance a quarter turn and one mirrored, `brush box --into`, `push`, `clip`, `carve` and `intersect` in one instance land in all three; each copy's solid is the result carried by that copy's motion; carried faces equal the transform's output; the instances still prove copies.
 - [ ] An instance whose motion is not a signed axis permutation, or whose translation is off by 0.00005, refuses and names the link.
 
 **Wildcard labels**
@@ -68,7 +77,7 @@ postretro map set maps/e1m1.map 'key:label=hall_sconce_*' --all light*=0.8
 - [ ] Owner: a linked instance made by `clone` behaves in TrenchBroom as one made by Duplicate.
 
 ## Path
-- Seams: the face-edits transform; `merge::linked::Motion` (rigid motion and proof); `verbs::edit::moves` (selection expansion and lock test for a moved object, both places); `edit::facing::turned`; `verbs::edit::linked_exact::Links::exact_counterparts` (the refusal to narrow); `exact` kernel (exact solids under an integer linear map).
+- Seams: the face-edits transform; `merge::linked::Motion` (rigid motion and proof); `verbs::edit::moves` (selection expansion and lock test for a moved object, both places); `edit::facing::turned`; `verbs::edit::linked_exact::Links::exact_counterparts` (the refusal to narrow); `exact` kernel (translation only today: `Plane::translated`, `Solid::translated`; a signed-permutation map beside them is new work).
 - Shape: one motion-application path that `move`, `rotate`, `mirror` and `clone` share, parameterised by a rigid motion. Rival: a verb-per-transform path copying `move`; rejected, the lock, linked and grid rules would fork.
 - Rival to `--count`: `apply` (design doc §5, §7 step 5), one transaction over many operations, keeping loops in recipes. `--count` stays: design doc §4.2 names it, it is bounded arithmetic, and `apply` covers neither turns nor turned instances. Rows with varied keys or uneven spacing take N runs until `apply` lands.
 - First slice: lift the turned-instance refusal for `push` alone, proving the transform on exact geometry before any new verb.

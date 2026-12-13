@@ -1,0 +1,83 @@
+# E26--trenchbroom-install
+
+Brief · compact · Epic 26 · reads: `context/lib/build_pipeline.md` §The project marker, §Custom FGD, §Map editing (Editor row) · `docs/level_design.md` §Setting Up TrenchBroom · `context/plans/done/sdk-dist-production-contract.md` · read at 2aed80523
+
+**Sequence:** lands before `E26--map-cli-face-edits`, which reads this brief's `[trenchbroom.face_defaults]` through its reader.
+
+## Problem
+Owner-requested capability (2026-12-13), basis an observed workaround. The SDK ships a TrenchBroom game, but installing it is manual: `docs/level_design.md` has an author find a per-platform folder, copy or link `sdk/TrenchBroom/`, hand-edit `searchpath` in the copy for any mod not named `base`, and set the game path in TrenchBroom's preferences. A project with its own config copies the `tags` block by hand, and an author adding entity classes edits a copy of the FGD that the next SDK update replaces. One game team wrote its own setup script to do all of this and to give new brush faces its texel scale, keeping that scale as a constant in the script. Two projects on one machine both installing as `Postretro` overwrite each other's game folder and game path. When done, `postretro trenchbroom install` sets up TrenchBroom for the project it runs in, on macOS, Windows and Linux, from the SDK's game files and the project's `postretro.toml`. A project's face defaults then live once, in `postretro.toml`, read by the install and by `postretro map` alike.
+
+## Decisions
+- **One command:** `postretro trenchbroom install`, a group like `postretro map`, so later verbs join it (owner). It runs in a project: it walks up to `postretro.toml`, takes `--project` and `--manifest`, and finds `sdk/TrenchBroom/` under the install root (`--install-root` from a checkout), as `run` does. `--trenchbroom-dir <dir>` names TrenchBroom's user folder, for portable installs and tests. `--dry-run` prints every planned write and writes nothing. A second run with unchanged inputs writes nothing and says so.
+- **The `[trenchbroom]` table** in `postretro.toml`, owned by this brief, read once by one reader in `crate::manifest` that `postretro map` also calls. Only the tool reads it; the engine learns nothing about `postretro.toml` (sdk-dist-production-contract D9).
+  - `game`: the TrenchBroom game name, default `Postretro`, so existing maps headed `// Game: Postretro` keep opening (owner).
+  - `definitions`: project-relative FGD paths, listed after `postretro.fgd` in the generated config (owner). A path outside the project, or a file that does not exist, refuses.
+  - `[trenchbroom.face_defaults]`: `scale` (two numbers), `offset` (two numbers), `rotation` (a number), TrenchBroom's `faceattribs.defaults` mirrored key for key (owner). A table named after TrenchBroom, since its values are TrenchBroom's own settings; `[map.*]` stays for the map tool's own rules. This settles where editor settings live, part of design doc §9 decision 5.
+  - An unknown key anywhere in the table refuses by name, with a close match, in every command that reads the manifest: a misspelled table would otherwise drop a project back to defaults without a word. A value of the wrong shape refuses, naming the key.
+- **The generated game config** is the SDK's `GameConfig.cfg` with four changes: `name` is `game`; `filesystem.searchpath` is the project's mod; `entities.definitions` is `postretro.fgd` then each `definitions` file name; `faceattribs.defaults` holds the face defaults when the project sets them. Every other field, `version` included, stays as the SDK wrote it: TrenchBroom 2026.2 reads version 9 only.
+- **TrenchBroom's game folder** is `<user folder>/games/<game>`, the game name with every character outside letters, digits, `-` and `_` dropped; a name left empty refuses. User folder per platform: macOS `~/Library/Application Support/TrenchBroom`, Windows `%APPDATA%\TrenchBroom`, Linux `~/.TrenchBroom`.
+  - The FGD, each project FGD and `assets/` are linked to their sources, so FGD edits reach TrenchBroom without a re-run; where the platform refuses a link, the install copies and the report says which entries are copies that go stale until the next run (owner). The generated config is always written.
+  - A project FGD whose file name is `postretro.fgd`, or two with one file name, refuses.
+- **One project per game folder.** The install writes a marker in the game folder naming the project root. It refuses, naming both, when the folder holds another project's marker, or holds files but no marker, and when another folder under `games/` declares the same `name`: TrenchBroom loads both and picks one unpredictably. `--force` replaces the folder.
+- **The game path preference.** `Games/<game>/Path` in TrenchBroom's `Preferences.json` becomes the absolute path of the project's `content/`, the folder holding the mod. Every other key is kept. The write is atomic. A `Preferences.json` that does not parse refuses; a missing one is created.
+- **TrenchBroom running.** The install warns while TrenchBroom runs, with the map editor's detection (`map::editor`): TrenchBroom reads game configs only at startup, so the author restarts it; it reloads `Preferences.json` when the file changes. Warning, not refusal, as map writes do.
+- **Docs.** `docs/level_design.md` §Setting Up TrenchBroom becomes the command, the `[trenchbroom]` keys, the `// Game:` header a project's maps carry, and re-running after an SDK update or a `postretro.toml` change. `docs/modding.md` lists the command. The changelog gives the upgrade step. Every command shown runs from a bundle.
+- **Non-goals.**
+  - Re-heading maps when `game` changes: TrenchBroom asks for the game on open and saves the new header.
+  - An uninstall verb, and a staleness check: later verbs of the group.
+  - Compilation and engine profiles: TrenchBroom keeps them per game folder, and the author sets them.
+  - Other editors.
+  - Reading anything back from TrenchBroom's folder in any other command: `postretro map` output stays the same on every machine (`E26--map-cli-face-edits`).
+
+### Agent surface
+Normative for the command, flags and `postretro.toml` keys. `// Proposed design`.
+
+```toml
+# postretro.toml
+[trenchbroom]
+game = "My Game"
+definitions = ["tools/my_game.fgd"]
+
+[trenchbroom.face_defaults]
+scale = [2, 2]
+offset = [0, 0]
+rotation = 0
+```
+
+```sh
+postretro trenchbroom install --dry-run
+postretro trenchbroom install
+```
+
+## Acceptance
+
+### Automated
+Each row runs against a temporary `--trenchbroom-dir`.
+- [ ] A project with every `[trenchbroom]` key: the game folder holds a config whose `name`, `searchpath`, `definitions` and `faceattribs.defaults` are the project's and whose every other field equals the SDK config's, `version` 9 included; links to `postretro.fgd`, the project FGD and `assets/`; and a marker naming the project.
+- [ ] A project with no `[trenchbroom]` table installs a game named `Postretro` in folder `Postretro`, with no `faceattribs.defaults`.
+- [ ] `game = "My Game!"` installs to folder `MyGame`; `game = "!!"` refuses.
+- [ ] `Preferences.json` with other keys: after install, `Games/<game>/Path` is the project's absolute `content/` and every other key is unchanged. A missing file is created. A file that does not parse refuses and is left as it was.
+- [ ] A second run with unchanged inputs writes nothing and reports so; after a `face_defaults` change it rewrites only the config.
+- [ ] `--dry-run` lists every write the run would make and leaves the folder byte-identical.
+- [ ] A game folder holding another project's marker, or files with no marker, refuses and names both; `--force` replaces it. Another folder whose config declares the same `name` refuses and names it.
+- [ ] With linking made to fail, each linked entry is copied and the report lists the copies.
+- [ ] `[trenchbroom] gmae = "x"` and `[trenchbroom.face_default]` refuse by name with a close match, in `trenchbroom install` and in a `postretro map` edit of a map inside the project. `scale = [2]` refuses naming the key.
+- [ ] A project FGD named `postretro.fgd`, two FGDs with one file name, a missing FGD, or a path outside the project refuses and names the entry.
+- [ ] With TrenchBroom detected running, install writes and warns that TrenchBroom must restart to load the game; with detection unavailable, it says so.
+- [ ] The user folder resolves to the per-platform path on each OS the test runs on.
+- [ ] The engine binary and `prl-build` read no `[trenchbroom]` key (grep gate).
+- [ ] Every command in `docs/level_design.md` runs from a bundle and passes its test.
+
+### Manual
+- [ ] Owner, TrenchBroom 2026.2 on macOS: after install and a restart, the project's game is listed with its name; a new map opens with textures from the mod; see-through volumes draw; a class from a project FGD is in the entity browser; a new brush takes the project's face scale.
+- [ ] Owner, on Windows without symlink rights: install copies, reports the copies, and TrenchBroom opens the game.
+- [ ] Two projects with different `game` names installed on one machine each open their own maps with their own textures.
+
+## Path
+- Seams: `crate::project` (walk, `--project`, `--manifest`); `crate::engine_trees::resolve` for `sdk/`; `crate::manifest` (no `deny_unknown_fields` today, so unknown keys are ignored; the `[trenchbroom]` refusal is new); `map::editor` (TrenchBroom process detection); `main.rs` `HELP` and dispatch; `map::execute` (verb-group precedent).
+- Precedent: the game team's setup script (private repo, available from the owner) does rename, searchpath, face defaults, links with a Windows copy fallback, and the preference write. It refuses while TrenchBroom runs; this brief warns, as map writes do.
+- No symlink or junction code exists in the workspace. On Windows, a directory junction needs no rights and may serve `assets/`; a file link needs Developer Mode, so FGDs fall back to copies.
+- First slice: the manifest reader with its refusals, since `E26--map-cli-face-edits` waits on it.
+
+## Open questions
+- Whether TrenchBroom 2026.2 follows a symlinked FGD and `assets/`, and a Windows junction for `assets/` — **delegated**: test on each platform; where it does not, copy, and record it in the plan of record.

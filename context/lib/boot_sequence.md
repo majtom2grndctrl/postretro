@@ -140,7 +140,7 @@ A level load is one staged pipeline: a staged parse, prep tasks on the engine lo
 | Main thread | winit event loop, the frame's wgpu work (per-frame uploads, render, present), audio mixer, all script-VM execution, the load state machine (§4) and each load's commit frame. The script runtime and renderer are not `Send` — enforced by the types. |
 | Engine load pool | The staged parse and every prep task: world-texture prep (`.prm` read and parse, slot plan), the indirect index-range check, the SH residency plan, level assembly and UV normalize, static collision, the streaming sessions' level-data checks, the lightmap-family plan, the fluid pack, sound decode, model prediction and glTF parse with clip and hit-zone tables. Loading-screen image decodes too. Output is plain `Send` data — no engine handles, no GPU objects. |
 | Renderer upload thread | The install pipelines, once per renderer, then each load's renderer resource set (`rendering_pipeline.md` §3). The only off-main code that creates GPU objects. |
-| Streaming threads | In-play SH and lightmap reads (`rendering_pipeline.md` §4). Not built yet: a streaming worker plans lightmap repacks and packs demand off the frame thread, and makes no GPU call. |
+| Streaming threads | In-play SH and lightmap reads (`rendering_pipeline.md` §4). Not built yet: off the frame thread, a streaming worker plans lightmap repacks, packs lightmap demand and SH eviction spans, and sizes SH growth; it makes no GPU call. |
 
 Load stages start no threads beyond these; no async runtime.
 

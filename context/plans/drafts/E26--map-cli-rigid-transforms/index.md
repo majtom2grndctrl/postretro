@@ -1,10 +1,8 @@
 # E26--map-cli-rigid-transforms
 
-Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map editing, §Read surface, §Edit verbs · `context/research/map-editor-cli.md` §3, §4.2, §5, §6.5, §9 (decision 7), §10 · read at 2aed80523
+Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map editing, §Read surface, §Edit verbs · `context/research/map-editor-cli.md` §3, §4.2, §5, §6.5, §9 (decision 7), §10 · read at d2daca1ee
 
-**Sequence:** seventh stride of Epic 26, after `E26--map-cli-face-edits`, whose texture-lock transform it consumes. Batch transactions (`apply`) follows, then `drafts/map-cli--prefab-map`, whose `place` builds on `clone`.
-
-**On hold** (owner, 2026-12-13) while the TrenchBroom install brief, a prerequisite, is drafted; resume at detail review round 2, after Face edits.
+**Sequence:** seventh stride of Epic 26, after `ready/E26--map-cli-face-edits`, whose texture-lock transform it consumes. Batch transactions (`apply`) follows, then `drafts/map-cli--prefab-map`, whose `place` builds on `clone`.
 
 ## Problem
 The same 0.3.0 trial (`E26--map-cli-face-edits` §Problem) found two more gaps that keep prefab-heavy maps generated. No verb turns, flips or copies anything: placing a row of eight lights took eight `add` runs, and a turned copy of a fixture cannot be made at all. Geometry verbs refuse inside any linked instance turned or mirrored against the selected one, which covers most kit prefab placements. The tool lacked TrenchBroom's texture-lock rule for rotations; face edits supply it. When done, an agent rotates by quarter turns, mirrors and clones selections, repeating a clone along a step. Geometry verbs land in every exact instance of a link, turned and mirrored alike. A `label:` term with a wildcard, which the trial asked for, points the agent at the form that matches many.

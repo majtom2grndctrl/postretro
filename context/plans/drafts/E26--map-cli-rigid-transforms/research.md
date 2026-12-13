@@ -1,6 +1,6 @@
 # E26--map-cli-rigid-transforms — research
 
-Read at 2aed80523, 2026-12-13. Trial report and TrenchBroom findings: `../E26--map-cli-face-edits/research.md`.
+Read at 2aed80523, 2026-12-13; reconciled with promoted `ready/E26--map-cli-face-edits/` at d2daca1ee. Trial report and TrenchBroom findings: `../../ready/E26--map-cli-face-edits/research.md`.
 
 ## Tool today
 

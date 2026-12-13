@@ -122,10 +122,10 @@ postretro map intersect maps/e1m1.map 'brush[0,0,0..512,384,16]' 0,0,0..256,384,
 - [ ] Measure and report: over `content/dev/maps`, how many brushes the exact reading refuses that the `f64` reading accepts.
 
 ### Manual
-- [ ] Owner, TrenchBroom 2026.2: the output of each verb opens, and a save with no edit leaves the file unchanged.
-- [ ] Owner, TrenchBroom 2026.2: new faces show the alignment TrenchBroom gives a brush it makes, in a Standard and a Valve 220 map.
-- [ ] A `brush room` with a carved doorway, a spawn and a light: `leaks` (`E26--map-cli-leaks`) reports none; it compiles and runs; the player walks through the doorway and no leak or hole shows.
-- [ ] A fresh agent holding only `--help` and `--agent-guide` builds a room with a doorway and a flight of stairs and shows `leaks --from` a point inside the room reporting none; record its tool-call count and each command it wanted and lacked.
+- [x] Owner, TrenchBroom 2026.2: the output of each verb opens, and a save with no edit leaves the file unchanged.
+- [x] Owner, TrenchBroom 2026.2: new faces show the alignment TrenchBroom gives a brush it makes, in a Standard and a Valve 220 map.
+- [x] A `brush room` with a carved doorway, a spawn and a light: `leaks` (`E26--map-cli-leaks`) reports none; it compiles and runs; the player walks through the doorway and no leak or hole shows.
+- [x] A fresh agent holding only `--help` and `--agent-guide` builds a room with a doorway and a flight of stairs and shows `leaks --from` a point inside the room reporting none; record its tool-call count and each command it wanted and lacked.
 
 ## Path
 - Seams: the run's shared state and ending (`verbs/edit/session.rs` `Session`); postconditions (`edit/mod.rs` `Post`, `structure_fault`), which hold no shape yet; brush insertion (`document/mutate.rs` `Entity::push_brush`, which only appends), with no constructor for a new brush and no insert at a position, which a split's pieces need; face printing and order (`style.rs` `face_line`, `edit/translate.rs` `face_order`, `translate_face`, whose moved points snap within 0.001 of an integer through `style.rs` `correct`, so `push` takes its texture rule and not its points); locks on a planned solid (`edit/lock.rs` `Locks::solid`); translation-only counterparts (`verbs/edit/linked.rs` `Links::counterparts`, `Rigid`); `--into` (`verbs/edit/add.rs` `into`, which takes groups and layers only).

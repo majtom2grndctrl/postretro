@@ -39,7 +39,12 @@ struct Corridor {
 }
 
 impl Corridor {
+    /// Retirement and admission timing: growth in the drain that asks.
     fn new(reads: ReadsMode, clock: RetireClock) -> Self {
+        Self::with_planner(reads, clock, false)
+    }
+
+    fn with_planner(reads: ReadsMode, clock: RetireClock, off_thread: bool) -> Self {
         let source = TestBlockSource::new(corridor_blocks(64, false));
         let set = corridor_set();
         let session = LightmapStreamingSession::with_source(
@@ -53,6 +58,7 @@ impl Corridor {
             LAYER_EDGE,
             PerPool::both(FIRST_GENERATION_LAYERS),
             clock,
+            off_thread,
         );
         let mut level = LevelStreaming::default();
         level.install_cell_demand(CellDemand::new(set.max_lead));
@@ -344,4 +350,19 @@ fn paired_run_with_a_different_pose_or_locate_count_is_invalid() {
         ..recorded.clone()
     };
     assert!(trip_record::split(&recorded, &other_modes).is_err());
+}
+
+// A repack plan lands in a drain the controller sent as held. Its band drop
+// evicts there, and the controller accepts it: the eviction is a band or
+// untargeted block, never a mandatory or visible one.
+#[test]
+fn a_held_drain_that_lands_a_plan_may_evict_its_band_drop() {
+    let mut corridor = Corridor::with_planner(ReadsMode::CompletedReads, RetireClock::Frames, true);
+    for frame in 0..7 {
+        let drawn: &[u32] = if frame == 3 { &[0, 5, 6] } else { &[0] };
+        corridor.frame(0, PORTAL, drawn);
+    }
+    let stats = &corridor.driver.mirror().stats;
+    assert!(stats.plans.landed > 0, "a plan landed: {:?}", stats.plans);
+    assert!(stats.evictions > 0, "the landing dropped band");
 }

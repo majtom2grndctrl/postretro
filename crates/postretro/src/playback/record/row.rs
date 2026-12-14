@@ -128,6 +128,12 @@ pub(crate) struct RowDrain {
     /// Payload bytes of the lightmap pairs that waited a hold and rode this
     /// frame's batch outside the shared drain budget.
     pub(crate) lightmap_uncharged_bytes: u64,
+    /// A lightmap repack plan was out on the planning worker after the
+    /// frame's drain, not yet landed.
+    pub(crate) lightmap_plan_in_flight: bool,
+    /// On the frame a repack plan landed, the frames from its request to its
+    /// landing; 0 on every other frame.
+    pub(crate) lightmap_plan_frames: u64,
     /// Lightmap blocks the frame drew while not installed; `null` when the
     /// level's lightmap does not stream.
     pub(crate) lightmap_late_block_frames: Option<u32>,
@@ -200,6 +206,13 @@ impl RowDrain {
             lightmap_uncharged_bytes: after
                 .lightmap_waiter_bytes
                 .saturating_sub(before.lightmap_waiter_bytes),
+            lightmap_plan_in_flight: after.lightmap_plan_in_flight_drains
+                > before.lightmap_plan_in_flight_drains,
+            lightmap_plan_frames: if after.lightmap_plans_landed > before.lightmap_plans_landed {
+                after.lightmap_last_plan_drains
+            } else {
+                0
+            },
             lightmap_late_block_frames: late.0,
             sh_late_cluster_frames: late.1,
         }

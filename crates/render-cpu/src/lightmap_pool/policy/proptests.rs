@@ -136,7 +136,7 @@ fn run(extents: Vec<(u32, u32)>, layers: u32, steps: Vec<Step>) {
             })
             .collect();
         let resident_before: Vec<bool> = (0..BLOCKS as u32).map(|b| model.is_resident(b)).collect();
-        let retiring_before = model.pool(POOL).retiring();
+        let retiring_before = model.retiring(POOL);
         let allocations_before = model.pool(POOL).texture_allocations();
 
         model.plan_drain(DrainRequest {
@@ -204,7 +204,7 @@ fn run(extents: Vec<(u32, u32)>, layers: u32, steps: Vec<Step>) {
 
         if step.abort {
             model.abort_drain();
-            assert_eq!(model.pool(POOL).retiring(), retiring_before);
+            assert_eq!(model.retiring(POOL), retiring_before);
             assert_eq!(model.pool(POOL).texture_allocations(), allocations_before);
             gpu.assert_matches(&model);
             continue;

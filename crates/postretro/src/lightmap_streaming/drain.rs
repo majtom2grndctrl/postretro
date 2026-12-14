@@ -360,9 +360,9 @@ impl LightmapResidencyController {
         if !self.drain_outstanding {
             return invalid("an outcome arrived with no batch outstanding".into());
         }
-        if self.held && !outcome.evicted.is_empty() {
-            return invalid("a held drain evicted a block: it carried no target".into());
-        }
+        // A held drain carried no target, but it may land the repack plan the
+        // hold waited on, whose band drop evicts: only band or untargeted
+        // blocks, which the checks below hold every eviction to.
         let scratch = &mut self.outcome_scratch;
         scratch.clear();
         scratch.extend(outcome.installed.iter().chain(&outcome.failed));

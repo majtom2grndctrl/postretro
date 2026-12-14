@@ -61,6 +61,9 @@ macro_rules! pool_suites {
             mod tests {
                 include!("tests.rs");
             }
+            mod worker_plan_tests {
+                include!("worker_plan_tests.rs");
+            }
             mod whole_demand_tests {
                 include!("whole_demand_tests.rs");
             }

@@ -44,6 +44,7 @@ mod repack_and_growth;
 mod spread;
 mod two_pools;
 mod upload_order;
+mod worker_plan;
 
 const TAG: [u8; 32] = [7; 32];
 
@@ -155,7 +156,7 @@ fn level_resources(
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
     });
-    LightmapResources::new(
+    let mut resources = LightmapResources::new(
         &ctx.device,
         &ctx.queue,
         Some(&fixture.index),
@@ -177,7 +178,12 @@ fn level_resources(
             },
         ),
         floor,
-    )
+    );
+    // These proofs execute a chain in the drain that plans it.
+    if let Some(stream) = resources.stream.as_mut() {
+        stream.model.plan_in_drain();
+    }
+    resources
 }
 
 /// A streamed `LightmapResources` over `fixture`, each pool at `layers`.
@@ -251,8 +257,11 @@ impl Stream {
         max_layers: u32,
     ) -> Option<Self> {
         let ctx = bc_gpu_or_skip(test)?;
-        let state =
+        let mut state =
             LightmapStreamState::new(&ctx.device, &plan(&ctx, &fixture, layers, max_layers), 0);
+        // These proofs execute a chain in the drain that plans it; the
+        // worker's own proofs (`worker_plan`) switch it back on.
+        state.model.plan_in_drain();
         let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         Some(Self {
             ctx,

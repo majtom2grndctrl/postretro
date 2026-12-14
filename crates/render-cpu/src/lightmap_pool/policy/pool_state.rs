@@ -57,9 +57,25 @@ pub struct PoolState {
     /// Usable layers the device can hold beside the spare. Growth never
     /// plans past it; a pair that would need it is deferred.
     pub(super) max_layers: u32,
-    pub(super) retiring: bool,
     pub(super) texture_allocations: u32,
 }
+
+// A pool is never copied on the frame thread: a plan request lends it to the
+// planning worker by reference count, and only the worker builds a scratch
+// pool from it (`worker_copy`).
+const _: () = {
+    trait NotClone<Marker> {
+        fn check() {}
+    }
+    impl<T: ?Sized> NotClone<()> for T {}
+    struct IsClone;
+    impl<T: Clone> NotClone<IsClone> for T {}
+    // Ambiguous, so a compile error, once `PoolState: Clone`.
+    #[allow(dead_code)]
+    fn assert_pool_state_is_not_clone() {
+        <PoolState as NotClone<_>>::check();
+    }
+};
 
 impl PoolState {
     /// `None` for a zero-sized item or one larger than an `edge`² layer.
@@ -103,7 +119,6 @@ impl PoolState {
             layers,
             all_resident_layers,
             max_layers,
-            retiring: false,
             texture_allocations: u32::from(all_resident_layers > 0),
         })
     }
@@ -129,9 +144,53 @@ impl PoolState {
         self.texture_allocations
     }
 
-    /// Whether a grown-out generation still awaits submitted-work-done.
-    pub fn retiring(&self) -> bool {
-        self.retiring
+    /// The planning worker's own copy of this pool, to run a chain on. Only
+    /// the worker calls it: the frame thread never copies a pool.
+    pub(super) fn worker_copy(&self) -> Self {
+        #[cfg(test)]
+        super::worker_chain::count_pool_copy();
+        Self {
+            kind: self.kind,
+            edge: self.edge,
+            alignment: self.alignment,
+            extents: self.extents.clone(),
+            items: self.items.clone(),
+            slots: self.slots.clone(),
+            resident: self.resident.clone(),
+            resident_pos: self.resident_pos.clone(),
+            allocator: self.allocator.clone(),
+            used_texels: self.used_texels.clone(),
+            room: self.room.worker_copy(),
+            layers: self.layers,
+            all_resident_layers: self.all_resident_layers,
+            max_layers: self.max_layers,
+            texture_allocations: self.texture_allocations,
+        }
+    }
+
+    /// This pool with nothing placed and no room held: what freeing every
+    /// placement and returning all room leaves. Layers, generation and
+    /// compaction gate stand. For a from-empty reset while a request still
+    /// reads this pool, which the frame thread then lets go unwritten.
+    pub(super) fn emptied(&self) -> Self {
+        let count = self.slots.len();
+        Self {
+            kind: self.kind,
+            edge: self.edge,
+            alignment: self.alignment,
+            extents: self.extents.clone(),
+            items: self.items.clone(),
+            slots: vec![None; count],
+            resident: Vec::new(),
+            resident_pos: vec![NOT_RESIDENT; count],
+            allocator: self.allocator.emptied(),
+            used_texels: Vec::new(),
+            room: self.room.emptied(),
+            layers: self.layers,
+            all_resident_layers: self.all_resident_layers,
+            max_layers: self.max_layers,
+            texture_allocations: self.texture_allocations,
+        }
     }
 
     /// Layers holding at least one item: one past the highest non-empty.
@@ -257,13 +316,13 @@ impl PoolState {
             .sum()
     }
 
-    pub(super) fn report(&self, repacked: bool, grew: bool) -> PoolReport {
+    pub(super) fn report(&self, repacked: bool, grew: bool, retiring: bool) -> PoolReport {
         PoolReport {
             layers: self.layers,
             band_headroom_texels: self.band_headroom_texels(),
             repacked,
             grew,
-            retiring: self.retiring,
+            retiring,
         }
     }
 

@@ -62,6 +62,17 @@ impl Renderer {
         drained.map(|(outcome, _)| outcome)
     }
 
+    /// Wait for the installed level's lightmap repack chain, if one is out on
+    /// its planning worker, so the next drain may land it. Only the
+    /// synchronous preload and test harnesses call this: no frame waits on
+    /// the worker. Returns whether a chain came in.
+    pub fn settle_lightmap_plan(&mut self) -> bool {
+        self.full
+            .as_mut()
+            .and_then(|full| full.level.as_mut())
+            .is_some_and(|level| level.lightmap_resources.settle_stream_plan())
+    }
+
     /// Counters of the installed level's streamed lightmap pool, `None` when
     /// the level does not stream its blocks.
     pub fn lightmap_stream_counters(&self) -> Option<LightmapStreamCounters> {

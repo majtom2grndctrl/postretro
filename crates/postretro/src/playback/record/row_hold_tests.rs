@@ -41,3 +41,34 @@ fn a_row_carries_its_frames_hold_delta_and_uncharged_bytes() {
     assert_eq!(json["lightmap_post_hold_delta"], 3);
     assert_eq!(json["lightmap_uncharged_bytes"], 4_096);
 }
+
+// A row says whether a repack plan was out on the planning worker after its
+// frame's drain, and on the frame one landed, how many frames it took.
+#[test]
+fn a_row_carries_its_frames_plan_in_flight_and_plan_frames() {
+    let before = PlaybackDrainCounters {
+        lightmap_plan_in_flight_drains: 2,
+        lightmap_plans_landed: 1,
+        lightmap_last_plan_drains: 2,
+        ..PlaybackDrainCounters::default()
+    };
+    let out = PlaybackDrainCounters {
+        lightmap_plan_in_flight_drains: 3,
+        ..before
+    };
+    let row = RowDrain::new(DrainAdmission::default(), before, out, (None, None));
+    assert!(row.lightmap_plan_in_flight);
+    assert_eq!(row.lightmap_plan_frames, 0, "nothing landed this frame");
+
+    let landed = PlaybackDrainCounters {
+        lightmap_plans_landed: 2,
+        lightmap_last_plan_drains: 3,
+        ..out
+    };
+    let row = RowDrain::new(DrainAdmission::default(), out, landed, (None, None));
+    assert!(!row.lightmap_plan_in_flight, "the plan landed");
+    assert_eq!(row.lightmap_plan_frames, 3);
+    let json = serde_json::to_value(row).unwrap();
+    assert_eq!(json["lightmap_plan_in_flight"], false);
+    assert_eq!(json["lightmap_plan_frames"], 3);
+}

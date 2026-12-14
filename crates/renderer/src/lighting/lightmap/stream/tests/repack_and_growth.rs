@@ -146,7 +146,7 @@ fn growth_keeps_every_block_on_its_own_texels_and_retires_the_old_set_until_work
         .retiring_pool(PoolKind::Lightmap)
         .expect("still retiring");
     assert!(!retiring.is_complete());
-    assert!(stream.state.model().pool(PoolKind::Lightmap).retiring());
+    assert!(stream.state.model().retiring(PoolKind::Lightmap));
 
     // Sampling polls the device to completion; the next drain releases it.
     stream.assert_samples_own_texels();
@@ -164,7 +164,7 @@ fn growth_keeps_every_block_on_its_own_texels_and_retires_the_old_set_until_work
         "a retry installs in the new set"
     );
     assert!(stream.state.retiring_pool(PoolKind::Lightmap).is_none());
-    assert!(!stream.state.model().pool(PoolKind::Lightmap).retiring());
+    assert!(!stream.state.model().retiring(PoolKind::Lightmap));
     assert_eq!(stream.state.counters().retiring_pool_bytes.total(), 0);
     stream.assert_samples_own_texels();
 }
@@ -191,7 +191,7 @@ fn assert_block_1_defers_past_the_device_limit(mut stream: Stream, pool: &str) {
     );
     assert_eq!(counters.pool_texture_sets, PerPool::both(1));
     assert_eq!(stream.state.model().pool(PoolKind::Lightmap).layers(), 1);
-    assert!(!stream.state.model().pool(PoolKind::Lightmap).retiring());
+    assert!(!stream.state.model().retiring(PoolKind::Lightmap));
     assert!(!stream.state.model().is_resident(1));
     assert_eq!(stream.table(), table);
     stream.assert_samples_own_texels();

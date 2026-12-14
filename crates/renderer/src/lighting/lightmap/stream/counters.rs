@@ -75,6 +75,20 @@ pub struct LightmapStreamCounters {
     /// payload bytes.
     pub waiter_pairs: u64,
     pub waiter_bytes: u64,
+    /// Repack chains asked of the planning worker, landed, and dropped by a
+    /// reset before landing.
+    pub plans_requested: u64,
+    pub plans_landed: u64,
+    pub plans_dropped: u64,
+    /// Drains after which a chain was asked for and not yet landed.
+    pub plan_in_flight_drains: u64,
+    /// Drains from the last landed chain's request to its landing.
+    pub last_plan_drains: u64,
+    /// Chains that landed past the fixed landing count of a harness.
+    pub plan_overruns: u64,
+    /// Level holds that ran past the hold ceiling, each counted once; the
+    /// hold itself runs on.
+    pub long_holds: u64,
 }
 
 impl LightmapStreamCounters {

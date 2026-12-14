@@ -25,6 +25,13 @@ pub struct PlaybackDrainCounters {
     /// Payload bytes of lightmap pairs that waited a hold and rode a later
     /// batch uncharged.
     pub lightmap_waiter_bytes: u64,
+    /// Lightmap drains after which a repack chain was out on the planning
+    /// worker, not yet landed.
+    pub lightmap_plan_in_flight_drains: u64,
+    /// Repack chains landed, and the drains the last one took from its
+    /// request to its landing.
+    pub lightmap_plans_landed: u64,
+    pub lightmap_last_plan_drains: u64,
 }
 
 /// One lightmap-family pool's cumulative repack and growth work, read from
@@ -94,6 +101,9 @@ impl PlaybackDrainCounters {
             lightmap_held_drains: counters.held_drains,
             lightmap_post_hold_target_deltas: counters.post_hold_target_deltas,
             lightmap_waiter_bytes: counters.waiter_bytes,
+            lightmap_plan_in_flight_drains: counters.plan_in_flight_drains,
+            lightmap_plans_landed: counters.plans_landed,
+            lightmap_last_plan_drains: counters.last_plan_drains,
         }
     }
 

@@ -158,10 +158,7 @@ impl LightmapPoolModel {
     /// full walk per such pair on every drain, since its deferred pairs come
     /// back ready.
     pub(super) fn place_with_growth(&mut self, list: &[u32]) {
-        let retiring = PerPool {
-            lightmap: self.pools.lightmap.retiring,
-            mask: self.pools.mask.retiring,
-        };
+        let retiring = self.retiring;
         let start_layers = PerPool {
             lightmap: self.pools.lightmap.layers,
             mask: self.pools.mask.layers,
@@ -172,6 +169,9 @@ impl LightmapPoolModel {
         limited.lightmap.clear();
         limited.mask.clear();
         for &block in list {
+            if self.cancelled() {
+                break;
+            }
             if self.past_device_limit(block, &limited) {
                 let checkpoint = self.journal.len();
                 if self.seat_halves(block, None).any() {

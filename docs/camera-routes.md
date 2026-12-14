@@ -157,6 +157,8 @@ It then holds one row per held or flown frame. Each row has:
 - `lightmap_held`: whether the lightmap pools were holding still that frame while a rearrangement spread its copies over several frames. No lightmap block installs or leaves while they hold.
 - `lightmap_post_hold_delta`: on the first frame after a hold, how many lightmap block changes had waited for it to end
 - `lightmap_uncharged_bytes`: bytes of lightmap blocks that waited out a hold and installed that frame without counting against the drain cap
+- `lightmap_plan_in_flight`: whether a lightmap rearrangement was still being worked out in the background at the end of that frame. The pools hold still meanwhile.
+- `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many frames it took from being asked for; 0 on every other frame
 - how many lightmap blocks and probe clusters the frame drew before they were ready
 
 Some rows are marked, and they stay in the report:

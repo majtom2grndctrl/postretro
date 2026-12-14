@@ -94,7 +94,13 @@ impl LightmapPoolModel {
         c: &mut CompactionScratch,
     ) -> Option<CopyOrderStats> {
         let copies_from = self.plan.pools[kind].copies.len();
+        if self.cancelled() {
+            return None;
+        }
         self.sort_demand(kind, pending, c);
+        if self.cancelled() {
+            return None;
+        }
         let mut layout = self.try_layout(kind, RepackScope::WholeDemand, c);
         if matches!(layout, Layout::Planned(_)) {
             return self.commit_layout(kind, layout, c, copies_from);
@@ -157,6 +163,9 @@ impl LightmapPoolModel {
     ) -> Layout {
         let band_may_stay = !c.band.is_empty();
         for keep_band in [band_may_stay, false] {
+            if self.cancelled() {
+                return Layout::DoesNotPack;
+            }
             let band: &[u32] = if keep_band { &c.band } else { &[] };
             let packed = match scope {
                 RepackScope::WholeDemand => {
@@ -166,7 +175,7 @@ impl LightmapPoolModel {
                     self.pack_target(kind, &c.keep, &c.waiting, band, &mut c.target)
                 }
             };
-            if !packed {
+            if !packed || self.cancelled() {
                 return Layout::DoesNotPack;
             }
             if let Some(stats) = self.plan_target_copies(kind, c) {

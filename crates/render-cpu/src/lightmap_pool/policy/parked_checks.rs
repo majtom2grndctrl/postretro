@@ -165,7 +165,7 @@ impl LightmapPoolModel {
                 allocator: state.allocator.clone(),
                 resident,
                 layers: state.layers,
-                retiring: state.retiring,
+                retiring: self.retiring[kind],
                 texture_allocations: state.texture_allocations,
                 compaction_spent: state.room.compaction_spent,
             }

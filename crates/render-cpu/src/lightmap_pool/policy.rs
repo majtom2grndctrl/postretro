@@ -12,7 +12,10 @@ mod plan;
 mod pool_state;
 mod repack;
 mod reservation;
+mod shared;
 mod spread;
+mod worker_chain;
+mod worker_plan;
 
 use postretro_level_format::lightmap_pool::{
     BlockMasks, PerPool, PlanePresence, PoolDemand, PoolKind, mask_item,
@@ -31,7 +34,9 @@ pub use plan::{
 };
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
+use shared::Shared;
 pub use spread::REPACK_COPIES_PER_DRAIN;
+pub use worker_plan::{PlanCancel, PlanCounts, PlanRequest, PlannedChain, RetiredPlanState};
 
 /// One drain's inputs, as the controller's `LightmapDrainBatch` carries them,
 /// minus payload bytes. The caller validates the batch
@@ -95,6 +100,10 @@ struct Scratch {
     /// spread: the try's pairs wait for the next drain's chain, which plans
     /// over the waiters' texels, and are no jam.
     chain_waits: bool,
+    /// The drain's repack copies pass the bound and spread from it.
+    spread_due: bool,
+    /// The drain landed the planning worker's chain.
+    landing: bool,
     /// Items of one pool without room, while reservation runs.
     unseated: Vec<u32>,
     /// Resident band blocks, nearest lead first; eviction pops the farthest.
@@ -132,9 +141,14 @@ struct Scratch {
 /// [`abort_drain`](Self::abort_drain) the whole drain.
 #[derive(Debug)]
 pub struct LightmapPoolModel {
-    demand: PoolDemand,
-    targets: Vec<Option<Target>>,
-    pools: PerPool<PoolState>,
+    demand: Shared<PoolDemand>,
+    targets: Shared<Vec<Option<Target>>>,
+    pools: Shared<PerPool<PoolState>>,
+    /// Per pool, whether a grown-out generation still awaits its submitted
+    /// work. The frame thread's alone: a request carries its value.
+    retiring: PerPool<bool>,
+    /// The chain asked of, out on, or back from the planning worker.
+    plan_state: worker_plan::PlanState,
     #[cfg(test)]
     growth_sizing: growth::GrowthSizing,
     /// Repack as the pool did before compaction, so a test can show what
@@ -193,10 +207,25 @@ impl LightmapPoolModel {
     ) -> Option<Self> {
         let pools = pool_state::new_pools(&demand, edge, first_generation, max_layers)?;
         let count = demand.block_count();
-        Some(Self {
+        Some(Self::from_parts(
+            Shared::new(demand),
+            Shared::new(vec![None; count]),
+            Shared::new(pools),
+        ))
+    }
+
+    fn from_parts(
+        demand: Shared<PoolDemand>,
+        targets: Shared<Vec<Option<Target>>>,
+        pools: Shared<PerPool<PoolState>>,
+    ) -> Self {
+        let count = demand.block_count();
+        Self {
             demand,
-            targets: vec![None; count],
+            targets,
             pools,
+            retiring: PerPool::default(),
+            plan_state: worker_plan::PlanState::default(),
             #[cfg(test)]
             growth_sizing: growth::GrowthSizing::default(),
             #[cfg(test)]
@@ -217,7 +246,7 @@ impl LightmapPoolModel {
             plan: DrainPlan::default(),
             #[cfg(test)]
             demand_passes: 0,
-        })
+        }
     }
 
     /// One pool's shape: layers, spare, generation and retirement.
@@ -228,7 +257,12 @@ impl LightmapPoolModel {
     /// The GPU layer reports a pool's retiring generation's submitted work
     /// done and drops it. That pool may grow again from the next drain.
     pub fn release_retirement(&mut self, kind: PoolKind) {
-        self.pools[kind].retiring = false;
+        self.retiring[kind] = false;
+    }
+
+    /// Whether kind's grown-out generation still awaits submitted-work-done.
+    pub fn retiring(&self, kind: PoolKind) -> bool {
+        self.retiring[kind]
     }
 
     pub fn block_count(&self) -> u32 {
@@ -378,8 +412,12 @@ impl LightmapPoolModel {
 
     fn report(&self, repacked: PerPool<bool>, grew: PerPool<bool>) -> LightmapPoolReport {
         PerPool {
-            lightmap: self.pools.lightmap.report(repacked.lightmap, grew.lightmap),
-            mask: self.pools.mask.report(repacked.mask, grew.mask),
+            lightmap: (self.pools.lightmap).report(
+                repacked.lightmap,
+                grew.lightmap,
+                self.retiring.lightmap,
+            ),
+            mask: (self.pools.mask).report(repacked.mask, grew.mask, self.retiring.mask),
         }
     }
 
@@ -440,3 +478,5 @@ mod pair_tests;
 mod parked_checks;
 #[cfg(test)]
 mod per_pool_tests;
+#[cfg(test)]
+mod worker_pair_tests;

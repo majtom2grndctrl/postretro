@@ -27,6 +27,12 @@ impl LightmapPoolModel {
         self.plan_batch_inner(batch, true)
     }
 
+    /// [`plan_drain`](Self::plan_drain) for a new generation's first drain.
+    #[cfg(test)]
+    pub(super) fn plan_drain_from_empty(&mut self, request: DrainRequest<'_>) -> &DrainPlan {
+        self.plan_drain_inner(request, true)
+    }
+
     fn plan_batch_inner(&mut self, batch: &LightmapDrainBatch, from_empty: bool) -> &DrainPlan {
         let mut ready = std::mem::take(&mut self.scratch.ready);
         ready.clear();
@@ -84,6 +90,7 @@ impl LightmapPoolModel {
     fn plan_drain_inner(&mut self, request: DrainRequest<'_>, from_empty: bool) -> &DrainPlan {
         self.drain += 1;
         self.journal.clear();
+        self.settle_plan_state();
         self.clear_parked_compactions();
         self.clear_ended_spread();
         self.touched.clear();
@@ -92,15 +99,22 @@ impl LightmapPoolModel {
         self.scratch.demand_changed = false;
         self.scratch.holding = false;
         self.scratch.chain_waits = false;
+        self.scratch.spread_due = false;
+        self.scratch.landing = false;
 
         if from_empty {
+            // A new generation's reset drops any chain asked for: the worker
+            // stops at its next cancel check, and nothing here waits on it.
+            if self.plan_out() {
+                self.drop_plan();
+            }
             // A new generation's reset ends a spreading repack: it frees
             // every block, so no copy has anything left to move.
             if self.repack_spreading() {
                 self.abandon_spread();
             }
             self.forget_residency();
-        } else if self.repack_spreading() {
+        } else if self.level_held() {
             self.plan_held_drain(request);
             return &self.plan;
         }
@@ -229,6 +243,26 @@ impl LightmapPoolModel {
             // the pool until this plan executes.
             let short = self.scratch.short;
             self.rollback_to(checkpoint);
+            if self.plan_state.off_thread && !self.pairs_failed_last_drain(&list) {
+                // The chain runs on the planning worker, over the pools as
+                // this drain leaves them: seated waiters' texels upload with
+                // this drain, before any copy the chain plans. Every pair
+                // waits, held, for it. A pool gated at the device limit gets
+                // no chain; with every short pool gated, the pairs defer
+                // unheld, and the next drain reads them as a jam.
+                let short = PerPool {
+                    lightmap: short.lightmap || !self.seats_alone(PoolKind::Lightmap, &list),
+                    mask: short.mask || !self.seats_alone(PoolKind::Mask, &list),
+                };
+                let asked = self.ungated(short);
+                if asked.any() {
+                    self.request_chain(&list, asked);
+                    self.scratch.holding = true;
+                }
+                self.plan.deferred.extend_from_slice(&list);
+                self.scratch.never_refused = list;
+                return;
+            }
             if !self.scratch.seated_waiters.is_empty() {
                 // The waiters' texels land with this drain's uploads, after
                 // its copies: a repack now would move blocks from seats that
@@ -256,6 +290,7 @@ impl LightmapPoolModel {
                 // nothing else reaches a pool until it ends: every pair
                 // waits, its room held where the repack seated it.
                 self.scratch.holding = true;
+                self.scratch.spread_due = true;
                 self.plan.deferred.extend_from_slice(&list);
                 self.scratch.never_refused = list;
                 return;
@@ -297,7 +332,7 @@ impl LightmapPoolModel {
     /// the drain's pairs still repack rather than grow. Each pool repacks on
     /// its own items alone: `list`'s items take reserved room, and the pairs
     /// land whole once every pool has had its turn.
-    fn repack_for(&mut self, kind: PoolKind, list: &[u32]) -> Option<RepackKind> {
+    pub(super) fn repack_for(&mut self, kind: PoolKind, list: &[u32]) -> Option<RepackKind> {
         let mut pending = std::mem::take(&mut self.scratch.repack_pending);
         pending.clear();
         for &block in list {
@@ -382,14 +417,15 @@ impl LightmapPoolModel {
         }
         for kind in PoolKind::ALL {
             // A compaction already planned its copies, before it could commit.
-            if self.plan.pools[kind].repack == Some(RepackKind::Downward) {
+            // A landed chain's copies came scheduled from the worker.
+            if self.plan.pools[kind].repack == Some(RepackKind::Downward) && !self.scratch.landing {
                 self.schedule_repack_copies(kind);
             }
             let plan = &mut self.plan.pools[kind];
             plan.room_reserved.sort_unstable();
             plan.room_returned.sort_unstable();
         }
-        if self.scratch.holding && self.spread.is_none() {
+        if self.scratch.spread_due {
             self.begin_spread();
         }
         self.rebuild_table_writes();

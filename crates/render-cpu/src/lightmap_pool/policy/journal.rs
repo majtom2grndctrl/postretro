@@ -108,6 +108,13 @@ pub(super) enum JournalOp {
     },
     /// A from-empty reset ended the spread before its last slice.
     AbandonSpread,
+    /// A from-empty reset swapped in emptied pools, a request still reading
+    /// the ones it replaced.
+    SwapPools,
+    /// The drain asked the planning worker for a chain.
+    RequestPlan,
+    /// The drain applied the worker's chain.
+    LandPlan,
 }
 
 /// A block's state when the drain first touched it, so the plan's outputs
@@ -200,6 +207,7 @@ impl LightmapPoolModel {
             return;
         }
         self.journal.push(JournalOp::Target { block, previous });
+        self.account_demand(block, previous, target, true);
         self.targets[block as usize] = target;
         let never_refused = |t: Option<Target>| t.is_some_and(|t| !t.is_band());
         if never_refused(previous) != never_refused(target) {
@@ -253,6 +261,25 @@ impl LightmapPoolModel {
     /// counts as never held: the new controller has heard of none, so what
     /// this drain seats again it reports as new.
     pub(super) fn forget_residency(&mut self) {
+        if self.pools.is_lent() {
+            // A dropped request's worker may still read these pools: the
+            // frame thread lets go of them unwritten, emptied ones in their
+            // place, and waits on nothing.
+            for at in 0..self.pools.lightmap.resident.len() {
+                let block = self.pools.lightmap.resident[at];
+                self.touch(block);
+                let touched = &mut self.touched[self.touch_index[block as usize] as usize];
+                touched.reason = Some(EvictionReason::Untargeted);
+                touched.forgotten = true;
+            }
+            let emptied = PerPool {
+                lightmap: self.pools.lightmap.emptied(),
+                mask: self.pools.mask.emptied(),
+            };
+            let lent = self.pools.replace(emptied);
+            self.plan_state.swapped_out = Some(lent);
+            self.journal.push(JournalOp::SwapPools);
+        }
         while let Some(&block) = self.pools.lightmap.resident.last() {
             self.release(block, EvictionReason::Untargeted);
             self.touched[self.touch_index[block as usize] as usize].forgotten = true;
@@ -271,7 +298,7 @@ impl LightmapPoolModel {
             kind,
             previous_layers,
         });
-        self.pools[kind].retiring = true;
+        self.retiring[kind] = true;
         self.pools[kind].texture_allocations += 1;
         self.set_compaction_spent(kind, false);
     }
@@ -286,7 +313,11 @@ impl LightmapPoolModel {
 
     fn undo(&mut self, op: JournalOp) {
         match op {
-            JournalOp::Target { block, previous } => self.targets[block as usize] = previous,
+            JournalOp::Target { block, previous } => {
+                let current = self.targets[block as usize];
+                self.account_demand(block, current, previous, false);
+                self.targets[block as usize] = previous;
+            }
             JournalOp::Place { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
                 let placed = pool.detach(item);
@@ -308,8 +339,8 @@ impl LightmapPoolModel {
             } => {
                 let pool = &mut self.pools[kind];
                 pool.layers = previous_layers;
-                pool.retiring = false;
                 pool.texture_allocations -= 1;
+                self.retiring[kind] = false;
                 self.plan.pools[kind].growth = None;
             }
             JournalOp::Reserve { kind, item, slot } => {
@@ -354,6 +385,16 @@ impl LightmapPoolModel {
             JournalOp::BeginSpread => self.spread = None,
             JournalOp::SpreadSlice { previous } => self.rewind_spread(previous),
             JournalOp::AbandonSpread => self.resume_spread(),
+            JournalOp::SwapPools => {
+                let lent = self
+                    .plan_state
+                    .swapped_out
+                    .take()
+                    .expect("a swap keeps the pools it replaced through its drain");
+                self.pools.restore(lent);
+            }
+            JournalOp::RequestPlan => self.withdraw_request(),
+            JournalOp::LandPlan => self.unland_plan(),
         }
     }
 

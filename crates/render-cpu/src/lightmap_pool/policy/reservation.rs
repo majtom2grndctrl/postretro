@@ -49,6 +49,24 @@ impl DemandRoom {
         }
     }
 
+    /// The planning worker's copy, for its scratch pool.
+    pub(super) fn worker_copy(&self) -> Self {
+        Self {
+            held: self.held.clone(),
+            held_texels: self.held_texels.clone(),
+            compaction_spent: self.compaction_spent,
+        }
+    }
+
+    /// No room held; the compaction gate stands.
+    pub(super) fn emptied(&self) -> Self {
+        Self {
+            held: vec![None; self.held.len()],
+            held_texels: Vec::new(),
+            compaction_spent: self.compaction_spent,
+        }
+    }
+
     pub(super) fn slot(&self, item: u32) -> Option<Slot> {
         self.held[item as usize]
     }

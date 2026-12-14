@@ -10,6 +10,8 @@ mod execute;
 mod install_cost_measurement;
 #[cfg(test)]
 mod install_timing_measurement;
+mod plan_worker;
+mod planning;
 mod pool_rows;
 #[cfg(test)]
 mod tests;
@@ -27,6 +29,8 @@ use postretro_render_cpu::lightmap_pool::{
 };
 
 pub use counters::LightmapStreamCounters;
+use plan_worker::PlanWorker;
+pub(crate) use planning::PlanLanding;
 use pool_rows::PoolPeaks;
 use textures::{PoolGeneration, PoolTextures};
 
@@ -137,6 +141,17 @@ pub(crate) struct LightmapStreamState {
     /// The last drain ended a level hold: the next batch carries the delta
     /// withheld during it.
     post_hold_due: bool,
+    /// The level's planning worker, and when its chains land.
+    planner: PlanWorker,
+    landing: PlanLanding,
+    /// The worker's result for the request out, held until the landing
+    /// policy offers it.
+    waiting_chain: Option<postretro_render_cpu::lightmap_pool::PlannedChain>,
+    /// `counters.drains` after the drain that asked for the chain out.
+    plan_requested_at: u64,
+    /// `counters.drains` after the drain that began the level's hold, while
+    /// it lasts.
+    hold_began_at: Option<u64>,
     /// The next execution fails after recording its plan and before
     /// submitting it, as a staging failure would.
     #[cfg(test)]
@@ -157,13 +172,15 @@ impl LightmapStreamState {
         // otherwise. `with_layer_limit` fails only when that placement does,
         // or a mask plane misses a layer, which its all-resident pack of each
         // plane at its own extent refused first.
-        let model = LightmapPoolModel::with_layer_limit(
+        let mut model = LightmapPoolModel::with_layer_limit(
             plan.demand.clone(),
             LIGHTMAP_POOL_LAYER_EDGE,
             plan.first_generation_layers,
             plan.max_array_layers.saturating_sub(1),
         )
         .expect("plan_streaming_pool checked that every block fits a pool layer");
+        // Repack and growth chains run on the level's planning worker.
+        model.plan_off_thread();
         let format = PoolFormat::from_header(&plan.header);
         let pools = PerPool::from_fn(|kind| {
             let pool = model.pool(kind);
@@ -227,6 +244,11 @@ impl LightmapStreamState {
             counters,
             device_limit_warned: PerPool::both(false),
             post_hold_due: false,
+            planner: PlanWorker::spawn(),
+            landing: PlanLanding::FirstReady,
+            waiting_chain: None,
+            plan_requested_at: 0,
+            hold_began_at: None,
             #[cfg(test)]
             fail_next_execute: false,
         }
@@ -332,12 +354,13 @@ impl LightmapStreamState {
                 self.counters.retiring_pool_bytes[kind] = 0;
                 effects.meter_changed = true;
             }
-            debug_assert_eq!(
-                self.model.pool(kind).retiring(),
-                generation.retiring.is_some()
-            );
+            debug_assert_eq!(self.model.retiring(kind), generation.retiring.is_some());
         }
 
+        // A chain the worker returned lands in this drain, as the landing
+        // policy allows. Nothing here waits on the worker.
+        self.offer_plan_results();
+        let plans_before = self.model.plan_counts();
         let started = std::time::Instant::now();
         let was_held = self.model.level_held();
         if from_empty {
@@ -355,6 +378,8 @@ impl LightmapStreamState {
         };
         self.generation = batch.generation;
         self.record_drain(executed, started, &mut effects);
+        // The drain submitted: its request goes out now, never before.
+        self.hand_out_plan(plans_before);
         self.record_hold(&batch, was_held && !from_empty);
         self.observe_pool_high_water();
         self.warn_device_limit_once();

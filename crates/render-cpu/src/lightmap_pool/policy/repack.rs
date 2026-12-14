@@ -103,6 +103,10 @@ impl LightmapPoolModel {
             self.release_item(kind, item, EvictionReason::Pressure);
         }
         let fits = keep.iter().all(|entry| {
+            // A dropped request's worker stops here, an item at a time.
+            if self.cancelled() {
+                return false;
+            }
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(entry.item);
             let bound = Some(entry.bound as usize);

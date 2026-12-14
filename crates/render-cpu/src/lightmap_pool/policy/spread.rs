@@ -220,12 +220,15 @@ impl LightmapPoolModel {
     /// they do, the controller sends no target and no pair (the drain
     /// contract): a batch that carries either is refused before planning,
     /// unless it opens a new generation, whose reset ends the repack.
+    ///
+    /// A chain asked of the planning worker holds the level too, from the
+    /// drain that asks for it until it lands, and then through its spread.
     pub fn level_held(&self) -> bool {
-        self.repack_spreading()
+        self.repack_spreading() || self.plan_out()
     }
 
-    /// A drain while a repack spreads: the next slice applies, and nothing
-    /// else. The request carries nothing: a target or a pair reaching a held
+    /// A drain while the level holds: the worker's chain lands if it was
+    /// offered, or the next slice of a spread applies, and nothing else. The request carries nothing: a target or a pair reaching a held
     /// level breaks the drain contract, which the caller checks first
     /// ([`level_held`](Self::level_held)). Walks only the slice.
     pub(super) fn plan_held_drain(&mut self, request: DrainRequest<'_>) {
@@ -234,11 +237,22 @@ impl LightmapPoolModel {
             "a target or pair reached a held level: the controller sends neither while a \
              repack spreads"
         );
-        self.scratch.holding = true;
         self.scratch.never_refused.clear();
         self.scratch.band_ready.clear();
         self.scratch.seated_waiters.clear();
-        self.apply_spread_slice();
+        if self.plan_offered() {
+            // The worker's chain lands; past the bound, its copies spread
+            // from this drain.
+            let spreads = self.land_chain();
+            self.scratch.landing = true;
+            self.scratch.holding = spreads;
+            self.scratch.spread_due = spreads;
+        } else {
+            self.scratch.holding = true;
+            if self.repack_spreading() {
+                self.apply_spread_slice();
+            }
+        }
         self.finish();
     }
 

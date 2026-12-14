@@ -80,60 +80,62 @@ The automated rows that compare with "a map TrenchBroom saved" need these. Textu
 
 ## AC-to-proof
 
-| AC | Proof | Status |
-|---|---|---|
-| Face verbs 1 — `retexture` on a brush: name only, alignment text kept, counts per old name | `retexture_on_a_brush_changes_only_texture_names` | achievable as stated |
-| Face verbs 2 — `kind:face 'texture:a/*'` vs `'texture:a/*'` | `retexture_kind_face_texture_glob_changes_only_matching_faces` | achievable as stated |
-| Face verbs 3 — `in:hall` members, `region:hall` refuses naming `in:hall` | `retexture_in_region_skips_the_region_brush`, `face_verbs_refuse_region_and_name_in` | achievable as stated |
-| Face verbs 4 — unfound name warns with close matches, writes | `retexture_unfound_texture_warns_and_writes` | achievable as stated |
-| Face verbs 5 — `rename-texture` over a directory, case-aside match, as typed, `--json` per file (RT-3) | `rename_texture_directory_case_aside_json` | achievable as stated |
-| Face verbs 6 — locked region in one map: nothing anywhere; `--force-lock` flags | `rename_texture_lock_refuses_everywhere` | achievable as stated |
-| Face verbs 7 — second map read-only: nothing written (RT-1) | `rename_texture_read_only_refuses_before_any_write` | achievable as stated |
-| Face verbs 8 — folder plus symlink: written once (RT-2) | `rename_texture_dedupes_by_canonical_path` | achievable as stated |
-| Face verbs 9 — second folder refuses a temp file: first written, reported, exit 1 (RT-6) | `rename_texture_io_failure_reports_written_maps` (unix permission test) | achievable as stated |
-| Face verbs 10 — third read-only with no match: exit 0 (RT-4) | `rename_texture_unmatched_read_only_map_is_not_written` | achievable as stated |
-| Face verbs 11 — lost earlier write warns; records only written maps (RT-5) | `rename_texture_lost_write_and_records` | achievable as stated |
-| Face verbs 12 — unfound new name warns once | `rename_texture_unfound_warns_once` | achievable as stated |
-| Face verbs 13 — no match refuses with close matches; equal/`--resolve` exit 2; case-only renames | `rename_texture_argument_refusals` | achievable as stated |
-| Face verbs 14 — `face set` scale/offset; `rotation+=90` Valve turns axes and projection, Standard field only; brush sets every face | `face_set_fields_and_relative_ops` | achievable as stated |
-| Face verbs 15 — ported `testCopyUVCoordSystem` both wrap styles; `face copy` keeps the shared edge's texture coordinates; Standard takes the source's fields; a source of 0 or 2+ faces refuses; `fit 2,1` on 256/64; missing or unreadable refuses (FT-1) (restated, owner 2026-12-13) | `copy_uv_coord_system_matches_trenchbroom` (port), `face_copy_*`, `face_align_fit_*` | achievable |
-| Face verbs 16 — locked face edit refuses; `--force-lock` flags | `face_edit_lock_and_force_lock` | achievable as stated |
-| Face verbs 17 — brush entity plus its brushes: once each (SL-1) | `face_ops_apply_once_per_face` | achievable as stated |
-| Face verbs 18 — `rotation=0` on turned axes, field 0: no byte; `rotation=90` = `+=90` (FS-2) | `face_set_absolute_rotation_from_stored_field` | achievable as stated |
-| Face verbs 19 — `fit` default one repeat | `face_align_fit_defaults_to_one_repeat` | achievable as stated |
-| Face verbs 20 — typed zeros exit 2; `show` reads held 0 as 1 (FS-1) | `zero_scale_arguments_and_held_zero` | achievable as stated |
-| Face verbs 21 — `show` texels per unit and repeats; unfound says so | `show_face_alignment_numbers` | achievable as stated |
-| Face verbs 22 — unreadable PNG: `show` says so; carry warns naming file (FT-2) | `unreadable_png_show_and_carry` | achievable as stated |
-| Default alignment 1 — map rule `2 2` with count; unheld takes project, reports file | `new_face_scale_from_map_then_project` | achievable as stated |
-| Default alignment 2 — tie takes project | `new_face_scale_tie_takes_project` | achievable as stated |
-| Default alignment 3 — `STONE/A` `2.0 2.0` counts, writes `2 2` (DA-2) | `new_face_scale_case_aside_by_value` | achievable as stated |
-| Default alignment 4 — `reset` tally from the map as read (DA-1) | `face_align_reset_tallies_the_map_as_read` | achievable as stated |
-| Default alignment 5 — offset and rotation defaults, Valve and Standard, as TrenchBroom's builder gives | Standard: `createCubeDefaults` ported; Valve: fixture F1 | achievable as stated; needs F1 |
-| Default alignment 6 — outside project and empty defaults write `1 1` built-in; reader refusals exit 1; `set` refuses; `show` runs | `manifest_read_by_every_edit_verb` | achievable as stated |
-| Default alignment 7 — same bytes regardless of the user games folder; grep gate | `default_alignment_ignores_user_games_folder`, `no_tool_path_names_trenchbroom_user_games_folder` | achievable as stated |
-| Default alignment 8 — cut verb's exposed face | `exposed_face_takes_new_face_rule` | achievable as stated |
-| Default alignment 9 — per-field sources, text and `--json` (DA-3) | `new_face_report_names_each_field_source` | achievable as stated |
-| Default alignment 10 — unfound texture carry warns, wraps 1; `move` warns, same bytes | `unfound_texture_carry_and_move_warn` | achievable as stated |
-| Texture lock 1 — Valve projection invariant under quarter, half, mirrors plus translation | `valve_lock_keeps_every_vertex_uv` | achievable as stated |
-| Texture lock 2 — Standard: ported `testAlignmentLock_Paraxial` passes; quarter, half and mirrors give the fields of a TrenchBroom-saved map (restated, owner 2026-12-13) | `paraxial_lock_keeps_cube_uvs` (port); fixture F4 | achievable; needs F4 |
-| Texture lock 3 — Valve rotation field: `testValveRotation` for `face set rotation`, a TrenchBroom-saved map for reset, copy and carry; `face copy` face lines as TrenchBroom saved them (restated, owner 2026-12-13) | `valve_rotate_uv_matches_trenchbroom` (port); fixtures F2, F5 | achievable; needs F2, F5 |
-| Texture lock 4 — pure translation: shipped bytes except the three named departures, which take TrenchBroom's; digest from the new rule (restated, owner 2026-12-13) | `translation_through_the_general_rule_matches_shipped_move` (Valve lines checked against shipped before the swap; `translation-diff.tsv` lists the 343 Standard lines and their cause) | achievable |
-| Texture lock 5 — ported TrenchBroom UV tests give its numbers | `tst_BrushFace` sections listed under *Corrections* | achievable (clarified, *Corrections*) |
-| Linked groups 1 — three instances, quarter and mirror: `face set`, `face align`, `retexture` land; per-vertex UV; still prove | `face_edits_carry_into_turned_and_mirrored_instances` | achievable as stated |
-| Linked groups 2 — one face in two instances shifts once (LK-1) | `relative_face_op_applies_once_across_instances` | achievable as stated |
-| Linked groups 3 — copy with differing rotation takes whole face, flagged (LK-2) | `carry_replaces_a_differing_copy_and_flags_it` | achievable as stated |
-| Linked groups 4 — `rename-texture` turned instance names only; unproved link renames (LK-3, LK-7) | `rename_texture_in_linked_instances_in_place` | achievable as stated |
-| Linked groups 5 — 30° instance: Valve invariant (VX-1); Standard fields as TrenchBroom's saved map | Valve: `valve_carry_at_30_degrees_keeps_uvs`; Standard: fixture F3 | achievable as stated; needs F3 |
-| Linked groups 6 — unproved link refuses naming it | `face_edit_unproved_link_refuses` | achievable as stated |
-| Linked groups 7 — copy in locked region refuses; `--force-lock` flags (LK-4) | `face_edit_copy_in_locked_region` | achievable as stated |
-| Linked groups 8 — `retexture --dry-run` counts three (LK-5) | `retexture_dry_run_counts_carried_faces` | achievable as stated |
-| Linked groups 9 — TrenchBroom-saved quarter and mirror: name only on copies (LK-6) | fixture F2 (retexture before map) | achievable as stated; needs F2 |
-| Linked groups 10 — geometry verb in turned instance refuses | existing `linked_exact` refusal test, re-run | achievable as stated |
-| Surface 1 — guide commands run from a bundle and pass; `--help` lists verbs | `guide_tests` (existing harness), help test | achievable as stated |
-| Surface 2 — guide texture-swap example with `kind:face`, only old-name faces change | guide test assertion | achievable as stated |
-| Surface 3 — grep gate: no compiler, level-format or engine crate calls the reader; no FGD in the diff | `face_defaults_reader_stays_in_the_tool` + diff check at preflight | achievable as stated |
-| Manual 1 — owner, TrenchBroom: turned and mirrored instances open unlinked-free, save changes no face line | owner, in-engine | manual |
-| Manual 2 — owner: TrenchBroom brush and `brush box` read the same alignment | owner, in-engine | manual |
+Results at dc867eb54. Proof names are the planned ones; several tests landed under other names, listed in each task row. "pass" means the `postretro-cli` suite (967 + 22, 8 ignored) holds the row's proof and passes; clippy (`-D warnings`), fmt, the release check and the crate graph pass. The workspace suite's two windowed engine tests (`telemetry_run`) timed out at their 30-second window limit, which their message attributes to a sleeping or locked display; this branch does not touch the engine.
+
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| Face verbs 1 — `retexture` on a brush: name only, alignment text kept, counts per old name | `retexture_on_a_brush_changes_only_texture_names` | achievable as stated | pass |
+| Face verbs 2 — `kind:face 'texture:a/*'` vs `'texture:a/*'` | `retexture_kind_face_texture_glob_changes_only_matching_faces` | achievable as stated | pass |
+| Face verbs 3 — `in:hall` members, `region:hall` refuses naming `in:hall` | `retexture_in_region_skips_the_region_brush`, `face_verbs_refuse_region_and_name_in` | achievable as stated | pass |
+| Face verbs 4 — unfound name warns with close matches, writes | `retexture_unfound_texture_warns_and_writes` | achievable as stated | pass |
+| Face verbs 5 — `rename-texture` over a directory, case-aside match, as typed, `--json` per file (RT-3) | `rename_texture_directory_case_aside_json` | achievable as stated | pass |
+| Face verbs 6 — locked region in one map: nothing anywhere; `--force-lock` flags | `rename_texture_lock_refuses_everywhere` | achievable as stated | pass |
+| Face verbs 7 — second map read-only: nothing written (RT-1) | `rename_texture_read_only_refuses_before_any_write` | achievable as stated | pass |
+| Face verbs 8 — folder plus symlink: written once (RT-2) | `rename_texture_dedupes_by_canonical_path` | achievable as stated | pass |
+| Face verbs 9 — second folder refuses a temp file: first written, reported, exit 1 (RT-6) | `rename_texture_io_failure_reports_written_maps` (unix permission test) | achievable as stated | pass |
+| Face verbs 10 — third read-only with no match: exit 0 (RT-4) | `rename_texture_unmatched_read_only_map_is_not_written` | achievable as stated | pass |
+| Face verbs 11 — lost earlier write warns; records only written maps (RT-5) | `rename_texture_lost_write_and_records` | achievable as stated | pass |
+| Face verbs 12 — unfound new name warns once | `rename_texture_unfound_warns_once` | achievable as stated | pass |
+| Face verbs 13 — no match refuses with close matches; equal/`--resolve` exit 2; case-only renames | `rename_texture_argument_refusals` | achievable as stated | pass |
+| Face verbs 14 — `face set` scale/offset; `rotation+=90` Valve turns axes and projection, Standard field only; brush sets every face | `face_set_fields_and_relative_ops` | achievable as stated | pass |
+| Face verbs 15 — ported `testCopyUVCoordSystem` both wrap styles; `face copy` keeps the shared edge's texture coordinates; Standard takes the source's fields; a source of 0 or 2+ faces refuses; `fit 2,1` on 256/64; missing or unreadable refuses (FT-1) (restated, owner 2026-12-13) | `copy_uv_coord_system_matches_trenchbroom` (port), `face_copy_*`, `face_align_fit_*` | achievable | pass: ported `testCopyUVCoordSystem` both styles; `face copy` tests; `fit` tests |
+| Face verbs 16 — locked face edit refuses; `--force-lock` flags | `face_edit_lock_and_force_lock` | achievable as stated | pass |
+| Face verbs 17 — brush entity plus its brushes: once each (SL-1) | `face_ops_apply_once_per_face` | achievable as stated | pass |
+| Face verbs 18 — `rotation=0` on turned axes, field 0: no byte; `rotation=90` = `+=90` (FS-2) | `face_set_absolute_rotation_from_stored_field` | achievable as stated | pass |
+| Face verbs 19 — `fit` default one repeat | `face_align_fit_defaults_to_one_repeat` | achievable as stated | pass |
+| Face verbs 20 — typed zeros exit 2; `show` reads held 0 as 1 (FS-1) | `zero_scale_arguments_and_held_zero` | achievable as stated | pass |
+| Face verbs 21 — `show` texels per unit and repeats; unfound says so | `show_face_alignment_numbers` | achievable as stated | pass |
+| Face verbs 22 — unreadable PNG: `show` says so; carry warns naming file (FT-2) | `unreadable_png_show_and_carry` | achievable as stated | pass |
+| Default alignment 1 — map rule `2 2` with count; unheld takes project, reports file | `new_face_scale_from_map_then_project` | achievable as stated | pass |
+| Default alignment 2 — tie takes project | `new_face_scale_tie_takes_project` | achievable as stated | pass |
+| Default alignment 3 — `STONE/A` `2.0 2.0` counts, writes `2 2` (DA-2) | `new_face_scale_case_aside_by_value` | achievable as stated | pass |
+| Default alignment 4 — `reset` tally from the map as read (DA-1) | `face_align_reset_tallies_the_map_as_read` | achievable as stated | pass |
+| Default alignment 5 — offset and rotation defaults, Valve and Standard, as TrenchBroom's builder gives | Standard: `createCubeDefaults` ported; Valve: fixture F1 | achievable as stated; needs F1 | Standard: pass (`createCubeDefaults` port). Valve: outstanding, needs owner fixture F1 |
+| Default alignment 6 — outside project and empty defaults write `1 1` built-in; reader refusals exit 1; `set` refuses; `show` runs | `manifest_read_by_every_edit_verb` | achievable as stated | pass |
+| Default alignment 7 — same bytes regardless of the user games folder; grep gate | `default_alignment_ignores_user_games_folder`, `no_tool_path_names_trenchbroom_user_games_folder` | achievable as stated | pass |
+| Default alignment 8 — cut verb's exposed face | `exposed_face_takes_new_face_rule` | achievable as stated | pass |
+| Default alignment 9 — per-field sources, text and `--json` (DA-3) | `new_face_report_names_each_field_source` | achievable as stated | pass |
+| Default alignment 10 — unfound texture carry warns, wraps 1; `move` warns, same bytes | `unfound_texture_carry_and_move_warn` | achievable as stated | pass |
+| Texture lock 1 — Valve projection invariant under quarter, half, mirrors plus translation | `valve_lock_keeps_every_vertex_uv` | achievable as stated | pass |
+| Texture lock 2 — Standard: ported `testAlignmentLock_Paraxial` passes; quarter, half and mirrors give the fields of a TrenchBroom-saved map (restated, owner 2026-12-13) | `paraxial_lock_keeps_cube_uvs` (port); fixture F4 | achievable; needs F4 | port half: pass (`paraxial_lock_keeps_cube_uvs`). Saved-map half: outstanding, needs fixture F4 |
+| Texture lock 3 — Valve rotation field: `testValveRotation` for `face set rotation`, a TrenchBroom-saved map for reset, copy and carry; `face copy` face lines as TrenchBroom saved them (restated, owner 2026-12-13) | `valve_rotate_uv_matches_trenchbroom` (port); fixtures F2, F5 | achievable; needs F2, F5 | `face set rotation` half: pass (`valve_rotate_uv_matches_trenchbroom`). Reset, copy and carry halves: outstanding, need fixtures F2 and F5 |
+| Texture lock 4 — pure translation: shipped bytes except the three named departures, which take TrenchBroom's; digest from the new rule (restated, owner 2026-12-13) | `translation_through_the_general_rule_matches_shipped_move` (Valve lines checked against shipped before the swap; `translation-diff.tsv` lists the 343 Standard lines and their cause) | achievable | pass: Valve lines byte-equal to shipped `move`; 343 Standard lines take TrenchBroom's bytes (`translation-diff.tsv`); digest recorded |
+| Texture lock 5 — ported TrenchBroom UV tests give its numbers | `tst_BrushFace` sections listed under *Corrections* | achievable (clarified, *Corrections*) | pass |
+| Linked groups 1 — three instances, quarter and mirror: `face set`, `face align`, `retexture` land; per-vertex UV; still prove | `face_edits_carry_into_turned_and_mirrored_instances` | achievable as stated | pass |
+| Linked groups 2 — one face in two instances shifts once (LK-1) | `relative_face_op_applies_once_across_instances` | achievable as stated | pass |
+| Linked groups 3 — copy with differing rotation takes whole face, flagged (LK-2) | `carry_replaces_a_differing_copy_and_flags_it` | achievable as stated | pass as built; row's wording with the owner (rotation drift: a copy in a state TrenchBroom's sync from any instance leaves is in step) |
+| Linked groups 4 — `rename-texture` turned instance names only; unproved link renames (LK-3, LK-7) | `rename_texture_in_linked_instances_in_place` | achievable as stated | pass |
+| Linked groups 5 — 30° instance: Valve invariant (VX-1); Standard fields as TrenchBroom's saved map | Valve: `valve_carry_at_30_degrees_keeps_uvs`; Standard: fixture F3 | achievable as stated; needs F3 | Valve: pass (30° carry keeps vertex UVs). Standard: outstanding, needs fixture F3 |
+| Linked groups 6 — unproved link refuses naming it | `face_edit_unproved_link_refuses` | achievable as stated | pass |
+| Linked groups 7 — copy in locked region refuses; `--force-lock` flags (LK-4) | `face_edit_copy_in_locked_region` | achievable as stated | pass |
+| Linked groups 8 — `retexture --dry-run` counts three (LK-5) | `retexture_dry_run_counts_carried_faces` | achievable as stated | pass |
+| Linked groups 9 — TrenchBroom-saved quarter and mirror: name only on copies (LK-6) | fixture F2 (retexture before map) | achievable as stated; needs F2 | outstanding, needs fixture F2 (holds where old and new textures wrap alike; see Corrections) |
+| Linked groups 10 — geometry verb in turned instance refuses | existing `linked_exact` refusal test, re-run | achievable as stated | pass |
+| Surface 1 — guide commands run from a bundle and pass; `--help` lists verbs | `guide_tests` (existing harness), help test | achievable as stated | pass |
+| Surface 2 — guide texture-swap example with `kind:face`, only old-name faces change | guide test assertion | achievable as stated | pass |
+| Surface 3 — grep gate: no compiler, level-format or engine crate calls the reader; no FGD in the diff | `face_defaults_reader_stays_in_the_tool` + diff check at preflight | achievable as stated | pass: grep gate; the diff touches no FGD |
+| Manual 1 — owner, TrenchBroom: turned and mirrored instances open unlinked-free, save changes no face line | owner, in-engine | manual | outstanding: owner, TrenchBroom |
+| Manual 2 — owner: TrenchBroom brush and `brush box` read the same alignment | owner, in-engine | manual | outstanding: owner, TrenchBroom |
 
 ## Tasks
 

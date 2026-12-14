@@ -1,0 +1,254 @@
+//! Texture lock: a face's texture fields after a rigid motion, as
+//! TrenchBroom 2026.2 writes them with alignment lock on
+//! (`BrushFace::transform`, then the face's UV coordinate system's
+//! `transform`). Valve 220 faces carry their axes ([`parallel`]); Standard
+//! faces recompute rotation, scale and offsets against a base pair
+//! (`paraxial`). Translation, linked copies and rotation all come through
+//! [`transform`].
+//!
+//! TrenchBroom holds offsets, rotation and scales in `f32`; this module
+//! computes them the same way, since the written text depends on it, and
+//! rewrites only the fields the editor's transform sets.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+pub(crate) mod parallel;
+mod paraxial;
+#[cfg(test)]
+mod tests;
+
+use glam::DVec3;
+
+use crate::map::document::{Face, Surface, SurfaceField};
+use crate::map::merge::linked::Motion;
+use crate::map::query::diff::textures::Size;
+use crate::map::vm::{self, Mat4, Scalar};
+
+/// Field positions on a Valve 220 face line: `[ ux uy uz uo ] [ vx vy vz
+/// vo ] rotation sx sy`.
+const VALVE_U: usize = 1;
+const VALVE_V: usize = 7;
+const VALVE_ROTATION: usize = 12;
+/// On a Standard line: `uo vo rotation sx sy`.
+const STANDARD_ROTATION: usize = 2;
+
+/// `BrushFaceAttributes`' alignment fields, in `f32` as TrenchBroom holds
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Attributes {
+    pub(crate) offset: [f32; 2],
+    pub(crate) rotation: f32,
+    pub(crate) scale: [f32; 2],
+}
+
+impl Attributes {
+    /// Texture coordinates without offsets, plus the offsets.
+    fn offset_sum(&self, coords: [f32; 2]) -> [f32; 2] {
+        [coords[0] + self.offset[0], coords[1] + self.offset[1]]
+    }
+
+    /// The offsets that put the texel at `old` (with offsets) at the point
+    /// whose coordinates without offsets are `new`: `modOffset` wraps the
+    /// difference by `size`, truncating toward zero, then `correct(…, 4)`.
+    fn lock_offset(&mut self, old: [f32; 2], new: [f32; 2], size: [f32; 2]) {
+        for axis in 0..2 {
+            let offset = old[axis] - new[axis];
+            // `snapDown`: `size * round_down(offset / size)`, which is
+            // `vm::trunc`.
+            let wrapped = offset - size[axis] * Scalar::trunc(offset / size[axis]);
+            self.offset[axis] = vm::correct(wrapped, 4);
+        }
+    }
+}
+
+/// `computeUVCoords`: `point` along each axis divided by its scale, a scale
+/// within 0.001 of zero read as 1 (`safeScaleAxis`), in `f32`.
+fn uv_coords(axes: [DVec3; 2], point: DVec3, scale: [f32; 2]) -> [f32; 2] {
+    let safe = |scale: f32| {
+        let scale = f64::from(scale);
+        if scale.abs() <= 0.001 { 1.0 } else { scale }
+    };
+    [
+        vm::dot(point, axes[0] / safe(scale[0])) as f32,
+        vm::dot(point, axes[1] / safe(scale[1])) as f32,
+    ]
+}
+
+/// An `f32` as the `f64` its shortest text reads back as, so it prints as
+/// TrenchBroom prints the float (`0.1`, not `0.10000000149011612`).
+pub(crate) fn from_f32(value: f32) -> f64 {
+    format!("{value}").parse().unwrap_or(f64::from(value))
+}
+
+fn number(fields: &[SurfaceField], at: usize) -> Option<f64> {
+    match fields.get(at)? {
+        SurfaceField::Number(value) => Some(*value),
+        SurfaceField::Word(_) => None,
+    }
+}
+
+/// A face line's alignment: its attributes, and its axes when it states
+/// them (Valve 220).
+struct Alignment {
+    attributes: Attributes,
+    axes: Option<[DVec3; 2]>,
+}
+
+impl Alignment {
+    /// `None` when a field TrenchBroom reads is not a number.
+    fn read(surface: &Surface) -> Option<Self> {
+        let fields = &surface.fields;
+        let f32_at = |at: usize| number(fields, at).map(|value| value as f32);
+        let attributes = |offset: [usize; 2], rotation: usize| -> Option<Attributes> {
+            Some(Attributes {
+                offset: [f32_at(offset[0])?, f32_at(offset[1])?],
+                rotation: f32_at(rotation)?,
+                scale: [f32_at(rotation + 1)?, f32_at(rotation + 2)?],
+            })
+        };
+        if surface.states_axes() {
+            let axis = |at: usize| -> Option<DVec3> {
+                Some(DVec3::new(
+                    number(fields, at)?,
+                    number(fields, at + 1)?,
+                    number(fields, at + 2)?,
+                ))
+            };
+            Some(Self {
+                attributes: attributes([VALVE_U + 3, VALVE_V + 3], VALVE_ROTATION)?,
+                axes: Some([axis(VALVE_U)?, axis(VALVE_V)?]),
+            })
+        } else {
+            Some(Self {
+                attributes: attributes([0, 1], STANDARD_ROTATION)?,
+                axes: None,
+            })
+        }
+    }
+
+    /// `surface` with the fields TrenchBroom's transform sets: Valve 220
+    /// axes, offsets and rotation (its scales never change); Standard
+    /// offsets, rotation and scales.
+    fn write(&self, surface: &mut Surface) {
+        let fields = &mut surface.fields;
+        let attributes = self.attributes;
+        let mut put = |at: usize, value: f64| fields[at] = SurfaceField::Number(value);
+        match self.axes {
+            Some([u, v]) => {
+                for (at, axis, offset) in [
+                    (VALVE_U, u, attributes.offset[0]),
+                    (VALVE_V, v, attributes.offset[1]),
+                ] {
+                    put(at, axis.x);
+                    put(at + 1, axis.y);
+                    put(at + 2, axis.z);
+                    put(at + 3, from_f32(offset));
+                }
+                put(VALVE_ROTATION, from_f32(attributes.rotation));
+            }
+            None => {
+                put(0, from_f32(attributes.offset[0]));
+                put(1, from_f32(attributes.offset[1]));
+                put(STANDARD_ROTATION, from_f32(attributes.rotation));
+                put(STANDARD_ROTATION + 1, from_f32(attributes.scale[0]));
+                put(STANDARD_ROTATION + 2, from_f32(attributes.scale[1]));
+            }
+        }
+    }
+}
+
+/// `motion` as the editor's 4×4 transformation matrix.
+fn matrix(motion: &Motion) -> Mat4 {
+    let (r, t) = (motion.rotation, motion.translation);
+    #[rustfmt::skip]
+    let rows = [
+        r.x_axis.x, r.y_axis.x, r.z_axis.x, t.x,
+        r.x_axis.y, r.y_axis.y, r.z_axis.y, t.y,
+        r.x_axis.z, r.y_axis.z, r.z_axis.z, t.z,
+        0.0, 0.0, 0.0, 1.0,
+    ];
+    Mat4::from_rows(rows)
+}
+
+/// `face`'s texture fields after `motion` carries it, with texture lock:
+/// the texel at `invariant` (the face's centre before the motion, the
+/// average of its polygon's vertices, as `BrushFace::transform` takes it)
+/// lands where `invariant` lands, offsets wrapped by `size` (the texture's
+/// size as TrenchBroom finds it). The face's points are the caller's.
+pub(crate) fn transform(face: &Face, invariant: DVec3, motion: &Motion, size: Size) -> Surface {
+    transform_by(face, invariant, &matrix(motion), size)
+}
+
+/// [`transform`] under any affine `transformation`, as the editor's
+/// `transform` takes one; TrenchBroom's own tests scale and shear faces.
+fn transform_by(face: &Face, invariant: DVec3, transformation: &Mat4, size: Size) -> Surface {
+    let mut surface = face.surface.clone();
+    let (Some(old), Some(mut alignment)) = (
+        vm::Plane::from_points(&face.points),
+        Alignment::read(&face.surface),
+    ) else {
+        return surface;
+    };
+    // Both coordinate systems return before touching a field when either
+    // scale is 0; only the points move.
+    if alignment.attributes.scale.contains(&0.0) {
+        return surface;
+    }
+    let size = size.map(|texels| texels as f32);
+    let attributes = &mut alignment.attributes;
+    let moved = match &mut alignment.axes {
+        Some(axes) => parallel::transform(
+            axes,
+            attributes,
+            old.normal,
+            transformation,
+            size,
+            invariant,
+        ),
+        None => paraxial::transform(
+            attributes,
+            &old,
+            new_normal(&face.points, &old, transformation),
+            transformation,
+            size,
+            invariant,
+        ),
+    };
+    if moved.is_some() {
+        alignment.write(&mut surface);
+    }
+    surface
+}
+
+/// The normal of the face's new boundary, the one input of the editor's
+/// transform that reads the moved points (Standard only). Points a motion
+/// takes so far that they collapse onto a line leave TrenchBroom no face
+/// (`setPoints` fails); the transformed normal keeps the computation going,
+/// its texture coordinates then overflow `f32`, and `move` refuses a field
+/// that is not finite.
+fn new_normal(points: &[DVec3; 3], old: &vm::Plane, transformation: &Mat4) -> DVec3 {
+    vm::Plane::from_points(&moved_points(points, old, transformation)).map_or_else(
+        || vm::normalize(transformation.without_translation().point(old.normal)),
+        |plane| plane.normal,
+    )
+}
+
+/// The face's points after `transformation`, as `BrushFace::transform`
+/// sets them before the UV transform runs: each transformed, the last two
+/// swapped when they no longer wind about the transformed normal (a
+/// mirror), each corrected to a whole number within 0.001
+/// (`correctPoints`). The new boundary is the plane through them.
+fn moved_points(points: &[DVec3; 3], old: &vm::Plane, transformation: &Mat4) -> [DVec3; 3] {
+    let normal = vm::normalize(transformation.without_translation().point(old.normal));
+    let mut moved = points.map(|point| transformation.point(point));
+    if vm::dot(vm::cross(moved[2] - moved[0], moved[1] - moved[0]), normal) < 0.0 {
+        moved.swap(1, 2);
+    }
+    moved.map(|point| {
+        DVec3::new(
+            vm::correct(point.x, 0),
+            vm::correct(point.y, 0),
+            vm::correct(point.z, 0),
+        )
+    })
+}

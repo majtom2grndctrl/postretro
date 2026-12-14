@@ -14,6 +14,7 @@ pub(crate) mod solids;
 #[cfg(test)]
 mod tests;
 pub(crate) mod translate;
+pub(crate) mod uv;
 
 use super::document::{Document, Entity, Label, NodeId};
 use super::exact::{Q, Solid};

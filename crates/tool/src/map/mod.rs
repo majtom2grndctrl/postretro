@@ -41,6 +41,7 @@ mod style;
 mod test_maps;
 mod verbs;
 mod view;
+mod vm;
 
 use output::{Failure, Output};
 

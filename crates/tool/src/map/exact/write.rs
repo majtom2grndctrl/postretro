@@ -10,6 +10,8 @@ use glam::DVec3;
 use super::{Plane, Point, Solid, printed};
 use crate::map::document::{Document, Face, Node, Surface, SurfaceField};
 use crate::map::edit::translate::face_order;
+use crate::map::edit::uv::parallel;
+use crate::map::vm;
 
 /// How a map states texture alignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,50 +183,12 @@ pub(crate) fn new_surface(texture: &str, dialect: Dialect, points: &[DVec3; 3]) 
     }
 }
 
-/// `ParallelUVCoordSystem`'s constructor, in the same `f64` steps so the
-/// written axes match the editor's to the bit: `vm::normalize` divides by
-/// the length, and `vm::cross` takes its components in this order.
+/// `ParallelUVCoordSystem`'s constructor at rotation 0: the initial axes
+/// for the normal of `points`, in the editor's `f64` steps so the written
+/// axes match its own to the bit.
 fn initial_axes(points: &[DVec3; 3]) -> [DVec3; 2] {
-    let normalize = |v: DVec3| v / v.length();
-    let normal = normalize(cross(points[2] - points[0], points[1] - points[0]));
-    let u = if abs_max_axis(normal) == 2 {
-        normalize(cross(DVec3::Y, normal))
-    } else {
-        normalize(cross(DVec3::Z, normal))
-    };
-    [u, normalize(cross(u, normal))]
-}
-
-fn cross(a: DVec3, b: DVec3) -> DVec3 {
-    DVec3::new(
-        a.y * b.z - a.z * b.y,
-        a.z * b.x - a.x * b.z,
-        a.x * b.y - a.y * b.x,
-    )
-}
-
-/// `vm::find_abs_max_component`: the index left last by `vm::detail::sort`,
-/// a quicksort on absolute value, so ties fall as the editor's do.
-fn abs_max_axis(v: DVec3) -> usize {
-    fn sort(slice: &mut [(f64, usize)]) {
-        if slice.len() <= 1 {
-            return;
-        }
-        let mut mid = 0;
-        for i in 1..slice.len() {
-            if slice[i].0 < slice[0].0 {
-                mid += 1;
-                slice.swap(mid, i);
-            }
-        }
-        slice.swap(0, mid);
-        let (left, right) = slice.split_at_mut(mid);
-        sort(left);
-        sort(&mut right[1..]);
-    }
-    let mut elements = [(v.x.abs(), 0), (v.y.abs(), 1), (v.z.abs(), 2)];
-    sort(&mut elements);
-    elements[2].1
+    let normal = vm::normalize(vm::cross(points[2] - points[0], points[1] - points[0]));
+    parallel::initial_axes(normal)
 }
 
 #[cfg(test)]
@@ -241,13 +205,5 @@ mod tests {
         let top = [DVec3::Z, DVec3::Z + DVec3::Y, DVec3::Z + DVec3::X];
         let [u, v] = initial_axes(&top);
         assert_eq!((u, v), (DVec3::X, DVec3::new(0.0, -1.0, 0.0)));
-    }
-
-    #[test]
-    fn abs_max_axis_breaks_ties_as_the_editors_quicksort_does() {
-        assert_eq!(abs_max_axis(DVec3::new(0.0, 0.0, -1.0)), 2);
-        assert_eq!(abs_max_axis(DVec3::new(1.0, 1.0, 0.0)), 1);
-        assert_eq!(abs_max_axis(DVec3::new(1.0, 1.0, 1.0)), 2);
-        assert_eq!(abs_max_axis(DVec3::new(1.0, 0.0, 1.0)), 2);
     }
 }

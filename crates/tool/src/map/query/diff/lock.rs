@@ -53,8 +53,9 @@ fn rest_text(fields: &[SurfaceField]) -> Vec<String> {
 }
 
 /// Quake's paraxial base axes: for each of the six axial directions, the
-/// normal it matches and the texture's u and v axes.
-const BASE_AXES: [[DVec3; 3]; 6] = [
+/// normal it matches and the texture's u and v axes (TrenchBroom's
+/// `ParaxialUVCoordSystem` `BaseAxes`).
+pub(crate) const BASE_AXES: [[DVec3; 3]; 6] = [
     [DVec3::Z, DVec3::X, DVec3::NEG_Y],
     [DVec3::NEG_Z, DVec3::X, DVec3::NEG_Y],
     [DVec3::X, DVec3::Y, DVec3::NEG_Z],
@@ -63,11 +64,11 @@ const BASE_AXES: [[DVec3; 3]; 6] = [
     [DVec3::NEG_Y, DVec3::X, DVec3::NEG_Z],
 ];
 
-/// Standard format's texture axes: the base pair of the axial direction the
-/// normal leans on most, turned by `rotation` degrees as Quake turns them.
-pub(crate) fn paraxial_axes(normal: DVec3, rotation: f64) -> [DVec3; 2] {
+/// `ParaxialUVCoordSystem::planeNormalIndex`: the axial direction `normal`
+/// leans on most, the first on a tie.
+pub(crate) fn plane_normal_index(normal: DVec3) -> usize {
     let mut best = 0;
-    let mut best_dot = f64::NEG_INFINITY;
+    let mut best_dot = 0.0;
     for (index, base) in BASE_AXES.iter().enumerate() {
         let dot = normal.dot(base[0]);
         if dot > best_dot {
@@ -75,6 +76,13 @@ pub(crate) fn paraxial_axes(normal: DVec3, rotation: f64) -> [DVec3; 2] {
             best = index;
         }
     }
+    best
+}
+
+/// Standard format's texture axes: the base pair of the axial direction the
+/// normal leans on most, turned by `rotation` degrees as Quake turns them.
+pub(crate) fn paraxial_axes(normal: DVec3, rotation: f64) -> [DVec3; 2] {
+    let best = plane_normal_index(normal);
     let mut axes = [BASE_AXES[best][1], BASE_AXES[best][2]];
     let (sin, cos) = rotation.to_radians().sin_cos();
     let component = |axis: DVec3| {

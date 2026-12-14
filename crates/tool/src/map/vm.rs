@@ -1,0 +1,454 @@
+//! The steps of TrenchBroom 2026.2's vecmath library (`lib/VmLib/include/vm/`)
+//! the map tool's writes take, in its operation order, so a written point,
+//! axis or offset matches the editor's to the bit: `vec.h` (`dot`, `cross`,
+//! `normalize`, `measure_angle`), `scalar.h` (`correct`, `round`,
+//! `normalize_degrees`, `to_radians`, `to_degrees`), `mat.h` (column-major
+//! `mat4x4d`, `operator*`, LUP `invert`), `mat_ext.h` (`strip_translation`),
+//! `quat.h` and `plane.h` (`project_point`). Transcendentals go through
+//! `libm`, so a run writes the same bits on every OS.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use glam::DVec3;
+
+/// `vm::constants<T>::almost_zero()`.
+const ALMOST_ZERO: f64 = 0.001;
+/// `vm::constants<T>::correct_epsilon()`: how near a value must lie to its
+/// snapped form to snap.
+pub(crate) const CORRECT_EPSILON: f64 = 0.001;
+const PI: f64 = std::f64::consts::PI;
+
+/// `vm::dot`: summed from zero, so a sum of negative zeros is `+0`.
+pub(crate) fn dot(a: DVec3, b: DVec3) -> f64 {
+    let mut sum = 0.0;
+    sum += a.x * b.x;
+    sum += a.y * b.y;
+    sum += a.z * b.z;
+    sum
+}
+
+/// `vm::cross`, components in the library's order.
+pub(crate) fn cross(a: DVec3, b: DVec3) -> DVec3 {
+    DVec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
+}
+
+pub(crate) fn length(v: DVec3) -> f64 {
+    dot(v, v).sqrt()
+}
+
+/// `vm::normalize`: divided by the length, not multiplied by its inverse.
+pub(crate) fn normalize(v: DVec3) -> DVec3 {
+    v / length(v)
+}
+
+/// `std::acos` on a `float`, correctly rounded: computed in `f64` and
+/// rounded once. `libm::acosf` is not correctly rounded (it gives
+/// `acosf(0)` one step below `π/2`, which turns a Standard face's 90° into
+/// 89.99999), while the C libraries TrenchBroom links are.
+pub(crate) fn acos32(cos: f32) -> f32 {
+    libm::acos(f64::from(cos)) as f32
+}
+
+/// `vm::measure_angle`: the counter-clockwise angle about `up`, in radians,
+/// from `axis` to `v`; both unit length.
+pub(crate) fn measure_angle(v: DVec3, axis: DVec3, up: DVec3) -> f64 {
+    let angle = libm::acos(dot(v, axis).clamp(-1.0, 1.0));
+    if dot(cross(axis, v), up) >= 0.0 {
+        angle
+    } else {
+        2.0 * PI - angle
+    }
+}
+
+/// `vm::trunc`, `floor`, `ceil`, `round` and `mod`, generic over `f32` and
+/// `f64` as the library's templates are. Truncation goes through `int64_t`,
+/// so a result between -1 and 1 is `+0`: the sign of a written zero depends
+/// on it.
+pub(crate) trait Scalar:
+    Copy
+    + PartialOrd
+    + std::ops::Add<Output = Self>
+    + std::ops::Sub<Output = Self>
+    + std::ops::Mul<Output = Self>
+    + std::ops::Div<Output = Self>
+{
+    const ZERO: Self;
+    const ONE: Self;
+    const HALF: Self;
+    const CORRECT_EPSILON: Self;
+
+    fn trunc(self) -> Self;
+
+    fn abs(self) -> Self {
+        if self < Self::ZERO {
+            Self::ZERO - self
+        } else {
+            self
+        }
+    }
+
+    /// `2^decimals`.
+    fn power_of_two(decimals: u32) -> Self;
+
+    fn floor(self) -> Self {
+        let r = self.trunc();
+        if self >= Self::ZERO {
+            r
+        } else if r == self {
+            self
+        } else {
+            r - Self::ONE
+        }
+    }
+
+    fn ceil(self) -> Self {
+        let r = self.trunc();
+        if self < Self::ZERO || r == self {
+            r
+        } else {
+            r + Self::ONE
+        }
+    }
+
+    /// Half away from zero, by `floor(v + 0.5)`.
+    fn round(self) -> Self {
+        if self > Self::ZERO {
+            (self + Self::HALF).floor()
+        } else {
+            (self - Self::HALF).ceil()
+        }
+    }
+
+    /// `vm::mod`: `x - y * trunc(x / y)`.
+    fn modulo(self, y: Self) -> Self {
+        self - y * (self / y).trunc()
+    }
+}
+
+impl Scalar for f64 {
+    const ZERO: Self = 0.0;
+    const ONE: Self = 1.0;
+    const HALF: Self = 0.5;
+    const CORRECT_EPSILON: Self = CORRECT_EPSILON;
+
+    fn power_of_two(decimals: u32) -> Self {
+        (1u32 << decimals) as f64
+    }
+
+    fn trunc(self) -> Self {
+        let bound = -(i64::MIN as f64);
+        if !self.is_finite() || self < i64::MIN as f64 || self >= bound {
+            return self;
+        }
+        self as i64 as f64
+    }
+}
+
+impl Scalar for f32 {
+    const ZERO: Self = 0.0;
+    const ONE: Self = 1.0;
+    const HALF: Self = 0.5;
+    const CORRECT_EPSILON: Self = CORRECT_EPSILON as f32;
+
+    fn power_of_two(decimals: u32) -> Self {
+        (1u32 << decimals) as f32
+    }
+
+    fn trunc(self) -> Self {
+        let bound = -(i64::MIN as f32);
+        if !self.is_finite() || self < i64::MIN as f32 || self >= bound {
+            return self;
+        }
+        self as i64 as f32
+    }
+}
+
+/// `vm::correct` (`scalar.h`): `r = round(v * 2^decimals)`, and `r /
+/// 2^decimals` when `v` lies within [`CORRECT_EPSILON`] of `r` itself, else
+/// `v`. The test compares `v` with the unscaled `r`, so with `decimals`
+/// above 0 it snaps only values near zero; with 0 it snaps to the nearest
+/// whole number. A value that snaps to zero snaps to `+0`.
+pub(crate) fn correct<T: Scalar>(v: T, decimals: u32) -> T {
+    let m = T::power_of_two(decimals);
+    let r = (v * m).round();
+    if (v - r).abs() < T::CORRECT_EPSILON {
+        r / m
+    } else {
+        v
+    }
+}
+
+/// `vm::normalize_degrees` in `f32`: into `[0, 360)` by `vm::mod`.
+pub(crate) fn normalize_degrees32(mut angle: f32) -> f32 {
+    while angle < 0.0 {
+        angle += 360.0;
+    }
+    angle.modulo(360.0)
+}
+
+pub(crate) fn to_radians64(degrees: f64) -> f64 {
+    degrees * PI / 180.0
+}
+
+// Used by `parallel::set_rotation`, whose first caller outside tests is a
+// later task.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn to_radians32(degrees: f32) -> f32 {
+    degrees * (PI as f32) / 180.0
+}
+
+pub(crate) fn to_degrees64(radians: f64) -> f64 {
+    radians * 180.0 / PI
+}
+
+pub(crate) fn to_degrees32(radians: f32) -> f32 {
+    radians * 180.0 / (PI as f32)
+}
+
+/// `vm::mat4x4d`: column-major, `self.0[column][row]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Mat4(pub(crate) [[f64; 4]; 4]);
+
+impl Mat4 {
+    pub(crate) const IDENTITY: Self = Self([
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]);
+
+    /// The library's sixteen-value constructor: values row by row.
+    pub(crate) fn from_rows(values: [f64; 16]) -> Self {
+        let mut m = [[0.0; 4]; 4];
+        for (c, column) in m.iter_mut().enumerate() {
+            for (r, value) in column.iter_mut().enumerate() {
+                *value = values[c + 4 * r];
+            }
+        }
+        Self(m)
+    }
+
+    /// `vm::strip_translation`.
+    pub(crate) fn without_translation(&self) -> Self {
+        let mut stripped = *self;
+        for row in 0..3 {
+            stripped.0[3][row] = 0.0;
+        }
+        stripped
+    }
+
+    /// `mat * vec3`: the point in homogeneous coordinates, then divided by
+    /// its last component.
+    pub(crate) fn point(&self, point: DVec3) -> DVec3 {
+        let h = [point.x, point.y, point.z, 1.0];
+        let mut out = [0.0; 4];
+        for (r, value) in out.iter_mut().enumerate() {
+            for (c, component) in h.iter().enumerate() {
+                *value += self.0[c][r] * component;
+            }
+        }
+        DVec3::new(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+    }
+
+    /// `vm::invert`: by LUP decomposition, `None` when a pivot falls below
+    /// `1e-15`.
+    pub(crate) fn inverse(&self) -> Option<Self> {
+        let (lu, pi) = lup_decomposition(*self)?;
+        let mut result = [[0.0; 4]; 4];
+        for (i, column) in result.iter_mut().enumerate() {
+            let mut target = [0.0; 4];
+            target[i] = 1.0;
+            *column = lup_solve(&lu, &pi, &target);
+        }
+        Some(Self(result))
+    }
+}
+
+impl std::ops::Mul for Mat4 {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        let mut result = [[0.0; 4]; 4];
+        for (c, column) in result.iter_mut().enumerate() {
+            for (r, value) in column.iter_mut().enumerate() {
+                for i in 0..4 {
+                    *value += self.0[i][r] * rhs.0[c][i];
+                }
+            }
+        }
+        Self(result)
+    }
+}
+
+/// "LUP-Decomposition", Cormen et al., as `vm::detail::lup_find_decomposition`.
+fn lup_decomposition(mut a: Mat4) -> Option<(Mat4, [usize; 4])> {
+    let mut pi = [0, 1, 2, 3];
+    for k in 0..4 {
+        let mut p = 0.0;
+        let mut pivot = 0;
+        for i in k..4 {
+            if a.0[k][i].abs() > p {
+                p = a.0[k][i].abs();
+                pivot = i;
+            }
+        }
+        if p < 1.0e-15 {
+            return None;
+        }
+        pi.swap(k, pivot);
+        for column in &mut a.0 {
+            column.swap(k, pivot);
+        }
+        for i in k + 1..4 {
+            a.0[k][i] /= a.0[k][k];
+            for j in k + 1..4 {
+                a.0[j][i] -= a.0[k][i] * a.0[j][k];
+            }
+        }
+    }
+    Some((a, pi))
+}
+
+/// "LUP-Solve", as `vm::detail::lup_solve_internal`.
+fn lup_solve(lu: &Mat4, pi: &[usize; 4], b: &[f64; 4]) -> [f64; 4] {
+    let mut y = [0.0; 4];
+    for i in 0..4 {
+        let sum = (0..i).fold(0.0, |sum, j| sum + lu.0[j][i] * y[j]);
+        y[i] = b[pi[i]] - sum;
+    }
+    let mut x = [0.0; 4];
+    for i in (0..4).rev() {
+        let sum = (i + 1..4).fold(0.0, |sum, j| sum + lu.0[j][i] * x[j]);
+        x[i] = (y[i] - sum) / lu.0[i][i];
+    }
+    x
+}
+
+/// `vm::quatd`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Quat {
+    r: f64,
+    v: DVec3,
+}
+
+impl Quat {
+    /// Rotates counter-clockwise by `angle` radians about the unit `axis`.
+    pub(crate) fn new(axis: DVec3, angle: f64) -> Self {
+        Self {
+            r: libm::cos(angle / 2.0),
+            v: axis * libm::sin(angle / 2.0),
+        }
+    }
+
+    /// Rotates the unit vector `from` onto the unit vector `to`.
+    pub(crate) fn between(from: DVec3, to: DVec3) -> Self {
+        let cos = dot(from, to);
+        if (cos - 1.0).abs() <= ALMOST_ZERO {
+            Self::new(DVec3::Z, 0.0)
+        } else if (-cos - 1.0).abs() <= ALMOST_ZERO {
+            let mut axis = cross(from, DVec3::Z);
+            if dot(axis, axis).abs() <= ALMOST_ZERO {
+                axis = cross(from, DVec3::X);
+            }
+            Self::new(normalize(axis), to_radians64(180.0))
+        } else {
+            Self::new(normalize(cross(from, to)), libm::acos(cos))
+        }
+    }
+
+    fn times(self, rhs: Self) -> Self {
+        let (a, b) = (self, rhs);
+        Self {
+            r: a.r * b.r - dot(a.v, b.v),
+            v: DVec3::new(
+                a.r * b.v.x + a.v.x * b.r + a.v.y * b.v.z - a.v.z * b.v.y,
+                a.r * b.v.y + a.v.y * b.r + a.v.z * b.v.x - a.v.x * b.v.z,
+                a.r * b.v.z + a.v.z * b.r + a.v.x * b.v.y - a.v.y * b.v.x,
+            ),
+        }
+    }
+
+    /// `quat * vec3`: `(q * (0, v) * conjugate(q)).v`.
+    pub(crate) fn rotate(self, v: DVec3) -> DVec3 {
+        let conjugate = Self {
+            r: self.r,
+            v: -self.v,
+        };
+        self.times(Self { r: 0.0, v }).times(conjugate).v
+    }
+}
+
+/// `vm::plane3d`: `normal · point = distance`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Plane {
+    pub(crate) normal: DVec3,
+    pub(crate) distance: f64,
+}
+
+impl Plane {
+    /// `vm::from_points`: the normal of `cross(p2 - p0, p1 - p0)`, through
+    /// `p0`; `None` when the points are collinear by `vm::plane_normal`'s
+    /// test.
+    pub(crate) fn from_points(points: &[DVec3; 3]) -> Option<Self> {
+        let (v1, v2) = (points[2] - points[0], points[1] - points[0]);
+        let normal = cross(v1, v2);
+        let sin = (length(normal) / (length(v1) * length(v2))).abs();
+        if !sin.is_finite() || sin < 0.000_000_01 {
+            return None;
+        }
+        let normal = normalize(normal);
+        Some(Self {
+            normal,
+            distance: dot(points[0], normal),
+        })
+    }
+
+    /// `plane::project_point(point)`: along the normal.
+    pub(crate) fn project(&self, point: DVec3) -> DVec3 {
+        point - dot(point, self.normal) * self.normal + self.distance * self.normal
+    }
+
+    /// `plane::project_point(point, direction)`: along `direction`, `None`
+    /// when it runs nearly parallel to the plane.
+    pub(crate) fn project_along(&self, point: DVec3, direction: DVec3) -> Option<DVec3> {
+        let cos = dot(direction, self.normal);
+        if cos.abs() <= ALMOST_ZERO {
+            return None;
+        }
+        let d = dot(self.distance * self.normal - point, self.normal) / cos;
+        Some(point + direction * d)
+    }
+}
+
+/// `vm::is_equal` on vectors: every component within `epsilon`.
+pub(crate) fn nearly_equal(a: DVec3, b: DVec3, epsilon: f64) -> bool {
+    (a - b).abs().max_element() <= epsilon
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `VmLib/include/vm/scalar.h` `correct`: `v` is compared with
+    // `round(v * 2^decimals)` itself, not with that divided back.
+    #[test]
+    fn correct_snaps_as_trenchbroom_2026_2_does() {
+        // Whole numbers: within 0.001 of one snaps to it.
+        assert_eq!(correct(63.9995, 0), 64.0);
+        assert_eq!(correct(0.5, 0), 0.5);
+        // On a 1/16 grid only values near zero snap: 1.0004 lies 15 from
+        // `round(16.0064)`, so it stays.
+        assert_eq!(correct(1.0004, 4), 1.0004);
+        assert_eq!(correct(16.0002, 4), 16.0002);
+        assert_eq!(correct(-8.000_001_f32, 4), -8.000_001);
+        assert_eq!(correct(0.0004, 4), 0.0);
+        // `vm::round` truncates through an integer, so a value near zero
+        // snaps to +0, never -0.
+        assert!(correct(-0.0004_f64, 0).is_sign_positive());
+        assert!(correct(-0.0_f32, 4).is_sign_positive());
+    }
+}

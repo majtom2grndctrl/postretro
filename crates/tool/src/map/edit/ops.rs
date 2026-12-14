@@ -13,6 +13,7 @@ use crate::map::query::diff::textures::Size;
 /// A group's transformation since it was made or last unlinked.
 const TRANSFORMATION_KEY: &str = "_tb_transformation";
 use crate::map::style;
+use crate::map::vm;
 
 /// Why a move whose result overflows refuses: no map can hold `inf`.
 const PAST_LIMIT: &str = "would pass the largest number a map can hold";
@@ -130,7 +131,7 @@ impl Transaction<'_> {
 
     /// Compose a translation by `delta` into group `id`'s
     /// `_tb_transformation`, a row-major 4×4 matrix; a result within
-    /// [`style::CORRECT_EPSILON`] of identity drops the key, as TrenchBroom
+    /// [`vm::CORRECT_EPSILON`] of identity drops the key, as TrenchBroom
     /// writes only a non-identity one. A zero move leaves the key's text
     /// alone.
     pub(crate) fn translate_group(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
@@ -160,7 +161,7 @@ impl Transaction<'_> {
         // the moved brushes' own snap already absorbs.
         let identity = matrix.iter().enumerate().all(|(at, &value)| {
             let unit = if at % 5 == 0 { 1.0 } else { 0.0 };
-            (value - unit).abs() < style::CORRECT_EPSILON
+            (value - unit).abs() < vm::CORRECT_EPSILON
         });
         if matrix.iter().any(|value| !value.is_finite()) {
             return Err(format!("the group's {TRANSFORMATION_KEY} {PAST_LIMIT}"));

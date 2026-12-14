@@ -1943,8 +1943,8 @@ mod tests {
     fn every_registered_equals_form_is_read_by_its_parser() {
         use crate::startup::camera_route_flags::{
             CAMERA_ROUTE_FLAG, CAMERA_ROUTE_HOLD_FLAG, CAMERA_ROUTE_PACING_FLAG,
-            CAMERA_ROUTE_REPORT_FLAG, CAMERA_ROUTE_STALL_TIMEOUT_FLAG, PRESENT_MODE_FLAG,
-            RECORD_CAMERA_ROUTE_FLAG,
+            CAMERA_ROUTE_REPORT_FLAG, CAMERA_ROUTE_STALL_TIMEOUT_FLAG,
+            LIGHTMAP_FIRST_GENERATION_FLAG, PRESENT_MODE_FLAG, RECORD_CAMERA_ROUTE_FLAG,
         };
         use crate::startup::cli_flags::{
             CONNECT_FLAG, FLAGS, HOST_FLAG, OBSERVE_LIVE_FLAG, PASSWORD_FLAG,
@@ -1990,6 +1990,7 @@ mod tests {
                 | CAMERA_ROUTE_REPORT_FLAG
                 | CAMERA_ROUTE_STALL_TIMEOUT_FLAG
                 | RECORD_CAMERA_ROUTE_FLAG
+                | LIGHTMAP_FIRST_GENERATION_FLAG
                 | PRESENT_MODE_FLAG => true,
                 other => panic!("no `=`-form parser check for {other}; add one here"),
             };

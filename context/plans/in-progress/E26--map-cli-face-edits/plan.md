@@ -1,10 +1,13 @@
 # E26--map-cli-face-edits — plan of record
 
 mode: resumable
-status: blocked
+status: approved
 read at: 981b3e487
 
-## Block — Texture lock 4
+## Block — Texture lock 4 (cleared)
+
+Owner, 2026-12-13: take TrenchBroom's bytes. The CLI exists so TrenchBroom maps become the source of truth agents and humans share, retiring the map-generating scripts; matching the editor outranks matching earlier tool output. The brief's row is restated.
+
 
 Task 1's port writes shipped `move`'s bytes on every Valve 220 line, but not on 343 of 377,814 Standard face lines (0.09%). Those are every `content/dev/maps` brush moved by (16,32,48), (-24,40,-8) and (0.5,-1.25,7); the lines are listed in `translation-diff.tsv`. Only offsets differ. Each difference is a place where shipped `move` departs from v2026.2; restoring each departure in the port reproduces shipped's bytes:
 1. `style::correct` snaps by `|v − round(v·2^d)/2^d|`. v2026.2 `vm::correct` (`VmLib/include/vm/scalar.h`) tests `|v − round(v·2^d)| < ε`, so `correct(x, 4)` snaps only near zero. Shipped writes `-38.75` where TrenchBroom writes `-38.750977` (~258 lines).
@@ -79,7 +82,7 @@ The automated rows that compare with "a map TrenchBroom saved" need these. Textu
 | Texture lock 1 — Valve projection invariant under quarter, half, mirrors plus translation | `valve_lock_keeps_every_vertex_uv` | achievable as stated |
 | Texture lock 2 — Standard: ported `testAlignmentLock_Paraxial` passes; quarter, half and mirrors give the fields of a TrenchBroom-saved map (restated, owner 2026-12-13) | `paraxial_lock_keeps_cube_uvs` (port); fixture F4 | achievable; needs F4 |
 | Texture lock 3 — Valve rotation field: `testValveRotation` for `face set rotation`, a TrenchBroom-saved map for reset, plane and carry (restated, owner 2026-12-13) | `valve_rotate_uv_matches_trenchbroom` (port); fixture F2 | achievable; needs F2 |
-| Texture lock 4 — pure translation = shipped `move` bytes over every `content/dev/maps` brush | `translation_through_the_general_rule_matches_shipped_move` (digest recorded from shipped code before the swap) | achievable as stated |
+| Texture lock 4 — pure translation: shipped bytes except the three named departures, which take TrenchBroom's; digest from the new rule (restated, owner 2026-12-13) | `translation_through_the_general_rule_matches_shipped_move` (Valve lines checked against shipped before the swap; `translation-diff.tsv` lists the 343 Standard lines and their cause) | achievable |
 | Texture lock 5 — ported TrenchBroom UV tests give its numbers | `tst_BrushFace` sections listed under *Corrections* | achievable (clarified, *Corrections*) |
 | Linked groups 1 — three instances, quarter and mirror: `face set`, `face align`, `retexture` land; per-vertex UV; still prove | `face_edits_carry_into_turned_and_mirrored_instances` | achievable as stated |
 | Linked groups 2 — one face in two instances shifts once (LK-1) | `relative_face_op_applies_once_across_instances` | achievable as stated |

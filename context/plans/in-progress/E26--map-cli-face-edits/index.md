@@ -94,7 +94,7 @@ postretro map show maps/e1m1.map 'brush[0,0,16..512,16,192]:+y'
 - [ ] Projection invariant, Valve 220: for every vertex of a brush carried by a quarter turn, a half turn, and a mirror in each axis, plus a translation, the texture coordinate after equals the one before, modulo texture size, within the precision the face line is written at.
 - [ ] Standard: TrenchBroom v2026.2's paraxial lock tests (`tst_BrushFace.cpp` `testAlignmentLock_Paraxial`), ported, pass: each vertex of a cube face keeps its texture coordinate under translation, 90° and 180° turns, and single-axis 30° and 45° turns. A quarter turn and a half turn about the vertical, and a mirror in each axis, give the fields TrenchBroom wrote for the same motion in a map it saved (owner, 2026-12-13).
 - [ ] `face set rotation`, `face align reset` and `plane`, and a linked carry, on a Valve face write the rotation field TrenchBroom v2026.2 writes for the same operation: `testValveRotation`'s for `face set rotation`, and a map TrenchBroom saved for the rest (owner, 2026-12-13).
-- [ ] Pure translation through the new rule writes the same bytes as shipped `move` on every `content/dev/maps` brush (regression guard: one rule replaced two).
+- [ ] Pure translation through the new rule writes shipped `move`'s bytes on every `content/dev/maps` brush, except Standard offsets where shipped `move` departed from TrenchBroom v2026.2 (`vm::correct`, the `f32` scale, `rotateAxes`), which take TrenchBroom's bytes; the regression digest is recorded from the new rule (regression guard: one rule replaced two; owner, 2026-12-13).
 - [ ] Fixtures ported from TrenchBroom v2026.2's own UV coordinate-system tests give TrenchBroom's numbers.
 
 **Linked groups**

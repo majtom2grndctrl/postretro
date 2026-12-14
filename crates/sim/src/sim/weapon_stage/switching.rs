@@ -34,3 +34,42 @@ pub fn begin_wieldable_raise(component: &mut WeaponComponent) {
         .max(component.raise_ms as f32);
     super::state::begin_raising(component);
 }
+
+/// Advance the shared equip countdown and dispatch its expiry through the
+/// canonical machine. A completed lower stays parked until the caller swaps
+/// the hand and explicitly finishes it; a completed raise becomes ready.
+/// Returns true when the lower has expired, never advances a newly begun raise.
+pub fn advance_wieldable_switch(component: &mut WeaponComponent, tick_dt: f32) -> bool {
+    use super::state::{StateTransition, WieldableStateEvent, transition_wieldable_state};
+    use postretro_entities::components::wieldable_state::WieldableState;
+
+    if !matches!(
+        component.state,
+        WieldableState::Lowering | WieldableState::Raising
+    ) || super::super::reload::advance_timer(component, tick_dt).is_none()
+    {
+        return false;
+    }
+    // Equip rows consume no reload context or feedback. The state predicate
+    // above keeps a reload from reaching this registry-free entry.
+    transition_wieldable_state(
+        component,
+        WieldableStateEvent::Expired {
+            pawn_present: false,
+            feedback_tick: 0,
+        },
+        None,
+    ) == StateTransition::Lowered
+}
+
+/// Cancel only equip state, retaining resources and every millisecond of owed
+/// recovery. The machine's general Cancel row intentionally parks equip states.
+pub fn cancel_wieldable_switch(component: &mut WeaponComponent) {
+    use postretro_entities::components::wieldable_state::WieldableState;
+    if matches!(
+        component.state,
+        WieldableState::Lowering | WieldableState::Raising
+    ) {
+        super::state::transition_to_idle(component);
+    }
+}

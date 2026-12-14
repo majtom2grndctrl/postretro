@@ -142,9 +142,9 @@ pub use projectile_stage::{
 };
 pub use reload::{wieldable_equip_ticks, wieldable_reload_due};
 pub use weapon_stage::{
-    ProjectileSource, WieldableSwitchRequest, begin_wieldable_lower, begin_wieldable_raise,
-    finish_wieldable_lower, projectile_model_body_rotation, spawn_projectile,
-    wieldable_switch_request,
+    ProjectileSource, WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_lower,
+    begin_wieldable_raise, cancel_wieldable_switch, finish_wieldable_lower,
+    projectile_model_body_rotation, spawn_projectile, wieldable_switch_request,
 };
 
 #[derive(Debug, Clone)]

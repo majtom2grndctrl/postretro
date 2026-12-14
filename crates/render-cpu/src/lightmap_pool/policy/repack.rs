@@ -191,10 +191,10 @@ impl LightmapPoolModel {
         let mut moves = std::mem::take(&mut self.scratch.moves);
         moves.clear();
         for touched in &self.touched {
-            // A forgotten block resident again was re-placed from a ready
-            // pair, so its upload fills the new slot. Copying its old texels
-            // would be wasted work, and the copy could run upward.
-            if touched.forgotten {
+            // A block the reference reset forgot and a pair re-placed: its
+            // upload fills the new slot, and copying its old texels could
+            // run upward.
+            if touched.forgotten() {
                 continue;
             }
             for half in halves_of(kind) {

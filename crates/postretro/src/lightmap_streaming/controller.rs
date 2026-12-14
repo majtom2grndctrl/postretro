@@ -34,6 +34,8 @@ mod preload;
 mod reads;
 #[path = "refusal_lift.rs"]
 mod refusal_lift;
+#[path = "reset_slices.rs"]
+mod reset_slices;
 #[path = "retarget.rs"]
 mod retarget;
 #[path = "settle.rs"]
@@ -45,6 +47,8 @@ pub(crate) use counters::{LightmapResidencyBytes, LightmapResidencyCounters};
 use miss_causes::{FrameMarks, RequestPassVerdict};
 pub(crate) use preload::LightmapPreloadReads;
 use reads::PairCharge;
+pub(crate) use reset_slices::RESET_TARGETS_PER_DRAIN;
+use reset_slices::ResetSlices;
 pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
 #[cfg(test)]
@@ -155,7 +159,9 @@ pub(crate) struct LightmapResidencyController {
     /// This frame is not a portal walk: it may read only the camera cell's
     /// baked set and the pins.
     camera_set_only: bool,
-    needs_target_reset: bool,
+    /// The targets a new generation's renderer has yet to hear, sent a slice
+    /// a drain.
+    reset: ResetSlices,
     /// The outstanding batch's target changes, each block with what was sent
     /// before it: a rolled-back batch puts these back and re-queues them,
     /// rather than re-sending every target. Empty for a reset batch, which
@@ -310,7 +316,7 @@ impl LightmapResidencyController {
             requests_due: true,
             may_request: false,
             camera_set_only: false,
-            needs_target_reset: true,
+            reset: ResetSlices::new(block_count as usize),
             in_flight_sent: Vec::new(),
             in_flight_reset: false,
             drain_outstanding: false,

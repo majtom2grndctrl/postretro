@@ -185,6 +185,16 @@ fn a_reset_drops_the_chain_out_and_its_result_never_applies() {
     assert!(!outcome.held && !stream.state.plan_out());
     assert_eq!(stream.state.counters().plans_dropped, 1);
     stream.assert_samples_own_texels();
+    // AC 66: the parked request still reads the pools the reset left, so
+    // the reset swapped the standby in; a second reset back to back finds
+    // the live pair free and runs in place.
+    assert_eq!(stream.state.model().reset_swaps(), 1);
+    stream.generation += 1;
+    let outcome =
+        stream.drain(stream.reset(vec![mandatory(1), mandatory(3)], vec![stream.prepared(3)]));
+    assert_eq!(outcome.installed, vec![3]);
+    assert_eq!(stream.state.model().reset_swaps(), 1, "in place");
+    stream.assert_samples_own_texels();
     drop(release);
     assert!(!stream.state.settle_plan(), "nothing is out to wait for");
     let after = stream.drain(stream.delta(vec![], vec![], vec![]));

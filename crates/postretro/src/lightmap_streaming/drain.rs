@@ -43,7 +43,9 @@ impl LightmapResidencyController {
                 slot.marks.mark(epoch, FrameMarks::HELD);
                 continue;
             }
-            if slot.waiting {
+            // Its target waits for a reset slice, and the renderer turns
+            // away an untargeted pair.
+            if slot.waiting || self.reset.is_unsent(block) {
                 continue;
             }
             slot.marks.mark(epoch, FrameMarks::OFFERED);
@@ -76,13 +78,23 @@ impl LightmapResidencyController {
     }
 
     /// The batch carrying `admitted` ready pairs and every waiter, plus the
-    /// target reset or deltas. While the level's pools hold still the batch
-    /// is empty: the hold's next slice. Its deltas net in `pending_delta`,
-    /// and the first batch after the hold carries them whole. Marks the
-    /// batch outstanding until [`Self::apply_outcome`].
+    /// target reset or deltas and the next reset slice. While the level's
+    /// pools hold still the batch is empty: the hold's next slice. Its
+    /// deltas net in `pending_delta`, and the first batch after the hold
+    /// carries them whole. Marks the batch outstanding until
+    /// [`Self::apply_outcome`].
     pub(super) fn build_batch(
         &mut self,
         admitted: impl IntoIterator<Item = u32>,
+    ) -> Result<LightmapDrainBatch, LightmapResidencyError> {
+        self.build_batch_sliced(admitted, RESET_TARGETS_PER_DRAIN)
+    }
+
+    /// [`Self::build_batch`] with reset slices of up to `slice` targets.
+    pub(super) fn build_batch_sliced(
+        &mut self,
+        admitted: impl IntoIterator<Item = u32>,
+        slice: usize,
     ) -> Result<LightmapDrainBatch, LightmapResidencyError> {
         let mut batch = LightmapDrainBatch {
             generation: self.generation,
@@ -94,7 +106,7 @@ impl LightmapResidencyController {
         if self.held {
             // A held failure owes no reset (`abort_drain`), and the hold
             // begins only after a batch the renderer accepted.
-            debug_assert!(!self.needs_target_reset, "a held level owes a reset");
+            debug_assert!(!self.reset.owed(), "a held level owes a reset");
             if admitted.into_iter().next().is_some() {
                 return Err(LightmapResidencyError::InvalidDrainOutcome(
                     "a pair was admitted while the level's pools hold still".into(),
@@ -104,41 +116,50 @@ impl LightmapResidencyController {
             self.counters.drains += 1;
             return Ok(batch);
         }
-        if self.needs_target_reset {
-            #[cfg(test)]
-            TARGET_WALK.with(|walk| walk.set(walk.get() + self.slots.len() as u64));
-            let mut reset = Vec::new();
-            for (block, slot) in self.slots.iter_mut().enumerate() {
-                let block = block as u32;
-                slot.sent = slot.target.map(|target| target.wire(block));
-                slot.pending_delta = false;
-                reset.extend(slot.sent);
+        // A reset batch owes no delta: its renderer knows no target, and
+        // every target waits for a slice.
+        let reset = self.reset.owed();
+        #[cfg(test)]
+        TARGET_WALK.with(|walk| walk.set(walk.get() + self.pending_delta.len() as u64));
+        self.pending_delta.sort_unstable();
+        for &block in &self.pending_delta {
+            let unsent = self.reset.is_unsent(block);
+            let slot = &mut self.slots[block as usize];
+            slot.pending_delta = false;
+            let now = slot.target.map(|target| target.wire(block));
+            if reset || unsent || now == slot.sent {
+                continue;
             }
-            self.pending_delta.clear();
-            batch.target_reset = Some(reset);
-            self.needs_target_reset = false;
+            match now {
+                Some(target) => batch.target_set.push(target),
+                None => batch.target_remove.push(block),
+            }
+            self.in_flight_sent.push((block, slot.sent));
+            slot.sent = now;
+        }
+        self.pending_delta.clear();
+        self.counters.target_deltas += (batch.target_set.len() + batch.target_remove.len()) as u64;
+        // The next reset slice: the reset itself, or deltas against it.
+        let sliced = self.reset.next_slice(slice);
+        #[cfg(test)]
+        TARGET_WALK.with(|walk| walk.set(walk.get() + sliced.len() as u64));
+        let mut targets = Vec::with_capacity(sliced.len());
+        for &block in sliced {
+            let slot = &mut self.slots[block as usize];
+            debug_assert!(slot.sent.is_none(), "an unsent block was sent");
+            slot.sent = slot.target.map(|target| target.wire(block));
+            targets.extend(slot.sent);
+            if !reset {
+                self.in_flight_sent.push((block, None));
+            }
+        }
+        if reset {
+            targets.sort_unstable_by_key(|target| target.block);
+            batch.target_reset = Some(targets);
             self.in_flight_reset = true;
-        } else {
-            self.pending_delta.sort_unstable();
-            #[cfg(test)]
-            TARGET_WALK.with(|walk| walk.set(walk.get() + self.pending_delta.len() as u64));
-            for &block in &self.pending_delta {
-                let slot = &mut self.slots[block as usize];
-                slot.pending_delta = false;
-                let now = slot.target.map(|target| target.wire(block));
-                if now == slot.sent {
-                    continue;
-                }
-                match now {
-                    Some(target) => batch.target_set.push(target),
-                    None => batch.target_remove.push(block),
-                }
-                self.in_flight_sent.push((block, slot.sent));
-                slot.sent = now;
-            }
-            self.pending_delta.clear();
-            self.counters.target_deltas +=
-                (batch.target_set.len() + batch.target_remove.len()) as u64;
+        } else if !targets.is_empty() {
+            batch.target_set.extend(targets);
+            batch.target_set.sort_unstable_by_key(|target| target.block);
         }
         for block in admitted {
             if self.slots[block as usize].waiting {
@@ -352,7 +373,10 @@ impl LightmapResidencyController {
         self.in_drain.clear();
         self.drain_outstanding = false;
         if std::mem::take(&mut self.in_flight_reset) {
-            self.needs_target_reset = true;
+            // Owed again: what its slice sent goes back to unsent.
+            for &block in self.reset.owe_again() {
+                self.slots[block as usize].sent = None;
+            }
         }
         let mut sent = std::mem::take(&mut self.in_flight_sent);
         for &(block, before) in &sent {

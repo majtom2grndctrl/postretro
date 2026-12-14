@@ -58,6 +58,12 @@ macro_rules! pool_suites {
             mod reservation_tests {
                 include!("reservation_tests.rs");
             }
+            mod reset_spread_fixtures {
+                include!("reset_spread_fixtures.rs");
+            }
+            mod reset_spread_tests {
+                include!("reset_spread_tests.rs");
+            }
             mod spread_tests {
                 include!("spread_tests.rs");
             }

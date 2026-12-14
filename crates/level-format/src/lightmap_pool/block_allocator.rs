@@ -513,6 +513,12 @@ impl BlockPool {
         Ok(slot)
     }
 
+    /// Layers the allocator has opened, empty ones included: what
+    /// [`emptied`](Self::emptied) builds afresh.
+    pub fn layer_count(&self) -> usize {
+        self.layers.len()
+    }
+
     /// Layers a pool must hold right now: one past the highest non-empty one.
     pub fn extent(&self) -> usize {
         self.layers

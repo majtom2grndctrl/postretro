@@ -19,10 +19,13 @@ impl LightmapPoolModel {
     /// [`plan_batch`](Self::plan_batch) for the first batch of a new
     /// generation while the model still holds an earlier one's residency. A
     /// new generation comes from a new controller, which holds nothing
-    /// resident: the drain first frees every placement, and its table writes
-    /// turn those entries non-resident. The frees are not reported evicted,
-    /// since the new controller never saw those blocks resident. The layers,
-    /// the textures and any retiring generation stand, in both pools.
+    /// resident: the drain starts from clean pools and no target, its pairs
+    /// free to take any rect, with nothing reported evicted. The old
+    /// entries turn non-resident over the drains that follow, a bounded
+    /// slice a drain, and at once wherever a new pair's upload takes a rect
+    /// one addresses; until then each samples its own texels, still in
+    /// place. While any remain, no repack runs. The layers, the textures and
+    /// any retiring generation stand, in both pools.
     pub fn plan_batch_from_empty(&mut self, batch: &LightmapDrainBatch) -> &DrainPlan {
         self.plan_batch_inner(batch, true)
     }
@@ -89,6 +92,7 @@ impl LightmapPoolModel {
 
     fn plan_drain_inner(&mut self, request: DrainRequest<'_>, from_empty: bool) -> &DrainPlan {
         self.drain += 1;
+        self.settle_reset();
         self.journal.clear();
         self.reopen_at_start = self.reopen_log.len();
         self.settle_plan_state();
@@ -105,19 +109,20 @@ impl LightmapPoolModel {
         self.scratch.chain_waits = false;
         self.scratch.spread_due = false;
         self.scratch.landing = false;
+        self.scratch.reset_waits = false;
 
         if from_empty {
-            // A new generation's reset drops any chain asked for: the worker
-            // stops at its next cancel check, and nothing here waits on it.
+            // A new generation's reset ends a spreading repack: its old
+            // generation keeps each entry where its last slice left it.
+            if self.repack_spreading() {
+                self.abandon_spread(self.reset_frees_whole());
+            }
+            self.begin_reset_drain();
+            // It drops any chain asked for: the worker stops at its next
+            // cancel check, and nothing here waits on it.
             if self.plan_out() {
                 self.drop_plan();
             }
-            // A new generation's reset ends a spreading repack: it frees
-            // every block, so no copy has anything left to move.
-            if self.repack_spreading() {
-                self.abandon_spread();
-            }
-            self.forget_residency();
         } else if self.level_held() {
             self.plan_held_drain(request);
             return &self.plan;
@@ -134,20 +139,78 @@ impl LightmapPoolModel {
         &self.plan
     }
 
+    /// The from-empty reset: the pools and targets emptied in work
+    /// proportional to the layers, the old entries left for the spread; or,
+    /// as the test reference, every block freed now.
+    fn begin_reset_drain(&mut self) {
+        #[cfg(test)]
+        if self.whole_reset {
+            self.forget_residency_whole();
+            return;
+        }
+        self.begin_reset();
+    }
+
+    /// Whether a reset frees every block in its drain: the test reference.
+    #[cfg(test)]
+    fn reset_frees_whole(&self) -> bool {
+        self.whole_reset
+    }
+
+    #[cfg(not(test))]
+    fn reset_frees_whole(&self) -> bool {
+        false
+    }
+
     /// Apply the request's target changes, and the frees of blocks that
-    /// leave every target.
+    /// leave every target. A reset untargets the targeted blocks it does not
+    /// name, ascending, among its own: work in the targets held and sent,
+    /// never every block.
     fn apply_targets(&mut self, request: DrainRequest<'_>) {
         let to_target = |t: &LightmapTarget| Target {
             class: t.class,
             lead: t.lead,
         };
         if let Some(reset) = request.target_reset {
-            let mut next = reset.iter().peekable();
-            for block in 0..self.block_count() {
-                let target = next.next_if(|t| t.block == block).map(to_target);
-                self.set_target(block, target);
+            #[cfg(test)]
+            if self.whole_reset {
+                let mut next = reset.iter().peekable();
+                for block in 0..self.block_count() {
+                    let target = next.next_if(|t| t.block == block).map(to_target);
+                    self.set_target(block, target);
+                }
+                return self.apply_deltas(request);
             }
+            let mut untargeted = std::mem::take(&mut self.scratch.untargeted);
+            untargeted.clear();
+            untargeted.extend(
+                self.targets
+                    .targeted()
+                    .iter()
+                    .filter(|&&block| reset.binary_search_by_key(&block, |t| t.block).is_err()),
+            );
+            untargeted.sort_unstable();
+            super::reset_spread::count_reset_targets(untargeted.len() + reset.len());
+            let mut next = untargeted.iter().copied().peekable();
+            for t in reset {
+                while let Some(block) = next.next_if(|&block| block < t.block) {
+                    self.set_target(block, None);
+                }
+                self.set_target(t.block, Some(to_target(t)));
+            }
+            for block in next {
+                self.set_target(block, None);
+            }
+            self.scratch.untargeted = untargeted;
         }
+        self.apply_deltas(request);
+    }
+
+    fn apply_deltas(&mut self, request: DrainRequest<'_>) {
+        let to_target = |t: &LightmapTarget| Target {
+            class: t.class,
+            lead: t.lead,
+        };
         for t in request.target_set {
             self.set_target(t.block, Some(to_target(t)));
         }
@@ -240,6 +303,16 @@ impl LightmapPoolModel {
             // the pool until this plan executes.
             let short = self.scratch.short;
             self.rollback_to(checkpoint);
+            if self.reset_spreading() {
+                // A repack or a chain would move texels into rects a reset's
+                // old entries still address: the pairs defer unheld, offered
+                // and charged again, and the first drain after the spread
+                // repacks for them if it must.
+                self.scratch.reset_waits = true;
+                self.plan.deferred.extend_from_slice(&list);
+                self.scratch.never_refused = list;
+                return;
+            }
             if self.plan_state.off_thread && !self.pairs_failed_last_drain(&list) {
                 // The chain runs on the planning worker, over the pools as
                 // this drain leaves them: seated waiters' texels upload with
@@ -386,7 +459,7 @@ impl LightmapPoolModel {
         for at in 0..self.touched.len() {
             let touched = self.touched[at];
             if let Some(reason) = touched.reason
-                && !touched.forgotten
+                && !touched.forgotten()
                 && touched.start[0].is_some()
                 && !self.is_resident(touched.block)
             {
@@ -406,8 +479,9 @@ impl LightmapPoolModel {
             }
         }
         // A pair a spread held back, or one waiting for the next drain's
-        // chain, did not fail: that drain repacks for it again if it must.
-        if !self.scratch.holding && !self.scratch.chain_waits {
+        // chain or for a reset's old entries to clear, did not fail: a later
+        // drain repacks for it again if it must.
+        if !self.scratch.holding && !self.scratch.chain_waits && !self.scratch.reset_waits {
             for &block in &self.plan.deferred {
                 self.deferred_stamp[block as usize] = self.drain;
             }
@@ -425,6 +499,14 @@ impl LightmapPoolModel {
         if self.scratch.spread_due {
             self.begin_spread();
         }
+        debug_assert!(
+            !self.reset_spreading()
+                || PoolKind::ALL
+                    .iter()
+                    .all(|&k| self.plan.pools[k].copies.is_empty()),
+            "no copy runs while a reset's old entries remain"
+        );
+        self.clear_old_entries();
         self.rebuild_table_writes();
         self.plan.installed.sort_unstable();
         self.plan.refused.sort_unstable_by_key(|r| r.block);

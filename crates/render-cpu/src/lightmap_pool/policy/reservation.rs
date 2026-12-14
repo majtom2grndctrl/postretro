@@ -11,6 +11,7 @@
 use postretro_level_format::lightmap_pool::PoolKind;
 
 use super::super::{Slot, packing_order_key};
+use super::gated::Gated;
 use super::{JournalOp, LightmapPoolModel};
 
 /// Which demand a repack must seat before it counts as done.
@@ -28,7 +29,7 @@ pub(super) enum RepackScope {
 #[derive(Debug)]
 pub(super) struct DemandRoom {
     /// Reserved rect by item.
-    held: Vec<Option<Slot>>,
+    held: Gated<Option<Slot>>,
     /// Reserved texels per allocator layer, for band headroom.
     held_texels: Vec<u64>,
     /// A compaction ran for the demand as it stands and left a target without
@@ -43,7 +44,7 @@ pub(super) struct DemandRoom {
 impl DemandRoom {
     pub(super) fn new(items: usize) -> Self {
         Self {
-            held: vec![None; items],
+            held: Gated::new(items, None),
             held_texels: Vec::new(),
             compaction_spent: false,
         }
@@ -58,17 +59,24 @@ impl DemandRoom {
         }
     }
 
-    /// No room held; the compaction gate stands.
-    pub(super) fn emptied(&self) -> Self {
-        Self {
-            held: vec![None; self.held.len()],
-            held_texels: Vec::new(),
-            compaction_spent: self.compaction_spent,
-        }
+    /// No room held, in constant work; the per-layer totals as they stood.
+    /// The compaction gate stands.
+    pub(super) fn reset(&mut self, in_place: bool) -> Vec<u64> {
+        self.held.reset(in_place);
+        std::mem::take(&mut self.held_texels)
+    }
+
+    pub(super) fn undo_reset(&mut self, held_texels: Vec<u64>) {
+        self.held.undo_reset();
+        self.held_texels = held_texels;
+    }
+
+    pub(super) fn settle(&mut self) {
+        self.held.settle();
     }
 
     pub(super) fn slot(&self, item: u32) -> Option<Slot> {
-        self.held[item as usize]
+        self.held.get(item as usize)
     }
 
     pub(super) fn held_texels_in(&self, layer: usize) -> u64 {
@@ -76,8 +84,8 @@ impl DemandRoom {
     }
 
     pub(super) fn hold(&mut self, item: u32, slot: Slot) {
-        debug_assert!(self.held[item as usize].is_none(), "item {item} held twice");
-        self.held[item as usize] = Some(slot);
+        debug_assert!(self.slot(item).is_none(), "item {item} held twice");
+        self.held.set(item as usize, Some(slot));
         let layer = slot.layer as usize;
         if layer >= self.held_texels.len() {
             self.held_texels.resize(layer + 1, 0);
@@ -86,7 +94,8 @@ impl DemandRoom {
     }
 
     pub(super) fn take(&mut self, item: u32) -> Option<Slot> {
-        let slot = self.held[item as usize].take()?;
+        let slot = self.slot(item)?;
+        self.held.set(item as usize, None);
         self.held_texels[slot.layer as usize] -= u64::from(slot.width) * u64::from(slot.height);
         Some(slot)
     }

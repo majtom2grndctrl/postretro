@@ -320,9 +320,11 @@ impl LightmapStreamState {
     ///
     /// A batch under a new generation, after the first, comes from a new
     /// controller, which holds nothing resident. Its drain starts from an
-    /// empty residency: every placement is freed and every entry turns
-    /// non-resident in the same submission, with no eviction reported, while
-    /// the textures and any retiring generation stand. The app keeps one
+    /// empty residency, with no eviction reported, while the textures and
+    /// any retiring generation stand: its pairs may take any rect. The old
+    /// entries turn non-resident over the drains that follow, a bounded
+    /// slice a drain, and in the submission whose upload takes a rect one
+    /// addresses; until then each samples its own texels. The app keeps one
     /// controller per level install where it can; this keeps the pool in
     /// step when it replaces one mid-level.
     pub(crate) fn drain(

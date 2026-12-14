@@ -4,6 +4,7 @@
 mod compaction;
 mod copy_order;
 mod demand_pass;
+mod gated;
 mod growth;
 mod journal;
 mod pair;
@@ -13,9 +14,12 @@ mod plan;
 mod pool_state;
 mod repack;
 mod reservation;
+mod reset_spread;
 mod roomless;
 mod shared;
 mod spread;
+mod table_mirror;
+mod targets;
 mod victims;
 mod worker_chain;
 mod worker_plan;
@@ -37,8 +41,10 @@ pub use plan::{
 };
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
+pub use reset_spread::RESET_ENTRIES_PER_DRAIN;
 use shared::Shared;
 pub use spread::REPACK_COPIES_PER_DRAIN;
+use targets::Targets;
 pub use worker_plan::{PlanCancel, PlanCounts, PlanRequest, PlannedChain, RetiredPlanState};
 
 /// One drain's inputs, as the controller's `LightmapDrainBatch` carries them,
@@ -107,6 +113,12 @@ struct Scratch {
     spread_due: bool,
     /// The drain landed the planning worker's chain.
     landing: bool,
+    /// The drain's mandatory and visible pairs found no room while a
+    /// reset's old entries remain, when no repack may run: they defer
+    /// unheld, and are no jam.
+    reset_waits: bool,
+    /// Targeted blocks a target reset leaves untargeted.
+    untargeted: Vec<u32>,
     /// Items of one pool without room, while reservation runs.
     unseated: Vec<u32>,
     /// The victim list the heap replaced, nearest lead first; eviction pops
@@ -148,8 +160,15 @@ struct Scratch {
 #[derive(Debug)]
 pub struct LightmapPoolModel {
     demand: Shared<PoolDemand>,
-    targets: Shared<Vec<Option<Target>>>,
+    targets: Shared<Targets>,
     pools: Shared<PerPool<PoolState>>,
+    /// A from-empty reset's standby, the GPU table's mirror, and the old
+    /// entries cleared a slice a drain.
+    reset: reset_spread::ResetState,
+    /// Reset in one drain, freeing every block and walking every target,
+    /// as before the spread: the reference the spread is held to.
+    #[cfg(test)]
+    whole_reset: bool,
     /// Per pool, whether a grown-out generation still awaits its submitted
     /// work. The frame thread's alone: a request carries its value.
     retiring: PerPool<bool>,
@@ -222,16 +241,18 @@ impl LightmapPoolModel {
     ) -> Option<Self> {
         let pools = pool_state::new_pools(&demand, edge, first_generation, max_layers)?;
         let count = demand.block_count();
-        Some(Self::from_parts(
+        let mut model = Self::from_parts(
             Shared::new(demand),
-            Shared::new(vec![None; count]),
+            Shared::new(Targets::new(count)),
             Shared::new(pools),
-        ))
+        );
+        model.build_reset_state();
+        Some(model)
     }
 
     fn from_parts(
         demand: Shared<PoolDemand>,
-        targets: Shared<Vec<Option<Target>>>,
+        targets: Shared<Targets>,
         pools: Shared<PerPool<PoolState>>,
     ) -> Self {
         let count = demand.block_count();
@@ -239,6 +260,9 @@ impl LightmapPoolModel {
             demand,
             targets,
             pools,
+            reset: reset_spread::ResetState::new(),
+            #[cfg(test)]
+            whole_reset: false,
             retiring: PerPool::default(),
             plan_state: worker_plan::PlanState::default(),
             #[cfg(test)]
@@ -325,12 +349,11 @@ impl LightmapPoolModel {
 
     /// Every address of a resident block.
     pub fn addresses(&self, block: u32) -> Option<BlockAddresses> {
-        let lightmap = self.placement(block)?;
+        let pools = &self.pools;
+        let lightmap = pools.lightmap.slot(block).map(placement_of)?;
+        let plane = |plane| pools.mask.slot(mask_item(block, plane)).map(placement_of);
         let masks = match self.demand.has_mask_pool() {
-            true => MaskAddresses::Planes([
-                self.plane_placement(block, 0),
-                self.plane_placement(block, 1),
-            ]),
+            true => MaskAddresses::Planes([plane(0), plane(1)]),
             false => MaskAddresses::NoPool,
         };
         Some(BlockAddresses { lightmap, masks })
@@ -341,25 +364,22 @@ impl LightmapPoolModel {
         &self.pools.lightmap.resident
     }
 
-    /// Table entry `block + 1` as the model holds it now.
-    pub fn table_entry(&self, block: u32) -> BlockTableEntry {
-        let (width, height) = self.demand.extents()[block as usize];
-        match self.addresses(block) {
-            Some(addresses) => BlockTableEntry::Resident {
-                addresses,
-                width,
-                height,
-                mask_extents: self.demand.mask_extents(block),
-            },
-            None => BlockTableEntry::Missing { width, height },
-        }
+    /// Table entry `block + 1` as the live model holds it: what a write
+    /// carries.
+    fn live_entry(&self, block: u32) -> BlockTableEntry {
+        self.entry_of(block, self.addresses(block))
     }
 
-    /// The whole table, for the pool's creation at level install. Later
-    /// drains write only [`DrainPlan::table_writes`].
+    /// The whole table as the GPU holds it ([`table_entry`](Self::table_entry)),
+    /// for the pool's creation at level install. Later drains write only
+    /// [`DrainPlan::table_writes`].
     pub fn table_bytes(&self) -> Vec<u8> {
-        let addresses: Vec<Option<BlockAddresses>> =
-            (0..self.block_count()).map(|b| self.addresses(b)).collect();
+        let addresses: Vec<Option<BlockAddresses>> = (0..self.block_count())
+            .map(|b| match self.table_entry(b) {
+                BlockTableEntry::Resident { addresses, .. } => Some(addresses),
+                _ => None,
+            })
+            .collect();
         let mask_extents: Vec<[(u32, u32); 2]> = (0..self.block_count())
             .map(|b| self.demand.mask_extents(b))
             .collect();
@@ -412,7 +432,16 @@ impl LightmapPoolModel {
     }
 
     fn target(&self, block: u32) -> Option<Target> {
-        self.targets[block as usize]
+        self.targets.get(block)
+    }
+
+    /// `block`'s target as the drains applied it: what its controller sent.
+    pub fn applied_target(&self, block: u32) -> Option<LightmapTarget> {
+        self.target(block).map(|target| LightmapTarget {
+            block,
+            class: target.class,
+            lead: target.lead,
+        })
     }
 
     fn is_band(&self, block: u32) -> bool {

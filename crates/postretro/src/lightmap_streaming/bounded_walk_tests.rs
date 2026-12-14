@@ -5,6 +5,7 @@
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::LightmapDrainBatch;
+use postretro_render_cpu::lightmap_pool::LightmapPoolModel;
 
 use super::drain::target_walk;
 use super::refusal_lift::lift_work;
@@ -31,6 +32,11 @@ fn rig_with_a_delta_batch(n: u32, dropped: u32) -> (Rig, LightmapDrainBatch, Vec
     let first = rig.portal(0, &all).unwrap();
     assert!(first.target_reset.is_some(), "the generation's first batch");
     rig.install_all(&first, headroom(u64::from(n)));
+    // The rest of the reset's slices.
+    while rig.controller.reset.unsent() > 0 {
+        let batch = rig.portal(0, &all).unwrap();
+        rig.install_all(&batch, headroom(u64::from(n)));
+    }
     let kept: Vec<u32> = (dropped + 1..n).collect();
     let batch = rig.portal(0, &kept).unwrap();
     (rig, batch, kept)
@@ -133,4 +139,131 @@ fn a_refusal_lift_examines_the_crossed_thresholds_alone_at_both_sizes() {
             "{n}: {examined} examined"
         );
     }
+}
+
+/// Blocks for the reset slices at N and 2N: several slices each.
+const RESET_SIZES: [u32; 2] = [640, 1280];
+
+// AC 27's from-empty piece (P43): a generation's targets reach its renderer
+// a slice of RESET_TARGETS_PER_DRAIN a batch, the first as the reset and the
+// rest as deltas against it. Each batch walks its own slice, never every
+// block; the batches the reset takes grow with the targets.
+#[test]
+fn a_reset_sends_its_targets_a_slice_a_batch_at_both_sizes() {
+    for n in RESET_SIZES {
+        let mut rig = line(n);
+        let all: Vec<u32> = (0..n).collect();
+        let (mut sent, mut batches, mut most) = (Vec::new(), 0, 0);
+        loop {
+            let walked = target_walk();
+            let batch = rig.portal(0, &all).unwrap();
+            let walked = target_walk() - walked;
+            let slice = match batches {
+                0 => batch
+                    .target_reset
+                    .clone()
+                    .expect("the generation's first batch"),
+                _ => {
+                    assert!(batch.target_reset.is_none(), "{n}: one reset");
+                    batch.target_set.clone()
+                }
+            };
+            batches += 1;
+            most = most.max(walked);
+            assert!(
+                slice.len() <= RESET_TARGETS_PER_DRAIN,
+                "{n}: a slice of {}",
+                slice.len()
+            );
+            assert!(
+                walked <= RESET_TARGETS_PER_DRAIN as u64,
+                "{n}: {walked} walked"
+            );
+            assert!(slice.windows(2).all(|pair| pair[0].block < pair[1].block));
+            sent.extend(slice.iter().map(|target| target.block));
+            rig.install_all(&batch, headroom(u64::from(n)));
+            if rig.controller.reset.unsent() == 0 {
+                break;
+            }
+        }
+        eprintln!("AC 27 reset slices at {n} blocks: {batches} batches, at most {most} walked");
+        sent.sort_unstable();
+        assert_eq!(sent, all, "{n}: every target once");
+        assert_eq!(batches, n.div_ceil(RESET_TARGETS_PER_DRAIN as u32) as usize);
+    }
+}
+
+/// The model's applied targets equal what the controller sent.
+fn assert_applied_equals_sent(rig: &Rig, model: &LightmapPoolModel, when: &str) {
+    for block in 0..rig.controller.slots.len() as u32 {
+        assert_eq!(
+            model.applied_target(block),
+            rig.controller.slots[block as usize].sent,
+            "{when}: block {block}"
+        );
+    }
+}
+
+/// Frames at `camera_cell` through `model` as the renderer, every read
+/// delivered, checking applied against sent after each outcome; every
+/// `abort_every`th batch rolls back instead.
+fn frames_through(
+    rig: &mut Rig,
+    model: &mut LightmapPoolModel,
+    generation: &mut u64,
+    drawn: &[u32],
+    frames: usize,
+    abort_every: usize,
+) {
+    for frame in 1..=frames {
+        let Some(batch) = rig.portal(0, drawn) else {
+            continue;
+        };
+        if frame % abort_every == 0 {
+            let before = *generation;
+            renderer_drain(model, batch, generation);
+            model.abort_drain();
+            *generation = before;
+            rig.controller.abort_drain();
+            // A rolled-back reset leaves the renderer on the old generation.
+            if !rig.controller.reset.owed() {
+                assert_applied_equals_sent(rig, model, "after a rollback");
+            }
+        } else {
+            let outcome = renderer_drain(model, batch, generation);
+            rig.controller.apply_outcome(outcome).unwrap();
+            assert_applied_equals_sent(rig, model, "after an outcome");
+        }
+        rig.complete_all();
+    }
+}
+
+// AC 26 and AC 27 (P52, P43): a controller replaced mid-level sends its
+// targets in slices to a renderer still holding the old one's residency.
+// After every outcome, and after every rollback, reset batch included, the
+// model holds exactly the targets the controller counts sent.
+#[test]
+fn applied_targets_equal_sent_after_every_outcome_across_a_mid_level_reset() {
+    let n = RESET_SIZES[0];
+    let mut first = line(n);
+    let mut model = pool_model(&first.source);
+    let mut generation = 0;
+    let all: Vec<u32> = (0..n).collect();
+    frames_through(&mut first, &mut model, &mut generation, &all, 12, 5);
+    assert!(
+        model.resident_blocks().len() > 100,
+        "the first generation installed"
+    );
+
+    // The replacement: a new generation over the same pool.
+    let mut second = line(n);
+    assert_ne!(second.controller.generation, first.controller.generation);
+    let half: Vec<u32> = (0..n / 2).collect();
+    // Its first batch rolls back once and is sent again as a reset.
+    frames_through(&mut second, &mut model, &mut generation, &half, 1, 1);
+    assert!(second.controller.reset.owed());
+    assert_applied_equals_sent(&first, &model, "a rolled-back reset");
+    frames_through(&mut second, &mut model, &mut generation, &half, 16, 3);
+    assert_eq!(second.controller.reset.unsent(), 0, "every slice sent");
+    assert_eq!(model.reset_entries_left(), 0, "every old entry cleared");
 }

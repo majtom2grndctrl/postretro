@@ -13,6 +13,8 @@
 /// Ends a list, and marks an item linked into none.
 const NIL: u32 = u32::MAX;
 
+use super::gated::Gated;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Queue {
     Out,
@@ -31,15 +33,28 @@ const EMPTY: Ends = Ends {
     tail: NIL,
 };
 
+/// One item's membership: wanted, which list, its neighbours there, and
+/// the free count when its last try found no room.
+#[derive(Debug, Clone, Copy)]
+struct Link {
+    wanted: bool,
+    queue: Queue,
+    prev: u32,
+    next: u32,
+    tried_at: u64,
+}
+
+const UNLINKED: Link = Link {
+    wanted: false,
+    queue: Queue::Out,
+    prev: NIL,
+    next: NIL,
+    tried_at: 0,
+};
+
 #[derive(Debug, Clone)]
 pub(super) struct Roomless {
-    /// The item's block is a mandatory or visible target.
-    wanted: Vec<bool>,
-    queue: Vec<Queue>,
-    prev: Vec<u32>,
-    next: Vec<u32>,
-    /// The free count when the item's last try found no room.
-    tried_at: Vec<u64>,
+    links: Gated<Link>,
     untried: Ends,
     tried: Ends,
     /// Bumped whenever the pool may hold more free room than before: a free,
@@ -47,39 +62,54 @@ pub(super) struct Roomless {
     freed: u64,
 }
 
+/// A reset's undo: the lists as they stood.
+#[derive(Debug)]
+pub(super) struct RoomlessLists {
+    untried: Ends,
+    tried: Ends,
+}
+
 impl Roomless {
     pub(super) fn new(items: usize) -> Self {
         Self {
-            wanted: vec![false; items],
-            queue: vec![Queue::Out; items],
-            prev: vec![NIL; items],
-            next: vec![NIL; items],
-            tried_at: vec![0; items],
+            links: Gated::new(items, UNLINKED),
             untried: EMPTY,
             tried: EMPTY,
             freed: 0,
         }
     }
 
-    /// Nothing placed and no room held: every wanted item untried, in item
-    /// order. Walks every item, as the reset that empties the pool does.
-    pub(super) fn emptied(&self, items: &[u32]) -> Self {
-        let mut emptied = Self::new(self.wanted.len());
-        emptied.wanted.clone_from(&self.wanted);
-        for &item in items {
-            if emptied.wanted[item as usize] {
-                emptied.push_back(Queue::Untried, item);
-            }
+    /// Nothing wanted and nothing listed, in constant work. The free count
+    /// runs on: no stamp passes it.
+    pub(super) fn reset(&mut self, in_place: bool) -> RoomlessLists {
+        self.links.reset(in_place);
+        RoomlessLists {
+            untried: std::mem::replace(&mut self.untried, EMPTY),
+            tried: std::mem::replace(&mut self.tried, EMPTY),
         }
-        emptied
+    }
+
+    pub(super) fn undo_reset(&mut self, lists: RoomlessLists) {
+        self.links.undo_reset();
+        self.untried = lists.untried;
+        self.tried = lists.tried;
+    }
+
+    pub(super) fn settle(&mut self) {
+        self.links.settle();
+    }
+
+    fn link(&self, item: u32) -> Link {
+        self.links.get(item as usize)
     }
 
     pub(super) fn is_wanted(&self, item: u32) -> bool {
-        self.wanted[item as usize]
+        self.link(item).wanted
     }
 
     pub(super) fn set_wanted(&mut self, item: u32, wanted: bool) {
-        self.wanted[item as usize] = wanted;
+        self.links
+            .update(item as usize, |link| link.wanted = wanted);
     }
 
     pub(super) fn note_freed(&mut self) {
@@ -89,7 +119,7 @@ impl Roomless {
     /// Link `item` in when it has just become roomless, out when it no
     /// longer is. Constant work.
     pub(super) fn sync(&mut self, item: u32, member: bool) {
-        match (self.queue[item as usize], member) {
+        match (self.link(item).queue, member) {
             (Queue::Out, true) => self.push_back(Queue::Untried, item),
             (Queue::Untried | Queue::Tried, false) => self.unlink(item),
             _ => {}
@@ -107,7 +137,7 @@ impl Roomless {
         let mut taken = 0;
         while taken < retries
             && self.tried.head != NIL
-            && self.tried_at[self.tried.head as usize] < self.freed
+            && self.link(self.tried.head).tried_at < self.freed
         {
             let item = self.tried.head;
             self.unlink(item);
@@ -118,12 +148,10 @@ impl Roomless {
 
     /// `item`, taken as a candidate, found no room: it waits for a free.
     pub(super) fn mark_tried(&mut self, item: u32) {
-        debug_assert_eq!(
-            self.queue[item as usize],
-            Queue::Out,
-            "a candidate is unlinked"
-        );
-        self.tried_at[item as usize] = self.freed;
+        debug_assert_eq!(self.link(item).queue, Queue::Out, "a candidate is unlinked");
+        let freed = self.freed;
+        self.links
+            .update(item as usize, |link| link.tried_at = freed);
         self.push_back(Queue::Tried, item);
     }
 
@@ -132,9 +160,9 @@ impl Roomless {
     pub(super) fn retries_due(&self) -> usize {
         let mut due = 0;
         let mut at = self.tried.head;
-        while at != NIL && self.tried_at[at as usize] < self.freed {
+        while at != NIL && self.link(at).tried_at < self.freed {
             due += 1;
-            at = self.next[at as usize];
+            at = self.link(at).next;
         }
         due
     }
@@ -142,22 +170,14 @@ impl Roomless {
     /// Every linked item, ascending: the roomless set itself.
     #[cfg(test)]
     pub(super) fn members(&self) -> Vec<u32> {
-        let mut members: Vec<u32> = (0..self.queue.len() as u32)
-            .filter(|&item| self.queue[item as usize] != Queue::Out)
-            .collect();
-        members.sort_unstable();
-        members
+        (0..self.links.len() as u32)
+            .filter(|&item| self.link(item).queue != Queue::Out)
+            .collect()
     }
 
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> [usize; 5] {
-        [
-            self.wanted.capacity(),
-            self.queue.capacity(),
-            self.prev.capacity(),
-            self.next.capacity(),
-            self.tried_at.capacity(),
-        ]
+    pub(super) fn capacities(&self) -> [usize; 1] {
+        [self.links.capacity()]
     }
 
     fn ends(&mut self, queue: Queue) -> &mut Ends {
@@ -170,30 +190,34 @@ impl Roomless {
 
     fn push_back(&mut self, queue: Queue, item: u32) {
         let tail = self.ends(queue).tail;
-        self.queue[item as usize] = queue;
-        self.prev[item as usize] = tail;
-        self.next[item as usize] = NIL;
+        self.links.update(item as usize, |link| {
+            link.queue = queue;
+            link.prev = tail;
+            link.next = NIL;
+        });
         match tail {
             NIL => self.ends(queue).head = item,
-            tail => self.next[tail as usize] = item,
+            tail => self.links.update(tail as usize, |link| link.next = item),
         }
         self.ends(queue).tail = item;
     }
 
     fn unlink(&mut self, item: u32) {
-        let at = item as usize;
-        let queue = self.queue[at];
-        let (prev, next) = (self.prev[at], self.next[at]);
+        let Link {
+            queue, prev, next, ..
+        } = self.link(item);
         match prev {
             NIL => self.ends(queue).head = next,
-            prev => self.next[prev as usize] = next,
+            prev => self.links.update(prev as usize, |link| link.next = next),
         }
         match next {
             NIL => self.ends(queue).tail = prev,
-            next => self.prev[next as usize] = prev,
+            next => self.links.update(next as usize, |link| link.prev = prev),
         }
-        self.queue[at] = Queue::Out;
-        self.prev[at] = NIL;
-        self.next[at] = NIL;
+        self.links.update(item as usize, |link| {
+            link.queue = Queue::Out;
+            link.prev = NIL;
+            link.next = NIL;
+        });
     }
 }

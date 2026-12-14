@@ -157,8 +157,8 @@ impl LightmapPoolModel {
             let mut resident = state.resident.clone();
             resident.sort_unstable();
             PoolSnapshot {
-                slots: state.slots.clone(),
-                held: (0..state.slots.len() as u32)
+                slots: state.slots_vec(),
+                held: (0..state.slots_vec().len() as u32)
                     .map(|item| state.room.slot(item))
                     .collect(),
                 used_texels: state.used_texels(),
@@ -171,7 +171,7 @@ impl LightmapPoolModel {
             }
         };
         ModelSnapshot {
-            targets: self.targets.clone(),
+            targets: self.targets.to_vec(),
             pools: PoolKind::ALL.map(pool).into(),
         }
     }
@@ -328,6 +328,7 @@ impl LightmapPoolModel {
 
     fn begin_test_drain(&mut self) {
         self.drain += 1;
+        self.settle_reset();
         self.journal.clear();
         self.touched.clear();
         self.plan.clear();

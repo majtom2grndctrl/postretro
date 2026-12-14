@@ -184,7 +184,7 @@ fn a_failed_slice_drain_undoes_to_the_slice_before_and_applies_it_again() {
     }
 }
 
-fn new_generation(reset: Vec<LightmapTarget>, ready: &[u32]) -> LightmapDrainBatch {
+pub(super) fn new_generation(reset: Vec<LightmapTarget>, ready: &[u32]) -> LightmapDrainBatch {
     let prepared = |block| PreparedLightmapBlock {
         generation: 2,
         content_tag: [3; 32],
@@ -243,7 +243,7 @@ fn pool_room(
         .iter()
         .map(|&kind| {
             let pool = &model.pools[kind];
-            let held = (0..pool.slots.len() as u32)
+            let held = (0..pool.slots_vec().len() as u32)
                 .map(|item| pool.room.slot(item))
                 .collect();
             (pool.allocator.clone(), held)

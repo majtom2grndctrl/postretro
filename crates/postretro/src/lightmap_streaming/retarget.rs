@@ -81,6 +81,12 @@ impl LightmapResidencyController {
             (true, false) => self.residency.remove_mandatory(self.map.facts(block)),
             _ => {}
         }
+        let was_unsent = self.reset.is_unsent(block);
+        match (previous.is_some(), next.is_some()) {
+            (false, true) => self.reset.target(block),
+            (true, false) => self.reset.untarget(block),
+            _ => {}
+        }
         self.slots[index].target = next;
         if next.is_some_and(|target| target.class != LightmapBlockClass::Band) {
             self.promote_in_hand(block);
@@ -113,7 +119,8 @@ impl LightmapResidencyController {
             // that carries the removal.
             _ => {}
         }
-        if !self.slots[index].pending_delta {
+        // An unsent block's target rides its reset slice.
+        if !self.slots[index].pending_delta && !was_unsent && !self.reset.is_unsent(block) {
             self.slots[index].pending_delta = true;
             self.pending_delta.push(block);
         }

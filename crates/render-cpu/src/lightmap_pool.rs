@@ -17,7 +17,7 @@ pub use policy::{
     BlockUpload, CopyOrderStats, DrainPlan, DrainRequest, EvictionReason, LightmapPoolModel,
     NotAPlannedUpload, POOL_POLICY_IDENTITY, PlanCancel, PlanCounts, PlanRequest, PlannedChain,
     PlannedEviction, PoolCopy, PoolGrowth, PoolOccupancy, PoolPlan, PoolState,
-    REPACK_COPIES_PER_DRAIN, RepackKind, RetiredPlanState, TableWrite,
+    REPACK_COPIES_PER_DRAIN, RESET_ENTRIES_PER_DRAIN, RepackKind, RetiredPlanState, TableWrite,
 };
 pub use postretro_level_format::lightmap_pool::{
     AllResidentMasks, AllResidentPool, BlockMasks, BlockPlacement, BlockPool, PerPool,

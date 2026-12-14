@@ -91,7 +91,9 @@ impl LightmapResidencyController {
             }
         }
         let ready: Vec<u32> = self.ready.keys().copied().collect();
-        let batch = self.build_batch(ready)?;
+        // The renderer installs every pair before a first frame, so it hears
+        // every target in this one batch.
+        let batch = self.build_batch_sliced(ready, usize::MAX)?;
         Ok((batch, reads))
     }
 

@@ -25,6 +25,7 @@ use super::demand_pass::ReopenEntry;
 use super::journal::Touched;
 use super::plan::PoolPlan;
 use super::pool_state::PoolState;
+use super::targets::Targets;
 use super::{JournalOp, LightmapPoolModel, Target};
 
 /// Something the model let go of that a planning worker may have read, or
@@ -52,7 +53,7 @@ impl RetiredPlanState {
 pub struct PlanRequest {
     pub(super) id: u64,
     pub(super) demand: Arc<PoolDemand>,
-    pub(super) targets: Arc<Vec<Option<Target>>>,
+    pub(super) targets: Arc<Targets>,
     pub(super) pools: Arc<PerPool<PoolState>>,
     /// The changed drains since a pool's compaction was spent: the chain's
     /// head reopens it if any of their demands packs.
@@ -160,16 +161,13 @@ pub(super) struct PlanState {
     /// The chain this drain landed and the pools it replaced, kept so the
     /// drain can undo.
     landed: Option<Landed>,
-    /// Pools a from-empty reset replaced while a request still read them,
-    /// kept so its drain can undo.
-    pub(super) swapped_out: Option<Arc<PerPool<PoolState>>>,
     retired: Vec<RetiredPlanState>,
     /// Per pool, the mandatory and visible demand in slot texels when its
     /// chain last failed at the device limit. While set, no chain runs for
     /// that pool.
-    gate: PerPool<Option<u64>>,
+    pub(super) gate: PerPool<Option<u64>>,
     /// Mandatory and visible demand per pool, in slot texels.
-    demand_texels: PerPool<u64>,
+    pub(super) demand_texels: PerPool<u64>,
     /// Set on a worker's scratch model: the request's cancel flag.
     pub(super) cancel: Option<Arc<AtomicBool>>,
     /// Requests asked, landed, and dropped before landing.
@@ -254,7 +252,14 @@ impl LightmapPoolModel {
 
     /// The request the last drain built, once that drain has submitted. A
     /// drain that failed built none: its abort withdrew it.
+    ///
+    /// None while a dropped request still reads the reset standby: the
+    /// request stays asked for, and the level held, until it lets go, so a
+    /// reset always finds the live pair or the standby free to write.
     pub fn take_plan_request(&mut self) -> Option<PlanRequest> {
+        if self.standby_lent() {
+            return None;
+        }
         let Pending { pairs, short } = self.plan_state.pending.take()?;
         self.plan_state.next_id += 1;
         let id = self.plan_state.next_id;
@@ -335,9 +340,6 @@ impl LightmapPoolModel {
             state.retired.push(RetiredPlanState::new(landed.chain));
             state.retired.push(RetiredPlanState::new(landed.replaced));
             state.retired.push(RetiredPlanState::new(landed.reopen_log));
-        }
-        if let Some(pools) = state.swapped_out.take() {
-            state.retired.push(RetiredPlanState::new(pools));
         }
     }
 

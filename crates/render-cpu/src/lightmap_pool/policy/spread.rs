@@ -169,13 +169,15 @@ impl LightmapPoolModel {
         to == self.spread.as_ref().map_or(0, |spread| spread.steps.len())
     }
 
-    /// End a spread before its last slice, for a from-empty reset: each block
-    /// a pending copy would still move takes its finished slot, the one its
-    /// allocator holds, so the reset's frees name live allocations. Its
-    /// texels are not there, but the reset leaves no entry resident.
-    pub(super) fn abandon_spread(&mut self) {
+    /// End a spread before its last slice, for a from-empty reset. Each
+    /// old entry the reset leaves addresses its block where the last slice
+    /// left it. The one-drain reference (`repoint`)
+    /// moves each block a pending copy would still move to its finished
+    /// slot, the one its allocator holds, so its frees name live
+    /// allocations.
+    pub(super) fn abandon_spread(&mut self, repoint: bool) {
         let spread = self.spread.take().expect("a repack is spreading");
-        for step in &spread.steps[spread.applied..] {
+        for step in spread.steps[spread.applied..].iter().filter(|_| repoint) {
             let Some(home) = step.home else {
                 continue;
             };
@@ -290,7 +292,7 @@ impl LightmapPoolModel {
     fn downward_copy_count(&self, kind: PoolKind) -> usize {
         self.touched
             .iter()
-            .filter(|touched| !touched.forgotten)
+            .filter(|touched| !touched.forgotten())
             .flat_map(|touched| {
                 halves_of(kind).filter_map(move |half| {
                     let (_, item) = half_at(touched.block, half);

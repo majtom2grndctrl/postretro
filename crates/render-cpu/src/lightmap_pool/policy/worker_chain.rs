@@ -6,10 +6,11 @@ use std::sync::atomic::Ordering;
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolDemand, PoolKind};
 
+use super::LightmapPoolModel;
 use super::pool_state::PoolState;
 use super::shared::Shared;
+use super::targets::Targets;
 use super::worker_plan::{PlanRequest, PlannedChain};
-use super::{LightmapPoolModel, Target};
 
 // This thread's pool copies (the worker's scratch pools) and cancel checks,
 // for the proofs that a request drain copies nothing and that a cancelled
@@ -152,7 +153,7 @@ impl LightmapPoolModel {
     /// demand and targets, which the chain only reads.
     fn scratch(
         demand: Arc<PoolDemand>,
-        targets: Arc<Vec<Option<Target>>>,
+        targets: Arc<Targets>,
         pools: PerPool<PoolState>,
         retiring: PerPool<bool>,
     ) -> Self {

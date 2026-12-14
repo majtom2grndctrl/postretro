@@ -6,8 +6,9 @@ use postretro_level_format::lightmap_pool::{PerPool, PoolDemand, PoolKind};
 use postretro_level_loader::PoolReport;
 
 use super::super::{BlockPool, Slot, place_all_resident};
+use super::gated::Gated;
 use super::reservation::DemandRoom;
-use super::roomless::Roomless;
+use super::roomless::{Roomless, RoomlessLists};
 use super::victims::BandVictims;
 
 /// Marks an item absent from `resident`.
@@ -45,13 +46,15 @@ pub struct PoolState {
     extents: Vec<(u32, u32)>,
     /// Every item this pool can hold, ascending.
     items: Vec<u32>,
-    pub(super) slots: Vec<Option<Slot>>,
+    slots: Gated<Option<Slot>>,
     pub(super) resident: Vec<u32>,
     /// Index into `resident`, [`NOT_RESIDENT`] when absent.
-    resident_pos: Vec<u32>,
+    resident_pos: Gated<u32>,
     pub(super) allocator: BlockPool,
     /// Allocated texels per allocator layer, for band headroom.
     used_texels: Vec<u64>,
+    /// The tallest slot any item takes, for a search of rects by origin.
+    tallest: u32,
     pub(super) room: DemandRoom,
     /// Wanted items with neither a place nor room, for the room a changed
     /// drain holds.
@@ -104,6 +107,11 @@ impl PoolState {
         }
         let alignment = demand.alignment();
         let present: Vec<(u32, u32)> = items.iter().map(|&i| extents[i as usize]).collect();
+        let tallest = present
+            .iter()
+            .map(|&(_, height)| height.next_multiple_of(alignment))
+            .max()
+            .unwrap_or(0);
         let all_resident_layers = place_all_resident(&present, alignment, edge)?.layer_count;
         let layers = match all_resident_layers {
             0 => 0,
@@ -117,11 +125,12 @@ impl PoolState {
             alignment,
             extents,
             items,
-            slots: vec![None; count],
+            slots: Gated::new(count, None),
             resident: Vec::new(),
-            resident_pos: vec![NOT_RESIDENT; count],
+            resident_pos: Gated::new(count, NOT_RESIDENT),
             allocator: BlockPool::new(edge, None),
             used_texels: Vec::new(),
+            tallest,
             room: DemandRoom::new(count),
             roomless: Roomless::new(count),
             band: BandVictims::new(count),
@@ -169,6 +178,7 @@ impl PoolState {
             resident_pos: self.resident_pos.clone(),
             allocator: self.allocator.clone(),
             used_texels: self.used_texels.clone(),
+            tallest: self.tallest,
             room: self.room.worker_copy(),
             roomless: self.roomless.clone(),
             band: self.band.clone(),
@@ -179,11 +189,10 @@ impl PoolState {
         }
     }
 
-    /// This pool with nothing placed and no room held: what freeing every
-    /// placement and returning all room leaves. Layers, generation and
-    /// compaction gate stand. For a from-empty reset while a request still
-    /// reads this pool, which the frame thread then lets go unwritten.
-    pub(super) fn emptied(&self) -> Self {
+    /// This pool's shape with nothing placed, no room held and no item
+    /// wanted: the standby a reset swaps in while the live pools are lent.
+    /// Built with the model, never by a reset.
+    pub(super) fn clean_twin(&self) -> Self {
         let count = self.slots.len();
         Self {
             kind: self.kind,
@@ -191,14 +200,15 @@ impl PoolState {
             alignment: self.alignment,
             extents: self.extents.clone(),
             items: self.items.clone(),
-            slots: vec![None; count],
+            slots: Gated::new(count, None),
             resident: Vec::new(),
-            resident_pos: vec![NOT_RESIDENT; count],
+            resident_pos: Gated::new(count, NOT_RESIDENT),
             allocator: self.allocator.emptied(),
             used_texels: Vec::new(),
-            room: self.room.emptied(),
-            roomless: self.roomless.emptied(&self.items),
-            band: self.band.emptied(),
+            tallest: self.tallest,
+            room: DemandRoom::new(count),
+            roomless: Roomless::new(count),
+            band: BandVictims::new(count),
             layers: self.layers,
             all_resident_layers: self.all_resident_layers,
             max_layers: self.max_layers,
@@ -206,6 +216,76 @@ impl PoolState {
         }
     }
 
+    /// Nothing placed, no room held and no item wanted, in work
+    /// proportional to the layers: every per-item value gated out and the
+    /// allocator emptied, its owner ids running on. The layers, limits,
+    /// textures and compaction gate stand. `in_place` keeps what the drain
+    /// overwrites for [`undo_reset`](Self::undo_reset); returned is what
+    /// the reset took out.
+    pub(super) fn reset(&mut self, in_place: bool) -> PoolReset {
+        self.slots.reset(in_place);
+        self.resident_pos.reset(in_place);
+        let emptied = self.allocator.emptied();
+        PoolReset {
+            resident: std::mem::take(&mut self.resident),
+            used_texels: std::mem::take(&mut self.used_texels),
+            allocator: std::mem::replace(&mut self.allocator, emptied),
+            held_texels: self.room.reset(in_place),
+            lists: self.roomless.reset(in_place),
+            heap: self.band.reset(in_place),
+        }
+    }
+
+    /// Undo of an in-place [`reset`](Self::reset), once the drain's later
+    /// writes are undone. Work: the per-item values the drain wrote.
+    pub(super) fn undo_reset(&mut self, taken: PoolReset) {
+        self.slots.undo_reset();
+        self.resident_pos.undo_reset();
+        self.resident = taken.resident;
+        self.used_texels = taken.used_texels;
+        self.allocator = taken.allocator;
+        self.room.undo_reset(taken.held_texels);
+        self.roomless.undo_reset(taken.lists);
+        self.band.undo_reset(taken.heap);
+    }
+
+    /// The drain after a reset: what it kept for its undo goes.
+    pub(super) fn settle_reset(&mut self) {
+        self.slots.settle();
+        self.resident_pos.settle();
+        self.room.settle();
+        self.roomless.settle();
+        self.band.settle();
+    }
+
+    /// Fit this reset standby to `live`'s generation: its layers, limits
+    /// and textures, an empty allocator whose owner ids continue `live`'s,
+    /// and its compaction gate, which stands. Work: the layers.
+    pub(super) fn take_generation_from(&mut self, live: &PoolState) {
+        self.allocator = live.allocator.emptied();
+        self.layers = live.layers;
+        self.all_resident_layers = live.all_resident_layers;
+        self.max_layers = live.max_layers;
+        self.texture_allocations = live.texture_allocations;
+        self.room.compaction_spent = live.room.compaction_spent;
+    }
+
+    /// Allocator layers a reset empties: its work.
+    #[cfg(test)]
+    pub(super) fn emptied_layers(&self) -> u32 {
+        self.allocator.layer_count() as u32
+    }
+
+    /// The tallest slot any item takes.
+    pub(super) fn tallest(&self) -> u32 {
+        self.tallest
+    }
+
+    /// Every item's placement, for a test's comparison.
+    #[cfg(test)]
+    pub(super) fn slots_vec(&self) -> Vec<Option<Slot>> {
+        self.slots.to_vec()
+    }
     /// Layers holding at least one item: one past the highest non-empty.
     pub fn occupied_layers(&self) -> u32 {
         self.allocator.extent() as u32
@@ -229,7 +309,7 @@ impl PoolState {
     }
 
     pub(super) fn slot(&self, item: u32) -> Option<Slot> {
-        self.slots[item as usize]
+        self.slots.get(item as usize)
     }
 
     pub(super) fn alloc_extent(&self, item: u32) -> (u32, u32) {
@@ -248,9 +328,9 @@ impl PoolState {
 
     pub(super) fn attach(&mut self, item: u32, slot: Slot) {
         let at = item as usize;
-        debug_assert!(self.slots[at].is_none(), "item {item} placed twice");
-        self.slots[at] = Some(slot);
-        self.resident_pos[at] = self.resident.len() as u32;
+        debug_assert!(self.slots.get(at).is_none(), "item {item} placed twice");
+        self.slots.set(at, Some(slot));
+        self.resident_pos.set(at, self.resident.len() as u32);
         self.resident.push(item);
         let layer = slot.layer as usize;
         if layer >= self.used_texels.len() {
@@ -290,27 +370,28 @@ impl PoolState {
 
     /// `item`'s band lead, `None` when its block is no band target.
     pub(super) fn set_band_lead(&mut self, item: u32, lead: Option<u32>) {
-        let resident = self.slots[item as usize].is_some();
+        let resident = self.slot(item).is_some();
         self.band.set_lead(item, lead, resident);
     }
 
     fn sync_item(&mut self, item: u32) {
-        self.band.sync(item, self.slots[item as usize].is_some());
+        self.band.sync(item, self.slot(item).is_some());
         let member = self.roomless.is_wanted(item)
-            && self.slots[item as usize].is_none()
+            && self.slot(item).is_none()
             && self.room.slot(item).is_none();
         self.roomless.sync(item, member);
     }
 
     pub(super) fn detach(&mut self, item: u32) -> Slot {
         let at = item as usize;
-        let slot = self.slots[at].take().expect("detach a resident item");
-        let pos = self.resident_pos[at] as usize;
+        let slot = self.slots.get(at).expect("detach a resident item");
+        self.slots.set(at, None);
+        let pos = self.resident_pos.get(at) as usize;
         self.resident.swap_remove(pos);
         if let Some(&moved) = self.resident.get(pos) {
-            self.resident_pos[moved as usize] = pos as u32;
+            self.resident_pos.set(moved as usize, pos as u32);
         }
-        self.resident_pos[at] = NOT_RESIDENT;
+        self.resident_pos.set(at, NOT_RESIDENT);
         self.used_texels[slot.layer as usize] -= u64::from(slot.width) * u64::from(slot.height);
         self.sync_item(item);
         slot
@@ -319,9 +400,8 @@ impl PoolState {
     /// Move resident `item`'s placement to `slot` and return the one it held,
     /// leaving the allocator alone: a compaction's hop, or its undo.
     pub(super) fn repoint(&mut self, item: u32, slot: Slot) -> Slot {
-        let previous = self.slots[item as usize]
-            .replace(slot)
-            .expect("repoint a resident item");
+        let previous = self.slot(item).expect("repoint a resident item");
+        self.slots.set(item as usize, Some(slot));
         self.used_texels[previous.layer as usize] -=
             u64::from(previous.width) * u64::from(previous.height);
         let layer = slot.layer as usize;
@@ -391,6 +471,18 @@ impl PoolState {
         capacities.extend(self.band.capacities());
         capacities
     }
+}
+
+/// What a pool's [`PoolState::reset`] took out, kept through its drain for
+/// the undo of a reset in place.
+#[derive(Debug)]
+pub(super) struct PoolReset {
+    resident: Vec<u32>,
+    used_texels: Vec<u64>,
+    allocator: BlockPool,
+    held_texels: Vec<u64>,
+    lists: RoomlessLists,
+    heap: Vec<u32>,
 }
 
 /// Both pools, for a model of `demand`. `None` as [`PoolState::new`].

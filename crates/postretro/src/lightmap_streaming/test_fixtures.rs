@@ -8,12 +8,12 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use postretro_level_format::cell_residency_set::{CellResidencySetSection, ResidencyEntry};
-use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapBlockPayload};
+use postretro_level_format::lightmap::LightmapBlockPayload;
 use postretro_level_loader::{
     LightmapBlockFileRanges, LightmapDrainBatch, LightmapDrainOutcome, LightmapPoolReport,
     LightmapRefusal, PoolReport, PrlLoadError,
 };
-use postretro_render_cpu::lightmap_pool::{LightmapPoolModel, PerPool, PlanePresence, PoolDemand};
+use postretro_render_cpu::lightmap_pool::{PerPool, PlanePresence};
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
 use super::controller::LightmapResidencyController;
@@ -24,6 +24,10 @@ use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::read_gate_test_fixture::ReadGate;
 use crate::streaming::request::{ReadRequest, StreamResource};
 use crate::streaming::shared_drain::SharedDrain;
+
+#[path = "model_fixtures.rs"]
+mod model_fixtures;
+pub(crate) use model_fixtures::*;
 
 pub(crate) const M: u32 = LEAD_UNITS_PER_METRE;
 pub(crate) const MIB: u64 = 1024 * 1024;
@@ -497,77 +501,6 @@ impl Rig {
         }
         let batch = self.portal(camera_cell, drawn).unwrap();
         self.install_all(&batch, pool);
-    }
-}
-
-/// The renderer's placement policy over `source`'s blocks, in a pool roomy
-/// enough to stay out of a test's way, standing in for the GPU pool: the same
-/// wgpu-free model the renderer drains through.
-pub(crate) fn pool_model(source: &TestBlockSource) -> LightmapPoolModel {
-    LightmapPoolModel::new(
-        source_demand(source),
-        LIGHTMAP_POOL_LAYER_EDGE,
-        PerPool::both(15),
-    )
-    .expect("test blocks fit")
-}
-
-/// What `source`'s blocks ask of the pools.
-pub(crate) fn source_demand(source: &TestBlockSource) -> PoolDemand {
-    let blocks = 0..source.block_count();
-    let extents = blocks
-        .clone()
-        .map(|block| {
-            let spec = source.spec(block);
-            (u32::from(spec.width), u32::from(spec.height))
-        })
-        .collect();
-    let planes = blocks.map(|block| source.spec(block).planes).collect();
-    PoolDemand::new(4, extents, Some(planes))
-}
-
-/// One renderer drain through `model`: its plan becomes the outcome, the
-/// deferred payloads handed back owned. A target or pair sent to a held
-/// level fails, as the renderer refuses it.
-pub(crate) fn model_drain(
-    model: &mut LightmapPoolModel,
-    batch: LightmapDrainBatch,
-) -> LightmapDrainOutcome {
-    assert!(
-        !model.level_held() || !batch.carries_work(),
-        "a target or pair reached a held level"
-    );
-    let plan = model.plan_batch(&batch);
-    let (installed, refused, failed, deferred_blocks, evicted, pool) = (
-        plan.installed.clone(),
-        plan.refused.clone(),
-        plan.failed.clone(),
-        plan.deferred.clone(),
-        plan.evicted.iter().map(|eviction| eviction.block).collect(),
-        plan.report,
-    );
-    let room_reserved = PerPool {
-        lightmap: plan.pools.lightmap.room_reserved.clone(),
-        mask: plan.pools.mask.room_reserved.clone(),
-    };
-    let room_returned = PerPool {
-        lightmap: plan.pools.lightmap.room_returned.clone(),
-        mask: plan.pools.mask.room_returned.clone(),
-    };
-    LightmapDrainOutcome {
-        installed,
-        refused,
-        failed,
-        deferred: batch
-            .ready
-            .into_iter()
-            .filter(|prepared| deferred_blocks.contains(&prepared.block))
-            .collect(),
-        evicted,
-        room_reserved,
-        room_returned,
-        pool,
-        held: model.level_held(),
     }
 }
 

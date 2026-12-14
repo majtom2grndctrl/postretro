@@ -108,9 +108,13 @@ pub(super) enum JournalOp {
     },
     /// A from-empty reset ended the spread before its last slice.
     AbandonSpread,
-    /// A from-empty reset swapped in emptied pools, a request still reading
-    /// the ones it replaced.
-    SwapPools,
+    /// A from-empty reset emptied the pools and targets, in place or by
+    /// swapping the standby in (`ResetState` keeps what it took out); each
+    /// pool's demand and device-limit gate stood at these.
+    BeginReset {
+        demand_texels: PerPool<u64>,
+        gate: PerPool<Option<u64>>,
+    },
     /// The drain asked the planning worker for a chain.
     RequestPlan,
     /// The drain applied the worker's chain.
@@ -128,11 +132,26 @@ pub(super) struct Touched {
     pub reason: Option<EvictionReason>,
     /// Whether each half held reserved room, as the controller last heard.
     pub held_at_start: [bool; HALVES],
-    /// Freed by a residency reset. Its `start` stays, so the table write
-    /// that turns its entry non-resident still diffs; but the new controller
-    /// never saw it resident, so it is never reported evicted, and any slot
-    /// it holds now came from an upload, never a repack move.
+    /// Freed by the one-drain reference reset. Its `start` stays, so the
+    /// table write that turns its entry non-resident still diffs; but the
+    /// new controller never saw it resident, so it is never reported
+    /// evicted, and any slot it holds now came from an upload, never a
+    /// repack move.
+    #[cfg(test)]
     pub forgotten: bool,
+}
+
+impl Touched {
+    #[cfg(test)]
+    pub(super) fn forgotten(&self) -> bool {
+        self.forgotten
+    }
+
+    /// Only the test reference reset forgets a block.
+    #[cfg(not(test))]
+    pub(super) fn forgotten(&self) -> bool {
+        false
+    }
 }
 
 impl LightmapPoolModel {
@@ -198,18 +217,19 @@ impl LightmapPoolModel {
             start: self.half_slots(block),
             reason: None,
             held_at_start: self.held_halves(block),
+            #[cfg(test)]
             forgotten: false,
         });
     }
 
     pub(super) fn set_target(&mut self, block: u32, target: Option<Target>) {
-        let previous = self.targets[block as usize];
+        let previous = self.targets.get(block);
         if previous == target {
             return;
         }
         self.journal.push(JournalOp::Target { block, previous });
         self.account_demand(block, previous, target, true);
-        self.targets[block as usize] = target;
+        self.targets.set(block, target);
         self.mirror_band_lead(block, previous, target);
         let never_refused = |t: Option<Target>| t.is_some_and(|t| !t.is_band());
         if never_refused(previous) != never_refused(target) {
@@ -262,33 +282,14 @@ impl LightmapPoolModel {
         self.journal.push(JournalOp::Free { kind, item, slot });
     }
 
-    /// Free every resident block for a new generation's first drain. The
-    /// frees are journaled, so an aborted drain restores them, and their
-    /// table writes land with the drain. Each is marked forgotten rather
-    /// than having its `start` cleared: a cleared start would drop the table
-    /// write for a block that stays non-resident. Reserved room goes too, and
-    /// counts as never held: the new controller has heard of none, so what
-    /// this drain seats again it reports as new.
-    pub(super) fn forget_residency(&mut self) {
-        if self.pools.is_lent() {
-            // A dropped request's worker may still read these pools: the
-            // frame thread lets go of them unwritten, emptied ones in their
-            // place, and waits on nothing.
-            for at in 0..self.pools.lightmap.resident.len() {
-                let block = self.pools.lightmap.resident[at];
-                self.touch(block);
-                let touched = &mut self.touched[self.touch_index[block as usize] as usize];
-                touched.reason = Some(EvictionReason::Untargeted);
-                touched.forgotten = true;
-            }
-            let emptied = PerPool {
-                lightmap: self.pools.lightmap.emptied(),
-                mask: self.pools.mask.emptied(),
-            };
-            let lent = self.pools.replace(emptied);
-            self.plan_state.swapped_out = Some(lent);
-            self.journal.push(JournalOp::SwapPools);
-        }
+    /// The one-drain reset the spread replaced, kept as its reference: free
+    /// every resident block and return all room, every entry turning
+    /// non-resident in this drain, each freed block marked forgotten. The
+    /// device-limit gate opens to the new demand, as the spread's does; it
+    /// is not restored on abort, which no reference history runs.
+    #[cfg(test)]
+    pub(super) fn forget_residency_whole(&mut self) {
+        assert!(!self.pools.is_lent(), "the reference reset runs inline");
         while let Some(&block) = self.pools.lightmap.resident.last() {
             self.release(block, EvictionReason::Untargeted);
             self.touched[self.touch_index[block as usize] as usize].forgotten = true;
@@ -296,6 +297,7 @@ impl LightmapPoolModel {
         for kind in PoolKind::ALL {
             self.return_all_room(kind);
         }
+        self.plan_state.gate = PerPool::default();
         for touched in &mut self.touched {
             touched.held_at_start = [false; HALVES];
         }
@@ -331,9 +333,9 @@ impl LightmapPoolModel {
     fn undo(&mut self, op: JournalOp) {
         match op {
             JournalOp::Target { block, previous } => {
-                let current = self.targets[block as usize];
+                let current = self.targets.get(block);
                 self.account_demand(block, current, previous, false);
-                self.targets[block as usize] = previous;
+                self.targets.set(block, previous);
                 self.mirror_band_lead(block, current, previous);
                 let never_refused = |t: Option<Target>| t.is_some_and(|t| !t.is_band());
                 if never_refused(previous) != never_refused(current) {
@@ -403,21 +405,18 @@ impl LightmapPoolModel {
             JournalOp::BeginSpread => self.spread = None,
             JournalOp::SpreadSlice { previous } => self.rewind_spread(previous),
             JournalOp::AbandonSpread => self.resume_spread(),
-            JournalOp::SwapPools => {
-                let lent = self
-                    .plan_state
-                    .swapped_out
-                    .take()
-                    .expect("a swap keeps the pools it replaced through its drain");
-                self.pools.restore(lent);
-            }
+            JournalOp::BeginReset {
+                demand_texels,
+                gate,
+            } => self.undo_reset(demand_texels, gate),
             JournalOp::RequestPlan => self.withdraw_request(),
             JournalOp::LandPlan => self.unland_plan(),
         }
     }
 
-    /// Changed entries only, diffed against each touched block's state at
-    /// the drain's start, sorted by entry index. A block moved in both pools
+    /// Changed entries, diffed against each touched block's state at the
+    /// drain's start, and the old entries a reset spread clears this drain,
+    /// sorted by entry index, one write a block. A block moved in both pools
     /// is one entry, so one write carries both addresses.
     pub(super) fn rebuild_table_writes(&mut self) {
         self.plan.table_writes.clear();
@@ -426,12 +425,21 @@ impl LightmapPoolModel {
             if places(touched.start) != places(self.half_slots(touched.block)) {
                 self.plan.table_writes.push(super::TableWrite {
                     index: touched.block + 1,
-                    entry: self.table_entry(touched.block),
+                    entry: self.live_entry(touched.block),
                 });
             }
         }
+        let forced = std::mem::take(&mut self.reset.forced);
+        for &block in &forced {
+            self.plan.table_writes.push(super::TableWrite {
+                index: block + 1,
+                entry: self.live_entry(block),
+            });
+        }
+        self.reset.forced = forced;
         self.plan
             .table_writes
             .sort_unstable_by_key(|write| write.index);
+        self.plan.table_writes.dedup_by_key(|write| write.index);
     }
 }

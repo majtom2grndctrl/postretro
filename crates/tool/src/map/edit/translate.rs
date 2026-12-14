@@ -195,9 +195,10 @@ mod tests {
         crate::map::document_tests::maps_under(&crate_root.join("../../content/dev/maps"))
     }
 
-    // Pure translation through the general rule writes the prior `move`
-    // bytes on every dev-map brush, except Standard offsets where the prior
-    // `move` departed from TrenchBroom.
+    // Pure translation through the general rule gives the digest recorded
+    // in `TRANSLATION_DIGEST` over every dev-map brush: Valve 220 lines as
+    // a plain translation wrote them before the rule, Standard lines as
+    // TrenchBroom v2026.2 writes them.
     #[test]
     fn translation_through_the_general_rule_matches_shipped_move() {
         let maps = tracked_dev_maps();

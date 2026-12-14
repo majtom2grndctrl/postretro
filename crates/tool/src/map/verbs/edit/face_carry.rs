@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use super::faces::HeldFace;
 use super::linked::{FaceCounterpart, Rigid};
 use super::{Opening, Session};
-use crate::map::document::{Face, Surface, SurfaceField};
+use crate::map::document::{Document, Face, Surface, SurfaceField};
 use crate::map::edit::translate::centres;
 use crate::map::edit::uv;
 use crate::map::index::Index;
@@ -87,27 +87,10 @@ pub(super) fn apply(
         }
         let source = Source {
             held,
-            placed: Placed {
-                read,
-                centre: centres(&document.entities[held.entity].brushes[at].faces)[held.line],
-            },
+            placed: Placed::of(&session.index, held),
             edited: &edited,
         };
-        let copies: Vec<CopyFace<'_>> = copies
-            .iter()
-            .map(|copy| {
-                let face = brushes.held_face(&session.index, copy);
-                let faces = &document.entities[face.entity].brushes[copy.brush].faces;
-                CopyFace {
-                    held: face,
-                    placed: Placed {
-                        read: &faces[face.line],
-                        centre: centres(faces)[face.line],
-                    },
-                    motion: copy.copy.motion,
-                }
-            })
-            .collect();
+        let copies = copy_faces(&session.index, &mut brushes, &copies);
         let mut synced_from = vec![None; copies.len()];
         for (at, copy) in copies.iter().enumerate() {
             carried.insert(copy.held.face);
@@ -120,6 +103,59 @@ pub(super) fn apply(
     landed
 }
 
+/// For each of `counterparts`, the copies of face `source` in the other
+/// instances of its link, whether that copy held another alignment as
+/// read: neither `source` carried into its frame, nor in step with it
+/// through another instance ([`in_step`]). A sync gives such a copy the
+/// whole carried face, and the run notes it ([`differed`]).
+pub(super) fn differing(
+    index: &Index<'_>,
+    brushes: &mut BrushIndex,
+    source: HeldFace,
+    counterparts: &[FaceCounterpart],
+    sizes: &TextureSizes,
+) -> Vec<bool> {
+    let source = Placed::of(index, source);
+    let copies = copy_faces(index, brushes, counterparts);
+    let mut synced_from = vec![None; copies.len()];
+    (0..copies.len())
+        .map(|at| {
+            let before = source.carried(copies[at].motion, sizes);
+            standing(&source, &before, &copies, at, &mut synced_from, sizes) == Standing::Differed
+        })
+        .collect()
+}
+
+/// The note for linked copy `copy`, whose alignment differed from `source`
+/// carried into its frame, taking the whole carried face.
+pub(super) fn differed(session: &Session<'_>, copy: usize, source: usize) -> String {
+    format!(
+        "{}: this linked copy's alignment differed from {} carried into its frame; it now \
+         takes the whole carried face, as TrenchBroom's next sync from that face would leave it",
+        session.describe(ObjectId::Face(copy)),
+        session.describe(ObjectId::Face(source)),
+    )
+}
+
+/// Each of `counterparts` as read.
+fn copy_faces<'f>(
+    index: &Index<'f>,
+    brushes: &mut BrushIndex,
+    counterparts: &[FaceCounterpart],
+) -> Vec<CopyFace<'f>> {
+    counterparts
+        .iter()
+        .map(|copy| {
+            let held = brushes.held_face(index, copy);
+            CopyFace {
+                held,
+                placed: Placed::of(index, held),
+                motion: copy.copy.motion,
+            }
+        })
+        .collect()
+}
+
 /// A face in one instance of a link, as read.
 #[derive(Clone, Copy)]
 struct Placed<'f> {
@@ -128,7 +164,18 @@ struct Placed<'f> {
     centre: glam::DVec3,
 }
 
-impl Placed<'_> {
+impl<'f> Placed<'f> {
+    /// Face `held` of the map as read.
+    fn of(index: &Index<'f>, held: HeldFace) -> Self {
+        let (entity, at) = index.view.brushes[held.brush].source;
+        let document: &'f Document = index.view.document;
+        let faces = &document.entities[entity].brushes[at].faces;
+        Self {
+            read: &faces[held.line],
+            centre: centres(faces)[held.line],
+        }
+    }
+
     /// `self` carried by `motion` with texture lock, wrapped by its texture's
     /// size, as TrenchBroom's sync from this face writes it.
     fn carried(&self, motion: Rigid, sizes: &TextureSizes) -> Surface {
@@ -174,13 +221,49 @@ fn as_motion(motion: Rigid) -> Motion {
     }
 }
 
+/// How a copy's face stood to the source face, as read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Standing {
+    /// It held the source face carried into its frame ([`agrees`]).
+    Agrees,
+    /// It and the source held one instance's face carried, that instance
+    /// a copy: itself or a third ([`in_step`]).
+    InStep,
+    /// It held another alignment.
+    Differed,
+}
+
+/// How copy `at` of `copies` stood to `source` as read; `before` is
+/// `source` carried into the copy's frame, and `synced_from` as [`in_step`]
+/// takes it.
+fn standing(
+    source: &Placed<'_>,
+    before: &Surface,
+    copies: &[CopyFace<'_>],
+    at: usize,
+    synced_from: &mut [Option<bool>],
+    sizes: &TextureSizes,
+) -> Standing {
+    if agrees(&copies[at].placed, source, before) {
+        Standing::Agrees
+    } else if in_step(source, copies, at, synced_from, sizes) {
+        Standing::InStep
+    } else {
+        Standing::Differed
+    }
+}
+
 /// Copy `at` of `copies` after the edit to `source`'s face. The whole
 /// edited face goes through texture lock: axes, offsets and rotation
 /// carried, and for Standard scale; name, Valve scale and trailing fields
-/// the source's. A copy in step with the source as read ([`in_step`])
-/// keeps its own text wherever the edit changed nothing. A
-/// copy that held another alignment takes the whole carried face, and the
-/// report says so.
+/// the source's. A copy that holds the source face carried keeps its own
+/// text wherever the edit changed nothing. One in step with it through an
+/// instance it was synced from ([`in_step`]) takes the whole carried face,
+/// as TrenchBroom's sync from the source leaves it: its own fields may
+/// differ from the source's carried, since a carry depends on its path, so
+/// mixing them with the edit's would misalign the texture. Only an edit to
+/// the name alone leaves it its own text. One that held another alignment
+/// takes the whole carried face too, and the report says so.
 fn carry(
     session: &mut Session<'_>,
     source: &Source<'_>,
@@ -198,20 +281,22 @@ fn carry(
     {
         session.notes.warn_once(warning);
     }
-    let before = source.placed.carried(copy.motion, sizes);
     let after = uv::transform(source.edited, source.placed.centre, &motion, lookup.wrap());
-    if agrees(&copy.placed, &source.placed, &before)
-        || in_step(source, copies, at, synced_from, sizes)
-    {
-        return kept_where_unchanged(copy.placed.read, &before, &after);
+    let before = source.placed.carried(copy.motion, sizes);
+    match standing(&source.placed, &before, copies, at, synced_from, sizes) {
+        Standing::Agrees => return kept_where_unchanged(copy.placed.read, &before, &after),
+        Standing::InStep => {
+            // An edit to the name alone takes no field from the carry, so
+            // nothing is mixed.
+            if before.fields == after.fields {
+                return kept_where_unchanged(copy.placed.read, &before, &after);
+            }
+        }
+        Standing::Differed => {
+            let note = differed(session, copy.held.face, source.held.face);
+            session.notes.notes.push(note);
+        }
     }
-    let note = format!(
-        "{}: this linked copy's alignment differed from {} carried into its frame; it now \
-         takes the whole carried face, as TrenchBroom's next sync from that face would leave it",
-        session.describe(ObjectId::Face(copy.held.face)),
-        session.describe(ObjectId::Face(source.held.face)),
-    );
-    session.notes.notes.push(note);
     let mut face = copy.placed.read.clone();
     face.surface = after;
     face.source.text = None;
@@ -227,7 +312,7 @@ fn carry(
 /// `synced_from` memoises, per copy, whether the source holds that copy's
 /// face carried.
 fn in_step(
-    source: &Source<'_>,
+    source: &Placed<'_>,
     copies: &[CopyFace<'_>],
     at: usize,
     synced_from: &mut [Option<bool>],
@@ -238,11 +323,7 @@ fn in_step(
         let other = &copies[from];
         let back = other.motion.inverse();
         let source_agrees = *synced_from[from].get_or_insert_with(|| {
-            agrees(
-                &source.placed,
-                &other.placed,
-                &other.placed.carried(back, sizes),
-            )
+            agrees(source, &other.placed, &other.placed.carried(back, sizes))
         });
         source_agrees
             && (from == at
@@ -300,9 +381,7 @@ fn kept_where_unchanged(copy: &Face, before: &Surface, after: &Surface) -> Face 
 fn agrees(held: &Placed<'_>, from: &Placed<'_>, carried: &Surface) -> bool {
     let (a, b) = (&held.read.surface, carried);
     let rotation = uv::rotation_field(a);
-    // A Valve 220 line holds each offset after its axis; a Standard line
-    // starts with them.
-    let offsets = if a.states_axes() { [4, 10] } else { [0, 1] };
+    let offsets = uv::offset_fields(a);
     let reach = held.reach().max(from.reach());
     a.texture == b.texture
         && a.fields.len() == b.fields.len()
@@ -357,6 +436,17 @@ pub(super) struct BrushIndex(Option<HashMap<(usize, usize), usize>>);
 impl BrushIndex {
     /// The face `copy` names, as the map is read.
     pub(super) fn held_face(&mut self, index: &Index<'_>, copy: &FaceCounterpart) -> HeldFace {
+        self.face(index, (copy.copy.entity, copy.brush), copy.line)
+    }
+
+    /// Face `line` of the brush at document place `(entity, brush)`, as the
+    /// map is read.
+    pub(super) fn face(
+        &mut self,
+        index: &Index<'_>,
+        place: (usize, usize),
+        line: usize,
+    ) -> HeldFace {
         let view = &index.view;
         let places = self.0.get_or_insert_with(|| {
             view.brushes
@@ -365,7 +455,6 @@ impl BrushIndex {
                 .map(|(brush, held)| (held.source, brush))
                 .collect()
         });
-        let brush = places[&(copy.copy.entity, copy.brush)];
-        HeldFace::at(index, view.brushes[brush].faces.start + copy.line)
+        HeldFace::at(index, view.brushes[places[&place]].faces.start + line)
     }
 }

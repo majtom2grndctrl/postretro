@@ -16,6 +16,7 @@ use crate::map::document::{Document, NodeId};
 use crate::map::edit::lock::Locks;
 use crate::map::edit::{Transaction, report, uv};
 use crate::map::editor;
+use crate::map::geometry::Plane;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
@@ -28,6 +29,12 @@ use crate::map::verbs::Refusal;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::ObjectId;
+
+/// How far below 1 the dot of two unit normals may fall for one written
+/// face to be found as read: a move recomputes a plane from moved points,
+/// leaving noise far under this, while a convex brush's faces differ by far
+/// more.
+const SAME_NORMAL: f64 = 1e-6;
 
 /// One edit run: the map as read and its index, the working tree, the
 /// locked regions, and what the run has to say so far.
@@ -156,6 +163,7 @@ impl<'a> Session<'a> {
         }
         self.region_names();
         self.unwritable_faces();
+        self.problems.extend(self.opening.new_faces.refusals());
         if self.problems.is_empty() {
             refs::guard(
                 &mut self.run,
@@ -183,6 +191,11 @@ impl<'a> Session<'a> {
     /// move and cut reaches the save through here. A line as read is finite
     /// (the parser refuses others) and a line that keeps its text prints
     /// it, so only lines whose text the run dropped are read.
+    ///
+    /// A written face is found as read by its plane's normal, unique among
+    /// a convex brush's faces and unchanged by a move, which re-sorts the
+    /// lines; a face no read face shares a normal with, or whose points are
+    /// not finite, is named by its brush.
     fn unwritable_faces(&mut self) {
         let mut found = Vec::new();
         for brush in self
@@ -192,7 +205,7 @@ impl<'a> Session<'a> {
             .iter()
             .flat_map(|entity| &entity.brushes)
         {
-            for (line, face) in brush.faces.iter().enumerate() {
+            for face in &brush.faces {
                 if face.source.text.is_some() {
                     continue;
                 }
@@ -202,40 +215,51 @@ impl<'a> Session<'a> {
                     uv::non_finite(&face.surface).map(Some)
                 };
                 if let Some(fault) = fault {
-                    found.push((brush.id, line, face.surface.texture.clone(), fault));
+                    let normal = Plane::from_points(&face.points).map(|plane| plane.normal);
+                    found.push((brush.id, normal, face.surface.texture.clone(), fault));
                 }
             }
         }
-        for (id, line, texture, fault) in found {
+        for (id, normal, texture, fault) in found {
             let view = &self.index.view;
             let as_read = (0..view.brushes.len()).find(|&brush| {
                 let (entity, held) = view.brushes[brush].source;
                 view.document.entities[entity].brushes[held].id == id
             });
-            let read = as_read.and_then(|brush| {
-                let (entity, held) = view.brushes[brush].source;
-                view.document.entities[entity].brushes[held].faces.get(line)
+            let read_face = as_read.zip(normal).and_then(|(brush, normal)| {
+                view.brushes[brush]
+                    .faces
+                    .clone()
+                    .find(|&face| view.faces[face].normal().dot(normal) > 1.0 - SAME_NORMAL)
             });
-            let named = match as_read {
-                Some(brush) if read.is_some() => {
-                    self.describe(ObjectId::Face(view.brushes[brush].faces.start + line))
+            let read = read_face.map(|face| {
+                let (entity, held) = view.brushes[view.faces[face].brush].source;
+                &view.document.entities[entity].brushes[held].faces[view.faces[face].line]
+            });
+            let named = match (as_read, read_face) {
+                (_, Some(face)) => self.describe(ObjectId::Face(face)),
+                (Some(brush), None) => {
+                    format!("a face of {}", self.describe(ObjectId::Brush(brush)))
                 }
-                Some(brush) => format!(
-                    "face line {line} of {}",
-                    self.describe(ObjectId::Brush(brush))
-                ),
-                None => format!("a face of `{texture}` the run makes"),
+                (None, None) => format!("a face of `{texture}` the run makes"),
             };
             let held_rotation = read
                 .and_then(|face| uv::Alignment::read(&face.surface))
-                .and_then(|alignment| uv::unturnable(alignment.attributes.rotation));
+                .map(|alignment| alignment.attributes.rotation)
+                .and_then(|rotation| Some((uv::unturnable(rotation)?, rotation.is_finite())));
             let problem = match (fault, held_rotation) {
                 (None, _) => format!(
                     "{named}: the edit would move its points past the largest number a map can \
                      hold"
                 ),
-                (Some(("rotation", _)), Some(reason)) => {
+                // `face set` turns Valve 220 axes by the rotation's change,
+                // which from a rotation past the largest `f32` is not a
+                // number; `face align reset` writes fresh axes.
+                (Some(("rotation", _)), Some((reason, true))) => {
                     format!("{named}: its {reason}; set one with face set rotation=<angle> first")
+                }
+                (Some(("rotation", _)), Some((reason, false))) => {
+                    format!("{named}: its {reason}; give it one with face align reset first")
                 }
                 (Some((field, value)), _) => format!(
                     "{named}: the edit would write {} for its {field}, which no map can hold",

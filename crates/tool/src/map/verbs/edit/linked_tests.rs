@@ -1231,3 +1231,37 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
     assert!(notes(&output).is_empty(), "{:?}", notes(&output));
     assert!(proves(&bench.text()));
 }
+
+/// A move inside a linked instance whose copy face held another alignment
+/// than the moved face carried gives it the carried face whole, as a face
+/// verb's carry does, and notes that copy; copies in step are not noted.
+#[test]
+fn linked_move_notes_a_copy_whose_alignment_differed() {
+    let bench = Bench::new(&rooms([&[]; 3]));
+    ok(&bench.run("retexture", &["brush[0,0,0..64,32,16]", "stone/b"]));
+    // Nudge one face of the mirrored copy's u offset by a quarter texel:
+    // no texture is found, so offsets wrap by 1 and a whole texel would
+    // not show.
+    let text = bench.text();
+    let document = parse(&text);
+    let line = document
+        .brush_text(&document.entities[5].brushes[0])
+        .lines()
+        .find(|line| line.trim_start().starts_with('('))
+        .expect("a face line")
+        .to_string();
+    let mut words: Vec<String> = line.split(' ').map(str::to_string).collect();
+    let offset: f64 = words[20].parse().expect("a u offset");
+    words[20] = format!("{}", offset + 0.25);
+    bench.replace(&text.replacen(&line, &words.join(" "), 1));
+
+    let output = bench.run("move", &["brush[0,0,0..64,32,16]", "8,0,8", "--json"]);
+    ok(&output);
+    let notes = notes(&output);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("this linked copy's alignment differed from 'brush[0,0,0..64,32,16]:"),
+        "{notes:?}"
+    );
+    assert!(proves(&bench.text()), "{}", bench.text());
+}

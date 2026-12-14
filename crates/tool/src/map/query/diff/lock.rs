@@ -12,6 +12,7 @@
 use glam::DVec3;
 
 use crate::map::document::{Surface, SurfaceField};
+use crate::map::edit::uv;
 
 use super::textures::Size;
 
@@ -150,11 +151,12 @@ impl Alignment {
         turned
     }
 
-    /// This alignment with each zero scale read as 1.
+    /// This alignment with each scale as TrenchBroom draws it: one within
+    /// 0.001 of 0 reads as 1 (`uv::drawn_scale`), as `show` reads it.
     fn unit_scaled(&self) -> Self {
         let mut scaled = self.clone();
         for scale in &mut scaled.scale {
-            if *scale == 0.0 {
+            if uv::draws_as_one(*scale as f32) {
                 *scale = 1.0;
             }
         }
@@ -180,7 +182,7 @@ impl Alignment {
 }
 
 /// Whether a face that ends where it started holds the same alignment, a
-/// zero scale read as 1 as TrenchBroom and the compilers read it. Locked
+/// scale within 0.001 of 0 read as 1, as TrenchBroom draws it. Locked
 /// moves that come back round (`move` there and back) leave the offsets
 /// where they were but turn a Valve 220 rotation once per move, so the
 /// rotation may be turned none to three times; everything else is exact,
@@ -253,7 +255,7 @@ pub(crate) fn locked_by_moves(
 /// the face's centre before the move; `size` the texture's size as
 /// TrenchBroom found it.
 fn locked(before: &Alignment, after: &Alignment, moved: DVec3, centre: DVec3, size: Size) -> bool {
-    // TrenchBroom and the compilers read a zero scale as 1.
+    // A scale within 0.001 of 0 reads as 1, as TrenchBroom draws it.
     let (before, after) = (&before.unit_scaled(), &after.unit_scaled());
     if !before.same_projection(after) {
         return false;

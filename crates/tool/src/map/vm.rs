@@ -685,4 +685,48 @@ mod tests {
         assert!(normalize_degrees(f64::NEG_INFINITY).is_nan());
         assert!(normalize_degrees(-1e17_f64).is_finite());
     }
+
+    /// The `f64` twin from 2^56, where a step of 360 starts to round, to
+    /// 2^62, the last binade before the loop never ends. Taking the
+    /// library's loop to its end there costs some 2^56 / 360 steps, so each
+    /// band is held to the loop one step at a time: the loop from an angle
+    /// ends where it ends from its next value, `angle + 360` rounded, so
+    /// `normalize_degrees` must give both the same bits. A thousand steps
+    /// from each start cross the binade's floor, take its tie steps, and
+    /// leave the steady run its shortcut skips. Below 2^56 every step is
+    /// exact and `%` is the loop's own result.
+    #[test]
+    fn normalize_degrees_keeps_its_bits_along_the_f64_loop() {
+        for exponent in 56..=62 {
+            let floor = 2f64.powi(exponent);
+            let unit = floor * f64::EPSILON;
+            let mut starts: Vec<f64> = [0.0, 1.0, 2.0, 3.0, 5.0, 4_095.0]
+                .iter()
+                .map(|multiple| -(floor + multiple * unit))
+                .collect();
+            // Just under the next power of two, and midway.
+            starts.push(-(2.0 * floor - unit));
+            starts.push(-(1.5 * floor));
+            if exponent == 62 {
+                // Past -2^62 the loop never ends.
+                starts.truncate(1);
+            }
+            for start in starts {
+                let mut angle = start;
+                let expected = normalize_degrees(angle);
+                assert!((0.0..360.0).contains(&expected), "{start}: {expected}");
+                for step in 0..1_000 {
+                    let next = angle + 360.0;
+                    assert_ne!(next, angle, "{start}: step {step}");
+                    assert_eq!(
+                        normalize_degrees(next).to_bits(),
+                        expected.to_bits(),
+                        "{start}: step {step} from {angle} to {next}"
+                    );
+                    angle = next;
+                }
+            }
+        }
+        assert!(normalize_degrees(-(2f64.powi(62) + 1024.0)).is_nan());
+    }
 }

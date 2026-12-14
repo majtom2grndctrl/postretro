@@ -405,6 +405,24 @@ fn textures_by_normal_dialect_by_majority_and_unwritable_names() {
     ] {
         refuses(&bench, "box", &args, 2, &["double quote"]);
     }
+    // A per-face name is named by its word, and is a bad argument before
+    // the map is read.
+    refuses(
+        &bench,
+        "box",
+        &["0,0,0..64,64,64", "--texture", "rock", "+z=a\"b"],
+        2,
+        &["brush box: `+z=a\"b`: texture `a\"b` holds a double quote"],
+    );
+    let mut missing = Bench::new(&valve);
+    missing.path = format!("{}.missing", missing.path);
+    let output = brush(
+        &missing,
+        "box",
+        &["0,0,0..64,64,64", "--texture", "rock", "-x=a\"b"],
+    );
+    assert_eq!(output.code, 2, "{output:?}");
+    assert!(output.stderr.contains("`-x=a\"b`"), "{}", output.stderr);
 }
 
 #[test]

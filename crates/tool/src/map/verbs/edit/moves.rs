@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use glam::DVec3;
 
+use super::face_carry::{self, BrushIndex};
 use super::linked::Links;
 use super::remove::{mirrored, outermost};
 use super::{Seams, Session, entity_node, open, path_and_rest};
@@ -197,6 +198,9 @@ struct Sync<'d> {
     copy: (&'d Brush, DVec3, usize),
     /// From the source's instance into the copy's.
     motion: Motion,
+    /// The copy's face and the source's, as read, when the copy's alignment
+    /// differed from the source's carried, for the run's note.
+    differed: Option<(usize, usize)>,
 }
 
 /// Give each face of a brush moved as a linked copy the moved source face
@@ -208,7 +212,8 @@ struct Sync<'d> {
 /// `v`, which a mirror reverses, where the sync turns the source's. The
 /// points stay as the copy's move left them. A copy brush the run moves
 /// some other way as well, inside a whole instance it moves, keeps its
-/// moves.
+/// moves. A copy face whose alignment differed from the source's carried,
+/// as read, is noted, as a face verb's carry notes it.
 fn sync_copies(
     session: &mut Session<'_>,
     sizes: &TextureSizes,
@@ -234,6 +239,7 @@ fn sync_copies(
             .map(|&(delta, _)| delta)
     };
     let mut syncs: Vec<Sync<'_>> = Vec::new();
+    let mut faces = BrushIndex::default();
     for &(id, delta) in brushes {
         if delta == DVec3::ZERO || copies.contains(&id) || moved_once(id).is_none() {
             continue;
@@ -251,12 +257,19 @@ fn sync_copies(
             else {
                 continue;
             };
-            for counterpart in counterparts {
+            let held = faces.face(&session.index, (entity, at), line);
+            let differing =
+                face_carry::differing(&session.index, &mut faces, held, &counterparts, sizes);
+            for (counterpart, differed) in counterparts.iter().zip(differing) {
                 let copy = &document.entities[counterpart.copy.entity].brushes[counterpart.brush];
                 let Some(copy_delta) = moved_once(copy.id).filter(|_| copies.contains(&copy.id))
                 else {
                     continue;
                 };
+                let differed = differed.then(|| {
+                    let copy = faces.held_face(&session.index, counterpart);
+                    (copy.face, held.face)
+                });
                 syncs.push(Sync {
                     source: (source, delta),
                     line,
@@ -265,6 +278,7 @@ fn sync_copies(
                         rotation: counterpart.copy.motion.linear,
                         translation: counterpart.copy.motion.translation,
                     },
+                    differed,
                 });
             }
         }
@@ -297,6 +311,11 @@ fn sync_copies(
         synced.source.text = None;
         if let Err(reason) = session.run.replace_face(copy.id, copy_line, synced) {
             session.problems.push(reason);
+            continue;
+        }
+        if let Some((copy, source)) = sync.differed {
+            let note = face_carry::differed(session, copy, source);
+            session.notes.notes.push(note);
         }
     }
 }

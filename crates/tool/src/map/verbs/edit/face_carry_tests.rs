@@ -884,3 +884,189 @@ fn carry_back_from_a_30_degree_copy_agrees() {
         bench.text()
     );
 }
+
+/// Turned `degrees` about z, then 512 along x per 30°.
+fn turned_by(degrees: f64, p: DVec3) -> DVec3 {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    DVec3::new(
+        p.x * cos - p.y * sin + 512.0 * degrees / 30.0,
+        p.x * sin + p.y * cos,
+        p.z,
+    )
+}
+
+/// Link `room`, instances turned 0°, 30° and 60°, each a 64 x 32 x 16 box
+/// whose +y face is `stone/mark` at TrenchBroom's default alignment.
+fn rooms_by_thirty() -> String {
+    let marked = [
+        "stone/a",
+        "stone/a",
+        "stone/a",
+        "stone/a",
+        "stone/mark",
+        "stone/a",
+    ];
+    let room = |number: usize, degrees: f64| {
+        let brush = placed_cuboid([0.0; 3], [64.0, 32.0, 16.0], marked, |p| {
+            turned_by(degrees, p)
+        });
+        instance(number, &number.to_string(), None, brush)
+    };
+    map(&[worldspawn(&[]), room(1, 0.0), room(2, 30.0), room(3, 60.0)])
+}
+
+/// Sync [`rooms_by_thirty`]'s marked face from the third instance, with
+/// `face set`.
+fn synced_from_the_third(bench: &Bench) {
+    ok(&bench.run_face(
+        "set",
+        &[
+            "kind:face",
+            "texture:stone/mark",
+            "bounds:900,-200,-100..1200,400,200",
+            "offset=3,5",
+            "rotation=10",
+            "scale=0.5,2",
+        ],
+    ));
+}
+
+/// An offset edit to the first instance's marked face.
+fn offset_on_the_first(bench: &Bench) -> Output {
+    let output = bench.run_face(
+        "set",
+        &[
+            "kind:face",
+            "texture:stone/mark",
+            "bounds:-100,-100,-100..100,100,100",
+            "offset=7,9",
+            "--json",
+        ],
+    );
+    ok(&output);
+    output
+}
+
+/// The `stone/mark` face of instance `entity`, and its centre.
+fn mark(document: &Document, entity: usize) -> (Face, DVec3) {
+    let faces = &document.entities[entity].brushes[0].faces;
+    let line = faces
+        .iter()
+        .position(|face| face.surface.texture == "stone/mark")
+        .expect("a marked face");
+    (
+        faces[line].clone(),
+        crate::map::edit::translate::centres(faces)[line],
+    )
+}
+
+/// Instance `from`'s marked face, turned `from_degrees` against the
+/// first, carried by texture lock into the instance turned `to_degrees`,
+/// as TrenchBroom's sync writes it.
+fn carried_between(
+    document: &Document,
+    bench: &Bench,
+    (from, from_degrees): (usize, f64),
+    to_degrees: f64,
+) -> Vec<SurfaceField> {
+    let (face, centre) = mark(document, from);
+    let placement = |degrees: f64| {
+        (
+            glam::DMat3::from_rotation_z(degrees.to_radians()),
+            DVec3::new(512.0 * degrees / 30.0, 0.0, 0.0),
+        )
+    };
+    let (from_turn, from_shift) = placement(from_degrees);
+    let (to_turn, to_shift) = placement(to_degrees);
+    // Back to the first instance's frame, then out to the other's.
+    let back = from_turn.transpose();
+    let motion = crate::map::merge::linked::Motion {
+        rotation: to_turn * back,
+        translation: to_shift - to_turn * (back * from_shift),
+    };
+    let sizes = crate::map::query::diff::textures::TextureSizes::for_map(Path::new(&bench.path));
+    let size = sizes.size(&face.surface.texture);
+    crate::map::edit::uv::transform(&face, centre, &motion, size).fields
+}
+
+/// Whether two Standard lines' numbers agree within `1e-4`, relative.
+fn close(a: &[SurfaceField], b: &[SurfaceField]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|pair| match pair {
+            (SurfaceField::Number(a), SurfaceField::Number(b)) => {
+                (a - b).abs() <= 1e-4 * a.abs().max(b.abs()).max(1.0)
+            }
+            (a, b) => a == b,
+        })
+}
+
+/// A Standard link turned 0°, 30° and 60°, last synced from the third
+/// instance. A Standard carry off a quarter turn depends on its path, so
+/// the second instance does not hold the first's face carried, and is in
+/// step with it only through an instance it was synced from. An offset
+/// edit to the first gives the second the whole carried face, as
+/// TrenchBroom's sync from the first writes it, rather than its own
+/// rotation and scale beside the carry's offsets, and notes nothing.
+#[test]
+fn an_in_step_copy_takes_the_whole_carried_face_silently() {
+    let text = super::moves_tests::standard(&rooms_by_thirty());
+    let (_root, bench) = in_mod(&text, &TEXTURES);
+    synced_from_the_third(&bench);
+    let synced = parse(&bench.text());
+    let in_second = mark(&synced, 2).0;
+    assert!(
+        !close(
+            &in_second.surface.fields,
+            &carried_between(&synced, &bench, (1, 0.0), 30.0)
+        ),
+        "{:?}",
+        in_second.surface.fields
+    );
+
+    let output = offset_on_the_first(&bench);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    let after = parse(&bench.text());
+    let in_second = mark(&after, 2).0;
+    let expected = carried_between(&after, &bench, (1, 0.0), 30.0);
+    assert!(
+        close(&in_second.surface.fields, &expected),
+        "{:?} against {expected:?}",
+        in_second.surface.fields
+    );
+    assert!(proves(&bench.text()), "{}", bench.text());
+}
+
+/// The same link in Valve 220, where every carry turns the rotation field
+/// by the angle from `u` to `v`: synced from the third instance, the first
+/// and second hold its face carried, but neither holds the other's
+/// carried, so only the third instance's face, carried from the third into
+/// each, finds the second in step with the first. It takes the whole
+/// carried face, unnoted.
+#[test]
+fn a_copy_in_step_through_a_third_instance_takes_the_carry() {
+    let (_root, bench) = in_mod(&rooms_by_thirty(), &TEXTURES);
+    synced_from_the_third(&bench);
+    let synced = parse(&bench.text());
+    let rotation = |document: &Document, entity: usize| number(&mark(document, entity).0, 12);
+    let turned = |a: f64, b: f64| (a - b).rem_euclid(360.0);
+    // Synced from the third, the first and second hold one rotation; each
+    // carried into the other's frame turns it on.
+    assert_eq!(rotation(&synced, 1), rotation(&synced, 2));
+    let first_carried = carried_between(&synced, &bench, (1, 0.0), 30.0);
+    let SurfaceField::Number(carried_rotation) = first_carried[12] else {
+        panic!("{first_carried:?}");
+    };
+    assert_ne!(turned(carried_rotation, rotation(&synced, 2)), 0.0);
+
+    let output = offset_on_the_first(&bench);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    let after = parse(&bench.text());
+    let expected = carried_between(&after, &bench, (1, 0.0), 30.0);
+    let in_second = mark(&after, 2).0;
+    assert!(
+        close(&in_second.surface.fields, &expected),
+        "{:?} against {expected:?}",
+        in_second.surface.fields
+    );
+    assert!(proves(&bench.text()), "{}", bench.text());
+}

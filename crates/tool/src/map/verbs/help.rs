@@ -111,11 +111,11 @@ texture takes, as the verbs that make faces do, with no reduction.
 region:<name> refuses: in:<name> selects the faces of what lies in the
 region. A face in a TrenchBroom linked group changes in every instance,
 turned and mirrored ones included, carried by texture lock; a copy whose
-alignment differed takes the carried face whole and is noted.
-A link whose instances are not proved copies refuses, naming it. A
-changed face whose brush, or a linked copy's, lies in a locked region
-refuses. The report counts the faces changed and how many took each
-field: axes, offset, rotation, scale, and for face copy texture.";
+alignment differed takes the carried face whole and is noted. A link
+whose instances are not proved copies refuses, naming it. A changed face
+whose brush, or a linked copy's, lies in a locked region refuses. The
+report counts the faces changed and how many took each field: axes,
+offset, rotation, scale, and for face copy texture.";
 
 const FACE: &str = "\
 Edit the alignment of faces. face set changes their offset, scale and
@@ -202,10 +202,12 @@ fn edit_verb(name: &str) -> Option<String> {
              lock is always on: each moved face keeps its texture where it was in\n\
              the world, as TrenchBroom moves it; a texture not found under the\n\
              map's textures folder, or whose PNG cannot be read, warns and wraps\n\
-             its offsets by 1. An object inside a selected group\n\
-             or brush entity moves with it, once. Worldspawn, layers and faces\n\
-             refuse. region:<name> moves every entity of the region. A move\n\
-             into or out of a locked region refuses.",
+             its offsets by 1. An object inside a selected group or brush entity\n\
+             moves with it, once. Worldspawn, layers and faces refuse.\n\
+             region:<name> moves every entity of the region. A move into or out\n\
+             of a locked region refuses. A move inside a linked instance gives\n\
+             each copy's faces the moved face carried into the copy's frame, and\n\
+             notes a copy whose alignment differed.",
             "",
         ),
         "retexture" => (
@@ -228,13 +230,13 @@ fn edit_verb(name: &str) -> Option<String> {
              under the map's textures folder warns, with close matches, and is\n\
              written as typed; one a face line cannot hold, a double quote, line\n\
              break or trailing backslash, or one holding whitespace other than\n\
-             spaces and tabs, is a bad argument (exit 2). A\n\
-             face in a TrenchBroom linked group changes in every instance, turned\n\
-             and mirrored ones included, carried by texture lock; a copy whose\n\
-             alignment differed takes the carried face whole and is noted, and the\n\
-             counts include every copy. A link whose instances are not proved copies\n\
-             refuses, naming it. A changed face whose brush, or a linked copy's,\n\
-             lies in a locked region refuses.",
+             spaces and tabs, is a bad argument (exit 2). A face in a TrenchBroom\n\
+             linked group changes in every instance, turned and mirrored ones\n\
+             included, carried by texture lock; a copy whose alignment differed\n\
+             takes the carried face whole and is noted, and the counts include\n\
+             every copy. A link whose instances are not proved copies refuses,\n\
+             naming it. A changed face whose brush, or a linked copy's, lies in a\n\
+             locked region refuses.",
             "",
         ),
         "face set" => (
@@ -253,8 +255,8 @@ fn edit_verb(name: &str) -> Option<String> {
              of 0, is a bad argument (exit 2): TrenchBroom draws such a scale as 1.\n\
              A scale the map holds there reads as 1 where += or *= reads it; an edit\n\
              that leaves one there refuses (exit 1). So does a rotation so far below\n\
-             0 that TrenchBroom never brings it into [0, 360); typed, it is a bad\n\
-             argument.",
+             0 that TrenchBroom never brings it into [0, 360), or past the largest\n\
+             number it holds; typed, it is a bad argument.",
             "",
         ),
         "face align" => (

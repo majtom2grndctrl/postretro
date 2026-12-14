@@ -47,6 +47,16 @@ pub(crate) fn rotation_field(surface: &Surface) -> usize {
     }
 }
 
+/// Where `surface`'s u and v offsets sit among its fields: a Valve 220
+/// line holds each after its axis, a Standard line starts with them.
+pub(crate) fn offset_fields(surface: &Surface) -> [usize; 2] {
+    if surface.states_axes() {
+        [VALVE_U + 3, VALVE_V + 3]
+    } else {
+        [0, 1]
+    }
+}
+
 /// `BrushFaceAttributes`' alignment fields, in `f32` as TrenchBroom holds
 /// them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,18 +102,37 @@ pub(crate) fn draws_as_one(scale: f32) -> bool {
     f64::from(scale).abs() <= vm::ALMOST_ZERO
 }
 
-/// Why an edit cannot turn a face holding rotation field `rotation`: one so
-/// far below 0 that TrenchBroom's `normalize_degrees` never brings it into
-/// `[0, 360)` ([`vm::normalize_degrees`]), so the editor would never
-/// return. `None` for any other rotation.
+/// Why an edit cannot turn a face holding rotation field `rotation`, as
+/// [`rotation_fault`] says, the rotation named: `rotation -1e10 lies …`.
 pub(crate) fn unturnable(rotation: f32) -> Option<String> {
-    vm::normalize_degrees(rotation).is_nan().then(|| {
+    let fault = rotation_fault(rotation)?;
+    Some(if rotation.is_finite() {
         format!(
-            "rotation {} lies so far below 0 that TrenchBroom never brings it into [0, 360)",
+            "rotation {} {fault}",
             crate::map::style::number(from_f32(rotation))
         )
+    } else {
+        format!("rotation {fault}")
     })
 }
+
+/// Why TrenchBroom cannot turn rotation field `rotation`, held in `f32`:
+/// one so far below 0, `-inf` among them, that its `normalize_degrees`
+/// never brings it into `[0, 360)` ([`vm::normalize_degrees`]), so the
+/// editor would never return; or `inf` or `nan`, which `normalize_degrees`
+/// turns into `nan` without looping. `None` for any other rotation.
+pub(crate) fn rotation_fault(rotation: f32) -> Option<&'static str> {
+    if rotation.is_nan() || rotation == f32::INFINITY {
+        Some(PAST_LARGEST)
+    } else if vm::normalize_degrees(rotation).is_nan() {
+        Some("lies so far below 0 that TrenchBroom never brings it into [0, 360)")
+    } else {
+        None
+    }
+}
+
+/// A field past the largest `f32`, which TrenchBroom holds as `inf`.
+pub(crate) const PAST_LARGEST: &str = "lies past the largest number TrenchBroom can hold";
 
 /// The first number on `surface`'s line that is not finite, by the name of
 /// its field, with its value; `None` when every number is finite. No map
@@ -118,21 +147,19 @@ pub(crate) fn non_finite(surface: &Surface) -> Option<(&'static str, f64)> {
             _ => None,
         })?;
     let rotation = rotation_field(surface);
+    let offsets = offset_fields(surface);
     let name = if at == rotation {
         "rotation"
     } else if at == rotation + 1 {
         "u scale"
     } else if at == rotation + 2 {
         "v scale"
-    } else if !surface.states_axes() {
-        ["u offset", "v offset"]
-            .get(at)
-            .copied()
-            .unwrap_or("trailing field")
-    } else if at == VALVE_U + 3 {
+    } else if at == offsets[0] {
         "u offset"
-    } else if at == VALVE_V + 3 {
+    } else if at == offsets[1] {
         "v offset"
+    } else if !surface.states_axes() {
+        "trailing field"
     } else if (VALVE_U..VALVE_U + 3).contains(&at) {
         "u axis"
     } else if (VALVE_V..VALVE_V + 3).contains(&at) {
@@ -167,7 +194,9 @@ pub(crate) fn scale(surface: &Surface) -> Option<[f32; 2]> {
 
 /// Whether texture lock wraps this face's offsets by its texture's size:
 /// not when it holds a zero scale, since then [`transform`] leaves every
-/// texture field as it is.
+/// texture field as it is. Exactly 0, not [`draws_as_one`]'s range:
+/// TrenchBroom's transform returns early only at 0, and wraps a scale
+/// within 0.001 of it, drawn as 1, like any other.
 pub(crate) fn wraps(surface: &Surface) -> bool {
     scale(surface).is_some_and(|scale| !scale.contains(&0.0))
 }

@@ -82,6 +82,14 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         .value("--texture")
         .ok_or_else(|| usage(format!("{verb} needs --texture <name>")))?
         .to_string();
+    // A name a face line cannot hold is a bad argument before the map is
+    // read, as in the other verbs that take one.
+    unwritable_texture(&verb, &default)?;
+    for word in &texture_words {
+        if let Some((_, _, name)) = axis_texture(word) {
+            unwritable_texture(&format!("{verb}: `{word}`"), name)?;
+        }
+    }
     let textures = Textures {
         default,
         by_axis: texture_words
@@ -99,7 +107,6 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let mut session = Session::new(&opening, args);
     session.notes.notes.extend(notes);
     for name in textures.names() {
-        unwritable_texture(&verb, name)?;
         if let Some(warning) = texture_warning(&sizes, name)
             && !session.notes.warnings.contains(&warning)
         {

@@ -346,3 +346,53 @@ fn new_face_report_names_each_field_source() {
         );
     }
 }
+
+/// A project face default a new face would take refuses the edit, exit 1,
+/// naming the manifest and the key, writing nothing, when TrenchBroom would
+/// draw or hold it otherwise: a scale within 0.001 of 0, drawn as 1; one
+/// that narrows to 0 in the `f32` TrenchBroom holds; a rotation so far below
+/// 0 that TrenchBroom never turns it; an offset past the largest `f32`. A
+/// value no new face takes, a scale the map's own faces settle, refuses
+/// nothing.
+#[test]
+fn project_defaults_trenchbroom_draws_otherwise_refuse() {
+    let before = map(&[worldspawn(&[faces_at("stone/a", "2 2", 0.0)])]);
+    for (table, says) in [
+        ("scale = [0.0005, 1]", "scale 0.0005 lies within 0.001 of 0"),
+        ("scale = [1e-50, 1]", "scale 1e-50 lies within 0.001 of 0"),
+        (
+            "rotation = -1e10",
+            "rotation -10000000000.0 lies so far below 0 that TrenchBroom never brings it",
+        ),
+        (
+            "offset = [1e50, 0]",
+            "offset 1e50 lies past the largest number TrenchBroom can hold",
+        ),
+    ] {
+        let bench = Bench::new(&before);
+        let manifest = project(&bench, &format!("[trenchbroom.face_defaults]\n{table}\n"));
+        let output = bench.run_brush(
+            "box",
+            &["0,0,256..64,64,320", "--texture", "metal/b", "--json"],
+        );
+        assert_eq!(output.code, 1, "{table}: {output:?}");
+        let expected = format!("{}: [trenchbroom.face_defaults] {says}", manifest.display());
+        assert!(
+            output.stderr.contains(&expected),
+            "{table}: `{expected}` in {}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before, "{table} wrote");
+    }
+
+    // The map's own scale for `stone/a` settles it; the project's goes
+    // unused.
+    let bench = Bench::new(&before);
+    project(&bench, "[trenchbroom.face_defaults]\nscale = [0.0005, 1]\n");
+    let output = bench.run_brush(
+        "box",
+        &["0,0,256..64,64,320", "--texture", "stone/a", "--json"],
+    );
+    ok(&output);
+    assert_new_box_ends(&bench, "] 0 2 2");
+}

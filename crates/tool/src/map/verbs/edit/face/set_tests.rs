@@ -504,6 +504,30 @@ fn face_set_refuses_a_rotation_trenchbroom_never_turns() {
     assert_eq!(alignment(&top).attributes.rotation, 30.0);
 }
 
+/// A rotation an edit takes past the largest `f32`, as `rotation*=1e30`
+/// does to a held 1e10, refuses, exit 1, and says so: not that it lies
+/// below 0, since TrenchBroom does not loop on `inf`.
+#[test]
+fn face_set_refuses_a_rotation_past_the_largest_number() {
+    let held = one_box().replace(
+        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 1e10 1 1",
+    );
+    let bench = Bench::new(&held);
+    let output = bench.run_face("set", &[TOP, "rotation*=1e30"]);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert!(
+        output.stderr.contains(&format!(
+            "'{TOP}': after the edit, its rotation lies past the largest number TrenchBroom \
+             can hold"
+        )),
+        "{}",
+        output.stderr
+    );
+    assert!(!output.stderr.contains("below 0"), "{}", output.stderr);
+    assert_eq!(bench.text(), held);
+}
+
 /// Field words `face set` cannot read are bad arguments, and so is a run
 /// with no field or no selection.
 #[test]

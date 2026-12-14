@@ -72,14 +72,16 @@ pub(crate) struct Resolved {
 }
 
 /// One run's new-face rule: the project's defaults, the map's scales per
-/// texture as read (counted on first use), and each texture the run's new
-/// faces took, for the report.
+/// texture as read (counted on first use), each texture the run's new
+/// faces took, for the report, and each project value a new face would
+/// take that TrenchBroom cannot hold or draws otherwise.
 pub(crate) struct NewFaces {
     project: Option<ProjectDefaults>,
     tally: OnceCell<Tally>,
     /// Interior so a surface callback that holds only a shared borrow of
     /// the run can still record what it resolved.
     used: RefCell<BTreeMap<String, Resolved>>,
+    refusals: RefCell<Vec<String>>,
 }
 
 impl NewFaces {
@@ -88,7 +90,50 @@ impl NewFaces {
             project,
             tally: OnceCell::new(),
             used: RefCell::new(BTreeMap::new()),
+            refusals: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Why the run refuses: each project value a new face took that
+    /// narrows, in the `f32` TrenchBroom holds, to a number that is not
+    /// finite, a scale within 0.001 of 0, which TrenchBroom draws as 1, or a
+    /// rotation it never brings into `[0, 360)`. Each names the manifest and
+    /// the key. A value no new face takes refuses nothing.
+    pub(crate) fn refusals(&self) -> Vec<String> {
+        self.refusals.borrow().clone()
+    }
+
+    /// `value`, narrowed, unless [`NewFaces::refusals`] takes it: then the
+    /// refusal is recorded and the built-in stands in, since the run
+    /// refuses.
+    fn checked<const N: usize>(
+        &self,
+        key: &str,
+        value: [f64; N],
+        built_in: [f32; N],
+        source: &Source,
+        fault: impl Fn(f32) -> Option<&'static str>,
+    ) -> [f32; N] {
+        let Source::Project(manifest) = source else {
+            return value.map(|axis| axis as f32);
+        };
+        let narrowed = value.map(|axis| axis as f32);
+        let Some((typed, reason)) = value
+            .iter()
+            .zip(narrowed)
+            .find_map(|(&typed, narrowed)| Some((typed, fault(narrowed)?)))
+        else {
+            return narrowed;
+        };
+        let refusal = format!(
+            "{}: [trenchbroom.face_defaults] {key} {typed:?} {reason}; new faces would take it",
+            manifest.display()
+        );
+        let mut refusals = self.refusals.borrow_mut();
+        if !refusals.contains(&refusal) {
+            refusals.push(refusal);
+        }
+        built_in
     }
 
     /// The alignment a new face of `texture` takes. `read` is the map as
@@ -98,17 +143,40 @@ impl NewFaces {
     pub(crate) fn resolve(&self, read: &Document, texture: &str) -> Resolved {
         let tally = self.tally.get_or_init(|| Tally::of(read));
         let project = self.project.as_ref();
+        let past_largest = |value: f32| (!value.is_finite()).then_some(uv::PAST_LARGEST);
         let (scale, scale_source) = match tally.most_common(texture) {
             Some((scale, faces, of)) => (scale, Source::Map { faces, of }),
             None => from_project(project, |defaults| defaults.scale)
-                .map(|(scale, source)| (scale.map(|axis| axis as f32), source))
+                .map(|(scale, source)| {
+                    let drawn_otherwise = |value: f32| {
+                        past_largest(value).or_else(|| {
+                            uv::draws_as_one(value)
+                                .then_some("lies within 0.001 of 0, which TrenchBroom draws as 1")
+                        })
+                    };
+                    let scale =
+                        self.checked("scale", scale, BUILT_IN.scale, &source, drawn_otherwise);
+                    (scale, source)
+                })
                 .unwrap_or((BUILT_IN.scale, Source::BuiltIn)),
         };
         let (offset, offset_source) = from_project(project, |defaults| defaults.offset)
-            .map(|(offset, source)| (offset.map(|axis| axis as f32), source))
+            .map(|(offset, source)| {
+                let offset = self.checked("offset", offset, BUILT_IN.offset, &source, past_largest);
+                (offset, source)
+            })
             .unwrap_or((BUILT_IN.offset, Source::BuiltIn));
         let (rotation, rotation_source) = from_project(project, |defaults| defaults.rotation)
-            .map(|(rotation, source)| (rotation as f32, source))
+            .map(|(rotation, source)| {
+                let [rotation] = self.checked(
+                    "rotation",
+                    [rotation],
+                    [BUILT_IN.rotation],
+                    &source,
+                    uv::rotation_fault,
+                );
+                (rotation, source)
+            })
             .unwrap_or((BUILT_IN.rotation, Source::BuiltIn));
         let resolved = Resolved {
             attributes: Attributes {

@@ -1,9 +1,9 @@
-//! `face copy <map> <source> <selection> [--wrap rotation]`: give each
-//! selected face the source face's texture, as TrenchBroom 2026.2's
-//! Alt-click writes it (Alt-Shift-click under `--wrap rotation`): the
-//! source's name, offsets, scales and rotation, and on a Valve 220 face its
-//! axes wrapped across the edge the two planes share, the offsets moved so
-//! the texture runs on across that edge (`edit::uv::copied`).
+//! `face copy <map> <source> <selection> [--wrap projection|rotation]`:
+//! give each selected face the source face's texture, as TrenchBroom
+//! 2026.2's Alt-click writes it (Alt-Shift-click under `--wrap rotation`):
+//! the source's name, offsets, scales and rotation, and on a Valve 220 face
+//! its axes wrapped across the edge the two planes share, the offsets moved
+//! so the texture runs on across that edge (`edit::uv::copied`).
 //!
 //! In linked groups it follows `SetBrushFaceAttributesTool.cpp`
 //! `selectTargetFaceHandlesForLinkedGroups`: a selected face in another

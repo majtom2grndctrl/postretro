@@ -131,9 +131,16 @@ impl Run {
             Outcome::Failed(failed) => {
                 let name = self.files[failed.file].name.as_str();
                 let written: Vec<&str> = self.written().collect();
-                // The failed map's message says it was left as it was.
+                // The failed map's message says it was left as it was. One
+                // that ends in advice ends a sentence, so the count starts
+                // the next.
+                let stopped = if failed.message.ends_with('.') {
+                    " Stopped"
+                } else {
+                    "; stopped"
+                };
                 let mut message = format!(
-                    "{name}: {}; stopped after writing {} of {} changed maps",
+                    "{name}: {}{stopped} after writing {} of {} changed maps",
                     failed.message,
                     written.len(),
                     self.changed()
@@ -280,5 +287,63 @@ impl Error {
             files: files.iter().map(|file| file.to_string()).collect(),
             message,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One map named `name` with a face renamed, written or not.
+    fn file(name: &str, written: bool) -> FileReport {
+        let mut renamed = Retextured::new("stone/b");
+        renamed.count("stone/a".to_string());
+        FileReport {
+            name: name.to_string(),
+            renamed,
+            held: 0,
+            notes: Vec::new(),
+            warnings: Vec::new(),
+            problems: Vec::new(),
+            written,
+        }
+    }
+
+    /// A failed write whose message ends in advice, a sentence, starts the
+    /// count as the next sentence; one without advice joins it after a
+    /// semicolon.
+    #[test]
+    fn a_partway_failure_joins_its_count_after_any_advice() {
+        let run = Run {
+            old: "stone/a".to_string(),
+            new: "stone/b".to_string(),
+            dry_run: false,
+            json: false,
+            files: vec![file("a.map", true), file("b.map", false)],
+            warnings: Vec::new(),
+        };
+        let stderr = |message: &str| {
+            let failed = Unsaved {
+                file: 1,
+                message: message.to_string(),
+            };
+            run.output(&Outcome::Failed(failed)).stderr
+        };
+        let advised = stderr(
+            "the file changed on disk while it was being edited; left as it was. Close it in \
+             the editor and run the command again.",
+        );
+        assert!(
+            advised.contains(
+                "run the command again. Stopped after writing 1 of 2 changed maps: a.map"
+            ),
+            "{advised}"
+        );
+        assert!(!advised.contains(".;"), "{advised}");
+        let plain = stderr("the file is read-only; left as it was");
+        assert!(
+            plain.contains("left as it was; stopped after writing 1 of 2 changed maps: a.map"),
+            "{plain}"
+        );
     }
 }

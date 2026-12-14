@@ -641,20 +641,21 @@ fn diff_absorbs_the_valve_rotation_turn_of_each_locked_move() {
     assert_eq!(entry["new"], "brush[16,8,0..80,72,64]");
 }
 
+/// The box's +z face holding rotation `rotation`.
+fn held_rotation(rotation: &str) -> String {
+    map(&[worldspawn(&[cuboid([0.0; 3], [64.0; 3], ["wall"; 6])])]).replace(
+        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+        &format!("wall [ 1 0 0 0 ] [ 0 -1 0 0 ] {rotation} 1 1"),
+    )
+}
+
 /// A Valve 220 face holding a rotation so far below 0 that TrenchBroom's
 /// `normalize_degrees` never brings it into `[0, 360)`, so the editor's
 /// texture lock would never return: `move` refuses, exit 1, naming the
-/// face and how to clear it, and `diff` reading the face across a move
-/// ends, reporting the brush moved.
+/// face and how to clear it.
 #[test]
-fn a_rotation_trenchbroom_never_turns_refuses_a_move_and_diff_ends() {
-    let at = |min: [f64; 3], max: [f64; 3]| {
-        map(&[worldspawn(&[cuboid(min, max, ["wall"; 6])])]).replace(
-            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
-            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] -1e10 1 1",
-        )
-    };
-    let before = at([0.0; 3], [64.0; 3]);
+fn move_refuses_a_rotation_trenchbroom_never_turns() {
+    let before = held_rotation("-1e10");
     assert!(before.contains("-1e10"), "{before}");
     let bench = Bench::new(&before);
     refuses(
@@ -666,14 +667,59 @@ fn a_rotation_trenchbroom_never_turns_refuses_a_move_and_diff_ends() {
             "face set rotation=<angle>",
         ],
     );
+}
 
-    let root = tempfile::tempdir().expect("a temp dir");
-    let old = root.path().join("old.map");
-    let new = root.path().join("new.map");
-    std::fs::write(&old, &before).expect("the map writes");
-    std::fs::write(&new, at([16.0, 0.0, 0.0], [80.0, 64.0, 64.0])).expect("the map writes");
-    let report = diff(&old, &new);
-    let changed = report["changed"].as_array().expect("changed");
-    assert_eq!(changed.len(), 1, "{report}");
-    assert_eq!(changed[0]["new"], "brush[16,0,0..80,64,64]", "{report}");
+/// A held rotation past the largest `f32`, `1e39`, which TrenchBroom
+/// holds as `inf`: `move` refuses, exit 1, naming the face, saying the
+/// rotation lies past the largest number, not below 0, and pointing at
+/// `face align reset`, since `face set` would turn the axes by `inf`. The
+/// face is found as read though the move re-sorts the brush's lines.
+#[test]
+fn move_refuses_a_rotation_past_the_largest_number() {
+    let before = held_rotation("1e39");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        &["brush[0,0,0..64,64,64]", "16,0,0"],
+        &[
+            "'brush[0,0,0..64,64,64]:+z': its rotation lies past the largest number \
+             TrenchBroom can hold; give it one with face align reset first",
+        ],
+    );
+    let output = bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]);
+    assert!(!output.stderr.contains("below 0"), "{}", output.stderr);
+    ok(&bench.run_face("align", &["brush[0,0,0..64,64,64]:+z", "reset"]));
+    ok(&bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]));
+}
+
+/// The faces of a brush written out of TrenchBroom's plane order, so a
+/// move re-sorts them: a face the move cannot write is still named as
+/// read, with its own held rotation, not the face that held its line.
+#[test]
+fn move_names_an_unwritable_face_as_read_after_re_sorting() {
+    let text = held_rotation("-1e10");
+    let mut lines: Vec<&str> = text.lines().collect();
+    let first = lines
+        .iter()
+        .position(|line| line.starts_with('('))
+        .expect("a face line");
+    lines[first..first + 6].reverse();
+    let before = format!("{}\n", lines.join("\n"));
+    // The +z face sits on line 2 as read; the move sorts it to line 3.
+    let held = parse(&before).entities[0].brushes[0]
+        .faces
+        .iter()
+        .position(|face| {
+            face.source
+                .text
+                .as_deref()
+                .is_some_and(|line| line.contains("-1e10"))
+        });
+    assert_eq!(held, Some(2), "{before}");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        &["brush[0,0,0..64,64,64]", "16,0,0"],
+        &["'brush[0,0,0..64,64,64]:+z': its rotation -10000000000 lies so far below 0"],
+    );
 }

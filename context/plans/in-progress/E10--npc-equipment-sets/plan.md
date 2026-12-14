@@ -1,14 +1,15 @@
 # E10--npc-equipment-sets — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: cfbcaad14
 
 ## Resume state
 
 - Claimed from clean current `main` by move-only commit `cfbcaad14`, pushed to `origin/main` on 2026-12-14. Feature branch: `codex/e10-npc-equipment-sets`.
 - Checkout: `/Users/dhiester/.codex/worktrees/e10-npc-equipment/postretro`, attached to this chat. The original checkout and its E26 branch/untracked handoff are untouched.
-- Planning/source verification only. No implementation, Cargo builds, test runs, or acceptance passes are claimed. On owner approval, change status to `approved` and commit before task 1. A new session at `proposed` reports the plan and waits.
+- Owner approved plan commit `5592de2c1` in chat on 2026-12-14. Approval is recorded before implementation. The owner is taking this computer offline; checkpoint here and resume task 1 when work resumes, without requesting plan approval again. No implementation, Cargo builds, test runs, or acceptance passes are claimed.
+- Shutdown scratch audit: `/private/tmp/postretro-e10-plan.md` was byte-identical to committed plan `5592de2c1` before this approval update. `/private/tmp/postretro-e10-plan-builder.py` is only the draft generator, with the same plan/proof mapping. Neither holds unique findings or state needed to resume; this committed file is authoritative. Both temporary files may disappear without affecting resumption.
 - User constraint: read the signed-in account's 300-minute usage window between every workflow step/task, including every worker's steps; remaining = 100 minus usedPercent. Below 5% remaining, save a resumable checkpoint and pause. Unavailable usage is unknown, never an inferred pass. Never redeem reset credits. Each agent checks its own work for accuracy/completeness before concluding.
 - Check free disk after every numbered workflow step/task. Below 15 GB clear only active/workflow-owned Cargo incremental caches, recheck, then Cargo downloaded crate archives if still low; recheck. No source, checkout, full target directory, or unrelated-file deletion.
 
@@ -179,7 +180,7 @@ Proof harnesses (all tests are planned additions/extensions):
 
 ## Tasks
 
-All tasks are pending owner approval. Tasks 1–3 are the first thin slice: request-policy reuse, availability without sets, and switch-tick parity, before carried-state/wire/equip expansion. The integrator owns shared seams and commits. Bounded SDK and wire workers may run concurrently only after task 7 freezes the Rust/queue/composer contracts, with disjoint files and the whole brief/research/Acceptance list; each self-checks, edits neither this plan nor commits, and leaves Cargo to the integrator after concurrent edits finish.
+Owner approval is recorded above; all tasks are pending implementation. Tasks 1–3 are the first thin slice: request-policy reuse, availability without sets, and switch-tick parity, before carried-state/wire/equip expansion. The integrator owns shared seams and commits. Bounded SDK and wire workers may run concurrently only after task 7 freezes the Rust/queue/composer contracts, with disjoint files and the whole brief/research/Acceptance list; each self-checks, edits neither this plan nor commits, and leaves Cargo to the integrator after concurrent edits finish.
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|

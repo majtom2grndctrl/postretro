@@ -4,6 +4,7 @@
 mod compile;
 mod core;
 mod data_script;
+mod entity_checks;
 mod input_block;
 mod loading_screen;
 mod mod_init;

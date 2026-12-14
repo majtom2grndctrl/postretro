@@ -1,7 +1,7 @@
 # E26--trenchbroom-install — plan of record
 
 mode: compact
-status: active
+status: done (landed 2026-12-14; M1 partly passed, M2 Windows and the in-editor halves of M1 and M3 outstanding)
 read at: 68b5c007
 
 ## Corrections

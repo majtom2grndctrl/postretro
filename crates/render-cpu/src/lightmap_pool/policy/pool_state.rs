@@ -244,13 +244,15 @@ impl PoolState {
 
     /// Texels free in the pool, reserved room left out. A reserved pair the
     /// controller holds in hand is charged here and not again there: the
-    /// plan's `room_reserved` tells it which.
+    /// plan's `room_reserved` tells it which. While a repack spreads, a
+    /// layer can hold both a block not yet copied out and room reserved in
+    /// the finished layout; such a layer counts as full.
     fn band_headroom_texels(&self) -> u64 {
         let layer_texels = u64::from(self.edge) * u64::from(self.edge);
         (0..self.layers as usize)
             .map(|layer| {
                 let used = self.used_texels.get(layer).copied().unwrap_or(0);
-                layer_texels - used - self.room.held_texels_in(layer)
+                layer_texels.saturating_sub(used + self.room.held_texels_in(layer))
             })
             .sum()
     }

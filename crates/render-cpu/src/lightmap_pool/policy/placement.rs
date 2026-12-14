@@ -60,6 +60,12 @@ impl LightmapPoolModel {
     /// or a layer past the device limit, defers whole and grows nothing. Band
     /// pairs take what room is free, clear of reserved room, or are refused
     /// whole; they never repack or grow a pool.
+    ///
+    /// Repacks copying more than [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN)
+    /// across both pools spread across drains, a slice a drain. From the
+    /// drain that plans them to the one that records their last slice every
+    /// pair defers and target changes reach no pool; the first drain after
+    /// settles those changes. A new generation's reset ends a spread.
     pub fn plan_drain(&mut self, request: DrainRequest<'_>) -> &DrainPlan {
         self.plan_drain_inner(request, false)
     }
@@ -68,15 +74,28 @@ impl LightmapPoolModel {
         self.drain += 1;
         self.journal.clear();
         self.clear_parked_compactions();
+        self.clear_ended_spread();
         self.touched.clear();
         self.plan.clear();
         self.scratch.victims_built = false;
         self.scratch.demand_changed = false;
+        self.scratch.holding = false;
 
         if from_empty {
+            // A new generation's reset ends a spreading repack: it frees
+            // every block, so no copy has anything left to move.
+            if self.repack_spreading() {
+                self.abandon_spread();
+            }
+            self.drop_held_targets();
             self.forget_residency();
+        } else if self.repack_spreading() {
+            self.plan_held_drain(request);
+            return &self.plan;
+        } else {
+            self.settle_held_targets();
         }
-        self.apply_targets(request);
+        self.apply_targets(request, false);
         self.classify_ready(request.ready);
         if self.scratch.demand_changed {
             #[cfg(test)]
@@ -94,24 +113,39 @@ impl LightmapPoolModel {
         &self.plan
     }
 
-    fn apply_targets(&mut self, request: DrainRequest<'_>) {
+    /// Apply the request's target changes; `held` while a repack spreads,
+    /// when each change waits for the drain after it to reach the pools.
+    pub(super) fn apply_targets(&mut self, request: DrainRequest<'_>, held: bool) {
         let to_target = |t: &LightmapTarget| Target {
             class: t.class,
             lead: t.lead,
+        };
+        let set = |model: &mut Self, block: u32, target: Option<Target>| match held {
+            true => model.hold_target(block, target),
+            false => model.set_target(block, target),
         };
         if let Some(reset) = request.target_reset {
             let mut next = reset.iter().peekable();
             for block in 0..self.block_count() {
                 let target = next.next_if(|t| t.block == block).map(to_target);
-                self.set_target(block, target);
+                set(self, block, target);
             }
         }
         for t in request.target_set {
-            self.set_target(t.block, Some(to_target(t)));
+            set(self, t.block, Some(to_target(t)));
         }
         for &block in request.target_remove {
-            self.set_target(block, None);
+            set(self, block, None);
         }
+    }
+
+    /// A ready pair no longer targeted is turned away whole.
+    pub(super) fn refuse_untargeted(&mut self, block: u32) {
+        let short = PerPool {
+            lightmap: true,
+            mask: self.has_half_in(PoolKind::Mask, block),
+        };
+        self.plan.refused.push(LightmapRefusal { block, short });
     }
 
     fn classify_ready(&mut self, ready: &[u32]) {
@@ -121,13 +155,7 @@ impl LightmapPoolModel {
         band.clear();
         for &block in ready {
             match self.target(block) {
-                None => {
-                    let short = PerPool {
-                        lightmap: true,
-                        mask: self.has_half_in(PoolKind::Mask, block),
-                    };
-                    self.plan.refused.push(LightmapRefusal { block, short });
-                }
+                None => self.refuse_untargeted(block),
                 Some(_) if self.is_resident(block) => self.plan.installed.push(block),
                 Some(target) if target.is_band() => band.push(block),
                 Some(_) => {
@@ -165,6 +193,15 @@ impl LightmapPoolModel {
                         self.plan.pools[kind].repack = self.repack_for(kind, &list);
                     }
                 }
+            }
+            if self.repack_passes_bound() {
+                // The repack spreads across drains from this one, and
+                // nothing else reaches a pool until it ends: every pair
+                // waits, its room held where the repack seated it.
+                self.scratch.holding = true;
+                self.plan.deferred.extend_from_slice(&list);
+                self.scratch.never_refused = list;
+                return;
             }
             self.place_with_growth(&list);
             for kind in PoolKind::ALL {
@@ -274,8 +311,12 @@ impl LightmapPoolModel {
                 }
             }
         }
-        for &block in &self.plan.deferred {
-            self.deferred_stamp[block as usize] = self.drain;
+        // A pair a spread held back did not fail: the next drain after the
+        // spread repacks for it again if it must.
+        if !self.scratch.holding {
+            for &block in &self.plan.deferred {
+                self.deferred_stamp[block as usize] = self.drain;
+            }
         }
         for kind in PoolKind::ALL {
             // A compaction already planned its copies, before it could commit.
@@ -285,6 +326,9 @@ impl LightmapPoolModel {
             let plan = &mut self.plan.pools[kind];
             plan.room_reserved.sort_unstable();
             plan.room_returned.sort_unstable();
+        }
+        if self.scratch.holding && self.spread.is_none() {
+            self.begin_spread();
         }
         self.rebuild_table_writes();
         self.plan.installed.sort_unstable();

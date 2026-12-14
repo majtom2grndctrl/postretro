@@ -134,6 +134,10 @@ pub(crate) struct LightmapStreamState {
     /// Each pool whose deferral at the device's layer limit was logged for this
     /// level.
     device_limit_warned: PerPool<bool>,
+    /// The next execution fails after recording its plan and before
+    /// submitting it, as a staging failure would.
+    #[cfg(test)]
+    fail_next_execute: bool,
 }
 
 impl LightmapStreamState {
@@ -219,6 +223,8 @@ impl LightmapStreamState {
             failed_scratch: Vec::new(),
             counters,
             device_limit_warned: PerPool::both(false),
+            #[cfg(test)]
+            fail_next_execute: false,
         }
     }
 

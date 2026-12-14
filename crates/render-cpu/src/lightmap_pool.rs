@@ -16,7 +16,7 @@ pub use payload::payload_mismatch;
 pub use policy::{
     BlockUpload, CopyOrderStats, DrainPlan, DrainRequest, EvictionReason, LightmapPoolModel,
     NotAPlannedUpload, POOL_POLICY_IDENTITY, PlannedEviction, PoolCopy, PoolGrowth, PoolOccupancy,
-    PoolPlan, PoolState, RepackKind, TableWrite,
+    PoolPlan, PoolState, REPACK_COPIES_PER_DRAIN, RepackKind, TableWrite,
 };
 pub use postretro_level_format::lightmap_pool::{
     AllResidentMasks, AllResidentPool, BlockMasks, BlockPlacement, BlockPool, PerPool,

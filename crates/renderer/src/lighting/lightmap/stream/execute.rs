@@ -170,6 +170,13 @@ impl LightmapStreamState {
             }
         }
         executed.table_writes = plan.table_writes.len() as u64;
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next_execute) {
+            self.keep_upload_scratch(uploads.into_scratch());
+            return Err(LightmapResidencyDrainError::Upload(
+                "failure injected before submission".into(),
+            ));
+        }
 
         let recorded = uploads.record(&mut self.staging, device, &mut encoder);
         queue.close_frame_mark(&mut encoder, MarkSite::LightmapDrain, marked);
@@ -214,10 +221,11 @@ impl LightmapStreamState {
         }
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
-            if pool.repack.is_some() {
-                c.repacks[kind] += 1;
-                c.repack_copy_commands[kind] += executed.copies[kind];
-            }
+            // A repack counts once, in the drain that plans it; its copies
+            // count in whichever drain records them, a spread's slices
+            // included.
+            c.repacks[kind] += u64::from(pool.repack.is_some());
+            c.repack_copy_commands[kind] += executed.copies[kind];
             c.compactions[kind] +=
                 u64::from(matches!(pool.repack, Some(RepackKind::Compaction(_))));
             c.compaction_rollbacks[kind] += u64::from(pool.compaction_rolled_back);

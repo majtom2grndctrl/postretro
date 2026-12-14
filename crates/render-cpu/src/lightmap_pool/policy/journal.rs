@@ -100,6 +100,22 @@ pub(super) enum JournalOp {
         item: u32,
         slot: Slot,
     },
+    /// The drain's repack copies became a spread.
+    BeginSpread,
+    /// A slice advanced the spread from `previous` copies applied.
+    SpreadSlice {
+        previous: usize,
+    },
+    /// A from-empty reset ended the spread before its last slice.
+    AbandonSpread,
+    /// `block`'s target change was held while a repack spread.
+    HoldTarget {
+        block: u32,
+    },
+    /// `block`'s held target change was settled, or dropped by a reset.
+    SettleTarget {
+        block: u32,
+    },
 }
 
 /// A block's state when the drain first touched it, so the plan's outputs
@@ -145,7 +161,8 @@ impl LightmapPoolModel {
     /// Undo the whole drain, for a failure before anything was submitted
     /// (for example growth could not allocate). Both pools return to their
     /// state before `plan_drain`, targets, reserved room and the compaction
-    /// gates included, and the plan is cleared.
+    /// gates included, as does a spreading repack's progress, so the next
+    /// drain applies the slice this one failed; and the plan is cleared.
     pub fn abort_drain(&mut self) {
         self.rollback_to(0);
         // Nothing this drain deferred stands.
@@ -342,6 +359,11 @@ impl LightmapPoolModel {
                 self.pools[kind].room.take(item);
             }
             JournalOp::DropRoom { kind, item, slot } => self.pools[kind].room.hold(item, slot),
+            JournalOp::BeginSpread => self.spread = None,
+            JournalOp::SpreadSlice { previous } => self.rewind_spread(previous),
+            JournalOp::AbandonSpread => self.resume_spread(),
+            JournalOp::HoldTarget { block } => self.forget_held_target(block),
+            JournalOp::SettleTarget { block } => self.rehold_target(block),
         }
     }
 

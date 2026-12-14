@@ -37,6 +37,9 @@ macro_rules! pool_suites {
             mod occupancy_tests {
                 include!("occupancy_tests.rs");
             }
+            mod parked_test_fixtures {
+                include!("parked_test_fixtures.rs");
+            }
             mod parked_tests {
                 include!("parked_tests.rs");
             }
@@ -45,6 +48,9 @@ macro_rules! pool_suites {
             }
             mod reservation_tests {
                 include!("reservation_tests.rs");
+            }
+            mod spread_tests {
+                include!("spread_tests.rs");
             }
             mod sizing_tests {
                 include!("sizing_tests.rs");

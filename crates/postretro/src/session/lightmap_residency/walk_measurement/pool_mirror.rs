@@ -67,14 +67,17 @@ pub(super) struct PoolRun {
     pub(super) first_bytes: u64,
     pub(super) peak_layers: u32,
     pub(super) peak_occupied_layers: u32,
+    /// The pool's latest repack was a compaction: a later drain's slice of a
+    /// spread repack joins that repack's figures.
+    last_compacted: bool,
 }
 
 impl PoolRun {
     fn record_repack(&mut self, plan: &PoolPlan, layer_bytes: u64, plan_nanos: u64) {
-        if plan.repack.is_some() {
-            self.repacks += 1;
-            self.repack_copies += plan.copies.len() as u64;
-        }
+        // A repack counts in the drain that plans it; its copies count in
+        // whichever drain records them, a spread's slices included.
+        self.repacks += u64::from(plan.repack.is_some());
+        self.repack_copies += plan.copies.len() as u64;
         self.compaction_rollbacks += u64::from(plan.compaction_rolled_back);
         let copied_texels: u64 = plan
             .copies
@@ -92,8 +95,21 @@ impl PoolRun {
                     self.largest_compaction_moves.max(order.moved_blocks);
                 self.compaction_plan_nanos.push(plan_nanos);
                 self.compaction_copy_bytes.push(copied_bytes);
+                self.last_compacted = true;
             }
-            Some(RepackKind::Downward) => self.downward_copy_bytes.push(copied_bytes),
+            Some(RepackKind::Downward) => {
+                self.downward_copy_bytes.push(copied_bytes);
+                self.last_compacted = false;
+            }
+            None if !plan.copies.is_empty() => {
+                let bytes = if self.last_compacted {
+                    self.compaction_copies += plan.copies.len() as u64;
+                    self.compaction_copy_bytes.last_mut()
+                } else {
+                    self.downward_copy_bytes.last_mut()
+                };
+                *bytes.expect("a slice follows the drain that planned its repack") += copied_bytes;
+            }
             None => {}
         }
     }

@@ -216,7 +216,7 @@ impl LightmapPoolModel {
     }
 
     /// Record `item`'s placement as `slot`, leaving the allocator alone.
-    fn repoint(&mut self, kind: PoolKind, item: u32, slot: Slot) -> Slot {
+    pub(super) fn repoint(&mut self, kind: PoolKind, item: u32, slot: Slot) -> Slot {
         let previous = self.pools[kind].repoint(item, slot);
         self.journal.push(JournalOp::Repoint {
             kind,

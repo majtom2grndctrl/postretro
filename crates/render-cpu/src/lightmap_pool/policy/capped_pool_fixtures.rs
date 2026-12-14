@@ -133,10 +133,14 @@ fn request(step: &Step) -> DrainRequest<'_> {
     }
 }
 
+/// A capped pool's model. Its history applies every repack in the drain that
+/// plans it, so the pool it reaches stands one drain before its compaction; a
+/// test that slices that compaction sets the bound back.
 fn capped_model(extents: &[(u32, u32)]) -> LightmapPoolModel {
-    let model = test_model(extents.to_vec(), SCALE_ALIGN, SCALE_EDGE, CAPPED_LAYERS, u32::MAX)
+    let mut model = test_model(extents.to_vec(), SCALE_ALIGN, SCALE_EDGE, CAPPED_LAYERS, u32::MAX)
         .expect("every capped extent fits a layer");
     assert_eq!(model.pool(POOL).layers(), CAPPED_LAYERS);
+    model.set_repack_copies_per_drain(usize::MAX);
     model
 }
 

@@ -84,7 +84,10 @@ pub struct NotAPlannedUpload;
 #[derive(Debug, Default)]
 pub struct PoolPlan {
     pub growth: Option<PoolGrowth>,
-    /// The repack that produced `copies`, if any.
+    /// The repack this drain planned, if any. Its copies are `copies`, or,
+    /// past [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN), their
+    /// first slice, the rest recorded a slice a drain by later drains whose
+    /// `repack` is `None`.
     pub repack: Option<RepackKind>,
     /// A compaction packed the demand but found no copy order through the
     /// spare: no copies, the layout stands, and the drain falls back to the
@@ -130,9 +133,10 @@ impl PoolPlan {
 ///
 /// 1. each pool's `growth`: allocate the new generation and copy the live
 ///    layers.
-/// 2. each pool's `copies`: the repack's moves, in order (never within one
-///    layer). A compaction's order depends on running exactly as listed: a
-///    later copy may overwrite an earlier one's source.
+/// 2. each pool's `copies`: the repack's moves, or this drain's slice of a
+///    spread repack's, in order (never within one layer). A repack's order
+///    depends on running exactly as listed: a later copy may overwrite an
+///    earlier one's source.
 /// 3. `uploads`: each pair's texels, recorded in the same encoder after the
 ///    copies, since a new block may land where a moved one used to be.
 /// 4. `table_writes`: only changed entries, one per block whatever moved. A
@@ -153,9 +157,11 @@ pub struct DrainPlan {
     /// Band pairs with no room clear of reserved room, turned away whole, and
     /// pairs no longer targeted.
     pub refused: Vec<LightmapRefusal>,
-    /// Mandatory or visible pairs that needed growth of a pool whose generation
-    /// was still retiring, or a layer past the device limit: a counted miss,
-    /// deferred whole. Transient while retiring, and only once demand or pool
+    /// Pairs deferred whole, a counted miss: any pair while a repack spreads
+    /// across drains, from the drain that plans it to the one that records its
+    /// last slice; otherwise mandatory or visible pairs that needed growth of
+    /// a pool whose generation was still retiring, or a layer past the device
+    /// limit. Transient while retiring, and only once demand or pool
     /// fragmentation outgrew the last growth's reserve (a second growth in one
     /// drain lands exactly at need, and the all-resident clamp can remove
     /// headroom); at the device limit it lasts while that pair stays wanted and

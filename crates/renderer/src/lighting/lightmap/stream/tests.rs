@@ -41,6 +41,7 @@ mod pairs_and_generations;
 mod playback_flags;
 mod reload;
 mod repack_and_growth;
+mod spread;
 mod two_pools;
 mod upload_order;
 

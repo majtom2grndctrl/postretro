@@ -12,7 +12,7 @@ use super::compaction_proptests::extents_of;
 use super::compaction_scale_tests::{SCALE_ALIGN, SCALE_EDGE, hallway_tour_model};
 use super::copy_order::WORK;
 use super::copy_order::checked::{Compared, Planner, with_planner};
-use super::parked_tests::{
+use super::parked_test_fixtures::{
     Driven, drive_hallway_history, drive_packing_history, hallway_blocks, run_proptest_histories,
 };
 use super::pool_test_fixtures::*;

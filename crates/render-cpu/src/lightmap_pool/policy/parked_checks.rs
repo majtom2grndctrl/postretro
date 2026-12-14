@@ -102,6 +102,18 @@ fn first_difference<T: PartialEq + std::fmt::Debug>(
 impl ModelSnapshot {
     /// What first differs between two snapshots, if anything.
     pub(super) fn difference(&self, other: &Self) -> Option<String> {
+        self.difference_within(other, true)
+    }
+
+    /// [`difference`](Self::difference) with the allocators left out. A
+    /// rect freed and restored can come back on other shelves, so an undone
+    /// drain that allocated holds the same rects in an allocator that need
+    /// not be the same.
+    pub(super) fn placement_difference(&self, other: &Self) -> Option<String> {
+        self.difference_within(other, false)
+    }
+
+    fn difference_within(&self, other: &Self, allocators: bool) -> Option<String> {
         if let Some(found) = first_difference("targets", &self.targets, &other.targets) {
             return Some(found);
         }
@@ -117,7 +129,9 @@ impl ModelSnapshot {
                         first_difference(&label("used texels"), &a.used_texels, &b.used_texels)
                     })
                     .or_else(|| first_difference(&label("resident"), &a.resident, &b.resident))
-                    .or_else(|| (a.allocator != b.allocator).then(|| label("allocator")))
+                    .or_else(|| {
+                        (allocators && a.allocator != b.allocator).then(|| label("allocator"))
+                    })
                     .or_else(|| {
                         let gates = |p: &PoolSnapshot| {
                             (

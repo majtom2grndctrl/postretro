@@ -504,6 +504,9 @@ pub(super) fn hallway_tour_model() -> (LightmapPoolModel, Vec<u32>) {
         target_remove: &[],
         ready: &[],
     });
+    // The tour's compaction applies in the drain that plans it; a test that
+    // spreads it sets the bound back.
+    model.set_repack_copies_per_drain(usize::MAX);
     // The dumped layout is the pool's, so nothing holds room in it yet.
     model.return_all_room(PoolKind::Lightmap);
     model.return_all_room(PoolKind::Mask);

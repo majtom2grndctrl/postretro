@@ -289,6 +289,12 @@ impl LightmapPoolModel {
     /// or are refused whole, naming the pools short of room.
     pub(super) fn place_band(&mut self) {
         let list = std::mem::take(&mut self.scratch.band_ready);
+        if self.scratch.holding {
+            // A repack spreads from this drain: band pairs wait with the rest.
+            self.plan.deferred.extend_from_slice(&list);
+            self.scratch.band_ready = list;
+            return;
+        }
         for &block in &list {
             let checkpoint = self.journal.len();
             let short = self.seat_band(block);

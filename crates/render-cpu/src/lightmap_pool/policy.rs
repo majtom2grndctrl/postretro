@@ -12,6 +12,7 @@ mod plan;
 mod pool_state;
 mod repack;
 mod reservation;
+mod spread;
 
 use postretro_level_format::lightmap_pool::{
     BlockMasks, PerPool, PlanePresence, PoolDemand, PoolKind, mask_item,
@@ -30,6 +31,7 @@ pub use plan::{
 };
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
+pub use spread::REPACK_COPIES_PER_DRAIN;
 
 /// One drain's inputs, as the controller's `LightmapDrainBatch` carries them,
 /// minus payload bytes. The caller validates the batch
@@ -66,6 +68,9 @@ struct Scratch {
     /// A mandatory or visible target changed, or a block left the pool:
     /// reservation work is due this drain. Nothing else asks for it.
     demand_changed: bool,
+    /// A repack spreads across drains from this drain or through it: no pair
+    /// lands, and target changes wait.
+    holding: bool,
     /// Items of one pool without room, while reservation runs.
     unseated: Vec<u32>,
     /// Resident band blocks, nearest lead first; eviction pops the farthest.
@@ -118,6 +123,15 @@ pub struct LightmapPoolModel {
     /// Each pool's compactions in this drain, the newest applying, each kept
     /// through the drain that ends it so the drain can still undo.
     parked: PerPool<Vec<parked::ParkedCompaction>>,
+    /// A repack whose copies span drains, kept through the drain that ends
+    /// it so that drain can still undo.
+    spread: Option<spread::Spread>,
+    /// Copies one drain records: [`REPACK_COPIES_PER_DRAIN`] outside tests.
+    copies_per_drain: usize,
+    /// Blocks whose target changed while a repack spread, settled by the
+    /// first drain after it, with a flag per block.
+    held_targets: Vec<u32>,
+    target_held: Vec<bool>,
     journal: Vec<JournalOp>,
     drain: u64,
     touch_stamp: Vec<u64>,
@@ -170,6 +184,10 @@ impl LightmapPoolModel {
             #[cfg(test)]
             slicing: parked_checks::Slicing::default(),
             parked: PerPool::default(),
+            spread: None,
+            copies_per_drain: REPACK_COPIES_PER_DRAIN,
+            held_targets: Vec::new(),
+            target_held: vec![false; count],
             journal: Vec::new(),
             drain: 0,
             touch_stamp: vec![0; count],

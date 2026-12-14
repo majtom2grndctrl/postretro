@@ -15,22 +15,25 @@ pub struct LightmapStreamCounters {
     pub installs: u64,
     /// Pairs whose payload did not match their block, failed whole.
     pub failed_installs: u64,
-    /// Never-refused pairs deferred because growth waited on a retiring pool
-    /// or would pass the device's array-layer limit.
+    /// Pairs deferred: never-refused ones because growth waited on a
+    /// retiring pool or would pass the device's array-layer limit, and any
+    /// pair while a repack spreads across drains.
     pub deferred_pairs: u64,
     /// Blocks released: untargeted, or evicted for room.
     pub evictions: u64,
     /// Drains that repacked each pool in place through its spare layer, by
-    /// either pass.
+    /// either pass: each counts in the drain that plans it, however many
+    /// drains its copies spread over.
     pub repacks: PerPool<u64>,
     /// Of those, drains that escalated to compaction.
     pub compactions: PerPool<u64>,
     /// Compactions that found no copy order: the layout stood, and the drain
     /// fell back to the downward pass, then growth.
     pub compaction_rollbacks: PerPool<u64>,
-    /// Same-texture moves those repacks recorded. A move within one layer
-    /// stages through the spare layer and takes two; a move to another layer
-    /// takes one, or more when the item parks on the way.
+    /// Same-texture moves those repacks recorded, each in the drain that
+    /// records it. A move within one layer stages through the spare layer and
+    /// takes two; a move to another layer takes one, or more when the item
+    /// parks on the way.
     pub repack_copy_commands: PerPool<u64>,
     /// Drains that grew a new generation of each pool.
     pub growths: PerPool<u64>,

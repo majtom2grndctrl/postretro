@@ -38,6 +38,15 @@ const VALVE_ROTATION: usize = 12;
 /// On a Standard line: `uo vo rotation sx sy`.
 const STANDARD_ROTATION: usize = 2;
 
+/// Where `surface`'s rotation field sits among its fields.
+pub(crate) fn rotation_field(surface: &Surface) -> usize {
+    if surface.states_axes() {
+        VALVE_ROTATION
+    } else {
+        STANDARD_ROTATION
+    }
+}
+
 /// `BrushFaceAttributes`' alignment fields, in `f32` as TrenchBroom holds
 /// them.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,21 +78,6 @@ impl Attributes {
 /// and `round_down` is `vm::trunc`.
 fn mod_offset(offset: f32, size: f32) -> f32 {
     offset - size * Scalar::trunc(offset / size)
-}
-
-/// `alignment` with its rotation in `[0, 360)`, as TrenchBroom's face
-/// attributes update leaves every face it edits, whatever field it sets
-/// (`UpdateBrushFaceAttributes.cpp` `evaluate`: `setRotation(
-/// normalize_degrees(…))`). A Valve 220 face's axes turn by the change, as
-/// `BrushFace::setAttributes` turns them (`ParallelUVCoordSystem::
-/// setRotation`); a rotation already in range changes nothing.
-pub(crate) fn normalise_rotation(alignment: &mut Alignment) {
-    let old = alignment.attributes.rotation;
-    let new = vm::normalize_degrees32(old);
-    if let Some(axes) = &mut alignment.axes {
-        *axes = parallel::set_rotation(*axes, old, new);
-    }
-    alignment.attributes.rotation = new;
 }
 
 /// A scale as TrenchBroom draws it (`safeScale`): one within 0.001 of zero
@@ -265,6 +259,25 @@ pub(crate) fn texture_axes(face: &Face) -> Option<[DVec3; 2]> {
             Some(paraxial::Paraxial::new(plane.normal, alignment.attributes.rotation).axes)
         }
     }
+}
+
+/// How far `polygon`, the face's polygon, reaches along each of the face's
+/// texture axes ([`texture_axes`]), in map units: the greatest projection
+/// of a vertex less the least. Over a scale as drawn it is the texels the
+/// face spans on that axis, so `face align fit` sets a scale from it and
+/// `show` reads repeats from it. `None` as for [`texture_axes`], and for an
+/// empty polygon.
+pub(crate) fn extents(face: &Face, polygon: &[DVec3]) -> Option<[f64; 2]> {
+    if polygon.is_empty() {
+        return None;
+    }
+    let axes = texture_axes(face)?;
+    Some(axes.map(|axis| {
+        let along = polygon.iter().map(|&point| vm::dot(point, axis));
+        let low = along.clone().fold(f64::INFINITY, f64::min);
+        let high = along.fold(f64::NEG_INFINITY, f64::max);
+        high - low
+    }))
 }
 
 /// `motion` as the editor's 4×4 transformation matrix.

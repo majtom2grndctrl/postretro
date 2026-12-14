@@ -140,6 +140,16 @@ impl TextureSizes {
         self.files.keys().map(String::as_str)
     }
 
+    /// The PNG TrenchBroom finds for a face named `texture`, read or not.
+    pub(crate) fn file(&self, texture: &str) -> Option<&Path> {
+        if GameConfig::get().excludes(texture) {
+            return None;
+        }
+        self.files
+            .get(&texture.to_lowercase())
+            .map(PathBuf::as_path)
+    }
+
     /// The size TrenchBroom wraps a face named `texture` by.
     pub(crate) fn size(&self, texture: &str) -> Size {
         self.lookup(texture).wrap()

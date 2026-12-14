@@ -205,12 +205,8 @@ fn fit(
 ) -> Result<Face, String> {
     let mut alignment = Alignment::read(&read.surface).ok_or_else(unreadable_fields)?;
     let polygon = polygon.ok_or("its brush is not a closed solid, so the face has no extent")?;
-    let axes = uv::texture_axes(read).ok_or("its plane cannot be read")?;
-    for axis in 0..2 {
-        let along = polygon.iter().map(|point| point.dot(axes[axis]));
-        let low = along.clone().fold(f64::INFINITY, f64::min);
-        let high = along.fold(f64::NEG_INFINITY, f64::max);
-        let extent = high - low;
+    let extents = uv::extents(read, polygon).ok_or("its plane cannot be read")?;
+    for (axis, extent) in extents.into_iter().enumerate() {
         if extent <= 0.0 {
             return Err(format!(
                 "the face has no extent along the texture's {} axis",

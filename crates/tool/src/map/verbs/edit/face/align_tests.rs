@@ -117,6 +117,72 @@ fn face_align_fit_two_by_one_on_a_256_wide_face() {
     assert_eq!(repeats(&face, &polygon, 64.0), [2.0, 1.0]);
 }
 
+/// `show`'s alignment object for the one face `term` selects.
+fn shown_alignment(bench: &Bench, term: &str) -> serde_json::Value {
+    let output = bench.run("show", &[term, "--json"]);
+    ok(&output);
+    json(&output)["objects"][0]["alignment"].clone()
+}
+
+/// Face verbs 21: `show` on the slab's 256-wide face of a 64-texel texture
+/// at scale `2 2` reads 0.5 texels per unit on each axis, 2 repeats along
+/// u and 0.5 along v (64 tall); a negative scale reads by its size. After
+/// `fit 3,1` it reads 3 and 1 repeats, as `fit` set them. On a texture not
+/// found it says so and gives no texel numbers. Text prints the same
+/// block.
+#[test]
+fn show_face_alignment_numbers() {
+    let at_two = slab("stone/a").replace("] 0 1 1", "] 0 2 2");
+    let (root, bench) = in_mod(&at_two, &["stone/a"]);
+    let png = root.path().join("textures/stone/a.png");
+    assert_eq!(
+        shown_alignment(&bench, FRONT),
+        serde_json::json!({
+            "texture": "found",
+            "png": png.display().to_string(),
+            "size": [64, 64],
+            "scale": [2, 2],
+            "texels_per_unit": [0.5, 0.5],
+            "repeats": [2, 0.5],
+        })
+    );
+    let text = bench.run("show", &[FRONT]).stdout;
+    assert!(
+        text.contains(&format!(
+            "alignment:\n  texture: found\n  png: {}\n  size: 64,64\n  scale: 2,2\n  \
+             texels_per_unit: 0.5,0.5\n  repeats: 2,0.5\n",
+            png.display()
+        )),
+        "{text}"
+    );
+
+    bench.replace(&at_two.replacen("] 0 2 2", "] 0 -2 0.25", 1));
+    let alignment = shown_alignment(&bench, "brush[0,0,0..256,16,64]:-x");
+    assert_eq!(alignment["scale"], serde_json::json!([-2, 0.25]));
+    assert_eq!(alignment["texels_per_unit"], serde_json::json!([0.5, 4]));
+
+    ok(&bench.run_face("align", &[FRONT, "fit", "3,1"]));
+    let alignment = shown_alignment(&bench, FRONT);
+    assert_eq!(
+        alignment["repeats"],
+        serde_json::json!([3, 1]),
+        "{alignment}"
+    );
+
+    let (_root, bench) = in_mod(&slab("stone/none"), &["stone/a"]);
+    let alignment = shown_alignment(&bench, FRONT);
+    assert_eq!(alignment["texture"], "missing");
+    assert_eq!(alignment["scale"], serde_json::json!([1, 1]));
+    for field in ["png", "size", "texels_per_unit", "repeats"] {
+        assert!(alignment[field].is_null(), "{field}: {alignment}");
+    }
+    let text = bench.run("show", &[FRONT]).stdout;
+    assert!(
+        text.contains("alignment:\n  texture: missing\n  png: none\n"),
+        "{text}"
+    );
+}
+
 /// Face verbs 19: `fit` with no counts gives one repeat on each axis.
 #[test]
 fn face_align_fit_defaults_to_one_repeat() {
@@ -221,50 +287,60 @@ fn face_align_reset_tallies_the_map_as_read() {
 /// `reset` writes the alignment a new face of the texture takes on the
 /// face's plane, as `brush box` writes it, project offset and rotation
 /// included; a Valve 220 face takes the constructed axes, a Standard face
-/// its fields. The name stays.
+/// its fields. The name stays. A project rotation outside `[0, 360)` is
+/// written as the create verbs write it, not normalised: reset sets the
+/// rotation from the new-face rule.
 #[test]
 fn face_align_reset_writes_a_new_faces_alignment() {
-    let table = "[trenchbroom.face_defaults]\noffset = [16, 8]\nrotation = 30\n";
-    let held = map(&[worldspawn(&[faces_at("stone/a", "1 1", 0.0)
-        .replace(" 0 ] [", " 5 ] [")
-        .replace("] 0 1 1", "] 15 1 1")])]);
+    for rotation in ["30", "-30"] {
+        let table =
+            format!("[trenchbroom.face_defaults]\noffset = [16, 8]\nrotation = {rotation}\n");
+        let held = map(&[worldspawn(&[faces_at("stone/a", "1 1", 0.0)
+            .replace(" 0 ] [", " 5 ] [")
+            .replace("] 0 1 1", "] 15 1 1")])]);
 
-    let reset = Bench::new(&held);
-    project(&reset, table);
-    ok(&reset.run_face("align", &["brush[0,0,0..64,64,64]", "reset"]));
-    let made = Bench::new(&map(&[worldspawn(&[faces_at("stone/a", "1 1", 0.0)])]));
-    project(&made, table);
-    ok(&made.run_brush("box", &["0,0,128..64,64,192", "--texture", "stone/a"]));
-    for normal in [
-        DVec3::X,
-        DVec3::NEG_X,
-        DVec3::Y,
-        DVec3::NEG_Y,
-        DVec3::Z,
-        DVec3::NEG_Z,
-    ] {
-        let (reset_face, _) = face_facing(&reset.text(), normal);
-        let made_face = faces_with_polygons(&parse(&made.text()))
-            .into_iter()
-            .map(|(face, _)| face)
-            .rfind(|face| {
-                Plane::from_points(&face.points)
-                    .is_some_and(|plane| plane.normal.distance(normal) < 1e-9)
-            })
-            .expect("the new box's face");
-        assert_eq!(reset_face.surface.texture, "stone/a");
-        assert_eq!(
-            Alignment::read(&reset_face.surface),
-            Alignment::read(&made_face.surface),
-            "{normal}"
-        );
-    }
+        let reset = Bench::new(&held);
+        project(&reset, &table);
+        ok(&reset.run_face("align", &["brush[0,0,0..64,64,64]", "reset"]));
+        let made = Bench::new(&map(&[worldspawn(&[faces_at("stone/a", "1 1", 0.0)])]));
+        project(&made, &table);
+        ok(&made.run_brush("box", &["0,0,128..64,64,192", "--texture", "stone/a"]));
+        for normal in [
+            DVec3::X,
+            DVec3::NEG_X,
+            DVec3::Y,
+            DVec3::NEG_Y,
+            DVec3::Z,
+            DVec3::NEG_Z,
+        ] {
+            let (reset_face, _) = face_facing(&reset.text(), normal);
+            let made_face = faces_with_polygons(&parse(&made.text()))
+                .into_iter()
+                .map(|(face, _)| face)
+                .rfind(|face| {
+                    Plane::from_points(&face.points)
+                        .is_some_and(|plane| plane.normal.distance(normal) < 1e-9)
+                })
+                .expect("the new box's face");
+            assert_eq!(reset_face.surface.texture, "stone/a");
+            let reset_alignment = Alignment::read(&reset_face.surface).expect("an alignment");
+            assert_eq!(
+                Some(reset_alignment),
+                Alignment::read(&made_face.surface),
+                "{rotation} {normal}"
+            );
+            assert_eq!(reset_alignment.attributes.rotation.to_string(), rotation);
+        }
 
-    let reset = Bench::new(&standard(&held));
-    project(&reset, table);
-    ok(&reset.run_face("align", &["brush[0,0,0..64,64,64]", "reset"]));
-    for line in reset.text().lines().filter(|line| line.starts_with('(')) {
-        assert!(line.ends_with(" stone/a 16 8 30 1 1"), "{line}");
+        let reset = Bench::new(&standard(&held));
+        project(&reset, &table);
+        ok(&reset.run_face("align", &["brush[0,0,0..64,64,64]", "reset"]));
+        for line in reset.text().lines().filter(|line| line.starts_with('(')) {
+            assert!(
+                line.ends_with(&format!(" stone/a 16 8 {rotation} 1 1")),
+                "{line}"
+            );
+        }
     }
 }
 

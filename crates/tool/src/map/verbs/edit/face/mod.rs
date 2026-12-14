@@ -3,8 +3,9 @@
 //! `face copy` its texture name. Each changed face carries into every
 //! linked copy ([`super::face_carry`]); a field whose value does not change
 //! keeps its text, and so does a line whose every field keeps its value.
-//! Every edit leaves the rotation in `[0, 360)`, as TrenchBroom's face
-//! attributes update does.
+//! An edit that sets the rotation puts it into `[0, 360)`, as TrenchBroom's
+//! face attributes update does; any other edit leaves it as held, which
+//! TrenchBroom reads and draws the same.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -24,7 +25,6 @@ use std::cell::Cell;
 use super::faces::HeldFace;
 use super::{Seams, Session, face_carry};
 use crate::map::document::Face;
-use crate::map::edit::uv::{self, Alignment};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -81,8 +81,7 @@ fn realign(
 }
 
 /// [`realign`] without the report: the faces the run changed, linked copies
-/// included. Each edited face's rotation lands in `[0, 360)`
-/// ([`uv::normalise_rotation`]).
+/// included.
 fn realign_faces(
     session: &mut Session<'_>,
     faces: &[HeldFace],
@@ -91,7 +90,7 @@ fn realign_faces(
 ) -> Vec<HeldFace> {
     let unchanged = Cell::new(0usize);
     let landed = face_carry::apply(session, faces, sizes, |held, read| {
-        let edited = normalised(edit(held, read)?);
+        let edited = edit(held, read)?;
         if edited.surface == read.surface && edited.source.text == read.source.text {
             unchanged.set(unchanged.get() + 1);
         }
@@ -113,17 +112,4 @@ fn realign_faces(
             .push(format!("{count} that alignment; left as {verb}"));
     }
     landed
-}
-
-/// `face` with its rotation in `[0, 360)`, as TrenchBroom's face
-/// attributes update leaves every face it edits, whatever field the edit
-/// sets; a face whose alignment cannot be read is left as it is.
-fn normalised(face: Face) -> Face {
-    match Alignment::read(&face.surface) {
-        Some(mut alignment) => {
-            uv::normalise_rotation(&mut alignment);
-            uv::realigned(&face, &alignment)
-        }
-        None => face,
-    }
 }

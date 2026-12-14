@@ -102,13 +102,12 @@ A face descriptor, or kind:face with other terms, selects faces; a brush,
 brush entity, group or layer stands for every face it holds. Each face
 changes once however many selected objects reach it. A field whose value
 does not change keeps its text, and a face whose every field keeps its
-value keeps its line. Every edited face's rotation lands in [0, 360), as
-TrenchBroom leaves any face whose alignment it edits; on a Valve 220 face
-held outside that range the axes turn by the change, a hair off a whole
-turn. region:<name> refuses: in:<name> selects the faces of what lies in
-the region. A face in a TrenchBroom linked group changes in every
-instance, turned and mirrored ones included, carried by texture lock; a
-copy whose alignment differed takes the carried face whole and is noted.
+value keeps its line. An edit that sets the rotation puts it into
+[0, 360), as TrenchBroom does; one that does not leaves it as held.
+region:<name> refuses: in:<name> selects the faces of what lies in the
+region. A face in a TrenchBroom linked group changes in every instance,
+turned and mirrored ones included, carried by texture lock; a copy whose
+alignment differed takes the carried face whole and is noted.
 A link whose instances are not proved copies refuses, naming it. A
 changed face whose brush, or a linked copy's, lies in a locked region
 refuses. The report counts the faces changed and how many took each
@@ -645,8 +644,12 @@ pub(crate) fn verb(name: &str) -> String {
         "show" => (
             "postretro map show <map or directory> <term>… [--all] [--json]",
             "Print everything the map says about one object: keys, bounds, volume,\n\
-             container, layer, link, regions. --all shows every match instead of\n\
-             refusing more than one.",
+             container, layer, link, regions. A face also shows its alignment as\n\
+             numbers, per texture axis: the scale as TrenchBroom draws it (0 reads\n\
+             as 1), texels per map unit, and repeats across the face, sized as diff\n\
+             sizes a texture; a texture not found, or whose PNG cannot be read,\n\
+             says so and gives no texel numbers. --all shows every match instead\n\
+             of refusing more than one.",
             true,
         ),
         "get" => (

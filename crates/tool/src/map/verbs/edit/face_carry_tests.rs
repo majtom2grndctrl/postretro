@@ -519,6 +519,31 @@ fn carry_replaces_a_differing_copy_and_flags_it() {
     assert!(proves(&scaled));
 }
 
+/// A copy holding its rotation a turn away from the carried one, `-90`
+/// where the carry writes `270`, draws the same: it agrees, keeps its
+/// rotation text, and is not flagged.
+#[test]
+fn carry_compares_rotations_modulo_a_turn() {
+    let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+    ok(&bench.run("retexture", &[SOURCE_FACE, "stone/b"]));
+    let carried = bench.text();
+    let turned_line = line_starting(&carried, "( 480 0 0 )", "stone/b");
+    let mut words: Vec<&str> = turned_line.split(' ').collect();
+    let rotation: f64 = words[28].parse().expect("a rotation");
+    let a_turn_away = format!("{}", rotation - 360.0);
+    words[28] = &a_turn_away;
+    let respelled = words.join(" ");
+    bench.replace(&carried.replace(&turned_line, &respelled));
+
+    let output = bench.run_face("set", &[SOURCE_FACE, "scale=2,2", "--json"]);
+    ok(&output);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    let scaled = bench.text();
+    let turned_now = line_starting(&scaled, "( 480 0 0 )", "stone/b");
+    assert_eq!(turned_now.split(' ').nth(28), Some(a_turn_away.as_str()));
+    assert!(proves(&scaled));
+}
+
 /// Linked groups 6: a face edit in a link whose instances are not proved
 /// copies refuses and names the link; so does one in a nested link.
 #[test]
@@ -720,11 +745,12 @@ fn unfound_texture_carry_and_move_warn() {
     );
 }
 
-/// Face verbs 22, the carry half (research FT-2): a carry by a texture
-/// whose PNG is found but cannot be read warns, naming the file, and wraps
-/// by 1.
+/// Face verbs 22 (research FT-2): a carry by a texture whose PNG is found
+/// but cannot be read warns, naming the file, and wraps by 1; `show` on
+/// the face says the PNG cannot be read, names it, and prints no texel
+/// numbers.
 #[test]
-fn unreadable_png_carry_warns_naming_the_file() {
+fn unreadable_png_show_and_carry() {
     let (root, bench) = in_mod(&rooms(), &TEXTURES);
     let torn = root.path().join("textures/stone/torn.png");
     std::fs::write(&torn, b"\x89PNG\r\n\x1a\n torn after the signature").expect("a file");
@@ -740,4 +766,21 @@ fn unreadable_png_carry_warns_naming_the_file() {
     let after = bench.text();
     assert_eq!(offsets(&after, IN_TURNED), [0.5, 0.0]);
     assert_eq!(offsets(&after, IN_MIRRORED), [0.5, 0.0]);
+
+    let shown = bench.run("show", &[SOURCE_FACE, "--json"]);
+    ok(&shown);
+    let alignment = &json(&shown)["objects"][0]["alignment"];
+    assert_eq!(alignment["texture"], "unreadable", "{alignment}");
+    assert_eq!(alignment["png"], torn.display().to_string(), "{alignment}");
+    for field in ["size", "texels_per_unit", "repeats"] {
+        assert!(alignment[field].is_null(), "{field}: {alignment}");
+    }
+    let text = bench.run("show", &[SOURCE_FACE]).stdout;
+    assert!(
+        text.contains(&format!(
+            "  texture: unreadable\n  png: {}\n  size: none\n",
+            torn.display()
+        )) && text.contains("  texels_per_unit: none\n  repeats: none\n"),
+        "{text}"
+    );
 }

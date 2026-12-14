@@ -196,17 +196,33 @@ fn kept_where_unchanged(copy: &Face, before: &Surface, after: &Surface) -> Face 
 /// `f32` text, so a step there is the finest difference a saved line shows.
 /// The step is taken at the larger magnitude, and never below its size at
 /// 1: an axis component is a unit-vector coordinate, and the noise a
-/// rotation leaves on one that should be 0 sits far below that.
+/// rotation leaves on one that should be 0 sits far below that. Rotations
+/// compare modulo 360: the carry writes `[0, 360)`, as TrenchBroom's
+/// transform does, and a copy holding `-90` draws as one at `270`.
 fn agrees(a: &Surface, b: &Surface) -> bool {
+    let rotation = uv::rotation_field(a);
     a.texture == b.texture
         && a.fields.len() == b.fields.len()
-        && a.fields.iter().zip(&b.fields).all(|pair| match pair {
-            (SurfaceField::Number(a), SurfaceField::Number(b)) => {
-                let step = f64::from(f32::EPSILON) * a.abs().max(b.abs()).max(1.0);
-                (a - b).abs() <= step
-            }
-            (a, b) => a == b,
-        })
+        && a.fields
+            .iter()
+            .zip(&b.fields)
+            .enumerate()
+            .all(|(at, pair)| match pair {
+                (SurfaceField::Number(a), SurfaceField::Number(b)) => {
+                    // A rotation near 0 may meet one near 360, so its step is
+                    // taken at 360.
+                    let floor = if at == rotation { 360.0 } else { 1.0 };
+                    let step = f64::from(f32::EPSILON) * a.abs().max(b.abs()).max(floor);
+                    let difference = if at == rotation {
+                        let turn = (a - b).rem_euclid(360.0);
+                        turn.min(360.0 - turn)
+                    } else {
+                        (a - b).abs()
+                    };
+                    difference <= step
+                }
+                (a, b) => a == b,
+            })
 }
 
 /// Write `edited` over face `held`, `read` as read, unless it changes

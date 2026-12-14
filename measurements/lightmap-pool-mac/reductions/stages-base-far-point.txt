@@ -1,0 +1,51 @@
+Camera-route playback stages: base-far-point.playback.json
+  record: complete, frame-locked, 8804 rows, 8744 unmarked route rows, CPU timing enabled
+  Row k's interval runs from frame k-1's start to frame k's: it is frame k-1's time. A row's CPU split and drain facts are its own frame's.
+  Window-close rows (frame a multiple of 120) carry the playback window's log lines, telemetry and memory snapshot in their interval, unmarked: 73 of the unmarked route rows.
+
+Intervals over unmarked route rows (ms)
+  rows                       n     median  p99     max
+  -------------------------  ----  ------  ------  -------
+  all                        8744  4.793   24.626  656.862
+  without window-close rows  8671  4.749   24.600  656.862
+
+Worst unmarked route frame per CPU stage
+  stage               ran   frame  stage ms  interval row  interval ms  close  frame's drains
+  ------------------  ----  -----  --------  ------------  -----------  -----  -------------------------------------------------------------------
+  total               8744  1352   654.995   1353          656.862             lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  work                8744  1352   654.938   1353          656.862             lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  wait                8744  6992   48.906    6993          53.126              lm 0/0 B, sh 0/0 B; lm hold ?
+  wait_acquire        8744  6992   48.866    6993          53.126              lm 0/0 B, sh 0/0 B; lm hold ?
+  wait_present        8744  144    1.468     145           6.553               lm 0/0 B, sh 0/0 B; lm hold ?
+  unattributed        8744  6862   0.039     6863          18.825              lm 0/0 B, sh 0/0 B; lm hold ?
+  housekeeping        8744  7486   0.045     7487          4.249               lm 0/0 B, sh 0/0 B; lm hold ?
+  input               8744  3220   0.112     3221          5.269               lm 0/0 B, sh 0/0 B; lm hold ?
+  snapshot_apply      8744  110    0.051     111           3.916               lm 0/0 B, sh 0/0 B; lm hold ?
+  fixed_step          8744  7916   0.871     7917          5.237               lm 2/29.2 KiB, sh 0/0 B; lm hold ?
+  presentation        8744  7081   0.030     7082          5.479               lm 0/0 B, sh 0/0 B; lm hold ?
+  audio               8744  7867   0.032     7868          6.540               lm 0/0 B, sh 0/0 B; lm hold ?
+  script_drain        8744  6199   0.110     6200          3.946               lm 16/366.8 KiB, sh 0/0 B; lm hold ?
+  frame_end_removal   8744  7020   0.021     7021          2.970               lm 0/0 B, sh 0/0 B; lm hold ?
+  host_send           8744  824    0.037     825           11.520              lm 0/0 B, sh 0/0 B; lm hold ?
+  eye                 8744  1355   0.065     1356          4.505               lm 16/299.9 KiB, sh 0/0 B; lm hold ?
+  visibility          8744  6436   1.142     6437          4.639               lm 0/0 B, sh 0/0 B; lm hold ?
+  render_prep         8744  1352   650.878   1353          656.862             lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  render              8744  3439   3.931     3440          17.880              lm 16/127.0 KiB, sh 0/0 B; lm hold ?
+  frame_tail          8744  1352   1.639     1353          656.862             lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  lightmap_residency  8744  7313   0.295     7314          12.894              lm 0/0 B, sh 0/0 B; lm hold ?
+  lightmap_drain      8744  1352   650.235   1353          656.862             lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  render_sh_drain     8744  201    0.744     202           4.272               lm 16/402.5 KiB, sh 4/278.9 KiB; lm hold ?
+
+10 worst intervals, each charged to the frame before
+  row   interval ms  close  charged frame  total ms  work ms  lightmap_drain ms  lightmap_residency ms  render_sh_drain ms  largest stage ms     charged frame's drains
+  ----  -----------  -----  -------------  --------  -------  -----------------  ---------------------  ------------------  -------------------  --------------------------------------------------------------------
+  1353  656.862             1352           654.995   654.938  650.235            0.034                  0.010               render_prep 650.878  lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  2713  636.108             2712           634.441   634.327  629.784            0.030                  0.014               render_prep 630.324  lm 32/643.0 KiB, sh 0/0 B; lightmap pool compaction x1783; lm hold ?
+  4833  564.521             4832           562.900   562.783  558.549            0.036                  0.011               render_prep 559.375  lm 22/546.0 KiB, sh 0/0 B; lightmap pool compaction x1614; lm hold ?
+  7729  502.314             7728           500.925   500.839  496.968            0.032                  0.011               render_prep 497.765  lm 22/546.0 KiB, sh 0/0 B; lightmap pool compaction x1598; lm hold ?
+  6991  490.284             6990           488.970   488.870  485.377            0.030                  0.013               render_prep 485.980  lm 1/118.6 KiB, sh 0/0 B; lightmap pool compaction x1758; lm hold ?
+  5700  442.439             5699           439.925   439.853  436.240            0.024                  0.010               render_prep 436.720  lm 32/583.3 KiB, sh 0/0 B; lightmap pool compaction x1739; lm hold ?
+  4111  393.690             4110           393.478   393.345  389.473            0.036                  0.011               render_prep 390.053  lm 27/310.9 KiB, sh 0/0 B; lightmap pool compaction x1565; lm hold ?
+  7916  295.357             7915           293.933   293.868  289.895            0.062                  0.011               render_prep 290.855  lm 20/172.7 KiB, sh 0/0 B; lightmap pool compaction x1301; lm hold ?
+  5287  212.711             5286           212.518   212.444  208.057            0.044                  0.010               render_prep 208.778  lm 20/1.7 MiB, sh 0/0 B; lightmap pool compaction x1234; lm hold ?
+  6993  53.126              6992           53.066    4.160    0.002              0.021                  0.028               render 3.108         lm 0/0 B, sh 0/0 B; lm hold ?

@@ -1,0 +1,56 @@
+== base-far-point.playback.json: 8744 rows, pacing frame-locked
+max lightmap_drain + render_sh_drain: 650.246 ms at frame 1352; frames over 4 ms: 23
+lightmap_drain over 3 ms: 23; render_sh_drain max 0.744 ms
+repack copies per drain max 2383; slice drains 23
+late lightmap block-frames 60 in 4 frames; frames: [141, 147, 159, 168]
+gpu lightmap_drain us max 0; frames over 1500 us: 0
+== base-smoothed.playback.json: 12335 rows, pacing frame-locked
+max lightmap_drain + render_sh_drain: 602.569 ms at frame 3422; frames over 4 ms: 29
+lightmap_drain over 3 ms: 29; render_sh_drain max 0.727 ms
+repack copies per drain max 2211; slice drains 29
+late lightmap block-frames 0 in 0 frames; frames: []
+gpu lightmap_drain us max 0; frames over 1500 us: 0
+== m1-far-point.playback.json: 8744 rows, pacing frame-locked
+max lightmap_drain + render_sh_drain: 21.550 ms at frame 1352; frames over 4 ms: 23
+lightmap_drain over 3 ms: 24; render_sh_drain max 0.660 ms
+repack copies per drain max 2383; slice drains 23
+late lightmap block-frames 60 in 4 frames; frames: [141, 147, 159, 168]
+gpu lightmap_drain us max 0; frames over 1500 us: 0
+== m1-smoothed.playback.json: 12335 rows, pacing frame-locked
+max lightmap_drain + render_sh_drain: 20.408 ms at frame 2337; frames over 4 ms: 30
+lightmap_drain over 3 ms: 30; render_sh_drain max 0.639 ms
+repack copies per drain max 2211; slice drains 29
+late lightmap block-frames 0 in 0 frames; frames: []
+gpu lightmap_drain us max 0; frames over 1500 us: 0
+== m2-far-point.playback.json: 8744 rows, pacing frame-locked
+max lightmap_drain + render_sh_drain: 7.467 ms at frame 3910; frames over 4 ms: 1
+lightmap_drain over 3 ms: 5; render_sh_drain max 1.911 ms
+holds: 25, frames held min 5 median 9 max 11
+plan landings: 25, drains to land min 1 median 1 max 5
+repack copies per drain max 256; slice drains 188
+late lightmap block-frames 269 in 13 frames; frames: [141, 146, 147, 149, 150, 151, 158, 159, 168, 171, 175, 3972, 3973]
+gpu lightmap_drain us max 0; frames over 1500 us: 0
+== m2rep-far-point.playback.json: 8744 rows, pacing frame-locked
+max lightmap_drain + render_sh_drain: 3.151 ms at frame 650; frames over 4 ms: 0
+lightmap_drain over 3 ms: 1; render_sh_drain max 0.880 ms
+holds: 25, frames held min 4 median 8 max 10
+plan landings: 25, drains to land min 1 median 1 max 2
+repack copies per drain max 256; slice drains 188
+late lightmap block-frames 261 in 12 frames; frames: [141, 146, 147, 149, 150, 151, 159, 168, 171, 175, 3972, 3973]
+gpu lightmap_drain us max 0; frames over 1500 us: 0
+== m2-smoothed.playback.json: 12335 rows, pacing frame-locked
+max lightmap_drain + render_sh_drain: 3.404 ms at frame 6398; frames over 4 ms: 0
+lightmap_drain over 3 ms: 2; render_sh_drain max 1.470 ms
+holds: 26, frames held min 3 median 8.5 max 10
+plan landings: 26, drains to land min 1 median 1.0 max 4
+repack copies per drain max 256; slice drains 196
+late lightmap block-frames 0 in 0 frames; frames: []
+gpu lightmap_drain us max 0; frames over 1500 us: 0
+== m2-wall-smoothed.playback.json: 29297 rows, pacing wall-clock
+max lightmap_drain + render_sh_drain: 3.344 ms at frame 774; frames over 4 ms: 0
+lightmap_drain over 3 ms: 2; render_sh_drain max 0.788 ms
+holds: 25, frames held min 3 median 8 max 10
+plan landings: 25, drains to land min 1 median 1 max 4
+repack copies per drain max 256; slice drains 187
+late lightmap block-frames 0 in 0 frames; frames: []
+gpu lightmap_drain us max 0; frames over 1500 us: 0

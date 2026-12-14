@@ -1,0 +1,65 @@
+Camera-route playback stages: m2-far-point.playback.json
+  record: complete, frame-locked, 8804 rows, 8744 unmarked route rows, CPU timing enabled
+  Row k's interval runs from frame k-1's start to frame k's: it is frame k-1's time. A row's CPU split and drain facts are its own frame's.
+  Window-close rows (frame a multiple of 120) carry the playback window's log lines, telemetry and memory snapshot in their interval, unmarked: 73 of the unmarked route rows.
+
+Intervals over unmarked route rows (ms)
+  rows                       n     median  p99     max
+  -------------------------  ----  ------  ------  ------
+  all                        8744  4.893   15.822  30.412
+  without window-close rows  8671  4.855   15.693  30.412
+
+Worst unmarked route frame per CPU stage
+  stage               ran   frame  stage ms  interval row  interval ms  close  frame's drains
+  ------------------  ----  -----  --------  ------------  -----------  -----  -------------------------------------------------------------
+  total               8744  1266   30.213    1267          30.412              lm 0/0 B, sh 0/0 B
+  work                8744  143    12.967    144           14.362              lm 0/0 B, sh 1/27.6 KiB; lm held, plan landed after 2 drains
+  wait                8744  2755   26.396    2756          30.285              lm 0/0 B, sh 0/0 B
+  wait_acquire        8744  2755   26.348    2756          30.285              lm 0/0 B, sh 0/0 B
+  wait_present        8744  151    0.572     152           7.187               lm 0/0 B, sh 0/0 B; lightmap pool slice x256; lm held
+  unattributed        8744  7263   0.049     7264          5.309               lm 0/0 B, sh 0/0 B
+  housekeeping        8744  8143   0.062     8144          4.424               lm 0/0 B, sh 0/0 B
+  input               8744  5027   0.117     5028          8.874               lm 0/0 B, sh 0/0 B
+  snapshot_apply      8744  8166   0.096     8167          8.776               lm 0/0 B, sh 0/0 B
+  fixed_step          8744  7646   0.248     7647          4.443               lm 0/0 B, sh 0/0 B
+  presentation        8744  1238   0.024     1239          4.388               lm 0/0 B, sh 0/0 B
+  audio               8744  7848   0.041     7849          3.965               lm 0/0 B, sh 0/0 B
+  script_drain        8744  822    0.129     823           3.946               lm 0/0 B, sh 0/0 B
+  frame_end_removal   8744  4844   0.108     4845          12.545              lm 0/0 B, sh 0/0 B
+  host_send           8744  718    0.027     719           10.344              lm 0/0 B, sh 0/0 B
+  eye                 8744  914    0.029     915           2.433               lm 0/0 B, sh 0/0 B
+  visibility          8744  6436   1.381     6437          6.177               lm 0/0 B, sh 0/0 B
+  render_prep         8744  3910   8.203     3911          11.050              lm 13/82.5 KiB, sh 0/0 B; lm uncharged 1.4 MiB; cold lightmap
+  render              8744  143    11.847    144           14.362              lm 0/0 B, sh 1/27.6 KiB; lm held, plan landed after 2 drains
+  frame_tail          8744  6314   1.445     6315          7.753               lm 0/0 B, sh 0/0 B
+  lightmap_residency  8744  7343   0.408     7344          4.217               lm 0/0 B, sh 0/0 B
+  lightmap_drain      8744  3910   7.453     3911          11.050              lm 13/82.5 KiB, sh 0/0 B; lm uncharged 1.4 MiB; cold lightmap
+  render_sh_drain     8744  205    1.911     206           5.807               lm 16/226.3 KiB, sh 4/448.1 KiB
+
+10 worst intervals, each charged to the frame before
+  row   interval ms  close  charged frame  total ms  work ms  lightmap_drain ms  lightmap_residency ms  render_sh_drain ms  largest stage ms  charged frame's drains
+  ----  -----------  -----  -------------  --------  -------  -----------------  ---------------------  ------------------  ----------------  -----------------------------------------------------
+  1267  30.412              1266           30.213    4.321    0.005              0.008                  0.008               render 3.265      lm 0/0 B, sh 0/0 B
+  2756  30.285              2755           30.192    3.796    0.004              0.005                  0.006               render 2.870      lm 0/0 B, sh 0/0 B
+  196   27.814              195            27.731    4.377    0.007              0.008                  0.008               render 3.527      lm 0/0 B, sh 0/0 B
+  5321  26.544              5320           26.484    3.511    0.005              0.006                  0.009               render 2.515      lm 0/0 B, sh 0/0 B
+  1187  25.303              1186           25.222    3.995    0.005              0.006                  0.008               render 3.161      lm 0/0 B, sh 0/0 B
+  1189  25.022              1188           24.954    3.345    0.007              0.011                  0.009               render 2.211      lm 0/0 B, sh 0/0 B
+  8441  22.827              8440           22.731    4.454    0.011              0.009                  0.010               render 3.212      lm 0/0 B, sh 0/0 B
+  1320  22.694       close  1319           19.449    4.368    0.011              0.025                  0.008               render 3.252      lm 0/0 B, sh 0/0 B
+  7874  21.221              7873           21.151    7.503    2.179              0.017                  0.013               render 3.667      lm 0/0 B, sh 0/0 B; lightmap pool slice x256; lm held
+  1256  19.439              1255           17.802    5.149    0.007              0.010                  0.010               render 3.036      lm 0/0 B, sh 0/0 B
+
+10 worst intervals, window-close rows left out
+  row   interval ms  close  charged frame  total ms  work ms  lightmap_drain ms  lightmap_residency ms  render_sh_drain ms  largest stage ms  charged frame's drains
+  ----  -----------  -----  -------------  --------  -------  -----------------  ---------------------  ------------------  ----------------  -----------------------------------------------------
+  1267  30.412              1266           30.213    4.321    0.005              0.008                  0.008               render 3.265      lm 0/0 B, sh 0/0 B
+  2756  30.285              2755           30.192    3.796    0.004              0.005                  0.006               render 2.870      lm 0/0 B, sh 0/0 B
+  196   27.814              195            27.731    4.377    0.007              0.008                  0.008               render 3.527      lm 0/0 B, sh 0/0 B
+  5321  26.544              5320           26.484    3.511    0.005              0.006                  0.009               render 2.515      lm 0/0 B, sh 0/0 B
+  1187  25.303              1186           25.222    3.995    0.005              0.006                  0.008               render 3.161      lm 0/0 B, sh 0/0 B
+  1189  25.022              1188           24.954    3.345    0.007              0.011                  0.009               render 2.211      lm 0/0 B, sh 0/0 B
+  8441  22.827              8440           22.731    4.454    0.011              0.009                  0.010               render 3.212      lm 0/0 B, sh 0/0 B
+  7874  21.221              7873           21.151    7.503    2.179              0.017                  0.013               render 3.667      lm 0/0 B, sh 0/0 B; lightmap pool slice x256; lm held
+  1256  19.439              1255           17.802    5.149    0.007              0.010                  0.010               render 3.036      lm 0/0 B, sh 0/0 B
+  2374  19.154              2373           17.251    5.845    0.005              0.006                  0.007               render 3.726      lm 0/0 B, sh 0/0 B

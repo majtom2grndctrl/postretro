@@ -1,0 +1,17 @@
+base-far-point interval ms median 4.79 p99 24.63 max 656.9 (no-close p99 24.60 max 656.9)
+base-smoothed interval ms median 4.26 p99 17.63 max 609.0 (no-close p99 17.63 max 609.0)
+m1-far-point interval ms median 4.52 p99 17.00 max 50.1 (no-close p99 17.00 max 50.1)
+m1-smoothed interval ms median 4.26 p99 17.95 max 51.2 (no-close p99 17.89 max 51.2)
+m2-far-point interval ms median 4.89 p99 15.82 max 30.4 (no-close p99 15.69 max 30.4)
+  lm>3ms [(150, 3.34), (153, 3.05), (3910, 7.45), (5585, 3.61), (8617, 3.91)]
+  holds 25 uncharged at first non-held row >0: 0 | one drain later >0: 25 max bytes 1564536 max lm ms on that drain 7.45
+m2rep-far-point interval ms median 11.96 p99 30.47 max 64.6 (no-close p99 30.45 max 64.6)
+  lm>3ms [(650, 3.14)]
+  holds 25 uncharged at first non-held row >0: 0 | one drain later >0: 25 max bytes 1564536 max lm ms on that drain 1.09
+  f3910 [(0.76, 1460944)]
+m2-smoothed interval ms median 4.43 p99 16.41 max 47.2 (no-close p99 16.30 max 47.2)
+  lm>3ms [(186, 3.12), (6398, 3.39)]
+  holds 26 uncharged at first non-held row >0: 0 | one drain later >0: 26 max bytes 1525200 max lm ms on that drain 2.34
+m2-wall-smoothed interval ms median 5.01 p99 21.14 max 46.9 (no-close p99 21.06 max 46.9)
+  lm>3ms [(774, 3.31), (19984, 3.12)]
+  holds 25 uncharged at first non-held row >0: 0 | one drain later >0: 25 max bytes 1564536 max lm ms on that drain 2.38

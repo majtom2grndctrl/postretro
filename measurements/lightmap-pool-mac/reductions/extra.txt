@@ -1,0 +1,40 @@
+base-far-point slices all: n 23 median 12.24 p99 650.24 max 650.24 ms; copies/drain max 2383; us/copy (full-size slices) median 4.7, at max drain 327.7 (1984 copies, f1352); over 3 ms 23
+base-far-point slices compaction: n 9 median 485.38 p99 650.24 max 650.24 ms; copies/drain max 1984; us/copy (full-size slices) median 327.7, at max drain 327.7 (1984 copies, f1352); over 3 ms 9
+base-far-point slices downward: n 14 median 11.29 p99 12.32 max 12.32 ms; copies/drain max 2383; us/copy (full-size slices) median 4.7, at max drain 6.2 (1987 copies, f5579); over 3 ms 14
+base-far-point install-only frames 8720 p99 0.367 over 3 ms 0 top5 [(1.278, 4195, 30, False, None), (1.529, 4723, 16, False, None), (1.797, 1353, 16, False, None), (1.798, 4112, 11, True, None), (2.892, 147, 32, False, None)]
+base-far-point   same, also excluding frames with copies: top3 [(1.797, 1353, 16, False, None), (1.798, 4112, 11, True, None), (2.892, 147, 32, False, None)]
+base-smoothed slices all: n 29 median 11.98 p99 602.56 max 602.56 ms; copies/drain max 2211; us/copy (full-size slices) median 5.4, at max drain 351.3 (1715 copies, f3422); over 3 ms 29
+base-smoothed slices compaction: n 13 median 411.16 p99 602.56 max 602.56 ms; copies/drain max 1872; us/copy (full-size slices) median 315.6, at max drain 351.3 (1715 copies, f3422); over 3 ms 13
+base-smoothed slices downward: n 16 median 11.32 p99 12.54 max 12.54 ms; copies/drain max 2211; us/copy (full-size slices) median 5.4, at max drain 6.1 (2051 copies, f12021); over 3 ms 16
+base-smoothed install-only frames 12305 p99 0.351 over 3 ms 0 top5 [(1.729, 246, 32, False, None), (1.981, 570, 32, False, None), (2.004, 183, 32, False, None), (2.31, 372, 21, False, None), (2.331, 287, 32, False, None)]
+base-smoothed   same, also excluding frames with copies: top3 [(2.004, 183, 32, False, None), (2.31, 372, 21, False, None), (2.331, 287, 32, False, None)]
+m1-far-point slices all: n 23 median 14.16 p99 21.54 max 21.54 ms; copies/drain max 2383; us/copy (full-size slices) median 5.7, at max drain 10.9 (1984 copies, f1352); over 3 ms 23
+m1-far-point slices compaction: n 9 median 17.36 p99 21.54 max 21.54 ms; copies/drain max 1984; us/copy (full-size slices) median 10.9, at max drain 10.9 (1984 copies, f1352); over 3 ms 9
+m1-far-point slices downward: n 14 median 13.67 p99 15.86 max 15.86 ms; copies/drain max 2383; us/copy (full-size slices) median 5.7, at max drain 6.8 (2332 copies, f7870); over 3 ms 14
+m1-far-point install-only frames 8720 p99 0.398 over 3 ms 0 top5 [(1.331, 4068, 17, False, None), (1.521, 6782, 16, False, None), (1.596, 3729, 16, False, None), (1.665, 4195, 30, False, None), (1.758, 4112, 11, True, None)]
+m1-far-point   same, also excluding frames with copies: top3 [(1.596, 3729, 16, False, None), (1.665, 4195, 30, False, None), (1.758, 4112, 11, True, None)]
+m1-smoothed slices all: n 29 median 12.07 p99 20.40 max 20.40 ms; copies/drain max 2211; us/copy (full-size slices) median 5.5, at max drain 11.5 (1780 copies, f2337); over 3 ms 29
+m1-smoothed slices compaction: n 13 median 13.22 p99 20.40 max 20.40 ms; copies/drain max 1872; us/copy (full-size slices) median 10.2, at max drain 11.5 (1780 copies, f2337); over 3 ms 13
+m1-smoothed slices downward: n 16 median 11.52 p99 13.19 max 13.19 ms; copies/drain max 2211; us/copy (full-size slices) median 5.5, at max drain 6.0 (2181 copies, f4069); over 3 ms 16
+m1-smoothed install-only frames 12305 p99 0.341 over 3 ms 0 top5 [(2.119, 5045, 16, False, None), (2.137, 289, 32, False, None), (2.456, 372, 21, False, None), (2.537, 287, 32, False, None), (2.759, 183, 32, False, None)]
+m1-smoothed   same, also excluding frames with copies: top3 [(2.456, 372, 21, False, None), (2.537, 287, 32, False, None), (2.759, 183, 32, False, None)]
+m2-far-point slices all: n 188 median 1.91 p99 3.61 max 3.91 ms; copies/drain max 256; us/copy (full-size slices) median 7.6, at max drain 15.3 (256 copies, f8617); over 3 ms 4
+m2-far-point slices compaction: n 72 median 1.98 p99 3.91 max 3.91 ms; copies/drain max 256; us/copy (full-size slices) median 8.1, at max drain 15.3 (256 copies, f8617); over 3 ms 2
+m2-far-point slices downward: n 116 median 1.87 p99 3.05 max 3.34 ms; copies/drain max 256; us/copy (full-size slices) median 7.5, at max drain 13.1 (256 copies, f150); over 3 ms 2
+m2-far-point install-only frames 8531 p99 0.490 over 3 ms 1 top5 [(2.015, 6220, 0, False, 0), (2.108, 1437, 18, False, 0), (2.249, 6221, 0, False, 527472), (2.647, 651, 0, False, 0), (7.453, 3910, 13, True, 1460944)]
+m2-far-point   same, also excluding frames with copies: top3 [(2.108, 1437, 18, False, 0), (2.249, 6221, 0, False, 527472), (7.453, 3910, 13, True, 1460944)]
+m2rep-far-point slices all: n 188 median 1.55 p99 2.49 max 3.14 ms; copies/drain max 256; us/copy (full-size slices) median 6.1, at max drain 12.3 (256 copies, f650); over 3 ms 1
+m2rep-far-point slices compaction: n 72 median 1.56 p99 3.14 max 3.14 ms; copies/drain max 256; us/copy (full-size slices) median 6.2, at max drain 12.3 (256 copies, f650); over 3 ms 1
+m2rep-far-point slices downward: n 116 median 1.54 p99 2.42 max 2.49 ms; copies/drain max 256; us/copy (full-size slices) median 6.1, at max drain 9.7 (256 copies, f1926); over 3 ms 0
+m2rep-far-point install-only frames 8542 p99 0.453 over 3 ms 0 top5 [(1.483, 4842, 0, False, 0), (1.483, 6218, 0, False, 0), (1.701, 2427, 0, False, 0), (2.116, 1437, 18, False, 0), (2.556, 158, 32, False, 0)]
+m2rep-far-point   same, also excluding frames with copies: top3 [(1.23, 7728, 32, False, 0), (2.116, 1437, 18, False, 0), (2.556, 158, 32, False, 0)]
+m2-smoothed slices all: n 196 median 1.56 p99 3.12 max 3.39 ms; copies/drain max 256; us/copy (full-size slices) median 6.2, at max drain 13.3 (256 copies, f6398); over 3 ms 2
+m2-smoothed slices compaction: n 66 median 1.60 p99 2.49 max 2.49 ms; copies/drain max 256; us/copy (full-size slices) median 6.4, at max drain 9.7 (256 copies, f12025); over 3 ms 0
+m2-smoothed slices downward: n 130 median 1.54 p99 3.12 max 3.39 ms; copies/drain max 256; us/copy (full-size slices) median 6.1, at max drain 13.3 (256 copies, f6398); over 3 ms 2
+m2-smoothed install-only frames 12120 p99 0.404 over 3 ms 0 top5 [(1.922, 4073, 32, False, 0), (1.935, 660, 32, False, 0), (2.337, 181, 0, False, 334224), (2.641, 10903, 30, False, 0), (2.685, 4437, 0, False, 0)]
+m2-smoothed   same, also excluding frames with copies: top3 [(1.935, 660, 32, False, 0), (2.337, 181, 0, False, 334224), (2.641, 10903, 30, False, 0)]
+m2-wall-smoothed slices all: n 187 median 1.91 p99 2.92 max 3.12 ms; copies/drain max 256; us/copy (full-size slices) median 7.7, at max drain 12.2 (256 copies, f19984); over 3 ms 1
+m2-wall-smoothed slices compaction: n 66 median 2.05 p99 2.76 max 2.76 ms; copies/drain max 256; us/copy (full-size slices) median 8.2, at max drain 10.8 (256 copies, f20710); over 3 ms 0
+m2-wall-smoothed slices downward: n 121 median 1.90 p99 2.92 max 3.12 ms; copies/drain max 256; us/copy (full-size slices) median 7.6, at max drain 12.2 (256 copies, f19984); over 3 ms 1
+m2-wall-smoothed install-only frames 29091 p99 0.365 over 3 ms 1 top5 [(2.383, 23369, 16, False, 425232), (2.587, 310, 32, False, 0), (2.767, 572, 32, False, 0), (2.851, 25740, 30, False, 0), (3.313, 774, 10, False, 0)]
+m2-wall-smoothed   same, also excluding frames with copies: top3 [(2.767, 572, 32, False, 0), (2.851, 25740, 30, False, 0), (3.313, 774, 10, False, 0)]

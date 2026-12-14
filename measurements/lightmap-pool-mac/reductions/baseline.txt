@@ -1,0 +1,48 @@
+== base-far-point.playback.json: 8744 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 60
+lightmap_drain ms: median 0.004, p99 0.395, max 650.235
+compaction: 9; drain ms 208.1-650.2 (median 485.4); copies 1234-1984; gpu drain us n/a
+downward: 14; drain ms 6.6-12.3 (median 11.3); copies 1151-2383; gpu drain us n/a
+growth at frame 141: copied 2 layers; lightmap_drain 2.868 ms, gpu drain None us, gpu frame None us
+== base-smoothed.playback.json: 12335 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 0
+lightmap_drain ms: median 0.003, p99 0.384, max 602.558
+compaction: 13; drain ms 211.6-602.6 (median 411.2); copies 1224-1872; gpu drain us n/a
+downward: 16; drain ms 7.1-12.5 (median 11.3); copies 1151-2211; gpu drain us n/a
+growth at frame 177: copied 2 layers; lightmap_drain 2.901 ms, gpu drain None us, gpu frame None us
+== m1-far-point.playback.json: 8744 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 60
+lightmap_drain ms: median 0.004, p99 0.446, max 21.538
+compaction: 9; drain ms 12.5-21.5 (median 17.4); copies 1234-1984; gpu drain us n/a
+downward: 14; drain ms 10.1-15.9 (median 13.7); copies 1151-2383; gpu drain us n/a
+growth at frame 141: copied 2 layers; lightmap_drain 3.234 ms, gpu drain None us, gpu frame None us
+== m1-smoothed.playback.json: 12335 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 0
+lightmap_drain ms: median 0.003, p99 0.375, max 20.398
+compaction: 13; drain ms 10.7-20.4 (median 13.2); copies 1224-1872; gpu drain us n/a
+downward: 16; drain ms 7.4-13.2 (median 11.5); copies 1151-2211; gpu drain us n/a
+growth at frame 177: copied 2 layers; lightmap_drain 3.935 ms, gpu drain None us, gpu frame None us
+== m2-far-point.playback.json: 8744 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 269
+lightmap_drain ms: median 0.007, p99 1.957, max 7.453
+compaction: 11; drain ms 1.6-2.7 (median 2.2); copies 256-256; gpu drain us n/a
+downward: 13; drain ms 1.8-3.3 (median 2.3); copies 256-256; gpu drain us n/a
+growth at frame 146: copied 2 layers; lightmap_drain 0.154 ms, gpu drain None us, gpu frame None us
+== m2rep-far-point.playback.json: 8744 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 261
+lightmap_drain ms: median 0.009, p99 1.568, max 3.139
+compaction: 11; drain ms 1.6-2.3 (median 1.9); copies 256-256; gpu drain us n/a
+downward: 13; drain ms 1.9-2.5 (median 2.1); copies 256-256; gpu drain us n/a
+growth at frame 145: copied 2 layers; lightmap_drain 0.163 ms, gpu drain None us, gpu frame None us
+== m2-smoothed.playback.json: 12335 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 0
+lightmap_drain ms: median 0.006, p99 1.521, max 3.394
+compaction: 10; drain ms 1.7-2.5 (median 1.8); copies 256-256; gpu drain us n/a
+downward: 15; drain ms 1.7-3.4 (median 2.0); copies 256-256; gpu drain us n/a
+growth at frame 180: copied 2 layers; lightmap_drain 0.146 ms, gpu drain None us, gpu frame None us
+== m2-wall-smoothed.playback.json: 29297 route rows, build {'profile': 'release', 'debug_assertions': False, 'features': ['dev-tools']}
+late lightmap block-frames over the route: 0
+lightmap_drain ms: median 0.006, p99 0.460, max 3.313
+compaction: 10; drain ms 1.7-2.8 (median 2.4); copies 256-256; gpu drain us n/a
+downward: 14; drain ms 1.8-3.1 (median 2.1); copies 256-256; gpu drain us n/a
+growth at frame 297: copied 2 layers; lightmap_drain 0.132 ms, gpu drain None us, gpu frame None us

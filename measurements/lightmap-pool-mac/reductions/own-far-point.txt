@@ -1,0 +1,1 @@
+rows 8744 present vsync repacks {'compaction': 1, 'downward': 2} growths 0 max lightmap_drain ms 2.23 late 0

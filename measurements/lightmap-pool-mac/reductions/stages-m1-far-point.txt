@@ -1,0 +1,51 @@
+Camera-route playback stages: m1-far-point.playback.json
+  record: complete, frame-locked, 8804 rows, 8744 unmarked route rows, CPU timing enabled
+  Row k's interval runs from frame k-1's start to frame k's: it is frame k-1's time. A row's CPU split and drain facts are its own frame's.
+  Window-close rows (frame a multiple of 120) carry the playback window's log lines, telemetry and memory snapshot in their interval, unmarked: 73 of the unmarked route rows.
+
+Intervals over unmarked route rows (ms)
+  rows                       n     median  p99     max
+  -------------------------  ----  ------  ------  ------
+  all                        8744  4.518   16.997  50.066
+  without window-close rows  8671  4.490   16.997  50.066
+
+Worst unmarked route frame per CPU stage
+  stage               ran   frame  stage ms  interval row  interval ms  close  frame's drains
+  ------------------  ----  -----  --------  ------------  -----------  -----  -------------------------------------------------------------------
+  total               8744  2714   50.004    2715          50.066              lm 32/375.2 KiB, sh 0/0 B; lm hold ?
+  work                8744  1352   24.141    1353          24.271              lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  wait                8744  2714   44.897    2715          50.066              lm 32/375.2 KiB, sh 0/0 B; lm hold ?
+  wait_acquire        8744  2714   44.862    2715          50.066              lm 32/375.2 KiB, sh 0/0 B; lm hold ?
+  wait_present        8744  144    0.860     145           4.998               lm 0/0 B, sh 0/0 B; lm hold ?
+  unattributed        8744  4009   0.046     4010          3.543               lm 0/0 B, sh 0/0 B; lm hold ?
+  housekeeping        8744  1624   0.077     1625          4.044               lm 16/83.1 KiB, sh 0/0 B; lm hold ?
+  input               8744  2029   0.078     2030          3.846               lm 0/0 B, sh 0/0 B; lm hold ?
+  snapshot_apply      8744  4034   0.050     4035          3.108               lm 0/0 B, sh 0/0 B; lm hold ?
+  fixed_step          8744  8526   0.406     8527          5.083               lm 16/96.4 KiB, sh 0/0 B; lm hold ?
+  presentation        8744  7296   0.038     7297          4.790               lm 0/0 B, sh 0/0 B; lm hold ?
+  audio               8744  1033   0.039     1034          11.022              lm 0/0 B, sh 0/0 B; lm hold ?
+  script_drain        8744  5622   0.168     5623          9.163               lm 0/0 B, sh 0/0 B; lm hold ?
+  frame_end_removal   8744  2763   0.019     2764          2.269               lm 0/0 B, sh 0/0 B; lm hold ?
+  host_send           8744  6484   0.022     6485          5.627               lm 0/0 B, sh 0/0 B; lm hold ?
+  eye                 8744  6484   0.061     6485          5.627               lm 0/0 B, sh 0/0 B; lm hold ?
+  visibility          8744  6436   1.352     6437          5.530               lm 0/0 B, sh 0/0 B; lm hold ?
+  render_prep         8744  1352   22.113    1353          24.271              lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  render              8744  3483   4.521     3484          19.828              lm 0/0 B, sh 0/0 B; lm hold ?
+  frame_tail          8744  8033   1.231     8034          8.044               lm 0/0 B, sh 0/0 B; lm hold ?
+  lightmap_residency  8744  7014   0.301     7015          8.657               lm 0/0 B, sh 0/0 B; lm hold ?
+  lightmap_drain      8744  1352   21.538    1353          24.271              lm 2/135.0 KiB, sh 0/0 B; lightmap pool compaction x1984; lm hold ?
+  render_sh_drain     8744  205    0.660     206           5.561               lm 16/226.3 KiB, sh 4/448.1 KiB; lm hold ?
+
+10 worst intervals, each charged to the frame before
+  row   interval ms  close  charged frame  total ms  work ms  lightmap_drain ms  lightmap_residency ms  render_sh_drain ms  largest stage ms  charged frame's drains
+  ----  -----------  -----  -------------  --------  -------  -----------------  ---------------------  ------------------  ----------------  ------------------------------------
+  2715  50.066              2714           50.004    5.106    0.480              0.028                  0.007               render 3.616      lm 32/375.2 KiB, sh 0/0 B; lm hold ?
+  7556  47.166              7555           45.265    4.181    0.362              0.016                  0.008               render 2.186      lm 16/121.0 KiB, sh 0/0 B; lm hold ?
+  5582  45.590              5581           45.534    5.274    0.529              0.022                  0.008               render 3.563      lm 32/388.7 KiB, sh 0/0 B; lm hold ?
+  7616  41.584              7615           41.509    3.622    0.319              0.018                  0.010               render 2.673      lm 16/125.2 KiB, sh 0/0 B; lm hold ?
+  6993  41.526              6992           37.958    5.047    0.003              0.024                  0.009               render 2.819      lm 0/0 B, sh 0/0 B; lm hold ?
+  4977  40.302              4976           40.247    3.750    0.338              0.021                  0.009               render 2.289      lm 16/151.1 KiB, sh 0/0 B; lm hold ?
+  1355  39.382              1354           39.307    3.554    0.003              0.021                  0.006               render 2.764      lm 0/0 B, sh 0/0 B; lm hold ?
+  4835  38.791              4834           38.722    3.290    0.034              0.016                  0.008               render 2.683      lm 16/267.2 KiB, sh 0/0 B; lm hold ?
+  1928  38.568              1927           38.508    4.067    0.421              0.013                  0.007               render 2.800      lm 16/145.5 KiB, sh 0/0 B; lm hold ?
+  4660  37.466              4659           37.422    2.946    0.348              0.016                  0.012               render 1.935      lm 16/127.2 KiB, sh 0/0 B; lm hold ?

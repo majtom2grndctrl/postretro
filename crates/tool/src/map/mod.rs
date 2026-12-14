@@ -170,6 +170,9 @@ TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do
 (a remove or an add shifts them). The file is replaced atomically; a
 read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
+An edit reads the postretro.toml above the map, when there is one, for the
+alignment a new face takes (`postretro map brush --help`); a read command
+does not.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
@@ -178,7 +181,8 @@ EXIT STATUS:
      regions, or get's key is missing), or --check found changes. An edit
      also refuses for a locked region, a map reference a rename or removal
      would leave, a light the compiler would refuse, a linked group that
-     cannot be edited alike, or a file that changed on disk or is read-only
+     cannot be edited alike, a file that changed on disk or is read-only,
+     or a postretro.toml above the map that does not read
   2  bad arguments, or a file that cannot be read as an editable map
      (the format is Standard or Valve 220)
 ";

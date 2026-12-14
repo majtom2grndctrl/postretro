@@ -82,7 +82,8 @@ A command that works on a project finds it by walking up from the working
 directory for `postretro.toml`, the way cargo finds `Cargo.toml`. Pass
 --project <dir> or --manifest <path> to name one instead. A command that works
 on one file needs no project: solve-weapon-mount, prl-sections,
-generate-camera-route and map.
+generate-camera-route and map. A map edit still reads the postretro.toml
+above the map, when there is one, for the alignment a new face takes.
 
 The engine-owned trees (core/, sdk/, docs/, tools/) are a separate lookup that
 never consults the project: they resolve under the install root, which defaults

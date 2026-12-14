@@ -64,7 +64,7 @@ EXIT STATUS:
      cannot take, for any object; a locked region; a map reference a
      rename or removal would leave; a light the compiler would refuse; a
      linked group that cannot be edited alike; the file changed on disk or
-     is read-only
+     is read-only; a postretro.toml above the map that does not read
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const EDIT_AFTER: &str = "\
@@ -93,7 +93,8 @@ does a selection holding a brush and its copy. A carve or intersect brush\n\
 cutter is removed from every instance it sits in, even when it cut\n\
 nothing, and the run notes that. A brush that is not a closed convex\n\
 solid, read exactly, refuses. The old and new shapes, and a brush cutter,\n\
-pass the lock test.";
+pass the lock test. An exposed face takes the alignment brush gives a new\n\
+face of its texture (`postretro map brush --help`).";
 
 /// What `face set`, `face align` and `face copy` select and how each edit
 /// lands.
@@ -263,10 +264,11 @@ fn edit_verb(name: &str) -> Option<String> {
              fit scales each face so its texture repeats u times along the texture's\n\
              u axis and v times along its v axis (default 1,1): the face's extent\n\
              along the axis over the texture's size times the count, keeping the\n\
-             sign of the scale. No other field changes. It sizes a texture as diff\n\
-             does, from textures/ in the map's content root; a texture not found\n\
-             there, or whose PNG cannot be read, refuses, naming it or the file. A\n\
-             count of 0 or below is a bad argument (exit 2).",
+             sign of the scale. No other field of a selected face changes; a linked\n\
+             copy takes the fitted face carried into its frame, offsets included. It\n\
+             sizes a texture as diff does, from textures/ in the map's content root;\n\
+             a texture not found there, or whose PNG cannot be read, refuses, naming\n\
+             it or the file. A count of 0 or below is a bad argument (exit 2).",
             "",
         ),
         "face copy" => (
@@ -444,8 +446,14 @@ either refuses and names the vertex. New faces take --texture, or the name
 a word +x=, -x=, +y=, -y=, +z= or -z= gives the faces whose normal is that
 axis direction. A texture not under the map's textures folder warns and is
 written as typed. New faces take the map's format, Valve 220 or Standard,
-by most faces (Standard on a tie or in a map with no face), aligned as
-TrenchBroom aligns a brush it makes.
+by most faces (Standard on a tie or in a map with no face). A new face
+takes the scale most of the map's faces of its texture hold (names case
+aside, counted in the map as read); a texture the map lacks, or a tie,
+takes the [trenchbroom.face_defaults] scale of the postretro.toml found by
+walking up from the map. Offset and rotation come from that table. A field
+neither rule sets takes TrenchBroom's built-in: offset 0 0, rotation 0,
+scale 1 1. The report names each field's source under new faces. A
+postretro.toml that does not read refuses the run.
 
 New brushes go after the last brush of worldspawn, or of the group, layer
 or brush entity --into names. Into a group of a linked group, they land in
@@ -505,7 +513,8 @@ EXIT STATUS:
      off the grid or one no number states; a cylinder whose rim loses a
      side on the grid; a texture name a face line cannot hold; a locked
      region; a linked group the brush cannot reach alike; an --into that
-     names no container; the file changed on disk or is read-only
+     names no container; the file changed on disk or is read-only; a
+     postretro.toml above the map that does not read
   2  bad arguments: an unknown shape, a missing --texture, a coordinate
      in exponent form or with more digits than a map can state, or a map
      that cannot be read";

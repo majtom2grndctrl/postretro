@@ -252,6 +252,11 @@ impl LightmapPoolModel {
         // At a drain's start a log that holds anything ends with its last
         // changed drain's mark, so the last entry answers in constant work.
         let reopen_log = self.reopen_log.replace(Vec::new());
+        debug_assert!(
+            matches!(reopen_log.last(), None | Some(ReopenEntry::Mark)),
+            "a reopen log at a drain's start ends with a mark: {:?}",
+            reopen_log.last()
+        );
         let marked = reopen_log.last() == Some(&ReopenEntry::Mark);
         self.reset.undo = Some(ResetUndo {
             in_place: taken,

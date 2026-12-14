@@ -126,8 +126,11 @@ impl Roomless {
         }
     }
 
-    /// Unlink every untried item and up to `retries` tried ones that a free
-    /// since their try may seat, into `out`. Work: what it returns.
+    /// Unlink every untried item, and name up to `retries` tried ones that a
+    /// free since their try may seat, into `out`. A tried candidate stays
+    /// linked, stamped, until its try: a seat reads its stamp, as a place
+    /// does, so the seat's undo returns it to the tried queue. Work: what it
+    /// returns.
     pub(super) fn take_candidates(&mut self, out: &mut Vec<u32>, retries: usize) {
         while self.untried.head != NIL {
             let item = self.untried.head;
@@ -135,20 +138,21 @@ impl Roomless {
             out.push(item);
         }
         let mut taken = 0;
-        while taken < retries
-            && self.tried.head != NIL
-            && self.link(self.tried.head).tried_at < self.freed
-        {
-            let item = self.tried.head;
-            self.unlink(item);
-            out.push(item);
+        let mut at = self.tried.head;
+        while taken < retries && at != NIL && self.link(at).tried_at < self.freed {
+            out.push(at);
+            at = self.link(at).next;
             taken += 1;
         }
     }
 
-    /// `item`, taken as a candidate, found no room: it waits for a free.
+    /// `item`, taken as a candidate, found no room: it waits for a free, at
+    /// the back of the tried queue.
     pub(super) fn mark_tried(&mut self, item: u32) {
-        debug_assert_eq!(self.link(item).queue, Queue::Out, "a candidate is unlinked");
+        match self.link(item).queue {
+            Queue::Tried => self.unlink(item),
+            queue => debug_assert_eq!(queue, Queue::Out, "an untried candidate is unlinked"),
+        }
         let freed = self.freed;
         self.links
             .update(item as usize, |link| link.tried_at = freed);
@@ -162,11 +166,12 @@ impl Roomless {
         (link.queue == Queue::Tried).then_some(link.tried_at)
     }
 
-    /// Undo of a seat that took `item` out of the tried queue, once its
-    /// detach linked it untried: it waits in the tried queue again, stamped
-    /// `stamp`, where the queue's order keeps it. Due, it goes in front with
-    /// the other due items; not due, its stamp is the free count, at least
-    /// every other stamp, and it goes last. Constant work.
+    /// Undo of a place or a seat that took `item` out of the tried queue,
+    /// once its detach or its room's return linked it untried: it waits in
+    /// the tried queue again, stamped `stamp`, where the queue's order keeps
+    /// it. Due, it goes in front with the other due items; not due, its stamp
+    /// is the free count, at least every other stamp, and it goes last.
+    /// Constant work.
     pub(super) fn restore_tried(&mut self, item: u32, stamp: u64) {
         if self.link(item).queue != Queue::Untried {
             return;

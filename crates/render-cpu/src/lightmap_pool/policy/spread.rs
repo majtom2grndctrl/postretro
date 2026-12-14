@@ -275,6 +275,9 @@ impl LightmapPoolModel {
     /// made none either: the first drain after the hold reads them as a
     /// jam, as it would after a chain whose copies fit one drain. An aborted
     /// drain bumps the drain count, so an extension it made never matches.
+    /// That also loses the jam the hold carried before it, which is
+    /// conservative: the first drain after the hold asks for one redundant
+    /// chain instead of reading the jam.
     fn extend_jam(&mut self) {
         let state = &mut self.plan_state;
         if state.jam_through == self.drain - 1 {

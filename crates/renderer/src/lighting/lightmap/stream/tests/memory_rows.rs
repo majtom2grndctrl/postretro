@@ -1,12 +1,14 @@
 // The streamed lightmap pools as memory pool rows, over real drains: live
-// slot-aligned with the spare apart, mandatory in physical bytes, and free whole
-// layers and band headroom in bytes after growth.
+// slot-aligned with the spare apart, mandatory in physical bytes, free whole
+// layers and band headroom in bytes after growth, and the footprint's peak
+// holding a growing generation.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use postretro_memory::{
     Amount, HighWaterRead, LayerRoom, Pool, PoolId, PoolPart, PoolRoom, PoolRow,
 };
 
+use super::growth_spread::{flush_upload_thread, spawn_attached};
 use super::*;
 
 fn edge_texels() -> u64 {
@@ -330,4 +332,52 @@ fn lightmap_rows_read_the_live_generation_mid_growth() {
     );
     assert_eq!(stream.drain(stream.waiters(&[LIVE])).installed, vec![LIVE]);
     assert_pool_shape(&stream, &pools(&stream));
+}
+
+// The footprint's peak holds a growing generation one drain receives and
+// then drops: the reset drain that reads the creation's reply also drops the
+// growth. Its peak is the live generation and the growing one together.
+#[test]
+fn lightmap_footprint_peak_holds_a_generation_received_and_dropped_in_one_drain() {
+    const LIVE: u32 = 4;
+    let test = "lightmap_footprint_peak_holds_a_generation_received_and_dropped_in_one_drain";
+    let Some(mut stream) = Stream::new(test, &[(WIDE, 1100); 2 * LIVE as usize], LIVE) else {
+        return;
+    };
+    let thread = spawn_attached(&mut stream);
+    let blocks: Vec<u32> = (0..LIVE).collect();
+    let full = |stream: &Stream| {
+        stream.reset(
+            blocks.iter().map(|&block| mandatory(block)).collect(),
+            blocks.iter().map(|&block| stream.prepared(block)).collect(),
+        )
+    };
+    stream.drain(full(&stream));
+    let asked =
+        stream.drain(stream.delta(vec![mandatory(LIVE)], vec![], vec![stream.prepared(LIVE)]));
+    assert!(asked.held);
+    // The creation runs and replies; no drain has read the reply yet.
+    flush_upload_thread(&thread);
+    assert_eq!(stream.state.counters().growing_pool_bytes.total(), 0);
+
+    stream.generation += 1;
+    stream.drain(full(&stream));
+    assert!(stream.state.model().plan().pools.lightmap.growth_dropped);
+    let counters = stream.state.counters();
+    assert_eq!(
+        counters.growing_pool_bytes.total(),
+        0,
+        "dropped in the drain that read it"
+    );
+    // Read as the generation arrived, beside both pools' live generations.
+    let growing = counters
+        .growth_transient_peak_bytes
+        .saturating_sub(counters.active_pool_bytes.total());
+    assert!(growing > 0, "the reply was read");
+    let footprint = pool(&pools(&stream), PoolId::Lightmap).footprint_high_water_bytes;
+    assert_eq!(
+        footprint,
+        counters.active_pool_bytes.lightmap + growing,
+        "the live and the growing generation"
+    );
 }

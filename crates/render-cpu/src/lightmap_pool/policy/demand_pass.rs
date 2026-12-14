@@ -215,13 +215,13 @@ impl LightmapPoolModel {
             }
             wanted.clear();
             for block in 0..self.block_count() {
-                if self.cancelled() {
+                if self.cancelled_before_step() {
                     return;
                 }
                 wanted.push(self.is_never_refused(block));
             }
             for &entry in log.iter().rev() {
-                if self.cancelled() {
+                if self.cancelled_before_step() {
                     return;
                 }
                 match entry {
@@ -248,7 +248,7 @@ impl LightmapPoolModel {
         count_demand_work(1, self.pools[kind].items().len());
         let mut cancelled = false;
         for &item in self.pools[kind].items() {
-            if self.cancelled() {
+            if self.cancelled_before_step() {
                 cancelled = true;
                 break;
             }
@@ -267,10 +267,19 @@ impl LightmapPoolModel {
 
     /// Layers `extents`, aligned slots in a fixed order, fill packed from
     /// scratch in the shared packing order, with a cancel check before each
-    /// item placed. `None` when the request was dropped part-way.
+    /// index sorted and item placed. `None` when the request was dropped
+    /// part-way.
     pub(super) fn pack_layers(&self, kind: PoolKind, extents: &[(u32, u32)]) -> Option<u32> {
-        let mut order: Vec<u32> = (0..extents.len() as u32).collect();
-        order.sort_unstable_by_key(|&at| packing_order_key(at, extents[at as usize]));
+        let mut order = Vec::with_capacity(extents.len());
+        for at in 0..extents.len() as u32 {
+            if self.cancelled_before_step() {
+                return None;
+            }
+            order.push(at);
+        }
+        if !self.sort_checked(&mut order, |at| packing_order_key(at, extents[at as usize])) {
+            return None;
+        }
         let mut pack = BlockPool::new(self.pools[kind].edge(), None);
         for &at in &order {
             if self.cancelled() {

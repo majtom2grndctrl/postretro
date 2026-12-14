@@ -245,11 +245,11 @@ impl Order<'_> {
 
     /// A target layer left on the spare's index moves to the pool layer no
     /// target layer claimed, at the same coordinates. False when the request
-    /// was dropped part-way.
+    /// was dropped part-way, or by the order's last check, after every hop.
     pub(super) fn vacate_the_spare(&mut self) -> bool {
         let spare = self.input.layers;
         let Some(target) = self.s.homes.iter().position(|&home| home == spare) else {
-            return true;
+            return !self.stop();
         };
         let free = (0..spare)
             .find(|&layer| self.s.open[layer as usize])
@@ -263,6 +263,6 @@ impl Order<'_> {
             self.hop(block, BlockPlacement { layer: free, ..dst }, false);
         }
         self.s.homes[target] = free;
-        true
+        !self.stop()
     }
 }

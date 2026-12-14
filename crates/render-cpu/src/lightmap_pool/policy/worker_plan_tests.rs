@@ -100,8 +100,9 @@ pub(super) struct Lockstep {
 
 impl Lockstep {
     pub(super) fn new(mut reference: LightmapPoolModel, mut worker: LightmapPoolModel) -> Self {
-        // The reference is today's chain, every copy in its own drain, and
-        // today's room: every target without it walked each changed drain.
+        // The reference is the in-drain planner's chain, every copy in its
+        // own drain, and the whole room walk: every target without room
+        // walked each changed drain.
         reference.set_repack_copies_per_drain(usize::MAX);
         reference.whole_room_walk = true;
         worker.set_repack_copies_per_drain(usize::MAX);
@@ -418,13 +419,16 @@ fn a_pool_gated_at_the_device_limit_asks_no_chain_until_a_mandatory_block_leaves
 }
 // AC 10 (P37): the worker checks its cancel flag through the chain: per item
 // of a downward pass, per pair placed, per block, entry and item of the
-// latched reopen's packs, per item packed, and inside the copy order at each
-// index layer emptied and block entered, layer ranked and occupant weighed,
-// landing turn, park probe and candidate row, hop undone and block moved off
-// the spare. On the capped pool at N near 900 and twice that, one k bounds
-// both the work between two checks and the work after the flag is raised,
-// and the most between two checks does not grow from N to 2N, so cancel
-// latency does not grow with the pool.
+// latched reopen's packs, per item a growth's demand filter reads, per index
+// a pack's sort places and item it packs, and inside the copy order at each
+// block measured, index layer emptied, block entered and target layer queued,
+// layer ranked and occupant weighed, landing turn, park probe and candidate
+// row, hop undone and block moved off the spare, and as the order ends. Each
+// of those walks counts its steps as units, so no whole-pool walk runs
+// uncounted before a check. On the capped pool at N near 900 and twice that,
+// one k bounds both the work between two checks and the work after the flag
+// is raised, and the most between two checks does not grow from N to 2N, so
+// cancel latency does not grow with the pool.
 #[test]
 fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
     use super::worker_chain::cancel_interval;
@@ -470,10 +474,12 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
 
 /// k: the most planner work units, on the capped pool at either size,
 /// between two cancel checks or after the flag is raised. A unit counts the
-/// copy order's grid index work and candidate rows as well as its overlap
-/// tests, probes and shelf allocator steps. The longest stretch is one index
-/// layer emptied as an order begins: a layer's occupancy words, (2048 / 4)
-/// rows of 8 words, or its 64 × 64 cells, 4,096 either way at both sizes.
+/// copy order's grid index work, blocks measured and candidate rows as well
+/// as its overlap tests, probes and shelf allocator steps, and each step of a
+/// demand filter or a pack's sort, one unit a check. The longest stretch is
+/// one index layer emptied as an order begins: a layer's occupancy words,
+/// (2048 / 4) rows of 8 words, or its 64 × 64 cells, 4,096 either way at
+/// both sizes.
 /// The next, one shelf allocation of the compaction's target pack, which
 /// checks nothing inside, was measured 2026-12-13 at 948 at N near 900 and
 /// 1,811 at twice that. k is 4,096 with a fifth of headroom.

@@ -7,7 +7,8 @@
 // however full the layer is. Free-space search asks where a block fits: each
 // candidate row is answered from occupancy bits, a word per 64 aligned texels
 // across, however many blocks cross it. Every hop updates both, and both are
-// rebuilt from the input at the start of each build order, a layer at a time.
+// rebuilt from the input at the start of each build order, a block and then a
+// layer at a time.
 
 use super::super::super::BlockPlacement;
 use super::BlockMove;
@@ -44,8 +45,10 @@ pub(super) struct Grid {
     /// One band's occupancy, then the places a block fits in it.
     band: Vec<u64>,
     fits: Vec<u64>,
-    /// Each block's shorter side, for the cell size.
-    sides: Vec<u32>,
+    /// Blocks measured so far, by their shorter side's highest set bit: the
+    /// median's bit sizes the cells.
+    side_bits: [u32; 32],
+    measured: usize,
 }
 
 /// Where a free-space search's candidate row left it.
@@ -60,7 +63,7 @@ pub(super) enum Row {
 
 impl Grid {
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> [usize; 8] {
+    pub(super) fn capacities(&self) -> [usize; 7] {
         [
             self.occupants.capacity(),
             self.targets.capacity(),
@@ -69,72 +72,83 @@ impl Grid {
             self.bottoms.capacity(),
             self.band.capacity(),
             self.fits.capacity(),
-            self.sides.capacity(),
         ]
     }
 
-    /// Size the index for `moves`: `layers` target layers and one more
-    /// array layer, the spare. It empties a layer at a time after
-    /// ([`clear_cells`](Self::clear_cells), [`clear_rows`](Self::clear_rows),
-    /// [`clear_targets`](Self::clear_targets)), each a bounded piece of work,
-    /// so a dropped request's order can stop between them.
+    /// Begin rebuilding the index for a new input: [`measure`](Self::measure)
+    /// each block, then [`size`](Self::size) the index, then empty it a layer
+    /// at a time ([`clear_cells`](Self::clear_cells),
+    /// [`clear_rows`](Self::clear_rows),
+    /// [`clear_targets`](Self::clear_targets)). Each step is a bounded piece
+    /// of work, so a dropped request's order can stop between them.
+    pub(super) fn start_reset(&mut self, edge: u32) {
+        self.unit = edge;
+        self.side_bits = [0; 32];
+        self.measured = 0;
+        self.seen.clear();
+    }
+
+    /// Take one block of the input into the occupancy unit and the cell
+    /// size. Work: one block.
+    pub(super) fn measure(&mut self, m: &BlockMove) {
+        debug_assert!(m.width > 0 && m.height > 0, "a block with no texels: {m:?}");
+        let mut unit = self.unit;
+        for at in m.src.iter().chain([&m.dst]) {
+            unit = gcd(gcd(unit, at.x), at.y);
+        }
+        self.unit = gcd(gcd(unit, m.width), m.height);
+        let side = m.width.min(m.height).max(1);
+        self.side_bits[(31 - side.leading_zeros()) as usize] += 1;
+        self.measured += 1;
+        self.seen.push(0);
+        #[cfg(test)]
+        super::count_work(2);
+    }
+
+    /// Size the index for the measured blocks over `edge`² layers. Work:
+    /// one band's words, which the edge bounds, not the input.
     ///
     /// A cell's side is the median block's shorter side, rounded down to a
     /// power of two, so a query reads a few blocks for most blocks whatever
     /// the mix: a mean over the area lets a few large blocks size the cells
-    /// for a pool of small ones. At most [`MAX_CELLS_PER_SIDE`] cells span a
-    /// side.
-    pub(super) fn reset(&mut self, moves: &[BlockMove], layers: u32, edge: u32) {
-        let mut unit = edge;
-        let mut sides = std::mem::take(&mut self.sides);
-        sides.clear();
-        for m in moves {
-            debug_assert!(m.width > 0 && m.height > 0, "a block with no texels: {m:?}");
-            for at in m.src.iter().chain([&m.dst]) {
-                unit = gcd(gcd(unit, at.x), at.y);
+    /// for a pool of small ones. Counting sides by their highest bit finds
+    /// that power of two exactly, with no sort. At most
+    /// [`MAX_CELLS_PER_SIDE`] cells span a side.
+    pub(super) fn size(&mut self, edge: u32) {
+        let unit = self.unit.max(1);
+        let median = self.measured / 2;
+        let mut below = 0;
+        let mut shift = 0;
+        for (bit, &count) in self.side_bits.iter().enumerate() {
+            below += count as usize;
+            if below > median {
+                shift = bit as u32;
+                break;
             }
-            unit = gcd(gcd(unit, m.width), m.height);
-            sides.push(m.width.min(m.height));
         }
-        let unit = unit.max(1);
-        let side = match sides.len() {
-            0 => 1,
-            len => *sides.select_nth_unstable(len / 2).1,
-        }
-        .max(1);
-        self.sides = sides;
-        let mut shift = 31 - side.leading_zeros();
         while edge.div_ceil(1 << shift) > MAX_CELLS_PER_SIDE {
             shift += 1;
         }
         self.shift = shift;
         self.cells_per_side = edge.div_ceil(1 << shift) as usize;
-        let plane = self.cells_per_side.pow(2);
-        let array_layers = layers as usize + 1;
-        self.occupants
-            .resize_with((array_layers * plane).max(self.occupants.len()), Vec::new);
-        self.targets
-            .resize_with((layers as usize * plane).max(self.targets.len()), Vec::new);
-        self.seen.clear();
-        self.seen.resize(moves.len(), 0);
         self.query = 0;
         self.unit = unit;
         self.lines = (edge / unit) as usize;
         self.line_words = self.lines.div_ceil(64);
-        self.bits
-            .resize(array_layers * self.lines * self.line_words, 0);
-        self.bottoms
-            .resize_with(array_layers.max(self.bottoms.len()), Vec::new);
         self.band.clear();
         self.band.resize(self.line_words, 0);
         self.fits.clear();
         self.fits.resize(self.line_words, 0);
     }
 
-    /// Empty array layer `layer`'s cells. Work: a layer's cells.
+    /// Empty array layer `layer`'s cells, growing the index to hold them.
+    /// Work: a layer's cells.
     pub(super) fn clear_cells(&mut self, layer: u32) {
         let plane = self.cells_per_side.pow(2);
         let first = layer as usize * plane;
+        if self.occupants.len() < first + plane {
+            self.occupants.resize_with(first + plane, Vec::new);
+        }
         self.occupants[first..first + plane]
             .iter_mut()
             .for_each(Vec::clear);
@@ -142,21 +156,31 @@ impl Grid {
         super::count_work_by(2, plane as u64);
     }
 
-    /// Empty array layer `layer`'s occupancy and bottom edges. Work: a
-    /// layer's occupancy words.
+    /// Empty array layer `layer`'s occupancy and bottom edges, growing the
+    /// index to hold them. Work: a layer's occupancy words.
     pub(super) fn clear_rows(&mut self, layer: u32) {
         let words = self.lines * self.line_words;
         let first = layer as usize * words;
+        if self.bits.len() < first + words {
+            self.bits.resize(first + words, 0);
+        }
         self.bits[first..first + words].fill(0);
+        if self.bottoms.len() <= layer as usize {
+            self.bottoms.resize_with(layer as usize + 1, Vec::new);
+        }
         self.bottoms[layer as usize].clear();
         #[cfg(test)]
         super::count_work_by(2, words as u64);
     }
 
-    /// Empty target layer `target`'s cells. Work: a layer's cells.
+    /// Empty target layer `target`'s cells, growing the index to hold them.
+    /// Work: a layer's cells.
     pub(super) fn clear_targets(&mut self, target: u32) {
         let plane = self.cells_per_side.pow(2);
         let first = target as usize * plane;
+        if self.targets.len() < first + plane {
+            self.targets.resize_with(first + plane, Vec::new);
+        }
         self.targets[first..first + plane]
             .iter_mut()
             .for_each(Vec::clear);

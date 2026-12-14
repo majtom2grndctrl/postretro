@@ -112,7 +112,9 @@ fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
 /// clear between: the flag set before the order, or raised at any one of its
 /// checks, mid-landing and mid-clear among them, stops it at that check. No
 /// order is found, the copies are as they were, and no planner work runs
-/// after the check.
+/// after the check. The order's last check follows its last hop, so a flag
+/// raised at any point before the order ends finds none; that holds too for
+/// an order that builds nothing on the spare.
 #[test]
 fn a_dropped_order_stops_at_its_next_check_and_finds_none() {
     use super::super::worker_chain::{cancel_interval, worker_work};
@@ -142,6 +144,11 @@ fn a_dropped_order_stops_at_its_next_check_and_finds_none() {
         "the order clears a layer: {found:?}"
     );
     let checks = worker_work()[1] - before;
+    assert_eq!(
+        cancel_interval::since_last(),
+        0,
+        "no work after the last check"
+    );
     copies.truncate(1);
 
     flag.store(true, Ordering::Release);
@@ -171,4 +178,43 @@ fn a_dropped_order_stops_at_its_next_check_and_finds_none() {
     // Unset again, the scratch a dropped order left plans the same order.
     flag.store(false, Ordering::Release);
     assert_eq!(plan_copy_order(input, &mut scratch, &mut copies), found);
+
+    // A block already at its target rect: target layer 0 builds where it
+    // sits, nothing lands on the spare, and no hop runs. The order still
+    // ends on a check, so a flag raised at it finds none.
+    let landed = [BlockMove {
+        src: Some(at(0, 0, 0)),
+        dst: at(0, 0, 0),
+        width: 4,
+        height: 4,
+    }];
+    let input = CopyOrderInput {
+        moves: &landed,
+        layers: 1,
+        edge: 8,
+        cancel: Some(&flag),
+    };
+    let mut copies = Vec::new();
+    let before = worker_work()[1];
+    cancel_interval::start(None);
+    let found = plan_copy_order(input, &mut scratch, &mut copies);
+    assert!(found.is_ok() && copies.is_empty(), "{found:?}, {copies:?}");
+    assert_eq!(scratch.homes, [0], "nothing builds on the spare");
+    assert_eq!(
+        cancel_interval::since_last(),
+        0,
+        "no work after the last check"
+    );
+    let checks = worker_work()[1] - before;
+    for trip in 1..=checks {
+        flag.store(false, Ordering::Release);
+        cancel_interval::start(Some(trip));
+        assert_eq!(
+            plan_copy_order(input, &mut scratch, &mut copies),
+            Err(NoCopyOrder),
+            "nothing on the spare, the flag at check {trip} of {checks}"
+        );
+        assert!(copies.is_empty());
+        assert_eq!(cancel_interval::after_trip(), 0);
+    }
 }

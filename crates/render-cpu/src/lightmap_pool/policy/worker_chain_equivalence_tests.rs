@@ -1,4 +1,4 @@
-// AC 5 and AC 34: the worker's landed chain equals today's frame-thread chain over random, hallway and capped histories, and lands alike run to run.
+// AC 5 and AC 34: the worker's landed chain equals the in-drain planner's chain over random, hallway and capped histories, and lands alike run to run.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
 use postretro_level_loader::LightmapTarget;
@@ -55,9 +55,9 @@ fn random_history(
     (pair.chains, layout(&pair.worker))
 }
 
-// AC 5: the worker's landed chain equals today's frame-thread chain (repack
-// kind, copies, homes, band drops, failure and growth size) over random
-// histories of small and large blocks in small pools.
+// AC 5: the worker's landed chain equals the in-drain planner's chain
+// (repack kind, copies, homes, band drops, failure and growth size) over
+// random histories of small and large blocks in small pools.
 #[test]
 fn the_landed_chain_equals_the_frame_thread_chain_over_random_histories() {
     let mut chains = 0;

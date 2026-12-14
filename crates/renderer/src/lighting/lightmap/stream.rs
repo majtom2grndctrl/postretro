@@ -398,11 +398,13 @@ impl LightmapStreamState {
         };
         self.generation = batch.generation;
         self.record_drain(executed, started, &mut effects);
-        // The drain submitted: its requests go out now, never before.
+        // The drain submitted: its requests go out now, never before. The
+        // peaks read first, so they hold a generation this drain received
+        // and then drops.
         self.hand_out_plan(plans_before);
+        self.observe_pool_high_water();
         self.hand_out_growth(device, queue);
         self.record_hold(&batch, was_held && !from_empty);
-        self.observe_pool_high_water();
         self.warn_device_limit_once();
         Ok((self.outcome(batch), effects))
     }

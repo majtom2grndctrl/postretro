@@ -1,5 +1,7 @@
-// Test-only record of a growth's layer writes and of every generation the upload thread created or dropped.
+// Test-only record of a growth's layer writes and of every generation the upload thread created or dropped, and a hold that parks a creation job.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
+
+use std::sync::mpsc;
 
 use postretro_render_cpu::lightmap_pool::{GrowthSlice, PoolGrowth, PoolKind};
 
@@ -29,6 +31,30 @@ pub(super) struct GrowthWrites {
 pub(super) enum GenerationEvent {
     Created { on_upload_thread: bool },
     Dropped { on_upload_thread: bool },
+}
+
+/// Holds a creation job past its last cancel check, built and not yet
+/// replied, until the test releases it: a handshake, never a clock.
+pub(super) struct CreationHold {
+    reached: mpsc::Sender<()>,
+    release: mpsc::Receiver<()>,
+}
+
+impl CreationHold {
+    /// The hold; a receiver told once the job reaches it; and the sender
+    /// that releases it.
+    pub(super) fn new() -> (Self, mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (reached, reached_rx) = mpsc::channel();
+        let (release_tx, release) = mpsc::channel();
+        (Self { reached, release }, reached_rx, release_tx)
+    }
+
+    /// On the upload thread: report the hold reached, then wait for the
+    /// release, or for its sender to drop.
+    pub(super) fn wait(self) {
+        let _ = self.reached.send(());
+        let _ = self.release.recv();
+    }
 }
 
 fn on_upload_thread() -> bool {

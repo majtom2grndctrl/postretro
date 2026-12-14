@@ -64,20 +64,29 @@ impl LightmapPoolModel {
 
     /// Layers a from-scratch shelf pack of every mandatory and visible
     /// target's items in `kind`'s pool fills, in the shared packing order.
-    /// On the planning worker the pack checks the cancel flag before each
-    /// item placed; a dropped request's count is 0, and nothing reads it.
+    /// On the planning worker the filter checks the cancel flag before each
+    /// item read, and the pack before each index sorted and item placed; a
+    /// dropped request's count is 0, and nothing reads it.
     pub(super) fn targeted_demand_layers(&mut self, kind: PoolKind) -> u32 {
         let mut demand = std::mem::take(&mut self.scratch.demand);
         demand.clear();
         let pool = &self.pools[kind];
         super::demand_pass::count_demand_work(1, pool.items().len());
-        demand.extend(
-            pool.items()
-                .iter()
-                .filter(|&&item| self.is_never_refused(kind.block_of(item)))
-                .map(|&item| pool.alloc_extent(item)),
-        );
-        let layers = self.pack_layers(kind, &demand).unwrap_or(0);
+        let mut cancelled = false;
+        for &item in pool.items() {
+            if self.cancelled_before_step() {
+                cancelled = true;
+                break;
+            }
+            if self.is_never_refused(kind.block_of(item)) {
+                demand.push(pool.alloc_extent(item));
+            }
+        }
+        let layers = if cancelled {
+            0
+        } else {
+            self.pack_layers(kind, &demand).unwrap_or(0)
+        };
         self.scratch.demand = demand;
         layers
     }

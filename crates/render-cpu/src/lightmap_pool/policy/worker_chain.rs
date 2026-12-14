@@ -89,6 +89,65 @@ impl LightmapPoolModel {
         cancel.load(Ordering::Acquire)
     }
 
+    /// [`cancelled`](Self::cancelled), checked before one step of a walk
+    /// outside the copy order and the shelf allocator: an item filtered or an
+    /// index sorted. A step that runs is counted as a unit under test.
+    pub(super) fn cancelled_before_step(&self) -> bool {
+        let stop = self.cancelled();
+        #[cfg(test)]
+        if !stop {
+            cancel_interval::count_step();
+        }
+        stop
+    }
+
+    /// Sort `items` by `key`. On a worker, a bottom-up merge sort with a
+    /// cancel check before each item placed: one sort call's work grows with
+    /// its input, so none may run between two checks. On the frame thread,
+    /// with no cancel to check, the in-place sort the pass always ran, which
+    /// allocates nothing. Every caller's key is unique per item, so both give
+    /// the one order. False, `items` holding the same items in no useful
+    /// order, when the request was dropped part-way.
+    pub(super) fn sort_checked<T: Copy, K: Ord>(
+        &self,
+        items: &mut Vec<T>,
+        key: impl Fn(T) -> K,
+    ) -> bool {
+        if self.plan_state.cancel.is_none() {
+            items.sort_unstable_by_key(|&item| key(item));
+            return true;
+        }
+        let len = items.len();
+        let mut from = std::mem::take(items);
+        let mut into = Vec::with_capacity(len);
+        let mut sorted = true;
+        let mut run = 1;
+        'passes: while run < len {
+            into.clear();
+            for start in (0..len).step_by(2 * run) {
+                let (mid, end) = ((start + run).min(len), (start + 2 * run).min(len));
+                let (mut a, mut b) = (start, mid);
+                while a < mid || b < end {
+                    if self.cancelled_before_step() {
+                        sorted = false;
+                        break 'passes;
+                    }
+                    if b == end || (a < mid && key(from[a]) <= key(from[b])) {
+                        into.push(from[a]);
+                        a += 1;
+                    } else {
+                        into.push(from[b]);
+                        b += 1;
+                    }
+                }
+            }
+            std::mem::swap(&mut from, &mut into);
+            run *= 2;
+        }
+        *items = from;
+        sorted
+    }
+
     /// The worker's chain on its scratch model: each short pool's repack in
     /// pool order, then placement with growth for the pairs, with no copy
     /// bound; then the pairs' seats become held room, since their texels
@@ -198,8 +257,10 @@ impl LightmapPoolModel {
 
 /// The counted cancel interval: planner work units between one cancel check
 /// and the next. A unit is a rect-overlap test, free-space probe, grid index
-/// entry or occupancy word, or candidate row of the copy order, or a shelf or
-/// span the shelf allocator examines.
+/// entry, occupancy word, block measured or target layer queued, or candidate
+/// row of the copy order; a shelf or span the shelf allocator examines; or a
+/// step of a walk outside both, an item a demand filter reads or an index a
+/// pack's sort places.
 #[cfg(test)]
 pub(super) mod cancel_interval {
     use std::cell::Cell;
@@ -212,6 +273,8 @@ pub(super) mod cancel_interval {
         static TRIP_AT: Cell<Option<u64>> = const { Cell::new(None) };
         /// Units when the flag was tripped.
         static TRIPPED: Cell<u64> = const { Cell::new(0) };
+        /// Steps of walks outside the copy order and the shelf allocator.
+        static STEPS: Cell<u64> = const { Cell::new(0) };
     }
 
     fn units() -> u64 {
@@ -221,6 +284,12 @@ pub(super) mod cancel_interval {
             + index
             + rows
             + postretro_level_format::lightmap_pool::work_counters::read()
+            + STEPS.with(Cell::get)
+    }
+
+    /// One step of a walk outside the copy order and the shelf allocator.
+    pub(in super::super) fn count_step() {
+        STEPS.with(|steps| steps.set(steps.get() + 1));
     }
 
     pub(in super::super) fn check(cancel: &AtomicBool) {
@@ -256,5 +325,10 @@ pub(super) mod cancel_interval {
     /// Units since the flag was tripped.
     pub(in super::super) fn after_trip() -> u64 {
         units() - TRIPPED.with(Cell::get)
+    }
+
+    /// Units since the last check.
+    pub(in super::super) fn since_last() -> u64 {
+        units() - UNITS.with(Cell::get).0
     }
 }

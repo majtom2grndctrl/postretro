@@ -110,8 +110,14 @@ impl LightmapPoolModel {
     /// Hold `slot`, already allocated in `kind`'s pool, for `item`.
     pub(super) fn reserve(&mut self, kind: PoolKind, item: u32, slot: Slot) {
         self.touch(kind.block_of(item));
+        let tried = self.pools[kind].roomless.tried_stamp(item);
         self.pools[kind].hold_room(item, slot);
-        self.journal.push(JournalOp::Reserve { kind, item, slot });
+        self.journal.push(JournalOp::Reserve {
+            kind,
+            item,
+            slot,
+            tried,
+        });
     }
 
     /// Turn `item`'s reserved room into its placement, leaving the allocator
@@ -148,11 +154,18 @@ impl LightmapPoolModel {
             .push(JournalOp::ReturnRoom { kind, item, slot });
     }
 
-    pub(super) fn return_all_room(&mut self, kind: PoolKind) {
+    /// Give back every item's reserved room in `kind`'s pool. False when a
+    /// dropped request's worker stopped part-way, the room part-returned:
+    /// that scratch model is never landed.
+    pub(super) fn return_all_room(&mut self, kind: PoolKind) -> bool {
         for index in 0..self.pools[kind].items().len() {
+            if self.cancelled_before_step() {
+                return false;
+            }
             let item = self.pools[kind].items()[index];
             self.return_item_room(kind, item);
         }
+        true
     }
 
     /// Reserve what room `kind`'s pool has free, moving nothing and evicting
@@ -162,22 +175,39 @@ impl LightmapPoolModel {
     /// evicts, repacks or grows. Walks every item: it runs after a growth,
     /// and as the reference the changed drain's bounded pass
     /// ([`hold_room_for_changed`](Self::hold_room_for_changed)) is held to.
+    ///
+    /// On the worker, after a growth, a dropped request stops at its next
+    /// check, an item at a time through the filter, the sort and the
+    /// reservations. What it reserved stays in the scratch model, which is
+    /// never landed.
     pub(super) fn hold_room_for_demand(&mut self, kind: PoolKind) {
         let mut pending = std::mem::take(&mut self.scratch.unseated);
         pending.clear();
+        super::demand_pass::count_demand_work(0, self.pools[kind].items().len());
+        let mut filtered = true;
         let pool = &self.pools[kind];
-        super::demand_pass::count_demand_work(0, pool.items().len());
-        pending.extend(pool.items().iter().copied().filter(|&item| {
-            self.is_never_refused(kind.block_of(item))
+        for &item in pool.items() {
+            if self.cancelled_before_step() {
+                filtered = false;
+                break;
+            }
+            if self.is_never_refused(kind.block_of(item))
                 && pool.slot(item).is_none()
                 && pool.room.slot(item).is_none()
-        }));
-        self.sort_tallest_first(kind, &mut pending);
-        for &item in &pending {
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(item);
-            if let Some(slot) = pool.allocate_in_layers(width, height) {
-                self.reserve(kind, item, slot);
+            {
+                pending.push(item);
+            }
+        }
+        if filtered && self.sort_tallest_first_checked(kind, &mut pending) {
+            for &item in &pending {
+                if self.cancelled_before_step() {
+                    break;
+                }
+                let pool = &mut self.pools[kind];
+                let (width, height) = pool.alloc_extent(item);
+                if let Some(slot) = pool.allocate_in_layers(width, height) {
+                    self.reserve(kind, item, slot);
+                }
             }
         }
         self.scratch.unseated = pending;
@@ -185,18 +215,37 @@ impl LightmapPoolModel {
 
     /// Mandatory and visible targets' items in `kind`'s pool, neither placed
     /// nor among this drain's pairs: a repack seats them in reserved room.
-    pub(super) fn collect_waiting(&self, kind: PoolKind, waiting: &mut Vec<u32>) {
+    /// False, `waiting` part-filled, when a dropped request's worker stopped
+    /// part-way.
+    pub(super) fn collect_waiting(&self, kind: PoolKind, waiting: &mut Vec<u32>) -> bool {
         waiting.clear();
         let pool = &self.pools[kind];
-        waiting.extend(pool.items().iter().copied().filter(|&item| {
+        for &item in pool.items() {
+            if self.cancelled_before_step() {
+                return false;
+            }
             let block = kind.block_of(item);
-            self.is_never_refused(block) && pool.slot(item).is_none() && !self.is_pair(block)
-        }));
+            if self.is_never_refused(block) && pool.slot(item).is_none() && !self.is_pair(block) {
+                waiting.push(item);
+            }
+        }
+        true
     }
 
     pub(super) fn sort_tallest_first(&self, kind: PoolKind, items: &mut [u32]) {
         let pool = &self.pools[kind];
         items.sort_unstable_by_key(|&item| packing_order_key(item, pool.alloc_extent(item)));
+    }
+
+    /// [`sort_tallest_first`](Self::sort_tallest_first) through
+    /// [`sort_checked`](Self::sort_checked): the same order, a cancel check
+    /// before each item placed on a worker. False when the request was
+    /// dropped part-way.
+    pub(super) fn sort_tallest_first_checked(&self, kind: PoolKind, items: &mut Vec<u32>) -> bool {
+        let pool = &self.pools[kind];
+        self.sort_checked(items, |item| {
+            packing_order_key(item, pool.alloc_extent(item))
+        })
     }
 
     pub(super) fn spend_compaction(&mut self, kind: PoolKind) {

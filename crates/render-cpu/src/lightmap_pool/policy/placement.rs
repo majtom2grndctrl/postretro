@@ -161,9 +161,14 @@ impl LightmapPoolModel {
         #[cfg(test)]
         if self.whole_reset {
             // The reference takes the reopen log at the same barrier. Like
-            // its gate, the log is not restored on abort.
+            // the device-limit gate, the log is not restored on abort.
             use super::demand_pass::ReopenEntry;
             let taken = self.reopen_log.replace(Vec::new());
+            debug_assert!(
+                matches!(taken.last(), None | Some(ReopenEntry::Mark)),
+                "a reopen log at a drain's start ends with a mark: {:?}",
+                taken.last()
+            );
             let marked = taken.last() == Some(&ReopenEntry::Mark);
             self.forget_residency_whole();
             self.reopen_at_reset(marked);

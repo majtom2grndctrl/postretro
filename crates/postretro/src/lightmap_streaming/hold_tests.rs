@@ -165,9 +165,9 @@ fn a_waiter_rides_the_first_batch_after_the_hold_uncharged() {
     );
 }
 
-// AC 35 (P17): with no hold out, admission matches today's. During a hold the
-// level's lightmap pairs are not offered, and every other item is admitted
-// as it would be were they absent from the offer.
+// AC 35 (P17): with no hold out, the hold changes no admission. During a
+// hold the level's lightmap pairs are not offered, and every other item is
+// admitted as it would be were they absent from the offer.
 #[test]
 fn a_hold_withholds_its_pairs_and_admits_every_other_item_as_without_them() {
     let sh: Vec<DrainItem> = (10..14)
@@ -305,6 +305,111 @@ fn a_deferred_pair_whose_target_left_while_its_batch_was_out_is_released() {
             "held {held}: {batch:?}"
         );
     }
+}
+
+// A refused band pair whose block left its targets while its batch was out
+// is released, as a deferred one is. Filed, it would sit Refused and indexed
+// with no target, counted refused for the rest of the level, since no
+// retarget would take it out.
+#[test]
+fn a_refused_pair_whose_target_left_while_its_batch_was_out_is_released() {
+    let mut rig = Rig::corridor(None);
+    let batch = rig.portal(0, &[]).unwrap();
+    rig.install_all(&batch, headroom(1));
+    rig.complete_all();
+    // The mandatory pairs install, then block 3 is read into the band room.
+    for _ in 0..2 {
+        let batch = rig.portal(0, &[]).unwrap();
+        rig.install_all(&batch, headroom(1));
+        rig.complete_all();
+    }
+    let batch = rig.portal(0, &[]).unwrap();
+    assert_eq!(blocks_of(&batch), vec![3]);
+    // Camera 6 untargets 0 to 4 while the batch is out.
+    assert!(rig.portal(6, &[]).is_none(), "the batch is outstanding");
+    assert_eq!(rig.controller.target(3), None);
+    let before = rig.controller.counters();
+    rig.controller
+        .apply_outcome(LightmapDrainOutcome {
+            refused: vec![refusal(3)],
+            pool: headroom(1),
+            ..LightmapDrainOutcome::default()
+        })
+        .unwrap();
+    assert_eq!(rig.controller.phase(3), BlockPhase::Absent, "released");
+    assert_eq!(rig.controller.refused_blocks, 0, "no refusal filed");
+    let counters = rig.controller.counters();
+    assert_eq!(
+        (
+            counters.refusals - before.refusals,
+            counters.departed_reads - before.departed_reads
+        ),
+        (0, 1),
+        "released, not refused"
+    );
+}
+
+// A refused band pair whose block became mandatory while its batch was out
+// is not filed Refused: the renderer turned away a band target that no
+// longer stands. It counts as a deferral. The renderer dropped its payload,
+// so it is read again; the next batch carries its new target, and the batch
+// after the read offers the pair.
+#[test]
+fn a_refused_pair_promoted_out_of_the_band_while_its_batch_was_out_is_read_again() {
+    let mut rig = Rig::corridor(None);
+    let batch = rig.portal(0, &[]).unwrap();
+    rig.install_all(&batch, headroom(1));
+    rig.complete_all();
+    // The mandatory pairs install, then block 3 is read into the band room.
+    for _ in 0..2 {
+        let batch = rig.portal(0, &[]).unwrap();
+        rig.install_all(&batch, headroom(1));
+        rig.complete_all();
+    }
+    let batch = rig.portal(0, &[]).unwrap();
+    assert_eq!(blocks_of(&batch), vec![3]);
+    // Camera 1 makes block 3 mandatory while the batch is out.
+    assert!(rig.portal(1, &[]).is_none(), "the batch is outstanding");
+    let promoted = rig.controller.target(3).expect("block 3 is targeted");
+    assert_eq!(promoted.class, LightmapBlockClass::Mandatory);
+    let before = rig.controller.counters();
+    rig.controller
+        .apply_outcome(LightmapDrainOutcome {
+            refused: vec![refusal(3)],
+            pool: headroom(1),
+            ..LightmapDrainOutcome::default()
+        })
+        .unwrap();
+    assert_eq!(
+        rig.controller.phase(3),
+        BlockPhase::Absent,
+        "to be read again"
+    );
+    assert_eq!(rig.controller.refused_blocks, 0, "no refusal filed");
+    let counters = rig.controller.counters();
+    assert_eq!(
+        (
+            counters.refusals - before.refusals,
+            counters.deferrals - before.deferrals,
+            counters.departed_reads - before.departed_reads
+        ),
+        (0, 1, 0),
+        "a deferral, not a refusal"
+    );
+
+    let batch = rig.portal(1, &[]).unwrap();
+    assert!(
+        batch.target_set.contains(&promoted),
+        "the next batch carries the new target: {batch:?}"
+    );
+    assert!(rig.requested_blocks().contains(&3), "block 3 is read again");
+    rig.install_all(&batch, headroom(1));
+    rig.complete_all();
+    let batch = rig.portal(1, &[]).unwrap();
+    assert!(
+        blocks_of(&batch).contains(&3),
+        "the pair is offered at its new target: {batch:?}"
+    );
 }
 
 // AC 8 (P2): a drawn pair that waits on a hold counts in the hold's bucket

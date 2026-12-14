@@ -14,7 +14,9 @@ pub(crate) struct LightmapResidencyCounters {
     pub(crate) reads_requested: u64,
     pub(crate) installs: u64,
     pub(crate) refusals: u64,
-    /// Pairs the renderer handed back unplaced: counted transient misses.
+    /// Pairs the renderer handed back unplaced, and band refusals of blocks
+    /// promoted out of the band while their batch was out, which are read
+    /// again: counted transient misses.
     pub(crate) deferrals: u64,
     /// Pairs a held outcome handed back: each waits the hold out and rides
     /// the next batch after it uncharged. Not in `deferrals`.

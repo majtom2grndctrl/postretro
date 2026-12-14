@@ -2,8 +2,8 @@
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 //
 // Every `next_victim` call in every suite also asks the rebuilt list and
-// asserts the two agree, so the heap is held to today's order over the
-// proptest, hallway, scale and capped histories alike.
+// asserts the two agree, so the heap is held to the rebuilt list's order over
+// the proptest, hallway, scale and capped histories alike.
 
 use postretro_level_loader::LightmapTarget;
 

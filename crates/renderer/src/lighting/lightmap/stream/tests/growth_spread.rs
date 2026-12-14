@@ -1,9 +1,9 @@
-// GPU proofs of a growth spread across drains: the generation built on the upload thread, live layers copied a bounded slice a drain, every layer written before the swap, generations dropped off the frame thread, and a reset during growth.
+// GPU proofs of a growth spread across drains: the generation built on the upload thread, live layers copied a bounded slice a drain, every layer written before the swap, generations dropped off the frame thread, and a reset during growth, the pool's next creation waiting for a dropped one still out.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
 use postretro_render_cpu::lightmap_pool::GROWTH_LAYERS_PER_DRAIN;
 
-use super::super::growth::GenerationEvent;
+use super::super::growth::{CreationHold, GenerationEvent};
 use super::*;
 use crate::render::UploadThread;
 
@@ -180,8 +180,7 @@ fn a_retired_generation_drops_before_the_next_creation_and_never_past_two() {
     let Some(mut stream) = Stream::new(test, &[(WIDE, 1100); 8], 1) else {
         return;
     };
-    let thread = UploadThread::spawn(stream.ctx.device.clone(), stream.ctx.queue.clone()).unwrap();
-    stream.state.attach_uploads(thread.submitter().unwrap());
+    let thread = spawn_attached(&mut stream);
     stream.drain(stream.reset(vec![mandatory(0)], vec![stream.prepared(0)]));
     ask_for_growth(&mut stream, 1);
     stream.drain_out_hold();
@@ -264,9 +263,11 @@ fn a_retired_generation_drops_before_the_next_creation_and_never_past_two() {
 }
 
 // AC 47 (P27), AC 48 (P26): a from-empty reset during a growth, before its
-// swap, drops the generation whole on the upload thread, whether it has come
-// back or is still on its way. The pool's layers return to the live
-// generation's, and no placement or entry addresses a layer past them.
+// swap, drops the generation whole, off the frame thread. One that has come
+// back drops on the upload thread; one whose creation is still queued is
+// never built. The pool's layers return to the live generation's, and no
+// placement or entry addresses a layer past them. The queued case is ordered
+// by a handshake on an upload thread the test parks.
 #[test]
 fn a_reset_during_a_growth_drops_the_generation_off_the_frame_thread() {
     for arrived in [false, true] {
@@ -274,6 +275,8 @@ fn a_reset_during_a_growth_drops_the_generation_off_the_frame_thread() {
         let Some(mut stream) = full_pool(test, 4) else {
             return;
         };
+        let thread = spawn_attached(&mut stream);
+        let release = (!arrived).then(|| park_upload_thread(&thread));
         ask_for_growth(&mut stream, 4);
         if arrived {
             stream.state.settle_plan();
@@ -291,26 +294,18 @@ fn a_reset_during_a_growth_drops_the_generation_off_the_frame_thread() {
         assert!(!outcome.held && outcome.pool.lightmap.layers == 4);
         assert_eq!(stream.state.model().pool(PoolKind::Lightmap).layers(), 4);
         assert_eq!(stream.state.counters().growing_pool_bytes.total(), 0);
+        if let Some(release) = release {
+            release
+                .send(())
+                .expect("the parked job waits for its release");
+        }
         stream.state.settle_plan();
-        let events = ledger_events(&stream);
-        assert_eq!(
-            events,
-            [
-                (
-                    PoolKind::Lightmap,
-                    GenerationEvent::Created {
-                        on_upload_thread: true
-                    }
-                ),
-                (
-                    PoolKind::Lightmap,
-                    GenerationEvent::Dropped {
-                        on_upload_thread: true
-                    }
-                ),
-            ],
-            "arrived {arrived}"
-        );
+        let expected = if arrived {
+            vec![(PoolKind::Lightmap, CREATED), (PoolKind::Lightmap, DROPPED)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(ledger_events(&stream), expected, "arrived {arrived}");
         for block in [5, 6] {
             let placement = stream.state.model().placement(block).unwrap();
             assert!(placement.layer < 4, "block {block} at {placement:?}");
@@ -320,6 +315,18 @@ fn a_reset_during_a_growth_drops_the_generation_off_the_frame_thread() {
         }
         stream.assert_samples_own_texels();
     }
+}
+
+/// An upload thread the test owns, attached as `stream`'s: its growth
+/// builds and drops there.
+pub(super) fn spawn_attached(stream: &mut Stream) -> UploadThread {
+    let thread = UploadThread::spawn(stream.ctx.device.clone(), stream.ctx.queue.clone())
+        .expect("an upload thread spawns on the test device");
+    let submitter = thread
+        .submitter()
+        .expect("a thread just spawned takes jobs");
+    stream.state.attach_uploads(submitter);
+    thread
 }
 
 /// Park `thread` on a job that waits for the returned sender: the in-play
@@ -341,7 +348,7 @@ fn park_upload_thread(thread: &UploadThread) -> std::sync::mpsc::Sender<()> {
 
 /// Wait until every job queued on `thread` so far has run, the in-play
 /// lane's included: a handshake, never a clock.
-fn flush_upload_thread(thread: &UploadThread) {
+pub(super) fn flush_upload_thread(thread: &UploadThread) {
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     thread.submit_then(
         |_: &crate::render::UploadContext| Ok(()),
@@ -372,25 +379,11 @@ const DROPPED: GenerationEvent = GenerationEvent::Dropped {
     on_upload_thread: true,
 };
 
-// AC 46 (P28): a creation a reset dropped while still queued drops what it
-// built in its own job, on the upload thread, so the pool's next creation,
-// queued behind it, never runs beside it: never more than two generations.
-// Ordered by a handshake on an upload thread the test parks, with the old
-// creation and then the new one queued behind the park.
-#[test]
-fn a_dropped_creation_still_queued_drops_in_its_job_before_the_next_runs() {
-    let test = "a_dropped_creation_still_queued_drops_in_its_job_before_the_next_runs";
-    let Some(mut stream) = full_pool(test, 4) else {
-        return;
-    };
-    let thread = UploadThread::spawn(stream.ctx.device.clone(), stream.ctx.queue.clone()).unwrap();
-    stream.state.attach_uploads(thread.submitter().unwrap());
-    let release = park_upload_thread(&thread);
-    ask_for_growth(&mut stream, 4);
-
-    // The reset drops the growth with its creation still queued.
+/// A from-empty reset of `stream`'s full pool of `live` blocks, spread out:
+/// it drops the growth in flight.
+fn reset_dropping_the_growth(stream: &mut Stream, live: u32) {
     stream.generation += 1;
-    let blocks: Vec<u32> = (0..4).collect();
+    let blocks: Vec<u32> = (0..live).collect();
     let outcome = stream.drain(stream.reset(
         blocks.iter().map(|&block| mandatory(block)).collect(),
         blocks.iter().map(|&block| stream.prepared(block)).collect(),
@@ -400,28 +393,94 @@ fn a_dropped_creation_still_queued_drops_in_its_job_before_the_next_runs() {
     while stream.state.model().reset_spreading() {
         stream.drain(stream.delta(vec![], vec![], vec![]));
     }
-    // The next growth: its creation queues behind the dropped one.
+}
+
+/// The next growth after the dropped one runs to its swap, and its pair
+/// seats; then every generation event is in, and never more than two
+/// generations were alive. Returns the lightmap pool's events.
+fn land_the_next_growth(stream: &mut Stream, live: u32) -> Vec<GenerationEvent> {
+    stream.drain_out_hold();
+    assert_eq!(stream.drain(stream.waiters(&[live])).installed, vec![live]);
+    stream.assert_samples_own_texels();
+    stream.state.settle_plan();
+    let ledger = stream.state.growth.ledger.lock().unwrap();
+    let alive = ledger.alive_after_each(PoolKind::Lightmap);
+    assert!(alive.iter().all(|&count| count <= 2), "{alive:?}");
+    drop(ledger);
+    lightmap_events(&stream.state.growth.ledger)
+}
+
+// AC 46 (P28): a creation a reset dropped while still queued builds nothing,
+// and the pool's next growth sends no creation until its reply is in: never
+// more than two generations. Ordered by a handshake on an upload thread the
+// test parks, with the dropped creation queued behind the park.
+#[test]
+fn a_creation_dropped_while_queued_builds_nothing_and_the_next_waits_for_it() {
+    let test = "a_creation_dropped_while_queued_builds_nothing_and_the_next_waits_for_it";
+    let Some(mut stream) = full_pool(test, 4) else {
+        return;
+    };
+    let thread = spawn_attached(&mut stream);
+    let release = park_upload_thread(&thread);
     ask_for_growth(&mut stream, 4);
+    reset_dropping_the_growth(&mut stream, 4);
+    ask_for_growth(&mut stream, 4);
+    assert!(stream.drain(stream.delta(vec![], vec![], vec![])).held);
     assert!(
         lightmap_events(&stream.state.growth.ledger).is_empty(),
         "both wait"
     );
-    release.send(()).unwrap();
-    stream.drain_out_hold();
-    assert_eq!(stream.drain(stream.waiters(&[4])).installed, vec![4]);
-    stream.assert_samples_own_texels();
-    stream.state.settle_plan();
+    release
+        .send(())
+        .expect("the parked job waits for its release");
 
-    let events = lightmap_events(&stream.state.growth.ledger);
+    let events = land_the_next_growth(&mut stream, 4);
+    assert_eq!(events.first(), Some(&CREATED), "{events:?}");
+    assert_eq!(
+        events.iter().filter(|&&event| event == CREATED).count(),
+        1,
+        "the dropped creation built nothing: {events:?}"
+    );
+}
+
+// AC 46 (P28): a creation already past its last cancel check when a reset
+// drops its growth builds its generation and replies. The pool's next growth
+// sends no creation until that reply is in and the built generation's drop is
+// queued ahead of it on the in-play lane: never the live, the dropped and a
+// new generation at once. Ordered by a handshake that holds the creation job
+// past its cancel check.
+#[test]
+fn a_creation_past_its_cancel_check_drops_before_the_next_creation() {
+    let test = "a_creation_past_its_cancel_check_drops_before_the_next_creation";
+    let Some(mut stream) = full_pool(test, 4) else {
+        return;
+    };
+    let (hold, reached, release) = CreationHold::new();
+    stream.state.growth.hold_next_creation = Some(hold);
+    ask_for_growth(&mut stream, 4);
+    reached
+        .recv()
+        .expect("the creation job reaches its hold, past its cancel check");
+    assert_eq!(lightmap_events(&stream.state.growth.ledger), [CREATED]);
+
+    // The reset drops the growth while its job holds what it built.
+    reset_dropping_the_growth(&mut stream, 4);
+    ask_for_growth(&mut stream, 4);
+    for _ in 0..2 {
+        let outcome = stream.drain(stream.delta(vec![], vec![], vec![]));
+        assert!(outcome.held, "the next growth waits for the dropped reply");
+    }
+    assert_eq!(
+        lightmap_events(&stream.state.growth.ledger),
+        [CREATED],
+        "no creation while the dropped one is out"
+    );
+    release
+        .send(())
+        .expect("the held creation job waits for its release");
+
+    let events = land_the_next_growth(&mut stream, 4);
     assert_eq!(events[..3], [CREATED, DROPPED, CREATED], "{events:?}");
-    let alive = stream
-        .state
-        .growth
-        .ledger
-        .lock()
-        .unwrap()
-        .alive_after_each(PoolKind::Lightmap);
-    assert!(alive.iter().all(|&count| count <= 2), "{alive:?}");
 }
 
 // AC 47 (P27), AC 45: the level ending drops each generation off the frame
@@ -434,9 +493,7 @@ fn a_level_ending_drops_its_generations_on_the_upload_thread() {
         let Some(mut stream) = full_pool(test, 4) else {
             return;
         };
-        let thread =
-            UploadThread::spawn(stream.ctx.device.clone(), stream.ctx.queue.clone()).unwrap();
-        stream.state.attach_uploads(thread.submitter().unwrap());
+        let thread = spawn_attached(&mut stream);
         ask_for_growth(&mut stream, 4);
         if retiring {
             let swap = stream

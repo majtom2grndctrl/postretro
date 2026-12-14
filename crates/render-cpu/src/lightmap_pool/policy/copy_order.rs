@@ -266,13 +266,15 @@ struct Order<'a> {
 
 impl Order<'_> {
     /// Whether the request this order plans for was dropped. Checked at each
-    /// index layer emptied and block entered as the order begins, each layer
-    /// ranked and occupant it weighs, each landing turn and block queued, each
-    /// layer a park probes and candidate row it searches, each layer cleared,
-    /// each hop undone, and each block moved off the spare; so a dropped order
-    /// stops within a slice of work that does not grow with the pool. A
-    /// stopped order undoes nothing: it is discarded, and the next begins
-    /// from the input.
+    /// block measured, index layer emptied, block entered and target layer
+    /// queued as the order begins, each layer ranked and occupant it weighs,
+    /// each landing turn and block queued, each layer a park probes and
+    /// candidate row it searches, each layer cleared, each hop undone, each
+    /// block moved off the spare, and once more as the order ends; so a
+    /// dropped order stops within a slice of work that does not grow with the
+    /// pool, and a flag raised before the order ends finds none. A stopped
+    /// order undoes nothing: it is discarded, and the next begins from the
+    /// input.
     fn stop(&mut self) -> bool {
         let Some(cancel) = self.input.cancel else {
             return false;
@@ -284,52 +286,71 @@ impl Order<'_> {
     }
 
     /// Set the layout up from the input. False when the request was dropped
-    /// part-way: the index empties a layer at a time and the blocks enter
-    /// one at a time, a check before each.
+    /// part-way: the blocks are measured one at a time, the index and the
+    /// per-layer state empty a layer at a time, and the blocks enter one at a
+    /// time, a check before each. Nothing before the first check walks the
+    /// input or the layers.
     fn begin(&mut self, build_order: BuildOrder) -> bool {
-        let CopyOrderInput { moves, layers, .. } = self.input;
+        let CopyOrderInput {
+            moves,
+            layers,
+            edge,
+            ..
+        } = self.input;
         let targets = layers as usize;
-        let array_layers = targets + 1;
         let s = &mut *self.s;
         s.at.clear();
-        s.at.extend(moves.iter().map(|m| m.src));
-        s.occupants.iter_mut().for_each(Vec::clear);
-        s.occupants
-            .resize_with(array_layers.max(s.occupants.len()), Vec::new);
-        s.used.clear();
-        s.used.resize(array_layers, 0);
-        s.open.clear();
-        s.open.resize(array_layers, true);
-        s.by_target.iter_mut().for_each(Vec::clear);
-        s.by_target
-            .resize_with(targets.max(s.by_target.len()), Vec::new);
-        s.homes.clear();
-        s.homes.resize(targets, u32::MAX);
-        s.hops.clear();
-        s.grid.reset(moves, layers, self.input.edge);
-        s.landing_on = None;
         s.waiting.clear();
-        s.waiting.resize(moves.len(), false);
         s.in_the_way.clear();
-        s.in_the_way.resize(moves.len(), 0);
-        s.next_to_land.clear();
         s.occupant_at.clear();
-        s.occupant_at.resize(moves.len(), u32::MAX);
+        s.used.clear();
+        s.open.clear();
+        s.homes.clear();
+        s.hops.clear();
+        s.todo.clear();
+        s.next_to_land.clear();
+        s.landing_on = None;
+        s.grid.start_reset(edge);
+        for m in moves {
+            if self.stop() {
+                return false;
+            }
+            let s = &mut *self.s;
+            s.grid.measure(m);
+            s.at.push(m.src);
+            s.waiting.push(false);
+            s.in_the_way.push(0);
+            s.occupant_at.push(u32::MAX);
+        }
+        self.s.grid.size(edge);
         for layer in 0..=layers {
             if self.stop() {
                 return false;
             }
-            self.s.grid.clear_cells(layer);
+            let s = &mut *self.s;
+            match s.occupants.get_mut(layer as usize) {
+                Some(occupants) => occupants.clear(),
+                None => s.occupants.push(Vec::new()),
+            }
+            s.used.push(0);
+            s.open.push(true);
+            s.grid.clear_cells(layer);
             if self.stop() {
                 return false;
             }
             self.s.grid.clear_rows(layer);
         }
-        for target in 0..layers {
+        for target in 0..targets {
             if self.stop() {
                 return false;
             }
-            self.s.grid.clear_targets(target);
+            let s = &mut *self.s;
+            match s.by_target.get_mut(target) {
+                Some(blocks) => blocks.clear(),
+                None => s.by_target.push(Vec::new()),
+            }
+            s.homes.push(u32::MAX);
+            s.grid.clear_targets(target as u32);
         }
         for (block, m) in moves.iter().enumerate() {
             if self.stop() {
@@ -346,17 +367,24 @@ impl Order<'_> {
             s.by_target[m.dst.layer as usize].push(block as u32);
             s.grid.add_target(block as u32, m);
         }
-        let s = &mut *self.s;
         debug_assert!(
-            s.occupants[targets].is_empty(),
+            self.s.occupants[targets].is_empty(),
             "the spare starts empty: {} blocks sit there",
-            s.occupants[targets].len()
+            self.s.occupants[targets].len()
         );
-        s.todo.clear();
-        s.todo
-            .extend((0..targets as u32).filter(|&target| !s.by_target[target as usize].is_empty()));
-        if build_order == BuildOrder::ShortestFirst {
-            s.todo.reverse();
+        for at in 0..layers {
+            if self.stop() {
+                return false;
+            }
+            #[cfg(test)]
+            count_work(2);
+            let target = match build_order {
+                BuildOrder::TallestFirst => at,
+                BuildOrder::ShortestFirst => layers - 1 - at,
+            };
+            if !self.s.by_target[target as usize].is_empty() {
+                self.s.todo.push(target);
+            }
         }
         true
     }

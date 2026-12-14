@@ -8,13 +8,12 @@
 // pool, and nothing writes one while the level holds. The worker copies the
 // pools into a scratch model, runs the in-drain planner's chain there (each
 // short pool's repack in pool order, then placement with growth, with no copy
-// bound), turns
-// the pairs' seats into held room, and returns the scratch pools with the
-// chain's plan. The first drain after the result is offered swaps those pools
-// in, adopts the chain's touched blocks, and finishes as the chain's own drain
-// would have: evictions, table writes, held room, copies (spread past the
-// bound) and growth. The pairs ride the first batch after the hold as waiters
-// and seat in the held room.
+// bound), turns the pairs' seats into held room, and returns the scratch pools
+// with the chain's plan. The first drain after the result is offered swaps
+// those pools in, adopts the chain's touched blocks, and finishes as the
+// chain's own drain would have: evictions, table writes, held room, copies
+// (spread past the bound) and growth. The pairs ride the first batch after the
+// hold as waiters and seat in the held room.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -233,7 +232,12 @@ impl LightmapPoolModel {
         if !self.plan_state.off_thread {
             // The in-drain mark (`demand_pass`) logged no flips: the worker's
             // backward walk cannot rebuild its demand. The drains it marked
-            // already reopened inline.
+            // already reopened inline. Dropping it drops the reset barrier's
+            // reopen with it: a from-empty reset before the next changed
+            // drain reopens nothing, and a compaction left spent stays spent
+            // until a changed drain's latched reopen packs the new demand.
+            // The renderer switches at load, before its first drain, with
+            // the log empty; tests may switch mid-history.
             self.reopen_log.replace(Vec::new());
         }
         self.plan_state.off_thread = true;

@@ -82,7 +82,7 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         // A growing lightmap pool's layers no slice copies, zeroed by an
         // upload-thread job through its metered writer, a bounded count a
         // drain, before the generation is offered to the frame thread.
-        ("lighting/lightmap/stream/growth.rs", "", "zero_layers")
+        ("lighting/lightmap/stream/textures.rs", "PoolTextures", "zero_layers")
             if site.receiver == Receiver::Named(QUEUE_WRITES.into())
                 && site.method == "write_texture" =>
         {

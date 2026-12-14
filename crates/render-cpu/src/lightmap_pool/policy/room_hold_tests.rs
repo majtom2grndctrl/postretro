@@ -398,3 +398,30 @@ fn an_undone_seat_returns_a_tried_item_to_the_tried_queue_with_its_stamp() {
     assert!(h.model.is_resident(2), "the victim is back");
     assert_roomless_exact(&h.model);
 }
+
+// The same for room held: the bounded pass reads a tried candidate's stamp
+// before the room it finds is held, so the hold's undo returns it there too.
+// Block 1 found no room; band block 2 leaves, its free makes block 1 due,
+// the changed drain holds 2's place as block 1's room, and the drain fails.
+#[test]
+fn an_undone_room_hold_returns_a_tried_item_to_the_tried_queue_with_its_stamp() {
+    let mut h = Harness::new(&[(EDGE, 32), (EDGE, 32), (EDGE, 32)], 1);
+    h.drain(&[mandatory(0), band(2, 3)], &[], &[0, 2]);
+    h.drain(&[mandatory(1)], &[], &[]);
+    let tried = h.model.pools[POOL].roomless.queue_of(item(1));
+    assert!(
+        matches!(tried, Some((true, _))),
+        "block 1 found no room: {tried:?}"
+    );
+
+    let plan = h.model.plan_drain(request(&[], &[2], &[]));
+    assert_eq!(reserved(plan), vec![1], "block 1 holds the room block 2 left");
+    h.model.abort_drain();
+    assert_eq!(
+        h.model.pools[POOL].roomless.queue_of(item(1)),
+        tried,
+        "back where it waited, stamped as it was"
+    );
+    assert!(h.model.is_resident(2), "block 2 is back");
+    assert_roomless_exact(&h.model);
+}

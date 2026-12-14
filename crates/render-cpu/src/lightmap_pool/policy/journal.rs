@@ -50,10 +50,12 @@ pub(super) enum JournalOp {
         kind: PoolKind,
         previous_layers: u32,
     },
+    /// `tried`, as for `Place`.
     Reserve {
         kind: PoolKind,
         item: u32,
         slot: Slot,
+        tried: Option<u64>,
     },
     ReturnRoom {
         kind: PoolKind,
@@ -414,9 +416,18 @@ impl LightmapPoolModel {
                 self.retiring[kind] = false;
                 self.plan.pools[kind].growth = None;
             }
-            JournalOp::Reserve { kind, item, slot } => {
+            JournalOp::Reserve {
+                kind,
+                item,
+                slot,
+                tried,
+            } => {
                 let pool = &mut self.pools[kind];
                 pool.take_room(item);
+                // Back to the tried queue, as a place's undo does.
+                if let Some(stamp) = tried {
+                    pool.roomless.restore_tried(item, stamp);
+                }
                 pool.free_slot(slot);
             }
             JournalOp::ReturnRoom { kind, item, slot } => {

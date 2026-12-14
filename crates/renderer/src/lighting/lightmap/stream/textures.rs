@@ -1,6 +1,6 @@
-// One streamed pool's textures, its generations, and block moves: each pool
-// grows and retires alone, and a retiring generation stays until its submitted
-// work is done, then drops on the upload thread.
+// One streamed pool's textures, its generations, block moves and layer
+// zeroing: each pool grows and retires alone, and a retiring generation stays
+// until its submitted work is done, then drops on the upload thread.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use crate::render::{GpuDevice, GpuTexture};
@@ -14,6 +14,7 @@ use super::super::pool::{
     shadowmask_descriptor,
 };
 use crate::render::gpu_create::GpuCreate;
+use crate::render::queue_writes::QueueWrites;
 use crate::render::texture_bytes::texture_resource_bytes;
 
 /// One pool generation's textures, each `array_layers` deep. The last layer is
@@ -127,6 +128,49 @@ impl PoolTextures {
                     depth_or_array_layers: count,
                 },
             );
+        }
+    }
+
+    /// Zero layers `first..first + count` of every texture through the
+    /// upload thread's metered writer: whole layers, so wgpu counts them
+    /// written and the first submission that binds the generation zeroes
+    /// none.
+    pub(super) fn zero_layers(&self, first: u32, count: u32, writes: &dyn QueueWrites) {
+        for texture in self.all() {
+            let size = texture.size();
+            let format = texture.format();
+            let (block_width, block_height) = format.block_dimensions();
+            let block_bytes = format
+                .block_copy_size(None)
+                .expect("a pool format copies whole blocks");
+            let bytes_per_row = size.width.div_ceil(block_width) * block_bytes;
+            let rows = size.height.div_ceil(block_height);
+            let zeros = vec![0u8; bytes_per_row as usize * rows as usize];
+            for layer in first..first + count {
+                writes.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: layer,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &zeros,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bytes_per_row),
+                        rows_per_image: Some(rows),
+                    },
+                    wgpu::Extent3d {
+                        width: size.width,
+                        height: size.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
         }
     }
 

@@ -97,8 +97,7 @@ impl LightmapPoolModel {
         if self.cancelled() {
             return None;
         }
-        self.sort_demand(kind, pending, c);
-        if self.cancelled() {
+        if !self.sort_demand(kind, pending, c) || self.cancelled() {
             return None;
         }
         let mut layout = self.try_layout(kind, RepackScope::WholeDemand, c);
@@ -193,28 +192,46 @@ impl LightmapPoolModel {
         Layout::NoOrder
     }
 
-    fn sort_demand(&self, kind: PoolKind, pending: &[u32], c: &mut CompactionScratch) {
+    /// Split and sort the demand. A dropped request's worker stops at its
+    /// next check, an item at a time through each walk and sort, and gets
+    /// false; the frame thread has no cancel and always gets true.
+    fn sort_demand(&self, kind: PoolKind, pending: &[u32], c: &mut CompactionScratch) -> bool {
         c.keep.clear();
         c.band.clear();
         c.whole.clear();
         for &item in &self.pools[kind].resident {
+            if self.cancelled_before_step() {
+                return false;
+            }
             if self.is_band(kind.block_of(item)) {
                 c.band.push(item);
             } else {
                 c.keep.push(item);
             }
         }
-        c.keep.extend_from_slice(pending);
-        self.collect_waiting(kind, &mut c.waiting);
-        c.whole.extend_from_slice(&c.keep);
-        c.whole.extend_from_slice(&c.waiting);
-        self.sort_tallest_first(kind, &mut c.keep);
-        self.sort_tallest_first(kind, &mut c.waiting);
-        self.sort_tallest_first(kind, &mut c.whole);
-        c.band.sort_unstable_by_key(|&item| {
+        for &item in pending {
+            if self.cancelled_before_step() {
+                return false;
+            }
+            c.keep.push(item);
+        }
+        if !self.collect_waiting(kind, &mut c.waiting) {
+            return false;
+        }
+        for &item in c.keep.iter().chain(&c.waiting) {
+            if self.cancelled_before_step() {
+                return false;
+            }
+            c.whole.push(item);
+        }
+        let band_key = |item: u32| {
             let lead = self.target(kind.block_of(item)).map_or(0, |t| t.lead);
             (lead, item)
-        });
+        };
+        self.sort_tallest_first_checked(kind, &mut c.keep)
+            && self.sort_tallest_first_checked(kind, &mut c.waiting)
+            && self.sort_tallest_first_checked(kind, &mut c.whole)
+            && self.sort_checked(&mut c.band, band_key)
     }
 
     /// Pack `keep`, then `extra` and `band` as far as each fits, on a scratch

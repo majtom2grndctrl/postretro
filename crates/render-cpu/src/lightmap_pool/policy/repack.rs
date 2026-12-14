@@ -64,55 +64,82 @@ impl LightmapPoolModel {
         let mut band = std::mem::take(&mut self.scratch.repack_band);
         let mut waiting = std::mem::take(&mut self.scratch.repack_waiting);
         let mut residents = std::mem::take(&mut self.scratch.repack_residents);
-        keep.clear();
-        band.clear();
-        self.collect_waiting(kind, &mut waiting);
-        residents.clear();
-        residents.extend_from_slice(&self.pools[kind].resident);
-        residents.sort_unstable();
-        for &item in &residents {
-            let layer = self.pools[kind].slot(item).expect("resident").layer;
-            if self.is_band(kind.block_of(item)) {
-                band.push((item, layer + 1));
+        // A dropped request's worker stops at its next check, an item at a
+        // time through every walk and sort below, and reads as no fit: the
+        // rollback stops at its own next check and the scratch model, part
+        // changed, is never landed. The frame thread has no cancel; it runs
+        // the same walks and sorts in the same order.
+        let fits = 'repack: {
+            keep.clear();
+            band.clear();
+            if !self.collect_waiting(kind, &mut waiting) {
+                break 'repack false;
+            }
+            residents.clear();
+            for &item in &self.pools[kind].resident {
+                if self.cancelled_before_step() {
+                    break 'repack false;
+                }
+                residents.push(item);
+            }
+            if !self.sort_checked(&mut residents, |item| item) {
+                break 'repack false;
+            }
+            for &item in &residents {
+                if self.cancelled_before_step() {
+                    break 'repack false;
+                }
+                let layer = self.pools[kind].slot(item).expect("resident").layer;
+                if self.is_band(kind.block_of(item)) {
+                    band.push((item, layer + 1));
+                } else {
+                    keep.push(RepackEntry {
+                        item,
+                        bound: layer + 1,
+                        room: false,
+                    });
+                }
+            }
+            let whole_demand: &[u32] = if scope == RepackScope::WholeDemand {
+                &waiting
             } else {
+                &[]
+            };
+            for &item in pending.iter().chain(whole_demand) {
+                if self.cancelled_before_step() {
+                    break 'repack false;
+                }
                 keep.push(RepackEntry {
                     item,
-                    bound: layer + 1,
-                    room: false,
+                    bound: limit,
+                    room: true,
                 });
             }
-        }
-        let in_room = |&item: &u32| RepackEntry {
-            item,
-            bound: limit,
-            room: true,
-        };
-        keep.extend(pending.iter().map(in_room));
-        if scope == RepackScope::WholeDemand {
-            keep.extend(waiting.iter().map(in_room));
-            waiting.clear();
-        }
-        keep.sort_unstable_by_key(|entry| {
-            let order = packing_order_key(entry.item, self.pools[kind].alloc_extent(entry.item));
-            (entry.bound, order)
-        });
-        self.sort_tallest_first(kind, &mut waiting);
-        band.sort_unstable_by_key(|&(item, _)| {
-            let lead = self.target(kind.block_of(item)).map_or(0, |t| t.lead);
-            (lead, item)
-        });
-
-        self.return_all_room(kind);
-        let mut released = true;
-        for &item in &residents {
-            if self.cancelled() {
-                released = false;
-                break;
+            if scope == RepackScope::WholeDemand {
+                waiting.clear();
             }
-            self.release_item(kind, item, EvictionReason::Pressure);
-        }
-        let fits = released
-            && keep.iter().all(|entry| {
+            let keep_key = |entry: RepackEntry| {
+                let extent = self.pools[kind].alloc_extent(entry.item);
+                (entry.bound, packing_order_key(entry.item, extent))
+            };
+            let band_key = |(item, _): (u32, u32)| {
+                let lead = self.target(kind.block_of(item)).map_or(0, |t| t.lead);
+                (lead, item)
+            };
+            if !self.sort_checked(&mut keep, keep_key)
+                || !self.sort_tallest_first_checked(kind, &mut waiting)
+                || !self.sort_checked(&mut band, band_key)
+                || !self.return_all_room(kind)
+            {
+                break 'repack false;
+            }
+            for &item in &residents {
+                if self.cancelled() {
+                    break 'repack false;
+                }
+                self.release_item(kind, item, EvictionReason::Pressure);
+            }
+            keep.iter().all(|entry| {
                 // A dropped request's worker stops here, an item at a time.
                 if self.cancelled() {
                     return false;
@@ -131,7 +158,8 @@ impl LightmapPoolModel {
                     }
                     None => false,
                 }
-            });
+            })
+        };
         if fits {
             for &item in &waiting {
                 if self.cancelled() {

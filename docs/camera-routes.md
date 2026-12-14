@@ -159,7 +159,7 @@ It then holds one row per held or flown frame. Each row has:
 - `lightmap_post_hold_delta`: on the first frame after a hold, how many lightmap block changes had waited for it to end
 - `lightmap_uncharged_bytes`: bytes of lightmap blocks that waited out a hold and were sent to the pools that frame without counting against the drain cap. They count when they are sent, whether or not they all fit.
 - `lightmap_plan_in_flight`: whether a lightmap rearrangement was still being worked out in the background at the end of that frame. The pools hold still meanwhile.
-- `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many lightmap installs it took from being asked for; 0 on every other frame. It counts installs, not frames, so a frame with no lightmap install adds nothing.
+- `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many lightmap drains it took from being asked for; 0 on every other frame. A drain is one pass in which the engine updates the lightmap pools, held frames included. It counts drains, not frames, so a frame with no lightmap drain adds nothing.
 - how many lightmap blocks and probe clusters the frame drew before they were ready
 
 Some rows are marked, and they stay in the report:

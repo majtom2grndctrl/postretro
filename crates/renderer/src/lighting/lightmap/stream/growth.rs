@@ -1,4 +1,4 @@
-// A pool's next generation on the upload thread: created on its in-play lane, ahead of any queued level load; the layers no slice copies zeroed a bounded count a drain; offered to the model once whole, or given up after its retries; and every generation that leaves, before its swap or retired after it, dropped there.
+// A pool's next generation on the upload thread: created on its in-play lane, ahead of any queued level load; the layers no slice copies zeroed a bounded count a drain; offered to the model once whole, or given up after its retries; and every generation that leaves, before its swap or retired after it, dropped there, the pool's next creation waiting for one still being built.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,11 +12,10 @@ use postretro_render_cpu::lightmap_pool::{
 use super::super::pool::PoolFormat;
 use super::counters::LightmapStreamCounters;
 use super::textures::PoolTextures;
-use crate::render::queue_writes::QueueWrites;
 use crate::render::{GpuDevice, UploadContext, UploadError, UploadSubmitter, UploadThread};
 
 #[cfg(test)]
-pub(super) use super::growth_ledger::{GenerationEvent, GrowthLedger};
+pub(super) use super::growth_ledger::{CreationHold, GenerationEvent, GrowthLedger};
 
 /// Retries a growth's jobs take, past its first failure, before the growth
 /// is given up: a job that failed, or found no upload thread to run on.
@@ -25,8 +24,8 @@ pub(super) const GROWTH_RETRIES: u32 = 3;
 /// What a job sent back from the upload thread.
 enum Reply {
     /// The generation, with its first `zeroed` layers at or past the live
-    /// count zeroed; `None` when it left while being built, and the job
-    /// dropped it.
+    /// count zeroed; `None` when it left before the job finished: the job
+    /// built nothing, or dropped what it built.
     Created {
         kind: PoolKind,
         id: u64,
@@ -51,8 +50,7 @@ struct Growing {
     /// a retry's included.
     claim: Claim,
     /// Set when the generation leaves before its swap: a job still on its
-    /// way drops what it built on the upload thread, so the lane's order
-    /// puts that drop ahead of the pool's next creation.
+    /// way builds nothing, or drops what it built on the upload thread.
     cancel: Arc<AtomicBool>,
     textures: Option<PoolTextures>,
     /// Layers from `growth.from_layers` on zeroed so far.
@@ -101,11 +99,19 @@ pub(super) struct GrowthLane {
     next_id: u64,
     /// Jobs out whose reply has not come back.
     out: u32,
+    /// Each pool whose dropped generation's creation job is still out with
+    /// nothing in hand to retire. The job may be past its last cancel check,
+    /// so the pool's next creation waits for its reply: never the live, the
+    /// dropped and a new generation at once.
+    stale_creation: PerPool<bool>,
     #[cfg(test)]
     pub(super) ledger: Arc<std::sync::Mutex<GrowthLedger>>,
     /// Creation jobs still to fail, as a device out of memory would.
     #[cfg(test)]
     pub(super) fail_creations: u32,
+    /// Holds the next creation job sent, past its last cancel check.
+    #[cfg(test)]
+    pub(super) hold_next_creation: Option<CreationHold>,
 }
 
 impl GrowthLane {
@@ -119,10 +125,13 @@ impl GrowthLane {
             pools: PerPool::default(),
             next_id: 0,
             out: 0,
+            stale_creation: PerPool::both(false),
             #[cfg(test)]
             ledger: Default::default(),
             #[cfg(test)]
             fail_creations: 0,
+            #[cfg(test)]
+            hold_next_creation: None,
         }
     }
 
@@ -247,20 +256,22 @@ impl GrowthLane {
             Reply::Created { kind, id, .. } | Reply::Zeroed { kind, id, .. } => (*kind, *id),
         };
         let Some(growing) = self.pools[kind].as_mut().filter(|growing| growing.id == id) else {
-            // A generation dropped before it came back drops there too.
-            if let Reply::Created {
-                result: Ok(Some((textures, _))),
-                ..
-            } = reply
-            {
-                self.retire(kind, textures);
+            // A dropped generation's creation is in. What it built drops on
+            // the in-play lane, queued ahead of the pool's next creation,
+            // which may go from now on.
+            if let Reply::Created { result, .. } = reply {
+                if let Ok(Some((textures, _))) = result {
+                    self.retire(kind, textures);
+                }
+                self.stale_creation[kind] = false;
             }
             return;
         };
         growing.job_out = false;
         let zeroed = match reply {
             Reply::Created { result, .. } => result.map(|created| {
-                // A generation still asked for is never cancelled.
+                // `None`: the job dropped the generation for a cancel. Only
+                // a dropped generation is cancelled, so this one never is.
                 let Some((textures, zeroed)) = created else {
                     return 0;
                 };
@@ -285,11 +296,15 @@ impl GrowthLane {
     }
 
     /// Queue `kind`'s next job: its creation, or its next zeroing, in the
-    /// claim its request read in.
+    /// claim its request read in. A creation waits, and counts no failure,
+    /// while a dropped generation's creation is still out.
     fn send_next(&mut self, kind: PoolKind) {
         let Some(growing) = self.pools[kind].as_mut() else {
             return;
         };
+        if growing.textures.is_none() && self.stale_creation[kind] {
+            return;
+        }
         let Some(uploads) = &self.uploads else {
             growing.fail(kind, &UploadError::ThreadGone);
             return;
@@ -309,10 +324,16 @@ impl GrowthLane {
                 {
                     self.fail_creations = self.fail_creations.saturating_sub(1);
                 }
+                #[cfg(test)]
+                let hold = self.hold_next_creation.take();
                 let job = move |context: &UploadContext| {
                     #[cfg(test)]
                     if fail {
                         return Err(UploadError::Wgpu("creation failure injected".into()));
+                    }
+                    // It left while queued: nothing is built.
+                    if cancel.load(Ordering::Acquire) {
+                        return Ok(None);
                     }
                     let textures =
                         PoolTextures::new(&context.device, kind, format, growth.to_layers + 1);
@@ -326,12 +347,18 @@ impl GrowthLane {
                         ledger.lock().unwrap().dropped(kind);
                         return Ok(None);
                     }
-                    zero_layers(&textures, growth.from_layers, count, &context.writes);
+                    textures.zero_layers(growth.from_layers, count, &context.writes);
                     #[cfg(test)]
                     ledger
                         .lock()
                         .unwrap()
                         .zeroed(id, kind, growth, growth.from_layers, count);
+                    // A cancel from here on comes too late for the job: the
+                    // frame thread retires what it built when the reply is in.
+                    #[cfg(test)]
+                    if let Some(hold) = hold {
+                        hold.wait();
+                    }
                     Ok(Some((textures, count)))
                 };
                 uploads.submit_in_play(job, move |result| {
@@ -346,7 +373,7 @@ impl GrowthLane {
                     if cancel.load(Ordering::Acquire) {
                         return Ok(0);
                     }
-                    zero_layers(&textures, first, count, &context.writes);
+                    textures.zero_layers(first, count, &context.writes);
                     #[cfg(test)]
                     ledger
                         .lock()
@@ -407,15 +434,18 @@ impl GrowthLane {
 
     /// A reset, or the model after a give-up, dropped `kind`'s generation
     /// before its swap: drop it off the frame thread, in the job still
-    /// building it or when it comes back.
+    /// building it or when it comes back. While its creation is out, the
+    /// pool's next creation waits for that reply.
     pub(super) fn drop_growth(&mut self, kind: PoolKind, counters: &mut LightmapStreamCounters) {
         counters.growing_pool_bytes[kind] = 0;
         let Some(growing) = self.pools[kind].take() else {
             return;
         };
         growing.cancel.store(true, Ordering::Release);
-        if let Some(textures) = growing.textures {
-            self.retire(kind, textures);
+        match growing.textures {
+            Some(textures) => self.retire(kind, textures),
+            None if growing.job_out => self.stale_creation[kind] = true,
+            None => {}
         }
     }
 
@@ -449,11 +479,12 @@ impl GrowthLane {
 
 impl Drop for GrowthLane {
     /// A level's unload or change drops each generation on its way off the
-    /// frame thread too: one in hand on the in-play lane, one still being
-    /// built in its job, and one already back in a reply not yet read by a
-    /// lane job that drops the reply channel. Jobs queued ahead of it have
-    /// replied by the time it runs, and a reply after it fails to send and
-    /// drops on the upload thread. Nothing here waits.
+    /// frame thread, and nothing here waits. A generation in hand drops in a
+    /// job on the in-play lane. One still being built is cancelled, and its
+    /// job drops what it built. One back in a reply not yet read drops in a
+    /// last lane job, which drains the reply channel; every job queued ahead
+    /// of that one has replied by the time it runs. A reply sent after it
+    /// fails to send, and its generation drops on the upload thread.
     fn drop(&mut self) {
         for kind in PoolKind::ALL {
             if let Some(growing) = self.pools[kind].take() {
@@ -490,47 +521,5 @@ impl Drop for GrowthLane {
             },
             |_: Result<(), UploadError>| {},
         );
-    }
-}
-
-/// Zero layers `first..first + count` of each of `textures`' planes through
-/// the upload thread's metered writer: whole layers, so wgpu counts them
-/// written and the first submission that binds the generation zeroes none.
-fn zero_layers(textures: &PoolTextures, first: u32, count: u32, writes: &dyn QueueWrites) {
-    for texture in textures.all() {
-        let size = texture.size();
-        let format = texture.format();
-        let (block_width, block_height) = format.block_dimensions();
-        let block_bytes = format
-            .block_copy_size(None)
-            .expect("a pool format copies whole blocks");
-        let bytes_per_row = size.width.div_ceil(block_width) * block_bytes;
-        let rows = size.height.div_ceil(block_height);
-        let zeros = vec![0u8; bytes_per_row as usize * rows as usize];
-        for layer in first..first + count {
-            writes.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: layer,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &zeros,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(bytes_per_row),
-                    rows_per_image: Some(rows),
-                },
-                wgpu::Extent3d {
-                    width: size.width,
-                    height: size.height,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
     }
 }

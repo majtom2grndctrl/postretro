@@ -112,8 +112,9 @@ impl LightmapResidencyController {
         self.refusal_index.candidates = candidates;
     }
 
-    /// Today's lift, which walked every block on each rise: the reference
-    /// the index is held to, changing nothing.
+    /// The whole-block walk the index replaced, run on each rise: every
+    /// Refused block each pool's headroom now has room for. The reference
+    /// the index is held to; it changes nothing.
     #[cfg(test)]
     fn unrefused_by_walk(&self, headroom: PerPool<u64>) -> Vec<u32> {
         (0..self.slots.len() as u32)

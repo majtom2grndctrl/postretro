@@ -12,8 +12,10 @@ use crate::streaming::shared_drain::SharedDrain;
 impl LightmapResidencyController {
     /// Offers every ready pair to the shared drain as one item, so a pair is
     /// admitted or deferred whole. Nothing is offered while the renderer has
-    /// not yet returned the previous batch's outcome. An offered pair is
-    /// marked for this frame's miss cause.
+    /// not yet returned the previous batch's outcome, nor while the level's
+    /// pools hold still; a waiter is never offered, as it rides the first
+    /// batch after the hold uncharged. An offered or held-back pair is marked
+    /// for this frame's miss cause.
     pub(crate) fn offer_ready(
         &mut self,
         drain: &mut SharedDrain,
@@ -27,6 +29,13 @@ impl LightmapResidencyController {
             let Some(target) = slot.target else {
                 continue;
             };
+            if self.held {
+                slot.marks.mark(epoch, FrameMarks::HELD);
+                continue;
+            }
+            if slot.waiting {
+                continue;
+            }
             slot.marks.mark(epoch, FrameMarks::OFFERED);
             let facts = self.map.facts(block);
             drain.offer(
@@ -56,8 +65,11 @@ impl LightmapResidencyController {
             .map(Some)
     }
 
-    /// The batch carrying `admitted` ready pairs, plus the target reset or
-    /// deltas. Marks the batch outstanding until [`Self::apply_outcome`].
+    /// The batch carrying `admitted` ready pairs and every waiter, plus the
+    /// target reset or deltas. While the level's pools hold still the batch
+    /// is empty: the hold's next slice. Its deltas net in `pending_delta`,
+    /// and the first batch after the hold carries them whole. Marks the
+    /// batch outstanding until [`Self::apply_outcome`].
     pub(super) fn build_batch(
         &mut self,
         admitted: impl IntoIterator<Item = u32>,
@@ -67,6 +79,19 @@ impl LightmapResidencyController {
             content_tag: self.content_tag,
             ..LightmapDrainBatch::default()
         };
+        if self.held {
+            // A held failure owes no reset (`abort_drain`), and the hold
+            // begins only after a batch the renderer accepted.
+            debug_assert!(!self.needs_target_reset, "a held level owes a reset");
+            if admitted.into_iter().next().is_some() {
+                return Err(LightmapResidencyError::InvalidDrainOutcome(
+                    "a pair was admitted while the level's pools hold still".into(),
+                ));
+            }
+            self.drain_outstanding = true;
+            self.counters.drains += 1;
+            return Ok(batch);
+        }
         if self.needs_target_reset {
             let mut reset = Vec::new();
             for (block, slot) in self.slots.iter_mut().enumerate() {
@@ -98,12 +123,33 @@ impl LightmapResidencyController {
                 (batch.target_set.len() + batch.target_remove.len()) as u64;
         }
         for block in admitted {
+            if self.slots[block as usize].waiting {
+                return Err(LightmapResidencyError::InvalidDrainOutcome(format!(
+                    "waiter {block} was admitted: a waiter is never offered"
+                )));
+            }
             let Some(prepared) = self.ready.remove(&block) else {
                 return Err(LightmapResidencyError::InvalidDrainOutcome(format!(
                     "admitted block {block} is not ready"
                 )));
             };
             self.slots[block as usize].phase = BlockPhase::InDrain;
+            self.in_drain.push(block);
+            batch.ready.push(prepared);
+        }
+        // Every waiter rides along uncharged: the shared drain never saw it.
+        // A waiter is always ready and targeted, as an untargeted ready pair
+        // is released; the ready map is in block order, so the list sorts.
+        for &block in self.ready.keys() {
+            if self.slots[block as usize].waiting {
+                batch.waiters.push(block);
+            }
+        }
+        for &block in &batch.waiters {
+            let prepared = self.ready.remove(&block).expect("a waiter is ready");
+            let slot = &mut self.slots[block as usize];
+            slot.waiting = false;
+            slot.phase = BlockPhase::InDrain;
             self.in_drain.push(block);
             batch.ready.push(prepared);
         }
@@ -170,12 +216,22 @@ impl LightmapResidencyController {
         for prepared in outcome.deferred {
             // A deferral is transient while a pool it must grow retires, and
             // lasts at the device limit. Either way the pair stays owned, and
-            // in hand, for a later drain.
-            self.slots[prepared.block as usize].phase = BlockPhase::Ready;
-            self.mark_frame(prepared.block, FrameMarks::DEFERRED);
-            self.ready.insert(prepared.block, prepared);
-            self.counters.deferrals += 1;
+            // in hand, for a later drain. One a held outcome hands back waits
+            // the hold out, never offered again: the first batch after the
+            // hold carries it uncharged.
+            let block = prepared.block;
+            self.slots[block as usize].phase = BlockPhase::Ready;
+            if outcome.held {
+                self.slots[block as usize].waiting = true;
+                self.mark_frame(block, FrameMarks::HELD);
+                self.counters.hold_deferrals += 1;
+            } else {
+                self.mark_frame(block, FrameMarks::DEFERRED);
+                self.counters.deferrals += 1;
+            }
+            self.ready.insert(block, prepared);
         }
+        self.note_hold(outcome.held);
         let headroom_grew = PoolKind::ALL
             .iter()
             .any(|&kind| headroom[kind] > self.pool[kind].band_headroom_texels);
@@ -187,6 +243,42 @@ impl LightmapResidencyController {
         self.in_drain.clear();
         self.drain_outstanding = false;
         Ok(())
+    }
+
+    /// Tracks the level hold across outcomes: one outcome a frame, from the
+    /// request drain that begins a hold to the drain of its last slice. A
+    /// hold that ends past [`HOLD_CEILING_FRAMES`] is logged and counted.
+    fn note_hold(&mut self, held: bool) {
+        if held {
+            if !self.held {
+                self.counters.holds += 1;
+                self.hold_frames = 0;
+            }
+            self.hold_frames += 1;
+            self.counters.held_drains += 1;
+        } else if self.held {
+            // This drain recorded the last slice.
+            self.hold_frames += 1;
+            let frames = self.hold_frames;
+            let counters = &mut self.counters;
+            counters.longest_hold_frames = counters.longest_hold_frames.max(frames);
+            if frames > HOLD_CEILING_FRAMES {
+                counters.holds_past_ceiling += 1;
+                log::warn!(
+                    "[Lightmap streaming] A level hold lasted {frames} frames, past its \
+                     {HOLD_CEILING_FRAMES}-frame ceiling: a repack spread over more drains than \
+                     the budget allows"
+                );
+            }
+            self.hold_frames = 0;
+        }
+        self.held = held;
+    }
+
+    /// The latest outcome held the level's pools still.
+    #[cfg(test)]
+    pub(crate) fn level_held(&self) -> bool {
+        self.held
     }
 
     /// A growth is demand the pool's first generation did not hold. The renderer's
@@ -212,9 +304,18 @@ impl LightmapResidencyController {
     /// again; a held one is re-evaluated at the next demand update, so it is
     /// not read at the raised class its pair earned. Each counts as failed
     /// for this frame's misses. The next batch re-sends every target as a
-    /// reset. Does nothing without an outstanding batch.
+    /// reset, unless the level's pools were held: a held batch carries no
+    /// target and no pair, and the renderer's rollback leaves the hold at the
+    /// slice it failed, so the next batch is its next try. Does nothing
+    /// without an outstanding batch.
     pub(crate) fn abort_drain(&mut self) {
         if !self.drain_outstanding {
+            return;
+        }
+        if self.held {
+            debug_assert!(self.in_drain.is_empty(), "a held batch carried a pair");
+            self.drain_outstanding = false;
+            self.counters.aborted_drains += 1;
             return;
         }
         for index in 0..self.in_drain.len() {
@@ -258,6 +359,9 @@ impl LightmapResidencyController {
         let invalid = |message: String| Err(LightmapResidencyError::InvalidDrainOutcome(message));
         if !self.drain_outstanding {
             return invalid("an outcome arrived with no batch outstanding".into());
+        }
+        if self.held && !outcome.evicted.is_empty() {
+            return invalid("a held drain evicted a block: it carried no target".into());
         }
         let scratch = &mut self.outcome_scratch;
         scratch.clear();

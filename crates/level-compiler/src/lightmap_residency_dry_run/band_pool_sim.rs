@@ -305,6 +305,7 @@ pub(crate) fn simulate_band(
             target_set: &targets.set,
             target_remove: &targets.remove,
             ready: &ready,
+            waiters: &[],
         });
         for &block in &plan.installed {
             let bytes = blocks.block_bytes[block as usize];

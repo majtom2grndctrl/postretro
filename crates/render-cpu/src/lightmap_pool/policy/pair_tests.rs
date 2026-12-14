@@ -52,6 +52,7 @@ impl Pair {
             target_set: set,
             target_remove: remove,
             ready,
+            waiters: &[],
         })
     }
 

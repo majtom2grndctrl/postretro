@@ -119,6 +119,15 @@ pub(crate) struct RowDrain {
     pub(crate) mask_pool_compaction_failed: bool,
     pub(crate) mask_pool_repack_copies: u64,
     pub(crate) mask_pool_growth_layers_copied: u64,
+    /// A lightmap drain left the level's pools held: a repack was out, and
+    /// no target or pair reached them.
+    pub(crate) lightmap_held: bool,
+    /// Target changes the first lightmap batch after a hold carried: the
+    /// delta withheld while the pools held still.
+    pub(crate) lightmap_post_hold_delta: u64,
+    /// Payload bytes of the lightmap pairs that waited a hold and rode this
+    /// frame's batch outside the shared drain budget.
+    pub(crate) lightmap_uncharged_bytes: u64,
     /// Lightmap blocks the frame drew while not installed; `null` when the
     /// level's lightmap does not stream.
     pub(crate) lightmap_late_block_frames: Option<u32>,
@@ -184,6 +193,13 @@ impl RowDrain {
             mask_pool_compaction_failed: mask.compaction_rollbacks > 0,
             mask_pool_repack_copies: mask.repack_copies,
             mask_pool_growth_layers_copied: mask.growth_layers_copied,
+            lightmap_held: after.lightmap_held_drains > before.lightmap_held_drains,
+            lightmap_post_hold_delta: after
+                .lightmap_post_hold_target_deltas
+                .saturating_sub(before.lightmap_post_hold_target_deltas),
+            lightmap_uncharged_bytes: after
+                .lightmap_waiter_bytes
+                .saturating_sub(before.lightmap_waiter_bytes),
             lightmap_late_block_frames: late.0,
             sh_late_cluster_frames: late.1,
         }
@@ -252,3 +268,7 @@ impl From<PlaybackGpuSample> for RowGpu {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "row_hold_tests.rs"]
+mod hold_tests;

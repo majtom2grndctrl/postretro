@@ -108,14 +108,6 @@ pub(super) enum JournalOp {
     },
     /// A from-empty reset ended the spread before its last slice.
     AbandonSpread,
-    /// `block`'s target change was held while a repack spread.
-    HoldTarget {
-        block: u32,
-    },
-    /// `block`'s held target change was settled, or dropped by a reset.
-    SettleTarget {
-        block: u32,
-    },
 }
 
 /// A block's state when the drain first touched it, so the plan's outputs
@@ -362,8 +354,6 @@ impl LightmapPoolModel {
             JournalOp::BeginSpread => self.spread = None,
             JournalOp::SpreadSlice { previous } => self.rewind_spread(previous),
             JournalOp::AbandonSpread => self.resume_spread(),
-            JournalOp::HoldTarget { block } => self.forget_held_target(block),
-            JournalOp::SettleTarget { block } => self.rehold_target(block),
         }
     }
 

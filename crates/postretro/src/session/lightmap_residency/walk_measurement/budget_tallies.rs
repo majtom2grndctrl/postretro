@@ -17,7 +17,7 @@ use super::frame_driver::FrameOutcome;
 use super::sh_walk::ShRunStats;
 use crate::lightmap_streaming::controller::LightmapResidencyCounters;
 
-const LIGHTMAP_CAUSES: [&str; 9] = [
+const LIGHTMAP_CAUSES: [&str; 10] = [
     "outside_reach",
     "read_in_flight",
     "waiting_on_permit",
@@ -25,11 +25,12 @@ const LIGHTMAP_CAUSES: [&str; 9] = [
     "held_by_drain_budget",
     "awaiting_renderer_drain",
     "deferred_by_pool",
+    "waiting_on_hold",
     "refused",
     "failed",
 ];
 
-fn lightmap_causes(b: &LightmapMissBuckets) -> [u64; 9] {
+fn lightmap_causes(b: &LightmapMissBuckets) -> [u64; 10] {
     [
         b.outside_reach,
         b.read_in_flight,
@@ -38,6 +39,7 @@ fn lightmap_causes(b: &LightmapMissBuckets) -> [u64; 9] {
         b.held_by_drain_budget,
         b.awaiting_renderer_drain,
         b.deferred_by_pool,
+        b.waiting_on_hold,
         b.refused,
         b.failed,
     ]
@@ -86,7 +88,7 @@ fn causes_line<const N: usize>(names: [&str; N], values: [u64; N]) -> String {
 /// its count beside the walk's own tally over every drawn block.
 #[derive(Debug, Default, Clone, Copy)]
 struct LightmapLate {
-    buckets: [u64; 9],
+    buckets: [u64; 10],
     /// The controller's drawn-not-resident block-frames.
     controller: u64,
     /// The walk's tally past the controller's, summed per frame. Expected 0:

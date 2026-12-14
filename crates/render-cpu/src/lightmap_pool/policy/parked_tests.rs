@@ -180,8 +180,8 @@ struct LockstepRun<'a> {
 }
 
 impl Driven for LockstepRun<'_> {
-    fn is_resident(&self, block: u32) -> bool {
-        self.models.reference.is_resident(block)
+    fn model(&self) -> &LightmapPoolModel {
+        &self.models.reference
     }
 
     fn drain(&mut self, request: DrainRequest<'_>) {
@@ -264,6 +264,7 @@ fn compaction_slices_match_the_replayed_target_on_the_hallway_tour() {
         target_set: &set,
         target_remove: &[],
         ready: &arrivals,
+        waiters: &[],
     });
     let plan = models.reference.plan();
     assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));
@@ -351,8 +352,8 @@ struct PrefixRun<'a> {
 }
 
 impl Driven for PrefixRun<'_> {
-    fn is_resident(&self, block: u32) -> bool {
-        self.model.is_resident(block)
+    fn model(&self) -> &LightmapPoolModel {
+        &self.model
     }
 
     /// Evictions first, then each copy in order, each checked as it lands,

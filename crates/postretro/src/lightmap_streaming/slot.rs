@@ -81,6 +81,9 @@ pub(super) struct BlockSlot {
     pub(super) sent: Option<LightmapTarget>,
     /// Queued in `pending_delta`.
     pub(super) pending_delta: bool,
+    /// Ready, handed back by a held outcome: never offered again, it rides
+    /// the first batch after the hold uncharged, as one of its waiters.
+    pub(super) waiting: bool,
     /// What the pair is charged against while it is in hand.
     pub(super) charge: PairCharge,
     pub(super) room_held: HeldRoom,

@@ -33,8 +33,8 @@ struct Counted {
 }
 
 impl Driven for Counted {
-    fn is_resident(&self, block: u32) -> bool {
-        self.model.is_resident(block)
+    fn model(&self) -> &LightmapPoolModel {
+        &self.model
     }
 
     fn drain(&mut self, request: DrainRequest<'_>) {
@@ -90,6 +90,7 @@ fn indexed_copy_order_matches_the_reference_on_the_hallway_scale_histories() {
             target_set: &set,
             target_remove: &[],
             ready: &arrivals,
+            waiters: &[],
         });
         matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_)))
     });

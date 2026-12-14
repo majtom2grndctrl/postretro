@@ -527,11 +527,16 @@ pub(crate) fn source_demand(source: &TestBlockSource) -> PoolDemand {
 }
 
 /// One renderer drain through `model`: its plan becomes the outcome, the
-/// deferred payloads handed back owned.
+/// deferred payloads handed back owned. A target or pair sent to a held
+/// level fails, as the renderer refuses it.
 pub(crate) fn model_drain(
     model: &mut LightmapPoolModel,
     batch: LightmapDrainBatch,
 ) -> LightmapDrainOutcome {
+    assert!(
+        !model.level_held() || !batch.carries_work(),
+        "a target or pair reached a held level"
+    );
     let plan = model.plan_batch(&batch);
     let (installed, refused, failed, deferred_blocks, evicted, pool) = (
         plan.installed.clone(),
@@ -562,6 +567,7 @@ pub(crate) fn model_drain(
         room_reserved,
         room_returned,
         pool,
+        held: model.level_held(),
     }
 }
 

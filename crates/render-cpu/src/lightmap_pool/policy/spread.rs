@@ -11,8 +11,9 @@
 // slice. Between the first slice and the last nothing allocates, frees or
 // lands in either pool, so the finished allocators stand unread while the
 // placements catch up with them, and no rect a pending copy reads or writes is
-// re-tenanted. The drains of a spread defer their pairs and hold their target
-// changes; the first drain after it settles those changes.
+// re-tenanted. The drain that plans a spread defers its pairs, and the level
+// holds still until its last slice: the controller sends no target and no pair
+// meanwhile, and the pairs that waited ride the first batch after.
 
 use std::collections::HashMap;
 
@@ -20,8 +21,8 @@ use postretro_level_format::lightmap_pool::PoolKind;
 
 use super::super::{BlockPlacement, Slot};
 use super::journal::{half_at, halves_of};
-use super::plan::{EvictionReason, PoolCopy, RepackKind};
-use super::{DrainRequest, JournalOp, LightmapPoolModel, Target, placement_of};
+use super::plan::{PoolCopy, RepackKind};
+use super::{DrainRequest, JournalOp, LightmapPoolModel, placement_of};
 
 /// Copies one drain records across both pools. A repack with more spreads
 /// across drains, this many a drain; one with as many or fewer completes in
@@ -94,12 +95,6 @@ impl LightmapPoolModel {
     #[cfg(test)]
     pub(super) fn drain_work(&self) -> (usize, usize) {
         (self.journal.len(), self.touched.len())
-    }
-
-    /// Blocks whose target change waits for the drain after the spread.
-    #[cfg(test)]
-    pub(super) fn held_targets(&self) -> &[u32] {
-        &self.held_targets
     }
 
     /// Whether the repacks this drain ran copy more than one drain records.
@@ -220,97 +215,31 @@ impl LightmapPoolModel {
             .abandoned = false;
     }
 
-    /// A drain while a repack spreads: its targets change and are held, its
-    /// pairs install only if already resident and otherwise defer, and the
-    /// next slice applies. Walks only the request and the slice.
+    /// Whether the level's pools hold still: a repack is out, from the drain
+    /// that plans it until the drain that records its last slice. While
+    /// they do, the controller sends no target and no pair (the drain
+    /// contract): a batch that carries either is refused before planning,
+    /// unless it opens a new generation, whose reset ends the repack.
+    pub fn level_held(&self) -> bool {
+        self.repack_spreading()
+    }
+
+    /// A drain while a repack spreads: the next slice applies, and nothing
+    /// else. The request carries nothing: a target or a pair reaching a held
+    /// level breaks the drain contract, which the caller checks first
+    /// ([`level_held`](Self::level_held)). Walks only the slice.
     pub(super) fn plan_held_drain(&mut self, request: DrainRequest<'_>) {
+        debug_assert!(
+            !request.carries_work(),
+            "a target or pair reached a held level: the controller sends neither while a \
+             repack spreads"
+        );
         self.scratch.holding = true;
-        self.apply_targets(request, true);
         self.scratch.never_refused.clear();
         self.scratch.band_ready.clear();
-        for &block in request.ready {
-            match self.target(block) {
-                None => self.refuse_untargeted(block),
-                Some(_) if self.is_resident(block) => self.plan.installed.push(block),
-                Some(_) => self.plan.deferred.push(block),
-            }
-        }
+        self.scratch.seated_waiters.clear();
         self.apply_spread_slice();
         self.finish();
-    }
-
-    /// Set `block`'s target and hold the change for the drain after the
-    /// spread: nothing reaches a pool now.
-    pub(super) fn hold_target(&mut self, block: u32, target: Option<Target>) {
-        let previous = self.targets[block as usize];
-        if previous == target {
-            return;
-        }
-        self.journal.push(JournalOp::Target { block, previous });
-        self.targets[block as usize] = target;
-        self.hold_target_change(block);
-    }
-
-    /// A drain while a repack spreads changes `block`'s target alone: its
-    /// room, its residency and the demand wait for the first drain after the
-    /// spread, which settles every block held here.
-    fn hold_target_change(&mut self, block: u32) {
-        if !std::mem::replace(&mut self.target_held[block as usize], true) {
-            self.held_targets.push(block);
-            self.journal.push(JournalOp::HoldTarget { block });
-        }
-    }
-
-    /// The first drain after a spread: each block whose target changed during
-    /// it gives back room it no longer needs and, untargeted, leaves both
-    /// pools; then the demand's room is held again.
-    pub(super) fn settle_held_targets(&mut self) {
-        if self.held_targets.is_empty() {
-            return;
-        }
-        let mut held = std::mem::take(&mut self.held_targets);
-        // Sorted, so a drain that undoes its settle and runs again frees in
-        // the same order.
-        held.sort_unstable();
-        for &block in &held {
-            self.unhold_target(block);
-            let target = self.target(block);
-            if !target.is_some_and(|t| !Target::is_band(t)) {
-                self.return_room(block);
-            }
-            if target.is_none() && self.is_resident(block) {
-                self.release(block, EvictionReason::Untargeted);
-            }
-        }
-        held.clear();
-        self.held_targets = held;
-        self.scratch.demand_changed = true;
-    }
-
-    /// A from-empty reset frees everything itself: the held changes need no
-    /// settling.
-    pub(super) fn drop_held_targets(&mut self) {
-        while let Some(block) = self.held_targets.pop() {
-            self.unhold_target(block);
-        }
-    }
-
-    fn unhold_target(&mut self, block: u32) {
-        self.target_held[block as usize] = false;
-        self.journal.push(JournalOp::SettleTarget { block });
-    }
-
-    /// Undo of [`JournalOp::HoldTarget`].
-    pub(super) fn forget_held_target(&mut self, block: u32) {
-        self.target_held[block as usize] = false;
-        let popped = self.held_targets.pop();
-        debug_assert_eq!(popped, Some(block), "undo replays newest-first");
-    }
-
-    /// Undo of [`JournalOp::SettleTarget`].
-    pub(super) fn rehold_target(&mut self, block: u32) {
-        self.target_held[block as usize] = true;
-        self.held_targets.push(block);
     }
 
     /// The item each of `kind`'s planned copies moves, in order: the copies

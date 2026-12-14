@@ -147,12 +147,38 @@ impl Harness {
         remove: &[u32],
         ready: &[u32],
     ) -> &DrainPlan {
+        self.plan_waiting(set, remove, ready, &[])
+    }
+
+    /// Plan a drain whose `waiters`, each one of `ready`, a held drain
+    /// handed back, without executing.
+    pub(super) fn plan_waiting(
+        &mut self,
+        set: &[LightmapTarget],
+        remove: &[u32],
+        ready: &[u32],
+        waiters: &[u32],
+    ) -> &DrainPlan {
         self.model.plan_drain(DrainRequest {
             target_reset: None,
             target_set: set,
             target_remove: remove,
             ready,
+            waiters,
         })
+    }
+
+    /// Plan and execute a drain carrying `waiters`.
+    pub(super) fn drain_waiting(
+        &mut self,
+        set: &[LightmapTarget],
+        remove: &[u32],
+        ready: &[u32],
+        waiters: &[u32],
+    ) -> &DrainPlan {
+        self.plan_waiting(set, remove, ready, waiters);
+        self.execute();
+        self.model.plan()
     }
 
     pub(super) fn execute(&mut self) {

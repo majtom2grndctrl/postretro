@@ -16,6 +16,20 @@ pub(crate) struct LightmapResidencyCounters {
     pub(crate) refusals: u64,
     /// Pairs the renderer handed back unplaced: counted transient misses.
     pub(crate) deferrals: u64,
+    /// Pairs a held outcome handed back: each waits the hold out and rides
+    /// the next batch after it uncharged. Not in `deferrals`.
+    pub(crate) hold_deferrals: u64,
+    /// Level holds begun: outcomes that held the level's pools still after
+    /// a drain that did not.
+    pub(crate) holds: u64,
+    /// Outcomes that left the level's pools held.
+    pub(crate) held_drains: u64,
+    /// Longest ended hold, in frames from its request drain to the drain of
+    /// its last slice, both counted: one batch a frame.
+    pub(crate) longest_hold_frames: u32,
+    /// Ended holds longer than [`HOLD_CEILING_FRAMES`]: reported, not
+    /// enforced.
+    pub(crate) holds_past_ceiling: u64,
     pub(crate) evictions: u64,
     pub(crate) cancelled_reads: u64,
     pub(crate) failed_reads: u64,

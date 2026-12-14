@@ -429,6 +429,10 @@ impl PoolMirror {
         batch
             .validate_contract(self.model.block_count(), self.content_tag)
             .expect("the controller's batch honours the drain contract");
+        assert!(
+            !self.model.level_held() || !batch.carries_work(),
+            "the controller sent a target or pair while the level's pools are held"
+        );
         if self.clock == RetireClock::Drains {
             self.tick_retirement();
         }
@@ -562,6 +566,7 @@ impl PoolMirror {
                 mask: plan.pools.mask.room_returned.clone(),
             },
             pool: plan.report,
+            held: self.model.level_held(),
         }
     }
 }

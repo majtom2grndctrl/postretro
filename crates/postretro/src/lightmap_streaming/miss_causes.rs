@@ -24,6 +24,9 @@ impl FrameMarks {
     /// A read, decode or install failed this frame, or the drain carrying the
     /// pair rolled back.
     pub(super) const FAILED: u8 = 1 << 2;
+    /// Ready while the level's pools held still: this frame's drain did not
+    /// offer it, or a held outcome handed it back.
+    pub(super) const HELD: u8 = 1 << 3;
 
     pub(super) fn mark(&mut self, epoch: u32, flag: u8) {
         if self.epoch != epoch {
@@ -81,6 +84,7 @@ enum MissCause {
     HeldByDrainBudget,
     AwaitingRendererDrain,
     DeferredByPool,
+    WaitingOnHold,
     Refused,
     Failed,
 }
@@ -95,6 +99,7 @@ impl MissCause {
             Self::HeldByDrainBudget => &mut buckets.held_by_drain_budget,
             Self::AwaitingRendererDrain => &mut buckets.awaiting_renderer_drain,
             Self::DeferredByPool => &mut buckets.deferred_by_pool,
+            Self::WaitingOnHold => &mut buckets.waiting_on_hold,
             Self::Refused => &mut buckets.refused,
             Self::Failed => &mut buckets.failed,
         }
@@ -170,6 +175,9 @@ impl LightmapResidencyController {
             BlockPhase::Refused => MissCause::Refused,
             BlockPhase::InFlight => MissCause::ReadInFlight,
             BlockPhase::InDrain => MissCause::AwaitingRendererDrain,
+            BlockPhase::Ready if slot.waiting || marked(FrameMarks::HELD) => {
+                MissCause::WaitingOnHold
+            }
             BlockPhase::Ready if marked(FrameMarks::DEFERRED) => MissCause::DeferredByPool,
             BlockPhase::Ready if marked(FrameMarks::OFFERED) => MissCause::HeldByDrainBudget,
             BlockPhase::Ready => MissCause::AwaitingRendererDrain,

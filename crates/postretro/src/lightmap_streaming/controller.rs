@@ -49,6 +49,9 @@ use slot::{BlockSlot, HeldRoom};
 #[path = "decode_tests.rs"]
 mod decode_tests;
 #[cfg(test)]
+#[path = "hold_tests.rs"]
+mod hold_tests;
+#[cfg(test)]
 #[path = "miss_cause_tests.rs"]
 mod miss_cause_tests;
 #[cfg(test)]
@@ -106,6 +109,10 @@ pub(crate) const MAX_BAND_IN_HAND_PAIR_BYTES: u64 = MAX_IN_HAND_PAIR_BYTES / 2;
 /// the first, then one retry after it leaves demand and returns (SH's
 /// failed-request policy), so corrupt data is not re-read every frame.
 const MAX_BLOCK_FAILURES: u8 = 2;
+/// Frames a level hold should end within, counted from its request drain to
+/// the drain of its last slice, one batch a frame. A longer hold is logged
+/// and counted, never cut short.
+pub(crate) const HOLD_CEILING_FRAMES: u32 = 24;
 
 /// Session-local lightmap block policy. It owns demand, reads, and the
 /// shared-budget offer; the renderer owns placement and reports what
@@ -145,6 +152,12 @@ pub(crate) struct LightmapResidencyController {
     camera_set_only: bool,
     needs_target_reset: bool,
     drain_outstanding: bool,
+    /// The latest outcome held the level's pools still: a repack spreads
+    /// across drains. Until an outcome ends it, a batch carries no target
+    /// and no pair; the delta nets in `pending_delta`.
+    held: bool,
+    /// Outcomes of the current hold, its request drain's included.
+    hold_frames: u32,
     permits_in_use: usize,
     in_hand_bytes: u64,
     /// The host row for `in_hand_bytes`: the decoded pair bytes held for
@@ -264,6 +277,7 @@ impl LightmapResidencyController {
                     target: None,
                     sent: None,
                     pending_delta: false,
+                    waiting: false,
                     charge: PairCharge::None,
                     room_held: HeldRoom::default(),
                     optional_in_flight: false,
@@ -285,6 +299,8 @@ impl LightmapResidencyController {
             camera_set_only: false,
             needs_target_reset: true,
             drain_outstanding: false,
+            held: false,
+            hold_frames: 0,
             permits_in_use: 0,
             in_hand_bytes: 0,
             in_hand_row: postretro_memory::HostRow::new("lightmap streaming", "pairs in hand"),

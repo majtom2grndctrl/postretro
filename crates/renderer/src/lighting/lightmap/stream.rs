@@ -134,6 +134,9 @@ pub(crate) struct LightmapStreamState {
     /// Each pool whose deferral at the device's layer limit was logged for this
     /// level.
     device_limit_warned: PerPool<bool>,
+    /// The last drain ended a level hold: the next batch carries the delta
+    /// withheld during it.
+    post_hold_due: bool,
     /// The next execution fails after recording its plan and before
     /// submitting it, as a staging failure would.
     #[cfg(test)]
@@ -223,6 +226,7 @@ impl LightmapStreamState {
             failed_scratch: Vec::new(),
             counters,
             device_limit_warned: PerPool::both(false),
+            post_hold_due: false,
             #[cfg(test)]
             fail_next_execute: false,
         }
@@ -309,6 +313,14 @@ impl LightmapStreamState {
             .validate_contract(self.model.block_count(), self.content_tag)
             .map_err(|error| LightmapResidencyDrainError::InvalidBatch(error.to_string()))?;
         self.check_generation(&batch)?;
+        let from_empty = self.generation != 0 && batch.generation != self.generation;
+        // While the level holds still the controller sends nothing for the
+        // pools; a new generation's reset ends the hold instead.
+        if !from_empty && self.model.level_held() && batch.carries_work() {
+            return Err(LightmapResidencyDrainError::InvalidBatch(
+                "a target or pair reached the level while its pools are held".into(),
+            ));
+        }
 
         let mut effects = DrainEffects::default();
         for kind in PoolKind::ALL {
@@ -327,7 +339,8 @@ impl LightmapStreamState {
         }
 
         let started = std::time::Instant::now();
-        if self.generation != 0 && batch.generation != self.generation {
+        let was_held = self.model.level_held();
+        if from_empty {
             self.model.plan_batch_from_empty(&batch);
         } else {
             self.model.plan_batch(&batch);
@@ -342,9 +355,32 @@ impl LightmapStreamState {
         };
         self.generation = batch.generation;
         self.record_drain(executed, started, &mut effects);
+        self.record_hold(&batch, was_held && !from_empty);
         self.observe_pool_high_water();
         self.warn_device_limit_once();
         Ok((self.outcome(batch), effects))
+    }
+
+    /// Count the level hold this drain left, and what the first batch after
+    /// one carried: the withheld target delta and the waiters' uncharged
+    /// bytes. `was_held`: the level was held before this drain, and no new
+    /// generation's reset ended the hold.
+    fn record_hold(&mut self, batch: &LightmapDrainBatch, was_held: bool) {
+        let held = self.model.level_held();
+        let c = &mut self.counters;
+        c.held_drains += u64::from(held);
+        if std::mem::take(&mut self.post_hold_due) {
+            let reset = batch.target_reset.as_ref().map_or(0, Vec::len);
+            c.post_hold_target_deltas +=
+                (reset + batch.target_set.len() + batch.target_remove.len()) as u64;
+        }
+        for prepared in &batch.ready {
+            if batch.waiters.binary_search(&prepared.block).is_ok() {
+                c.waiter_pairs += 1;
+                c.waiter_bytes += execute::payload_bytes(&prepared.payload) as u64;
+            }
+        }
+        self.post_hold_due = was_held && !held;
     }
 
     /// A deferral at the device limit repeats every drain the same blocks
@@ -448,6 +484,7 @@ impl LightmapStreamState {
                 mask: plan.pools.mask.room_returned.clone(),
             },
             pool: plan.report,
+            held: self.model.level_held(),
         }
     }
 

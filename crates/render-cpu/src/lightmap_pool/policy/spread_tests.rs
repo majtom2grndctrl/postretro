@@ -14,7 +14,7 @@ use super::pool_test_fixtures::*;
 use super::*;
 
 /// Copies a drain recorded across both pools.
-fn copies(plan: &DrainPlan) -> usize {
+pub(super) fn copies(plan: &DrainPlan) -> usize {
     PoolKind::ALL
         .iter()
         .map(|&kind| plan.pools[kind].copies.len())
@@ -25,7 +25,7 @@ fn copies(plan: &DrainPlan) -> usize {
 /// a band block (5) in a gap the repack cannot keep, the arrival (4)
 /// targeted with no pair yet, and two small blocks (6, 7) nothing targets.
 /// The arrival's pair forces a repack of several copies.
-fn crossed_layers(bound: usize) -> Harness {
+pub(super) fn crossed_layers(bound: usize) -> Harness {
     let extents = [
         (32, 64),
         (20, 64),
@@ -63,7 +63,7 @@ fn whole() -> (usize, ModelSnapshot) {
 /// pair lands and no block leaves, and every entry samples its own texels
 /// after it. The last slice leaves no block in the spare. Returns each
 /// slice's copies.
-fn drain_slices(h: &mut Harness, bound: usize) -> Vec<usize> {
+pub(super) fn drain_slices(h: &mut Harness, bound: usize) -> Vec<usize> {
     let mut slices = Vec::new();
     while h.model.repack_spreading() {
         let plan = h.plan(&[], &[], &[]);
@@ -80,7 +80,7 @@ fn drain_slices(h: &mut Harness, bound: usize) -> Vec<usize> {
 
 /// Plan the arrival's drain at `bound`, which spreads: the repack runs, its
 /// first slice applies, and the arrival waits.
-fn begin_spread(h: &mut Harness, bound: usize) -> usize {
+pub(super) fn begin_spread(h: &mut Harness, bound: usize) -> usize {
     let plan = h.plan(&[], &[], &[4]);
     assert!(plan.pools[POOL].repack.is_some());
     assert_eq!(plan.deferred, vec![4]);
@@ -110,7 +110,8 @@ fn a_spread_repack_records_at_most_its_bound_a_drain_and_every_entry_samples_its
         assert_eq!(1 + slices.len(), total.div_ceil(bound), "bound {bound}");
         assert_eq!(h.model.spread_progress(), Some((total, total, false)));
 
-        let plan = h.drain(&[], &[], &[4]);
+        // The held drain handed the arrival back: it comes as a waiter.
+        let plan = h.drain_waiting(&[], &[], &[4], &[4]);
         assert_eq!(
             plan.installed,
             vec![4],
@@ -141,31 +142,14 @@ fn a_repack_within_the_bound_completes_in_the_drain_that_applies_it() {
     begin_spread(&mut h, total - 1);
 }
 
-/// Every target the crossed-layers pool holds once its arrival is targeted,
-/// as a controller's reset after a failed drain sends them.
-fn crossed_targets() -> Vec<LightmapTarget> {
-    vec![
-        mandatory(0),
-        mandatory(1),
-        mandatory(2),
-        mandatory(3),
-        mandatory(4),
-        band(5, 3),
-    ]
-}
-
-// AC 39 (P12, P49): a drain that fails is undone whole. A failed slice drain
-// leaves the model, the spread's progress and every entry as the slice before
-// left them, and the next drain applies that same slice, after the reset the
-// controller sends. A failed planning drain leaves no spread, and planning it
-// again plans the same copies.
+// AC 39 (P12, P49), AC 12 (P22): a drain that fails is undone whole. A failed slice
+// drain leaves the model, the spread's progress and every entry as the slice
+// before left them, and the next drain applies that same slice: an empty one,
+// as a held failure owes no target reset. A failed planning drain leaves no
+// spread, and planning it again plans the same copies.
 #[test]
 fn a_failed_slice_drain_undoes_to_the_slice_before_and_applies_it_again() {
-    let reset = crossed_targets();
-    let retry = DrainRequest {
-        target_reset: Some(&reset),
-        ..DrainRequest::default()
-    };
+    let retry = DrainRequest::default();
     for bound in [1, 2] {
         let mut h = crossed_layers(bound);
         let before = h.model.snapshot();
@@ -196,7 +180,7 @@ fn a_failed_slice_drain_undoes_to_the_slice_before_and_applies_it_again() {
             h.gpu.assert_matches_mid_repack(&h.model);
         }
         h.gpu.assert_matches(&h.model);
-        assert_eq!(h.drain(&[], &[], &[4]).installed, vec![4]);
+        assert_eq!(h.drain_waiting(&[], &[], &[4], &[4]).installed, vec![4]);
     }
 }
 
@@ -223,11 +207,10 @@ fn new_generation(reset: Vec<LightmapTarget>, ready: &[u32]) -> LightmapDrainBat
 fn a_reset_between_slices_ends_the_spread() {
     let mut h = crossed_layers(1);
     begin_spread(&mut h, 1);
-    h.plan(&[], &[0], &[]);
+    h.plan(&[], &[], &[]);
     h.gpu.execute(h.model.plan());
     h.gpu.assert_matches_mid_repack(&h.model);
-    assert!(h.model.repack_spreading());
-    assert_eq!(h.model.held_targets(), &[0]);
+    assert!(h.model.repack_spreading() && h.model.level_held());
 
     let batch = new_generation(vec![mandatory(4)], &[4]);
     let before = (h.model.snapshot(), h.model.spread_progress());
@@ -235,15 +218,14 @@ fn a_reset_between_slices_ends_the_spread() {
     h.model.abort_drain();
     assert_eq!(h.model.snapshot().placement_difference(&before.0), None);
     assert_eq!(h.model.spread_progress(), before.1);
-    assert_eq!(h.model.held_targets(), &[0]);
+    assert!(h.model.level_held(), "a failed reset leaves the hold");
 
     let plan = h.model.plan_batch_from_empty(&batch);
     assert_eq!(copies(plan), 0);
     assert!(plan.evicted.is_empty(), "{:?}", plan.evicted);
     assert_eq!(plan.installed, vec![4]);
-    assert!(!h.model.repack_spreading());
+    assert!(!h.model.repack_spreading() && !h.model.level_held());
     assert!(matches!(h.model.spread_progress(), Some((_, _, true))));
-    assert!(h.model.held_targets().is_empty());
     h.execute();
     assert_eq!(h.model.resident_blocks(), &[4]);
 
@@ -269,59 +251,65 @@ fn pool_room(
         .collect()
 }
 
-// AC 40 (P13): while a repack spreads, nothing else reaches either pool. A
-// drain then installs nothing, evicts nothing, frees nothing, repacks and
-// grows nothing, and leaves every allocator and reservation as it was, so no
-// rect a pending copy reads or writes is let again; its target changes wait.
-// The first drain after the spread settles them.
+// AC 40 (P13), AC 9 (P3): while a repack spreads the level is held, and
+// nothing else reaches either pool: the controller sends no target and no
+// pair. A held drain installs nothing, evicts nothing, frees nothing, repacks
+// and grows nothing, and leaves every allocator and reservation as it was, so
+// no rect a pending copy reads or writes is let again. The first drain after
+// the hold carries the delta withheld during it and the arrival as a waiter.
 #[test]
 fn nothing_reaches_a_pool_while_a_repack_spreads() {
     let mut h = crossed_layers(1);
     begin_spread(&mut h, 1);
+    assert!(h.model.level_held());
     let layers = PoolKind::ALL.map(|kind| h.model.pool(kind).layers());
 
-    let room = pool_room(&h.model);
-    let plan = h.plan(&[mandatory(6), band(7, 1)], &[0], &[6, 7]);
-    assert_eq!(plan.deferred, vec![6, 7]);
-    assert!(plan.installed.is_empty() && plan.uploads.is_empty());
-    assert!(plan.evicted.is_empty() && plan.refused.is_empty());
-    for kind in PoolKind::ALL {
-        let pool = &plan.pools[kind];
-        assert!(pool.repack.is_none() && pool.growth.is_none());
-        assert!(pool.room_reserved.is_empty() && pool.room_returned.is_empty());
-    }
-    assert!(plan.table_writes.len() <= copies(plan));
-    assert_eq!(pool_room(&h.model), room);
-    assert_eq!(
-        PoolKind::ALL.map(|kind| h.model.pool(kind).layers()),
-        layers
-    );
-    assert!(
-        h.model.is_resident(0),
-        "an untargeted block stays until the spread ends"
-    );
-    let mut held = h.model.held_targets().to_vec();
-    held.sort_unstable();
-    assert_eq!(held, vec![0, 6, 7]);
-    h.gpu.execute(h.model.plan());
-    h.gpu.assert_matches_mid_repack(&h.model);
-
-    // Every later slice drain leaves both pools alone too.
+    // Every held drain leaves both pools alone.
     while h.model.repack_spreading() {
         let room = pool_room(&h.model);
-        h.plan(&[], &[], &[6]);
-        assert_eq!(h.model.plan().deferred, vec![6]);
+        let plan = h.plan(&[], &[], &[]);
+        assert!(plan.installed.is_empty() && plan.uploads.is_empty());
+        assert!(plan.evicted.is_empty() && plan.refused.is_empty());
+        assert!(plan.deferred.is_empty());
+        for kind in PoolKind::ALL {
+            let pool = &plan.pools[kind];
+            assert!(pool.repack.is_none() && pool.growth.is_none());
+            assert!(pool.room_reserved.is_empty() && pool.room_returned.is_empty());
+        }
+        assert!(plan.table_writes.len() <= copies(plan));
         assert_eq!(pool_room(&h.model), room);
+        assert_eq!(
+            PoolKind::ALL.map(|kind| h.model.pool(kind).layers()),
+            layers
+        );
         h.gpu.execute(h.model.plan());
         h.gpu.assert_matches_mid_repack(&h.model);
     }
     h.gpu.assert_matches(&h.model);
+    assert!(!h.model.level_held(), "the last slice ends the hold");
 
-    let plan = h.drain(&[], &[], &[4, 6, 7]);
+    let plan = h.drain_waiting(&[mandatory(6), band(7, 1)], &[0], &[4, 6, 7], &[4]);
     assert_eq!(plan.installed, vec![4, 6, 7]);
     let evicted: Vec<_> = plan.evicted.iter().map(|e| (e.block, e.reason)).collect();
     assert_eq!(evicted, vec![(0, EvictionReason::Untargeted)]);
-    assert!(h.model.held_targets().is_empty());
+}
+
+// AC 11 (P4): a target or pair reaching a held level is a contract error,
+// which tests catch: the model's mid-spread deferral is gone.
+#[test]
+#[should_panic(expected = "a target or pair reached a held level")]
+fn a_target_reaching_a_held_level_breaks_the_contract() {
+    let mut h = crossed_layers(1);
+    begin_spread(&mut h, 1);
+    h.plan(&[mandatory(6)], &[], &[]);
+}
+
+#[test]
+#[should_panic(expected = "a target or pair reached a held level")]
+fn a_pair_reaching_a_held_level_breaks_the_contract() {
+    let mut h = crossed_layers(1);
+    begin_spread(&mut h, 1);
+    h.plan(&[], &[], &[4]);
 }
 
 /// One slice drain's counted work.

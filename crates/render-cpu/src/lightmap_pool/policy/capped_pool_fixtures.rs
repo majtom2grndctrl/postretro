@@ -120,6 +120,7 @@ impl CappedPool {
             target_set: &self.set,
             target_remove: &self.remove,
             ready: &self.ready,
+            waiters: &[],
         })
     }
 }
@@ -130,6 +131,7 @@ fn request(step: &Step) -> DrainRequest<'_> {
         target_set: &step.set,
         target_remove: &step.remove,
         ready: &step.ready,
+        waiters: &[],
     }
 }
 

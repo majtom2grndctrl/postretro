@@ -65,6 +65,16 @@ pub struct LightmapStreamCounters {
     pub last_drain_install_micros: u64,
     /// Largest such drain time, in microseconds.
     pub max_drain_install_micros: u64,
+    /// Drains after which the level's pools were held: a repack was out,
+    /// from the drain that planned it to the one before its last slice.
+    pub held_drains: u64,
+    /// Target changes the first batch after each hold carried, set and
+    /// removed: the delta the controller withheld while the pools held still.
+    pub post_hold_target_deltas: u64,
+    /// Pairs that waited a hold and rode a later batch uncharged, and their
+    /// payload bytes.
+    pub waiter_pairs: u64,
+    pub waiter_bytes: u64,
 }
 
 impl LightmapStreamCounters {

@@ -42,8 +42,23 @@ pub struct DrainRequest<'a> {
     pub target_reset: Option<&'a [LightmapTarget]>,
     pub target_set: &'a [LightmapTarget],
     pub target_remove: &'a [u32],
-    /// Block ids of the pairs the shared drain budget admitted.
+    /// Block ids of the pairs the shared drain budget admitted, and of the
+    /// pairs that waited a level hold.
     pub ready: &'a [u32],
+    /// Block ids of `ready`'s pairs that waited a level hold, sorted: the
+    /// mandatory and visible ones seat ahead of the drain's first try.
+    pub waiters: &'a [u32],
+}
+
+impl DrainRequest<'_> {
+    /// Whether the request carries a target change or a pair: what a held
+    /// level must not be sent.
+    pub fn carries_work(&self) -> bool {
+        self.target_reset.is_some()
+            || !self.target_set.is_empty()
+            || !self.target_remove.is_empty()
+            || !self.ready.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,12 +80,21 @@ struct Scratch {
     ready: Vec<u32>,
     never_refused: Vec<u32>,
     band_ready: Vec<u32>,
+    /// Mandatory and visible pairs that waited a level hold, tallest first,
+    /// until they seat ahead of the first try.
+    waiting: Vec<u32>,
+    /// Those of them that seated.
+    seated_waiters: Vec<u32>,
     /// A mandatory or visible target changed, or a block left the pool:
     /// reservation work is due this drain. Nothing else asks for it.
     demand_changed: bool,
     /// A repack spreads across drains from this drain or through it: no pair
-    /// lands, and target changes wait.
+    /// lands, and the level is held.
     holding: bool,
+    /// Waiters seated this drain and its first try needs a repack that would
+    /// spread: the try's pairs wait for the next drain's chain, which plans
+    /// over the waiters' texels, and are no jam.
+    chain_waits: bool,
     /// Items of one pool without room, while reservation runs.
     unseated: Vec<u32>,
     /// Resident band blocks, nearest lead first; eviction pops the farthest.
@@ -128,10 +152,6 @@ pub struct LightmapPoolModel {
     spread: Option<spread::Spread>,
     /// Copies one drain records: [`REPACK_COPIES_PER_DRAIN`] outside tests.
     copies_per_drain: usize,
-    /// Blocks whose target changed while a repack spread, settled by the
-    /// first drain after it, with a flag per block.
-    held_targets: Vec<u32>,
-    target_held: Vec<bool>,
     journal: Vec<JournalOp>,
     drain: u64,
     touch_stamp: Vec<u64>,
@@ -186,8 +206,6 @@ impl LightmapPoolModel {
             parked: PerPool::default(),
             spread: None,
             copies_per_drain: REPACK_COPIES_PER_DRAIN,
-            held_targets: Vec::new(),
-            target_held: vec![false; count],
             journal: Vec::new(),
             drain: 0,
             touch_stamp: vec![0; count],
@@ -383,6 +401,8 @@ impl LightmapPoolModel {
             s.ready.capacity(),
             s.never_refused.capacity(),
             s.band_ready.capacity(),
+            s.waiting.capacity(),
+            s.seated_waiters.capacity(),
             s.unseated.capacity(),
             s.victims.capacity(),
             s.repack_pending.capacity(),

@@ -144,8 +144,51 @@ pub(super) fn print_tally(label: &str, tally: &SliceTally) {
 
 /// What a history drives: one model, or several in lockstep.
 pub(super) trait Driven {
-    fn is_resident(&self, block: u32) -> bool;
+    /// The model a history reads targets, residency and the hold from.
+    fn model(&self) -> &LightmapPoolModel;
     fn drain(&mut self, request: DrainRequest<'_>);
+
+    fn is_resident(&self, block: u32) -> bool {
+        self.model().is_resident(block)
+    }
+}
+
+/// Sends one history step as the controller does. A held level takes no
+/// target and no pair, so a hold drains out first, a drain a slice; the
+/// pairs a held drain handed back, `waiting`, ride the step's drain as
+/// waiters while still targeted and not resident. Afterwards `waiting`
+/// holds the pairs this step's drain handed back, if it began a hold.
+pub(super) fn send_step(
+    driven: &mut dyn Driven,
+    waiting: &mut Vec<u32>,
+    set: &[LightmapTarget],
+    remove: &[u32],
+    ready: &[u32],
+) {
+    while driven.model().level_held() {
+        driven.drain(DrainRequest::default());
+    }
+    let model = driven.model();
+    waiting.retain(|&block| {
+        let targeted = model.target(block).is_some() || set.iter().any(|t| t.block == block);
+        targeted && !remove.contains(&block) && !model.is_resident(block)
+    });
+    waiting.sort_unstable();
+    waiting.dedup();
+    let mut all = ready.to_vec();
+    all.extend(waiting.iter().filter(|block| !ready.contains(block)));
+    driven.drain(DrainRequest {
+        target_reset: None,
+        target_set: set,
+        target_remove: remove,
+        ready: &all,
+        waiters: waiting,
+    });
+    waiting.clear();
+    let model = driven.model();
+    if model.level_held() {
+        waiting.extend_from_slice(&model.plan().deferred);
+    }
 }
 
 /// Drive `history` as `compaction_proptests` does, every pair in the drain
@@ -154,6 +197,7 @@ pub(super) fn drive_packing_history(history: &History, extents: &[(u32, u32)], l
     let count = extents.len();
     let all = if count == 64 { u64::MAX } else { (1 << count) - 1 };
     let (mut mandatory_set, mut band_set) = (0u64, 0u64);
+    let mut waiting = Vec::new();
     for step in &history.steps {
         let leaving = step.leave & all & (mandatory_set | band_set);
         let mut arriving = step.arrive & all & !leaving & !mandatory_set;
@@ -180,12 +224,7 @@ pub(super) fn drive_packing_history(history: &History, extents: &[(u32, u32)], l
         let ready: Vec<u32> = (0..count as u32)
             .filter(|&b| (arriving | banded) >> b & 1 != 0 && !driven.is_resident(b))
             .collect();
-        driven.drain(DrainRequest {
-            target_reset: None,
-            target_set: &set,
-            target_remove: &remove,
-            ready: &ready,
-        });
+        send_step(driven, &mut waiting, &set, &remove, &ready);
         mandatory_set = next;
         let resident = (0..count as u32).fold(0, |bits, b| bits | u64::from(driven.is_resident(b)) << b);
         band_set = (band_set | banded) & !leaving & !arriving & resident;
@@ -216,6 +255,7 @@ pub(super) fn drive_hallway_history(
 ) {
     let pack_limit = layers - spare;
     let mut demand: Vec<u32> = Vec::new();
+    let mut waiting = Vec::new();
     for _ in 0..steps {
         let mut remove = Vec::new();
         let (leaving, trying) = if spare == 0 {
@@ -255,12 +295,7 @@ pub(super) fn drive_hallway_history(
                 }
             }
         }
-        driven.drain(DrainRequest {
-            target_reset: None,
-            target_set: &set,
-            target_remove: &remove,
-            ready: &ready,
-        });
+        send_step(driven, &mut waiting, &set, &remove, &ready);
     }
 }
 

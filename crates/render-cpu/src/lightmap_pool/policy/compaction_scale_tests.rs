@@ -210,6 +210,7 @@ fn run_history(seed: u64, layers: u32, steps: usize, mode: Mode, tally: &Tally) 
     assert_eq!(model.pool(POOL).layers(), layers);
     let mut gpu = RectMirror::default();
     let mut demand: Vec<u32> = Vec::new();
+    let mut waiting: Vec<u32> = Vec::new();
     let layer_texels = u64::from(SCALE_EDGE).pow(2);
 
     for _ in 0..steps {
@@ -252,14 +253,40 @@ fn run_history(seed: u64, layers: u32, steps: usize, mode: Mode, tally: &Tally) 
                 }
             }
         }
+        // A held level takes no target and no pair, as the controller sends
+        // neither: the hold drains out first, and the pairs it handed back
+        // ride this step's drain as waiters.
+        while model.level_held() {
+            let plan = model.plan_drain(DrainRequest::default());
+            tally.drains.set(tally.drains.get() + 1);
+            gpu.execute(plan);
+            gpu.assert_matches(&model);
+        }
+        waiting.retain(|&block| {
+            let targeted =
+                model.target(block).is_some() || set.iter().any(|t| t.block == block);
+            targeted && !remove.contains(&block) && !model.is_resident(block)
+        });
+        waiting.sort_unstable();
+        for &block in &waiting {
+            if !ready.contains(&block) {
+                ready.push(block);
+            }
+        }
         let start = std::time::Instant::now();
-        let plan = model.plan_drain(DrainRequest {
+        model.plan_drain(DrainRequest {
             target_reset: None,
             target_set: &set,
             target_remove: &remove,
             ready: &ready,
+            waiters: &waiting,
         });
         let micros = start.elapsed().as_micros() as u64;
+        waiting.clear();
+        if model.level_held() {
+            waiting.extend_from_slice(&model.plan().deferred);
+        }
+        let plan = model.plan();
         tally.drains.set(tally.drains.get() + 1);
         let compacted = matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_)));
         let rolled_back = plan.pools[POOL].compaction_rolled_back;
@@ -383,6 +410,7 @@ fn the_hallway_tour_at_its_27_layer_bound_compacts_without_growth() {
         target_set: &set,
         target_remove: &[],
         ready: &arrivals,
+        waiters: &[],
     });
     assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));
     assert!(!plan.pools[POOL].compaction_rolled_back);
@@ -503,6 +531,7 @@ pub(super) fn hallway_tour_model() -> (LightmapPoolModel, Vec<u32>) {
         target_set: &targets,
         target_remove: &[],
         ready: &[],
+        waiters: &[],
     });
     // The tour's compaction applies in the drain that plans it; a test that
     // spreads it sets the bound back.

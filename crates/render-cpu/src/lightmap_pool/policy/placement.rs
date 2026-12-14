@@ -37,6 +37,7 @@ impl LightmapPoolModel {
                 target_set: &batch.target_set,
                 target_remove: &batch.target_remove,
                 ready: &ready,
+                waiters: &batch.waiters,
             },
             from_empty,
         );
@@ -63,9 +64,19 @@ impl LightmapPoolModel {
     ///
     /// Repacks copying more than [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN)
     /// across both pools spread across drains, a slice a drain. From the
-    /// drain that plans them to the one that records their last slice every
-    /// pair defers and target changes reach no pool; the first drain after
-    /// settles those changes. A new generation's reset ends a spread.
+    /// drain that plans them to the one that records their last slice the
+    /// level is held ([`level_held`](Self::level_held)): that first drain
+    /// defers every pair it does not seat, and each later one carries no
+    /// target and no pair. A new generation's reset ends a spread.
+    ///
+    /// The first drain after a hold applies its target changes and frees,
+    /// then seats the mandatory and visible pairs that waited, each alone,
+    /// before room is held for changed targets and before the first try. A
+    /// waiter that does not seat joins the first try, whose chain it gets
+    /// before growth: a hold's deferral is never a jam. A band waiter takes
+    /// its place in band order. Should a waiter seat and the first try then
+    /// fail, the chain waits a drain: no repack moves a block whose texels
+    /// this drain has yet to upload.
     pub fn plan_drain(&mut self, request: DrainRequest<'_>) -> &DrainPlan {
         self.plan_drain_inner(request, false)
     }
@@ -80,6 +91,7 @@ impl LightmapPoolModel {
         self.scratch.victims_built = false;
         self.scratch.demand_changed = false;
         self.scratch.holding = false;
+        self.scratch.chain_waits = false;
 
         if from_empty {
             // A new generation's reset ends a spreading repack: it frees
@@ -87,16 +99,14 @@ impl LightmapPoolModel {
             if self.repack_spreading() {
                 self.abandon_spread();
             }
-            self.drop_held_targets();
             self.forget_residency();
         } else if self.repack_spreading() {
             self.plan_held_drain(request);
             return &self.plan;
-        } else {
-            self.settle_held_targets();
         }
-        self.apply_targets(request, false);
-        self.classify_ready(request.ready);
+        self.apply_targets(request);
+        self.classify_ready(request.ready, request.waiters);
+        self.seat_waiters();
         if self.scratch.demand_changed {
             #[cfg(test)]
             {
@@ -113,34 +123,30 @@ impl LightmapPoolModel {
         &self.plan
     }
 
-    /// Apply the request's target changes; `held` while a repack spreads,
-    /// when each change waits for the drain after it to reach the pools.
-    pub(super) fn apply_targets(&mut self, request: DrainRequest<'_>, held: bool) {
+    /// Apply the request's target changes, and the frees of blocks that
+    /// leave every target.
+    fn apply_targets(&mut self, request: DrainRequest<'_>) {
         let to_target = |t: &LightmapTarget| Target {
             class: t.class,
             lead: t.lead,
-        };
-        let set = |model: &mut Self, block: u32, target: Option<Target>| match held {
-            true => model.hold_target(block, target),
-            false => model.set_target(block, target),
         };
         if let Some(reset) = request.target_reset {
             let mut next = reset.iter().peekable();
             for block in 0..self.block_count() {
                 let target = next.next_if(|t| t.block == block).map(to_target);
-                set(self, block, target);
+                self.set_target(block, target);
             }
         }
         for t in request.target_set {
-            set(self, t.block, Some(to_target(t)));
+            self.set_target(t.block, Some(to_target(t)));
         }
         for &block in request.target_remove {
-            set(self, block, None);
+            self.set_target(block, None);
         }
     }
 
     /// A ready pair no longer targeted is turned away whole.
-    pub(super) fn refuse_untargeted(&mut self, block: u32) {
+    fn refuse_untargeted(&mut self, block: u32) {
         let short = PerPool {
             lightmap: true,
             mask: self.has_half_in(PoolKind::Mask, block),
@@ -148,11 +154,16 @@ impl LightmapPoolModel {
         self.plan.refused.push(LightmapRefusal { block, short });
     }
 
-    fn classify_ready(&mut self, ready: &[u32]) {
+    /// Sort the drain's pairs: refused untargeted, installed already resident,
+    /// band, waiting (mandatory and visible pairs that waited a hold) and the
+    /// first try's (the rest of the mandatory and visible).
+    fn classify_ready(&mut self, ready: &[u32], waiters: &[u32]) {
         let mut never_refused = std::mem::take(&mut self.scratch.never_refused);
         let mut band = std::mem::take(&mut self.scratch.band_ready);
+        let mut waiting = std::mem::take(&mut self.scratch.waiting);
         never_refused.clear();
         band.clear();
+        waiting.clear();
         for &block in ready {
             match self.target(block) {
                 None => self.refuse_untargeted(block),
@@ -160,15 +171,50 @@ impl LightmapPoolModel {
                 Some(target) if target.is_band() => band.push(block),
                 Some(_) => {
                     self.pair_stamp[block as usize] = self.drain;
-                    never_refused.push(block);
+                    match waiters.binary_search(&block) {
+                        Ok(_) => waiting.push(block),
+                        Err(_) => never_refused.push(block),
+                    }
                 }
             }
         }
         // Tallest first, as shelf packing prefers (the dry run's order).
         self.sort_tallest_first(PoolKind::Lightmap, &mut never_refused);
+        self.sort_tallest_first(PoolKind::Lightmap, &mut waiting);
         band.sort_unstable_by_key(|&block| (self.target(block).map_or(0, |t| t.lead), block));
         self.scratch.never_refused = never_refused;
         self.scratch.band_ready = band;
+        self.scratch.waiting = waiting;
+    }
+
+    /// The mandatory and visible pairs that waited a hold seat first, each
+    /// alone, evicting band blocks as a first try does, ahead of the room the
+    /// drain's changed targets take. One that does not seat joins the first
+    /// try.
+    fn seat_waiters(&mut self) {
+        let waiting = std::mem::take(&mut self.scratch.waiting);
+        let mut seated = std::mem::take(&mut self.scratch.seated_waiters);
+        seated.clear();
+        let mut unseated = false;
+        for &block in &waiting {
+            // A waiter that does not seat leaves nothing behind: no half
+            // placed, no band block evicted for it.
+            let checkpoint = self.journal.len();
+            if self.place_without_growth(block, None) {
+                seated.push(block);
+            } else {
+                self.rollback_to(checkpoint);
+                self.scratch.never_refused.push(block);
+                unseated = true;
+            }
+        }
+        if unseated {
+            let mut list = std::mem::take(&mut self.scratch.never_refused);
+            self.sort_tallest_first(PoolKind::Lightmap, &mut list);
+            self.scratch.never_refused = list;
+        }
+        self.scratch.waiting = waiting;
+        self.scratch.seated_waiters = seated;
     }
 
     fn place_never_refused(&mut self) {
@@ -183,6 +229,17 @@ impl LightmapPoolModel {
             // the pool until this plan executes.
             let short = self.scratch.short;
             self.rollback_to(checkpoint);
+            if !self.scratch.seated_waiters.is_empty() {
+                // The waiters' texels land with this drain's uploads, after
+                // its copies: a repack now would move blocks from seats that
+                // hold no texels yet. The chain plans next drain instead,
+                // over the waiters as residents, and its pairs wait for it
+                // unstamped: no jam.
+                self.scratch.chain_waits = true;
+                self.plan.deferred.extend_from_slice(&list);
+                self.scratch.never_refused = list;
+                return;
+            }
             if !self.pairs_failed_last_drain(&list) {
                 let short = PerPool {
                     lightmap: short.lightmap || !self.seats_alone(PoolKind::Lightmap, &list),
@@ -269,7 +326,12 @@ impl LightmapPoolModel {
     }
 
     pub(super) fn finish(&mut self) {
-        for list in [&self.scratch.never_refused, &self.scratch.band_ready] {
+        let lists = [
+            &self.scratch.seated_waiters,
+            &self.scratch.never_refused,
+            &self.scratch.band_ready,
+        ];
+        for list in lists {
             for &block in list {
                 let Some(placement) = self.placement(block) else {
                     continue;
@@ -311,9 +373,9 @@ impl LightmapPoolModel {
                 }
             }
         }
-        // A pair a spread held back did not fail: the next drain after the
-        // spread repacks for it again if it must.
-        if !self.scratch.holding {
+        // A pair a spread held back, or one waiting for the next drain's
+        // chain, did not fail: that drain repacks for it again if it must.
+        if !self.scratch.holding && !self.scratch.chain_waits {
             for &block in &self.plan.deferred {
                 self.deferred_stamp[block as usize] = self.drain;
             }

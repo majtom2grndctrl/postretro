@@ -255,7 +255,9 @@ impl LightmapStreamState {
     }
 }
 
-fn payload_bytes(payload: &postretro_level_format::lightmap::LightmapBlockPayload) -> usize {
+pub(super) fn payload_bytes(
+    payload: &postretro_level_format::lightmap::LightmapBlockPayload,
+) -> usize {
     payload.irradiance.len()
         + payload.direction.len()
         + payload

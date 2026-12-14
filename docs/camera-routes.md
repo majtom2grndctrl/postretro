@@ -151,9 +151,12 @@ It then holds one row per held or flown frame. Each row has:
 - for each of the lightmap pool and the shadow-mask pool (`lightmap_pool_…` and `mask_pool_…` in the row's `drain`):
   - `_repack`: how the frame's install rearranged the pool to make room. `none`; `downward`, which moved blocks only to the same or a lower layer; or `compaction`, which packed the pool again from scratch, the costly kind.
   - `_compaction_failed`: whether a compaction was tried and found no order to copy the blocks in. The search still took its full time, then the pool kept its layout and fell back to `downward` or grew, so `_repack` alone doesn't show it.
-  - `_repack_copies`: how many blocks that rearrangement copied
+  - `_repack_copies`: how many blocks a rearrangement copied that frame. A large rearrangement copies a bounded number a frame over several frames: its first frame shows `_repack`, and the frames after show `none` with their copies.
   - `_grew`: whether the pool grew
   - `_growth_layers_copied`: how many full layers the growth copied into the bigger pool
+- `lightmap_held`: whether the lightmap pools were holding still that frame while a rearrangement spread its copies over several frames. No lightmap block installs or leaves while they hold.
+- `lightmap_post_hold_delta`: on the first frame after a hold, how many lightmap block changes had waited for it to end
+- `lightmap_uncharged_bytes`: bytes of lightmap blocks that waited out a hold and installed that frame without counting against the drain cap
 - how many lightmap blocks and probe clusters the frame drew before they were ready
 
 Some rows are marked, and they stay in the report:

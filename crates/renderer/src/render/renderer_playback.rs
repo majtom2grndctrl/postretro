@@ -18,6 +18,13 @@ pub struct PlaybackDrainCounters {
     pub sh_staging_created: u64,
     pub lightmap_pool: PlaybackPoolCounters,
     pub mask_pool: PlaybackPoolCounters,
+    /// Lightmap drains after which the level's pools were held.
+    pub lightmap_held_drains: u64,
+    /// Target changes the first batch after each lightmap hold carried.
+    pub lightmap_post_hold_target_deltas: u64,
+    /// Payload bytes of lightmap pairs that waited a hold and rode a later
+    /// batch uncharged.
+    pub lightmap_waiter_bytes: u64,
 }
 
 /// One lightmap-family pool's cumulative repack and growth work, read from
@@ -84,6 +91,9 @@ impl PlaybackDrainCounters {
             sh_staging_created: sh_staging_created.unwrap_or(0),
             lightmap_pool: PlaybackPoolCounters::of(&counters, PoolKind::Lightmap),
             mask_pool: PlaybackPoolCounters::of(&counters, PoolKind::Mask),
+            lightmap_held_drains: counters.held_drains,
+            lightmap_post_hold_target_deltas: counters.post_hold_target_deltas,
+            lightmap_waiter_bytes: counters.waiter_bytes,
         }
     }
 

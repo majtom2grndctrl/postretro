@@ -231,6 +231,8 @@ class SampleSummaryTests(unittest.TestCase):
             "miss_budget": 2,
             "miss_renderer_drain": 0,
             "miss_deferred": 0,
+            # The sample predates the hold bucket: a window without it reads 0.
+            "miss_hold": 0,
             "miss_refused": 0,
             "miss_failed": 0,
         })

@@ -422,18 +422,32 @@ fn a_pool_gated_at_the_device_limit_asks_no_chain_until_a_mandatory_block_leaves
 // latched reopen's packs, per item a growth's demand filter reads, per index
 // a pack's sort places and item it packs, per move a compaction's target
 // lists, per pair whose seats become held room, per touched block, move and
-// copy of a downward pass's copy scheduling, and inside the copy order at
-// each block measured, index layer emptied, block entered and target layer
+// copy of a downward pass's copy scheduling, inside the copy order at each
+// block measured, index layer emptied, block entered and target layer
 // queued, layer ranked and occupant weighed, landing turn, park probe and
 // candidate row, hop undone and block moved off the spare, and as the order
 // ends; the order keeps its figures as it goes, so nothing walks them after.
+// Inside the shelf allocator it checks before each layer, shelf and span an
+// allocation, free, restore or replayed claim examines, so an allocator
+// call adds one layer, shelf or span between two checks.
 // Each of those walks counts its steps as units, so no whole-pool walk runs
 // uncounted before a check. On the capped pool at N near 900 and twice that,
 // one k bounds both the work between two checks and the work after the flag
 // is raised, and the most between two checks does not grow from N to 2N, so
-// cancel latency does not grow with the pool. Two small chains, a downward
-// pass that moves two blocks and a compaction, take the flag at every check,
-// so it trips inside each of those walks.
+// cancel latency does not grow with the pool.
+//
+// Two small chains take the flag at every check. A downward repack in both
+// pools reaches, per pool, the downward pass's walks and sorts, then the pair
+// placed and its seats held, then each pool's copy scheduling: touched walk,
+// move sort and copy emission, the second pool's after the first's. A
+// compaction of crossed layers reaches the whole-demand downward pass that
+// fails and its rollback, the compaction's demand walks and sorts, its target
+// pack, move list, copy order and park, then the pair placed and its seats
+// held. Neither reaches the latched reopen, a growth's demand filter or room
+// hold, a band walk or sort, or the jam sizing. Past the flag no walk steps
+// on: a trip at a walk's step check leaves no step check after it, and a trip
+// at any other check at most one, the first of the walk that follows, which
+// stops there.
 #[test]
 fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
     use super::worker_chain::cancel_interval;
@@ -480,19 +494,21 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
         let chain = small_chain_out(compacts)
             .run()
             .expect("nothing dropped the request");
-        let repack = chain.plans[POOL].repack;
         if compacts {
+            let repack = chain.plans[POOL].repack;
             assert!(
                 matches!(repack, Some(RepackKind::Compaction(_))),
                 "{repack:?}"
             );
         } else {
-            assert_eq!(repack, Some(RepackKind::Downward));
-            assert_eq!(
-                chain.plans[POOL].copies.len(),
-                4,
-                "two blocks move within their layer, each through the spare"
-            );
+            for kind in PoolKind::ALL {
+                assert_eq!(chain.plans[kind].repack, Some(RepackKind::Downward), "{kind:?}");
+                assert_eq!(
+                    chain.plans[kind].copies.len(),
+                    4,
+                    "{kind:?}: two blocks move within their layer, each through the spare"
+                );
+            }
         }
         let out = small_chain_out(compacts);
         let before = super::worker_chain::worker_work()[1];
@@ -501,8 +517,10 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
         let checks = super::worker_chain::worker_work()[1] - before;
         let most = cancel_interval::most();
         assert!(most <= CANCEL_INTERVAL_UNITS, "{most} units between checks");
+        let mut checks_after_most = 0;
         for trip in 1..=checks {
             let out = small_chain_out(compacts);
+            let before = super::worker_chain::worker_work()[1];
             cancel_interval::start(Some(trip));
             assert!(
                 out.run().is_none(),
@@ -513,17 +531,31 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
                 after <= CANCEL_INTERVAL_UNITS,
                 "compacts {compacts}: {after} units after the flag at check {trip}"
             );
+            let at_step = cancel_interval::tripped_at_step();
+            let steps = cancel_interval::step_checks_after_trip();
+            assert!(
+                steps <= u64::from(!at_step),
+                "compacts {compacts}: {steps} step checks after the flag at check {trip}, \
+                 itself a step check {at_step}: a walk stepped on past the flag"
+            );
+            let checks_after = super::worker_chain::worker_work()[1] - before - trip;
+            checks_after_most = checks_after_most.max(checks_after);
         }
+        eprintln!(
+            "AC 10 small chain, compacts {compacts}: {checks} cancel checks, \
+             at most {checks_after_most} after the flag"
+        );
     }
 }
 
-/// A small pool's chain request for its arrival: a downward pass that moves
-/// two blocks within their layer, or a compaction of crossed layers.
+/// A small pool's chain request for its arrival: a downward pass in both
+/// pools that moves two blocks within their layer, or a compaction of
+/// crossed layers in the pool under test.
 fn small_chain_out(compacts: bool) -> PlanRequest {
     let (mut h, arrival) = if compacts {
-        (super::compaction_tests::crossed_layers(), 4)
+        (crossed_layers(), 4)
     } else {
-        (super::compaction_tests::a_layer_only_a_downward_pass_fits(), 3)
+        (a_layer_in_each_pool_only_a_downward_pass_fits(), 3)
     };
     h.model.plan_off_thread();
     h.model
@@ -542,7 +574,7 @@ fn small_chain_out(compacts: bool) -> PlanRequest {
 /// stretch is one index layer emptied as an order begins: a layer's
 /// occupancy words, (2048 / 4) rows of 8 words, or its 64 × 64 cells, 4,096
 /// either way at both sizes.
-/// The next, one shelf allocation of the compaction's target pack, which
-/// checks nothing inside, was measured 2026-12-13 at 948 at N near 900 and
-/// 1,811 at twice that. k is 4,096 with a fifth of headroom.
-const CANCEL_INTERVAL_UNITS: u64 = 5_000;
+/// The shelf allocator checks before each layer, shelf and span it examines,
+/// so an allocation, which scans every layer's shelves, adds one unit
+/// between two checks. k is 4,096 with a fifth of headroom.
+pub(super) const CANCEL_INTERVAL_UNITS: u64 = 5_000;

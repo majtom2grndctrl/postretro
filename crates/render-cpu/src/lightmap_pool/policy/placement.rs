@@ -526,7 +526,11 @@ impl LightmapPoolModel {
             // A compaction already planned its copies, before it could commit.
             // A landed chain's copies came scheduled from the worker.
             if self.plan.pools[kind].repack == Some(RepackKind::Downward) && !self.scratch.landing {
-                self.schedule_repack_copies(kind);
+                let scheduled = self.schedule_repack_copies(kind);
+                debug_assert!(
+                    scheduled,
+                    "the frame thread checks no cancel, so its copy scheduling always finishes"
+                );
             }
             let plan = &mut self.plan.pools[kind];
             plan.room_reserved.sort_unstable();

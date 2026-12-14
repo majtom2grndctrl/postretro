@@ -247,6 +247,10 @@ impl LightmapPoolModel {
     ) -> bool {
         let state = &self.pools[kind];
         let layers = Some(state.layers as usize);
+        // The allocator checks the flag before each layer, shelf and span: a
+        // dropped request's item finds no room, and the caller's next check
+        // stops the layout.
+        let cancel = self.plan_state.cancel.as_deref();
         let mut pool = BlockPool::new(state.edge(), None);
         target.clear();
         for &item in keep {
@@ -254,7 +258,7 @@ impl LightmapPoolModel {
                 return false;
             }
             let (width, height) = state.alloc_extent(item);
-            match pool.allocate_within(width, height, layers) {
+            match pool.allocate_within(width, height, layers, cancel) {
                 Some(slot) => target.push((item, slot)),
                 None => return false,
             }
@@ -264,7 +268,7 @@ impl LightmapPoolModel {
                 return false;
             }
             let (width, height) = state.alloc_extent(item);
-            if let Some(slot) = pool.allocate_within(width, height, layers) {
+            if let Some(slot) = pool.allocate_within(width, height, layers, cancel) {
                 target.push((item, slot));
             }
         }
@@ -281,6 +285,8 @@ impl LightmapPoolModel {
     ) -> Option<CopyOrderStats> {
         let pool = &self.pools[kind];
         c.moves.clear();
+        // One allocation at most, as the exact-size extend it replaced.
+        c.moves.reserve(c.target.len());
         for &(item, slot) in &c.target {
             if self.cancelled_before_step() {
                 return None;

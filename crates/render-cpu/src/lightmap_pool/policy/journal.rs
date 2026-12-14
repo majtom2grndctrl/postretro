@@ -4,6 +4,7 @@
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind, mask_item};
 
 use super::plan::{EvictionReason, NotAPlannedUpload};
+use super::worker_chain::refused_by_cancel;
 use super::{LightmapPoolModel, Slot, Target, placement_of};
 
 /// A block's places, one per pool half: its lightmap item, then each plane.
@@ -318,7 +319,8 @@ impl LightmapPoolModel {
         self.touch(block);
         self.touched[self.touch_index[block as usize] as usize].reason = Some(reason);
         let slot = self.pools[kind].detach(item);
-        self.pools[kind].free_slot(slot);
+        let cancel = self.plan_state.cancel.as_deref();
+        self.pools[kind].free_slot(slot, cancel);
         self.journal.push(JournalOp::Free { kind, item, slot });
     }
 
@@ -371,7 +373,12 @@ impl LightmapPoolModel {
         }
     }
 
+    /// Undo one op. On a planning worker the allocator checks the cancel
+    /// flag before each shelf and span it examines; a dropped request's free
+    /// or restore stops there, the op half undone, and the rollback stops at
+    /// its next check.
     fn undo(&mut self, op: JournalOp) {
+        let cancel = self.plan_state.cancel.as_deref();
         match op {
             JournalOp::Target { block, previous } => {
                 let current = self.targets.get(block);
@@ -397,14 +404,18 @@ impl LightmapPoolModel {
                 if let Some(stamp) = tried {
                     pool.roomless.restore_tried(item, stamp);
                 }
-                pool.free_slot(slot);
+                pool.free_slot(slot, cancel);
             }
             JournalOp::Free { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
-                pool.allocator
-                    .restore(slot)
-                    .expect("undo replays newest-first, so the freed rect is free");
-                pool.attach(item, slot);
+                if pool.allocator.restore_checked(slot, cancel).is_ok() {
+                    pool.attach(item, slot);
+                } else {
+                    assert!(
+                        refused_by_cancel(cancel),
+                        "undo replays newest-first, so the freed rect is free"
+                    );
+                }
             }
             JournalOp::Grow {
                 kind,
@@ -428,14 +439,18 @@ impl LightmapPoolModel {
                 if let Some(stamp) = tried {
                     pool.roomless.restore_tried(item, stamp);
                 }
-                pool.free_slot(slot);
+                pool.free_slot(slot, cancel);
             }
             JournalOp::ReturnRoom { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
-                pool.allocator
-                    .restore(slot)
-                    .expect("undo replays newest-first, so the returned rect is free");
-                pool.hold_room(item, slot);
+                if pool.allocator.restore_checked(slot, cancel).is_ok() {
+                    pool.hold_room(item, slot);
+                } else {
+                    assert!(
+                        refused_by_cancel(cancel),
+                        "undo replays newest-first, so the returned rect is free"
+                    );
+                }
             }
             JournalOp::Land { kind, item, slot } => {
                 let pool = &mut self.pools[kind];

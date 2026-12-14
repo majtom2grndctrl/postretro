@@ -13,6 +13,7 @@ use postretro_level_format::lightmap_pool::PoolKind;
 use super::super::{BlockPool, Slot};
 use super::compaction::CompactionScratch;
 use super::plan::{EvictionReason, PoolCopy};
+use super::worker_chain::refused_by_cancel;
 use super::{JournalOp, LightmapPoolModel, placement_of};
 
 /// One target item's place once its compaction ends.
@@ -74,7 +75,8 @@ impl LightmapPoolModel {
     /// `kind`'s compaction as `c` planned it, ready to apply: the finished
     /// layout and the block each copy of `copies`, the planned order, moves.
     /// Built off the live model, which it leaves as it is. `None` only when
-    /// a dropped request's worker stops part-way, a seat at a time.
+    /// a dropped request's worker stops part-way, at a seat or at a shelf or
+    /// span its claim examines.
     pub(super) fn park_compaction(
         &self,
         kind: PoolKind,
@@ -83,14 +85,21 @@ impl LightmapPoolModel {
     ) -> Option<ParkedCompaction> {
         let mut allocator = self.pools[kind].allocator.emptied();
         let mut seats: Vec<Seat> = Vec::with_capacity(c.target.len());
+        let cancel = self.plan_state.cancel.as_deref();
         for (&(item, slot), planned) in c.target.iter().zip(&c.moves) {
             if self.cancelled() {
                 return None;
             }
             let home = c.copy_order.homes[slot.layer as usize];
-            let slot = allocator
-                .allocate_at(home, slot.x, slot.y, slot.width, slot.height)
-                .expect("the packing order replays onto empty layers");
+            let (x, y, width, height) = (slot.x, slot.y, slot.width, slot.height);
+            let Ok(slot) = allocator.allocate_at_checked(home, x, y, width, height, cancel) else {
+                // The allocator stopped at a dropped request's flag.
+                assert!(
+                    refused_by_cancel(cancel),
+                    "the packing order replays onto empty layers"
+                );
+                return None;
+            };
             seats.push(Seat {
                 item,
                 slot,

@@ -73,6 +73,9 @@ mod pool_growth_tests;
 #[path = "preload_tests.rs"]
 mod preload_tests;
 #[cfg(test)]
+#[path = "refusal_out_tests.rs"]
+mod refusal_out_tests;
+#[cfg(test)]
 #[path = "reserved_room_tests.rs"]
 mod reserved_room_tests;
 #[cfg(test)]

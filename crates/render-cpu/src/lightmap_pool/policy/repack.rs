@@ -144,10 +144,14 @@ impl LightmapPoolModel {
                 if self.cancelled() {
                     return false;
                 }
+                // The allocator checks the flag before each layer, shelf and
+                // span: a dropped request's item finds no room, so no fit,
+                // and the rollback stops at its first check.
+                let cancel = self.plan_state.cancel.as_deref();
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(entry.item);
                 let bound = Some(entry.bound as usize);
-                match pool.allocator.allocate_within(width, height, bound) {
+                match pool.allocator.allocate_within(width, height, bound, cancel) {
                     Some(slot) if entry.room => {
                         self.reserve(kind, entry.item, slot);
                         true
@@ -165,10 +169,11 @@ impl LightmapPoolModel {
                 if self.cancelled() {
                     break;
                 }
+                let cancel = self.plan_state.cancel.as_deref();
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(item);
                 let bound = Some(limit as usize);
-                if let Some(slot) = pool.allocator.allocate_within(width, height, bound) {
+                if let Some(slot) = pool.allocator.allocate_within(width, height, bound, cancel) {
                     self.reserve(kind, item, slot);
                 }
             }
@@ -176,10 +181,11 @@ impl LightmapPoolModel {
                 if self.cancelled() {
                     break;
                 }
+                let cancel = self.plan_state.cancel.as_deref();
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(item);
                 let bound = Some(bound as usize);
-                if let Some(slot) = pool.allocator.allocate_within(width, height, bound) {
+                if let Some(slot) = pool.allocator.allocate_within(width, height, bound, cancel) {
                     self.place(kind, item, slot);
                 }
             }

@@ -7,7 +7,8 @@
 // extents are shrunk so about 900 fill four 2048² layers as that pool's did. A
 // history fills the pool with mandatory demand up to what still packs from
 // scratch, cycles a few dozen band blocks through its gaps so it fragments,
-// and runs until a ready mandatory pair forces a compaction. The doubled size
+// and runs until a ready mandatory pair forces a compaction, or, built to
+// stop there, until one forces the first downward repack. The doubled size
 // draws twice the blocks at half the texels each: per-layer fill stays, and
 // blocks per layer double.
 
@@ -73,14 +74,23 @@ struct Step {
     ready: Vec<u32>,
 }
 
-/// A capped pool one drain before its compaction: the model as the history
-/// left it, and the drain that compacts it.
+/// The drain a capped pool's history stops before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CappedDrain {
+    /// Its first compaction, planned or rolled back.
+    Compaction,
+    /// Its first downward repack, whose copies the drain schedules.
+    Downward,
+}
+
+/// A capped pool one drain before its compaction, or another
+/// [`CappedDrain`]: the model as the history left it, and that drain.
 pub(super) struct CappedPool {
     pub model: LightmapPoolModel,
     pub set: Vec<LightmapTarget>,
     pub remove: Vec<u32>,
     pub ready: Vec<u32>,
-    /// Drains the history ran before the compacting one.
+    /// Drains the history ran before the one it stops at.
     pub drains: usize,
 }
 
@@ -89,6 +99,11 @@ impl CappedPool {
     /// model up to the drain before. The draw and the history are seeded and
     /// fixed, so every build returns the same pool.
     pub(super) fn build(size: CappedSize) -> Self {
+        Self::build_to(size, CappedDrain::Compaction)
+    }
+
+    /// [`build`](Self::build), stopping before `stop`'s first drain.
+    pub(super) fn build_to(size: CappedSize, stop: CappedDrain) -> Self {
         let extents = capped_extents(size);
         let mut steps = Vec::new();
         let mut model = capped_model(&extents);
@@ -96,15 +111,20 @@ impl CappedPool {
         loop {
             assert!(
                 steps.len() < MAX_DRAINS,
-                "the {size:?} capped pool reached no compaction in {MAX_DRAINS} drains"
+                "the {size:?} capped pool reached no {stop:?} drain in {MAX_DRAINS} drains"
             );
             let step = history.next(&extents, &model);
             let plan = model.plan_drain(request(&step));
             let pool = &plan.pools[POOL];
             assert_eq!(pool.growth, None, "the demand packs, so it needs no growth");
-            let compacts =
-                matches!(pool.repack, Some(RepackKind::Compaction(_))) || pool.compaction_rolled_back;
-            if compacts {
+            let stops = match stop {
+                CappedDrain::Compaction => {
+                    matches!(pool.repack, Some(RepackKind::Compaction(_)))
+                        || pool.compaction_rolled_back
+                }
+                CappedDrain::Downward => pool.repack == Some(RepackKind::Downward),
+            };
+            if stops {
                 let mut replayed = capped_model(&extents);
                 for step in &steps {
                     replayed.plan_drain(request(step));
@@ -122,7 +142,8 @@ impl CappedPool {
         }
     }
 
-    /// Plan the compacting drain.
+    /// Plan the drain the history stopped before: the compacting one, for a
+    /// pool from [`build`](Self::build).
     pub(super) fn plan_compaction(&mut self) -> &DrainPlan {
         self.model.plan_drain(DrainRequest {
             target_reset: None,

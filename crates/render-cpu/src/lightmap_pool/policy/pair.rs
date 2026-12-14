@@ -24,9 +24,10 @@ impl LightmapPoolModel {
             {
                 continue;
             }
+            let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height) {
+            match pool.allocate_in_layers(width, height, cancel) {
                 Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }
@@ -47,6 +48,12 @@ impl LightmapPoolModel {
             if !short.any() {
                 self.reinstate_unneeded_victims(checkpoint);
                 return true;
+            }
+            // A dropped request's allocation finds no room: it stops here,
+            // evicting no victim for it. Its scratch model is never landed.
+            if self.cancelled() {
+                self.scratch.short = short;
+                return false;
             }
             let Some(victim) = self.next_victim() else {
                 self.scratch.short = short;
@@ -88,9 +95,14 @@ impl LightmapPoolModel {
     }
 
     /// Put `victim` back, when every rect its frees at `run` gave up is free.
+    /// A dropped request's checks stop the allocator's lookups: the victim
+    /// reads as not free and stays out, in a scratch model never landed.
     fn reinstate_whole(&mut self, victim: u32, run: std::ops::Range<usize>) {
+        let cancel = self.plan_state.cancel.as_deref();
         let rects_free = self.journal[run.clone()].iter().all(|op| match *op {
-            JournalOp::Free { kind, slot, .. } => self.pools[kind].allocator.can_restore(slot),
+            JournalOp::Free { kind, slot, .. } => {
+                self.pools[kind].allocator.can_restore_checked(slot, cancel)
+            }
             _ => false,
         });
         if !rects_free {
@@ -102,8 +114,15 @@ impl LightmapPoolModel {
             };
             // A rect free on its own can still lose to the victim's other
             // plane on a shared shelf; the victim then stays out whole.
-            if self.pools[kind].allocator.restore(slot).is_err() {
-                self.release(victim, EvictionReason::Pressure);
+            let cancel = self.plan_state.cancel.as_deref();
+            if self.pools[kind]
+                .allocator
+                .restore_checked(slot, cancel)
+                .is_err()
+            {
+                if !self.cancelled() {
+                    self.release(victim, EvictionReason::Pressure);
+                }
                 return;
             }
             self.place(kind, item, slot);
@@ -267,10 +286,16 @@ impl LightmapPoolModel {
             if !short[kind] || self.land(kind, item) {
                 continue;
             }
+            let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);
             let limit = Some(pool.max_layers as usize);
-            let Some(slot) = pool.allocator.allocate_within(width, height, limit) else {
+            let Some(slot) = pool.allocator.allocate_within(width, height, limit, cancel) else {
+                // A dropped request's allocation finds no room: not the
+                // device limit. Its scratch model is never landed.
+                if self.cancelled() {
+                    return;
+                }
                 self.rollback_to(checkpoint);
                 self.plan.deferred.push(block);
                 self.plan.pools[kind].device_limited = true;
@@ -331,9 +356,10 @@ impl LightmapPoolModel {
     fn seat_band(&mut self, block: u32) -> PerPool<bool> {
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
+            let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height) {
+            match pool.allocate_in_layers(width, height, cancel) {
                 Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }

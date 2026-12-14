@@ -233,40 +233,30 @@ impl LightmapResidencyController {
         for refusal in &outcome.refused {
             let block = refusal.block;
             self.release_in_hand(block);
-            match self.slots[block as usize].target {
-                None => {
-                    // Its block left demand while the batch was out. It is
-                    // released, as a deferred pair whose target is gone is:
-                    // filed, it would sit Refused and indexed with no
-                    // target, and no retarget would take it out.
-                    self.slots[block as usize].phase = BlockPhase::Absent;
-                    self.counters.departed_reads += 1;
-                    continue;
-                }
-                Some(_)
-                    if self
-                        .demand
-                        .target(&self.map, block)
-                        .is_some_and(|demanded| demanded.class != LightmapBlockClass::Band) =>
-                {
-                    // Promoted out of the band while the batch was out: the
-                    // renderer turned away the band target it was sent,
-                    // which no longer stands. Filed, a mandatory or visible
-                    // target would sit Refused until a headroom lift. It
-                    // counts as a deferral, a transient miss. The renderer
-                    // dropped its payload, so it is read again: the next
-                    // batch carries its new target, and the pair follows
-                    // once read. Demand's own target decides, not the
-                    // slot's: a drawn band block holding its pair reads
-                    // visible there, and with the pair gone that hold ends,
-                    // so its refusal stands below.
-                    self.slots[block as usize].phase = BlockPhase::Absent;
-                    self.demand.recheck_if_held(block);
-                    self.mark_frame(block, FrameMarks::DEFERRED);
-                    self.counters.deferrals += 1;
-                    continue;
-                }
-                Some(_) => {}
+            // Demand's own target decides, not the slot's: the slot's can be
+            // the in-hand pair's hold, which a band block a non-portal frame
+            // draws reads as visible, and that hold ended with the release.
+            let demanded = self.demand.target(&self.map, block);
+            if self.slots[block as usize].target.is_none() || demanded.is_none() {
+                // It left demand while the batch was out. Released, as a
+                // deferred pair whose target is gone is: filed, it would sit
+                // Refused and indexed with nothing demanding it.
+                self.slots[block as usize].phase = BlockPhase::Absent;
+                self.demand.recheck_if_held(block);
+                self.counters.departed_reads += 1;
+                continue;
+            }
+            if demanded.is_some_and(|d| d.class != LightmapBlockClass::Band) {
+                // Promoted out of the band while the batch was out, so the
+                // band target the renderer turned away no longer stands.
+                // Filed, it would sit Refused until a headroom lift. It
+                // counts as a deferral and is read again, the renderer having
+                // dropped its payload: the next batch carries its new target.
+                self.slots[block as usize].phase = BlockPhase::Absent;
+                self.demand.recheck_if_held(block);
+                self.mark_frame(block, FrameMarks::DEFERRED);
+                self.counters.deferrals += 1;
+                continue;
             }
             let slot = &mut self.slots[block as usize];
             slot.phase = BlockPhase::Refused;

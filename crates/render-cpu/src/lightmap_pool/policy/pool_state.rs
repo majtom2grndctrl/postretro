@@ -2,6 +2,8 @@
 // pool and the mask pool are two of these under one model.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
+use std::sync::atomic::AtomicBool;
+
 use postretro_level_format::lightmap_pool::{PerPool, PoolDemand, PoolKind};
 use postretro_level_loader::PoolReport;
 
@@ -10,6 +12,7 @@ use super::gated::Gated;
 use super::reservation::DemandRoom;
 use super::roomless::{Roomless, RoomlessLists};
 use super::victims::BandVictims;
+use super::worker_chain::refused_by_cancel;
 
 /// Marks an item absent from `resident`.
 const NOT_RESIDENT: u32 = u32::MAX;
@@ -325,10 +328,17 @@ impl PoolState {
         )
     }
 
-    /// First fit in the pool's layers, grown ones included.
-    pub(super) fn allocate_in_layers(&mut self, width: u32, height: u32) -> Option<Slot> {
+    /// First fit in the pool's layers, grown ones included. `cancel` is a
+    /// planning worker's request flag, which the allocator checks before each
+    /// layer, shelf and span: a dropped request's call finds no room.
+    pub(super) fn allocate_in_layers(
+        &mut self,
+        width: u32,
+        height: u32,
+        cancel: Option<&AtomicBool>,
+    ) -> Option<Slot> {
         self.allocator
-            .allocate_within(width, height, Some(self.layers as usize))
+            .allocate_within(width, height, Some(self.layers as usize), cancel)
     }
 
     pub(super) fn attach(&mut self, item: u32, slot: Slot) {
@@ -358,11 +368,18 @@ impl PoolState {
         slot
     }
 
-    /// Free `slot` in the allocator: room a roomless item may now take.
-    pub(super) fn free_slot(&mut self, slot: Slot) {
-        self.allocator
-            .free(slot)
-            .expect("a freed slot names its live allocation");
+    /// Free `slot` in the allocator: room a roomless item may now take. On a
+    /// planning worker the allocator checks `cancel` before each shelf and
+    /// span: a dropped request's free stops there, the allocator untouched,
+    /// and its scratch model is never landed.
+    pub(super) fn free_slot(&mut self, slot: Slot, cancel: Option<&AtomicBool>) {
+        if self.allocator.free_checked(slot, cancel).is_err() {
+            assert!(
+                refused_by_cancel(cancel),
+                "a freed slot names its live allocation"
+            );
+            return;
+        }
         self.roomless.note_freed();
     }
 

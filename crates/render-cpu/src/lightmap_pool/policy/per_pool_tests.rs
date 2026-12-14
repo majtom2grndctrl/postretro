@@ -79,6 +79,9 @@ macro_rules! pool_suites {
             mod victim_tests {
                 include!("victim_tests.rs");
             }
+            mod worker_cancel_tests {
+                include!("worker_cancel_tests.rs");
+            }
             mod worker_chain_equivalence_tests {
                 include!("worker_chain_equivalence_tests.rs");
             }

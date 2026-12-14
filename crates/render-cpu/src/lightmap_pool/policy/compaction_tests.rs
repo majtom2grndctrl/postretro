@@ -56,20 +56,6 @@ fn lands_intact(input: CopyOrderInput<'_>) -> (CopyOrderStats, Vec<PoolCopy>) {
     (stats, std::mem::take(&mut plan.pools[POOL].copies))
 }
 
-/// Two half-full layers no pending block fits: 32 + 20 texels wide each, with
-/// a 24-wide block arriving. Tallest first, the 32s share a layer and the 20s
-/// join the arrival, so the 20 in layer 0 and the 32 in layer 1 trade places
-/// while each waits on the other.
-pub(super) fn crossed_layers() -> Harness {
-    let mut h = Harness::new(&[(32, 64), (20, 64), (32, 64), (20, 64), (24, 64)], 2);
-    h.drain(&[mandatory(0), mandatory(1)], &[], &[0, 1]);
-    h.drain(&[mandatory(2), mandatory(3)], &[], &[2, 3]);
-    assert_eq!(h.model.pool(POOL).layers(), 2);
-    assert_eq!(h.model.at(0).unwrap().layer, 0);
-    assert_eq!(h.model.at(2).unwrap().layer, 1);
-    h
-}
-
 fn compaction_stats(plan: &DrainPlan) -> CopyOrderStats {
     match plan.pools[POOL].repack {
         Some(RepackKind::Compaction(stats)) => stats,
@@ -145,17 +131,6 @@ fn a_layer_that_must_empty_parks_its_blocks_in_free_pool_space() {
     ];
     let (stats, _) = lands_intact(input(&moves, 2));
     assert!(stats.parked > 0);
-}
-
-/// One layer of blocks 0 (24 rows), 1 (16) and 2 (8), then 1 leaves: two
-/// 16-tall gaps. Block 3 (32 rows) fits only once a downward pass repacks
-/// the layer; tallest first, it packs at the top, and 0 and 2 both move
-/// below it.
-pub(super) fn a_layer_only_a_downward_pass_fits() -> Harness {
-    let mut h = Harness::new(&[(64, 24), (64, 16), (64, 8), (64, 32)], 1);
-    h.drain(&[mandatory(0), mandatory(1), mandatory(2)], &[], &[0, 1, 2]);
-    h.drain(&[], &[1], &[]);
-    h
 }
 
 #[test]

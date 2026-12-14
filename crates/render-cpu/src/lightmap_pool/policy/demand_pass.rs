@@ -124,9 +124,10 @@ impl LightmapPoolModel {
         count_demand_work(0, pending.len());
         self.sort_tallest_first(kind, &mut pending);
         for &item in &pending {
+            let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height) {
+            match pool.allocate_in_layers(width, height, cancel) {
                 Some(slot) => self.reserve(kind, item, slot),
                 None => pool.roomless.mark_tried(item),
             }
@@ -267,7 +268,8 @@ impl LightmapPoolModel {
 
     /// Layers `extents`, aligned slots in a fixed order, fill packed from
     /// scratch in the shared packing order, with a cancel check before each
-    /// index sorted and item placed. `None` when the request was dropped
+    /// index sorted and item placed, and the allocator's before each layer,
+    /// shelf and span it examines. `None` when the request was dropped
     /// part-way.
     pub(super) fn pack_layers(&self, kind: PoolKind, extents: &[(u32, u32)]) -> Option<u32> {
         let mut order = Vec::with_capacity(extents.len());
@@ -281,12 +283,17 @@ impl LightmapPoolModel {
             return None;
         }
         let mut pack = BlockPool::new(self.pools[kind].edge(), None);
+        let cancel = self.plan_state.cancel.as_deref();
         for &at in &order {
             if self.cancelled() {
                 return None;
             }
             let (width, height) = extents[at as usize];
-            if pack.allocate(width, height).is_none() {
+            if pack.allocate_within(width, height, None, cancel).is_none() {
+                // The allocator stopped at a dropped request's flag.
+                if self.cancelled() {
+                    return None;
+                }
                 // A slot past a layer, which the loader rejects: no layer
                 // count, read as `place_all_resident`'s failure always was.
                 return Some(0);

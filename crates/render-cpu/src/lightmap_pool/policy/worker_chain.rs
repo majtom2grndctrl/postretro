@@ -2,7 +2,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolDemand, PoolKind};
 
@@ -30,6 +30,14 @@ pub(super) fn count_pool_copy() {
 #[cfg(test)]
 pub(super) fn worker_work() -> [u64; 2] {
     WORKER_WORK.with(std::cell::Cell::get)
+}
+
+/// Whether the shelf allocator's refusal under `cancel` was the cancel's: a
+/// walk stopped at a check that found the flag set refuses as a free,
+/// restore or claim that cannot land does. Reads the flag without counting a
+/// check.
+pub(super) fn refused_by_cancel(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|cancel| cancel.load(Ordering::Acquire))
 }
 
 impl PlanRequest {
@@ -93,13 +101,14 @@ impl LightmapPoolModel {
     /// outside the copy order and the shelf allocator: an item a walk reads
     /// into a list, a room returned, an item a merge places, a pair whose
     /// seats become held room, or a touched block, move or copy the copy
-    /// scheduling reads. A step that runs is counted as a unit under test.
+    /// scheduling reads. Under test, the check is counted as a step check,
+    /// and a step that runs as a unit.
     pub(super) fn cancelled_before_step(&self) -> bool {
+        #[cfg(test)]
+        cancel_interval::step_check_begins();
         let stop = self.cancelled();
         #[cfg(test)]
-        if !stop {
-            cancel_interval::count_step();
-        }
+        cancel_interval::step_check_ends(stop);
         stop
     }
 
@@ -268,10 +277,11 @@ impl LightmapPoolModel {
 /// The counted cancel interval: planner work units between one cancel check
 /// and the next. A unit is a rect-overlap test, free-space probe, grid index
 /// entry, occupancy word, block measured or target layer queued, or candidate
-/// row of the copy order; a shelf or span the shelf allocator examines; or a
-/// step of a walk outside both: an item a walk reads into a list, a room
-/// returned, an item a merge sort places, a pair whose seats become held
-/// room, or a touched block, move or copy the copy scheduling reads.
+/// row of the copy order; a layer, shelf or span the shelf allocator
+/// examines, each behind the allocator's own check; or a step of a walk
+/// outside both: an item a walk reads into a list, a room returned, an item a
+/// merge sort places, a pair whose seats become held room, or a touched
+/// block, move or copy the copy scheduling reads.
 #[cfg(test)]
 pub(super) mod cancel_interval {
     use std::cell::Cell;
@@ -286,6 +296,11 @@ pub(super) mod cancel_interval {
         static TRIPPED: Cell<u64> = const { Cell::new(0) };
         /// Steps of walks outside the copy order and the shelf allocator.
         static STEPS: Cell<u64> = const { Cell::new(0) };
+        /// Checks before such a step, whether one is running, and both as
+        /// they stood when the flag was tripped.
+        static STEP_CHECKS: Cell<u64> = const { Cell::new(0) };
+        static IN_STEP_CHECK: Cell<bool> = const { Cell::new(false) };
+        static TRIPPED_STEP_CHECKS: Cell<(u64, bool)> = const { Cell::new((0, false)) };
     }
 
     fn units() -> u64 {
@@ -298,9 +313,19 @@ pub(super) mod cancel_interval {
             + STEPS.with(Cell::get)
     }
 
-    /// One step of a walk outside the copy order and the shelf allocator.
-    pub(in super::super) fn count_step() {
-        STEPS.with(|steps| steps.set(steps.get() + 1));
+    /// A walk outside the copy order and the shelf allocator checks before
+    /// its next step.
+    pub(in super::super) fn step_check_begins() {
+        STEP_CHECKS.with(|checks| checks.set(checks.get() + 1));
+        IN_STEP_CHECK.with(|cell| cell.set(true));
+    }
+
+    /// That check returned: a step that runs is a unit.
+    pub(in super::super) fn step_check_ends(stop: bool) {
+        IN_STEP_CHECK.with(|cell| cell.set(false));
+        if !stop {
+            STEPS.with(|steps| steps.set(steps.get() + 1));
+        }
     }
 
     pub(in super::super) fn check(cancel: &AtomicBool) {
@@ -310,6 +335,8 @@ pub(super) mod cancel_interval {
             if TRIP_AT.with(Cell::get) == Some(checks + 1) {
                 cancel.store(true, Ordering::Release);
                 TRIPPED.with(|cell| cell.set(units()));
+                let step_checks = (STEP_CHECKS.with(Cell::get), IN_STEP_CHECK.with(Cell::get));
+                TRIPPED_STEP_CHECKS.with(|cell| cell.set(step_checks));
             }
         });
         let now = units();
@@ -319,8 +346,10 @@ pub(super) mod cancel_interval {
         });
     }
 
-    /// Start counting: the next chain's checks from here.
+    /// Start counting: the next chain's checks from here, the shelf
+    /// allocator's among them.
     pub(in super::super) fn start(trip_at: Option<u64>) {
+        postretro_level_format::lightmap_pool::work_counters::on_cancel_check(Some(check));
         let checks = super::WORKER_WORK.with(Cell::get)[1];
         TRIP_AT.with(|cell| cell.set(trip_at.map(|at| checks + at)));
         UNITS.with(|cell| cell.set((units(), 0)));
@@ -341,5 +370,16 @@ pub(super) mod cancel_interval {
     /// Units since the last check.
     pub(in super::super) fn since_last() -> u64 {
         units() - UNITS.with(Cell::get).0
+    }
+
+    /// Step checks since the flag was tripped, the tripping check not among
+    /// them: each a walk that stepped on, or began, past the flag.
+    pub(in super::super) fn step_checks_after_trip() -> u64 {
+        STEP_CHECKS.with(Cell::get) - TRIPPED_STEP_CHECKS.with(Cell::get).0
+    }
+
+    /// Whether the check that tripped the flag stood before a walk's step.
+    pub(in super::super) fn tripped_at_step() -> bool {
+        TRIPPED_STEP_CHECKS.with(Cell::get).1
     }
 }

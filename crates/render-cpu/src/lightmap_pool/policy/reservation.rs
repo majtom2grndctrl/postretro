@@ -147,9 +147,10 @@ impl LightmapPoolModel {
             return;
         };
         self.touch(kind.block_of(item));
+        let cancel = self.plan_state.cancel.as_deref();
         let pool = &mut self.pools[kind];
         pool.take_room(item);
-        pool.free_slot(slot);
+        pool.free_slot(slot, cancel);
         self.journal
             .push(JournalOp::ReturnRoom { kind, item, slot });
     }
@@ -203,10 +204,15 @@ impl LightmapPoolModel {
                 if self.cancelled_before_step() {
                     break;
                 }
+                let cancel = self.plan_state.cancel.as_deref();
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(item);
-                if let Some(slot) = pool.allocate_in_layers(width, height) {
-                    self.reserve(kind, item, slot);
+                match pool.allocate_in_layers(width, height, cancel) {
+                    Some(slot) => self.reserve(kind, item, slot),
+                    // A dropped request's allocation finds no room: stop
+                    // here, so no walk steps on past the flag.
+                    None if self.cancelled() => break,
+                    None => {}
                 }
             }
         }

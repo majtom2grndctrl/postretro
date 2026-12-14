@@ -1,0 +1,221 @@
+# E10--npc-equipment-sets — plan of record
+
+mode: resumable
+status: proposed
+read at: cfbcaad14
+
+## Resume state
+
+- Claimed from clean current `main` by move-only commit `cfbcaad14`, pushed to `origin/main` on 2026-12-14. Feature branch: `codex/e10-npc-equipment-sets`.
+- Checkout: `/Users/dhiester/.codex/worktrees/e10-npc-equipment/postretro`, attached to this chat. The original checkout and its E26 branch/untracked handoff are untouched.
+- Planning/source verification only. No implementation, Cargo builds, test runs, or acceptance passes are claimed. On owner approval, change status to `approved` and commit before task 1. A new session at `proposed` reports the plan and waits.
+- User constraint: read the signed-in account's 300-minute usage window between every workflow step/task, including every worker's steps; remaining = 100 minus usedPercent. Below 5% remaining, save a resumable checkpoint and pause. Unavailable usage is unknown, never an inferred pass. Never redeem reset credits. Each agent checks its own work for accuracy/completeness before concluding.
+- Check free disk after every numbered workflow step/task. Below 15 GB clear only active/workflow-owned Cargo incremental caches, recheck, then Cargo downloaded crate archives if still low; recheck. No source, checkout, full target directory, or unrelated-file deletion.
+
+## Corrections
+
+- No false Decision premise found. Relevant engine/SDK implementation is unchanged from brief anchor `1f9cf67f`; the FGD changed and was re-read. Verification nevertheless re-opened the cited source definitions and consumers, as resumable mode requires.
+- Research §Spawn and composition says `entity_spawner` is `base(EntitySpawn)` → current FGD is `base(EntitySpawn, MapLabel)` (`sdk/TrenchBroom/postretro.fgd:391`), still separate from `AiEnemy`; add `equipment` to both, retaining the newer base.
+- Path's multi-weapon migration list omits `another_attacks_burst_shots_leave_a_hold_running_and_its_own_shot_ends_it` and `an_enclosing_activity_counts_each_attacks_hold_across_sibling_leaves` (`crates/ai/src/npc_muzzle_tests.rs:2942`, `:3204`). Both use `two_rifle_scene` (`:2739`, the latter through `enclosing_trace`). Migrate that shared fixture and all five named consumers in the same availability/one-wieldable commit, preserving hold and burst assertions.
+- Path refers to the SDK defineAttack weapon-lowering precedent → the SDK constructs the attack handle, while canonical weapon conversion is in shared Rust `attack_mode_lowering.rs:196`; extend that shared lowering plus both SDK reference checks.
+- Path permits putting shared attack-fireability logic in `entities` or foundation → use foundation beside `WeaponDescriptor`/`AttackModeDescriptor::resolution_over`; the development guide reserves `entities` for storage. Both load validation and AI already reach foundation. This changes ownership, not the availability rule.
+- Meaning-preserving clarification of the no-equipment acceptance: “every attack weapon” means archetypes valid under the explicit one-non-built-in rule (plus any built-ins); it does not waive that rejection.
+- “Settled death” is not `npc_is_dead` alone: that predicate changes immediately with HP/body (`crates/entities/src/registry/npc_lifecycle.rs:100`); `sweep_deaths` latches `HealthComponent.death_handled` at the sweep (`crates/sim/src/scripting_systems/health.rs:175`). Use a settled-death query aligned with that latch for controller retention/cancellation. Keep quiescence separately for decide/steering. This preserves E-34’s death-tick swap and E-35’s delayed-down contract, including corpse raise clearing the latch.
+
+## Delegated answers
+
+- Descriptor-instance-overrides reconciliation — that brief remains a draft with owner decisions pending and no variant implementation. E10 builds first; do not introduce lineage or decide that draft's surface. The later builder must make a base mount count as serving listed variants for missing/unused-entry warnings and per-set socket checks, while `carries` remains variant-identity based. Current lookup is exact-name `MeshDescriptor::mount`, not the draft's stale `weapon_mount` name.
+- Remote-player switching — preserve `host_switch_timing.rs`'s parked-lower mechanism; the shared request policy is for local pawn, client prediction where applicable, and NPC requests. Adapt remote requests only if the extracted pure function fits without changing its network timing. Report the final integration explicitly.
+- Capacity baseline — keep the identical 256-NPC fixture valid when `equipment` is removed: its graph names one wieldable attack weapon, while the two-weapon set also carries a second resolvable weapon used by alternating wield steps. No graph `wield` action remains in the baseline. Issue requests every 2 s outside the AI timing span on both sides; baseline requests for its uncarried second weapon take the normal warn/skip path outside that span. Report accepted switch counts, warnings, and identical scheduler/descriptor inputs. This avoids bypassing the load rules or weakening the baseline.
+
+## Source verification
+
+- Integrator read the router, development/testing guides, routed equipment/weapon/life-state/scripting/network/socket contracts, the complete brief/research, and current sim tick, spawn, mount, layer and lifecycle consumers. Re-read: `attach_descriptor_components`, `descriptor_mesh_component`, `placement_draw_salt`, `weapon_presentation_models`, `spawn_resolved_spawners`/`next_spawn_count`, `entity_spawner` parsing, install spawner resolution, behavior draw streams/salts, `DefenseLayersComponent::{from_descriptor,refreshed}`/parameter evaluation, `plan_defense_layers_refresh`, `npc_mounts::{compose_attachments,npc_muzzle_mount,check_npc_mount_models}`, table warnings, `posed_muzzle_world`, binding resolver and held-drop mesh reconstruction, registry queue/unload patterns, `npc_is_dead`, death sweep/latch and corpse revival. Verified the named fixture assets, node extras, `reloading` clip use and Blender-free `stamp_events_in_library` entry.
+- Read-only AI/switch reviewer re-read cited behavior lowering, guards, graph selection, turns/arbitration, weapon controller/activation, clip/tier and shared-machine/request-policy sources and their boundary consumers. Read-only surface/wire reviewer re-read cited twin SDK/lowering, descriptor/mount validation, FGD, wire/codec and netcode materialize/attachment paths. Both reviewers self-checked current-source accuracy, assigned-symbol coverage and absence of edits before concluding; their final reports found no false Decision premise.
+- Reviewers used GPT-6.1 Sol at high for cross-file source review; no implementation workers were dispatched. Integrator owns this plan, shared contracts, integration, Cargo execution and commits.
+
+## Shared contracts and cost constraints
+
+1. Registry storage holds per-instance carried names, wielded name, pending switch request/target and request-source bookkeeping, worn gear, capacity overrides and durable spawn selection provenance. It never retains the selected set identity. Per-weapon live `WeaponComponent`s remain host-only in `AiWeaponControllers`; no `Inventory`, item entities or upward crate dependency.
+2. Extract one Inventory-free request policy. Expose component timer/expiry, begin-raise and cancel-with-recovery entries through sim; keep local pawn timing unchanged. Start tick advances lower once; swap begins raise without advancing it; readiness begins on the next advance, including zero durations. Clip timing belongs only to the activity entry that set the target; exiting/down/held uses timer fallback. Preserve captured active timers and the deploy clamp.
+3. One fireability resolver in foundation feeds load and runtime checks. Gate before row recording, turn/token request or clip entry, including selectors and whole initial descents. Active-path exit is checked on the next decide. Built-in detection is rig-local; rest/initial checks enumerate every declared set and each non-built-in wielded permutation, plus the valid no-equipment case. On reload validate the post-deferral union before any live mutation.
+4. One ordered equip/wield queue resolves subjects at reaction time and names against the live descriptor table at apply. Drain before `tick_deferred_effects` at the next tick's start, before any switch timer. Recheck generational liveness and settled death, clear on level lifetime changes, and mark only reached/applied subjects for script priority. Missing-subject skips are silent. Multiple requests see zero elapsed lower until the whole queue drains.
+5. Worn capacities reapply before kept values clamp on reload; equip fills only capacity-changed layers. Seed selection before attach using final placement/spawner salt; preserve the spawner key or link for reload that adds equipment. Spawner unknown-key warnings are per level, never per copy.
+6. One sim mount composer/rebind path serves spawn, swap, equip, no-equipment reload repoint and held drop. Compose base → holstered → wielded → gear, deterministic by socket; shot origin reads the weapon table even if gear hides it. Extend model enumeration for holstered props at install. Client state composes locally from identities, without host paths.
+7. NPC wire field uses presence + wielded name + byte-sorted unique carried/worn lists. Net validates structure, including tombstone metadata; netcode rejects the whole snapshot for non-`descriptor:` use before mutation. Check the literal prefix, since the existing class decoder also accepts untagged values as Descriptor. Thread metadata through raw/typed baseline and delta records, dirty equality, encoding, client identity cache/recovery and retirement. Empty/absent remain distinct. Bump wire 47→48 and snapshot 29→30 after rechecking the branch head; preserve the digest. Latest state persists in every subsequent relevant snapshot, including lost first change/late join.
+8. Hot paths: switch/passive/recovery work visits carried instances with reusable storage, independent of decide tier; no per-frame sorting, bind, model upload or new GPU work. Controller sync keys on equipment revision as well as graph/generation; mount recomposition and binding run only on changes, including client updates. Reuse queue and scratch allocations. Bound metadata by authored sets/carried item counts and report snapshot cost; this brief introduces no new arbitrary content limit.
+
+## AC-to-proof
+
+IDs enumerate every Acceptance bullet at source `cfbcaad14`: A001–A108 are Automated (A108 is the explicitly non-gating capacity report), M01–M03 are Manual. The source line and full requirement in `index.md` are authoritative; short test filters below identify planned proof and do not replace any clause. Every automated row is achievable as stated; no restatement is proposed. Nothing in this table is a test result yet.
+
+Proof harnesses (all tests are planned additions/extensions):
+
+- **SW:** sim component-switch parity harness beside `weapon_stage` tests, driving the same request through a local pawn and NPC components; preserve existing `o*` tests unchanged. Cover 0, one tick and several ticks, asymmetric timings, retarget/refusal and recovery.
+- **AV/AI:** `postretro-ai` graph/turn/selector, `npc_muzzle_tests`, clip clock and tier tests; synthetic descriptors/models. Assert rows, animation, turns, token use and projectile count, not just final hand. Add focused `npc_equipment` modules where needed.
+- **DS:** `postretro-scripting-core` descriptor tests in both VMs, behavior lowering and mod-wide/staged preflight. Assert required diagnostic identity and exactly-once/negative warnings through `postretro-test-log-capture`.
+- **SP:** sim archetype/spawner placement fixtures through the real attach path with fixed authored identities; restart via level teardown/reinstall; foundation draw tests for deterministic 1,000-copy weights.
+- **MT:** sim NPC mount/muzzle/binding tests with in-memory rigs/bakes; weapon_mounts netcode path tests for the pawn/display-copy seams.
+- **EQ:** sim tick integration through real reactions/group resolution, ordered queue, impact producers, attack controller and scheduler; vary frame splits and pre-/post-AI killing-hit phase. Include no-snapshot and spawn-tick observers where required.
+- **RL:** scripting-core staged reload/refresh tests plus sim/AI/netcode integration, exercising commit or rejection with the actual visual deferral and retained state.
+- **NW:** net encode/decode/metadata validation plus netcode host→client `remote_materialize`, weapon_mounts path and snapshot-apply harnesses, through materialize/live update/relevance re-entry/late join/lost update. Reject malformed input atomically. Dormant case uses actual tier scheduling.
+- **SDK:** script-compiler binding-name insertion, twin SDK/load tests, typed exports/generated declarations, FGD check and file-backed TS/Luau surface fixture IR equality.
+- **CAP:** opt-in isolated 256-enemy registry measurement; median AI ns/tick over 7 reported runs after 2 warmups, 1,200 fixed ticks/run at 60 Hz; alternate requested hand every 120 ticks for the two-weapon half. Same seed/fixture/scheduler/default dev profile/features/worker count on both sides, no concurrent bakes. Report machine, accepted switches, per-record bitcode bytes by cohort and full snapshot bytes against baseline. No performance ceiling is invented; row does not gate. Keep fixture outside normal full-test cost and remove session measurement output on landing.
+- **MAN:** owner, in engine; inspect the rendered result and conditioned co-op. Automated mount-data proof never substitutes for these rows.
+
+| AC / source line | Proof (harness: planned test/filter) | Status |
+|---|---|---|
+| A001 · `index.md:243` | SP+AI+MT: `keyed_instances_fire_drain_and_mount_their_own_equipment` | achievable as stated; not run |
+| A002 · `index.md:244` | MT+NW: `shared_set_resolves_each_rigs_weapon_and_gear` | achievable as stated; not run |
+| A003 · `index.md:245` | SP+EQ: `zero_base_layer_drains_only_when_equipment_raises_it` | achievable as stated; not run |
+| A004 · `index.md:246` | AV+MT: `no_equipment_preserves_valid_attack_weapons_and_mounts` | achievable as stated; not run |
+| A005 · `index.md:247` | SP+EQ: `equipment_items_create_no_inventory_or_registry_entities` | achievable as stated; not run |
+| A006 · `index.md:250` | MT: `gear_wins_socket_independent_of_item_order` | achievable as stated; not run |
+| A007 · `index.md:251` | DS+MT: `gear_overlap_warns_once_but_shot_uses_displaced_muzzle` | achievable as stated; not run |
+| A008 · `index.md:252` | DS: `conflicting_gear_rejects_only_when_models_coexist` | achievable as stated; not run |
+| A009 · `index.md:255` | AI+MT: `leaf_stance_and_wildcard_rows_skip_holstered_attacks` | achievable as stated; not run |
+| A010 · `index.md:256` | AI: `selector_skips_unavailable_rows_before_turn_request` | achievable as stated; not run |
+| A011 · `index.md:257` | AI: `contact_attacks_work_with_empty_equipment` | achievable as stated; not run |
+| A012 · `index.md:258` | AV: `no_equipment_skips_unresolved_and_unfireable_modes` | achievable as stated; not run |
+| A013 · `index.md:259` | DS+AI: `carries_and_wields_read_live_state_and_validate_handles` | achievable as stated; not run |
+| A014 · `index.md:260` | DS+AV: `no_equipment_carries_checks_attack_weapon_names` | achievable as stated; not run |
+| A015 · `index.md:261` | EQ+AI: `dropped_active_attack_leaves_mark_hold_or_release` | achievable as stated; not run |
+| A016 · `index.md:264` | SP+DS+MT: `spawn_wield_uses_explicit_then_list_order_default` | achievable as stated; not run |
+| A017 · `index.md:265` | AI+MT: `built_in_cannon_stays_ready_across_mixed_rig_switches` | achievable as stated; not run |
+| A018 · `index.md:266` | AI+NW: `built_in_only_set_has_no_wielded_name` | achievable as stated; not run |
+| A019 · `index.md:267` | AI+EQ: `lone_wieldable_weapon_never_holsters_or_switches` | achievable as stated; not run |
+| A020 · `index.md:268` | DS+MT: `two_hand_models_coexist_only_as_alternatives` | achievable as stated; not run |
+| A021 · `index.md:269` | DS+MT: `holstered_only_weapon_draws_no_hand_model_and_uses_eye` | achievable as stated; not run |
+| A022 · `index.md:270` | DS+AV: `no_equipment_rejects_two_non_builtin_attack_weapons` | achievable as stated; not run |
+| A023 · `index.md:271` | SW+AI+MT: `clip_moment_swaps_hand_before_or_after_lower_timer` | achievable as stated; not run |
+| A024 · `index.md:272` | SW: `zero_one_and_many_tick_switches_match_local_pawn` | achievable as stated; not run |
+| A025 · `index.md:273` | SW+EQ+AI: `step_and_graph_count_start_tick_once` | achievable as stated; not run |
+| A026 · `index.md:274` | AI+NW: `dormant_switch_swaps_and_replicates_on_full_rate_tick` | achievable as stated; not run |
+| A027 · `index.md:275` | AI: `switching_skips_wieldable_rows_without_turns_or_tokens` | achievable as stated; not run |
+| A028 · `index.md:276` | AI: `switch_start_cancels_burst_before_its_due_shot` | achievable as stated; not run |
+| A029 · `index.md:277` | DS+EQ+AI: `wield_placement_validation_and_subject_skips` | achievable as stated; not run |
+| A030 · `index.md:278` | EQ+AI: `ordered_equip_wield_steps_override_graph_on_apply_tick` | achievable as stated; not run |
+| A031 · `index.md:279` | AI: `abandoned_draw_finishes_on_timer_and_dropped_draw_exits` | achievable as stated; not run |
+| A032 · `index.md:280` | AI+EQ: `down_and_held_switches_preserve_live_weapon_state` | achievable as stated; not run |
+| A033 · `index.md:281` | AI+EQ: `delayed_down_keeps_switch_and_resources_at_zero_health` | achievable as stated; not run |
+| A034 · `index.md:282` | AI+EQ: `down_recovery_counts_down_before_revive_decide` | achievable as stated; not run |
+| A035 · `index.md:283` | EQ: `queued_wield_handles_death_despawn_unload_and_down` | achievable as stated; not run |
+| A036 · `index.md:284` | AI+EQ: `late_clip_falls_back_on_exit_down_or_pickup_tick` | achievable as stated; not run |
+| A037 · `index.md:285` | EQ+NW: `corpse_keeps_current_hand_and_raise_starts_fresh` | achievable as stated; not run |
+| A038 · `index.md:286` | EQ+NW: `death_tick_lower_swaps_before_settled_cancel` | achievable as stated; not run |
+| A039 · `index.md:287` | AI: `draw_rows_skip_every_request_policy_noop` | achievable as stated; not run |
+| A040 · `index.md:288` | EQ+AI: `any_applied_script_step_suppresses_graph_wield_this_tick` | achievable as stated; not run |
+| A041 · `index.md:289` | EQ+AI: `retargeted_or_cancelled_draw_leaves_on_next_decide` | achievable as stated; not run |
+| A042 · `index.md:290` | MT+NW: `held_drop_rebuilds_from_live_carried_equipment` | achievable as stated; not run |
+| A043 · `index.md:291` | EQ+SW: `multiple_steps_observe_zero_elapsed_lower_in_issue_order` | achievable as stated; not run |
+| A044 · `index.md:292` | AI: `abandoned_or_step_started_draw_never_replays_clip_swap` | achievable as stated; not run |
+| A045 · `index.md:293` | AI+DS: `missing_explicit_swap_event_warns_once_default_stays_silent` | achievable as stated; not run |
+| A046 · `index.md:294` | DS: `rest_exit_checks_each_wielded_permutation` | achievable as stated; not run |
+| A047 · `index.md:295` | SW+AI: `retarget_requests_match_player_in_lower_and_raise_states` | achievable as stated; not run |
+| A048 · `index.md:296` | AI+SW: `holstered_passive_resources_advance_recovery_freezes` | achievable as stated; not run |
+| A049 · `index.md:297` | EQ+SW: `equip_cancels_switch_but_keeps_hand_and_owed_recovery` | achievable as stated; not run |
+| A050 · `index.md:298` | NW: `snapshots_before_and_after_swap_show_exact_hand` | achievable as stated; not run |
+| A051 · `index.md:299` | RL+SW: `reload_keeps_running_timer_but_new_states_use_new_duration` | achievable as stated; not run |
+| A052 · `index.md:302` | DS: `rest_and_initial_checks_cover_sets_wielded_and_builtin_states` | achievable as stated; not run |
+| A053 · `index.md:303` | DS: `removing_bad_set_restores_reachable_rest_exit` | achievable as stated; not run |
+| A054 · `index.md:304` | DS: `root_and_nested_initial_attacks_require_availability` | achievable as stated; not run |
+| A055 · `index.md:305` | DS: `rest_check_resolves_fireability_per_attack_mode` | achievable as stated; not run |
+| A056 · `index.md:306` | DS+AV: `no_equipment_graph_rejects_unfireable_rest_or_initial` | achievable as stated; not run |
+| A057 · `index.md:307` | RL+DS: `graph_preflight_checks_post_deferral_descriptor_union` | achievable as stated; not run |
+| A058 · `index.md:310` | SP: `placement_and_spawn_salts_replay_across_loads_and_order` | achievable as stated; not run |
+| A059 · `index.md:311` | SP: `weighted_draw_3_1_0_matches_distribution_and_excludes_zero` | achievable as stated; not run |
+| A060 · `index.md:312` | SDK+SP: `ts_binding_and_luau_explicit_names_match_map_keys` | achievable as stated; not run |
+| A061 · `index.md:313` | SP: `explicit_zero_weight_and_spawner_keys_select_set` | achievable as stated; not run |
+| A062 · `index.md:314` | SP: `unknown_spawner_key_warns_once_per_level_not_per_copy` | achievable as stated; not run |
+| A063 · `index.md:315` | SP: `equipment_key_without_descriptor_block_warns_once` | achievable as stated; not run |
+| A064 · `index.md:316` | SP+EQ: `restart_resets_equipment_and_switch_to_spawn_selection` | achievable as stated; not run |
+| A065 · `index.md:319` | EQ+AI: `dropped_burst_fires_reaction_tick_only` | achievable as stated; not run |
+| A066 · `index.md:320` | AI: `compound_initial_descent_skips_unavailable_attack_or_wield` | achievable as stated; not run |
+| A067 · `index.md:321` | EQ+MT: `newly_equipped_weapon_uses_its_own_posed_muzzle` | achievable as stated; not run |
+| A068 · `index.md:322` | EQ+AI: `kept_weapon_resources_burst_and_unchanged_layer_survive` | achievable as stated; not run |
+| A069 · `index.md:323` | EQ+AI: `kept_modal_burst_finishes_in_captured_mode_before_next_mode` | achievable as stated; not run |
+| A070 · `index.md:324` | EQ+AI: `dropping_modal_weapon_cancels_burst_and_waiting_attack` | achievable as stated; not run |
+| A071 · `index.md:325` | EQ+AI: `equivalent_equipment_preserves_live_state_and_burst` | achievable as stated; not run |
+| A072 · `index.md:326` | EQ+AI: `selector_activity_survives_loss_of_one_attack` | achievable as stated; not run |
+| A073 · `index.md:327` | EQ: `queued_equip_ignores_settled_dead_stale_ids_and_old_level` | achievable as stated; not run |
+| A074 · `index.md:328` | EQ+AI: `dropped_weapon_stops_while_dormant_turn_ends_next_decide` | achievable as stated; not run |
+| A075 · `index.md:329` | EQ+NW: `spawn_then_equip_keeps_spawn_state_until_next_tick` | achievable as stated; not run |
+| A076 · `index.md:330` | EQ+MT: `mixed_rig_group_equip_removes_old_gear_and_skips_missing_set` | achievable as stated; not run |
+| A077 · `index.md:331` | EQ: `two_equips_apply_sequentially_and_restore_dropped_items_fresh` | achievable as stated; not run |
+| A078 · `index.md:332` | EQ: `settled_corpses_skip_equip_but_down_and_held_subjects_apply` | achievable as stated; not run |
+| A079 · `index.md:333` | EQ: `all_impacts_read_one_stack_across_apply_and_frame_splits` | achievable as stated; not run |
+| A080 · `index.md:334` | EQ+NW: `unseen_set_models_are_preloaded_for_first_equip` | achievable as stated; not run |
+| A081 · `index.md:337` | RL: `reload_preserves_worn_state_and_override_before_clamp` | achievable as stated; not run |
+| A082 · `index.md:338` | RL+SP: `add_remove_equipment_reselects_with_retained_spawner_key` | achievable as stated; not run |
+| A083 · `index.md:339` | DS: `equipment_load_rejections_and_warn_drop_match_both_runtimes` | achievable as stated; not run |
+| A084 · `index.md:340` | RL+EQ: `removed_switch_target_cancels_unless_visual_deferral_keeps_it` | achievable as stated; not run |
+| A085 · `index.md:341` | RL+DS: `removing_equipment_rejects_invalid_weapons_or_graph_wield` | achievable as stated; not run |
+| A086 · `index.md:342` | RL+AI: `missing_outgoing_descriptor_swaps_without_lower_or_clip_wait` | achievable as stated; not run |
+| A087 · `index.md:343` | RL+MT: `no_equipment_attack_repoint_replaces_hand_and_mounts_at_once` | achievable as stated; not run |
+| A088 · `index.md:344` | RL+EQ: `queued_equip_resolves_same_name_against_committed_table` | achievable as stated; not run |
+| A089 · `index.md:345` | SDK: `fgd_enemy_and_spawner_declare_equipment_string_key` | achievable as stated; not run |
+| A090 · `index.md:346` | DS+AI: `unfireable_set_attack_warns_at_load_and_no_set_warns_at_runtime` | achievable as stated; not run |
+| A091 · `index.md:347` | DS: `holstered_socket_collisions_check_only_one_sets_coexisting_models` | achievable as stated; not run |
+| A092 · `index.md:348` | MT: `gear_missing_socket_warns_once_and_other_sockets_mount` | achievable as stated; not run |
+| A093 · `index.md:349` | DS+MT: `gear_holstered_with_attachments_warns_and_is_ignored` | achievable as stated; not run |
+| A094 · `index.md:350` | DS+MT+NW: `pawn_ignores_holstered_and_draws_only_active_attachments` | achievable as stated; not run |
+| A095 · `index.md:351` | DS+SP: `unresolved_set_weapon_warns_omits_and_falls_back_or_rejects_stuck_graph` | achievable as stated; not run |
+| A096 · `index.md:352` | DS+MT: `unused_equipment_mount_warns_only_when_sets_declared` | achievable as stated; not run |
+| A097 · `index.md:353` | DS+MT: `missing_set_item_entry_warns_once_and_uses_eye_without_table_silence` | achievable as stated; not run |
+| A098 · `index.md:354` | SDK+DS: `every_new_weapon_reference_accepts_handle_and_rejects_string` | achievable as stated; not run |
+| A099 · `index.md:355` | RL+NW: `removed_weapon_identity_survives_but_availability_follows_deferral` | achievable as stated; not run |
+| A100 · `index.md:356` | RL+AI: `removed_mode_projectile_cancels_attack_and_frees_turn` | achievable as stated; not run |
+| A101 · `index.md:359` | NW: `live_lists_compose_on_materialize_equip_join_and_relevance_reentry` | achievable as stated; not run |
+| A102 · `index.md:360` | NW: `equip_survives_snapshot_cadence_catchup_and_packet_loss` | achievable as stated; not run |
+| A103 · `index.md:361` | RL+NW: `equipment_presence_toggle_redraws_client_and_removes_old_gear` | achievable as stated; not run |
+| A104 · `index.md:362` | NW: `mixed_rig_clients_resolve_local_weapon_and_gear_bakes` | achievable as stated; not run |
+| A105 · `index.md:363` | NW: `missing_local_entry_or_model_skips_mount_with_required_warning` | achievable as stated; not run |
+| A106 · `index.md:364` | NW: `malformed_metadata_or_wrong_record_class_rejects_whole_snapshot` | achievable as stated; not run |
+| A107 · `index.md:367` | SDK: `dev_surface_fixture_runs_in_both_vms_with_equal_ir` | achievable as stated; not run |
+| A108 · `index.md:370` | CAP: `registry_256_equipment_tick_cost_and_snapshot_bytes` | achievable as stated; not run |
+| M01 · `index.md:372` | MAN: `owner_checks_two_keyed_placements_and_trigger_equip` | manual-visual; outstanding |
+| M02 · `index.md:373` | MAN: `owner_checks_reloading_swap_clip_without_double_or_empty_hand` | manual-visual; outstanding |
+| M03 · `index.md:374` | MAN: `owner_checks_two_client_150ms_rtt_equipment_and_switch` | manual-visual; outstanding |
+
+## Tasks
+
+All tasks are pending owner approval. Tasks 1–3 are the first thin slice: request-policy reuse, availability without sets, and switch-tick parity, before carried-state/wire/equip expansion. The integrator owns shared seams and commits. Bounded SDK and wire workers may run concurrently only after task 7 freezes the Rust/queue/composer contracts, with disjoint files and the whole brief/research/Acceptance list; each self-checks, edits neither this plan nor commits, and leaves Cargo to the integrator after concurrent edits finish.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | Extract Inventory-free local request policy/refuse/retarget/repoint bookkeeping in a behavior-preserving commit; adapt local and prediction call sites; prove request parity with existing switch regressions unchanged. Preserve remote parked-lower timing. | integrating executor | — | pending |
+| 2 | Shared fireability, unavailable direct/selector/initial-descent row skip and active-path exit on today's archetypes; built-in detection, one-wieldable validation and no-equipment graph checks. Migrate shared two-rifle fixture/all affected tests and descriptor/socket composer regressions in the same behavior commit. | integrating executor | 1 | pending |
+| 3 | Expose component-level timer/raise/cancel entries and prove the NPC/local pawn swap and ready ticks with no Inventory or item entity. Cover asymmetric/zero/one/many-tick timing, retargeting and retained recovery before expanding state. | integrating executor | 1, 2 | pending |
+| 4 | Rust equipment/gear descriptors, closed validation, canonical registry carried storage, settled-death helper, seeded placement/spawner selection/provenance, spawn wield and layer overrides. Add per-set/per-wielded graph checks using the shared resolver. | integrating executor | 3 | pending |
+| 5 | Host mount composition over carried state, holstered/gear maps, deterministic precedence and model preload; shared recompose/rebind for changes and held drop. Keep muzzle query table-based. | integrating executor | 4 | pending |
+| 6 | AI Wield action, carries/wields inputs, shared-policy no-op skips, active-path fallback, clip ownership/fallback and every-tick switch advance. Preserve down/held/depleted controller state; freeze holstered recovery, advance in-hand recovery, cancel only on settled death and reset on corpse raise. | integrating executor | 4, 5 | pending |
+| 7 | Ordered host-only equip/wield queue at next-tick start; per-subject validation/script priority; state-preserving equip, burst cancellation/retention, capacity writes and level-lifetime cleanup. Prove E-1–E-41 scenarios relevant so far through real tick seams and frame splits. | integrating executor | 6 | pending |
+| 8 | Twin SDK declarations/handles/lowering/guards/commands, compiler naming and generated types; all load diagnostics; FGD and runnable TS/Luau dev surface fixture. Add head/spine socket extras and stamp reloading swap using existing bakes/placeholder, no Blender dependency. | integrating executor; bounded SDK worker eligible | 7 | pending |
+| 9 | Wire field/versions, structural and class validation, host serialization, client materialize/live mount composition, late join/relevance/loss/cadence and held-drop proof. | integrating executor; bounded network worker eligible | 7 | pending |
+| 10 | Staged-reload checks after visual deferral; same-body-set validation, kept layer overrides before clamp, equipment block toggle/repoint exceptions, missing weapon/controller transitions and queued-name resolution. Integrate host/client reload proof. | integrating executor | 8, 9 | pending |
+| 11 | Run/report capacity measurement; complete human-facing scripting, level-design and weapon-mount docs with SDK-bundle-only commands; prepare the dev-map/manual runbook. Update every AC proof reference to actual test name and matched count. | integrating executor | 10 | pending |
+| 12 | Review-readiness fmt/check/focused tests, then review-panel → fix-review-findings → focused retest for concrete findings, then preflight once. Record per-AC results and manual gaps; stop test-ready until blocking owner proof arrives. | integrating executor | 11 | pending |
+
+Before the stage that first significantly extends an oversized file, extract a cohesive block in its own behavior-preserving commit and record that preparation in the task row. Applicable seams: data-archetype composition; net descriptor/replication metadata; wire metadata validation; graph row selection; spawner materialization; brain-program availability; compute gating; layer refresh; mod-wide equipment checks from `runtime/types.rs`; staged deferral/preflight from `runtime/core.rs`. Respect the guide's ~600-line threshold for any additional touched source, including SDK monoliths. Do not split tests by arbitrary size. Keep every status update with its actual preparation/feature commit; no task-complete status-only commit.
+
+## Verification and landing gates
+
+- During implementation: dependent source read → edit/integrate → focused tests with nonzero matched counts → row/proof update → coherent commit; usage/disk checkpoint between each step/task. Use default dev plus dev-tools where the crate exposes it. No full workspace suite before the final preflight.
+- Worktree build disk policy: current 23 GiB free permits planning, not a cold full debug/preflight build while preserving the guide's 15 GB reserve. Before task 1's Cargo work, recheck disk and use only permitted cache cleanup. Build a minimal package set with `CARGO_INCREMENTAL=0` in this worktree's own target. Never share the original checkout's target. Before broad final gates, ensure enough space for the selected target and the separate preflight-clippy target; if still insufficient after permitted cleanup, checkpoint and report the actual block instead of deleting unrelated targets/checkouts.
+- Readiness: `cargo fmt --check`, check each touched crate, and the SW/AV/AI/DS/SP/MT/EQ/RL/NW/SDK focused filters with counts. Cargo commands are sequential after workers finish. Re-run only for changed behavior or concrete unresolved failures.
+- Then use `review-panel` and `fix-review-findings` as a focused review/fix/retest loop. Every reviewer/worker checks its own work for accuracy and completeness. Findings that alter Decisions/Acceptance return to the owner; mechanical corrections proceed. Run `preflight` once after the loop, with required touched features; record its actual results, not merely command exit codes.
+- Report every A/M row with a result column (pass/fail/outstanding manual), branch, review findings/fixes and runbook. A108 is non-gating. The brief grants no permission to land ahead of its Manual rows: remaining M01–M03 proof sets `status: test-ready`, keeps the brief in `in-progress`, and waits for owner results. No visual/co-op pass is inferred from unit tests.
+- After blocking proof arrives, still wait for “land the plane.” Only then update durable context, move to done/roadmap, commit, remove session-owned worktree/build/temp files without deleting the active branch checkout, clean only churned crates and push feature. Keep the feature checkout until its final changes/commit are safe elsewhere; honor the skill's merged-main verification and cleanup on a later “we're merged.”
+
+## External proof runbook to finish in task 11
+
+- Build required helpers first. From this workspace use `cargo run -p postretro-cli -- run --install-root . <equipment-fixture.prl>` once the fixture is compiled; task 11 records the actual map path and build command. These maintainer commands belong here, not in shipped `docs/`.
+- M01: view two keyed instances of one class, one armored/visored, and trigger an equip; record map, seed, trigger and visible hand/gear result.
+- M02: view a two-gun grunt entering drawRifle/reloading; inspect immediately before/at/after stamped swap. Confirm outgoing placeholder→slung, rifle back→hand and no double/empty-hand frame. The owner-supplied draw clip remains optional.
+- M03: run host plus two client seats with the existing `POSTRETRO_NET_LAG` harness conditioned to 150 ms RTT, pin jitter/loss settings, and observe keyed spawn, trigger equip and graph/step switch on each client. Record before/after identities, timing and any mismatch. Task 11 supplies exact current launcher/lag syntax after reading its live help.
+
+## Planning self-check
+
+- Acceptance inventory: 108 automated/capacity bullets and 3 manual bullets mapped once each in original order; requirement text digest: `sha256:58fa9b87987338e6b38fc3ec7aaa1a4fbf449de87409dc1622e7f9f01a50e89f`.
+- No acceptance reworded or marked passed; no implementation/test execution implied. Task dependencies, early-risk slice, split commits, disjoint-worker rules, lifetime cleanup, cost constraints and manual landing gate checked against the brief and skill.
+- Reviewer final self-checks: AI/switch reviewer checked all assigned definitions/consumers and existing parity/hold fixtures; surface/wire reviewer checked both SDK bridges, compiler inventory, shared validation, record/codec/tracker/cache/client paths, digest and variant draft. Both confirmed no edits/builds/commits and no owner contract changes. Integrator independently checked source corrections and the settled-death boundary, all 111 proof mappings and task dependencies.

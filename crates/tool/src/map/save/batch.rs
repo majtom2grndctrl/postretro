@@ -58,8 +58,9 @@ pub(crate) struct Unsaved {
 pub(crate) struct Saved {
     /// The maps written, by position in the batch, in order.
     pub(crate) written: Vec<usize>,
-    /// The write that failed and stopped the run. Maps after it were not
-    /// tried; maps before it stay written.
+    /// The write that failed and stopped the run; its message says the map
+    /// was left as it was, not that nothing was written. Maps after it were
+    /// not tried; maps before it stay written.
     pub(crate) failed: Option<Unsaved>,
 }
 
@@ -145,7 +146,7 @@ impl Batch {
             let Some(planned) = &file.planned else {
                 continue;
             };
-            if let Err(message) = file.opened.replace_with(&planned.text) {
+            if let Err(message) = file.opened.replace_partway(&planned.text) {
                 return Ok(Saved {
                     written,
                     failed: Some(Unsaved { file: at, message }),

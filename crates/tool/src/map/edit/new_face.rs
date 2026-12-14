@@ -5,16 +5,13 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{OnceCell, Ref, RefCell};
 use std::collections::{BTreeMap, HashMap};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::uv::{self, Attributes, from_f32};
+use super::uv::{self, Attributes};
 use crate::manifest::FaceDefaults;
 use crate::map::document::Document;
-use crate::map::style;
-use crate::map::verbs::json::{Fields, Json};
 use crate::project::Project;
 
 /// TrenchBroom's `BrushFaceAttributes` defaults: offset 0, rotation 0,
@@ -131,60 +128,9 @@ impl NewFaces {
     }
 
     /// Each texture the run's new faces took, by name as the run spelled
-    /// it, with its alignment and sources, as `--json` reports them.
-    pub(crate) fn report_json(&self) -> Json {
-        let used = self.used.borrow();
-        Json::Array(
-            used.iter()
-                .map(|(texture, resolved)| {
-                    let attributes = &resolved.attributes;
-                    Fields::new()
-                        .with("texture", texture.as_str())
-                        .with(
-                            "scale",
-                            source_json(numbers(&attributes.scale), &resolved.scale),
-                        )
-                        .with(
-                            "offset",
-                            source_json(numbers(&attributes.offset), &resolved.offset),
-                        )
-                        .with(
-                            "rotation",
-                            source_json(
-                                Json::Number(text(attributes.rotation)),
-                                &resolved.rotation,
-                            ),
-                        )
-                        .build()
-                })
-                .collect(),
-        )
-    }
-
-    /// The same as text, one line per texture; empty when the run made no
-    /// new face.
-    pub(crate) fn report_text(&self) -> String {
-        let used = self.used.borrow();
-        let mut out = String::new();
-        if used.is_empty() {
-            return out;
-        }
-        out.push_str("new faces:\n");
-        for (texture, resolved) in used.iter() {
-            let attributes = &resolved.attributes;
-            let pair = |values: &[f32; 2]| format!("{} {}", text(values[0]), text(values[1]));
-            let _ = writeln!(
-                out,
-                "  {texture}: scale {} {}; offset {} {}; rotation {} {}",
-                pair(&attributes.scale),
-                source_text(&resolved.scale),
-                pair(&attributes.offset),
-                source_text(&resolved.offset),
-                text(attributes.rotation),
-                source_text(&resolved.rotation),
-            );
-        }
-        out
+    /// it, with its alignment and sources, for the report.
+    pub(crate) fn used(&self) -> Ref<'_, BTreeMap<String, Resolved>> {
+        self.used.borrow()
     }
 }
 
@@ -199,43 +145,6 @@ fn from_project<T>(
         pick(&project.defaults)?,
         Source::Project(project.manifest.clone()),
     ))
-}
-
-/// An `f32` field as TrenchBroom prints it.
-fn text(value: f32) -> String {
-    style::number(from_f32(value))
-}
-
-fn numbers(values: &[f32; 2]) -> Json {
-    Json::Array(
-        values
-            .iter()
-            .map(|&value| Json::Number(text(value)))
-            .collect(),
-    )
-}
-
-fn source_json(value: Json, source: &Source) -> Json {
-    let fields = Fields::new().with("value", value);
-    match source {
-        Source::Map { faces, of } => fields
-            .with("source", "map")
-            .with("faces", *faces)
-            .with("of", *of),
-        Source::Project(manifest) => fields
-            .with("source", "project")
-            .with("file", manifest.display().to_string()),
-        Source::BuiltIn => fields.with("source", "built-in"),
-    }
-    .build()
-}
-
-fn source_text(source: &Source) -> String {
-    match source {
-        Source::Map { faces, of } => format!("from the map ({faces} of {of} faces)"),
-        Source::Project(manifest) => format!("from {}", manifest.display()),
-        Source::BuiltIn => "built in".to_string(),
-    }
 }
 
 /// Each texture's scales among a map's faces, names case aside.

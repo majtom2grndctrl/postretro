@@ -366,6 +366,68 @@ fn rename_texture_dedupes_by_canonical_path() {
     );
 }
 
+/// A save replaces a folder entry, so two hard links to one map are two
+/// maps: each is listed, written and renamed, as two runs would leave them.
+/// Planned as one, the second would keep the old name.
+#[cfg(unix)]
+#[test]
+fn rename_texture_renames_each_hard_link() {
+    let tree = Tree::new();
+    let text = holding(0.0, "stone/a");
+    let a_path = tree.write("maps/a.map", &text);
+    let b_path = tree.path("maps/b.map");
+    fs::hard_link(&a_path, &b_path).expect("a hard link");
+
+    let output = tree.run(&["stone/a", "stone/b", &tree.path("maps"), "--json"]);
+    ok(&output);
+    let report = json(&output);
+    let files: Vec<(&str, bool)> = report["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|file| {
+            (
+                file["file"].as_str().expect("a file"),
+                file["written"].as_bool().expect("written"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        files,
+        [(a_path.as_str(), true), (b_path.as_str(), true)],
+        "{report}"
+    );
+    for map in ["maps/a.map", "maps/b.map"] {
+        assert_eq!(tree.text(map).matches(" stone/b ").count(), 2, "{map}");
+    }
+}
+
+/// macOS reaches every file on the data volume under a second spelling,
+/// `/System/Volumes/Data/…`, which no link resolves: one map named both
+/// ways is read, written and reported once.
+#[cfg(target_os = "macos")]
+#[test]
+fn rename_texture_dedupes_a_firmlinked_spelling() {
+    let tree = Tree::new();
+    let text = holding(0.0, "stone/a");
+    tree.write("maps/a.map", &text);
+    let real = tree.canonical("maps/a.map");
+    let other = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").expect("absolute"));
+    if !other.exists() {
+        return;
+    }
+    let real = real.display().to_string();
+    let other = other.display().to_string();
+
+    let output = tree.run(&["stone/a", "stone/b", &real, &other, "--json"]);
+    ok(&output);
+    let report = json(&output);
+    let files = report["files"].as_array().expect("files");
+    assert_eq!(files.len(), 1, "{report}");
+    assert_eq!(files[0]["file"], real.as_str());
+    assert_eq!(tree.text("maps/a.map").matches(" stone/b ").count(), 2);
+}
+
 /// Make `folder` refuse new files. `false` when the permission does not
 /// bind, as for root: nothing to observe then.
 #[cfg(unix)]
@@ -426,6 +488,18 @@ fn rename_texture_io_failure_reports_written_maps() {
         "{}",
         output.stderr
     );
+    // Only the failed map was left as it was: the run wrote the first.
+    assert!(
+        output.stderr.contains(&format!("{b_path}: "))
+            && output.stderr.contains("; left as it was; "),
+        "{}",
+        output.stderr
+    );
+    assert!(
+        !output.stderr.contains("nothing written"),
+        "{}",
+        output.stderr
+    );
     assert_eq!(tree.text("one/a.map").matches(" stone/b ").count(), 2);
     assert_eq!(tree.text("two/b.map"), text);
     assert_eq!(tree.text("three/c.map"), text);
@@ -444,6 +518,8 @@ fn rename_texture_io_failure_reports_written_maps() {
         .collect();
     assert_eq!(written, [true, false, false], "{report}");
     assert_eq!(report["error"]["files"], serde_json::json!([b_path]));
+    // A failed write refuses, as in every edit verb.
+    assert_eq!(report["error"]["kind"], "refused", "{report}");
     allow_new_files(&two);
 }
 
@@ -611,8 +687,9 @@ fn rename_texture_unfound_warns_once() {
 }
 
 /// Face verbs 13: a run that matches no face refuses with close matches;
-/// old byte-equal to new, and `--resolve`, are bad arguments; old and new
-/// differing only in case rename.
+/// old byte-equal to new, `--resolve`, and a new name holding whitespace
+/// other than a space or a tab are bad arguments; old and new differing
+/// only in case rename.
 #[test]
 fn rename_texture_argument_refusals() {
     let tree = Tree::new();
@@ -646,6 +723,8 @@ fn rename_texture_argument_refusals() {
         ],
         vec!["stone/a", "stone/b"],
         vec!["stone/a", "stone/b", maps.as_str(), "--all"],
+        vec!["stone/kit_a_wall", "stone/b\u{a0}c", maps.as_str()],
+        vec!["stone/kit_a_wall", "stone/b\u{3000}c", maps.as_str()],
     ] {
         let output = tree.run(&args);
         assert_eq!(output.code, 2, "{args:?}: {output:?}");

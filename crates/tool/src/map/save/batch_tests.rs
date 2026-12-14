@@ -135,7 +135,7 @@ fn batch_tests_and_writes_only_the_maps_it_changes() {
 
 /// RT-6: a folder that refuses the temporary file passes the pre-check and
 /// fails at its write; the maps before it stay written, the ones after it
-/// are not tried.
+/// are not tried, and the failure says only that map was left as it was.
 #[cfg(unix)]
 #[test]
 fn batch_stops_at_a_failed_write_and_reports_the_maps_written() {
@@ -157,7 +157,8 @@ fn batch_stops_at_a_failed_write_and_reports_the_maps_written() {
         assert_eq!(saved.written, [0]);
         let failed = saved.failed.expect("the second write fails");
         assert_eq!(failed.file, 1);
-        assert!(failed.message.ends_with("; nothing written"), "{failed:?}");
+        assert!(failed.message.ends_with("; left as it was"), "{failed:?}");
+        assert!(!failed.message.contains("nothing written"), "{failed:?}");
         assert_eq!(text(&a), after());
         assert_eq!(text(&b), before());
         assert_eq!(text(&c), before());

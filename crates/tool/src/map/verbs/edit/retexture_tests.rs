@@ -327,6 +327,39 @@ fn retexture_refuses_a_selection_without_faces() {
     assert_eq!(output.code, 2, "{output:?}");
 }
 
+/// A texture name holding whitespace other than a space or a tab is a bad
+/// argument: written unquoted, the map's next read would split it. Spaces
+/// and tabs are written quoted, as TrenchBroom writes them.
+#[test]
+fn retexture_name_with_other_whitespace_is_a_bad_argument() {
+    let bench = Bench::new(&hall());
+    let before = bench.text();
+    for name in [
+        "stone/a\u{a0}b",
+        "stone/a\u{3000}b",
+        "stone/a\u{b}b",
+        "stone/a\u{c}b",
+        "stone/a\u{85}b",
+    ] {
+        let output = bench.run("retexture", &["brush[0,0,0..64,64,64]", name]);
+        assert_eq!(output.code, 2, "{name:?}: {output:?}");
+        assert!(
+            output
+                .stderr
+                .contains("spaces and tabs, no other whitespace"),
+            "{name:?}: {}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before, "{name:?} wrote");
+    }
+    ok(&bench.run("retexture", &["brush[0,0,0..64,64,64]", "stone/a b\tc"]));
+    assert!(
+        bench.text().contains(" \"stone/a b\tc\" "),
+        "{}",
+        bench.text()
+    );
+}
+
 /// Face verbs 4: a name `diff`'s texture rule does not find warns, with
 /// close matches, and is written; a found one does not warn.
 #[test]

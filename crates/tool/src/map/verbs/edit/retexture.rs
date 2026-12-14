@@ -35,7 +35,7 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
     let opening = open(&path)?;
     let sizes = TextureSizes::for_map(std::path::Path::new(&path));
     let mut session = Session::new(&opening, args);
-    if let Some(reason) = unwritable_texture(&texture) {
+    if let Some(reason) = unwritable_texture("retexture", &texture)? {
         session.problems.push(reason);
     } else if let Some(warning) = texture_warning(&sizes, &texture) {
         session.notes.warnings.push(warning);

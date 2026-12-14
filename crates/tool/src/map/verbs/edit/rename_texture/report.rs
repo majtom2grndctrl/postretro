@@ -1,14 +1,14 @@
 //! What a `rename-texture` run prints: per map, the faces renamed or
 //! unchanged and whether it was written; the run's warnings; and its
 //! refusal or failed write. `--json` prints exactly one object whatever the
-//! outcome once the maps are read.
+//! outcome once the arguments are read.
 //!
-//! See: context/lib/build_pipeline.md §Map editing
+//! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::fmt::Write as _;
 
 use super::super::retexture::{Retextured, faces_text};
-use crate::map::output::Output;
+use crate::map::output::{Failure, Output};
 use crate::map::save::batch::Unsaved;
 use crate::map::verbs::json::{Fields, Json};
 
@@ -59,6 +59,9 @@ pub(super) enum Outcome {
     Unmatched(Option<String>),
     /// A write failed partway: maps before it are written.
     Failed(Unsaved),
+    /// A map, or the project above it, could not be read: nothing written.
+    /// The maps read before it are listed.
+    Unopened(String, Failure),
 }
 
 impl Run {
@@ -91,7 +94,7 @@ impl Run {
             String::new()
         };
         Output {
-            code: if error.is_some() { 1 } else { 0 },
+            code: error.as_ref().map_or(0, |error| error.code),
             stdout,
             stderr,
         }
@@ -110,7 +113,7 @@ impl Run {
                         files.push(name);
                     }
                 }
-                Some(Error::new(message, &files))
+                Some(Error::refused(message, &files))
             }
             Outcome::Unmatched(close) => {
                 let maps = self.files.len();
@@ -123,11 +126,12 @@ impl Run {
                     let _ = write!(message, "; {close}?");
                 }
                 message.push_str("; nothing written");
-                Some(Error::new(message, &[]))
+                Some(Error::refused(message, &[]))
             }
             Outcome::Failed(failed) => {
                 let name = self.files[failed.file].name.as_str();
                 let written: Vec<&str> = self.written().collect();
+                // The failed map's message says it was left as it was.
                 let mut message = format!(
                     "{name}: {}; stopped after writing {} of {} changed maps",
                     failed.message,
@@ -137,7 +141,20 @@ impl Run {
                 if !written.is_empty() {
                     let _ = write!(message, ": {}", written.join(", "));
                 }
-                Some(Error::new(message, &[name]))
+                // A failed write refuses, as it does in every edit verb.
+                Some(Error::refused(message, &[name]))
+            }
+            Outcome::Unopened(name, failure) => {
+                let (code, kind, message) = match failure {
+                    Failure::Usage(message) | Failure::Input(message) => (2, "input", message),
+                    Failure::Refused(message) => (1, "refused", message),
+                };
+                let message = format!("{name}: {message}");
+                Some(Error {
+                    kind,
+                    code,
+                    ..Error::refused(message, &[name])
+                })
             }
         }
     }
@@ -233,7 +250,7 @@ impl Run {
             fields.push(
                 "error",
                 Fields::new()
-                    .with("kind", "refused")
+                    .with("kind", error.kind)
                     .with("message", error.message.as_str())
                     .with("files", strings(&error.files)),
             );
@@ -242,9 +259,12 @@ impl Run {
     }
 }
 
-/// A run that refused or stopped: its message, without prefix, and the
-/// maps it names.
+/// A run that refused or stopped: its kind and exit status as every edit
+/// verb gives them, its message without prefix, and the maps it names.
 struct Error {
+    /// `refused` (exit status 1) or `input` (exit status 2).
+    kind: &'static str,
+    code: i32,
     message: String,
     files: Vec<String>,
     /// The message for stderr, under the tool's prefix.
@@ -252,8 +272,10 @@ struct Error {
 }
 
 impl Error {
-    fn new(message: String, files: &[&str]) -> Self {
+    fn refused(message: String, files: &[&str]) -> Self {
         Self {
+            kind: "refused",
+            code: 1,
             text: format!("postretro map: {message}\n"),
             files: files.iter().map(|file| file.to_string()).collect(),
             message,

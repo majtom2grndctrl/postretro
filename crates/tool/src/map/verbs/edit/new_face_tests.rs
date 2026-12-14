@@ -5,11 +5,14 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
-use super::tests::{Bench, json};
+use super::Seams;
+use super::tests::{Bench, Fixed, json};
 use crate::map::document::Document;
 use crate::map::edit::uv;
+use crate::map::editor::Detection;
 use crate::map::output::Output;
 use crate::map::test_maps::{map, parse, plain, worldspawn};
 
@@ -160,6 +163,17 @@ const EVERY_EDIT_VERB: &[(&str, &[&str])] = &[
     ),
     ("face", &["set", "brush[0,0,0..64,64,64]", "scale=2,2"]),
     ("face", &["align", "brush[0,0,0..64,64,64]", "reset"]),
+    (
+        "face",
+        &[
+            "copy",
+            "brush[0,0,0..64,64,64]:+z",
+            "brush[0,0,0..64,64,64]:-z",
+        ],
+    ),
+    ("retexture", &["brush[0,0,0..64,64,64]", "stone/a"]),
+    // The old and new names; the map follows them.
+    ("rename-texture", &["wall", "stone/a"]),
     ("push", &["brush[0,0,0..64,64,64]:+z", "8"]),
     ("clip", &["brush[0,0,0..64,64,64]", "z=32"]),
     ("carve", &["brush[0,0,0..64,64,64]", "0,0,0..8,8,8"]),
@@ -172,14 +186,25 @@ fn run_verb(bench: &Bench, verb: &str, rest: &[&str]) -> Output {
     match verb {
         "brush" => bench.run_brush(rest[0], &rest[1..]),
         "face" => bench.run_face(rest[0], &rest[1..]),
+        "rename-texture" => {
+            let mut args: Vec<OsString> = rest.iter().map(OsString::from).collect();
+            args.insert(2, OsString::from(&bench.path));
+            let detector = Fixed(Detection::NotRunning);
+            let seams = Seams {
+                cache: None,
+                detector: &detector,
+                prl_build: None,
+            };
+            crate::map::verbs::execute_with(verb, args, &seams)
+        }
         _ => bench.run(verb, &rest),
     }
 }
 
 /// Default alignment 6: outside a project, and in one that sets no
 /// defaults, new faces take the built-ins; a manifest the shared reader
-/// refuses stops every edit verb with its message, exit 1, while a read
-/// verb runs.
+/// refuses stops every edit verb with its message, exit 1, writing
+/// nothing, while a read verb runs.
 #[test]
 fn manifest_read_by_every_edit_verb() {
     let before = map(&[worldspawn(&[faces_at("wall", "1 1", 0.0)])]);
@@ -224,6 +249,16 @@ fn manifest_read_by_every_edit_verb() {
                 message.contains(names) && message.contains("postretro.toml"),
                 "{verb} under {table}: {message}"
             );
+            // The run over many maps keeps its own shape: no map read
+            // before this one, and the refusal names it.
+            if *verb == "rename-texture" {
+                assert_eq!(report["files"], serde_json::json!([]), "{report}");
+                assert_eq!(
+                    report["error"]["files"],
+                    serde_json::json!([bench.path]),
+                    "{report}"
+                );
+            }
         }
         let output = bench.run("set", &["worldspawn", "message=hi"]);
         assert_eq!(output.code, 1, "{output:?}");

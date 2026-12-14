@@ -19,8 +19,8 @@ pub(crate) struct Opened {
     pub(crate) text: String,
 }
 
-/// Errors here and in [`Opened::replace_with`] leave the file's name out:
-/// the caller reports it as the user typed it.
+/// Errors here, in [`Opened::check`] and in [`Opened::replace_with`] leave
+/// the file's name out: the caller reports it as the user typed it.
 pub(crate) fn open(path: &Path) -> Result<Opened, String> {
     let real = fs::canonicalize(path).map_err(|error| error.to_string())?;
     let bytes = fs::read(&real).map_err(|error| error.to_string())?;
@@ -29,9 +29,31 @@ pub(crate) fn open(path: &Path) -> Result<Opened, String> {
     Ok(Opened { path: real, text })
 }
 
-/// An I/O error, saying the file was left as it was.
-fn unwritten(error: std::io::Error) -> String {
-    format!("{error}; nothing written")
+/// Why a save left the map as it was, without the map's name.
+struct Unwritten {
+    reason: String,
+    /// What to do about it, as a sentence after the message, or empty.
+    advice: &'static str,
+}
+
+impl Unwritten {
+    fn new(reason: impl ToString) -> Self {
+        Self {
+            reason: reason.to_string(),
+            advice: "",
+        }
+    }
+
+    /// For a run that writes nothing when one map refuses.
+    fn nothing_written(&self) -> String {
+        format!("{}; nothing written{}", self.reason, self.advice)
+    }
+
+    /// For a write partway through a batch, after earlier maps were
+    /// written: only this map is left as it was.
+    fn left_as_it_was(&self) -> String {
+        format!("{}; left as it was{}", self.reason, self.advice)
+    }
 }
 
 impl Opened {
@@ -42,7 +64,20 @@ impl Opened {
     /// map. Refuses when the file no longer holds what was read, and when
     /// it is read-only.
     pub(crate) fn replace_with(&self, text: &str) -> Result<(), String> {
-        self.check()?;
+        self.replace(text)
+            .map_err(|unwritten| unwritten.nothing_written())
+    }
+
+    /// [`Opened::replace_with`] for a batch that may have written other
+    /// maps already: a failure says this map was left as it was, not that
+    /// nothing was written.
+    fn replace_partway(&self, text: &str) -> Result<(), String> {
+        self.replace(text)
+            .map_err(|unwritten| unwritten.left_as_it_was())
+    }
+
+    fn replace(&self, text: &str) -> Result<(), Unwritten> {
+        self.tested()?;
         self.write(text)
     }
 
@@ -50,41 +85,45 @@ impl Opened {
     /// was read, and it is not read-only. Reads only, so a run over several
     /// maps can test each before writing any (`batch`).
     pub(crate) fn check(&self) -> Result<(), String> {
-        let on_disk = fs::read(&self.path).map_err(unwritten)?;
+        self.tested()
+            .map_err(|unwritten| unwritten.nothing_written())
+    }
+
+    fn tested(&self) -> Result<(), Unwritten> {
+        let on_disk = fs::read(&self.path).map_err(Unwritten::new)?;
         if on_disk != self.text.as_bytes() {
-            return Err(
-                "the file changed on disk while it was being edited; nothing written. \
-                 Close it in the editor and run the command again."
-                    .to_string(),
-            );
+            return Err(Unwritten {
+                reason: "the file changed on disk while it was being edited".to_string(),
+                advice: ". Close it in the editor and run the command again.",
+            });
         }
         // A rename asks only the directory's permission, so it would replace
         // a file its owner marked read-only. The mode says so for every user,
         // root included; opening for writing asks the file's own permission,
         // and changes nothing.
-        let read_only = "the file is read-only; nothing written".to_string();
+        let read_only = || Unwritten::new("the file is read-only");
         if fs::metadata(&self.path)
-            .map_err(unwritten)?
+            .map_err(Unwritten::new)?
             .permissions()
             .readonly()
         {
-            return Err(read_only);
+            return Err(read_only());
         }
         match fs::OpenOptions::new().write(true).open(&self.path) {
             Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::PermissionDenied => return Err(read_only),
-            Err(error) => return Err(unwritten(error)),
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => return Err(read_only()),
+            Err(error) => return Err(Unwritten::new(error)),
         }
         Ok(())
     }
 
     /// Write `text` beside the file and rename it over the file. A folder
     /// that refuses the temporary file fails here, not in [`Opened::check`].
-    fn write(&self, text: &str) -> Result<(), String> {
+    fn write(&self, text: &str) -> Result<(), Unwritten> {
         let file_name = self
             .path
             .file_name()
-            .ok_or("not a file path; nothing written")?
+            .ok_or_else(|| Unwritten::new("not a file path"))?
             .to_string_lossy();
         let temporary = self
             .path
@@ -108,7 +147,7 @@ impl Opened {
             if created {
                 let _ = fs::remove_file(&temporary);
             }
-            unwritten(error)
+            Unwritten::new(error)
         })
     }
 }

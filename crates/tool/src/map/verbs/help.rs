@@ -223,13 +223,14 @@ fn edit_verb(name: &str) -> Option<String> {
              the region, never the region's own brushes. A selection that\n\
              reaches no face, such as a point entity alone, refuses. A name not\n\
              under the map's textures folder warns, with close matches, and is\n\
-             written as typed; one a face line cannot hold refuses. A face in a\n\
-             TrenchBroom linked group changes in every instance, turned and\n\
-             mirrored ones included, carried by texture lock; a copy whose\n\
-             alignment differed takes the carried face whole and is noted, and\n\
-             the counts include every copy. A link whose instances are not\n\
-             proved copies refuses, naming it. A changed face whose brush, or a\n\
-             linked copy's, lies in a locked region refuses.",
+             written as typed; one a face line cannot hold refuses, and one holding\n\
+             whitespace other than spaces and tabs is a bad argument (exit 2). A\n\
+             face in a TrenchBroom linked group changes in every instance, turned\n\
+             and mirrored ones included, carried by texture lock; a copy whose\n\
+             alignment differed takes the carried face whole and is noted, and the\n\
+             counts include every copy. A link whose instances are not proved copies\n\
+             refuses, naming it. A changed face whose brush, or a linked copy's,\n\
+             lies in a locked region refuses.",
             "",
         ),
         "face set" => (
@@ -530,8 +531,9 @@ case, as TrenchBroom and the compiler read names, so STONE/Wall and
 stone/wall both rename; <new> is written as typed. Only the name changes:
 the rest of each face line, its alignment included, keeps its text. A face
 already holding <new> is left as it is. A map two paths reach, through a
-folder and a link to a map in it, is read and written once. A face in a
-TrenchBroom linked group renames in place in every instance, turned and
+folder and a link to a map in it, or a second spelling of a folder, is
+read and written once; two hard links to one map are two maps. A face in
+a TrenchBroom linked group renames in place in every instance, turned and
 mirrored ones too, with no copy proof: nothing is carried.
 
 Every map is planned before any is written. A refusal in any map writes
@@ -561,8 +563,9 @@ OPTIONS:
              locked region's own brushes stay out of reach. Pass it only when
              the author asks for it
   --json     print one JSON object on stdout: the report, with one entry
-             per map, or the failure; ignored beside --help, which prints
-             text
+             per map, and any refusal or failed write under error, with the
+             maps it names; a bad argument prints the failure alone. Ignored
+             beside --help, which prints text
   -h, --help print this help
 
 EXIT STATUS:
@@ -572,8 +575,9 @@ EXIT STATUS:
      a postretro.toml the reader refuses; a new name a face line cannot
      hold. Also a write that failed partway, after the maps the report
      names as written
-  2  bad arguments (<old> equal to <new> byte for byte, or --resolve), or a
-     map that cannot be read";
+  2  bad arguments (<old> equal to <new> byte for byte, --resolve, or a
+     <new> holding whitespace other than spaces and tabs), or a map that
+     cannot be read";
 
 const LEAKS: &str = "\
 Find where the outside reaches into a map. The compiler floods the void

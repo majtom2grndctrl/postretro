@@ -11,7 +11,6 @@
 mod report;
 
 use std::collections::{BTreeSet, HashSet};
-use std::fs;
 use std::path::Path;
 
 use super::exact_args::{texture_warning, unwritable_texture};
@@ -27,7 +26,7 @@ use crate::map::query::diff::textures::{TextureSizes, textures_folder};
 use crate::map::save::batch::Batch;
 use crate::map::select::suggest::close_matches;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::walk::maps_under;
+use crate::map::verbs::walk::{MapId, maps_under};
 use crate::map::verbs::{Refusal, usage};
 use crate::map::view::ObjectId;
 
@@ -52,7 +51,7 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
              resolve the note with an edit on its map",
         ));
     }
-    if let Some(reason) = unwritable_texture(new) {
+    if let Some(reason) = unwritable_texture("rename-texture", new)? {
         return Err(Refusal::failure(
             None,
             Failure::Refused(format!("{reason}; nothing written")),
@@ -71,12 +70,21 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
 
     let old_key = old.to_lowercase();
     let mut batch = Batch::new(seams.cache.clone());
-    let mut files = Vec::with_capacity(maps.len());
+    let mut run = Run {
+        old: old.clone(),
+        new: new.clone(),
+        dry_run: args.switch("--dry-run"),
+        json: args.json,
+        files: Vec::with_capacity(maps.len()),
+        warnings: Vec::new(),
+    };
     let mut held_names = BTreeSet::new();
     for map in maps {
         let opening = match open(&map) {
             Ok(opening) => opening,
-            Err(refusal) => return Ok(stopped(refusal, &batch, args.json)),
+            // Opening reads the map and the project above it; the maps
+            // read before it keep their lost-write warnings.
+            Err(refusal) => return Ok(run.output(&Outcome::Unopened(map, refusal.failure))),
         };
         let (mut report, finished) = plan(&opening, &old_key, new, args, &mut held_names);
         let Opening { opened, input, .. } = opening;
@@ -89,17 +97,9 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
         batch.add(map, opened, read, finished);
         let added = batch.files().last().expect("the map just added");
         report.warnings = added.loss.as_ref().map(Loss::messages).unwrap_or_default();
-        files.push(report);
+        run.files.push(report);
     }
 
-    let mut run = Run {
-        old: old.clone(),
-        new: new.clone(),
-        dry_run: args.switch("--dry-run"),
-        json: args.json,
-        files,
-        warnings: Vec::new(),
-    };
     if run.files.iter().all(|file| file.matched() == 0) {
         let close = close_matches(&old_key, held_names.iter().map(String::as_str));
         return Ok(run.output(&Outcome::Unmatched(did_you_mean(&close))));
@@ -164,9 +164,9 @@ fn missing() -> Refusal {
 }
 
 /// Every map the paths reach, in the order typed, each directory walked as
-/// the read verbs walk one. A map reached twice, through a folder and a
-/// link to it, or two folders, is listed once, under the first path that
-/// reached it.
+/// the read verbs walk one. A map reached twice, by two spellings of one
+/// folder entry ([`MapId`]), is listed once, under the first path that
+/// reached it, so the run reads and writes it once.
 fn maps_named(paths: &[String]) -> Result<Vec<String>, Refusal> {
     let mut seen = HashSet::new();
     let mut maps = Vec::new();
@@ -179,9 +179,7 @@ fn maps_named(paths: &[String]) -> Result<Vec<String>, Refusal> {
             vec![path.to_path_buf()]
         };
         for map in reached {
-            // A path that does not resolve is kept: opening it says why.
-            let real = fs::canonicalize(&map).unwrap_or_else(|_| map.clone());
-            if seen.insert(real) {
+            if seen.insert(MapId::of(&map)) {
                 maps.push(map.display().to_string());
             }
         }
@@ -275,17 +273,4 @@ fn unfound_once_per_root(run: &Run, batch: &Batch) -> Vec<(usize, String)> {
         }
     }
     warnings
-}
-
-/// A map that could not be opened stops the run before any write. The
-/// lost-write warnings of the maps read before it still print.
-fn stopped(refusal: Refusal, batch: &Batch, json: bool) -> Output {
-    let mut output = refusal.output(json);
-    let lost: String = batch
-        .files()
-        .iter()
-        .filter_map(|file| file.loss.as_ref().map(|loss| loss.warning(&file.name)))
-        .collect();
-    output.stderr.insert_str(0, &lost);
-    output
 }

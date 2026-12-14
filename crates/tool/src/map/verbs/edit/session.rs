@@ -11,7 +11,7 @@ use std::path::Path;
 
 use super::face::FaceReport;
 use super::linked::Links;
-use super::{Opening, Seams, entity_node, light, refs, refused, select};
+use super::{Opening, Seams, entity_node, light, new_face_report, refs, refused, select};
 use crate::map::document::{Document, NodeId};
 use crate::map::edit::lock::Locks;
 use crate::map::edit::{Transaction, report, uv};
@@ -517,7 +517,7 @@ impl Session<'_> {
             if let Some(report) = &face_report {
                 fields.push(report.key(), report.json());
             }
-            fields.push("new_faces", opening.new_faces.report_json());
+            fields.push("new_faces", new_face_report::json(&opening.new_faces));
             let strings =
                 |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
             fields.push("notes", strings(&notes.notes));
@@ -533,7 +533,7 @@ impl Session<'_> {
         if let Some(report) = &face_report {
             stdout.push_str(&report.text());
         }
-        stdout.push_str(&opening.new_faces.report_text());
+        stdout.push_str(&new_face_report::text(&opening.new_faces));
         for note in &notes.notes {
             let _ = writeln!(stdout, "note: {note}");
         }

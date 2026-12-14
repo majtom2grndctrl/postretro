@@ -152,9 +152,21 @@ pub(super) fn plane_direction(plane: &Plane) -> Option<(usize, bool)> {
     Some((axis, plane.normal[axis].is_positive()))
 }
 
-/// Why TrenchBroom could not read `name` back as a texture name.
-pub(super) fn unwritable_texture(name: &str) -> Option<String> {
-    if name.is_empty() {
+/// Why TrenchBroom could not read `name` back as a texture name: `Some`
+/// refuses the run. A name holding whitespace other than a space or a tab
+/// is a bad argument: written unquoted, the map's next read splits it.
+pub(super) fn unwritable_texture(verb: &str, name: &str) -> Result<Option<String>, Refusal> {
+    if let Some(blank) = name
+        .chars()
+        .find(|&c| c.is_whitespace() && !matches!(c, ' ' | '\t' | '\n' | '\r'))
+    {
+        return Err(usage(format!(
+            "{verb}: texture `{name}` holds whitespace U+{:04X}; a texture name may hold \
+             spaces and tabs, no other whitespace",
+            u32::from(blank)
+        )));
+    }
+    Ok(if name.is_empty() {
         Some("a texture name cannot be empty".to_string())
     } else if name.contains(['"', '\n', '\r']) {
         Some(format!(
@@ -166,7 +178,7 @@ pub(super) fn unwritable_texture(name: &str) -> Option<String> {
         ))
     } else {
         None
-    }
+    })
 }
 
 /// The warning for a texture TrenchBroom does not find, with close matches.

@@ -29,6 +29,7 @@ mod lock_tests;
 mod moves;
 #[cfg(test)]
 mod moves_tests;
+mod new_face_report;
 #[cfg(test)]
 mod new_face_tests;
 mod refs;

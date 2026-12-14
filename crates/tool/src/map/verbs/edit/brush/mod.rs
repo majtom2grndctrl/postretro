@@ -99,7 +99,7 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let mut session = Session::new(&opening, args);
     session.notes.notes.extend(notes);
     for name in textures.names() {
-        if let Some(reason) = unwritable_texture(name) {
+        if let Some(reason) = unwritable_texture(&verb, name)? {
             session.problems.push(reason);
         } else if let Some(warning) = texture_warning(&sizes, name)
             && !session.notes.warnings.contains(&warning)

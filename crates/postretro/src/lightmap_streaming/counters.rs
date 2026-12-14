@@ -1,0 +1,91 @@
+//! Lightmap controller counters and residency byte gauges.
+//! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
+
+use super::*;
+
+/// Cumulative since controller creation, except the `last_frame_*` gauges.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LightmapResidencyCounters {
+    pub(crate) baked_recomputes: u64,
+    pub(crate) residency_lookups: u64,
+    /// `target_set` plus `target_remove` entries emitted (reset excluded).
+    pub(crate) target_deltas: u64,
+    pub(crate) drains: u64,
+    pub(crate) reads_requested: u64,
+    pub(crate) installs: u64,
+    pub(crate) refusals: u64,
+    /// Pairs the renderer handed back unplaced: counted transient misses.
+    pub(crate) deferrals: u64,
+    pub(crate) evictions: u64,
+    pub(crate) cancelled_reads: u64,
+    pub(crate) failed_reads: u64,
+    /// Pairs the renderer could not install (payload did not fill its
+    /// block): a contract violation, handled as a failed read.
+    pub(crate) failed_installs: u64,
+    /// Reads that completed after their block left demand; dropped.
+    pub(crate) departed_reads: u64,
+    /// Completions from another generation or content; dropped.
+    pub(crate) stale_completions: u64,
+    /// Completions for a block with no read in flight; dropped.
+    pub(crate) duplicate_completions: u64,
+    /// Reads requested optional whose block became mandatory or visible
+    /// while in flight, each counted once: their pending read or queued
+    /// decode is lifted in place. Promotions of pairs in hand count nothing
+    /// here.
+    pub(crate) lifted_in_flight: u64,
+    /// Batches the renderer failed and rolled back.
+    pub(crate) aborted_drains: u64,
+    /// Visible misses, in two buckets of block-frames drawn on any frame
+    /// that draws cells, counted after the frame's drain. A block may land in
+    /// both. Outside the baked set: drawn while not mandatory at lead L,
+    /// resident or not; this is the check on the baked set's dilation.
+    pub(crate) drawn_outside_baked_set: u64,
+    /// Drawn while not installed, whatever its class: the stream lagged, or
+    /// a non-portal frame drew a block it may not read.
+    pub(crate) drawn_not_resident: u64,
+    pub(crate) last_frame_drawn_outside_baked_set: u32,
+    pub(crate) last_frame_drawn_not_resident: u32,
+    /// `drawn_not_resident` by cause; each block-frame lands in one bucket.
+    pub(crate) miss_buckets: LightmapMissBuckets,
+    pub(crate) last_frame_miss_buckets: LightmapMissBuckets,
+}
+
+/// Gauges of what is resident and what the current camera cell's mandatory
+/// set (lead L plus the pins) needs, in upload bytes per section: id 22
+/// (irradiance plus direction) and id 42 (its present planes). Kept
+/// incrementally on install, eviction and retarget, never recomputed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LightmapResidencyBytes {
+    pub(crate) resident_blocks: u32,
+    pub(crate) resident_lightmap_bytes: u64,
+    pub(crate) resident_shadowmask_bytes: u64,
+    pub(crate) mandatory_blocks: u32,
+    pub(crate) mandatory_lightmap_bytes: u64,
+    pub(crate) mandatory_shadowmask_bytes: u64,
+}
+
+impl LightmapResidencyBytes {
+    pub(super) fn add_resident(&mut self, facts: &BlockFacts) {
+        self.resident_blocks += 1;
+        self.resident_lightmap_bytes += facts.lightmap_bytes;
+        self.resident_shadowmask_bytes += facts.shadowmask_bytes;
+    }
+
+    pub(super) fn remove_resident(&mut self, facts: &BlockFacts) {
+        self.resident_blocks -= 1;
+        self.resident_lightmap_bytes -= facts.lightmap_bytes;
+        self.resident_shadowmask_bytes -= facts.shadowmask_bytes;
+    }
+
+    pub(super) fn add_mandatory(&mut self, facts: &BlockFacts) {
+        self.mandatory_blocks += 1;
+        self.mandatory_lightmap_bytes += facts.lightmap_bytes;
+        self.mandatory_shadowmask_bytes += facts.shadowmask_bytes;
+    }
+
+    pub(super) fn remove_mandatory(&mut self, facts: &BlockFacts) {
+        self.mandatory_blocks -= 1;
+        self.mandatory_lightmap_bytes -= facts.lightmap_bytes;
+        self.mandatory_shadowmask_bytes -= facts.shadowmask_bytes;
+    }
+}

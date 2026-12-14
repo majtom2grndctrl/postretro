@@ -163,7 +163,7 @@ roots.
 | `set`, `unset` | Entity keys. Relative ops (`*=`, `+=`) for numbers. Checked against the FGD. A name or tag with references refuses and prints them; `--with-refs` rewrites those in the map, never in scripts |
 | `add` | A point entity, or a brush entity around existing brushes |
 | `remove` | Entities, groups or brushes |
-| `clone` | Copy a selection with an offset or quarter turn. `--count` repeats the step |
+| `clone` | Copy a selection by a step. `--count` repeats it; a turned copy is a clone, then a `rotate` |
 | `drop` | Lower a selection until it rests on the solid below |
 | `attach` | Move a point entity onto a face, offset along its normal; sets facing where the class has one |
 | `move`, `rotate`, `mirror` | Rigid transforms with texture lock. `rotate` turns by quarter turns only; face edits carry into linked instances an author turned at any angle |
@@ -610,7 +610,7 @@ earlier if prefab drift hurts more than geometry.
 ## 9. Owner decisions
 
 Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9; 3 on
-2026-12-02. The rest are open.
+2026-12-02; 7 and 9 on 2026-12-13. The rest are open.
 
 1. **Geometry verbs in scope.** Settled: in scope. The draft plan excludes
    edits below the whole brush; this doc overrides it with construction,
@@ -626,15 +626,16 @@ Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9; 3 on
 5. **Project rule data in `postretro.toml`**, or in a separate rules file.
 6. **`// Generator:` header.** Settled: never rewritten. TrenchBroom stamps
    it on its own save, so it cannot record the last writer; git does.
-7. **`mirror`.** The reference library refuses it. `merge-brushes` already
-   reads mirrored linked instances; writing a mirror is the open part.
+7. **`mirror`.** Settled 2026-12-13: in scope, across an axis plane where
+   TrenchBroom's flip puts it, with texture lock (`build_pipeline.md`
+   §Edit verbs).
 8. **`map_region` entity.** Classname and its `name` key settled. Open:
    whether regions may overlap, and whether the compiler reports by region
    name.
 9. **`map_note` entity and the `locked` key.** Names settled: `map_note`
-   with `text`; `locked` on `map_region`. Open: whether anything short of
-   the author clearing the key may override a locked region. This doc says
-   no.
+   with `text`; `locked` on `map_region`. Settled 2026-12-13: nothing short
+   of the author clearing the key overrides a locked region; a clone never
+   copies one.
 10. **Compiler and engine work for `compile`, `reach` and `shot`.** The
     needs listed in §4.7 are changes outside the tool crate.
 11. **Player hull for `fit`.** Project data in `postretro.toml`, or read from

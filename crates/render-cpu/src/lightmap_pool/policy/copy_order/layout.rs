@@ -25,6 +25,8 @@ impl Order<'_> {
         }
         self.enter(block, to);
         self.retally_in_the_way(block, to, true);
+        self.count_moved(block, from, Some(to));
+        self.parked += u32::from(parked);
         self.s.hops.push(Hop {
             block,
             from,
@@ -51,6 +53,24 @@ impl Order<'_> {
                 Some(from) => self.enter(hop.block, from),
                 None => self.s.at[hop.block as usize] = None,
             }
+            self.count_moved(hop.block, Some(now), hop.from);
+            self.parked -= u32::from(hop.parked);
+        }
+    }
+
+    /// `block` went from `from` to `to`, by a hop or its undo: the moved
+    /// count follows it, a block with texels counted while it sits off its
+    /// source. Constant work.
+    fn count_moved(
+        &mut self,
+        block: u32,
+        from: Option<BlockPlacement>,
+        to: Option<BlockPlacement>,
+    ) {
+        let src = self.input.moves[block as usize].src;
+        if src.is_some() {
+            self.moved += u32::from(to != src);
+            self.moved -= u32::from(from != src);
         }
     }
 

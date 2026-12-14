@@ -214,58 +214,87 @@ impl LightmapPoolModel {
     }
 
     /// Turn this drain's moves in `kind`'s pool (resident at the start,
-    /// resident elsewhere now) into the ordered copy list.
-    pub(super) fn schedule_repack_copies(&mut self, kind: PoolKind) {
+    /// resident elsewhere now) into the ordered copy list. On a worker, a
+    /// dropped request stops at its next check, a touched block, move or
+    /// copy at a time, and gets false, the copy list part-written: that
+    /// scratch model is never landed. The frame thread has no cancel and
+    /// always gets true.
+    pub(super) fn schedule_repack_copies(&mut self, kind: PoolKind) -> bool {
         let mut moves = std::mem::take(&mut self.scratch.moves);
         moves.clear();
-        for touched in &self.touched {
-            // A block the reference reset forgot and a pair re-placed: its
-            // upload fills the new slot, and copying its old texels could
-            // run upward.
-            if touched.forgotten() {
-                continue;
-            }
-            for half in halves_of(kind) {
-                let (_, item) = super::journal::half_at(touched.block, half);
-                let (Some(start), Some(now)) = (touched.start[half], self.pools[kind].slot(item))
-                else {
+        let scheduled = 'schedule: {
+            for touched in &self.touched {
+                if self.cancelled_before_step() {
+                    break 'schedule false;
+                }
+                // A block the reference reset forgot and a pair re-placed:
+                // its upload fills the new slot, and copying its old texels
+                // could run upward.
+                if touched.forgotten() {
                     continue;
-                };
-                let (src, dst) = (placement_of(start), placement_of(now));
-                if src != dst {
-                    debug_assert!(dst.layer <= src.layer, "a downward repack moved a block up");
-                    moves.push(PoolCopy {
-                        src,
-                        dst,
-                        width: now.width,
-                        height: now.height,
-                    });
+                }
+                for half in halves_of(kind) {
+                    let (_, item) = super::journal::half_at(touched.block, half);
+                    let (Some(start), Some(now)) =
+                        (touched.start[half], self.pools[kind].slot(item))
+                    else {
+                        continue;
+                    };
+                    let (src, dst) = (placement_of(start), placement_of(now));
+                    if src != dst {
+                        debug_assert!(dst.layer <= src.layer, "a downward repack moved a block up");
+                        moves.push(PoolCopy {
+                            src,
+                            dst,
+                            width: now.width,
+                            height: now.height,
+                        });
+                    }
                 }
             }
-        }
-        moves.sort_unstable_by_key(|m| (m.dst.layer, m.src.layer, m.dst.y, m.dst.x));
-        // A spread growth's copies run in the live generation, before its
-        // layers copy over: they stage through the live spare.
-        let plan = &self.plan.pools[kind];
-        let spare = match plan.growth.or(plan.growth_request) {
-            Some(growth) if self.growth_spread.on => growth.from_layers,
-            _ => self.pools[kind].spare_layer(),
+            // Unique per move: destinations are disjoint rects, so no two
+            // share a layer and origin. The worker's merge sort and the
+            // frame thread's in-place sort give the one order.
+            let key = |m: PoolCopy| (m.dst.layer, m.src.layer, m.dst.y, m.dst.x);
+            if !self.sort_checked(&mut moves, key) {
+                break 'schedule false;
+            }
+            // A spread growth's copies run in the live generation, before its
+            // layers copy over: they stage through the live spare.
+            let plan = &self.plan.pools[kind];
+            let spare = match plan.growth.or(plan.growth_request) {
+                Some(growth) if self.growth_spread.on => growth.from_layers,
+                _ => self.pools[kind].spare_layer(),
+            };
+            let staged = |at: BlockPlacement| BlockPlacement { layer: spare, ..at };
+            // Per destination layer: stage the moves within it, copy in the
+            // moves from above, then copy the staged moves back.
+            for group in moves.chunk_by(|a, b| a.dst.layer == b.dst.layer) {
+                let layer = group[0].dst.layer;
+                for pass in 0..3 {
+                    for m in group {
+                        if self.cancelled_before_step() {
+                            break 'schedule false;
+                        }
+                        let copy = match (pass, m.src.layer == layer) {
+                            (0, true) => PoolCopy {
+                                dst: staged(m.dst),
+                                ..*m
+                            },
+                            (1, false) => *m,
+                            (2, true) => PoolCopy {
+                                src: staged(m.dst),
+                                ..*m
+                            },
+                            _ => continue,
+                        };
+                        self.plan.pools[kind].copies.push(copy);
+                    }
+                }
+            }
+            true
         };
-        let staged = |at: BlockPlacement| BlockPlacement { layer: spare, ..at };
-        let copies = &mut self.plan.pools[kind].copies;
-        for group in moves.chunk_by(|a, b| a.dst.layer == b.dst.layer) {
-            let layer = group[0].dst.layer;
-            let within = || group.iter().filter(move |m| m.src.layer == layer);
-            copies.extend(within().map(|m| PoolCopy {
-                dst: staged(m.dst),
-                ..*m
-            }));
-            copies.extend(group.iter().filter(|m| m.src.layer != layer).copied());
-            copies.extend(within().map(|m| PoolCopy {
-                src: staged(m.dst),
-                ..*m
-            }));
-        }
         self.scratch.moves = moves;
+        scheduled
     }
 }

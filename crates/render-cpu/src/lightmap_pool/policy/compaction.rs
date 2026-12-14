@@ -271,6 +271,9 @@ impl LightmapPoolModel {
         true
     }
 
+    /// The target's moves, then their copy order. `None` when no order was
+    /// found, or when a dropped request's worker stopped at a check, an item
+    /// at a time through the moves.
     fn plan_target_copies(
         &mut self,
         kind: PoolKind,
@@ -278,13 +281,17 @@ impl LightmapPoolModel {
     ) -> Option<CopyOrderStats> {
         let pool = &self.pools[kind];
         c.moves.clear();
-        c.moves
-            .extend(c.target.iter().map(|&(item, slot)| BlockMove {
+        for &(item, slot) in &c.target {
+            if self.cancelled_before_step() {
+                return None;
+            }
+            c.moves.push(BlockMove {
                 src: pool.slot(item).map(placement_of),
                 dst: placement_of(slot),
                 width: slot.width,
                 height: slot.height,
-            }));
+            });
+        }
         plan_copy_order(
             CopyOrderInput {
                 moves: &c.moves,

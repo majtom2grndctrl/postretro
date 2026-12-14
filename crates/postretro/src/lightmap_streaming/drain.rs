@@ -243,7 +243,12 @@ impl LightmapResidencyController {
                     self.counters.departed_reads += 1;
                     continue;
                 }
-                Some(target) if target.class != LightmapBlockClass::Band => {
+                Some(_)
+                    if self
+                        .demand
+                        .target(&self.map, block)
+                        .is_some_and(|demanded| demanded.class != LightmapBlockClass::Band) =>
+                {
                     // Promoted out of the band while the batch was out: the
                     // renderer turned away the band target it was sent,
                     // which no longer stands. Filed, a mandatory or visible
@@ -251,7 +256,10 @@ impl LightmapResidencyController {
                     // counts as a deferral, a transient miss. The renderer
                     // dropped its payload, so it is read again: the next
                     // batch carries its new target, and the pair follows
-                    // once read.
+                    // once read. Demand's own target decides, not the
+                    // slot's: a drawn band block holding its pair reads
+                    // visible there, and with the pair gone that hold ends,
+                    // so its refusal stands below.
                     self.slots[block as usize].phase = BlockPhase::Absent;
                     self.demand.recheck_if_held(block);
                     self.mark_frame(block, FrameMarks::DEFERRED);

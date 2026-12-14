@@ -90,8 +90,10 @@ impl LightmapPoolModel {
     }
 
     /// [`cancelled`](Self::cancelled), checked before one step of a walk
-    /// outside the copy order and the shelf allocator: an item filtered or an
-    /// index sorted. A step that runs is counted as a unit under test.
+    /// outside the copy order and the shelf allocator: an item a walk reads
+    /// into a list, a room returned, an item a merge places, a pair whose
+    /// seats become held room, or a touched block, move or copy the copy
+    /// scheduling reads. A step that runs is counted as a unit under test.
     pub(super) fn cancelled_before_step(&self) -> bool {
         let stop = self.cancelled();
         #[cfg(test)]
@@ -151,7 +153,10 @@ impl LightmapPoolModel {
     /// The worker's chain on its scratch model: each short pool's repack in
     /// pool order, then placement with growth for the pairs, with no copy
     /// bound; then the pairs' seats become held room, since their texels
-    /// stay with the controller until the hold ends.
+    /// stay with the controller until the hold ends. A dropped request
+    /// returns at its next check, a pair at a time through the seats held
+    /// and a step at a time through the copy scheduling, its scratch model
+    /// part changed and never landed.
     fn run_chain(&mut self, pairs: &[u32], short: PerPool<bool>) {
         self.drain = 1;
         for &block in pairs {
@@ -172,13 +177,18 @@ impl LightmapPoolModel {
             }
         }
         for &block in pairs {
+            if self.cancelled_before_step() {
+                return;
+            }
             if self.is_resident(block) {
                 self.hold_seats(block);
             }
         }
         for kind in PoolKind::ALL {
-            if self.plan.pools[kind].repack == Some(super::RepackKind::Downward) {
-                self.schedule_repack_copies(kind);
+            if self.plan.pools[kind].repack == Some(super::RepackKind::Downward)
+                && !self.schedule_repack_copies(kind)
+            {
+                return;
             }
         }
         self.size_jams();
@@ -259,8 +269,9 @@ impl LightmapPoolModel {
 /// and the next. A unit is a rect-overlap test, free-space probe, grid index
 /// entry, occupancy word, block measured or target layer queued, or candidate
 /// row of the copy order; a shelf or span the shelf allocator examines; or a
-/// step of a walk outside both, an item a demand filter reads or an index a
-/// pack's sort places.
+/// step of a walk outside both: an item a walk reads into a list, a room
+/// returned, an item a merge sort places, a pair whose seats become held
+/// room, or a touched block, move or copy the copy scheduling reads.
 #[cfg(test)]
 pub(super) mod cancel_interval {
     use std::cell::Cell;

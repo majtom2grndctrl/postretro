@@ -229,6 +229,8 @@ pub(super) fn plan_copy_order(
             s: &mut *scratch,
             copies: &mut *copies,
             built_over: 0,
+            moved: 0,
+            parked: 0,
             work_left: WORK_PER_BLOCK * input.moves.len(),
             cancelled: false,
         };
@@ -259,6 +261,10 @@ struct Order<'a> {
     s: &'a mut CopyOrderScratch,
     copies: &'a mut Vec<PoolCopy>,
     built_over: u32,
+    /// Blocks with texels off their source, and park hops, kept at each hop
+    /// and undo: the order's figures need no walk after its last check.
+    moved: u32,
+    parked: u32,
     work_left: usize,
     /// The cancel flag was seen set: every later check stops too.
     cancelled: bool,
@@ -403,13 +409,11 @@ impl Order<'_> {
         self.vacate_the_spare()
     }
 
+    /// The figures kept as the order ran. Constant work.
     fn stats(&self) -> CopyOrderStats {
-        let moves = self.input.moves;
-        let moved = (0..moves.len())
-            .filter(|&block| moves[block].src.is_some() && moves[block].src != self.s.at[block]);
         CopyOrderStats {
-            moved_blocks: moved.count() as u32,
-            parked: self.s.hops.iter().filter(|hop| hop.parked).count() as u32,
+            moved_blocks: self.moved,
+            parked: self.parked,
             built_over: self.built_over,
         }
     }

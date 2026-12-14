@@ -128,9 +128,9 @@ impl Roomless {
 
     /// Unlink every untried item, and name up to `retries` tried ones that a
     /// free since their try may seat, into `out`. A tried candidate stays
-    /// linked, stamped, until its try: a seat reads its stamp, as a place
-    /// does, so the seat's undo returns it to the tried queue. Work: what it
-    /// returns.
+    /// linked, stamped, until its try: whatever takes it, a seat or a room
+    /// hold, reads its stamp first, as a place does, so that step's undo
+    /// returns it to the tried queue. Work: what it returns.
     pub(super) fn take_candidates(&mut self, out: &mut Vec<u32>, retries: usize) {
         while self.untried.head != NIL {
             let item = self.untried.head;

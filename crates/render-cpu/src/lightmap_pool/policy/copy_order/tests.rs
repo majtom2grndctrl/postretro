@@ -26,6 +26,8 @@ fn a_target_layer_with_nothing_in_its_way_builds_on_a_spent_budget() {
         s: &mut scratch,
         copies: &mut copies,
         built_over: 0,
+        moved: 0,
+        parked: 0,
         work_left: 0,
         cancelled: false,
     };
@@ -87,6 +89,8 @@ fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
             s: &mut scratch,
             copies: &mut copies,
             built_over: 0,
+            moved: 0,
+            parked: 0,
             work_left,
             cancelled: false,
         };

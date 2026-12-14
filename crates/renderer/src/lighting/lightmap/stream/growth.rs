@@ -270,8 +270,9 @@ impl GrowthLane {
         growing.job_out = false;
         let zeroed = match reply {
             Reply::Created { result, .. } => result.map(|created| {
-                // `None`: the job dropped the generation for a cancel. Only
-                // a dropped generation is cancelled, so this one never is.
+                // `None`: the job built nothing or dropped what it built,
+                // for a cancel. Only a dropped generation is cancelled, so
+                // this one never is.
                 let Some((textures, zeroed)) = created else {
                     return 0;
                 };
@@ -341,7 +342,8 @@ impl GrowthLane {
                     ledger.lock().unwrap().created(kind);
                     if cancel.load(Ordering::Acquire) {
                         // It left while being built: it drops here, before
-                        // any creation queued behind this job.
+                        // the pool's next creation, which waits for this
+                        // job's reply.
                         drop(textures);
                         #[cfg(test)]
                         ledger.lock().unwrap().dropped(kind);

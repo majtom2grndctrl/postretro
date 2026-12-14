@@ -420,15 +420,20 @@ fn a_pool_gated_at_the_device_limit_asks_no_chain_until_a_mandatory_block_leaves
 // AC 10 (P37): the worker checks its cancel flag through the chain: per item
 // of a downward pass, per pair placed, per block, entry and item of the
 // latched reopen's packs, per item a growth's demand filter reads, per index
-// a pack's sort places and item it packs, and inside the copy order at each
-// block measured, index layer emptied, block entered and target layer queued,
-// layer ranked and occupant weighed, landing turn, park probe and candidate
-// row, hop undone and block moved off the spare, and as the order ends. Each
-// of those walks counts its steps as units, so no whole-pool walk runs
+// a pack's sort places and item it packs, per move a compaction's target
+// lists, per pair whose seats become held room, per touched block, move and
+// copy of a downward pass's copy scheduling, and inside the copy order at
+// each block measured, index layer emptied, block entered and target layer
+// queued, layer ranked and occupant weighed, landing turn, park probe and
+// candidate row, hop undone and block moved off the spare, and as the order
+// ends; the order keeps its figures as it goes, so nothing walks them after.
+// Each of those walks counts its steps as units, so no whole-pool walk runs
 // uncounted before a check. On the capped pool at N near 900 and twice that,
 // one k bounds both the work between two checks and the work after the flag
 // is raised, and the most between two checks does not grow from N to 2N, so
-// cancel latency does not grow with the pool.
+// cancel latency does not grow with the pool. Two small chains, a downward
+// pass that moves two blocks and a compaction, take the flag at every check,
+// so it trips inside each of those walks.
 #[test]
 fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
     use super::worker_chain::cancel_interval;
@@ -470,16 +475,73 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
         most_at[1] <= most_at[0],
         "the interval grew from N to 2N: {most_at:?}"
     );
+
+    for compacts in [false, true] {
+        let chain = small_chain_out(compacts)
+            .run()
+            .expect("nothing dropped the request");
+        let repack = chain.plans[POOL].repack;
+        if compacts {
+            assert!(
+                matches!(repack, Some(RepackKind::Compaction(_))),
+                "{repack:?}"
+            );
+        } else {
+            assert_eq!(repack, Some(RepackKind::Downward));
+            assert_eq!(
+                chain.plans[POOL].copies.len(),
+                4,
+                "two blocks move within their layer, each through the spare"
+            );
+        }
+        let out = small_chain_out(compacts);
+        let before = super::worker_chain::worker_work()[1];
+        cancel_interval::start(None);
+        assert!(out.run().is_some());
+        let checks = super::worker_chain::worker_work()[1] - before;
+        let most = cancel_interval::most();
+        assert!(most <= CANCEL_INTERVAL_UNITS, "{most} units between checks");
+        for trip in 1..=checks {
+            let out = small_chain_out(compacts);
+            cancel_interval::start(Some(trip));
+            assert!(
+                out.run().is_none(),
+                "compacts {compacts}: the flag at check {trip} of {checks} drops the chain"
+            );
+            let after = cancel_interval::after_trip();
+            assert!(
+                after <= CANCEL_INTERVAL_UNITS,
+                "compacts {compacts}: {after} units after the flag at check {trip}"
+            );
+        }
+    }
+}
+
+/// A small pool's chain request for its arrival: a downward pass that moves
+/// two blocks within their layer, or a compaction of crossed layers.
+fn small_chain_out(compacts: bool) -> PlanRequest {
+    let (mut h, arrival) = if compacts {
+        (super::compaction_tests::crossed_layers(), 4)
+    } else {
+        (super::compaction_tests::a_layer_only_a_downward_pass_fits(), 3)
+    };
+    h.model.plan_off_thread();
+    h.model
+        .plan_drain(request(&[mandatory(arrival)], &[], &[arrival], &[]));
+    h.model
+        .take_plan_request()
+        .expect("the arrival asks for a chain")
 }
 
 /// k: the most planner work units, on the capped pool at either size,
 /// between two cancel checks or after the flag is raised. A unit counts the
 /// copy order's grid index work, blocks measured and candidate rows as well
 /// as its overlap tests, probes and shelf allocator steps, and each step of a
-/// demand filter or a pack's sort, one unit a check. The longest stretch is
-/// one index layer emptied as an order begins: a layer's occupancy words,
-/// (2048 / 4) rows of 8 words, or its 64 × 64 cells, 4,096 either way at
-/// both sizes.
+/// walk outside both (a list built, a room returned, a merge placement, a
+/// pair's seats held, the copy scheduling), one unit a check. The longest
+/// stretch is one index layer emptied as an order begins: a layer's
+/// occupancy words, (2048 / 4) rows of 8 words, or its 64 × 64 cells, 4,096
+/// either way at both sizes.
 /// The next, one shelf allocation of the compaction's target pack, which
 /// checks nothing inside, was measured 2026-12-13 at 948 at N near 900 and
 /// 1,811 at twice that. k is 4,096 with a fifth of headroom.

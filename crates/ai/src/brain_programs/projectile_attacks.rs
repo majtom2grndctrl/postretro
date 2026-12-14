@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use postretro_entities::EntityTypeDescriptor;
-use postretro_foundation::{BehaviorGraphDescriptor, ResolutionMode};
+use postretro_foundation::BehaviorGraphDescriptor;
 
 /// Descriptor-owned projectile tuning resolved once for a weapon-referencing
 /// attack. This stays beside bound programs rather than on `BrainComponent` so
@@ -95,21 +95,7 @@ pub(super) fn resolve_projectile_attacks(
             )
             .and_then(|descriptor| descriptor.weapon.as_ref())
             .and_then(|weapon| {
-                // The attack fires its mode, else the weapon's default.
-                // stat-seam: descriptor read, resolving that mode over the bases.
-                let mode = match attack.mode.as_deref() {
-                    Some(name) => Some(weapon.mode_index(name)?),
-                    None => weapon.default_mode_index(),
-                };
-                let listed = mode.and_then(|index| weapon.modes.get(usize::from(index)));
-                let resolution =
-                    listed.map_or(weapon.resolution, |mode| mode.resolution_over(weapon.resolution));
-                if resolution != ResolutionMode::Projectile {
-                    return None;
-                }
-                listed
-                    .and_then(|mode| mode.projectile.as_ref())
-                    .or(weapon.projectile.as_ref())?;
+                let mode = weapon.resolve_projectile_attack_mode(attack.mode.as_deref())?.index;
                 let descriptor = weapons
                     .entry(weapon_name)
                     .or_insert_with(|| Arc::new(weapon.clone()));

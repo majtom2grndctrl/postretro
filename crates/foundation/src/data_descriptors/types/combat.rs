@@ -3,6 +3,7 @@
 
 mod attack_mode;
 mod health;
+mod projectile_attack;
 mod projectile_validation;
 mod weapon_validation;
 
@@ -10,6 +11,7 @@ pub use attack_mode::{
     AttackModeDescriptor, AttackModeRoute, MAX_ATTACK_MODES, MAX_MODE_SWITCH_MS,
 };
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
+pub use projectile_attack::ResolvedProjectileMode;
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};

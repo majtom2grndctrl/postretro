@@ -227,11 +227,11 @@ fn land(session: &mut Session<'_>, held: HeldFace, read: &Face, edited: Face) ->
 
 /// View brushes by document place, built when a carry first needs one.
 #[derive(Default)]
-struct BrushIndex(Option<HashMap<(usize, usize), usize>>);
+pub(super) struct BrushIndex(Option<HashMap<(usize, usize), usize>>);
 
 impl BrushIndex {
     /// The face `copy` names, as the map is read.
-    fn held_face(&mut self, index: &Index<'_>, copy: &FaceCounterpart) -> HeldFace {
+    pub(super) fn held_face(&mut self, index: &Index<'_>, copy: &FaceCounterpart) -> HeldFace {
         let view = &index.view;
         let places = self.0.get_or_insert_with(|| {
             view.brushes

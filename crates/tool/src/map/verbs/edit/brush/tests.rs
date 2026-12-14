@@ -945,3 +945,31 @@ fn a_brush_entitys_origin_key_does_not_pin_its_link() {
         &[cuboid("200,64,0", "232,96,48")],
     );
 }
+
+/// A new brush carried into a linked copy wraps the copy's offsets by its
+/// texture's size, by one texel for a texture not found, and warns of it,
+/// naming the texture, as `move` does.
+#[test]
+fn a_linked_carry_by_a_texture_not_found_warns() {
+    let bench = Bench::new(&stalls(64.0, false, false));
+    let output = brush(
+        &bench,
+        "box",
+        &[
+            "0,0,32..32,32,48",
+            "--texture",
+            "rock",
+            "--into",
+            "group#1",
+            "--json",
+        ],
+    );
+    ok(&output);
+    let warnings = json(&output)["warnings"].to_string();
+    assert!(
+        warnings.contains(
+            "texture `rock` is not found under the map's textures folder, so its offsets wrap by 1"
+        ),
+        "{warnings}"
+    );
+}

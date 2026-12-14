@@ -134,6 +134,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
             "--sides",
             "--wall",
         ],
+        "face" => &["--resolve", "--wrap"],
         "push" => &["--resolve", "--by", "--grid"],
         "clip" => &["--resolve", "--keep", "--grid", "--texture"],
         "carve" | "intersect" => &["--resolve", "--cutter", "--grid", "--texture"],

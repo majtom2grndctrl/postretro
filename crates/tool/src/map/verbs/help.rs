@@ -95,30 +95,36 @@ nothing, and the run notes that. A brush that is not a closed convex\n\
 solid, read exactly, refuses. The old and new shapes, and a brush cutter,\n\
 pass the lock test.";
 
-/// What `face set` and `face align` select and how each edit lands.
+/// What `face set`, `face align` and `face copy` select and how each edit
+/// lands.
 const FACE_SELECTION: &str = "\
 A face descriptor, or kind:face with other terms, selects faces; a brush,
 brush entity, group or layer stands for every face it holds. Each face
 changes once however many selected objects reach it. A field whose value
 does not change keeps its text, and a face whose every field keeps its
-value keeps its line. region:<name> refuses: in:<name> selects the faces of
-what lies in the region. A face in a TrenchBroom linked group changes in
-every instance, turned and mirrored ones included, carried by texture
-lock; a copy whose alignment differed takes the carried face whole and is
-noted. A link whose instances are not proved copies refuses, naming it. A
+value keeps its line. Every edited face's rotation lands in [0, 360), as
+TrenchBroom leaves any face whose alignment it edits; on a Valve 220 face
+held outside that range the axes turn by the change, a hair off a whole
+turn. region:<name> refuses: in:<name> selects the faces of what lies in
+the region. A face in a TrenchBroom linked group changes in every
+instance, turned and mirrored ones included, carried by texture lock; a
+copy whose alignment differed takes the carried face whole and is noted.
+A link whose instances are not proved copies refuses, naming it. A
 changed face whose brush, or a linked copy's, lies in a locked region
 refuses. The report counts the faces changed and how many took each
-field: axes, offset, rotation, scale.";
+field: axes, offset, rotation, scale, and for face copy texture.";
 
 const FACE: &str = "\
 Edit the alignment of faces. face set changes their offset, scale and
 rotation fields; face align resets them to a new face's alignment or fits
-the texture across them. Run `postretro map face set --help` or
-`postretro map face align --help` for each.
+the texture across them; face copy gives them another face's texture and
+alignment, wrapped across the edge they share. Run
+`postretro map face <command> --help` for each.
 
 USAGE:
   postretro map face set <map> <term>… <field>=<value>… [options]
-  postretro map face align <map> <term>… (reset | fit [u,v]) [options]";
+  postretro map face align <map> <term>… (reset | fit [u,v]) [options]
+  postretro map face copy <map> <source> <term>… [--wrap rotation] [options]";
 
 /// The help text for one edit verb, or `None` for a read verb.
 fn edit_verb(name: &str) -> Option<String> {
@@ -264,6 +270,34 @@ fn edit_verb(name: &str) -> Option<String> {
              count of 0 or below is a bad argument (exit 2).",
             "",
         ),
+        "face copy" => (
+            "postretro map face copy <map> <source> <term>… [--wrap rotation] [--all]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Copy one face's texture onto every selected face, as TrenchBroom's\n\
+             Alt-click writes it: <source>, one shell word, selects that face; one\n\
+             that selects no face, or more than one, refuses (exit 1), naming the\n\
+             count. Each selected face takes the source's texture name, offsets,\n\
+             scales and rotation. On a Valve 220 face the source's texture axes\n\
+             wrap onto the face across the edge their planes share: by projection,\n\
+             turning them a quarter only when the face leans more than 45 degrees\n\
+             from the texture's plane; with --wrap rotation, as Alt-Shift-click\n\
+             does, by turning them about that edge. The offsets then move so the\n\
+             face has the source's texel at its centre projected onto that edge;\n\
+             the texture runs on along the whole edge under rotation, and under\n\
+             projection when the axes stay. A face parallel to the source keeps\n\
+             the source's offsets. A Standard face takes the source's fields. The\n\
+             source face, if the selection holds it, keeps its line. A texture\n\
+             not under the map's textures folder warns and is copied as named, and\n\
+             its offsets wrap by 1.\n\
+             \n\
+             A selected face in another instance of the source's linked group\n\
+             stands for its copy in the source's own instance, which takes the\n\
+             copy and carries it to every instance, as TrenchBroom does; one whose\n\
+             copy there is the source face is left as it is and noted.",
+            "  --wrap rotation\n\
+             \x20            wrap a Valve 220 texture by turning it about the shared edge\n\
+             \x20            (Alt-Shift-click); without it, by projection (Alt-click)",
+        ),
         "push" => (
             "postretro map push <map> <face term>… (<distance> | --by x,y,z) [--all]\n      \
              [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]",
@@ -354,7 +388,14 @@ fn edit_verb(name: &str) -> Option<String> {
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
     if matches!(
         name,
-        "retexture" | "face set" | "face align" | "push" | "clip" | "carve" | "intersect"
+        "retexture"
+            | "face set"
+            | "face align"
+            | "face copy"
+            | "push"
+            | "clip"
+            | "carve"
+            | "intersect"
     ) {
         // These verbs take no --with-refs: they rename nothing, and what they
         // remove is brushes, which no key references.

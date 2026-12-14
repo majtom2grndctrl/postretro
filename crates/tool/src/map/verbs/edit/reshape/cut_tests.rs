@@ -970,3 +970,34 @@ fn a_grid_none_clip_through_a_ramp_writes_both_pieces() {
     .0;
     assert_eq!(total(&pieces), ramp.volume);
 }
+
+/// A cut's carry into a linked copy wraps the copy's offsets by its
+/// texture's size, by one texel for a texture not found, and warns of it,
+/// naming the texture, as `move` does; a texture found warns nothing.
+#[test]
+fn a_linked_cuts_carry_by_a_texture_not_found_warns() {
+    let warning =
+        "texture `wall` is not found under the map's textures folder, so its offsets wrap by 1";
+    let args = ["brush[0,0,0..32,32,32]", "x=8", "--keep", "front", "--json"];
+    let bench = Bench::new(&booths(SHIFTED, &[], &[]));
+    let output = bench.run("clip", &args);
+    ok(&output);
+    let warnings = json(&output)["warnings"].to_string();
+    assert!(warnings.contains(warning), "{warnings}");
+    assert_eq!(
+        output.stderr.matches(warning).count(),
+        1,
+        "{}",
+        output.stderr
+    );
+
+    let (_root, bench) =
+        super::super::face_carry_tests::in_mod(&booths(SHIFTED, &[], &[]), &["wall"]);
+    let output = bench.run("clip", &args);
+    ok(&output);
+    assert_eq!(
+        json(&output)["warnings"],
+        serde_json::json!([]),
+        "{output:?}"
+    );
+}

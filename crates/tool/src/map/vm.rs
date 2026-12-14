@@ -4,7 +4,9 @@
 //! `normalize`, `measure_angle`), `scalar.h` (`correct`, `round`,
 //! `normalize_degrees`, `to_radians`, `to_degrees`), `mat.h` (column-major
 //! `mat4x4d`, `operator*`, LUP `invert`), `mat_ext.h` (`strip_translation`),
-//! `quat.h` and `plane.h` (`project_point`). Transcendentals go through
+//! `quat.h`, `plane.h` (`project_point`), `line.h` with `abstract_line.h`
+//! (`project_point`) and `intersection.h` (`intersect_plane_plane`).
+//! Transcendentals go through
 //! `libm`, so a run writes the same bits on every OS.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
@@ -12,7 +14,7 @@
 use glam::DVec3;
 
 /// `vm::constants<T>::almost_zero()`.
-const ALMOST_ZERO: f64 = 0.001;
+pub(crate) const ALMOST_ZERO: f64 = 0.001;
 /// `vm::constants<T>::correct_epsilon()`: how near a value must lie to its
 /// snapped form to snap.
 pub(crate) const CORRECT_EPSILON: f64 = 0.001;
@@ -419,6 +421,80 @@ impl Plane {
         let d = dot(self.distance * self.normal - point, self.normal) / cos;
         Some(point + direction * d)
     }
+}
+
+impl Plane {
+    /// `plane::anchor`: the point on the plane nearest the origin.
+    fn anchor(&self) -> DVec3 {
+        self.normal * self.distance
+    }
+
+    /// `plane::project_vector(vector)`: `vector` from the anchor, projected
+    /// onto the plane along its normal.
+    fn project_vector(&self, vector: DVec3) -> DVec3 {
+        self.project(self.anchor() + vector) - self.anchor()
+    }
+}
+
+/// `vm::line3d`: a point and a direction. `Line::default()` is `line3d{}`,
+/// both zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Line {
+    pub(crate) point: DVec3,
+    pub(crate) direction: DVec3,
+}
+
+impl Line {
+    /// `vm::project_point(line, point)` (`abstract_line.h`): the point at
+    /// `distance_to_projected_point` along the line.
+    pub(crate) fn project(&self, point: DVec3) -> DVec3 {
+        let distance = dot(point - self.point, self.direction);
+        self.point + self.direction * distance
+    }
+}
+
+/// `vm::intersect_line_plane` (`intersection.h`): the distance along `line`
+/// to `plane`; `None` when the line runs nearly parallel to it.
+fn intersect_line_plane(line: &Line, plane: &Plane) -> Option<f64> {
+    let f = dot(line.direction, plane.normal);
+    if f == 0.0 || f.abs() <= ALMOST_ZERO {
+        return None;
+    }
+    Some(dot(plane.distance * plane.normal - line.point, plane.normal) / f)
+}
+
+/// `vm::intersect_plane_plane` (`intersection.h`): the line two planes
+/// share; `None` when they are parallel (their normals' cross product is
+/// zero, so its direction is not a number), or when no point on both is
+/// found.
+pub(crate) fn intersect_plane_plane(p1: &Plane, p2: &Plane) -> Option<Line> {
+    let direction = normalize(cross(p1.normal, p2.normal));
+    if direction.is_nan() {
+        return None;
+    }
+    // The other plane's normal projected onto this plane: a direction from
+    // this plane's anchor that meets the other plane.
+    let to_p2 = p1.project_vector(p2.normal);
+    if to_p2 != DVec3::ZERO {
+        let toward = Line {
+            point: p1.anchor(),
+            direction: normalize(to_p2),
+        };
+        if let Some(distance) = intersect_line_plane(&toward, p2) {
+            return Some(Line {
+                point: toward.point + toward.direction * distance,
+                direction,
+            });
+        }
+    }
+    None
+}
+
+/// `vm::is_zero` on vectors: every component within `epsilon` of zero.
+pub(crate) fn is_zero(v: DVec3, epsilon: f64) -> bool {
+    [v.x, v.y, v.z]
+        .into_iter()
+        .all(|component| component == 0.0 || component.abs() <= epsilon)
 }
 
 /// `vm::is_equal` on vectors: every component within `epsilon`.

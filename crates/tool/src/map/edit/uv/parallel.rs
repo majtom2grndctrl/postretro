@@ -83,6 +83,82 @@ pub(crate) fn set_rotation(axes: [DVec3; 2], old: f32, new: f32) -> [DVec3; 2] {
     )
 }
 
+/// How `UVCoordSystem::setNormal` wraps a texture onto a face whose normal
+/// differs from the one its axes were made for (`WrapStyle`): Alt-click's
+/// projection, or Alt-Shift-click's rotation about the edge the two planes
+/// share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WrapStyle {
+    Projection,
+    Rotation,
+}
+
+/// `UVCoordSystem::setNormal`, with `ParallelUVCoordSystem`'s two updates:
+/// `axes`, made for a face whose normal is `old_normal`, for a face whose
+/// normal is `new_normal`. Equal normals, compared exactly, keep the axes.
+pub(crate) fn set_normal(
+    axes: [DVec3; 2],
+    old_normal: DVec3,
+    new_normal: DVec3,
+    style: WrapStyle,
+) -> [DVec3; 2] {
+    if old_normal == new_normal {
+        return axes;
+    }
+    match style {
+        WrapStyle::Rotation => update_normal_with_rotation(axes, old_normal, new_normal),
+        WrapStyle::Projection => update_normal_with_projection(axes, new_normal),
+    }
+}
+
+/// `updateNormalWithProjection`: the face of a cube whose front is the
+/// texture's plane, the back its axes swapped and the other four quarter
+/// turns about `u` and `v`, whose texture normal lies closest to
+/// `new_normal`. The front and the back keep the axes as they are, so only
+/// a quarter turn changes them; equal candidates fall to the first, as
+/// `std::ranges::max_element` keeps the first of equal maxima.
+fn update_normal_with_projection(axes: [DVec3; 2], new_normal: DVec3) -> [DVec3; 2] {
+    let [u, v] = axes;
+    let mut candidates = vec![[u, v], [v, u]];
+    for turn in [
+        Quat::new(vm::normalize(u), vm::to_radians64(90.0)),
+        Quat::new(vm::normalize(u), vm::to_radians64(-90.0)),
+        Quat::new(vm::normalize(v), vm::to_radians64(90.0)),
+        Quat::new(vm::normalize(v), vm::to_radians64(-90.0)),
+    ] {
+        candidates.push([turn.rotate(u), turn.rotate(v)]);
+    }
+    let mut best = 0;
+    let mut best_cos = f64::NAN;
+    for (index, candidate) in candidates.iter().enumerate() {
+        let normal = vm::normalize(vm::cross(candidate[0], candidate[1]));
+        let cos = vm::dot(normal, new_normal);
+        if index == 0 || best_cos < cos {
+            best = index;
+            best_cos = cos;
+        }
+    }
+    if best >= 2 { candidates[best] } else { axes }
+}
+
+/// `updateNormalWithRotation`: both axes turned about `cross(old, new)` by
+/// the angle from the old normal to the new. Normals the same or opposite,
+/// whose cross product is exactly zero, keep the axes.
+fn update_normal_with_rotation(
+    axes: [DVec3; 2],
+    old_normal: DVec3,
+    new_normal: DVec3,
+) -> [DVec3; 2] {
+    let cross = vm::cross(old_normal, new_normal);
+    if cross == DVec3::ZERO {
+        return axes;
+    }
+    let axis = vm::normalize(cross);
+    let angle = vm::measure_angle(new_normal, old_normal, axis);
+    let turn = Quat::new(axis, angle);
+    [turn.rotate(axes[0]), turn.rotate(axes[1])]
+}
+
 /// `computeRotationAngle`, in degrees: how far `transform` turns the
 /// texture about the face's new normal. It measures from the transformed
 /// `u` to `v` carried by the shortest turn between the old and new

@@ -461,3 +461,30 @@ fn a_push_in_a_link_a_fraction_apart_lands_in_each_instance() {
     assert!(solid(&document, 1, 0).same_as(&boxed("0,0,0", "32,32,48")));
     assert!(solid(&document, 2, 0).same_as(&boxed("200.5,0,0", "232.5,32,48")));
 }
+
+/// Texture lock wraps a pushed face's offsets by its texture's size, by one
+/// texel for a texture not found, and the push warns of it, naming the
+/// texture, as `move` does; a texture found warns nothing.
+#[test]
+fn a_push_by_a_texture_not_found_warns() {
+    let text = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    let args = ["brush[0,0,0..64,64,64]:+z", "16", "--json"];
+    let bench = Bench::new(&text);
+    let output = bench.run("push", &args);
+    ok(&output);
+    assert_eq!(
+        json(&output)["warnings"],
+        serde_json::json!([
+            "texture `wall` is not found under the map's textures folder, so its offsets wrap by 1"
+        ])
+    );
+
+    let (_root, bench) = super::super::face_carry_tests::in_mod(&text, &["wall"]);
+    let output = bench.run("push", &args);
+    ok(&output);
+    assert_eq!(
+        json(&output)["warnings"],
+        serde_json::json!([]),
+        "{output:?}"
+    );
+}

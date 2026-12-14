@@ -520,6 +520,13 @@ fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held
         Some((original, by)) => carried(session, *original, by, &pieces, job.tool, job.texture),
         None => Vec::new(),
     };
+    for warning in carried
+        .iter()
+        .flatten()
+        .flat_map(|carried| carried.wrap_warnings(job.sizes))
+    {
+        session.notes.warn_once(warning);
+    }
     let surface = |at: usize, plane: &Plane, points: &[DVec3; 3]| {
         carried
             .get(at)

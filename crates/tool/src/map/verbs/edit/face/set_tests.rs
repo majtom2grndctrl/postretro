@@ -166,6 +166,62 @@ fn face_set_rotation_turns_a_valve_face_and_sets_a_standard_field() {
     assert_eq!(*new, old.replace(" wall 0 0 0 1 1", " wall 0 0 90 1 1"));
 }
 
+/// The Valve rotation field is written as TrenchBroom writes it: its face
+/// attributes update (`UpdateBrushFaceAttributes.cpp` `evaluate`) puts the
+/// rotation into `[0, 360)` whatever field it sets, and
+/// `BrushFace::setAttributes` turns a Valve 220 face's axes by the change,
+/// in `f32` radians (`ParallelUVCoordSystem::setRotation`). So `scale=2,2`
+/// on a face held at -90 writes 270, the axes a hair off a full turn, on a
+/// Valve face; only the field on a Standard face. A face already in range
+/// keeps its rotation and axes.
+#[test]
+fn face_edits_normalise_the_rotation_as_trenchbroom_does() {
+    let held = one_box()
+        .replace(
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] -90 1 1",
+        )
+        .replace(
+            "wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+            "wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 90 1 1",
+        );
+    let bench = Bench::new(&held);
+    let output = bench.run_face("set", &[BOX, "scale=2,2", "--json"]);
+    ok(&output);
+    assert_eq!(
+        field_counts(&output),
+        named(&[("axes", 1), ("rotation", 1), ("scale", 6)])
+    );
+    let (old_top, _) = face_facing(&parse(&held), DVec3::Z);
+    let (top, _) = face_facing(&parse(&bench.text()), DVec3::Z);
+    let top = alignment(&top);
+    assert_eq!(top.attributes.rotation, 270.0);
+    assert_eq!(top.attributes.scale, [2.0, 2.0]);
+    let old_axes = alignment(&old_top).axes.expect("Valve axes");
+    let turned = crate::map::edit::uv::parallel::set_rotation(old_axes, -90.0, 270.0);
+    assert_eq!(top.axes, Some(turned));
+    assert_ne!(
+        turned, old_axes,
+        "a turn of 360 in f32 radians is not exact"
+    );
+    for axis in 0..2 {
+        assert!(turned[axis].abs_diff_eq(old_axes[axis], 1e-6));
+    }
+    // In range: the field and the axes stay.
+    let (old_bottom, _) = face_facing(&parse(&held), DVec3::NEG_Z);
+    let (bottom, _) = face_facing(&parse(&bench.text()), DVec3::NEG_Z);
+    assert_eq!(alignment(&bottom).attributes.rotation, 90.0);
+    assert_eq!(alignment(&bottom).axes, alignment(&old_bottom).axes);
+
+    let held = standard(&one_box()).replacen(" wall 0 0 0 1 1", " wall 0 0 -90 1 1", 4);
+    let bench = Bench::new(&held);
+    ok(&bench.run_face("set", &[TOP, "scale=2,2"]));
+    let changed = changed_lines(&held, &bench.text());
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert!(changed[0].1.ends_with(" wall 0 0 270 2 2"), "{changed:?}");
+    assert!(changed[0].0.ends_with(" wall 0 0 -90 1 1"), "{changed:?}");
+}
+
 /// Face verbs 18 (research FS-2): an absolute rotation turns the axes from
 /// the stored field. On a face whose axes are turned a quarter but whose
 /// field reads 0, `rotation=0` changes no byte, and `rotation=90` writes

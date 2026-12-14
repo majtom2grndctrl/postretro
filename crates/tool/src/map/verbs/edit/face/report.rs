@@ -1,6 +1,6 @@
 //! What a face verb's report counts: `retexture`'s faces by old name, or
-//! `face set`'s and `face align`'s faces by the alignment fields each took.
-//! Carried copies in linked instances count as faces changed.
+//! `face set`'s, `face align`'s and `face copy`'s faces by the fields each
+//! took. Carried copies in linked instances count as faces changed.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -12,11 +12,14 @@ use super::super::faces::HeldFace;
 use super::super::retexture::{Retextured, faces_text};
 use crate::map::document::Face;
 use crate::map::edit::uv::Alignment;
+use crate::map::index::descriptor::shell_word;
 use crate::map::verbs::json::{Fields, Json};
 
 /// One face verb's counts, for the run's report.
 pub(in crate::map::verbs::edit) enum FaceReport {
     Retextured(Retextured),
+    /// `face set` and `face align`, and `face copy` when it names its
+    /// source.
     Realigned(Realigned),
 }
 
@@ -25,6 +28,7 @@ impl FaceReport {
     pub(in crate::map::verbs::edit) fn key(&self) -> &'static str {
         match self {
             Self::Retextured(_) => "retextured",
+            Self::Realigned(realigned) if realigned.copied.is_some() => "copied",
             Self::Realigned(_) => "realigned",
         }
     }
@@ -44,14 +48,18 @@ impl FaceReport {
     }
 }
 
-/// The alignment fields a face line holds, as the report names them.
-const FIELDS: [&str; 4] = ["axes", "offset", "rotation", "scale"];
+/// The fields of a face line a face verb may change, as the report names
+/// them: its alignment, and the texture name `face copy` copies.
+const FIELDS: [&str; 5] = ["axes", "offset", "rotation", "scale", "texture"];
 
-/// What a `face set` or `face align` run changed: the faces, and how many
-/// took each alignment field.
+/// What a `face set`, `face align` or `face copy` run changed: the faces,
+/// and how many took each field.
 pub(in crate::map::verbs::edit) struct Realigned {
-    /// `face set`, or `face align` and its mode.
+    /// `face set`, `face align` and its mode, or `face copy`.
     command: String,
+    /// For `face copy`, the source face's descriptor, as the map prints
+    /// it, and the wrap style.
+    copied: Option<(String, &'static str)>,
     faces: usize,
     /// Field name to faces whose value of it changed, in [`FIELDS`] order.
     fields: BTreeMap<&'static str, usize>,
@@ -84,9 +92,17 @@ impl Realigned {
         }
         Self {
             command: command.to_string(),
+            copied: None,
             faces: landed.len(),
             fields,
         }
+    }
+
+    /// The same counts for `face copy` from `source` (a descriptor) by
+    /// `wrap`, `projection` or `rotation`.
+    pub(super) fn copied_from(mut self, source: String, wrap: &'static str) -> Self {
+        self.copied = Some((source, wrap));
+        self
     }
 
     fn json(&self) -> Json {
@@ -100,9 +116,11 @@ impl Realigned {
                     .build()
             })
             .collect();
-        Fields::new()
-            .with("command", self.command.as_str())
-            .with("faces", self.faces)
+        let mut json = Fields::new().with("command", self.command.as_str());
+        if let Some((source, wrap)) = &self.copied {
+            json = json.with("source", source.as_str()).with("wrap", *wrap);
+        }
+        json.with("faces", self.faces)
             .with("fields", Json::Array(fields))
             .build()
     }
@@ -110,7 +128,14 @@ impl Realigned {
     /// One line for the run, then one per field: its face count, then its
     /// name, as `retexture` prints its counts.
     fn text(&self) -> String {
-        let mut out = format!("realigned {} ({})", faces_text(self.faces), self.command);
+        let mut out = match &self.copied {
+            Some((source, wrap)) => format!(
+                "copied {} to {} by {wrap}",
+                shell_word(source),
+                faces_text(self.faces)
+            ),
+            None => format!("realigned {} ({})", faces_text(self.faces), self.command),
+        };
         if self.fields.is_empty() {
             out.push('\n');
             return out;
@@ -123,9 +148,9 @@ impl Realigned {
     }
 }
 
-/// The alignment fields whose value differs between two lines of one face,
-/// compared as TrenchBroom holds them. A line whose alignment cannot be
-/// read counts every field.
+/// The fields whose value differs between two lines of one face, compared
+/// as TrenchBroom holds them. A line whose alignment cannot be read counts
+/// every field.
 fn changed_fields(before: &Face, after: &Face) -> Vec<&'static str> {
     let (Some(old), Some(new)) = (
         Alignment::read(&before.surface),
@@ -139,6 +164,7 @@ fn changed_fields(before: &Face, after: &Face) -> Vec<&'static str> {
         old_attributes.offset != new_attributes.offset,
         old_attributes.rotation != new_attributes.rotation,
         old_attributes.scale != new_attributes.scale,
+        before.surface.texture != after.surface.texture,
     ];
     FIELDS
         .into_iter()

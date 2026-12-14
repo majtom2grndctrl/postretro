@@ -5,7 +5,8 @@
 //! faces recompute rotation, scale and offsets against a base pair
 //! (`paraxial`). Translation, linked copies and rotation all come through
 //! [`transform`]. The face verbs read a line's alignment as an
-//! [`Alignment`] and write one back through [`realigned`].
+//! [`Alignment`] and write one back through [`realigned`]; `face copy`
+//! copies one face's texture onto another through [`copied`].
 //!
 //! TrenchBroom holds offsets, rotation and scales in `f32`; this module
 //! computes them the same way, since the written text depends on it, and
@@ -13,10 +14,14 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+mod copy;
 pub(crate) mod parallel;
 mod paraxial;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use copy::copied;
+pub(crate) use parallel::WrapStyle;
 
 use glam::DVec3;
 
@@ -54,12 +59,31 @@ impl Attributes {
     fn lock_offset(&mut self, old: [f32; 2], new: [f32; 2], size: [f32; 2]) {
         for axis in 0..2 {
             let offset = old[axis] - new[axis];
-            // `snapDown`: `size * round_down(offset / size)`, which is
-            // `vm::trunc`.
-            let wrapped = offset - size[axis] * Scalar::trunc(offset / size[axis]);
-            self.offset[axis] = vm::correct(wrapped, 4);
+            self.offset[axis] = vm::correct(mod_offset(offset, size[axis]), 4);
         }
     }
+}
+
+/// `BrushFaceAttributes::modOffset` on one axis: `offset` less
+/// `snapDown(offset, size)`, which is `size * round_down(offset / size)`,
+/// and `round_down` is `vm::trunc`.
+fn mod_offset(offset: f32, size: f32) -> f32 {
+    offset - size * Scalar::trunc(offset / size)
+}
+
+/// `alignment` with its rotation in `[0, 360)`, as TrenchBroom's face
+/// attributes update leaves every face it edits, whatever field it sets
+/// (`UpdateBrushFaceAttributes.cpp` `evaluate`: `setRotation(
+/// normalize_degrees(…))`). A Valve 220 face's axes turn by the change, as
+/// `BrushFace::setAttributes` turns them (`ParallelUVCoordSystem::
+/// setRotation`); a rotation already in range changes nothing.
+pub(crate) fn normalise_rotation(alignment: &mut Alignment) {
+    let old = alignment.attributes.rotation;
+    let new = vm::normalize_degrees32(old);
+    if let Some(axes) = &mut alignment.axes {
+        *axes = parallel::set_rotation(*axes, old, new);
+    }
+    alignment.attributes.rotation = new;
 }
 
 /// A scale as TrenchBroom draws it (`safeScale`): one within 0.001 of zero

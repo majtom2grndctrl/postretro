@@ -1,13 +1,15 @@
 //! TrenchBroom 2026.2's texture-lock tests (`lib/TbMdlLib/test/src/
 //! tst_BrushFace.cpp`, with `uvListsEqual` from `test-utils/src/
-//! TestUtils.cpp`), ported, and the Valve 220 projection invariant.
+//! TestUtils.cpp`), ported, with `testCopyUVCoordSystem`, and the Valve 220
+//! projection invariant.
 //!
 //! See: context/lib/testing_guide.md
 
 use glam::{DMat3, DVec3};
 
+use super::copy::copy_uv_coord_system;
 use super::paraxial::Paraxial;
-use super::{Alignment, moved_points, parallel, transform, transform_by, uv_coords};
+use super::{Alignment, WrapStyle, moved_points, parallel, transform, transform_by, uv_coords};
 use crate::map::document::{Document, Face, Node, Surface, SurfaceField};
 use crate::map::edit::new_face::BUILT_IN;
 use crate::map::exact::{Dialect, new_surface};
@@ -545,4 +547,76 @@ fn a_face_held_at_scale_zero_keeps_its_texture_fields() {
             face.surface
         );
     }
+}
+
+// TrenchBroom `testCopyUVCoordSystem`: the -y face's texture copied onto
+// the +x face of the same pyramid, by rotation about the edge the two
+// planes share and by projection, gives TrenchBroom's axes. TrenchBroom
+// compares with `vm::approx`; the port matches to 1e-12. The expected
+// axes are TrenchBroom's literals, digits as written.
+#[test]
+#[allow(clippy::excessive_precision)]
+fn copy_uv_coord_system_matches_trenchbroom() {
+    let faces = brush_faces(PYRAMID);
+    let polygons = polygons(&faces);
+    let facing = |axis: DVec3| {
+        let found: Vec<usize> = (0..faces.len())
+            .filter(|&line| {
+                let normal = vm::Plane::from_points(&faces[line].points)
+                    .expect("a face plane")
+                    .normal;
+                dominant_axis(normal) == axis
+            })
+            .collect();
+        assert_eq!(found.len(), 1, "one face leans most on {axis}");
+        found[0]
+    };
+    let (neg_y, pos_x) = (facing(DVec3::NEG_Y), facing(DVec3::X));
+    let source = Alignment::read(&faces[neg_y].surface).expect("a readable alignment");
+    let snapshot = source.axes.expect("Valve axes");
+    assert_eq!(snapshot, [DVec3::X, DVec3::NEG_Z]);
+    let source_plane = vm::Plane::from_points(&faces[neg_y].points).expect("a face plane");
+    let target = &faces[pos_x];
+    let target_plane = vm::Plane::from_points(&target.points).expect("a face plane");
+
+    let copy = |style: WrapStyle| {
+        let mut attributes = Alignment::read(&target.surface)
+            .expect("a readable alignment")
+            .attributes;
+        copy_uv_coord_system(
+            snapshot,
+            &source.attributes,
+            &source_plane,
+            &target_plane,
+            centre(&polygons[pos_x]),
+            &mut attributes,
+            [1.0, 1.0],
+            style,
+        )
+        .0
+    };
+    let close = |got: [DVec3; 2], want: [DVec3; 2]| {
+        (0..2).all(|axis| got[axis].abs_diff_eq(want[axis], 1e-12))
+    };
+
+    let rotated = copy(WrapStyle::Rotation);
+    let want = [
+        DVec3::new(
+            0.030303030303030123,
+            0.96969696969696961,
+            -0.24242424242424243,
+        ),
+        DVec3::new(
+            -0.0037296037296037088,
+            -0.24242424242424243,
+            -0.97016317016317011,
+        ),
+    ];
+    assert!(close(rotated, want), "{rotated:?}");
+
+    let projected = copy(WrapStyle::Projection);
+    assert!(
+        close(projected, [DVec3::NEG_Y, DVec3::NEG_Z]),
+        "{projected:?}"
+    );
 }

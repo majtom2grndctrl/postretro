@@ -356,6 +356,12 @@ fn add(
             (Some((_, by)), Some(lines)) => Some(Carried::new(lines.clone(), by)),
             _ => None,
         };
+        for warning in carried
+            .iter()
+            .flat_map(|carried| carried.wrap_warnings(sizes))
+        {
+            session.notes.warn_once(warning);
+        }
         let written = faces(&solid, &[], |plane, points| {
             carried
                 .as_ref()

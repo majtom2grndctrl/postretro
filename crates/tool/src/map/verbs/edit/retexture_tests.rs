@@ -429,16 +429,19 @@ fn linked() -> String {
     ])
 }
 
-/// A face inside an instance of a link refuses, naming the link; a group
-/// whose link id only it holds links nothing.
+/// A face inside an instance of a link lands in every instance, here a
+/// translated copy; a group whose link id only it holds links nothing.
 #[test]
-fn retexture_in_a_linked_instance_refuses_naming_the_link() {
-    let bench = Bench::new(&linked());
-    refuses(
-        &bench,
-        &["brush[0,0,0..64,64,64]", "stone/b"],
-        &["link:room"],
+fn retexture_in_a_translated_linked_instance_lands_in_both() {
+    let before = linked();
+    let bench = Bench::new(&before);
+    let output = bench.run(
+        "retexture",
+        &["brush[0,0,0..64,64,64]:+z", "stone/b", "--json"],
     );
+    ok(&output);
+    assert_eq!(json(&output)["retextured"]["faces"], 2, "{}", output.stdout);
+    assert_eq!(bench.text().matches(" stone/b ").count(), 2);
     ok(&bench.run("retexture", &["group#3", "stone/b"]));
-    assert_eq!(bench.text().matches(" stone/b ").count(), 6);
+    assert_eq!(bench.text().matches(" stone/b ").count(), 8);
 }

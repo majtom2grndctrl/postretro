@@ -100,7 +100,7 @@ fn diff(old: &Path, new: &Path) -> serde_json::Value {
     json(&output)
 }
 
-fn write_png(path: &Path, width: u32, height: u32) {
+pub(super) fn write_png(path: &Path, width: u32, height: u32) {
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
     let file = std::fs::File::create(path).expect("a png");
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);

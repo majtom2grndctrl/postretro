@@ -86,6 +86,13 @@ pub(crate) fn scale(surface: &Surface) -> Option<[f32; 2]> {
     Alignment::read(surface).map(|alignment| alignment.attributes.scale)
 }
 
+/// Whether texture lock wraps this face's offsets by its texture's size:
+/// not when it holds a zero scale, since then [`transform`] leaves every
+/// texture field as it is.
+pub(crate) fn wraps(surface: &Surface) -> bool {
+    scale(surface).is_some_and(|scale| !scale.contains(&0.0))
+}
+
 fn number(fields: &[SurfaceField], at: usize) -> Option<f64> {
     match fields.get(at)? {
         SurfaceField::Number(value) => Some(*value),

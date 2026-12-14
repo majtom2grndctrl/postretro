@@ -12,6 +12,9 @@
 mod add;
 mod brush;
 mod exact_args;
+mod face_carry;
+#[cfg(test)]
+mod face_carry_tests;
 mod faces;
 mod light;
 #[cfg(test)]

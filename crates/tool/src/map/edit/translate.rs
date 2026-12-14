@@ -7,8 +7,9 @@
 //! on any transform.
 //!
 //! The file also exports `locked_surface`, one face's texture fields for a
-//! brush moved (used by `push` and by faces carried into linked copies), and
-//! `face_order`, the plane sort `exact/write.rs` reuses.
+//! brush moved (used by `push` and by faces carried into linked copies),
+//! `centres`, the point texture lock holds still, and `face_order`, the
+//! plane sort `exact/write.rs` reuses.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -68,8 +69,8 @@ fn translate_face(face: &Face, delta: DVec3, centre: DVec3, size: Size) -> Face 
 
 /// Each face's centre: the average of its polygon's vertices, as
 /// TrenchBroom takes it; the average of its three points where the faces
-/// bound no solid.
-fn centres(faces: &[Face]) -> Vec<DVec3> {
+/// bound no solid. Texture lock keeps the texel there.
+pub(crate) fn centres(faces: &[Face]) -> Vec<DVec3> {
     let planes: Vec<Option<Plane>> = faces
         .iter()
         .map(|face| Plane::from_points(&face.points))

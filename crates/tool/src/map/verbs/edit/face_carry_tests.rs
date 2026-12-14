@@ -1,0 +1,652 @@
+//! Face edits carried into linked groups, as a caller sees them: the edit
+//! lands in every instance with its texture projected as the edited face's,
+//! the instances stay copies, and the report counts and flags each copy.
+//! `retexture` drives each case; `face set` and `face align` join the
+//! cases of [`face_edits_carry_into_turned_and_mirrored_instances`].
+//!
+//! See: context/lib/testing_guide.md
+
+use std::path::Path;
+
+use glam::DVec3;
+
+use super::linked_tests::proves;
+use super::moves_tests::write_png;
+use super::tests::{Bench, changed_lines, json};
+use crate::map::document::{Document, Face, SurfaceField};
+use crate::map::geometry::{Hull, Plane};
+use crate::map::output::Output;
+use crate::map::test_maps::{cuboid, entity, map, parse, placed_cuboid, plain, worldspawn};
+
+/// The textures every case's content tree holds, each 64 texels square.
+const TEXTURES: [&str; 4] = ["stone/a", "stone/mark", "stone/b", "stone/c"];
+const SIZE: f64 = 64.0;
+
+/// A quarter turn about z, then 512 along x.
+const TURNED: &str = "0 -1 0 512 1 0 0 0 0 0 1 0 0 0 0 1";
+/// Mirrored across x, then -512 along x.
+const MIRRORED: &str = "-1 0 0 -512 0 1 0 0 0 0 1 0 0 0 0 1";
+
+fn turned(p: DVec3) -> DVec3 {
+    DVec3::new(512.0 - p.y, p.x, p.z)
+}
+
+fn mirrored(p: DVec3) -> DVec3 {
+    DVec3::new(-512.0 - p.x, p.y, p.z)
+}
+
+/// The source instance's marked face, and each copy's, as `(lowest corner
+/// of its brush, outward normal)`.
+const SOURCE: (DVec3, DVec3) = (DVec3::ZERO, DVec3::Y);
+const IN_TURNED: (DVec3, DVec3) = (DVec3::new(480.0, 0.0, 0.0), DVec3::NEG_X);
+const IN_MIRRORED: (DVec3, DVec3) = (DVec3::new(-576.0, 0.0, 0.0), DVec3::Y);
+const SOURCE_FACE: &str = "brush[0,0,0..64,32,16]:+y";
+const TURNED_FACE: &str = "brush[480,0,0..512,64,16]:-x";
+const MIRRORED_FACE: &str = "brush[-576,0,0..-512,32,16]:+y";
+
+/// One instance of link `room`: a group holding one brush.
+fn instance(number: usize, id: &str, placement: Option<&str>, brush: String) -> String {
+    let mut keys = vec![
+        ("classname", "func_group"),
+        ("_tb_type", "_tb_group"),
+        ("_tb_name", "room"),
+        ("_tb_id", id),
+        ("_tb_linked_group_id", "room"),
+    ];
+    if let Some(placement) = placement {
+        keys.push(("_tb_transformation", placement));
+    }
+    entity(number, &keys, &[brush])
+}
+
+/// The source instance's brush: a 64 x 32 x 16 box at the origin, its +y
+/// face `stone/mark` at offsets 8.5, 4 and scales 0.5, 2, every other face
+/// `stone/a`.
+fn source_brush() -> String {
+    cuboid(
+        [0.0; 3],
+        [64.0, 32.0, 16.0],
+        [
+            "stone/a",
+            "stone/a",
+            "stone/a",
+            "stone/a",
+            "stone/mark",
+            "stone/a",
+        ],
+    )
+    .replace(
+        "stone/mark [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1",
+        "stone/mark [ -1 0 0 8.5 ] [ 0 0 -1 4 ] 0 0.5 2",
+    )
+}
+
+/// Link `room` in three instances, as Valve 220 with exact axes: the source
+/// at the origin; a quarter turn about z moved to x 512, whose -x face is
+/// the marked one; and mirrored across x to x -512. The copies hold
+/// TrenchBroom's default alignment for each face, not the source's carried,
+/// so a carry replaces their marked faces whole.
+fn rooms() -> String {
+    let mut marked = ["stone/a"; 6];
+    marked[0] = "stone/mark";
+    let mut mirrored_marks = ["stone/a"; 6];
+    mirrored_marks[4] = "stone/mark";
+    map(&[
+        worldspawn(&[]),
+        instance(1, "1", None, source_brush()),
+        instance(
+            2,
+            "2",
+            Some(TURNED),
+            cuboid([480.0, 0.0, 0.0], [512.0, 64.0, 16.0], marked),
+        ),
+        instance(
+            3,
+            "3",
+            Some(MIRRORED),
+            cuboid([-576.0, 0.0, 0.0], [-512.0, 32.0, 16.0], mirrored_marks),
+        ),
+    ])
+}
+
+/// `text` as the map of a mod whose `textures/` holds `textures`, 64 texels
+/// square, so `diff`'s texture rule sizes them. The folder lives as long as
+/// the bench.
+fn in_mod(text: &str, textures: &[&str]) -> (tempfile::TempDir, Bench) {
+    let root = tempfile::tempdir().expect("a temp dir");
+    for texture in textures {
+        write_png(&root.path().join(format!("textures/{texture}.png")), 64, 64);
+    }
+    let path = root.path().join("maps/test.map");
+    std::fs::create_dir_all(path.parent().expect("maps")).expect("maps");
+    std::fs::write(&path, text).expect("the map writes");
+    let mut bench = Bench::new(text);
+    bench.path = path.display().to_string();
+    (root, bench)
+}
+
+fn ok(output: &Output) {
+    assert_eq!(output.code, 0, "{output:?}");
+}
+
+fn refuses(bench: &Bench, args: &[&str], says: &[&str]) -> Output {
+    let before = bench.text();
+    let output = bench.run("retexture", args);
+    assert_eq!(output.code, 1, "{args:?}: {output:?}");
+    assert_eq!(bench.text(), before, "{args:?} wrote");
+    for text in says {
+        assert!(
+            output.stderr.contains(text),
+            "`{text}` for {args:?}: {}",
+            output.stderr
+        );
+    }
+    output
+}
+
+fn notes(output: &Output) -> Vec<String> {
+    strings(&json(output)["notes"])
+}
+
+fn warnings(output: &Output) -> Vec<String> {
+    strings(&json(output)["warnings"])
+}
+
+fn strings(list: &serde_json::Value) -> Vec<String> {
+    list.as_array()
+        .expect("a list")
+        .iter()
+        .map(|held| held.as_str().expect("a string").to_string())
+        .collect()
+}
+
+/// The report's per-old-name counts, as `(name, faces)`.
+fn counts(output: &Output) -> Vec<(String, u64)> {
+    json(output)["retextured"]["from"]
+        .as_array()
+        .expect("from")
+        .iter()
+        .map(|row| {
+            (
+                row["texture"].as_str().expect("a name").to_string(),
+                row["faces"].as_u64().expect("a count"),
+            )
+        })
+        .collect()
+}
+
+/// The face of the brush whose lowest corner is `at.0` with outward normal
+/// `at.1`, and its polygon.
+fn face_at(document: &Document, at: (DVec3, DVec3)) -> (Face, Vec<DVec3>) {
+    let (corner, normal) = at;
+    for brush in document.entities.iter().flat_map(|entity| &entity.brushes) {
+        let planes: Vec<Option<Plane>> = brush
+            .faces
+            .iter()
+            .map(|face| Plane::from_points(&face.points))
+            .collect();
+        let Some(hull) = Hull::of(&planes) else {
+            continue;
+        };
+        let lowest = hull
+            .faces
+            .iter()
+            .flat_map(|face| &face.polygon)
+            .fold(DVec3::splat(f64::INFINITY), |low, &point| low.min(point));
+        if lowest.distance(corner) > 1e-6 {
+            continue;
+        }
+        if let Some(face) = hull
+            .faces
+            .iter()
+            .find(|face| face.plane.normal.distance(normal) < 1e-6)
+        {
+            return (brush.faces[face.line].clone(), face.polygon.clone());
+        }
+    }
+    panic!("no face at {corner} facing {normal}");
+}
+
+fn number(face: &Face, at: usize) -> f64 {
+    match &face.surface.fields[at] {
+        SurfaceField::Number(value) => *value,
+        other => panic!("field {at} is {other:?}"),
+    }
+}
+
+/// A Valve 220 face's texture coordinate at `point`, offsets included, as
+/// TrenchBroom computes it: along each axis over its scale, plus its
+/// offset.
+fn texture_coordinate(face: &Face, point: DVec3) -> [f64; 2] {
+    let axis = |at: usize| DVec3::new(number(face, at), number(face, at + 1), number(face, at + 2));
+    [
+        point.dot(axis(1)) / number(face, 13) + number(face, 4),
+        point.dot(axis(7)) / number(face, 14) + number(face, 10),
+    ]
+}
+
+/// A face's two offsets.
+fn offsets(text: &str, at: (DVec3, DVec3)) -> [f64; 2] {
+    let (face, _) = face_at(&parse(text), at);
+    [number(&face, 4), number(&face, 10)]
+}
+
+/// Every vertex of the source face, carried by `motion`, is a vertex of
+/// the copy's face, where it has the same texture coordinate modulo the
+/// texture's size, within the precision the face line is written at
+/// (offsets in `f32`, those within 0.001 of 0 snapped to it), and both
+/// faces hold `texture`.
+fn assert_projection_carried(
+    text: &str,
+    texture: &str,
+    copy: (DVec3, DVec3),
+    motion: impl Fn(DVec3) -> DVec3,
+) {
+    let document = parse(text);
+    let (source, polygon) = face_at(&document, SOURCE);
+    let (carried, copy_polygon) = face_at(&document, copy);
+    assert_eq!(source.surface.texture, texture);
+    assert_eq!(carried.surface.texture, texture);
+    for vertex in polygon {
+        let moved = motion(vertex);
+        assert!(
+            copy_polygon
+                .iter()
+                .any(|corner| corner.distance(moved) < 1e-6),
+            "{moved} is no vertex of the copy's face {copy_polygon:?}"
+        );
+        let want = texture_coordinate(&source, vertex);
+        let got = texture_coordinate(&carried, moved);
+        for axis in 0..2 {
+            let gap = got[axis] - want[axis];
+            let off = gap - SIZE * (gap / SIZE).round();
+            assert!(
+                off.abs() < 2e-3,
+                "axis {axis} at {vertex}: {} against {} ({off})",
+                got[axis],
+                want[axis]
+            );
+        }
+    }
+}
+
+/// One face verb's run on [`SOURCE_FACE`], and the texture the face holds
+/// after it.
+struct Case {
+    verb: &'static str,
+    run: fn(&Bench) -> Output,
+    texture: &'static str,
+}
+
+/// Linked groups 1: an edit to one face of the source instance lands in
+/// the quarter-turned and the mirrored instance too. Every vertex of each
+/// copy's face has the texture coordinate of the matching vertex of the
+/// edited face, modulo texture size, and the instances still prove copies.
+#[test]
+fn face_edits_carry_into_turned_and_mirrored_instances() {
+    // `face set` and `face align` join here as they land.
+    let cases = [Case {
+        verb: "retexture",
+        run: |bench| bench.run("retexture", &[SOURCE_FACE, "stone/b", "--json"]),
+        texture: "stone/b",
+    }];
+    for Case { verb, run, texture } in cases {
+        let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+        let output = run(&bench);
+        ok(&output);
+        let after = bench.text();
+        assert!(proves(&after), "{verb}: {after}");
+        assert_projection_carried(&after, texture, IN_TURNED, turned);
+        assert_projection_carried(&after, texture, IN_MIRRORED, mirrored);
+        // The offsets the carry writes, by hand: the turned copy's axes are
+        // the source's turned, and the face centre's texel stays.
+        assert_eq!(offsets(&after, IN_TURNED), [8.5, 4.0], "{verb}");
+        assert_eq!(offsets(&after, IN_MIRRORED), [8.5, 4.0], "{verb}");
+        // Each copy held TrenchBroom's default alignment, not the source's
+        // carried, so it takes the whole carried face and the report says
+        // so.
+        let flagged = notes(&output);
+        for copy in [TURNED_FACE, MIRRORED_FACE] {
+            assert!(
+                flagged.iter().any(|note| note.contains(copy)
+                    && note.contains("alignment differed from")
+                    && note.contains(SOURCE_FACE)),
+                "{verb}: {flagged:?}"
+            );
+        }
+    }
+}
+
+/// Linked groups 2 (research LK-1): a selection reaching the same faces in
+/// two instances edits each once, in the first instance in file order, and
+/// carries it into every instance; the report counts each face once.
+#[test]
+fn relative_face_op_applies_once_across_instances() {
+    let before = rooms();
+    let (_root, bench) = in_mod(&before, &TEXTURES);
+    // The source and the turned instance's brushes, not the mirrored one's.
+    let output = bench.run(
+        "retexture",
+        &[
+            "kind:brush",
+            "bounds:-8,-8,-8..520,72,24",
+            "--all",
+            "stone/b",
+            "--json",
+        ],
+    );
+    ok(&output);
+    assert_eq!(
+        json(&output)["retextured"]["faces"],
+        18,
+        "{}",
+        output.stdout
+    );
+    assert_eq!(
+        counts(&output),
+        vec![("stone/a".to_string(), 15), ("stone/mark".to_string(), 3)]
+    );
+    let after = bench.text();
+    assert_eq!(changed_lines(&before, &after).len(), 18);
+    // The source is the first instance in file order, though the turned
+    // copy was selected too: its line keeps every byte but the name, and
+    // only the copies are flagged.
+    assert!(
+        after.contains("stone/b [ -1 0 0 8.5 ] [ 0 0 -1 4 ] 0 0.5 2"),
+        "{after}"
+    );
+    for note in notes(&output) {
+        let (copy, _) = note.split_once(": ").expect("a descriptor");
+        assert!(!copy.contains("0,0,0..64,32,16"), "{note}");
+    }
+    assert_projection_carried(&after, "stone/b", IN_TURNED, turned);
+}
+
+/// The face line in `text` starting with `points` and naming `texture`.
+fn line_starting(text: &str, points: &str, texture: &str) -> String {
+    text.lines()
+        .find(|line| line.starts_with(points) && line.contains(&format!(" {texture} ")))
+        .unwrap_or_else(|| panic!("no {texture} line at {points}: {text}"))
+        .to_string()
+}
+
+/// `line` with its u offset, the 21st word, replaced by `offset`.
+fn with_u_offset(line: &str, offset: &str) -> String {
+    let mut words: Vec<&str> = line.split(' ').collect();
+    words[20] = offset;
+    words.join(" ")
+}
+
+/// Linked groups 3 (research LK-2) and LK-6: a copy that holds the source's
+/// face carried keeps its own text and changes only in the name, its
+/// numbers compared within one `f32` step; a copy whose alignment differed
+/// takes the whole carried face and is flagged.
+#[test]
+fn carry_replaces_a_differing_copy_and_flags_it() {
+    let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+    ok(&bench.run("retexture", &[SOURCE_FACE, "stone/b"]));
+    let carried = bench.text();
+
+    // Both copies now hold the carried face: a second edit changes only
+    // the name on each, and flags none.
+    let output = bench.run("retexture", &[SOURCE_FACE, "stone/c", "--json"]);
+    ok(&output);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    let again = bench.text();
+    let changed = changed_lines(&carried, &again);
+    assert_eq!(changed.len(), 3, "{changed:?}");
+    for (old, new) in &changed {
+        assert_eq!(*new, old.replacen(" stone/b ", " stone/c ", 1));
+    }
+
+    // The turned copy's u offset, written 8.5000001: within one `f32` step
+    // of the carried 8.5, so it agrees and keeps that text. The mirrored
+    // copy's moved a texel: it differed, and takes the carried face.
+    let turned_line = line_starting(&again, "( 480 0 0 )", "stone/c");
+    let mirrored_line = line_starting(&again, "( -512 32 16 )", "stone/c");
+    let respelled = with_u_offset(&turned_line, "8.5000001");
+    let shifted = with_u_offset(&mirrored_line, "9.5");
+    bench.replace(
+        &again
+            .replace(&turned_line, &respelled)
+            .replace(&mirrored_line, &shifted),
+    );
+    let output = bench.run("retexture", &[SOURCE_FACE, "stone/b", "--json"]);
+    ok(&output);
+    let after = bench.text();
+    assert!(
+        after.contains(&respelled.replacen(" stone/c ", " stone/b ", 1)),
+        "{after}"
+    );
+    assert!(
+        after.contains(&mirrored_line.replacen(" stone/c ", " stone/b ", 1)),
+        "the mirrored copy takes the carried face: {after}"
+    );
+    let flagged = notes(&output);
+    assert_eq!(flagged.len(), 1, "{flagged:?}");
+    assert!(flagged[0].contains(MIRRORED_FACE), "{flagged:?}");
+    assert!(proves(&after));
+}
+
+/// Linked groups 6: a face edit in a link whose instances are not proved
+/// copies refuses and names the link; so does one in a nested link.
+#[test]
+fn face_edit_unproved_link_refuses() {
+    // The mirrored instance's brush is taller: no motion carries it onto
+    // the source's.
+    let unproved = rooms().replace("( -512 32 16 )", "( -512 32 24 )");
+    let (_root, bench) = in_mod(&unproved, &TEXTURES);
+    refuses(
+        &bench,
+        &[SOURCE_FACE, "stone/b"],
+        &["`link:room` are not proved copies"],
+    );
+
+    let group = |number: usize, id: &str, link: &str, parent: Option<&str>, min: f64| {
+        let mut keys = vec![
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_name", link),
+            ("_tb_id", id),
+            ("_tb_linked_group_id", link),
+        ];
+        if let Some(parent) = parent {
+            keys.push(("_tb_group", parent));
+        }
+        entity(
+            number,
+            &keys,
+            &[plain([min, 0.0, 0.0], [min + 32.0, 32.0, 32.0])],
+        )
+    };
+    let nested = map(&[
+        worldspawn(&[]),
+        group(1, "1", "outer", None, 0.0),
+        group(2, "2", "inner", Some("1"), 64.0),
+        group(3, "3", "outer", None, 256.0),
+        group(4, "4", "inner", Some("3"), 320.0),
+    ]);
+    let (_root, bench) = in_mod(&nested, &TEXTURES);
+    refuses(
+        &bench,
+        &["brush[64,0,0..96,32,32]:+z", "stone/b"],
+        &["`link:inner` nests"],
+    );
+}
+
+/// Linked groups 7 (research LK-4): an edit in an unlocked instance whose
+/// copy lies in a locked region refuses, naming the copy and the region;
+/// with `--force-lock` it lands in every instance and flags the copy.
+#[test]
+fn face_edit_copy_in_locked_region() {
+    let gate = entity(
+        4,
+        &[
+            ("classname", "map_region"),
+            ("name", "gate"),
+            ("locked", "1"),
+        ],
+        &[plain([400.0, -10.0, -10.0], [600.0, 100.0, 100.0])],
+    );
+    let (_root, bench) = in_mod(&format!("{}{gate}", rooms()), &TEXTURES);
+    refuses(
+        &bench,
+        &[SOURCE_FACE, "stone/b"],
+        &["brush[480,0,0..512,64,16]", "locked region `gate`"],
+    );
+
+    let output = bench.run(
+        "retexture",
+        &[SOURCE_FACE, "stone/b", "--force-lock", "--json"],
+    );
+    ok(&output);
+    assert_eq!(json(&output)["retextured"]["faces"], 3, "{}", output.stdout);
+    assert!(
+        notes(&output)
+            .iter()
+            .any(|note| note.contains("brush[480,0,0..512,64,16]")
+                && note.contains("changed inside locked region `gate` (--force-lock)")),
+        "{:?}",
+        notes(&output)
+    );
+    assert_eq!(bench.text().matches(" stone/b ").count(), 3);
+}
+
+/// Linked groups 8 (research LK-5): a dry run of one face in a
+/// three-instance link counts three faces under its old name.
+#[test]
+fn retexture_dry_run_counts_carried_faces() {
+    let before = rooms();
+    let (_root, bench) = in_mod(&before, &TEXTURES);
+    let output = bench.run("retexture", &[SOURCE_FACE, "stone/b", "--dry-run"]);
+    ok(&output);
+    assert_eq!(bench.text(), before);
+    for line in ["retextured 3 faces to stone/b:", "     3  stone/mark"] {
+        assert!(
+            output.stdout.contains(line),
+            "`{line}` in {}",
+            output.stdout
+        );
+    }
+}
+
+/// Turned 30° about z, then 512 along x.
+fn thirty_degrees(p: DVec3) -> DVec3 {
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    DVec3::new(p.x * cos - p.y * sin + 512.0, p.x * sin + p.y * cos, p.z)
+}
+
+/// Linked groups 5, the Valve half (research VX-1): a face edit carried
+/// into an instance turned 30° about the vertical keeps the projection.
+#[test]
+fn valve_carry_at_30_degrees_keeps_uvs() {
+    let copy = placed_cuboid(
+        [0.0; 3],
+        [64.0, 32.0, 16.0],
+        [
+            "stone/a",
+            "stone/a",
+            "stone/a",
+            "stone/a",
+            "stone/mark",
+            "stone/a",
+        ],
+        thirty_degrees,
+    );
+    let text = map(&[
+        worldspawn(&[]),
+        instance(1, "1", None, source_brush()),
+        instance(2, "2", None, copy),
+    ]);
+    let (_root, bench) = in_mod(&text, &TEXTURES);
+    let output = bench.run("retexture", &[SOURCE_FACE, "stone/b", "--json"]);
+    ok(&output);
+    assert_eq!(json(&output)["retextured"]["faces"], 2, "{}", output.stdout);
+    let after = bench.text();
+    assert!(proves(&after), "{after}");
+    let corner = [
+        DVec3::ZERO,
+        DVec3::new(64.0, 0.0, 0.0),
+        DVec3::new(0.0, 32.0, 0.0),
+        DVec3::new(64.0, 32.0, 0.0),
+    ]
+    .map(thirty_degrees)
+    .into_iter()
+    .fold(DVec3::splat(f64::INFINITY), DVec3::min);
+    let normal = thirty_degrees(DVec3::Y) - thirty_degrees(DVec3::ZERO);
+    assert_projection_carried(&after, "stone/b", (corner, normal), thirty_degrees);
+}
+
+/// Default alignment 10: a carry by a texture not found warns, naming the
+/// texture, and wraps the copies' offsets by 1 where a 64-texel texture
+/// keeps 8.5 and 4; `move` of a face whose texture is not found warns the
+/// same way and writes what shipped `move` writes.
+#[test]
+fn unfound_texture_carry_and_move_warn() {
+    let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+    let output = bench.run("retexture", &[SOURCE_FACE, "stone/missing", "--json"]);
+    ok(&output);
+    let warning = "texture `stone/missing` is not found under the map's textures folder, so its offsets \
+         wrap by 1";
+    assert!(
+        warnings(&output).iter().any(|held| held == warning),
+        "{output:?}"
+    );
+    assert_eq!(
+        output.stderr.matches(warning).count(),
+        1,
+        "{}",
+        output.stderr
+    );
+    let after = bench.text();
+    assert_eq!(offsets(&after, IN_TURNED), [0.5, 0.0]);
+    assert_eq!(offsets(&after, IN_MIRRORED), [0.5, 0.0]);
+
+    // `move` by 8.5 along x: the +z face's u offset shifts by -8.5, wrapped
+    // by one texel to -0.5 as shipped `move` wrote it, and by 64 to -8.5.
+    let floor = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    let moved_top = |offset: &str| format!("wall [ 1 0 0 {offset} ] [ 0 -1 0 0 ] 270 1 1");
+    let (_root, bench) = in_mod(&floor, &[]);
+    let output = bench.run("move", &["brush[0,0,0..64,64,64]", "8.5,0,0", "--json"]);
+    ok(&output);
+    let warning =
+        "texture `wall` is not found under the map's textures folder, so its offsets wrap by 1";
+    assert_eq!(warnings(&output), vec![warning.to_string()]);
+    assert!(
+        bench.text().contains(&moved_top("-0.5")),
+        "{}",
+        bench.text()
+    );
+
+    let (_root, bench) = in_mod(&floor, &["wall"]);
+    let output = bench.run("move", &["brush[0,0,0..64,64,64]", "8.5,0,0", "--json"]);
+    ok(&output);
+    assert!(warnings(&output).is_empty(), "{output:?}");
+    assert!(
+        bench.text().contains(&moved_top("-8.5")),
+        "{}",
+        bench.text()
+    );
+}
+
+/// Face verbs 22, the carry half (research FT-2): a carry by a texture
+/// whose PNG is found but cannot be read warns, naming the file, and wraps
+/// by 1.
+#[test]
+fn unreadable_png_carry_warns_naming_the_file() {
+    let (root, bench) = in_mod(&rooms(), &TEXTURES);
+    let torn = root.path().join("textures/stone/torn.png");
+    std::fs::write(&torn, b"\x89PNG\r\n\x1a\n torn after the signature").expect("a file");
+    let output = bench.run("retexture", &[SOURCE_FACE, "stone/torn", "--json"]);
+    ok(&output);
+    let warning = format!(
+        "texture `stone/torn`: {} cannot be read as a PNG, so its offsets wrap by 1",
+        Path::new(&torn).display()
+    );
+    assert!(warnings(&output).contains(&warning), "{output:?}");
+    // Found, so no "not under the textures folder" warning for the name.
+    assert!(!output.stderr.contains("is not under"), "{}", output.stderr);
+    let after = bench.text();
+    assert_eq!(offsets(&after, IN_TURNED), [0.5, 0.0]);
+    assert_eq!(offsets(&after, IN_MIRRORED), [0.5, 0.0]);
+}

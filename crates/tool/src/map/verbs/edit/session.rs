@@ -290,6 +290,16 @@ pub(in crate::map::verbs) struct Notes {
     pub(super) warnings: Vec<String>,
 }
 
+impl Notes {
+    /// Add `warning` unless the run said it already, so `--json` lists it
+    /// once too.
+    pub(super) fn warn_once(&mut self, warning: String) {
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
+}
+
 /// Flags every edit verb reads.
 pub(in crate::map::verbs) struct Common {
     pub(super) dry_run: bool,

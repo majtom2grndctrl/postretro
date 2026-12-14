@@ -1,6 +1,7 @@
 //! `move`: point entities, brush entities, brushes and groups, by a vector,
 //! with texture lock always on. A moved group's `_tb_transformation`, and
-//! every nested group's, composes the translation.
+//! every nested group's, composes the translation. A texture whose size the
+//! lock cannot find warns.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -12,6 +13,7 @@ use super::{Seams, Session, entity_node, open, path_and_rest};
 use crate::map::document::NodeId;
 use crate::map::edit::lock::shape_of;
 use crate::map::edit::ops::{parse_vector, typed_vector};
+use crate::map::edit::uv;
 use crate::map::index::Index;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
@@ -128,6 +130,7 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         session.lock(object);
     }
 
+    warn_of_unsized_wraps(&mut session, &sizes, &brushes);
     let size = |texture: &str| sizes.size(texture);
     for (object, id, delta) in points {
         if let Err(reason) = session.run.translate_origin(id, delta) {
@@ -216,6 +219,36 @@ pub(super) fn once_each(
         .copied()
         .filter(|&(object, _)| !in_group(object) && !with_entity(object))
         .collect()
+}
+
+/// Texture lock wraps a moved face's offsets by its texture's size, and by
+/// one texel when that texture is not found or its PNG cannot be read; each
+/// such texture warns once, as a linked face carry warns.
+fn warn_of_unsized_wraps(
+    session: &mut Session<'_>,
+    sizes: &TextureSizes,
+    brushes: &[(NodeId, DVec3)],
+) {
+    let document = &session.opening.input.maps[0].document;
+    let mut warnings = Vec::new();
+    for &(id, delta) in brushes {
+        // A zero move leaves the brush as it is.
+        let Some((entity, held)) = document.brush_position(id).filter(|_| delta != DVec3::ZERO)
+        else {
+            continue;
+        };
+        for face in &document.entities[entity].brushes[held].faces {
+            let texture = &face.surface.texture;
+            if uv::wraps(&face.surface)
+                && let Some(warning) = sizes.lookup(texture).wrap_warning(texture)
+            {
+                warnings.push(warning);
+            }
+        }
+    }
+    for warning in warnings {
+        session.notes.warn_once(warning);
+    }
 }
 
 /// The brush `id` as read.

@@ -7,7 +7,7 @@ use glam::DVec3;
 
 use super::translate;
 use super::{Post, Transaction};
-use crate::map::document::{Brush, Entity, NodeId, SurfaceField};
+use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
 use crate::map::query::diff::textures::Size;
 
 /// A group's transformation since it was made or last unlinked.
@@ -99,6 +99,32 @@ impl Transaction<'_> {
             brush: id,
             line,
             texture: name.to_string(),
+        });
+        Ok(old)
+    }
+
+    /// Put `face` at face line `line` of brush `id`: a face edit's result,
+    /// the line's points unchanged. A face whose line text the edit kept
+    /// prints that text; one whose text it dropped prints through `style`.
+    /// Returns the face it replaced.
+    pub(crate) fn replace_face(
+        &mut self,
+        id: NodeId,
+        line: usize,
+        face: Face,
+    ) -> Result<Face, Refused> {
+        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let slot = self.doc.entities[entity].brushes[held]
+            .faces
+            .get_mut(line)
+            .ok_or("the face is gone")?;
+        let surface = Box::new(face.surface.clone());
+        let old = std::mem::replace(slot, face);
+        slot.source.lead.clone_from(&old.source.lead);
+        self.require(Post::Surface {
+            brush: id,
+            line,
+            surface,
         });
         Ok(old)
     }

@@ -166,7 +166,9 @@ fn edit_verb(name: &str) -> Option<String> {
              brushes; a group moves its members at any depth, and its\n\
              _tb_transformation and every nested group's compose the move. Texture\n\
              lock is always on: each moved face keeps its texture where it was in\n\
-             the world, as TrenchBroom moves it. An object inside a selected group\n\
+             the world, as TrenchBroom moves it; a texture not found under the\n\
+             map's textures folder, or whose PNG cannot be read, warns and wraps\n\
+             its offsets by 1. An object inside a selected group\n\
              or brush entity moves with it, once. Worldspawn, layers and faces\n\
              refuse. region:<name> moves every entity of the region. A move\n\
              into or out of a locked region refuses.",
@@ -191,9 +193,12 @@ fn edit_verb(name: &str) -> Option<String> {
              reaches no face, such as a point entity alone, refuses. A name not\n\
              under the map's textures folder warns, with close matches, and is\n\
              written as typed; one a face line cannot hold refuses. A face in a\n\
-             TrenchBroom linked group refuses, naming the link: make that edit in\n\
-             TrenchBroom. A changed face whose brush lies in a locked region\n\
-             refuses.",
+             TrenchBroom linked group changes in every instance, turned and\n\
+             mirrored ones included, carried by texture lock; a copy whose\n\
+             alignment differed takes the carried face whole and is noted, and\n\
+             the counts include every copy. A link whose instances are not\n\
+             proved copies refuses, naming it. A changed face whose brush, or a\n\
+             linked copy's, lies in a locked region refuses.",
             "",
         ),
         "push" => (

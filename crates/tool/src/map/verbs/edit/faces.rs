@@ -103,24 +103,6 @@ impl HeldFace {
     }
 }
 
-/// Face edits carry into no linked instance: each face inside an instance
-/// of a link refuses the run, naming the link once.
-pub(super) fn refuse_in_links(session: &mut Session<'_>, faces: &[HeldFace]) {
-    for face in faces {
-        let Some(place) = session.links.place(face.entity) else {
-            continue;
-        };
-        let problem = format!(
-            "a face of `link:{}` changes; face edits do not reach a linked group's other \
-             instances, so make this edit in TrenchBroom",
-            session.links.links[place.link].id
-        );
-        if !session.problems.contains(&problem) {
-            session.problems.push(problem);
-        }
-    }
-}
-
 /// For a word that names a region itself, `region:<name>` alone or inside
 /// a group scope, the `in:` term that selects the region's members. Text
 /// the map prints for an object that is no region is that object's

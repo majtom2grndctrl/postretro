@@ -90,7 +90,7 @@ fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
 }
 
 /// Whether every link in `text` proves its instances copies.
-fn proves(text: &str) -> bool {
+pub(super) fn proves(text: &str) -> bool {
     let document = parse(text);
     let view = View::of(&document);
     let links = Links::of(&view);

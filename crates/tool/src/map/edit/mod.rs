@@ -17,7 +17,7 @@ mod tests;
 pub(crate) mod translate;
 pub(crate) mod uv;
 
-use super::document::{Document, Entity, Label, NodeId};
+use super::document::{Document, Entity, Label, NodeId, Surface};
 use super::exact::{Q, Solid};
 
 /// What the result must hold once written, checked against the re-parsed
@@ -43,6 +43,12 @@ pub(crate) enum Post {
         brush: NodeId,
         line: usize,
         texture: String,
+    },
+    /// Face line `line` of brush `brush` carries `surface`, by value.
+    Surface {
+        brush: NodeId,
+        line: usize,
+        surface: Box<Surface>,
     },
 }
 
@@ -86,7 +92,9 @@ impl<'a> Transaction<'a> {
             Post::Absent(id) => self.posts.retain(|held| match held {
                 Post::Key { entity, .. } => entity != id,
                 Post::Absent(node) | Post::Present(node) => node != id,
-                Post::Shape { brush, .. } | Post::Texture { brush, .. } => brush != id,
+                Post::Shape { brush, .. }
+                | Post::Texture { brush, .. }
+                | Post::Surface { brush, .. } => brush != id,
                 Post::Volume { brushes, .. } => !brushes.contains(id),
             }),
             Post::Present(id) => self
@@ -95,9 +103,12 @@ impl<'a> Transaction<'a> {
             Post::Shape { brush, .. } => self
                 .posts
                 .retain(|held| !matches!(held, Post::Shape { brush: b, .. } if b == brush)),
-            Post::Texture { brush, line, .. } => self.posts.retain(|held| {
-                !matches!(held, Post::Texture { brush: b, line: l, .. } if b == brush && l == line)
-            }),
+            Post::Texture { brush, line, .. } | Post::Surface { brush, line, .. } => {
+                self.posts.retain(|held| {
+                    !matches!(held, Post::Texture { brush: b, line: l, .. }
+                        | Post::Surface { brush: b, line: l, .. } if b == brush && l == line)
+                })
+            }
             Post::Volume { .. } => {}
         }
         self.posts.push(post);
@@ -269,6 +280,13 @@ fn holds(post: &Post, doc: &Document, reparsed: &Document) -> bool {
         } => reparsed_brush(doc, reparsed, *brush)
             .and_then(|held| held.faces.get(*line))
             .is_some_and(|face| &face.surface.texture == texture),
+        Post::Surface {
+            brush,
+            line,
+            surface,
+        } => reparsed_brush(doc, reparsed, *brush)
+            .and_then(|held| held.faces.get(*line))
+            .is_some_and(|face| face.surface == **surface),
         Post::Present(id) => match doc.entity_position(*id) {
             Some(position) => reparsed.entities.get(position).is_some(),
             None => doc.brush_position(*id).is_some_and(|(entity, held)| {

@@ -1,7 +1,9 @@
 //! `retexture`: set the texture name on every selected face. Each face line
 //! keeps every other byte, its alignment fields included, as TrenchBroom's
-//! replace keeps them. The report counts the faces changed per old name, so
-//! a selection that caught more than meant shows under `--dry-run`.
+//! replace keeps them; in a linked instance the face carries into every
+//! copy. The report counts the faces changed per old name, carried copies
+//! included, so a selection that caught more than meant shows under
+//! `--dry-run`.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -9,6 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use super::exact_args::{texture_warning, unwritable_texture};
+use super::face_carry;
 use super::faces::{self, HeldFace};
 use super::{Seams, Session, open, path_and_rest};
 use crate::map::output::Output;
@@ -16,7 +19,6 @@ use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::verbs::{Refusal, usage};
-use crate::map::view::ObjectId;
 
 pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let (path, mut terms) = path_and_rest(args, "retexture")?;
@@ -43,17 +45,17 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
     let (held, changing): (Vec<HeldFace>, Vec<HeldFace>) = selected
         .into_iter()
         .partition(|face| session.index.face_texture(face.face) == texture);
-    faces::refuse_in_links(&mut session, &changing);
+    // Inside a linked instance, the renamed face carries into every copy:
+    // its name changes there too, and a copy that held another alignment
+    // takes the carried face whole.
+    let landed = face_carry::apply(&mut session, &changing, &sizes, |face| {
+        let mut renamed = face.clone();
+        renamed.set_texture(&texture);
+        Ok(renamed)
+    });
     let mut retextured = Retextured::new(&texture);
-    for face in changing {
-        session.lock(ObjectId::Brush(face.brush));
-        match session.run.retexture_face(face.node, face.line, &texture) {
-            Ok(old) => retextured.count(old),
-            Err(reason) => {
-                let problem = format!("{}: {reason}", session.describe(ObjectId::Face(face.face)));
-                session.problems.push(problem);
-            }
-        }
+    for face in landed {
+        retextured.count(session.index.face_texture(face.face).to_string());
     }
     if !held.is_empty() {
         session.notes.notes.push(format!(

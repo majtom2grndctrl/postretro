@@ -6,6 +6,8 @@ mod impact;
 mod machine;
 pub(crate) mod resource;
 mod state;
+mod switching;
+pub use switching::{WieldableSwitchRequest, begin_wieldable_raise, wieldable_switch_request};
 
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use commands::run_local_weapon_command;

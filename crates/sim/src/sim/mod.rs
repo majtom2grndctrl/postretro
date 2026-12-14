@@ -142,8 +142,9 @@ pub use projectile_stage::{
 };
 pub use reload::{wieldable_equip_ticks, wieldable_reload_due};
 pub use weapon_stage::{
-    ProjectileSource, begin_wieldable_lower, finish_wieldable_lower,
-    projectile_model_body_rotation, spawn_projectile,
+    ProjectileSource, WieldableSwitchRequest, begin_wieldable_lower, begin_wieldable_raise,
+    finish_wieldable_lower, projectile_model_body_rotation, spawn_projectile,
+    wieldable_switch_request,
 };
 
 #[derive(Debug, Clone)]
@@ -266,11 +267,14 @@ pub fn simulate_client_wieldable_tick(
             .borrow()
             .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
             .is_ok_and(|inventory| {
-                select_slot.is_some_and(|slot| {
-                    slot != inventory.active_slot
-                        && inventory.switch_target != Some(slot)
-                        && inventory.wieldables.get(slot).copied().flatten().is_some()
-                })
+                wieldable_switch_request(
+                    inventory.active_slot,
+                    inventory.switch_target,
+                    select_slot.filter(|&slot| {
+                        inventory.wieldables.get(slot).copied().flatten().is_some()
+                    }),
+                )
+                .is_some()
             })
     });
     let command = crate::weapon::WeaponFireCommand {

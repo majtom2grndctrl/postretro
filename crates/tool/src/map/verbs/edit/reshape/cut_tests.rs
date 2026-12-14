@@ -1001,3 +1001,23 @@ fn a_linked_cuts_carry_by_a_texture_not_found_warns() {
         "{output:?}"
     );
 }
+
+// Regression: an unwritable face was found as read by its normal alone,
+// so a cut face parallel to the face it replaced was named as that face.
+/// A clip keeping the wall's low side replaces its +x face with one at
+/// x 256. That new face takes the map's scale for `wall`, past the largest
+/// `f32`, so the run refuses it: named as a face of the wall, not as the
+/// +x face the cut removed.
+#[test]
+fn clip_names_an_unwritable_cut_face_by_its_brush() {
+    let before = wall().replace("] 0 1 1", "] 0 1e39 1e39");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        "clip",
+        &[WALL, "x=256", "--keep", "back"],
+        &[&format!("a face of '{WALL}': the edit would write")],
+    );
+    let output = bench.run("clip", &[WALL, "x=256", "--keep", "back"]);
+    assert!(!output.stderr.contains(":+x'"), "{}", output.stderr);
+}

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use super::uv::{self, Attributes};
 use crate::manifest::FaceDefaults;
 use crate::map::document::Document;
+use crate::map::style;
 use crate::project::Project;
 
 /// TrenchBroom's `BrushFaceAttributes` defaults: offset 0, rotation 0,
@@ -126,8 +127,10 @@ impl NewFaces {
             return narrowed;
         };
         let refusal = format!(
-            "{}: [trenchbroom.face_defaults] {key} {typed:?} {reason}; new faces would take it",
-            manifest.display()
+            "{}: [trenchbroom.face_defaults] {key} {} {reason}; a face this run writes would \
+             take it",
+            manifest.display(),
+            style::number(typed)
         );
         let mut refusals = self.refusals.borrow_mut();
         if !refusals.contains(&refusal) {

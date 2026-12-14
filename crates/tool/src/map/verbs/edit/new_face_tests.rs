@@ -353,7 +353,8 @@ fn new_face_report_names_each_field_source() {
 /// that narrows to 0 in the `f32` TrenchBroom holds; a rotation so far below
 /// 0 that TrenchBroom never turns it; an offset past the largest `f32`. A
 /// value no new face takes, a scale the map's own faces settle, refuses
-/// nothing.
+/// nothing. `face align reset`, which rewrites a face rather than making
+/// one, refuses alike.
 #[test]
 fn project_defaults_trenchbroom_draws_otherwise_refuse() {
     let before = map(&[worldspawn(&[faces_at("stone/a", "2 2", 0.0)])]);
@@ -362,11 +363,11 @@ fn project_defaults_trenchbroom_draws_otherwise_refuse() {
         ("scale = [1e-50, 1]", "scale 1e-50 lies within 0.001 of 0"),
         (
             "rotation = -1e10",
-            "rotation -10000000000.0 lies so far below 0 that TrenchBroom never brings it",
+            "rotation -10000000000 lies so far below 0 that TrenchBroom never brings it",
         ),
         (
             "offset = [1e50, 0]",
-            "offset 1e50 lies past the largest number TrenchBroom can hold",
+            "offset 1e+50 lies past the largest number TrenchBroom can hold",
         ),
     ] {
         let bench = Bench::new(&before);
@@ -382,8 +383,36 @@ fn project_defaults_trenchbroom_draws_otherwise_refuse() {
             "{table}: `{expected}` in {}",
             output.stderr
         );
+        assert!(
+            output
+                .stderr
+                .contains("; a face this run writes would take it"),
+            "{table}: {}",
+            output.stderr
+        );
         assert_eq!(bench.text(), before, "{table} wrote");
     }
+
+    let bench = Bench::new(&before);
+    let manifest = project(
+        &bench,
+        "[trenchbroom.face_defaults]
+offset = [1e50, 0]
+",
+    );
+    let output = bench.run_face("align", &["kind:face", "texture:stone/a", "reset", "--all"]);
+    assert_eq!(output.code, 1, "{output:?}");
+    let expected = format!(
+        "{}: [trenchbroom.face_defaults] offset 1e+50 lies past the largest number TrenchBroom \
+         can hold; a face this run writes would take it",
+        manifest.display()
+    );
+    assert!(
+        output.stderr.contains(&expected),
+        "`{expected}` in {}",
+        output.stderr
+    );
+    assert_eq!(bench.text(), before);
 
     // The map's own scale for `stone/a` settles it; the project's goes
     // unused.

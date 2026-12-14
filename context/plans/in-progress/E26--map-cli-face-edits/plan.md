@@ -59,6 +59,8 @@ Texture lock 2 and 3 cited TrenchBroom v2026.2 tests that assert no fields. The 
 - TrenchBroom's `computeRotationAngle` adds the angle from `u` to `v` (270 turned, 90 mirrored) to a Valve rotation on every carry, so the field drifts with each sync; a copy synced from another instance holds a different rotation from one synced from the source and draws the same. Linked groups 3's restatement is with the owner (review round 1).
 - Linked sync builds its carry from the proof's motion, not TrenchBroom's `target.transformation * inverse(source.transformation)`; on a 30° link a rewritten Valve axis can differ from TrenchBroom's next sync in trailing digits. Compatible output, and the proof does not trust `_tb_transformation`; left (review round 1).
 
+- Linked groups 9, "only the texture name changes on each copy" → holds where the old and new textures wrap alike, as fixture F2's two 64×64 textures do. A retexture to a texture of another size, or between found and missing, wraps the carried offsets again, as TrenchBroom's sync does (review round 3).
+
 ## Delegated answers
 - `computeRotationAngle` for a pure translation: v2026.2 `ParallelUVCoordSystem::computeRotationAngle` measures from `R·u` to `q(n_old→n_new)·v` about the new normal, where `R` is the transform without its translation and `q` the shortest rotation between normals. For a translation that is the angle from `u` to `v`: 90 or 270 for orthogonal axes. `transform` adds it, then `normalize_degrees` and `correct(…, 4)`. Shipped `move` (`edit::translate::lock_rotation`) computes the same; it stands, and no stop is needed.
 

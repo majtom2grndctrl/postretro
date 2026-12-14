@@ -74,7 +74,8 @@ impl FieldEdit {
     /// `rotation` takes one. A typed scale within 0.001 of 0, or a `*=`
     /// factor of 0 on it, is a bad argument: TrenchBroom draws such a scale
     /// as 1 (`safeScale`). So is a typed rotation TrenchBroom never brings
-    /// into `[0, 360)` ([`uv::unturnable`]).
+    /// into `[0, 360)` ([`uv::unturnable`]), and any typed number past the
+    /// largest `f32`.
     fn parse(typed: &Assignment) -> Result<Self, Refusal> {
         let words = typed.typed();
         let bad = |reason: &str| usage(format!("face set: `{words}`: {reason}"));
@@ -88,12 +89,27 @@ impl FieldEdit {
                 )));
             }
         };
-        let numbers = typed
+        // Read wide first, so a finite number past the largest `f32`, which
+        // TrenchBroom would hold as `inf`, says so rather than that it is
+        // not finite.
+        let typed_numbers = typed
             .value
             .split(',')
-            .map(|part| part.trim().parse::<f32>().ok().filter(|n| n.is_finite()))
-            .collect::<Option<Vec<f32>>>()
+            .map(|part| {
+                let part = part.trim();
+                let wide = part.parse::<f64>().ok().filter(|n| n.is_finite())?;
+                Some((wide, part.parse::<f32>().ok()?))
+            })
+            .collect::<Option<Vec<(f64, f32)>>>()
             .ok_or_else(|| bad("takes finite numbers"))?;
+        if let Some(&(wide, _)) = typed_numbers.iter().find(|(_, n)| !n.is_finite()) {
+            return Err(bad(&format!(
+                "{} {}",
+                style::number(wide),
+                uv::PAST_LARGEST
+            )));
+        }
+        let numbers: Vec<f32> = typed_numbers.iter().map(|&(_, n)| n).collect();
         let values = match (field, numbers.as_slice()) {
             (Field::Rotation, &[angle]) => [angle, 0.0],
             (Field::Rotation, _) => return Err(bad("rotation takes one number, in degrees")),

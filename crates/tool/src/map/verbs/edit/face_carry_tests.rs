@@ -947,12 +947,13 @@ fn offset_on_the_first(bench: &Bench) -> Output {
     output
 }
 
-/// The `stone/mark` face of instance `entity`, and its centre.
+/// The marked face of instance `entity`, its brush's one face not named
+/// `stone/a`, whatever a retexture named it, and its centre.
 fn mark(document: &Document, entity: usize) -> (Face, DVec3) {
     let faces = &document.entities[entity].brushes[0].faces;
     let line = faces
         .iter()
-        .position(|face| face.surface.texture == "stone/mark")
+        .position(|face| face.surface.texture != "stone/a")
         .expect("a marked face");
     (
         faces[line].clone(),
@@ -1068,5 +1069,52 @@ fn a_copy_in_step_through_a_third_instance_takes_the_carry() {
         "{:?} against {expected:?}",
         in_second.surface.fields
     );
+    assert!(proves(&bench.text()), "{}", bench.text());
+}
+
+/// [`rooms_by_thirty`] synced from the third instance, so the second is in
+/// step with the first. A retexture of the first's marked face to a
+/// texture 8 texels square, not 64, wraps the carried offsets anew: the
+/// second takes the whole face carried at the new size, as TrenchBroom's
+/// sync writes it, not its own offsets wrapped by the old, and nothing is
+/// noted.
+#[test]
+fn a_retexture_to_another_size_rewraps_an_in_step_copy() {
+    let (root, bench) = in_mod(&rooms_by_thirty(), &TEXTURES);
+    write_png(&root.path().join("textures/stone/small.png"), 8, 8);
+    synced_from_the_third(&bench);
+    let synced = parse(&bench.text());
+    let carried_at_64 = carried_between(&synced, &bench, (1, 0.0), 30.0);
+
+    let output = bench.run(
+        "retexture",
+        &[
+            "kind:face",
+            "texture:stone/mark",
+            "bounds:-100,-100,-100..100,100,100",
+            "stone/small",
+            "--json",
+        ],
+    );
+    ok(&output);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    let after = parse(&bench.text());
+    let in_second = mark(&after, 2).0;
+    assert_eq!(in_second.surface.texture, "stone/small");
+    let expected = carried_between(&after, &bench, (1, 0.0), 30.0);
+    assert!(
+        close(&in_second.surface.fields, &expected),
+        "{:?} against {expected:?}",
+        in_second.surface.fields
+    );
+    // Wrapped by 8, not by the 64 the old texture's carry wrapped by.
+    let offsets = |fields: &[SurfaceField]| match (&fields[4], &fields[10]) {
+        (SurfaceField::Number(u), SurfaceField::Number(v)) => [*u, *v],
+        other => panic!("{other:?}"),
+    };
+    assert_ne!(offsets(&in_second.surface.fields), offsets(&carried_at_64));
+    for offset in offsets(&in_second.surface.fields) {
+        assert!(offset.abs() < 8.0, "{offset}");
+    }
     assert!(proves(&bench.text()), "{}", bench.text());
 }

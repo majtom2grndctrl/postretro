@@ -261,8 +261,11 @@ fn standing(
 /// instance it was synced from ([`in_step`]) takes the whole carried face,
 /// as TrenchBroom's sync from the source leaves it: its own fields may
 /// differ from the source's carried, since a carry depends on its path, so
-/// mixing them with the edit's would misalign the texture. Only an edit to
-/// the name alone leaves it its own text. One that held another alignment
+/// mixing them with the edit's would misalign the texture. Only an edit
+/// that leaves every carried field as it was leaves it its own text: a
+/// rename between textures that wrap alike, not one to a texture of
+/// another size, or between found and missing, whose carried offsets wrap
+/// anew, as TrenchBroom's sync wraps them. One that held another alignment
 /// takes the whole carried face too, and the report says so.
 fn carry(
     session: &mut Session<'_>,
@@ -286,8 +289,9 @@ fn carry(
     match standing(&source.placed, &before, copies, at, synced_from, sizes) {
         Standing::Agrees => return kept_where_unchanged(copy.placed.read, &before, &after),
         Standing::InStep => {
-            // An edit to the name alone takes no field from the carry, so
-            // nothing is mixed.
+            // A rename between textures that wrap alike carries every
+            // field unchanged, so nothing is mixed; a rename that rewraps
+            // the offsets takes the whole carried face.
             if before.fields == after.fields {
                 return kept_where_unchanged(copy.placed.read, &before, &after);
             }

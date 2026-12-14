@@ -256,7 +256,8 @@ fn edit_verb(name: &str) -> Option<String> {
              A scale the map holds there reads as 1 where += or *= reads it; an edit\n\
              that leaves one there refuses (exit 1). So does a rotation so far below\n\
              0 that TrenchBroom never brings it into [0, 360), or past the largest\n\
-             number it holds; typed, it is a bad argument.",
+             number it holds; typed, it is a bad argument, as is any number typed\n\
+             past that largest.",
             "",
         ),
         "face align" => (

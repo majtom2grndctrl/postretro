@@ -526,6 +526,61 @@ fn face_set_refuses_a_rotation_past_the_largest_number() {
     );
     assert!(!output.stderr.contains("below 0"), "{}", output.stderr);
     assert_eq!(bench.text(), held);
+
+    // Typed, a number past the largest `f32` is a bad argument, exit 2,
+    // and says why: it is finite as typed.
+    for typed in ["rotation=1e39", "rotation+=-1e39", "offset=1e39,0"] {
+        let output = bad_argument(&bench, "set", &[TOP, typed]);
+        assert!(
+            output
+                .stderr
+                .contains("lies past the largest number TrenchBroom can hold"),
+            "{typed}: {}",
+            output.stderr
+        );
+        assert!(
+            !output.stderr.contains("finite"),
+            "{typed}: {}",
+            output.stderr
+        );
+    }
+}
+
+// Regression: `rotation=` on a face holding a rotation past the largest
+// `f32` turned its axes by an infinite change, and the refusal named the
+// `nan` axis with no advice.
+/// A Valve 220 face holding a rotation past the largest `f32` either way,
+/// which TrenchBroom holds as `inf` or `-inf`: `rotation=30` refuses,
+/// exit 1, pointing at `face align reset`, after which it lands.
+#[test]
+fn face_set_rotation_on_a_held_infinite_rotation_points_at_reset() {
+    for held_rotation in ["1e39", "-1e39"] {
+        let held = one_box().replace(
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+            &format!("wall [ 1 0 0 0 ] [ 0 -1 0 0 ] {held_rotation} 1 1"),
+        );
+        let bench = Bench::new(&held);
+        let output = bench.run_face("set", &[TOP, "rotation=30"]);
+        assert_eq!(output.code, 1, "{held_rotation}: {output:?}");
+        assert!(
+            output.stderr.contains(&format!("'{TOP}': its rotation ")),
+            "{held_rotation}: {}",
+            output.stderr
+        );
+        assert!(
+            output
+                .stderr
+                .contains("; give it one with face align reset first"),
+            "{held_rotation}: {}",
+            output.stderr
+        );
+        assert!(!output.stderr.contains("nan"), "{}", output.stderr);
+        assert_eq!(bench.text(), held);
+        ok(&bench.run_face("align", &[TOP, "reset"]));
+        ok(&bench.run_face("set", &[TOP, "rotation=30"]));
+        let (top, _) = face_facing(&parse(&bench.text()), DVec3::Z);
+        assert_eq!(alignment(&top).attributes.rotation, 30.0);
+    }
 }
 
 /// Field words `face set` cannot read are bad arguments, and so is a run

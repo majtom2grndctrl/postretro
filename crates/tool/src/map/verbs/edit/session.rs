@@ -16,7 +16,7 @@ use crate::map::document::{Document, NodeId};
 use crate::map::edit::lock::Locks;
 use crate::map::edit::{Transaction, report, uv};
 use crate::map::editor;
-use crate::map::geometry::Plane;
+use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
@@ -32,8 +32,9 @@ use crate::map::view::ObjectId;
 
 /// How far below 1 the dot of two unit normals may fall for one written
 /// face to be found as read: a move recomputes a plane from moved points,
-/// leaving noise far under this, while a convex brush's faces differ by far
-/// more.
+/// leaving noise far under this. Two faces of one convex brush may lie
+/// closer than this (the solid test parts normals `1e-9` apart), so the
+/// closest normal is taken.
 const SAME_NORMAL: f64 = 1e-6;
 
 /// One edit run: the map as read and its index, the working tree, the
@@ -192,10 +193,13 @@ impl<'a> Session<'a> {
     /// (the parser refuses others) and a line that keeps its text prints
     /// it, so only lines whose text the run dropped are read.
     ///
-    /// A written face is found as read by its plane's normal, unique among
-    /// a convex brush's faces and unchanged by a move, which re-sorts the
-    /// lines; a face no read face shares a normal with, or whose points are
-    /// not finite, is named by its brush.
+    /// A written face is found as read by its plane: of the read faces on
+    /// that plane, the one whose normal is closest. In a brush whose every
+    /// line the run rewrote, as a move does, shifting the planes and
+    /// re-sorting the lines, it is the read face whose normal is closest,
+    /// since a move keeps normals. In a brush the run reshaped in place, a
+    /// face on no read plane is one the run made, such as a cut's, and is
+    /// named by its brush, as is one whose points are not finite.
     fn unwritable_faces(&mut self) {
         let mut found = Vec::new();
         for brush in self
@@ -205,6 +209,9 @@ impl<'a> Session<'a> {
             .iter()
             .flat_map(|entity| &entity.brushes)
         {
+            // A line that kept its text kept its plane: the brush was
+            // reshaped in place, not moved.
+            let reshaped = brush.faces.iter().any(|face| face.source.text.is_some());
             for face in &brush.faces {
                 if face.source.text.is_some() {
                     continue;
@@ -215,22 +222,47 @@ impl<'a> Session<'a> {
                     uv::non_finite(&face.surface).map(Some)
                 };
                 if let Some(fault) = fault {
-                    let normal = Plane::from_points(&face.points).map(|plane| plane.normal);
-                    found.push((brush.id, normal, face.surface.texture.clone(), fault));
+                    let plane = Plane::from_points(&face.points);
+                    found.push((
+                        brush.id,
+                        plane,
+                        reshaped,
+                        face.surface.texture.clone(),
+                        fault,
+                    ));
                 }
             }
         }
-        for (id, normal, texture, fault) in found {
+        for (id, plane, reshaped, texture, fault) in found {
             let view = &self.index.view;
             let as_read = (0..view.brushes.len()).find(|&brush| {
                 let (entity, held) = view.brushes[brush].source;
                 view.document.entities[entity].brushes[held].id == id
             });
-            let read_face = as_read.zip(normal).and_then(|(brush, normal)| {
-                view.brushes[brush]
+            let read_face = as_read.zip(plane).and_then(|(brush, plane)| {
+                let facing: Vec<(usize, f64, f64)> = view.brushes[brush]
                     .faces
                     .clone()
-                    .find(|&face| view.faces[face].normal().dot(normal) > 1.0 - SAME_NORMAL)
+                    .filter_map(|face| {
+                        let read = view.faces[face].plane?;
+                        let dot = read.normal.dot(plane.normal);
+                        (dot > 1.0 - SAME_NORMAL).then_some((face, dot, read.distance))
+                    })
+                    .collect();
+                let closest = |on_plane: bool| {
+                    facing
+                        .iter()
+                        .filter(|(_, _, distance)| {
+                            !on_plane || (distance - plane.distance).abs() <= ON_PLANE_EPSILON
+                        })
+                        .max_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|&(face, ..)| face)
+                };
+                match closest(true) {
+                    Some(face) => Some(face),
+                    None if reshaped => None,
+                    None => closest(false),
+                }
             });
             let read = read_face.map(|face| {
                 let (entity, held) = view.brushes[view.faces[face].brush].source;
@@ -252,14 +284,15 @@ impl<'a> Session<'a> {
                     "{named}: the edit would move its points past the largest number a map can \
                      hold"
                 ),
-                // `face set` turns Valve 220 axes by the rotation's change,
-                // which from a rotation past the largest `f32` is not a
-                // number; `face align reset` writes fresh axes.
+                // A held rotation that is not finite faults whatever field
+                // the edit reaches: `face set` turns Valve 220 axes by the
+                // rotation's change, which from it is not a number, so only
+                // `face align reset`, which writes fresh axes, clears it.
+                (Some(_), Some((reason, false))) => {
+                    format!("{named}: its {reason}; give it one with face align reset first")
+                }
                 (Some(("rotation", _)), Some((reason, true))) => {
                     format!("{named}: its {reason}; set one with face set rotation=<angle> first")
-                }
-                (Some(("rotation", _)), Some((reason, false))) => {
-                    format!("{named}: its {reason}; give it one with face align reset first")
                 }
                 (Some((field, value)), _) => format!(
                     "{named}: the edit would write {} for its {field}, which no map can hold",

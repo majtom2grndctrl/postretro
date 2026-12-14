@@ -723,3 +723,40 @@ fn move_names_an_unwritable_face_as_read_after_re_sorting() {
         &["'brush[0,0,0..64,64,64]:+z': its rotation -10000000000 lies so far below 0"],
     );
 }
+
+// Regression: an unwritable face was found as the first read face within
+// the normal tolerance, so a creased roof's second face was named as the
+// first, and read the first's held rotation.
+/// A box whose roof creases at x 32: flat, then a face tilted 1/64 over 32
+/// units, its normal some 4.9e-4 radians off the flat one's, a pair the
+/// solid test accepts. The tilted face holds a rotation past the largest
+/// `f32`; a move refuses naming it, with its own advice, not the flat face
+/// written before it. The move along x keeps the flat face's plane, so the
+/// tilted face matches no read plane and is found by its closest normal.
+#[test]
+fn move_names_the_closest_of_two_near_parallel_faces() {
+    let tilted = "( 32 0 64 ) ( 32 64 64 ) ( 64 0 63.984375 ) wall [ 1 0 0 0 ] [ 0 -1 0 0 ] \
+                  1e39 1 1\n";
+    let brush = format!("{}{tilted}", cuboid([0.0; 3], [64.0; 3], ["wall"; 6]));
+    let before = map(&[worldspawn(&[brush])]);
+    let flat = before
+        .find("( 64 64 64 ) ( 64 65 64 )")
+        .expect("the flat roof");
+    assert!(
+        flat < before.find(tilted).expect("the tilted roof"),
+        "{before}"
+    );
+    let bench = Bench::new(&before);
+    let output = bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert_eq!(bench.text(), before);
+    assert!(
+        output.stderr.contains(
+            "'brush[0,0,0..64,64,64]:(0.0005,0,1)': its rotation lies past the largest \
+                       number TrenchBroom can hold; give it one with face align reset first"
+        ),
+        "{}",
+        output.stderr
+    );
+    assert!(!output.stderr.contains(":+z'"), "{}", output.stderr);
+}

@@ -403,7 +403,7 @@ fn textures_by_normal_dialect_by_majority_and_unwritable_names() {
         ["0,0,0..64,64,64", "--texture", "a\"b", "+z=sky"],
         ["0,0,0..64,64,64", "--texture", "rock", "+z=a\"b"],
     ] {
-        refuses(&bench, "box", &args, 1, &["double quote"]);
+        refuses(&bench, "box", &args, 2, &["double quote"]);
     }
 }
 

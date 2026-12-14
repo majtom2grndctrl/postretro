@@ -106,6 +106,7 @@ impl Transaction<'_> {
     /// Put `face` at face line `line` of brush `id`: a face edit's result,
     /// the line's points unchanged. A face whose line text the edit kept
     /// prints that text; one whose text it dropped prints through `style`.
+    /// The lead text before the line, comments and blank lines, stays.
     /// Returns the face it replaced.
     pub(crate) fn replace_face(
         &mut self,

@@ -94,7 +94,7 @@ fn coordinate(face: &Face, point: DVec3) -> [f64; 2] {
     ]
 }
 
-/// Face verbs 14: `scale=2,2` and `offset+=16,0` on a brush change those
+/// `scale=2,2` and `offset+=16,0` on a brush change those
 /// fields on every face and nothing else of its lines; the report counts
 /// the faces per field, under `--dry-run` as after the write.
 #[test]
@@ -127,7 +127,7 @@ fn face_set_fields_and_relative_ops() {
     }
 }
 
-/// Face verbs 14: `rotation+=90` on a Valve 220 face turns its axes a
+/// `rotation+=90` on a Valve 220 face turns its axes a
 /// quarter about the texture's normal, and the texture with them: at each
 /// vertex the new coordinate is the old one turned a quarter. On a
 /// Standard face only the field changes.
@@ -271,7 +271,7 @@ fn face_set_rotation_normalises_what_it_sets() {
     assert!(changed[0].1.ends_with(" wall 0 0 270 1 1"), "{changed:?}");
 }
 
-/// Face verbs 18 (research FS-2): an absolute rotation turns the axes from
+/// An absolute rotation turns the axes from
 /// the stored field. On a face whose axes are turned a quarter but whose
 /// field reads 0, `rotation=0` changes no byte, and `rotation=90` writes
 /// what `rotation+=90` writes.
@@ -299,7 +299,7 @@ fn face_set_absolute_rotation_from_stored_field() {
     assert_ne!(absolute.text(), turned);
 }
 
-/// Texture lock 3, `face set` half: TrenchBroom's `testValveRotation`
+/// The `face set` half: TrenchBroom's `testValveRotation`
 /// (issue 2001), through the verb. A 45° turn of the pyramid's -x face
 /// writes the field 45 and both axes turned 45° about the texture normal.
 #[test]
@@ -352,7 +352,7 @@ fn face_set_rotation_writes_what_trenchbroom_test_valve_rotation_asserts() {
     }
 }
 
-/// Face verbs 20 (research FS-1): a typed scale within 0.001 of 0 (the
+/// A typed scale within 0.001 of 0 (the
 /// range TrenchBroom's `safeScale` draws as 1), a `*=` factor of 0 on it,
 /// and a fit count of 0, are bad arguments. A scale the map holds there
 /// reads as 1, as TrenchBroom draws it (`safeScaleAxis`): `show` reports

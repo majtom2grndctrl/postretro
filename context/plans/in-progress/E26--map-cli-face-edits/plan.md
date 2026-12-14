@@ -53,6 +53,12 @@ Texture lock 2 and 3 cited TrenchBroom v2026.2 tests that assert no fields. The 
 
 - Default alignment 7's grep gate ("no path under `crates/tool` names TrenchBroom's per-user games folder") → `trenchbroom install`, landed after this brief was read, writes that folder by design. The gate covers `crates/tool/src/map/`, where every map command lives, so no map edit reads it: the row's meaning holds.
 
+- Face verbs 20, "a typed zero scale is a bad argument" → TrenchBroom draws any scale within 0.001 of 0 as 1 (`safeScale`), the reason the row gives, so a typed scale in that range is a bad argument and a computed one refuses, exit 1; `show` and the tally read the range as 1 (review round 1).
+- Face verbs 8, "Paths deduplicate by canonical path" → maps deduplicate by folder entry: the canonical folder's identity (device and inode on unix) plus the file name, so a firmlinked or bind-mounted spelling of one folder is read once. Two hard links are two maps, each renamed: an atomic save replaces the folder entry, so deduplicating by inode would leave the second link unrenamed (review round 1). Landing states this in `build_pipeline.md`.
+- A typed texture name holding whitespace other than a space or tab, a double quote, a line break or a trailing backslash is a bad argument, exit 2, as entity values are (review round 1).
+- TrenchBroom's `computeRotationAngle` adds the angle from `u` to `v` (270 turned, 90 mirrored) to a Valve rotation on every carry, so the field drifts with each sync; a copy synced from another instance holds a different rotation from one synced from the source and draws the same. Linked groups 3's restatement is with the owner (review round 1).
+- Linked sync builds its carry from the proof's motion, not TrenchBroom's `target.transformation * inverse(source.transformation)`; on a 30° link a rewritten Valve axis can differ from TrenchBroom's next sync in trailing digits. Compatible output, and the proof does not trust `_tb_transformation`; left (review round 1).
+
 ## Delegated answers
 - `computeRotationAngle` for a pure translation: v2026.2 `ParallelUVCoordSystem::computeRotationAngle` measures from `R·u` to `q(n_old→n_new)·v` about the new normal, where `R` is the transform without its translation and `q` the shortest rotation between normals. For a translation that is the angle from `u` to `v`: 90 or 270 for orthogonal axes. `transform` adds it, then `normalize_degrees` and `correct(…, 4)`. Shipped `move` (`edit::translate::lock_rotation`) computes the same; it stands, and no stop is needed.
 

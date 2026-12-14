@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(resolved.scale, Source::Map { faces: 12, of: 18 });
     }
 
-    /// Research DA-1: the tally reads the map as read, so faces the run
+    /// The tally reads the map as read, so faces the run
     /// writes never shift it.
     #[test]
     fn the_tally_counts_the_map_once_as_read() {

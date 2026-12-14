@@ -245,8 +245,8 @@ mod tests {
 
     #[test]
     fn new_valve_faces_take_the_axes_trenchbroom_gives_a_box() {
-        // The axes TrenchBroom writes on a box it builds (`test_maps::AXES`
-        // order): -x, -y and +z faces.
+        // The axes TrenchBroom writes on a box it builds (`test_maps::AXES`,
+        // in `cuboid`'s face order -x, -y, -z, +z, +y, +x): the -x and +z faces.
         let west = [DVec3::ZERO, DVec3::Y, DVec3::Z];
         let [u, v] = axes(&fields(Dialect::Valve, &west, &BUILT_IN));
         assert_eq!((u, v.z), (DVec3::new(0.0, -1.0, 0.0), -1.0));

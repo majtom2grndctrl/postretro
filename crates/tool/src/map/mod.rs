@@ -73,7 +73,7 @@ USAGE:
       (field: offset u,v, scale u,v or rotation degrees; ops =, += and *=)
   postretro map face align <file.map> <term>… (reset | fit [u,v]) [--all]
       [--dry-run] [--resolve <note>] [--force-lock] [--json]
-  postretro map face copy <file.map> <source face> <term>… [--wrap rotation]
+  postretro map face copy <file.map> <source face> <term>… [--wrap projection|rotation]
       [--all] [--dry-run] [--resolve <note>] [--force-lock] [--json]
   postretro map brush <shape> <file.map> <box or points> --texture <name>
       [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]

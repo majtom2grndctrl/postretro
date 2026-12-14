@@ -1,9 +1,9 @@
 //! Linked instances for the geometry verbs: an edit lands only in instances
 //! that are exact translations of the selected one. The translation is
 //! solved from the members' planes and point entities' origins and must
-//! carry every member exactly. A turned or mirrored instance refuses:
-//! carrying a face through a rotation needs TrenchBroom's texture-lock rule
-//! for rotations, which this tool does not have.
+//! carry every member exactly. A turned or mirrored instance refuses: the
+//! geometry carry moves each plane and point by an exact translation, and
+//! this tool solves no exact planes and points under another motion.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -217,9 +217,9 @@ impl Carried {
     }
 
     /// The warning for each texture a carry wraps offsets by one texel for
-    /// want of its size, not found or its PNG unreadable, as `move` warns:
-    /// each face of the selected brush carries into the copy's face on its
-    /// moved plane.
+    /// want of its size, not found or its PNG unreadable, as `move` warns,
+    /// for each face of the selected brush that carries into the copy's face
+    /// on its moved plane.
     pub(super) fn wrap_warnings(&self, sizes: &TextureSizes) -> Vec<String> {
         self.faces
             .iter()

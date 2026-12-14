@@ -427,7 +427,7 @@ fn glob_matches(glob: &[u8], name: &[u8]) -> bool {
     }
 }
 
-/// Surface 2: the swap renamed every face named by `glob` to `new`, changed
+/// The swap renamed every face named by `glob` to `new`, changed
 /// no other byte, and left the other faces of those brushes alone.
 fn assert_only_swapped(before: &str, after: &str, glob: &str, new: &str) {
     let (before, after): (Vec<&str>, Vec<&str>) =

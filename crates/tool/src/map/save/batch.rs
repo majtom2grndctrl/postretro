@@ -4,7 +4,7 @@
 //! anywhere writes nothing anywhere; then each changed map is replaced
 //! atomically on its own, in order. A write that fails partway stops the
 //! run, and the result says which maps were written. `rename-texture` saves
-//! through it, and `update-prefabs` is to.
+//! through it.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs · context/research/map-editor-cli.md §6.4
 

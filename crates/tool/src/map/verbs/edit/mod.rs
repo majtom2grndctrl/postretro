@@ -1,7 +1,7 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, the face verbs
-//! `retexture`, `rename-texture`, `face set` and `face align`, and the
-//! geometry verbs `brush`, `push`, `clip`, `carve`, `intersect`, which make
-//! brushes and reshape them. Each opens one map and reads the project
+//! `retexture`, `rename-texture`, `face set`, `face align` and
+//! `face copy`, and the geometry verbs `brush`, `push`, `clip`, `carve`,
+//! `intersect`, which make brushes and reshape them. Each opens one map and reads the project
 //! manifest above it, resolves its selection once against the file as read,
 //! runs its operations as one transaction, reports every object it changed,
 //! and writes atomically unless `--dry-run`. `rename-texture` alone runs

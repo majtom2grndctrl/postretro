@@ -5,7 +5,9 @@
 //! keeps its text, and so does a line whose every field keeps its value.
 //! An edit that sets the rotation puts it into `[0, 360)`, as TrenchBroom's
 //! face attributes update does; any other edit leaves it as held, which
-//! TrenchBroom reads and draws the same.
+//! TrenchBroom reads and draws the same. `face align reset` is the
+//! exception: it sets the rotation and writes the new-face rule's value
+//! verbatim, as the verbs that make faces do.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -66,8 +68,8 @@ fn path_and_rest(args: &Args, command: &str) -> Result<(String, Vec<String>), Re
 }
 
 /// Apply `edit` to each of `faces` and carry it into linked copies, then
-/// count what changed for the report under `command`. A selected face the
-/// edit leaves as read is noted.
+/// count what changed for the report under `command`. [`realign_faces`]
+/// notes a selected face the edit leaves as read.
 fn realign(
     session: &mut Session<'_>,
     faces: &[HeldFace],

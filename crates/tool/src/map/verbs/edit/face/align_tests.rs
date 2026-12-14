@@ -80,7 +80,7 @@ fn repeats(face: &Face, polygon: &[DVec3], size: f64) -> [f64; 2] {
     })
 }
 
-/// Face verbs 15 (`fit` half): `fit 2,1` on a 256-wide face of a 64-texel
+/// The `fit` half: `fit 2,1` on a 256-wide face of a 64-texel
 /// texture sets the scale so two repeats span it along u, one along v,
 /// keeping a held negative scale's sign; nothing else of the line changes.
 /// A Standard face fits by its base axes alike.
@@ -124,7 +124,7 @@ fn shown_alignment(bench: &Bench, term: &str) -> serde_json::Value {
     json(&output)["objects"][0]["alignment"].clone()
 }
 
-/// Face verbs 21: `show` on the slab's 256-wide face of a 64-texel texture
+/// `show` on the slab's 256-wide face of a 64-texel texture
 /// at scale `2 2` reads 0.5 texels per unit on each axis, 2 repeats along
 /// u and 0.5 along v (64 tall); a negative scale reads by its size. After
 /// `fit 3,1` it reads 3 and 1 repeats, as `fit` set them. On a texture not
@@ -284,7 +284,7 @@ fn fit_refuses_a_scale_it_cannot_write() {
     }
 }
 
-/// Face verbs 19: `fit` with no counts gives one repeat on each axis.
+/// `fit` with no counts gives one repeat on each axis.
 #[test]
 fn face_align_fit_defaults_to_one_repeat() {
     let (_root, bench) = in_mod(&slab("stone/a"), &["stone/a"]);
@@ -294,7 +294,7 @@ fn face_align_fit_defaults_to_one_repeat() {
     assert_eq!(repeats(&face, &polygon, 64.0), [1.0, 1.0]);
 }
 
-/// Face verbs 15 (`fit` refusals, research FT-1): a texture not found
+/// The `fit` refusals: a texture not found
 /// refuses, naming it; one whose PNG is found but cannot be read refuses,
 /// naming the file. Nothing is written.
 #[test]
@@ -336,7 +336,7 @@ fn box_at_scales(min: f64, scales: [&str; 6]) -> String {
         .collect()
 }
 
-/// Default alignment 4 (research DA-1): `reset` over every `stone/a` face
+/// `reset` over every `stone/a` face
 /// tallies the map as read, so faces mostly at `2 2` all take `2 2`, the
 /// lines already there keeping their text; over a tie, the project's
 /// default.

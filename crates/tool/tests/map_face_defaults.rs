@@ -96,7 +96,7 @@ fn written_with(folder: UserFolder) -> String {
     fs::read_to_string(&map).expect("the map reads")
 }
 
-/// Default alignment 7: the per-user folder plays no part.
+/// The per-user folder plays no part.
 #[test]
 fn default_alignment_ignores_user_games_folder() {
     let expected = written_with(UserFolder::Absent);
@@ -154,7 +154,7 @@ fn hits(directory: &Path, needles: &[&str]) -> Vec<String> {
     found
 }
 
-/// Default alignment 7: the map code never names TrenchBroom's per-user
+/// The map code never names TrenchBroom's per-user
 /// folder. `trenchbroom install` writes it by design, so the gate covers
 /// `src/map/` only.
 #[test]
@@ -191,7 +191,7 @@ fn members() -> Vec<String> {
         .collect()
 }
 
-/// Surface 3: the face defaults are the tool's. No crate but the tool and
+/// The face defaults are the tool's. No crate but the tool and
 /// `xtask` names the reader or its table, the compiler, level-format and
 /// engine crates among them, and none depends on the tool's package.
 #[test]

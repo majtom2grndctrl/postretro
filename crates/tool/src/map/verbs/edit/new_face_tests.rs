@@ -72,7 +72,7 @@ fn new_face_report(output: &Output) -> serde_json::Value {
     entries[0].clone()
 }
 
-/// Default alignment 1: the map's own scale for a texture it holds, the
+/// The map's own scale for a texture it holds, the
 /// project's for one it does not.
 #[test]
 fn new_face_scale_from_map_then_project() {
@@ -112,7 +112,7 @@ fn new_face_scale_from_map_then_project() {
     );
 }
 
-/// Default alignment 2: a texture held at two scales equally takes the
+/// A texture held at two scales equally takes the
 /// project's.
 #[test]
 fn new_face_scale_tie_takes_project() {
@@ -130,7 +130,7 @@ fn new_face_scale_tie_takes_project() {
     assert_eq!(new_face_report(&output)["scale"]["source"], "project");
 }
 
-/// Default alignment 3, research DA-2: names compare case aside and scales
+/// Names compare case aside and scales
 /// by value, and the scale is written as TrenchBroom prints it.
 #[test]
 fn new_face_scale_case_aside_by_value() {
@@ -201,7 +201,7 @@ fn run_verb(bench: &Bench, verb: &str, rest: &[&str]) -> Output {
     }
 }
 
-/// Default alignment 6: outside a project, and in one that sets no
+/// Outside a project, and in one that sets no
 /// defaults, new faces take the built-ins; a manifest the shared reader
 /// refuses stops every edit verb with its message, exit 1, writing
 /// nothing, while a read verb runs.
@@ -267,7 +267,7 @@ fn manifest_read_by_every_edit_verb() {
     }
 }
 
-/// Default alignment 8: a face a cut exposes takes the rule by the texture
+/// A face a cut exposes takes the rule by the texture
 /// it chose: `--texture`'s, else the one covering most of the brush.
 #[test]
 fn exposed_face_takes_new_face_rule() {
@@ -296,7 +296,7 @@ fn exposed_face_takes_new_face_rule() {
     }
 }
 
-/// Default alignment 9, research DA-3: each field resolves on its own, and
+/// Each field resolves on its own, and
 /// the report names each source in text and `--json`; `--dry-run` reports
 /// the same and writes nothing.
 #[test]

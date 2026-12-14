@@ -170,15 +170,11 @@ mod tests {
 
     /// The digest of every tracked `content/dev/maps` brush moved by
     /// [`REGRESSION_DELTAS`], recorded from the general texture-lock rule
-    /// (`edit::uv`) in the commit that routed translation through it.
-    /// Before that swap every Valve 220 line equalled shipped `move`'s, and
-    /// 343 Standard lines differed only by shipped `move`'s three
-    /// departures from TrenchBroom v2026.2 (`vm::correct`, the `f32` scale,
-    /// `rotateAxes`), listed in
-    /// `context/plans/in-progress/E26--map-cli-face-edits/translation-diff.tsv`.
-    /// The owner took TrenchBroom's bytes (2026-12-13). A changed digest
-    /// means translation lock no longer writes what it did: find the lines
-    /// before re-recording.
+    /// (`edit::uv`). Valve 220 lines equal the bytes a plain translation
+    /// wrote before the rule existed; Standard lines follow TrenchBroom
+    /// v2026.2 (`vm::correct`, the `f32` scale, `rotateAxes`). A changed
+    /// digest means translation lock no longer writes what it did: find the
+    /// lines before re-recording.
     const TRANSLATION_DIGEST: &str =
         "7a645847dbd46b8c6de92a276596579646dbe50e8e647d71754a5f194f688f10";
 
@@ -199,9 +195,9 @@ mod tests {
         crate::map::document_tests::maps_under(&crate_root.join("../../content/dev/maps"))
     }
 
-    // Acceptance, Texture lock 4: pure translation through the general rule
-    // writes shipped `move`'s bytes on every dev-map brush, except Standard
-    // offsets where shipped `move` departed from TrenchBroom.
+    // Pure translation through the general rule writes the prior `move`
+    // bytes on every dev-map brush, except Standard offsets where the prior
+    // `move` departed from TrenchBroom.
     #[test]
     fn translation_through_the_general_rule_matches_shipped_move() {
         let maps = tracked_dev_maps();

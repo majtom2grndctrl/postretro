@@ -14,7 +14,9 @@ use super::tests::{Fixed, changed_lines, json};
 use crate::map::editor::Detection;
 use crate::map::output::Output;
 use crate::map::save::batch::AFTER_PLAN;
-use crate::map::test_maps::{cuboid, entity, map, plain, worldspawn};
+use crate::map::test_maps::{
+    RefusesNewFiles, cuboid, entity, map, plain, set_read_only, worldspawn,
+};
 
 /// A folder of maps with its own lost-write cache.
 struct Tree {
@@ -97,12 +99,6 @@ fn holding(x: f64, name: &str) -> String {
     one_box(x, [name, "floor", "floor", "floor", "floor", name])
 }
 
-fn set_read_only(path: &str) {
-    let mut permissions = fs::metadata(path).expect("metadata").permissions();
-    permissions.set_readonly(true);
-    fs::set_permissions(path, permissions).expect("read-only");
-}
-
 /// Every changed line of `before` takes `new` for `old` and nothing else.
 fn only_names_change(before: &str, after: &str, old: &[&str], new: &str) -> usize {
     let changed = changed_lines(before, after);
@@ -130,7 +126,7 @@ fn entry<'a>(report: &'a serde_json::Value, file: &str) -> &'a serde_json::Value
         .unwrap_or_else(|| panic!("{file} in {report}"))
 }
 
-/// Face verbs 5 (RT-3): over a directory, every face named the old name in
+/// Over a directory, every face named the old name in
 /// any case is renamed, the new name written as typed, and `--json` prints
 /// one object with an entry per map.
 #[test]
@@ -209,7 +205,7 @@ fn vault() -> String {
     )
 }
 
-/// Face verbs 6: one map holds the name inside a locked region, so no map
+/// One map holds the name inside a locked region, so no map
 /// is written and that map is named; with `--force-lock` every map is
 /// written and only that one is flagged.
 #[test]
@@ -272,7 +268,7 @@ fn rename_texture_lock_refuses_everywhere() {
     assert_eq!(tree.text("maps/b.map").matches(" stone/b ").count(), 2);
 }
 
-/// Face verbs 7 (RT-1): the second of three maps is read-only, or changed
+/// The second of three maps is read-only, or changed
 /// on disk after the plan: no map is written, and the refusal names that
 /// map alone.
 #[test]
@@ -331,7 +327,7 @@ fn rename_texture_read_only_refuses_before_any_write() {
     ok(&tree.run(&["stone/a", "stone/b", &maps, "--dry-run"]));
 }
 
-/// Face verbs 8 (RT-2): a folder and a link to a map in it reach one map,
+/// A folder and a link to a map in it reach one map,
 /// which is read, written and reported once.
 #[cfg(unix)]
 #[test]
@@ -428,26 +424,7 @@ fn rename_texture_dedupes_a_firmlinked_spelling() {
     assert_eq!(tree.text("maps/a.map").matches(" stone/b ").count(), 2);
 }
 
-/// Make `folder` refuse new files. `false` when the permission does not
-/// bind, as for root: nothing to observe then.
-#[cfg(unix)]
-fn refuse_new_files(folder: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).expect("chmod");
-    let binds = fs::File::create_new(folder.join("probe")).is_err();
-    if !binds {
-        allow_new_files(folder);
-    }
-    binds
-}
-
-#[cfg(unix)]
-fn allow_new_files(folder: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).expect("chmod");
-}
-
-/// Face verbs 9 (RT-6): the second map's folder refuses the temporary
+/// The second map's folder refuses the temporary
 /// file. The first map is written, the report says so, and the run exits 1.
 #[cfg(unix)]
 #[test]
@@ -458,9 +435,9 @@ fn rename_texture_io_failure_reports_written_maps() {
     let b_path = tree.write("two/b.map", &text);
     let c_path = tree.write("three/c.map", &text);
     let two = tree.root.path().join("two");
-    if !refuse_new_files(&two) {
+    let Some(_refusing) = RefusesNewFiles::new(&two) else {
         return;
-    }
+    };
     let paths = [&a_path, &b_path, &c_path].map(|path| path.as_str());
     let mut args = vec!["stone/a", "stone/b"];
     args.extend(paths);
@@ -520,10 +497,9 @@ fn rename_texture_io_failure_reports_written_maps() {
     assert_eq!(report["error"]["files"], serde_json::json!([b_path]));
     // A failed write refuses, as in every edit verb.
     assert_eq!(report["error"]["kind"], "refused", "{report}");
-    allow_new_files(&two);
 }
 
-/// Face verbs 10 (RT-4): the third map is read-only and holds no match: it
+/// The third map is read-only and holds no match: it
 /// is read, reported unchanged and never written, and the run exits 0.
 #[test]
 fn rename_texture_unmatched_read_only_map_is_not_written() {
@@ -552,7 +528,7 @@ fn rename_texture_unmatched_read_only_map_is_not_written() {
     assert_eq!(tree.text("maps/c.map"), other);
 }
 
-/// Face verbs 11 (RT-5): over three maps, the second holding a lost earlier
+/// Over three maps, the second holding a lost earlier
 /// write and the third's folder refusing the write: the run warns naming
 /// the second map, records a write for the first two, and leaves the
 /// third's earlier record as it was.
@@ -576,11 +552,10 @@ fn rename_texture_lost_write_and_records() {
     assert_eq!(earlier.len(), 2, "{earlier:?}");
 
     let three = tree.root.path().join("three");
-    if !refuse_new_files(&three) {
+    let Some(_refusing) = RefusesNewFiles::new(&three) else {
         return;
-    }
+    };
     let output = tree.run(&["stone/a", "stone/b", &a_path, &b_path, &c_path, "--json"]);
-    allow_new_files(&three);
     assert_eq!(output.code, 1, "{output:?}");
     assert!(
         output.stderr.contains(&format!(
@@ -619,7 +594,7 @@ fn rename_texture_lost_write_and_records() {
     assert_eq!(records[&c], earlier[&c], "the third map keeps its record");
 }
 
-/// Face verbs 12: a new name TrenchBroom does not find warns once, with
+/// A new name TrenchBroom does not find warns once, with
 /// close matches, and is written. Once per textures folder: maps in
 /// another content root warn again, under their first changed map.
 #[test]
@@ -686,7 +661,7 @@ fn rename_texture_unfound_warns_once() {
     );
 }
 
-/// Face verbs 13: a run that matches no face refuses with close matches;
+/// A run that matches no face refuses with close matches;
 /// old byte-equal to new, `--resolve`, and a new name holding whitespace
 /// other than a space or a tab are bad arguments; old and new differing
 /// only in case rename.
@@ -774,7 +749,7 @@ fn instance(number: usize, id: &str, transform: Option<&str>, brush: String) -> 
     entity(number, &keys, &[brush])
 }
 
-/// Linked groups 4 (LK-3, LK-7): over a link with a turned and a mirrored
+/// Over a link with a turned and a mirrored
 /// instance, every instance's faces rename in place and only their names
 /// change; over a link whose instances are not copies, every instance
 /// renames and nothing refuses.

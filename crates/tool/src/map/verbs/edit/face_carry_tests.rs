@@ -283,7 +283,7 @@ struct Case {
     offsets: Option<[f64; 2]>,
 }
 
-/// Linked groups 1: an edit to one face of the source instance lands in
+/// An edit to one face of the source instance lands in
 /// the quarter-turned and the mirrored instance too. Every vertex of each
 /// copy's face has the texture coordinate of the matching vertex of the
 /// edited face, modulo texture size, and the instances still prove copies.
@@ -359,7 +359,7 @@ fn face_edits_carry_into_turned_and_mirrored_instances() {
     }
 }
 
-/// Linked groups 2 (research LK-1): a selection reaching the same faces in
+/// A selection reaching the same faces in
 /// two instances edits each once, in the first instance in file order, and
 /// carries it into every instance; the report counts each face once.
 #[test]
@@ -441,7 +441,7 @@ fn with_u_offset(line: &str, offset: &str) -> String {
     words.join(" ")
 }
 
-/// Linked groups 3 (research LK-2) and LK-6: a copy that holds the source's
+/// A copy that holds the source's
 /// face carried keeps its own text and changes only in the name, its
 /// numbers compared within one `f32` step; a copy whose alignment differed
 /// takes the whole carried face and is flagged.
@@ -570,7 +570,7 @@ fn unchanged_source_notes_its_synced_copies() {
     assert_eq!(bench.text(), synced);
 }
 
-/// Linked groups 6: a face edit in a link whose instances are not proved
+/// A face edit in a link whose instances are not proved
 /// copies refuses and names the link; so does one in a nested link.
 #[test]
 fn face_edit_unproved_link_refuses() {
@@ -616,7 +616,7 @@ fn face_edit_unproved_link_refuses() {
     );
 }
 
-/// Linked groups 7 (research LK-4): an edit in an unlocked instance whose
+/// An edit in an unlocked instance whose
 /// copy lies in a locked region refuses, naming the copy and the region;
 /// with `--force-lock` it lands in every instance and flags the copy.
 #[test]
@@ -654,7 +654,7 @@ fn face_edit_copy_in_locked_region() {
     assert_eq!(bench.text().matches(" stone/b ").count(), 3);
 }
 
-/// Linked groups 8 (research LK-5): a dry run of one face in a
+/// A dry run of one face in a
 /// three-instance link counts three faces under its old name.
 #[test]
 fn retexture_dry_run_counts_carried_faces() {
@@ -678,7 +678,7 @@ fn thirty_degrees(p: DVec3) -> DVec3 {
     DVec3::new(p.x * cos - p.y * sin + 512.0, p.x * sin + p.y * cos, p.z)
 }
 
-/// Linked groups 5, the Valve half (research VX-1): a face edit carried
+/// The Valve half: a face edit carried
 /// into an instance turned 30° about the vertical keeps the projection.
 #[test]
 fn valve_carry_at_30_degrees_keeps_uvs() {
@@ -719,7 +719,7 @@ fn valve_carry_at_30_degrees_keeps_uvs() {
     assert_projection_carried(&after, "stone/b", (corner, normal), thirty_degrees);
 }
 
-/// Default alignment 10: a carry by a texture not found warns, naming the
+/// A carry by a texture not found warns, naming the
 /// texture, and wraps the copies' offsets by 1 where a 64-texel texture
 /// keeps 8.5 and 4; `move` of a face whose texture is not found warns the
 /// same way and writes what shipped `move` writes.
@@ -771,7 +771,7 @@ fn unfound_texture_carry_and_move_warn() {
     );
 }
 
-/// Face verbs 22 (research FT-2): a carry by a texture whose PNG is found
+/// A carry by a texture whose PNG is found
 /// but cannot be read warns, naming the file, and wraps by 1; `show` on
 /// the face says the PNG cannot be read, names it, and prints no texel
 /// numbers.

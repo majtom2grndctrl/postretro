@@ -10,7 +10,7 @@ use std::path::Path;
 use super::batch::{Batch, Saved, Unsaved};
 use crate::map::document::Document;
 use crate::map::edit::Finished;
-use crate::map::test_maps::{map, plain, worldspawn};
+use crate::map::test_maps::{RefusesNewFiles, map, plain, set_read_only, worldspawn};
 
 fn before() -> String {
     map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])])
@@ -42,13 +42,7 @@ fn text(path: &str) -> String {
     fs::read_to_string(path).expect("the map reads")
 }
 
-fn set_read_only(path: &str) {
-    let mut permissions = fs::metadata(path).expect("metadata").permissions();
-    permissions.set_readonly(true);
-    fs::set_permissions(path, permissions).expect("read-only");
-}
-
-/// RT-1: the second of three changed maps is read-only, so the pre-check
+/// The second of three changed maps is read-only, so the pre-check
 /// refuses before the first write and names it alone.
 #[test]
 fn batch_writes_nothing_when_a_changed_map_is_read_only() {
@@ -73,7 +67,7 @@ fn batch_writes_nothing_when_a_changed_map_is_read_only() {
     }
 }
 
-/// RT-1: a map changed on disk after the run read it refuses every write.
+/// A map changed on disk after the run read it refuses every write.
 #[test]
 fn batch_writes_nothing_when_a_changed_map_changed_on_disk() {
     let folder = tempfile::tempdir().expect("a temp dir");
@@ -97,7 +91,7 @@ fn batch_writes_nothing_when_a_changed_map_changed_on_disk() {
     assert_eq!(text(&maps[2]), before());
 }
 
-/// RT-4: a map the run does not change takes no save test and is not
+/// A map the run does not change takes no save test and is not
 /// written, read-only or not; a plan that prints the map's own text
 /// changes nothing either.
 #[test]
@@ -133,25 +127,22 @@ fn batch_tests_and_writes_only_the_maps_it_changes() {
     assert_eq!(text(&c), before());
 }
 
-/// RT-6: a folder that refuses the temporary file passes the pre-check and
+/// A folder that refuses the temporary file passes the pre-check and
 /// fails at its write; the maps before it stay written, the ones after it
 /// are not tried, and the failure says only that map was left as it was.
 #[cfg(unix)]
 #[test]
 fn batch_stops_at_a_failed_write_and_reports_the_maps_written() {
-    use std::os::unix::fs::PermissionsExt;
-
     let folder = tempfile::tempdir().expect("a temp dir");
     let mut batch = Batch::new(None);
     let a = add(&mut batch, folder.path(), "one/a.map", true);
     let b = add(&mut batch, folder.path(), "two/b.map", true);
     let c = add(&mut batch, folder.path(), "three/c.map", true);
     let locked = folder.path().join("two");
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).expect("chmod");
     // Root writes into any folder: nothing to observe then.
-    let binds = fs::File::create_new(locked.join("probe")).is_err();
+    let refusing = RefusesNewFiles::new(&locked);
 
-    if binds {
+    if refusing.is_some() {
         assert_eq!(batch.check(), [], "the pre-check does not test the folder");
         let saved = batch.save().expect("the pre-check passes");
         assert_eq!(saved.written, [0]);
@@ -163,5 +154,4 @@ fn batch_stops_at_a_failed_write_and_reports_the_maps_written() {
         assert_eq!(text(&b), before());
         assert_eq!(text(&c), before());
     }
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("chmod");
 }

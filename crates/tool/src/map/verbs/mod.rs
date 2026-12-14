@@ -112,7 +112,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         Err(message) => return Output::failure(None, &Failure::Usage(message), json),
     };
     if args.help {
-        // `face set --help` and `face align --help` have their own text.
+        // Each `face <command> --help` has its own text.
         let name = match (verb, args.positionals.first()) {
             ("face", Some(command)) if edit::FACE_COMMANDS.contains(&command.as_str()) => {
                 format!("face {command}")

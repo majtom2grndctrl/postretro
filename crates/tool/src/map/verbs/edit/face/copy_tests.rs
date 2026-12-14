@@ -158,7 +158,7 @@ fn assert_edge_continues(text: &str) -> Face {
     slope
 }
 
-/// Face verbs 15, the copy half: `face copy` from a floor face onto a
+/// The copy half: `face copy` from a floor face onto a
 /// sloped Valve 220 face keeps the texture coordinate of each point on
 /// their shared edge, by projection and by rotation. Projection keeps the
 /// floor's axes, since the slope leans less than 45° from it; rotation

@@ -23,7 +23,7 @@ use crate::map::verbs::json::{Fields, Json};
 ///   projects it (a Valve 220 axis of length 2 draws twice the texels),
 ///   `null` unless found;
 /// - `repeats`: per axis across the face, `null` unless found, or for a
-///   face whose brush is not a closed solid.
+///   face with no area or whose brush is not a closed solid.
 ///
 /// A number that is not finite prints `null`, so the JSON stays JSON: a
 /// held scale past the largest `f32`, or what follows from it. `Null` for

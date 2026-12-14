@@ -140,14 +140,21 @@ impl TextureSizes {
         self.files.keys().map(String::as_str)
     }
 
-    /// The PNG TrenchBroom finds for a face named `texture`, read or not.
-    pub(crate) fn file(&self, texture: &str) -> Option<&Path> {
+    /// The lowercase key and PNG path TrenchBroom finds for a face named
+    /// `texture`, `None` when the game config excludes the name or no file
+    /// carries it.
+    fn resolve(&self, texture: &str) -> Option<(String, &PathBuf)> {
         if GameConfig::get().excludes(texture) {
             return None;
         }
-        self.files
-            .get(&texture.to_lowercase())
-            .map(PathBuf::as_path)
+        let key = texture.to_lowercase();
+        let path = self.files.get(&key)?;
+        Some((key, path))
+    }
+
+    /// The PNG TrenchBroom finds for a face named `texture`, read or not.
+    pub(crate) fn file(&self, texture: &str) -> Option<&Path> {
+        self.resolve(texture).map(|(_, path)| path.as_path())
     }
 
     /// The size TrenchBroom wraps a face named `texture` by.
@@ -158,19 +165,13 @@ impl TextureSizes {
     /// What TrenchBroom finds for a face named `texture`. Each PNG is read
     /// once per run.
     pub(crate) fn lookup(&self, texture: &str) -> Lookup {
-        if GameConfig::get().excludes(texture) {
+        let Some((key, path)) = self.resolve(texture) else {
             return Lookup::Missing;
-        }
-        let key = texture.to_lowercase();
+        };
         if let Some(found) = self.read.borrow().get(&key) {
             return found.clone();
         }
-        let found = match self.files.get(&key) {
-            None => Lookup::Missing,
-            Some(path) => {
-                png_size(path).map_or_else(|| Lookup::Unreadable(path.clone()), Lookup::Found)
-            }
-        };
+        let found = png_size(path).map_or_else(|| Lookup::Unreadable(path.clone()), Lookup::Found);
         self.read.borrow_mut().insert(key, found.clone());
         found
     }
@@ -257,7 +258,7 @@ mod tests {
         assert_eq!(sizes.size("metal/missing"), NOT_FOUND);
     }
 
-    /// Research FT-2: a PNG found whose size cannot be read wraps by one
+    /// A PNG found whose size cannot be read wraps by one
     /// texel, as a missing one does, but is named apart, by its file.
     #[test]
     fn lookup_tells_found_missing_and_unreadable_apart() {

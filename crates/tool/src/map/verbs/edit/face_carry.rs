@@ -28,13 +28,14 @@ use crate::map::view::ObjectId;
 /// keeps prints that text.
 ///
 /// A face the selection reaches in several instances of one link takes the
-/// edit once, in the first in file order, so a relative edit applies once
-/// (research LK-1). Each face the run changes takes the
-/// lock test, carried copies included (LK-4). A link whose instances do not
-/// prove copies, or that nests, refuses the run, named once.
+/// edit once, in the first in file order, so a relative edit applies once.
+///
+/// Each face the run changes takes the lock test, carried copies included.
+/// A link whose instances do not prove copies, or that nests, refuses the
+/// run, named once.
 ///
 /// Returns each face the run changes, sources and copies, for the verb's
-/// report (LK-5).
+/// report.
 pub(super) fn apply(
     session: &mut Session<'_>,
     faces: &[HeldFace],
@@ -177,9 +178,9 @@ fn as_motion(motion: Rigid) -> Motion {
 /// edited face goes through texture lock: axes, offsets and rotation
 /// carried, and for Standard scale; name, Valve scale and trailing fields
 /// the source's. A copy in step with the source as read ([`in_step`])
-/// keeps its own text wherever the edit changed nothing (research LK-6). A
+/// keeps its own text wherever the edit changed nothing. A
 /// copy that held another alignment takes the whole carried face, and the
-/// report says so (LK-2).
+/// report says so.
 fn carry(
     session: &mut Session<'_>,
     source: &Source<'_>,

@@ -51,12 +51,7 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
              resolve the note with an edit on its map",
         ));
     }
-    if let Some(reason) = unwritable_texture("rename-texture", new)? {
-        return Err(Refusal::failure(
-            None,
-            Failure::Refused(format!("{reason}; nothing written")),
-        ));
-    }
+    unwritable_texture("rename-texture", new)?;
     let maps = maps_named(paths)?;
     if maps.is_empty() {
         return Err(Refusal::failure(

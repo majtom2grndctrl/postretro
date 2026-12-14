@@ -65,7 +65,8 @@ pub(crate) const BASE_AXES: [[DVec3; 3]; 6] = [
 ];
 
 /// `ParaxialUVCoordSystem::planeNormalIndex`: the axial direction `normal`
-/// leans on most, the first on a tie.
+/// leans on most, the first on a tie. A normal with no positive dot against
+/// any direction keeps index 0, as TrenchBroom's loop does from a best dot of 0.
 pub(crate) fn plane_normal_index(normal: DVec3) -> usize {
     let mut best = 0;
     let mut best_dot = 0.0;
@@ -81,6 +82,7 @@ pub(crate) fn plane_normal_index(normal: DVec3) -> usize {
 
 /// Standard format's texture axes: the base pair of the axial direction the
 /// normal leans on most, turned by `rotation` degrees as Quake turns them.
+/// This is `diff`'s `f64` reading; the writers use `edit::uv::paraxial`.
 pub(crate) fn paraxial_axes(normal: DVec3, rotation: f64) -> [DVec3; 2] {
     let best = plane_normal_index(normal);
     let mut axes = [BASE_AXES[best][1], BASE_AXES[best][2]];
@@ -136,7 +138,7 @@ impl Alignment {
     }
 
     /// This alignment as TrenchBroom's texture lock leaves it on a Valve 220
-    /// face after any transform: the rotation turned by the angle from `u`
+    /// face after a translation: the rotation turned by the angle from `u`
     /// to `v` about `normal` (`edit::translate::lock_rotation`). A Standard
     /// face is unchanged.
     fn turned_by_lock(&self, normal: DVec3) -> Self {

@@ -55,7 +55,7 @@ fn named(rows: &[(&str, u64)]) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// Face verbs 1: every face of the brush takes the name and nothing else
+/// Every face of the brush takes the name and nothing else
 /// of its line changes; the report counts the faces per old name, in text
 /// and `--json`, under `--dry-run` as after the write.
 #[test]
@@ -131,7 +131,7 @@ fn retexture_on_a_brush_changes_only_texture_names() {
     );
 }
 
-/// Face verbs 2: with `kind:face` the texture term picks faces; alone it
+/// With `kind:face` the texture term picks faces; alone it
 /// picks brushes, which stand for every face they hold.
 #[test]
 fn retexture_kind_face_texture_glob_changes_only_matching_faces() {
@@ -204,7 +204,7 @@ fn hall() -> String {
     ])
 }
 
-/// Face verbs 3: `in:` takes the faces of the region's members, never the
+/// `in:` takes the faces of the region's members, never the
 /// region brush's own, and passes over a point entity among them.
 #[test]
 fn retexture_in_region_skips_the_region_brush() {
@@ -227,7 +227,7 @@ fn retexture_in_region_skips_the_region_brush() {
     );
 }
 
-/// Face verbs 3: `region:` names the region's own entities in `move` and
+/// `region:` names the region's own entities in `move` and
 /// `remove`, so in a face verb it refuses and names the `in:` term.
 #[test]
 fn face_verbs_refuse_region_and_name_in() {
@@ -283,11 +283,9 @@ fn face_verbs_report_every_problem() {
         ),
         ("label:nothing", "nothing matches `label:nothing`"),
     ] {
-        let output = bench.run("retexture", &[terms, "bad\"name"]);
+        let output = bench.run("retexture", &[terms, "stone/b"]);
         assert_eq!(output.code, 1, "{output:?}");
-        for text in [says, "double quote"] {
-            assert!(output.stderr.contains(text), "`{text}`: {}", output.stderr);
-        }
+        assert!(output.stderr.contains(says), "`{says}`: {}", output.stderr);
         assert_eq!(
             output.stderr.matches("refused").count(),
             1,
@@ -307,8 +305,7 @@ fn face_verbs_report_every_problem() {
 }
 
 /// A selection that reaches no face refuses, as one that matches nothing
-/// does; a texture name a face line cannot hold refuses; a selection with
-/// no name after it is a bad argument.
+/// does; a selection with no name after it is a bad argument.
 #[test]
 fn retexture_refuses_a_selection_without_faces() {
     let bench = Bench::new(&hall());
@@ -318,13 +315,21 @@ fn retexture_refuses_a_selection_without_faces() {
         &["the selection reaches no face: light@128,128,128 holds none"],
     );
     refuses(&bench, &["label:nothing", "stone/b"], &["label:nothing"]);
-    refuses(
-        &bench,
-        &["brush[0,0,0..64,64,64]", "bad\"name"],
-        &["double quote"],
-    );
     let output = bench.run("retexture", &["stone/b"]);
     assert_eq!(output.code, 2, "{output:?}");
+}
+
+/// A texture name a face line cannot hold is a bad argument, as an entity
+/// value that holds the same characters is.
+#[test]
+fn retexture_name_a_face_line_cannot_hold_is_a_bad_argument() {
+    let bench = Bench::new(&hall());
+    let before = bench.text();
+    for name in ["bad\"name", "bad\nname", "bad\\", ""] {
+        let output = bench.run("retexture", &["brush[0,0,0..64,64,64]", name]);
+        assert_eq!(output.code, 2, "{name:?}: {output:?}");
+        assert_eq!(bench.text(), before, "{name:?} wrote");
+    }
 }
 
 /// A texture name holding whitespace other than a space or a tab is a bad
@@ -360,7 +365,7 @@ fn retexture_name_with_other_whitespace_is_a_bad_argument() {
     );
 }
 
-/// Face verbs 4: a name `diff`'s texture rule does not find warns, with
+/// A name `diff`'s texture rule does not find warns, with
 /// close matches, and is written; a found one does not warn.
 #[test]
 fn retexture_unfound_texture_warns_and_writes() {
@@ -419,7 +424,7 @@ fn vault() -> String {
     ])
 }
 
-/// Face verbs 16: a face edit inside a locked region refuses; with
+/// A face edit inside a locked region refuses; with
 /// `--force-lock` it lands and is flagged. A face that keeps its name
 /// changes nothing, so it takes no lock test.
 #[test]
@@ -467,7 +472,7 @@ fn face_edit_lock_and_force_lock() {
     );
 }
 
-/// Face verbs 17 (SL-1): a selection holding a brush entity and its brush
+/// A selection holding a brush entity and its brush
 /// reaches each face once, and the report counts it once.
 #[test]
 fn face_ops_apply_once_per_face() {

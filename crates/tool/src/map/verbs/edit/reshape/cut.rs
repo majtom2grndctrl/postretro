@@ -181,15 +181,16 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     }
     let grid = grid(name, args.value("--grid"))?;
     let texture = args.value("--texture").map(str::to_string);
+    if let Some(texture) = &texture {
+        unwritable_texture(name, texture)?;
+    }
     let opening = open(&path)?;
     let sizes = TextureSizes::for_map(std::path::Path::new(&path));
     let mut session = Session::new(&opening, args);
-    if let Some(texture) = &texture {
-        if let Some(reason) = unwritable_texture(name, texture)? {
-            session.problems.push(reason);
-        } else if let Some(warning) = texture_warning(&sizes, texture) {
-            session.notes.warnings.push(warning);
-        }
+    if let Some(texture) = &texture
+        && let Some(warning) = texture_warning(&sizes, texture)
+    {
+        session.notes.warnings.push(warning);
     }
     let selected = session.select(&terms, args.all)?;
     let brushes = brushes_of(&mut session, &selected);

@@ -16,9 +16,10 @@ SELECTION:
     group:<name glob>  layer:<name glob>  bounds:x,y,z..x,y,z
     <group descriptor>/<term>   the term's objects inside that group
   A word equal to a descriptor the map prints selects that object before
-  the grammar reads it. Globs take * and ?. Faces are selected only by a
-  face descriptor or kind:face. Run `postretro map --agent-guide` for the
-  full guide.";
+  the grammar reads it. Globs take * and ?. Faces are selected by a face
+  descriptor or kind:face; the face verbs also take a brush, brush entity,
+  group or layer as the faces it holds. Run `postretro map --agent-guide`
+  for the full guide.";
 
 const COMMON: &str = "\
 OPTIONS:
@@ -104,7 +105,9 @@ brush entity, group or layer stands for every face it holds. Each face
 changes once however many selected objects reach it. A field whose value
 does not change keeps its text, and a face whose every field keeps its
 value keeps its line. An edit that sets the rotation puts it into
-[0, 360), as TrenchBroom does; one that does not leaves it as held.
+[0, 360), as TrenchBroom does; one that does not leaves it as held. face
+align reset is the exception: it writes the rotation a new face of the
+texture takes, as the verbs that make faces do, with no reduction.
 region:<name> refuses: in:<name> selects the faces of what lies in the
 region. A face in a TrenchBroom linked group changes in every instance,
 turned and mirrored ones included, carried by texture lock; a copy whose
@@ -124,7 +127,7 @@ alignment, wrapped across the edge they share. Run
 USAGE:
   postretro map face set <map> <term>… <field>=<value>… [options]
   postretro map face align <map> <term>… (reset | fit [u,v]) [options]
-  postretro map face copy <map> <source> <term>… [--wrap rotation] [options]";
+  postretro map face copy <map> <source> <term>… [--wrap projection|rotation] [options]";
 
 /// The help text for one edit verb, or `None` for a read verb.
 fn edit_verb(name: &str) -> Option<String> {
@@ -223,8 +226,9 @@ fn edit_verb(name: &str) -> Option<String> {
              the region, never the region's own brushes. A selection that\n\
              reaches no face, such as a point entity alone, refuses. A name not\n\
              under the map's textures folder warns, with close matches, and is\n\
-             written as typed; one a face line cannot hold refuses, and one holding\n\
-             whitespace other than spaces and tabs is a bad argument (exit 2). A\n\
+             written as typed; one a face line cannot hold, a double quote, line\n\
+             break or trailing backslash, or one holding whitespace other than\n\
+             spaces and tabs, is a bad argument (exit 2). A\n\
              face in a TrenchBroom linked group changes in every instance, turned\n\
              and mirrored ones included, carried by texture lock; a copy whose\n\
              alignment differed takes the carried face whole and is noted, and the\n\
@@ -276,7 +280,7 @@ fn edit_verb(name: &str) -> Option<String> {
             "",
         ),
         "face copy" => (
-            "postretro map face copy <map> <source> <term>… [--wrap rotation] [--all]\n      \
+            "postretro map face copy <map> <source> <term>… [--wrap projection|rotation] [--all]\n      \
              [--dry-run] [--resolve <note>] [--force-lock] [--json]",
             "Copy one face's texture onto every selected face, as TrenchBroom's\n\
              Alt-click writes it: <source>, one shell word, selects that face; one\n\
@@ -299,9 +303,10 @@ fn edit_verb(name: &str) -> Option<String> {
              stands for its copy in the source's own instance, which takes the\n\
              copy and carries it to every instance, as TrenchBroom does; one whose\n\
              copy there is the source face is left as it is and noted.",
-            "  --wrap rotation\n\
+            "  --wrap projection|rotation\n\
              \x20            wrap a Valve 220 texture by turning it about the shared edge\n\
-             \x20            (Alt-Shift-click); without it, by projection (Alt-click)",
+             \x20            (rotation, Alt-Shift-click) or by projection (the default,\n\
+             \x20            Alt-click)",
         ),
         "push" => (
             "postretro map push <map> <face term>… (<distance> | --by x,y,z) [--all]\n      \
@@ -515,13 +520,13 @@ EXIT STATUS:
   0  done
   1  refused, and nothing written: a flat or degenerate shape; a vertex
      off the grid or one no number states; a cylinder whose rim loses a
-     side on the grid; a texture name a face line cannot hold; a locked
+     side on the grid; a locked
      region; a linked group the brush cannot reach alike; an --into that
      names no container; the file changed on disk or is read-only; a
      postretro.toml above the map that does not read
-  2  bad arguments: an unknown shape, a missing --texture, a coordinate
-     in exponent form or with more digits than a map can state, or a map
-     that cannot be read";
+  2  bad arguments: an unknown shape, a missing --texture, a texture name a
+     face line cannot hold, a coordinate in exponent form or with more
+     digits than a map can state, or a map that cannot be read";
 
 const RENAME_TEXTURE: &str = "\
 Rename a texture across maps: every face named <old> takes <new>, in every
@@ -572,12 +577,12 @@ EXIT STATUS:
   0  done, or nothing to change
   1  refused, and nothing written in any map: no face is named <old>; a
      locked region; a map the run changes is read-only or changed on disk;
-     a postretro.toml the reader refuses; a new name a face line cannot
-     hold. Also a write that failed partway, after the maps the report
-     names as written
+     a postretro.toml the reader refuses. Also a write that failed
+     partway, after the maps the report names as written
   2  bad arguments (<old> equal to <new> byte for byte, --resolve, or a
-     <new> holding whitespace other than spaces and tabs), or a map that
-     cannot be read";
+     <new> a face line cannot hold: empty, a double quote, line break or
+     trailing backslash, or whitespace other than spaces and tabs), or a
+     map that cannot be read";
 
 const LEAKS: &str = "\
 Find where the outside reaches into a map. The compiler floods the void

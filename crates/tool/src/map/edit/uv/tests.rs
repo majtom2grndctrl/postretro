@@ -279,15 +279,13 @@ fn assert_cube_keeps_uvs_under_lock(dialect: Dialect, parallel: bool) {
     );
 }
 
-// TrenchBroom `testAlignmentLock_Paraxial`, lock-on transforms; Acceptance
-// Texture lock 2 (port half) and 5.
+// TrenchBroom `testAlignmentLock_Paraxial`, lock-on transforms.
 #[test]
 fn paraxial_lock_keeps_cube_uvs() {
     assert_cube_keeps_uvs_under_lock(Dialect::Standard, false);
 }
 
-// TrenchBroom `testAlignmentLock_Parallel`, lock-on transforms; Acceptance
-// Texture lock 5.
+// TrenchBroom `testAlignmentLock_Parallel`, lock-on transforms.
 #[test]
 fn parallel_lock_keeps_cube_uvs() {
     assert_cube_keeps_uvs_under_lock(Dialect::Valve, true);
@@ -471,7 +469,7 @@ fn written_coordinate(face: &Face, point: DVec3) -> [f64; 2] {
     ]
 }
 
-// Acceptance Texture lock 1: under quarter and half turns and mirrors, each
+// Under quarter and half turns and mirrors, each
 // with a translation, every vertex of a Valve 220 brush keeps its texture
 // coordinate modulo the texture size, read back from the written face lines.
 #[test]
@@ -529,7 +527,7 @@ fn valve_lock_keeps_every_vertex_uv() {
     }
 }
 
-// plan.md Corrections, research FS-1: both coordinate systems return before
+// Both coordinate systems return before
 // touching a field when either scale is 0, so only the points move.
 #[test]
 fn a_face_held_at_scale_zero_keeps_its_texture_fields() {

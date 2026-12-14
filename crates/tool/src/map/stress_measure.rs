@@ -236,9 +236,9 @@ fn stress_child() {
             .sum(),
         _ => {
             assert_eq!(objects.len(), 1, "show needs one object");
-            let sizes = std::cell::OnceCell::new();
+            let cell = std::cell::OnceCell::new();
             let sizes = || {
-                sizes.get_or_init(|| {
+                cell.get_or_init(|| {
                     crate::map::query::diff::textures::TextureSizes::for_map(std::path::Path::new(
                         &path,
                     ))

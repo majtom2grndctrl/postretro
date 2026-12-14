@@ -1,6 +1,11 @@
-//! Reading a map for editing and replacing it atomically.
+//! Reading a map for editing and replacing it atomically, one map or
+//! several as one run (`batch`).
 //!
 //! See: context/lib/build_pipeline.md §Map editing
+
+pub(crate) mod batch;
+#[cfg(test)]
+mod batch_tests;
 
 use std::fs;
 use std::io::{ErrorKind, Write};
@@ -24,6 +29,11 @@ pub(crate) fn open(path: &Path) -> Result<Opened, String> {
     Ok(Opened { path: real, text })
 }
 
+/// An I/O error, saying the file was left as it was.
+fn unwritten(error: std::io::Error) -> String {
+    format!("{error}; nothing written")
+}
+
 impl Opened {
     /// Replace the file with `text`. The new bytes go to a temporary file
     /// beside it, are synced, and are renamed over it, so a reader sees the
@@ -32,7 +42,14 @@ impl Opened {
     /// map. Refuses when the file no longer holds what was read, and when
     /// it is read-only.
     pub(crate) fn replace_with(&self, text: &str) -> Result<(), String> {
-        let unwritten = |error: std::io::Error| format!("{error}; nothing written");
+        self.check()?;
+        self.write(text)
+    }
+
+    /// The tests a save runs before it writes: the file still holds what
+    /// was read, and it is not read-only. Reads only, so a run over several
+    /// maps can test each before writing any (`batch`).
+    pub(crate) fn check(&self) -> Result<(), String> {
         let on_disk = fs::read(&self.path).map_err(unwritten)?;
         if on_disk != self.text.as_bytes() {
             return Err(
@@ -58,7 +75,12 @@ impl Opened {
             Err(error) if error.kind() == ErrorKind::PermissionDenied => return Err(read_only),
             Err(error) => return Err(unwritten(error)),
         }
+        Ok(())
+    }
 
+    /// Write `text` beside the file and rename it over the file. A folder
+    /// that refuses the temporary file fails here, not in [`Opened::check`].
+    fn write(&self, text: &str) -> Result<(), String> {
         let file_name = self
             .path
             .file_name()

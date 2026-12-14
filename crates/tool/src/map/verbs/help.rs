@@ -394,6 +394,59 @@ EXIT STATUS:
      in exponent form or with more digits than a map can state, or a map
      that cannot be read";
 
+const RENAME_TEXTURE: &str = "\
+Rename a texture across maps: every face named <old> takes <new>, in every
+map the paths name and every .map under each directory, recursively,
+skipping TrenchBroom's autosave/ folders. <old> matches without regard to
+case, as TrenchBroom and the compiler read names, so STONE/Wall and
+stone/wall both rename; <new> is written as typed. Only the name changes:
+the rest of each face line, its alignment included, keeps its text. A face
+already holding <new> is left as it is. A map two paths reach, through a
+folder and a link to a map in it, is read and written once. A face in a
+TrenchBroom linked group renames in place in every instance, turned and
+mirrored ones too, with no copy proof: nothing is carried.
+
+Every map is planned before any is written. A refusal in any map writes
+nothing in any: a renamed face whose brush lies in a locked region, a map
+the run changes that is read-only or changed on disk since it was read, or
+a postretro.toml above a map that the manifest reader refuses. A map with
+no face to rename is read and never written, read-only or not. Then each
+changed map is replaced atomically on its own, in order; a write that fails
+partway, such as a folder that refuses the temporary file, stops the run,
+and the report names the maps written. A run in which no face is named
+<old> refuses, with close matches among the names the maps hold. A <new>
+not under a map's textures folder warns once per textures folder, with
+close matches, and is written as typed. The report lists each map: the
+faces renamed, counted by the name each held, or unchanged, and whether it
+was written. TrenchBroom does not reload a map changed on disk: reopen each
+one written before saving there. The next run warns if a later save
+dropped the edit.
+
+USAGE:
+  postretro map rename-texture <old> <new> <map or directory>… [--dry-run]
+      [--force-lock] [--json]
+
+OPTIONS:
+  --dry-run  print the report and write nothing
+  --force-lock
+             rename faces inside a locked region, flagging each per map; a
+             locked region's own brushes stay out of reach. Pass it only when
+             the author asks for it
+  --json     print one JSON object on stdout: the report, with one entry
+             per map, or the failure; ignored beside --help, which prints
+             text
+  -h, --help print this help
+
+EXIT STATUS:
+  0  done, or nothing to change
+  1  refused, and nothing written in any map: no face is named <old>; a
+     locked region; a map the run changes is read-only or changed on disk;
+     a postretro.toml the reader refuses; a new name a face line cannot
+     hold. Also a write that failed partway, after the maps the report
+     names as written
+  2  bad arguments (<old> equal to <new> byte for byte, or --resolve), or a
+     map that cannot be read";
+
 const LEAKS: &str = "\
 Find where the outside reaches into a map. The compiler floods the void
 around the map through its open space; every point entity the build keeps,
@@ -447,6 +500,9 @@ pub(crate) fn verb(name: &str) -> String {
     }
     if name == "leaks" {
         return LEAKS.to_string();
+    }
+    if name == "rename-texture" {
+        return RENAME_TEXTURE.to_string();
     }
     if name == "brush" {
         return format!("{BRUSH}\n\n{EDIT_AFTER}");

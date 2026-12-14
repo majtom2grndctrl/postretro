@@ -29,14 +29,20 @@ pub(crate) struct TextureSizes {
     read: std::cell::RefCell<HashMap<String, Size>>,
 }
 
+/// The textures folder TrenchBroom reads for the map at `map`: `textures/`
+/// in its content root, so maps that share a root share their sizes. The
+/// root comes from the map's absolute path: a bare `t.map` typed inside
+/// `maps/` has no grandparent, and the working directory is not its mod.
+pub(crate) fn textures_folder(map: &Path) -> PathBuf {
+    let working = std::env::current_dir().unwrap_or_default();
+    let map = lexically_absolute(map, &working);
+    content_root_for_map(&map).join("textures")
+}
+
 impl TextureSizes {
-    /// The textures of the content tree the map at `map` belongs to. The
-    /// root comes from the map's absolute path: a bare `t.map` typed inside
-    /// `maps/` has no grandparent, and the working directory is not its mod.
+    /// The textures of the content tree the map at `map` belongs to.
     pub(crate) fn for_map(map: &Path) -> Self {
-        let working = std::env::current_dir().unwrap_or_default();
-        let map = lexically_absolute(map, &working);
-        Self::in_folder(&content_root_for_map(&map).join("textures"))
+        Self::in_folder(&textures_folder(map))
     }
 
     pub(crate) fn in_folder(textures: &Path) -> Self {

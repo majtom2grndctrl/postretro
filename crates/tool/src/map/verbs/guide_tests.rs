@@ -519,11 +519,16 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
             "map --help lists `{verb}`: {}",
             help.stdout
         );
-        // `brush` names its shape before the map.
-        let shape = if verb == "brush" { "<shape> " } else { "" };
+        // `brush` names its shape before the map; `rename-texture` its two
+        // names before maps or directories.
+        let (before, map) = match verb {
+            "brush" => ("<shape> ", "<file.map>"),
+            "rename-texture" => ("<old> <new> ", "<file.map or directory>…"),
+            _ => ("", "<file.map>"),
+        };
         assert!(
             help.stdout
-                .contains(&format!("postretro map {verb} {shape}<file.map>")),
+                .contains(&format!("postretro map {verb} {before}{map}")),
             "map --help gives `{verb}` a usage line"
         );
         let own = run(&[verb.to_string(), "--help".to_string()]);

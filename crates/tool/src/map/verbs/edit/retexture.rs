@@ -67,8 +67,9 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
     session.finish(seams)
 }
 
-/// What a `retexture` run changed: its new name, and the faces it gave that
-/// name, counted by the name each held as read.
+/// What a `retexture` run changed, or a `rename-texture` run in one map: its
+/// new name, and the faces it gave that name, counted by the name each held
+/// as read.
 pub(super) struct Retextured {
     texture: String,
     /// Old name to faces, sorted by name.
@@ -76,18 +77,18 @@ pub(super) struct Retextured {
 }
 
 impl Retextured {
-    fn new(texture: &str) -> Self {
+    pub(super) fn new(texture: &str) -> Self {
         Self {
             texture: texture.to_string(),
             from: BTreeMap::new(),
         }
     }
 
-    fn count(&mut self, old: String) {
+    pub(super) fn count(&mut self, old: String) {
         *self.from.entry(old).or_default() += 1;
     }
 
-    fn faces(&self) -> usize {
+    pub(super) fn faces(&self) -> usize {
         self.from.values().sum()
     }
 
@@ -122,6 +123,13 @@ impl Retextured {
             return out;
         }
         out.push_str(":\n");
+        out.push_str(&self.rows());
+        out
+    }
+
+    /// One line per old name: its face count, then the name.
+    pub(super) fn rows(&self) -> String {
+        let mut out = String::new();
         for (texture, faces) in &self.from {
             let _ = writeln!(out, "{faces:>6}  {texture}");
         }
@@ -129,7 +137,7 @@ impl Retextured {
     }
 }
 
-fn faces_text(count: usize) -> String {
+pub(super) fn faces_text(count: usize) -> String {
     if count == 1 {
         "1 face".to_string()
     } else {

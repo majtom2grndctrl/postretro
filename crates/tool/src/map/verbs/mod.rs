@@ -155,6 +155,9 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
         return String::new();
     };
     let paths = match verb {
+        // It reads each map's record itself, once per map however many
+        // paths reach it; its first two words are texture names.
+        "rename-texture" => return String::new(),
         "diff" => &args.positionals[..args.positionals.len().min(2)],
         // `brush <shape> <map>`.
         "brush" => &args.positionals[args.positionals.len().min(1)..args.positionals.len().min(2)],
@@ -199,6 +202,12 @@ fn spec(verb: &str) -> Spec {
         "leaks" => Spec {
             valued: &["--from", "--prl-build"],
             switches: &["--pointfile"],
+            ..Spec::default()
+        },
+        // Every face named the old name is renamed: no selection, no --all.
+        "rename-texture" => Spec {
+            switches: edit::switches(verb),
+            valued: edit::valued(verb),
             ..Spec::default()
         },
         verb if edit::EDIT_VERBS.contains(&verb) => Spec {

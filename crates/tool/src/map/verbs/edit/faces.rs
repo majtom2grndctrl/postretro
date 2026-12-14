@@ -81,21 +81,26 @@ pub(super) fn select(
             )],
         ));
     }
-    let view = &index.view;
     Ok(faces
         .into_iter()
-        .map(|face| {
-            let held = &view.faces[face];
-            let (entity, at) = view.brushes[held.brush].source;
-            HeldFace {
-                face,
-                brush: held.brush,
-                node: view.document.entities[entity].brushes[at].id,
-                entity,
-                line: held.line,
-            }
-        })
+        .map(|face| HeldFace::at(index, face))
         .collect())
+}
+
+impl HeldFace {
+    /// View face `face` of the map as read.
+    pub(super) fn at(index: &Index<'_>, face: usize) -> Self {
+        let view = &index.view;
+        let held = &view.faces[face];
+        let (entity, at) = view.brushes[held.brush].source;
+        Self {
+            face,
+            brush: held.brush,
+            node: view.document.entities[entity].brushes[at].id,
+            entity,
+            line: held.line,
+        }
+    }
 }
 
 /// Face edits carry into no linked instance: each face inside an instance

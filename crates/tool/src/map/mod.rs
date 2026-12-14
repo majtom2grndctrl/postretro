@@ -66,6 +66,8 @@ USAGE:
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
+  postretro map rename-texture <old> <new> <file.map or directory>…
+      [--dry-run] [--force-lock] [--json]
   postretro map brush <shape> <file.map> <box or points> --texture <name>
       [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]
       [--dry-run] [--resolve <note>] [--force-lock] [--json]
@@ -109,8 +111,9 @@ skipping TrenchBroom's autosave/ folders):
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
-EDIT COMMANDS (one map each; a selection names one object, or any
-number with --all; --dry-run prints the report and writes nothing):
+EDIT COMMANDS (one map each but rename-texture; a selection names one
+object, or any number with --all; --dry-run prints the report and writes
+nothing):
   set       set keys: key=value, key*=n, key+=n
   unset     remove one key
   add       add a point entity at an origin, or a brush entity around brushes
@@ -121,6 +124,9 @@ number with --all; --dry-run prints the report and writes nothing):
   retexture set the texture name on every selected face, keeping its
             alignment; a brush, entity, group or layer stands for its faces;
             in:<name> takes the region's members, region:<name> refuses
+  rename-texture  rename a texture in every map under the paths, names
+                  compared case aside; every map is planned first, and a
+                  refusal in any writes none
   brush     make a box, convex hull, ramp, stairs, cylinder or room of
             brushes from typed corners, exactly
   push      move brush faces along their normals, by a distance or --by x,y,z

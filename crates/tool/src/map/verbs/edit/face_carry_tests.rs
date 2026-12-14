@@ -494,10 +494,12 @@ fn carry_replaces_a_differing_copy_and_flags_it() {
     // `face set scale=2,2` where the turned copy's rotation field differed
     // from the carried source's, its axes the same: that copy takes the
     // whole carried face and is flagged; the agreeing mirrored copy changes
-    // only in its scales.
+    // only in its scales. Not 90: a carry turns a Valve 220 rotation field
+    // by the angle from `u` to `v`, here 270, so a turned copy at 90 is the
+    // face the source's 0 was carried from, in step with it.
     let turned_line = line_starting(&after, "( 480 0 0 )", "stone/b");
     let mut words: Vec<&str> = turned_line.split(' ').collect();
-    words[28] = "90";
+    words[28] = "180";
     bench.replace(&after.replace(&turned_line, &words.join(" ")));
     let mirrored_line = line_starting(&after, "( -512 32 16 )", "stone/b");
     let output = bench.run_face("set", &[SOURCE_FACE, "scale=2,2", "--json"]);
@@ -542,6 +544,30 @@ fn carry_compares_rotations_modulo_a_turn() {
     let turned_now = line_starting(&scaled, "( 480 0 0 )", "stone/b");
     assert_eq!(turned_now.split(' ').nth(28), Some(a_turn_away.as_str()));
     assert!(proves(&scaled));
+}
+
+/// A face edit that leaves the selected face as it is still carries it into
+/// copies that differed, and its note says the copies were synced; once
+/// they are in step, the same edit changes nothing and says only that the
+/// face was left.
+#[test]
+fn unchanged_source_notes_its_synced_copies() {
+    let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+    let output = bench.run_face("set", &[SOURCE_FACE, "offset=8.5,4", "--json"]);
+    ok(&output);
+    let held = "1 selected face already holds that alignment; left as it is";
+    assert!(
+        notes(&output).contains(&format!("{held}; its linked copies were synced")),
+        "{:?}",
+        notes(&output)
+    );
+    let synced = bench.text();
+    assert!(proves(&synced));
+
+    let output = bench.run_face("set", &[SOURCE_FACE, "offset=8.5,4", "--json"]);
+    ok(&output);
+    assert_eq!(notes(&output), vec![held.to_string()]);
+    assert_eq!(bench.text(), synced);
 }
 
 /// Linked groups 6: a face edit in a link whose instances are not proved
@@ -782,5 +808,79 @@ fn unreadable_png_show_and_carry() {
             torn.display()
         )) && text.contains("  texels_per_unit: none\n  repeats: none\n"),
         "{text}"
+    );
+}
+
+/// A copy that holds a face carried from another instance agrees with that
+/// face carried back, though a Valve 220 offset is computed at the
+/// magnitude of the texture coordinates, far above the offset's own: after
+/// a carry into an instance turned 30°, an edit to that instance's face
+/// changes only the name on the first instance's face, and flags nothing.
+#[test]
+fn carry_back_from_a_30_degree_copy_agrees() {
+    let source = source_brush().replace(
+        "stone/mark [ -1 0 0 8.5 ] [ 0 0 -1 4 ] 0 0.5 2",
+        "stone/mark [ -1 0 0 8.3 ] [ 0 0 -1 4.1 ] 0 0.3 0.7",
+    );
+    let copy = placed_cuboid(
+        [0.0; 3],
+        [64.0, 32.0, 16.0],
+        [
+            "stone/a",
+            "stone/a",
+            "stone/a",
+            "stone/a",
+            "stone/mark",
+            "stone/a",
+        ],
+        thirty_degrees,
+    );
+    let text = map(&[
+        worldspawn(&[]),
+        instance(1, "1", None, source),
+        instance(2, "2", None, copy),
+    ]);
+    let (_root, bench) = in_mod(&text, &TEXTURES);
+    ok(&bench.run("retexture", &[SOURCE_FACE, "stone/b"]));
+    let carried = bench.text();
+
+    let in_copy = "bounds:300,-200,-100..800,400,200";
+    let output = bench.run(
+        "retexture",
+        &["kind:face", "texture:stone/b", in_copy, "stone/c", "--json"],
+    );
+    ok(&output);
+    assert_eq!(json(&output)["retextured"]["faces"], 2, "{}", output.stdout);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    let after = bench.text();
+    let changed = changed_lines(&carried, &after);
+    assert_eq!(changed.len(), 2, "{changed:?}");
+    for (old, new) in &changed {
+        assert_eq!(*new, old.replacen(" stone/b ", " stone/c ", 1));
+    }
+    assert!(proves(&after), "{after}");
+
+    // The copy's u offset a hundredth of a texel off what the carry writes:
+    // more than a step of the offset, under one of the texture coordinates
+    // at the copy's centre, about 1600 texels from 0. It agrees, and keeps
+    // that text.
+    let copy_line = line_starting(&after, "( 551.4256258422041 ", "stone/c");
+    let offset: f64 = copy_line
+        .split(' ')
+        .nth(20)
+        .expect("a u offset")
+        .parse()
+        .expect("a number");
+    let nudged = with_u_offset(&copy_line, &format!("{}", offset + 1e-4));
+    bench.replace(&after.replace(&copy_line, &nudged));
+    let output = bench.run("retexture", &[SOURCE_FACE, "stone/b", "--json"]);
+    ok(&output);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    assert!(
+        bench
+            .text()
+            .contains(&nudged.replacen(" stone/c ", " stone/b ", 1)),
+        "{}",
+        bench.text()
     );
 }

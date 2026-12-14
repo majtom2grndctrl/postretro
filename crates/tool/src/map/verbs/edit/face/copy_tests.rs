@@ -466,6 +466,43 @@ fn face_copy_into_a_turned_instance_lands_in_every_instance() {
     );
 }
 
+/// From an unlinked source onto both instances of a link: each face's copy
+/// lands on the first instance's and carries out to the other, whose every
+/// face is noted, by name, as taking that face's copy rather than its own.
+#[test]
+fn face_copy_onto_two_instances_of_a_link_notes_the_carried_ones() {
+    let world_top = "brush[-256,-256,-16..-128,-128,0]:+z";
+    let source_front = "brush[0,0,0..64,32,16]:-y";
+    let turned_front = "brush[480,0,0..512,64,16]:+x";
+
+    let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+    let output = bench.run_face("copy", &[world_top, "link:room", "--all", "--json"]);
+    ok(&output);
+    assert_eq!(json(&output)["copied"]["faces"], 12);
+    let after = bench.text();
+    assert!(proves(&after), "{after}");
+    assert_carried(&after, IN_SOURCE_FRONT, IN_TURNED_FRONT, "stone/a");
+    // The turned box was default aligned, so each of its faces also notes
+    // that it differed from the carried face.
+    let notes: Vec<String> = strings(&json(&output)["notes"])
+        .into_iter()
+        .filter(|note| note.contains("not its own copy from the source"))
+        .collect();
+    assert_eq!(notes.len(), 6, "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .all(|note| note.starts_with("'brush[480,0,0..512,64,16]:")),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().any(|note| note.starts_with(&format!(
+            "'{turned_front}' is the linked copy of '{source_front}', an earlier target"
+        ))),
+        "{notes:?}"
+    );
+}
+
 /// A source face whose rotation lies so far below 0 that TrenchBroom never
 /// brings it into `[0, 360)` (its Alt-click would not return): the copy
 /// refuses, exit 1, naming the target and the source's rotation, and

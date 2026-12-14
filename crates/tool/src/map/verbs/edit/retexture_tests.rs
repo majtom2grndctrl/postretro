@@ -242,6 +242,68 @@ fn face_verbs_refuse_region_and_name_in() {
         &["region:hall", "kind:brush", "--all", "stone/b"],
         &["in:hall"],
     );
+
+    // A `face copy` source of `region:` refuses with that problem alone, as
+    // the selection writes it.
+    let before = bench.text();
+    let output = bench.run_face("copy", &["region:hall", "brush[0,0,0..64,64,64]:+z"]);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert_eq!(bench.text(), before);
+    assert!(
+        output.stderr.contains(
+            "refused; nothing written\n  region:hall names the region itself, whose own \
+             entities move and remove take; to edit the faces of what lies in it, select in:hall\n"
+        ),
+        "{}",
+        output.stderr
+    );
+    assert_eq!(
+        output.stderr.matches("refused").count(),
+        1,
+        "{}",
+        output.stderr
+    );
+    assert!(
+        !output.stderr.contains("selects 0 faces"),
+        "{}",
+        output.stderr
+    );
+}
+
+/// A run with several problems names every one: a texture name a face line
+/// cannot hold beside a selection that fails, and a `face copy` source and
+/// target selection that both fail.
+#[test]
+fn face_verbs_report_every_problem() {
+    let bench = Bench::new(&hall());
+    for (terms, says) in [
+        (
+            "light@128,128,128",
+            "the selection reaches no face: light@128,128,128 holds none",
+        ),
+        ("label:nothing", "nothing matches `label:nothing`"),
+    ] {
+        let output = bench.run("retexture", &[terms, "bad\"name"]);
+        assert_eq!(output.code, 1, "{output:?}");
+        for text in [says, "double quote"] {
+            assert!(output.stderr.contains(text), "`{text}`: {}", output.stderr);
+        }
+        assert_eq!(
+            output.stderr.matches("refused").count(),
+            1,
+            "{}",
+            output.stderr
+        );
+    }
+
+    let output = bench.run_face("copy", &["label:nothing", "light@128,128,128"]);
+    assert_eq!(output.code, 1, "{output:?}");
+    for text in [
+        "the source label:nothing selects 0 faces",
+        "the selection reaches no face: light@128,128,128 holds none",
+    ] {
+        assert!(output.stderr.contains(text), "`{text}`: {}", output.stderr);
+    }
 }
 
 /// A selection that reaches no face refuses, as one that matches nothing

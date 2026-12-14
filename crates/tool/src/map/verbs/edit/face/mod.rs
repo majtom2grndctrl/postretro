@@ -20,7 +20,7 @@ mod set;
 #[cfg(test)]
 mod set_tests;
 
-use std::cell::Cell;
+use std::cell::RefCell;
 
 use super::faces::HeldFace;
 use super::{Seams, Session, face_carry};
@@ -81,35 +81,69 @@ fn realign(
 }
 
 /// [`realign`] without the report: the faces the run changed, linked copies
-/// included.
+/// included. A selected face the edit leaves as read is noted here, and
+/// whether its linked copies changed: a copy that differed from it takes it
+/// carried.
 fn realign_faces(
     session: &mut Session<'_>,
     faces: &[HeldFace],
     sizes: &TextureSizes,
     edit: impl Fn(&HeldFace, &Face) -> Result<Face, String>,
 ) -> Vec<HeldFace> {
-    let unchanged = Cell::new(0usize);
+    let unchanged = RefCell::new(Vec::new());
     let landed = face_carry::apply(session, faces, sizes, |held, read| {
         let edited = edit(held, read)?;
         if edited.surface == read.surface && edited.source.text == read.source.text {
-            unchanged.set(unchanged.get() + 1);
+            unchanged.borrow_mut().push(*held);
         }
         Ok(edited)
     });
-    let unchanged = unchanged.get();
-    if unchanged > 0 {
-        let (count, verb) = if unchanged == 1 {
-            ("1 selected face already holds".to_string(), "it is")
+    let unchanged = unchanged.into_inner();
+    if !unchanged.is_empty() {
+        let mut brushes = face_carry::BrushIndex::default();
+        let synced = unchanged
+            .iter()
+            .filter(|&&held| copies_landed(session, held, &landed, &mut brushes))
+            .count();
+        let mut note = if unchanged.len() == 1 {
+            "1 selected face already holds that alignment; left as it is".to_string()
         } else {
-            (
-                format!("{unchanged} selected faces already hold"),
-                "they are",
+            format!(
+                "{} selected faces already hold that alignment; left as they are",
+                unchanged.len()
             )
         };
-        session
-            .notes
-            .notes
-            .push(format!("{count} that alignment; left as {verb}"));
+        if synced == unchanged.len() {
+            let whose = if synced == 1 { "its" } else { "their" };
+            note.push_str(&format!("; {whose} linked copies were synced"));
+        } else if synced > 0 {
+            note.push_str(&format!("; the linked copies of {synced} were synced"));
+        }
+        session.notes.notes.push(note);
     }
     landed
+}
+
+/// Whether the run changed a linked copy of `held`, among `landed`.
+fn copies_landed(
+    session: &Session<'_>,
+    held: HeldFace,
+    landed: &[HeldFace],
+    brushes: &mut face_carry::BrushIndex,
+) -> bool {
+    let Some(place) = session.links.place(held.entity) else {
+        return false;
+    };
+    let document = &session.opening.input.maps[0].document;
+    let brush = session.index.view.brushes[held.brush].source.1;
+    let Ok(copies) = session
+        .links
+        .face_counterparts(document, place, brush, held.line)
+    else {
+        return false;
+    };
+    copies.iter().any(|copy| {
+        let face = brushes.held_face(&session.index, copy).face;
+        landed.iter().any(|held| held.face == face)
+    })
 }

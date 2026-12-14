@@ -22,7 +22,7 @@ use glam::DVec3;
 use super::super::exact_args::texture_warning;
 use super::super::face_carry::BrushIndex;
 use super::super::faces::{self, HeldFace};
-use super::super::retexture::faces_text;
+use super::super::retexture::{faces_text, listed_problems, selection_problems};
 use super::super::{Session, open, refused};
 use super::report::{FaceReport, Realigned};
 use super::{path_and_rest, realign_faces};
@@ -57,8 +57,17 @@ pub(super) fn copy(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let opening = open(&path)?;
     let sizes = TextureSizes::for_map(std::path::Path::new(&path));
     let mut session = Session::new(&opening, args);
-    let source = one_source(&session, &source_term)?;
-    let selected = faces::select(&session, &terms, args.all)?;
+    let source = one_source(&mut session, &source_term)?;
+    let selected = match faces::select(&session, &terms, args.all) {
+        Ok(selected) => selected,
+        Err(refusal) => {
+            session.problems.extend(selection_problems(refusal)?);
+            Vec::new()
+        }
+    };
+    let Some(source) = source.filter(|_| session.problems.is_empty()) else {
+        return Err(refused(&opening.input, &session.problems));
+    };
 
     let source_read = face_read(&session, source);
     let texture = &source_read.surface.texture;
@@ -113,25 +122,29 @@ fn face_read<'a>(session: &Session<'a>, held: HeldFace) -> &'a Face {
     &brush_faces(session, held)[held.line]
 }
 
-/// The one face `term` selects; any other count refuses, naming it.
-fn one_source(session: &Session<'_>, term: &str) -> Result<HeldFace, Refusal> {
-    let input = &session.opening.input;
+/// The one face `term` selects. Any other count joins the run's problems,
+/// naming it, and gives `None`; so does a selection refusal that lists its
+/// own problems, such as a `region:` term, as it lists them. A word the
+/// grammar cannot read fails the run at once, exit status 2.
+fn one_source(session: &mut Session<'_>, term: &str) -> Result<Option<HeldFace>, Refusal> {
     let named = crate::map::index::descriptor::shell_word(term);
-    let problem = match faces::select(session, &[term.to_string()], true) {
-        Ok(faces) if faces.len() == 1 => return Ok(faces[0]),
-        Ok(faces) => format!(
+    let problems = match faces::select(session, &[term.to_string()], true) {
+        Ok(faces) if faces.len() == 1 => return Ok(Some(faces[0])),
+        Ok(faces) => vec![format!(
             "the source {named} selects {}; face copy copies from one face, such as \
              <brush>:+z",
             faces_text(faces.len())
-        ),
-        Err(refusal) => match refusal.as_problem() {
-            Some(problem) => format!(
+        )],
+        Err(refusal) => match (listed_problems(&refusal), refusal.as_problem()) {
+            (Some(listed), _) => listed,
+            (None, Some(problem)) => vec![format!(
                 "the source {named} selects 0 faces; face copy copies from one face: {problem}"
-            ),
-            None => return Err(refusal),
+            )],
+            (None, None) => return Err(refusal),
         },
     };
-    Err(refused(input, &[problem]))
+    session.problems.extend(problems);
+    Ok(None)
 }
 
 /// The faces the copy writes, in file order: `selected` without the
@@ -198,5 +211,45 @@ fn targets(session: &mut Session<'_>, source: HeldFace, selected: Vec<HeldFace>)
         session.notes.notes.push(note);
     }
     out.sort_by_key(|held| held.face);
+    note_linked_repeats(session, &out, &mut brushes);
     out
+}
+
+/// Note each target that is a linked copy of an earlier one, in another
+/// instance of a link the source is not in: the copy lands once, on the
+/// first in file order, and carries out to the others, as every face edit
+/// in several instances of one link does, so that face takes the first's
+/// copy carried, not a copy of its own across its own edges from the
+/// source.
+fn note_linked_repeats(session: &mut Session<'_>, targets: &[HeldFace], brushes: &mut BrushIndex) {
+    let document = &session.opening.input.maps[0].document;
+    let mut first_of: HashMap<usize, HeldFace> = HashMap::new();
+    let mut notes = Vec::new();
+    for &held in targets {
+        if let Some(first) = first_of.get(&held.face) {
+            notes.push(format!(
+                "{} is the linked copy of {}, an earlier target in another instance; it takes \
+                 that face's copy carried into its instance, not its own copy from the source",
+                session.describe(ObjectId::Face(held.face)),
+                session.describe(ObjectId::Face(first.face)),
+            ));
+            continue;
+        }
+        let Some(place) = session.links.place(held.entity) else {
+            continue;
+        };
+        let brush = session.index.view.brushes[held.brush].source.1;
+        // A link that does not prove copies refuses the run in the carry.
+        let Ok(copies) = session
+            .links
+            .face_counterparts(document, place, brush, held.line)
+        else {
+            continue;
+        };
+        for copy in copies {
+            let face = brushes.held_face(&session.index, &copy).face;
+            first_of.entry(face).or_insert(held);
+        }
+    }
+    session.notes.notes.extend(notes);
 }

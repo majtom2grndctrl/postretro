@@ -38,7 +38,7 @@ impl Rigid {
         self.linear * vector
     }
 
-    fn inverse(&self) -> Self {
+    pub(super) fn inverse(&self) -> Self {
         let linear = self.linear.inverse();
         Self {
             linear,
@@ -47,7 +47,7 @@ impl Rigid {
     }
 
     /// `self` after `first`.
-    fn after(&self, first: &Self) -> Self {
+    pub(super) fn after(&self, first: &Self) -> Self {
         Self {
             linear: self.linear * first.linear,
             translation: self.point(first.translation),

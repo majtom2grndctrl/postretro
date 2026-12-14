@@ -14,7 +14,7 @@ use super::exact_args::{texture_warning, unwritable_texture};
 use super::face::FaceReport;
 use super::face_carry;
 use super::faces::{self, HeldFace};
-use super::{Seams, Session, open, path_and_rest};
+use super::{Seams, Session, open, path_and_rest, refused};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -41,7 +41,13 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
         session.notes.warnings.push(warning);
     }
 
-    let selected = faces::select(&session, &terms, args.all)?;
+    let selected = match faces::select(&session, &terms, args.all) {
+        Ok(selected) => selected,
+        Err(refusal) => {
+            session.problems.extend(selection_problems(refusal)?);
+            return Err(refused(&opening.input, &session.problems));
+        }
+    };
     // A face already holding the exact name is left as it is.
     let (held, changing): (Vec<HeldFace>, Vec<HeldFace>) = selected
         .into_iter()
@@ -138,6 +144,31 @@ impl Retextured {
         }
         out
     }
+}
+
+/// The problems a face selection's refusal names, to report with the
+/// run's others: those it lists ([`listed_problems`]), or its one message.
+/// `Err` gives back a refusal that names no problem, a bad argument, which
+/// fails the run alone.
+pub(super) fn selection_problems(refusal: Refusal) -> Result<Vec<String>, Refusal> {
+    match listed_problems(&refusal).or_else(|| refusal.as_problem().map(|problem| vec![problem])) {
+        Some(problems) => Ok(problems),
+        None => Err(refusal),
+    }
+}
+
+/// The problems `refusal` lists, one a line, when [`super::refused`] wrote
+/// it; `None` for any other refusal.
+pub(super) fn listed_problems(refusal: &Refusal) -> Option<Vec<String>> {
+    let message = refusal.as_problem()?;
+    let listed = message.strip_prefix("refused; nothing written")?;
+    Some(
+        listed
+            .split("\n  ")
+            .filter(|problem| !problem.is_empty())
+            .map(str::to_string)
+            .collect(),
+    )
 }
 
 pub(super) fn faces_text(count: usize) -> String {

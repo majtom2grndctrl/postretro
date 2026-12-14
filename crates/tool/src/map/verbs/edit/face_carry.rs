@@ -26,6 +26,7 @@ use crate::map::view::ObjectId;
 /// linked copy of it. `edit` takes a selected face and its line as read and
 /// returns the line edited, its points unchanged; a face whose line text it
 /// keeps prints that text.
+///
 /// A face the selection reaches in several instances of one link takes the
 /// edit once, in the first in file order, so a relative edit applies once
 /// (research LK-1). Each face the run changes takes the
@@ -85,51 +86,110 @@ pub(super) fn apply(
         }
         let source = Source {
             held,
-            read,
+            placed: Placed {
+                read,
+                centre: centres(&document.entities[held.entity].brushes[at].faces)[held.line],
+            },
             edited: &edited,
-            centre: centres(&document.entities[held.entity].brushes[at].faces)[held.line],
         };
-        for copy in copies {
-            let face = brushes.held_face(&session.index, &copy);
-            carried.insert(face.face);
-            let copy_read = &document.entities[face.entity].brushes[copy.brush].faces[face.line];
-            let result = carry(session, &source, copy.copy.motion, face, copy_read, sizes);
-            if land(session, face, copy_read, result) {
-                landed.push(face);
+        let copies: Vec<CopyFace<'_>> = copies
+            .iter()
+            .map(|copy| {
+                let face = brushes.held_face(&session.index, copy);
+                let faces = &document.entities[face.entity].brushes[copy.brush].faces;
+                CopyFace {
+                    held: face,
+                    placed: Placed {
+                        read: &faces[face.line],
+                        centre: centres(faces)[face.line],
+                    },
+                    motion: copy.copy.motion,
+                }
+            })
+            .collect();
+        let mut synced_from = vec![None; copies.len()];
+        for (at, copy) in copies.iter().enumerate() {
+            carried.insert(copy.held.face);
+            let result = carry(session, &source, &copies, at, &mut synced_from, sizes);
+            if land(session, copy.held, copy.placed.read, result) {
+                landed.push(copy.held);
             }
         }
     }
     landed
 }
 
-/// The face an edit starts from, in the instance that takes it first.
-struct Source<'f> {
-    held: HeldFace,
+/// A face in one instance of a link, as read.
+#[derive(Clone, Copy)]
+struct Placed<'f> {
     read: &'f Face,
-    edited: &'f Face,
-    /// The face's centre as read, the point texture lock holds still.
+    /// Its centre as read, the point texture lock holds still.
     centre: glam::DVec3,
 }
 
-/// The copy `copy_read` of `source`'s face after the edit, `motion` taking
-/// the source's frame into the copy's. The whole edited face goes through
-/// texture lock: axes, offsets and rotation carried, and for Standard
-/// scale; name, Valve scale and trailing fields the source's. A copy that
-/// held the source's face carried, as read, keeps its own text wherever
-/// the edit changed nothing (research LK-6). A copy that held another
-/// alignment takes the whole carried face, and the report says so (LK-2).
+impl Placed<'_> {
+    /// `self` carried by `motion` with texture lock, wrapped by its texture's
+    /// size, as TrenchBroom's sync from this face writes it.
+    fn carried(&self, motion: Rigid, sizes: &TextureSizes) -> Surface {
+        let size = sizes.size(&self.read.surface.texture);
+        uv::transform(self.read, self.centre, &as_motion(motion), size)
+    }
+
+    /// The largest texture coordinate, either axis, at the face's centre:
+    /// the magnitude texture lock computes its offsets at. 0 when the face's
+    /// alignment cannot be read.
+    fn reach(&self) -> f64 {
+        let (Some(axes), Some(scale)) =
+            (uv::texture_axes(self.read), uv::scale(&self.read.surface))
+        else {
+            return 0.0;
+        };
+        axes.iter()
+            .zip(scale)
+            .map(|(&axis, scale)| (self.centre.dot(axis) / f64::from(uv::drawn_scale(scale))).abs())
+            .fold(0.0, f64::max)
+    }
+}
+
+/// The face an edit starts from, in the instance that takes it first.
+struct Source<'f> {
+    held: HeldFace,
+    placed: Placed<'f>,
+    edited: &'f Face,
+}
+
+/// The source face's copy in another instance.
+struct CopyFace<'f> {
+    held: HeldFace,
+    placed: Placed<'f>,
+    /// From the source's instance into this one.
+    motion: Rigid,
+}
+
+fn as_motion(motion: Rigid) -> Motion {
+    Motion {
+        rotation: motion.linear,
+        translation: motion.translation,
+    }
+}
+
+/// Copy `at` of `copies` after the edit to `source`'s face. The whole
+/// edited face goes through texture lock: axes, offsets and rotation
+/// carried, and for Standard scale; name, Valve scale and trailing fields
+/// the source's. A copy in step with the source as read ([`in_step`])
+/// keeps its own text wherever the edit changed nothing (research LK-6). A
+/// copy that held another alignment takes the whole carried face, and the
+/// report says so (LK-2).
 fn carry(
     session: &mut Session<'_>,
     source: &Source<'_>,
-    motion: Rigid,
-    copy: HeldFace,
-    copy_read: &Face,
+    copies: &[CopyFace<'_>],
+    at: usize,
+    synced_from: &mut [Option<bool>],
     sizes: &TextureSizes,
 ) -> Face {
-    let motion = Motion {
-        rotation: motion.linear,
-        translation: motion.translation,
-    };
+    let copy = &copies[at];
+    let motion = as_motion(copy.motion);
     let texture = &source.edited.surface.texture;
     let lookup = sizes.lookup(texture);
     if uv::wraps(&source.edited.surface)
@@ -137,27 +197,60 @@ fn carry(
     {
         session.notes.warn_once(warning);
     }
-    let before = uv::transform(
-        source.read,
-        source.centre,
-        &motion,
-        sizes.size(&source.read.surface.texture),
-    );
-    let after = uv::transform(source.edited, source.centre, &motion, lookup.wrap());
-    if agrees(&copy_read.surface, &before) {
-        return kept_where_unchanged(copy_read, &before, &after);
+    let before = source.placed.carried(copy.motion, sizes);
+    let after = uv::transform(source.edited, source.placed.centre, &motion, lookup.wrap());
+    if agrees(&copy.placed, &source.placed, &before)
+        || in_step(source, copies, at, synced_from, sizes)
+    {
+        return kept_where_unchanged(copy.placed.read, &before, &after);
     }
     let note = format!(
         "{}: this linked copy's alignment differed from {} carried into its frame; it now \
          takes the whole carried face, as TrenchBroom's next sync from that face would leave it",
-        session.describe(ObjectId::Face(copy.face)),
+        session.describe(ObjectId::Face(copy.held.face)),
         session.describe(ObjectId::Face(source.held.face)),
     );
     session.notes.notes.push(note);
-    let mut face = copy_read.clone();
+    let mut face = copy.placed.read.clone();
     face.surface = after;
     face.source.text = None;
     face
+}
+
+/// Whether copy `at` and the source face hold one instance's face carried
+/// into each, as TrenchBroom's sync from that instance leaves them, where
+/// that instance is a copy: the copy itself, or a third. A carry does not
+/// undo itself, so the source's face carried into the copy's frame need not
+/// give back what the copy holds: a Valve 220 rotation field turns by the
+/// angle from `u` to `v` on every carry, and offsets round anew.
+/// `synced_from` memoises, per copy, whether the source holds that copy's
+/// face carried.
+fn in_step(
+    source: &Source<'_>,
+    copies: &[CopyFace<'_>],
+    at: usize,
+    synced_from: &mut [Option<bool>],
+    sizes: &TextureSizes,
+) -> bool {
+    let copy = &copies[at];
+    (0..copies.len()).any(|from| {
+        let other = &copies[from];
+        let back = other.motion.inverse();
+        let source_agrees = *synced_from[from].get_or_insert_with(|| {
+            agrees(
+                &source.placed,
+                &other.placed,
+                &other.placed.carried(back, sizes),
+            )
+        });
+        source_agrees
+            && (from == at
+                || agrees(
+                    &copy.placed,
+                    &other.placed,
+                    &other.placed.carried(copy.motion.after(&back), sizes),
+                ))
+    })
 }
 
 /// `copy` with each field, and the name, the edit changed in the carried
@@ -189,18 +282,27 @@ fn kept_where_unchanged(copy: &Face, before: &Surface, after: &Surface) -> Face 
     face
 }
 
-/// Whether two face lines hold the same alignment within the precision a
-/// face line is written at: the same name, the same fields, words equal and
-/// numbers within one `f32` step of each other. TrenchBroom holds offsets,
-/// rotation and scale in `f32` and writes each as its shortest round-trip
-/// `f32` text, so a step there is the finest difference a saved line shows.
-/// The step is taken at the larger magnitude, and never below its size at
-/// 1: an axis component is a unit-vector coordinate, and the noise a
-/// rotation leaves on one that should be 0 sits far below that. Rotations
-/// compare modulo 360: the carry writes `[0, 360)`, as TrenchBroom's
-/// transform does, and a copy holding `-90` draws as one at `270`.
-fn agrees(a: &Surface, b: &Surface) -> bool {
+/// Whether `held`, as read, holds `carried`, face `from` carried into its
+/// frame, within the precision a face line is written at: the same name,
+/// the same fields, words equal and numbers within one `f32` step of each
+/// other. TrenchBroom holds offsets, rotation and scale in `f32` and writes
+/// each as its shortest round-trip `f32` text, so a step there is the
+/// finest difference a saved line shows. The step is taken at the larger
+/// magnitude, and never below its size at 1: an axis component is a
+/// unit-vector coordinate, and the noise a rotation leaves on one that
+/// should be 0 sits far below that. An offset is the difference of two
+/// texture coordinates, `from`'s centre's and `held`'s, each rounded to
+/// `f32` at its own magnitude, which may far exceed the offset's; it may
+/// sit a step of each off, taken at the larger. Rotations compare modulo
+/// 360: the carry writes `[0, 360)`, as TrenchBroom's transform does, and a
+/// copy holding `-90` draws as one at `270`.
+fn agrees(held: &Placed<'_>, from: &Placed<'_>, carried: &Surface) -> bool {
+    let (a, b) = (&held.read.surface, carried);
     let rotation = uv::rotation_field(a);
+    // A Valve 220 line holds each offset after its axis; a Standard line
+    // starts with them.
+    let offsets = if a.states_axes() { [4, 10] } else { [0, 1] };
+    let reach = held.reach().max(from.reach());
     a.texture == b.texture
         && a.fields.len() == b.fields.len()
         && a.fields
@@ -211,7 +313,13 @@ fn agrees(a: &Surface, b: &Surface) -> bool {
                 (SurfaceField::Number(a), SurfaceField::Number(b)) => {
                     // A rotation near 0 may meet one near 360, so its step is
                     // taken at 360.
-                    let floor = if at == rotation { 360.0 } else { 1.0 };
+                    let (floor, steps) = if at == rotation {
+                        (360.0, 1.0)
+                    } else if offsets.contains(&at) {
+                        (reach.max(1.0), 2.0)
+                    } else {
+                        (1.0, 1.0)
+                    };
                     let step = f64::from(f32::EPSILON) * a.abs().max(b.abs()).max(floor);
                     let difference = if at == rotation {
                         let turn = (a - b).rem_euclid(360.0);
@@ -219,7 +327,7 @@ fn agrees(a: &Surface, b: &Surface) -> bool {
                     } else {
                         (a - b).abs()
                     };
-                    difference <= step
+                    difference <= steps * step
                 }
                 (a, b) => a == b,
             })

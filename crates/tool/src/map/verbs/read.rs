@@ -399,7 +399,8 @@ pub(super) fn refs(args: &Args) -> Result<Output, Refusal> {
     for map in &input.maps {
         let index = Index::build(&map.document);
         keys.extend(query::refs::key_matches(&index, &map.file, name));
-        query::refs::scripts_for(Path::new(&map.file), &index, &mut scripts);
+        query::refs::scripts_for(Path::new(&map.file), &index, &mut scripts)
+            .map_err(|error| Refusal::failure(Some(map.file.clone()), Failure::Refused(error)))?;
     }
     let lines = query::refs::script_matches(&scripts, name);
     if args.json {

@@ -6,17 +6,26 @@
 //! resolver compares a recipe output directly with literals scanned from the
 //! emitted entry script.
 //!
-//! See: context/lib/build_pipeline.md §Distribution packaging
+//! The manifest is strict (`strict.rs`): a table or key it does not hold
+//! refuses by name in every command that reads it.
+//!
+//! See: context/lib/build_pipeline.md §Distribution packaging, §The project marker
 
 use std::collections::HashSet;
 use std::path::Path;
 
 use serde::Deserialize;
 
+mod strict;
+mod trenchbroom;
+
+pub(crate) use trenchbroom::{FaceDefaults, TrenchBroom};
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Manifest {
     pub(crate) package: Package,
     pub(crate) recipes: Vec<Recipe>,
+    pub(crate) trenchbroom: TrenchBroom,
 }
 
 /// Every mod lives directly under this project directory. The manifest names a
@@ -54,16 +63,13 @@ struct RawManifest {
     recipes: Vec<RawRecipe>,
 }
 
-/// `mod` is optional here, and the retired `mod_root` key is read at all, only
-/// so a manifest still carrying `mod_root = "content/<name>"` is told what to
-/// write instead, rather than only that `mod` is missing. Other keys stay
-/// ignored, as they always were.
+/// `mod` is optional here only so a missing one is refused with its own
+/// message rather than serde's.
 #[derive(Debug, Deserialize)]
 struct RawPackage {
     name: String,
     #[serde(rename = "mod")]
     mod_name: Option<String>,
-    mod_root: Option<toml::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,8 +89,16 @@ impl Manifest {
     }
 
     pub(crate) fn parse(contents: &str) -> Result<Self, String> {
-        let raw: RawManifest =
+        let table: toml::Table =
             toml::from_str(contents).map_err(|error| format!("invalid TOML: {error}"))?;
+        // The retired key first, so a manifest carrying it hears what to write
+        // instead rather than that the key is unknown.
+        refuse_retired_mod_root(&table)?;
+        strict::check(&table)?;
+        let trenchbroom = trenchbroom::read(table.get("trenchbroom"))?;
+        let raw: RawManifest = toml::Value::Table(table)
+            .try_into()
+            .map_err(|error| error.to_string().trim_end().to_string())?;
         let mod_name = validate_package(&raw.package)?;
 
         let mut outputs = HashSet::new();
@@ -117,19 +131,28 @@ impl Manifest {
                 mod_name,
             },
             recipes,
+            trenchbroom,
         })
     }
 }
 
-/// The validated mod name.
-fn validate_package(package: &RawPackage) -> Result<String, String> {
-    validate_package_name(&package.name)?;
-    if package.mod_root.is_some() {
+fn refuse_retired_mod_root(table: &toml::Table) -> Result<(), String> {
+    let retired = table
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|package| package.contains_key("mod_root"));
+    if retired {
         return Err(format!(
             "package: `mod_root` was replaced by `mod`, which takes the mod's name \
              rather than its path (for `mod_root = \"{CONTENT_DIR}/dev\"`, write `mod = \"dev\"`)"
         ));
     }
+    Ok(())
+}
+
+/// The validated mod name.
+fn validate_package(package: &RawPackage) -> Result<String, String> {
+    validate_package_name(&package.name)?;
     let mod_name = package.mod_name.clone().ok_or_else(|| {
         format!(
             "package: missing `mod`, the mod's name — one directory directly under \
@@ -209,7 +232,7 @@ fn validate_recipe_path(path: &str, field: &str, label: &str) -> Result<(), Stri
     Ok(())
 }
 
-fn slash_components(path: &str) -> Option<Vec<&str>> {
+pub(super) fn slash_components(path: &str) -> Option<Vec<&str>> {
     if path.starts_with('/') || path.contains('\\') {
         return None;
     }
@@ -326,20 +349,54 @@ mod = "dev"
         }
     }
 
+    /// A value of the wrong type names the key it sits under.
+    #[test]
+    fn a_mistyped_package_name_names_its_key() {
+        let error = Manifest::parse("[package]\nname = 3\nmod = \"dev\"\n").unwrap_err();
+        assert!(error.contains("in `package.name`"), "{error}");
+        assert_eq!(error, error.trim_end());
+    }
+
     #[test]
     fn rejects_a_package_without_a_mod() {
         let error = Manifest::parse("[package]\nname = \"dev\"\n").unwrap_err();
         assert!(error.contains("missing `mod`"), "{error}");
     }
 
-    /// Only the retired key is refused; unrelated `[package]` keys stay ignored,
-    /// as they were before the key was renamed.
+    /// The manifest is strict: a key it does not hold refuses by name, so a
+    /// misspelling never falls back to a default without a word. A manifest
+    /// holding only known keys reads as before.
     #[test]
-    fn ignores_unrelated_package_keys() {
-        let manifest =
+    fn refuses_an_unknown_package_key_and_reads_known_keys_as_before() {
+        let error =
             Manifest::parse("[package]\nname = \"dev\"\nmod = \"dev\"\nversion = \"1.0\"\n")
-                .expect("an unrelated key is ignored");
+                .unwrap_err();
+        assert!(
+            error.contains("unknown key `version` in `[package]`"),
+            "{error}"
+        );
+        let manifest = Manifest::parse(&format!(
+            "{DEV_MANIFEST}[[recipes]]\noutput = \"maps/a.prl\"\nsource = \"a.map\"\nargs = []\n\
+             [trenchbroom]\ngame = \"Dev\"\n"
+        ))
+        .expect("known keys read");
         assert_eq!(manifest.package.mod_name, "dev");
+        assert_eq!(manifest.recipes[0].source.as_deref(), Some("a.map"));
+        assert_eq!(manifest.trenchbroom.game, "Dev");
+    }
+
+    /// The retired key keeps its migration message rather than reading as an
+    /// unknown key.
+    #[test]
+    fn the_retired_key_check_runs_before_strictness() {
+        let error =
+            Manifest::parse("[package]\nname = \"dev\"\nmod_root = \"content/dev\"\nversoin = 1\n")
+                .unwrap_err();
+        assert!(
+            error.contains("`mod_root` was replaced by `mod`"),
+            "{error}"
+        );
+        assert!(error.contains("mod = \"dev\""), "{error}");
     }
 
     #[test]
@@ -478,7 +535,7 @@ args = ["--lightmap-density", "0.02"]
             rejected: Vec<String>,
         }
         let cases: Cases = toml::from_str(include_str!(
-            "../../postretro/src/startup/app_name_cases.toml"
+            "../../../postretro/src/startup/app_name_cases.toml"
         ))
         .expect("the shared app-name case table parses");
         assert!(!cases.accepted.is_empty() && !cases.rejected.is_empty());

@@ -129,6 +129,15 @@ impl Project {
         Self::open(&manifest_path)
     }
 
+    /// The project holding `start`, or `None` when no parent holds a marker.
+    /// A marker that is found but does not read is an error, never `None`:
+    /// a caller that skips a missing project must not skip a broken one.
+    pub(crate) fn discover_if_any(start: &Path) -> Result<Option<Self>, String> {
+        find_marker(start, |path| path.is_file())
+            .map(|manifest_path| Self::open(&manifest_path))
+            .transpose()
+    }
+
     /// Open a project from an explicit marker path; its parent is the root.
     pub(crate) fn open(manifest_path: &Path) -> Result<Self, String> {
         let manifest = Manifest::read(manifest_path)?;
@@ -176,7 +185,7 @@ impl Project {
     /// declared mod name rather than renaming to a fixed `content/base`, so the
     /// engine's own bare-launch default (`content/dev`) matches what a payload
     /// of this project ships. The manifest names only the mod and the tool
-    /// places it under `content/` (`manifest.rs`), so the runtime's `baked/`
+    /// places it under `content/` (`manifest/mod.rs`), so the runtime's `baked/`
     /// grandparent derivation (`build_pipeline.md` §Baked texture mips) holds
     /// for whatever it names.
     pub(crate) fn mod_root_rel(&self) -> &str {

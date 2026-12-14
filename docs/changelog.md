@@ -3,6 +3,42 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Upgrading
+
+1. **Set TrenchBroom up with the new command.** If you added classes to a
+   copy of `postretro.fgd`, first move them into an FGD of your own and list
+   it under `[trenchbroom] definitions` in `postretro.toml`. Then, from your
+   project root, run `bin/postretro trenchbroom install` (from your own
+   repository, the install's `bin/postretro`), and restart TrenchBroom. If
+   you installed the game by hand, the command refuses the hand-made folder:
+   run it again with `--force`, which replaces `GameConfig.cfg`,
+   `postretro.fgd` and `assets/` and keeps your compilation and engine
+   profiles there. Your maps keep opening: the game is still named
+   `Postretro` unless you name it.
+   See "Setting Up TrenchBroom" in `docs/level_design.md`.
+2. **Remove any key `postretro.toml` refuses.** The manifest now refuses a
+   table or key it does not know, where it ignored one before, naming it and
+   the key it is closest to. Fix the spelling, or remove the key.
+
+### Added
+
+- `postretro trenchbroom install` sets TrenchBroom up for the project it runs
+  in, on macOS, Windows and Linux: the game, with your mod as its search path
+  and your own FGDs' classes beside Postretro's, and its game path. Run it
+  again after a newer SDK or a `postretro.toml` change. See "Setting Up
+  TrenchBroom" in `docs/level_design.md`.
+- `postretro.toml` takes a `[trenchbroom]` table: the game's name, your own
+  FGDs, and the scale, offset and rotation a new brush face takes.
+
+### Changed
+
+- `postretro.toml` refuses an unknown table or key, naming it and its closest
+  match, in every command that reads it. `postretro map refs` refuses a
+  project whose `postretro.toml` does not read, where it skipped the project's
+  scripts before.
+
 ## 0.3.0 — 2026-12-12
 
 ### Upgrading

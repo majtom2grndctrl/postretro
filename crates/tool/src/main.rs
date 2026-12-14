@@ -12,6 +12,7 @@ use std::ffi::OsString;
 mod binaries;
 mod camera_route;
 mod dist;
+mod editor_process;
 mod engine_trees;
 mod flag;
 mod manifest;
@@ -25,6 +26,7 @@ mod project;
 mod run;
 mod script_types;
 mod sdk_dist;
+mod trenchbroom;
 
 fn main() {
     let code = match try_main() {
@@ -62,6 +64,7 @@ fn try_main() -> Result<i32, String> {
         "prl-sections" => prl_sections::run(rest),
         "generate-camera-route" => camera_route::run(rest),
         "map" => map::run(rest),
+        "trenchbroom" => trenchbroom::run(rest),
         "measure-memory" => measure_memory::run(rest),
         _ => Err(format!(
             "unknown command `{}`\n\nRun `postretro --help` for usage.",
@@ -101,6 +104,8 @@ USAGE:
                 [--walk far-point|random] [--speed <m/s>] [--turn-cap <deg/s>]
                 -o|--out <out-file>
   postretro map <command> <file.map> [args...]
+  postretro trenchbroom install [--project <dir> | --manifest <path>]
+                [--install-root <dir>] [--trenchbroom-dir <dir>] [--force] [--dry-run]
   postretro measure-memory <map.prl> [--route <poses> | --route-steps <n>]
                 [--out <dir>] [--sample-every <s>] [--install-root <dir>]
                 [--project <dir> | --manifest <path>] [--engine <path>]
@@ -146,6 +151,11 @@ COMMANDS:
                        `postretro map --help` gives each command's usage;
                        `postretro map --agent-guide` prints the guide for
                        agents and scripts.
+  trenchbroom install  Set up TrenchBroom for this project: its game, from the
+                       SDK's and the project's [trenchbroom] settings in
+                       postretro.toml, and the game path. Run it again
+                       after an SDK update or a postretro.toml change.
+                       `postretro trenchbroom --help` gives its options.
   measure-memory       Measure what uses GPU and host memory on a map, with no
                        one watching: checks the content, the install, the
                        engine, python3 and the first-launch panel before

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use super::exact_args::{texture_warning, unwritable_texture};
+use super::face::FaceReport;
 use super::face_carry;
 use super::faces::{self, HeldFace};
 use super::{Seams, Session, open, path_and_rest};
@@ -48,7 +49,7 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
     // Inside a linked instance, the renamed face carries into every copy:
     // its name changes there too, and a copy that held another alignment
     // takes the carried face whole.
-    let landed = face_carry::apply(&mut session, &changing, &sizes, |face| {
+    let landed = face_carry::apply(&mut session, &changing, &sizes, |_, face| {
         let mut renamed = face.clone();
         renamed.set_texture(&texture);
         Ok(renamed)
@@ -65,7 +66,7 @@ pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusa
             if held.len() == 1 { "it is" } else { "they are" },
         ));
     }
-    session.retextured = Some(retextured);
+    session.face_report = Some(FaceReport::Retextured(retextured));
     session.finish(seams)
 }
 

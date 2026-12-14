@@ -1,17 +1,18 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, the face verbs
-//! `retexture` and `rename-texture`, and the geometry verbs `brush`,
-//! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape
-//! them. Each opens one map and reads the project manifest above it,
-//! resolves its selection once against the file as read, runs its
-//! operations as one transaction, reports every object it changed, and
-//! writes atomically unless `--dry-run`. `rename-texture` alone runs over
-//! many maps, each its own transaction, saved as one batch.
+//! `retexture`, `rename-texture`, `face set` and `face align`, and the
+//! geometry verbs `brush`, `push`, `clip`, `carve`, `intersect`, which make
+//! brushes and reshape them. Each opens one map and reads the project
+//! manifest above it, resolves its selection once against the file as read,
+//! runs its operations as one transaction, reports every object it changed,
+//! and writes atomically unless `--dry-run`. `rename-texture` alone runs
+//! over many maps, each its own transaction, saved as one batch.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod add;
 mod brush;
 mod exact_args;
+mod face;
 mod face_carry;
 #[cfg(test)]
 mod face_carry_tests;
@@ -64,6 +65,7 @@ use crate::map::output::{Failure, Output};
 use crate::map::save::{self, Opened};
 use crate::map::view::ObjectId;
 
+pub(in crate::map::verbs) use face::COMMANDS as FACE_COMMANDS;
 use session::check_lock;
 pub(crate) use session::record_write;
 pub(super) use session::{Common, Notes, Session};
@@ -77,6 +79,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "move",
     "retexture",
     "rename-texture",
+    "face",
     "brush",
     "push",
     "clip",
@@ -110,9 +113,8 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "retexture" | "rename-texture" | "brush" | "push" | "clip" | "carve" | "intersect" => {
-            &["--dry-run", "--force-lock"]
-        }
+        "retexture" | "rename-texture" | "face" | "brush" | "push" | "clip" | "carve"
+        | "intersect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -153,6 +155,7 @@ pub(in crate::map::verbs) fn execute(
         "move" => moves::move_(args, seams),
         "retexture" => retexture::retexture(args, seams),
         "rename-texture" => rename_texture::rename_texture(args, seams),
+        "face" => face::face(args, seams),
         "brush" => brush::brush(args, seams),
         "push" => reshape::push::push(args, seams),
         "clip" => reshape::cut::clip(args, seams),

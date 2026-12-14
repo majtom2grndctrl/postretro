@@ -68,6 +68,11 @@ USAGE:
       [--resolve <note>] [--force-lock] [--json]
   postretro map rename-texture <old> <new> <file.map or directory>…
       [--dry-run] [--force-lock] [--json]
+  postretro map face set <file.map> <term>… <field>=<value>… [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+      (field: offset u,v, scale u,v or rotation degrees; ops =, += and *=)
+  postretro map face align <file.map> <term>… (reset | fit [u,v]) [--all]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
   postretro map brush <shape> <file.map> <box or points> --texture <name>
       [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]
       [--dry-run] [--resolve <note>] [--force-lock] [--json]
@@ -127,6 +132,10 @@ nothing):
   rename-texture  rename a texture in every map under the paths, names
                   compared case aside; every map is planned first, and a
                   refusal in any writes none
+  face      face set: set the offset, scale or rotation of every selected
+            face, a Valve 220 rotation turning its axes; face align reset:
+            a new face's alignment; face align fit: scale the texture to
+            repeat u,v times across each face
   brush     make a box, convex hull, ramp, stairs, cylinder or room of
             brushes from typed corners, exactly
   push      move brush faces along their normals, by a distance or --by x,y,z

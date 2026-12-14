@@ -95,6 +95,31 @@ nothing, and the run notes that. A brush that is not a closed convex\n\
 solid, read exactly, refuses. The old and new shapes, and a brush cutter,\n\
 pass the lock test.";
 
+/// What `face set` and `face align` select and how each edit lands.
+const FACE_SELECTION: &str = "\
+A face descriptor, or kind:face with other terms, selects faces; a brush,
+brush entity, group or layer stands for every face it holds. Each face
+changes once however many selected objects reach it. A field whose value
+does not change keeps its text, and a face whose every field keeps its
+value keeps its line. region:<name> refuses: in:<name> selects the faces of
+what lies in the region. A face in a TrenchBroom linked group changes in
+every instance, turned and mirrored ones included, carried by texture
+lock; a copy whose alignment differed takes the carried face whole and is
+noted. A link whose instances are not proved copies refuses, naming it. A
+changed face whose brush, or a linked copy's, lies in a locked region
+refuses. The report counts the faces changed and how many took each
+field: axes, offset, rotation, scale.";
+
+const FACE: &str = "\
+Edit the alignment of faces. face set changes their offset, scale and
+rotation fields; face align resets them to a new face's alignment or fits
+the texture across them. Run `postretro map face set --help` or
+`postretro map face align --help` for each.
+
+USAGE:
+  postretro map face set <map> <term>… <field>=<value>… [options]
+  postretro map face align <map> <term>… (reset | fit [u,v]) [options]";
+
 /// The help text for one edit verb, or `None` for a read verb.
 fn edit_verb(name: &str) -> Option<String> {
     let (usage, about, extra) = match name {
@@ -201,6 +226,44 @@ fn edit_verb(name: &str) -> Option<String> {
              linked copy's, lies in a locked region refuses.",
             "",
         ),
+        "face set" => (
+            "postretro map face set <map> <term>… <field>=<value>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Set alignment fields on every selected face: words field=value after\n\
+             the selection, each one shell word. offset and scale take u,v, or one\n\
+             number for both axes; rotation takes degrees. field=value writes the\n\
+             value; field+=n and field*=n add to or scale the value the face holds.\n\
+             They apply in order, each seeing the last, at the float precision\n\
+             TrenchBroom keeps. A rotation lands in [0, 360). On a Valve 220 face it\n\
+             turns the texture axes about the texture's normal, from the rotation\n\
+             the face holds to the new one, so the texture turns with it, as\n\
+             TrenchBroom's rotate does; rotation=<held> turns nothing. On a Standard\n\
+             face it sets the field. A scale of 0, typed or as a *= factor, is a bad\n\
+             argument (exit 2): TrenchBroom draws it as 1. A scale the map holds at 0\n\
+             reads as 1 where += or *= reads it; an edit that leaves a scale of 0\n\
+             refuses.",
+            "",
+        ),
+        "face align" => (
+            "postretro map face align <map> <term>… (reset | fit [u,v]) [--all]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Realign every selected face. reset gives each face the alignment a new\n\
+             face of its texture takes: the scale most of the map's faces of that\n\
+             texture hold (names case aside, counted in the map as read), else the\n\
+             [trenchbroom.face_defaults] scale of the postretro.toml above the map,\n\
+             else 1 1; offset and rotation from that table, else 0; and on a Valve\n\
+             220 face, axes from the face's normal as TrenchBroom gives a new face.\n\
+             The report names each field's source under new faces.\n\
+             \n\
+             fit scales each face so its texture repeats u times along the texture's\n\
+             u axis and v times along its v axis (default 1,1): the face's extent\n\
+             along the axis over the texture's size times the count, keeping the\n\
+             sign of the scale. No other field changes. It sizes a texture as diff\n\
+             does, from textures/ in the map's content root; a texture not found\n\
+             there, or whose PNG cannot be read, refuses, naming it or the file. A\n\
+             count of 0 or below is a bad argument (exit 2).",
+            "",
+        ),
         "push" => (
             "postretro map push <map> <face term>… (<distance> | --by x,y,z) [--all]\n      \
              [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]",
@@ -283,8 +346,16 @@ fn edit_verb(name: &str) -> Option<String> {
         ),
         _ => return None,
     };
+    let about = if name.starts_with("face ") {
+        format!("{about}\n\n{FACE_SELECTION}")
+    } else {
+        about.to_string()
+    };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
-    if matches!(name, "retexture" | "push" | "clip" | "carve" | "intersect") {
+    if matches!(
+        name,
+        "retexture" | "face set" | "face align" | "push" | "clip" | "carve" | "intersect"
+    ) {
         // These verbs take no --with-refs: they rename nothing, and what they
         // remove is brushes, which no key references.
         let (head, tail) = EDIT_OPTIONS
@@ -511,6 +582,9 @@ pub(crate) fn verb(name: &str) -> String {
     }
     if name == "brush" {
         return format!("{BRUSH}\n\n{EDIT_AFTER}");
+    }
+    if name == "face" {
+        return FACE.to_string();
     }
     let (usage, about, takes_selection) = match name {
         "ls" => (

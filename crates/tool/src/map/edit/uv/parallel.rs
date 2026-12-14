@@ -71,9 +71,6 @@ fn apply_rotation(axes: [DVec3; 2], normal: DVec3, radians: f64) -> [DVec3; 2] {
 /// in degrees counter-clockwise about the texture normal. The difference is
 /// taken in `f32`, as TrenchBroom holds the field, and a zero difference
 /// leaves the axes untouched.
-// First caller outside tests: `face set rotation`, a later task of
-// E26--map-cli-face-edits.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn set_rotation(axes: [DVec3; 2], old: f32, new: f32) -> [DVec3; 2] {
     let delta = new - old;
     if delta == 0.0 {

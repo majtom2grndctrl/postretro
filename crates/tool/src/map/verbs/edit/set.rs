@@ -20,9 +20,9 @@ use crate::map::verbs::args::Args;
 use crate::map::verbs::{Refusal, usage};
 use crate::map::view::ObjectId;
 
-/// How an assignment changes a key.
+/// How an assignment changes a key, or `face set` a face field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Op {
+pub(super) enum Op {
     Set,
     Scale,
     Add,
@@ -41,7 +41,7 @@ impl Op {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Assignment {
     pub(super) key: String,
-    op: Op,
+    pub(super) op: Op,
     pub(super) value: String,
 }
 
@@ -51,7 +51,7 @@ impl Assignment {
         self.op == Op::Set
     }
 
-    fn typed(&self) -> String {
+    pub(super) fn typed(&self) -> String {
         format!("{}{}{}", self.key, self.op.sign(), self.value)
     }
 }

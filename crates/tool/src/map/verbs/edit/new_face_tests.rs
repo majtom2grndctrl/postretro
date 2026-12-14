@@ -15,7 +15,7 @@ use crate::map::test_maps::{map, parse, plain, worldspawn};
 
 /// A box whose faces all take `texture` at `scale`, in Valve 220, from
 /// `min` to `min + 64` on each axis.
-fn faces_at(texture: &str, scale: &str, min: f64) -> String {
+pub(super) fn faces_at(texture: &str, scale: &str, min: f64) -> String {
     plain([min; 3], [min + 64.0; 3])
         .replace(" wall ", &format!(" {texture} "))
         .replace("] 0 1 1", &format!("] 0 {scale}"))
@@ -23,7 +23,7 @@ fn faces_at(texture: &str, scale: &str, min: f64) -> String {
 
 /// Make the bench's folder a project whose manifest ends with `table`;
 /// the manifest's path as the walk from the map finds it.
-fn project(bench: &Bench, table: &str) -> PathBuf {
+pub(super) fn project(bench: &Bench, table: &str) -> PathBuf {
     let manifest = bench.folder().join("postretro.toml");
     std::fs::write(
         &manifest,
@@ -158,6 +158,8 @@ const EVERY_EDIT_VERB: &[(&str, &[&str])] = &[
         "brush",
         &["box", "0,0,128..64,64,192", "--texture", "stone/a"],
     ),
+    ("face", &["set", "brush[0,0,0..64,64,64]", "scale=2,2"]),
+    ("face", &["align", "brush[0,0,0..64,64,64]", "reset"]),
     ("push", &["brush[0,0,0..64,64,64]:+z", "8"]),
     ("clip", &["brush[0,0,0..64,64,64]", "z=32"]),
     ("carve", &["brush[0,0,0..64,64,64]", "0,0,0..8,8,8"]),
@@ -169,6 +171,7 @@ fn run_verb(bench: &Bench, verb: &str, rest: &[&str]) -> Output {
     rest.push("--json");
     match verb {
         "brush" => bench.run_brush(rest[0], &rest[1..]),
+        "face" => bench.run_face(rest[0], &rest[1..]),
         _ => bench.run(verb, &rest),
     }
 }

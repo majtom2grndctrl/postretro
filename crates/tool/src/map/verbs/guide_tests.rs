@@ -519,10 +519,11 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
             "map --help lists `{verb}`: {}",
             help.stdout
         );
-        // `brush` names its shape before the map; `rename-texture` its two
-        // names before maps or directories.
+        // `brush` names its shape before the map, `face` its command;
+        // `rename-texture` its two names before maps or directories.
         let (before, map) = match verb {
             "brush" => ("<shape> ", "<file.map>"),
+            "face" => ("set ", "<file.map>"),
             "rename-texture" => ("<old> <new> ", "<file.map or directory>…"),
             _ => ("", "<file.map>"),
         };
@@ -536,6 +537,26 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
         assert!(
             own.stdout.contains("USAGE:"),
             "{verb} --help: {}",
+            own.stdout
+        );
+    }
+    // Each `face` command has its usage line and its own help.
+    for command in super::edit::FACE_COMMANDS {
+        assert!(
+            help.stdout
+                .contains(&format!("postretro map face {command} <file.map>")),
+            "map --help gives `face {command}` a usage line"
+        );
+        let own = run(&[
+            "face".to_string(),
+            command.to_string(),
+            "--help".to_string(),
+        ]);
+        assert_eq!(own.code, 0, "face {command} --help");
+        assert!(
+            own.stdout
+                .contains(&format!("USAGE:\n  postretro map face {command} <map>")),
+            "face {command} --help: {}",
             own.stdout
         );
     }

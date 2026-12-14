@@ -194,9 +194,6 @@ pub(crate) fn to_radians64(degrees: f64) -> f64 {
     degrees * PI / 180.0
 }
 
-// Used by `parallel::set_rotation`, whose first caller outside tests is a
-// later task.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn to_radians32(degrees: f32) -> f32 {
     degrees * (PI as f32) / 180.0
 }

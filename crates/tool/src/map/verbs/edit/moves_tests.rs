@@ -74,7 +74,7 @@ fn refuses(bench: &Bench, args: &[&str], says: &[&str]) {
 
 /// The map's text in Standard format: the header says so and every face
 /// carries offsets, rotation and scale in place of Valve axes.
-fn standard(valve: &str) -> String {
+pub(super) fn standard(valve: &str) -> String {
     valve
         .replace("// Format: Valve", "// Format: Standard")
         .lines()

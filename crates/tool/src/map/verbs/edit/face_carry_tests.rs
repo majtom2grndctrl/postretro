@@ -1,8 +1,9 @@
 //! Face edits carried into linked groups, as a caller sees them: the edit
 //! lands in every instance with its texture projected as the edited face's,
 //! the instances stay copies, and the report counts and flags each copy.
-//! `retexture` drives each case; `face set` and `face align` join the
-//! cases of [`face_edits_carry_into_turned_and_mirrored_instances`].
+//! `retexture` drives most cases; `face set` and `face align` join the
+//! cases of [`face_edits_carry_into_turned_and_mirrored_instances`] and the
+//! relative and whole-face carries.
 //!
 //! See: context/lib/testing_guide.md
 
@@ -112,7 +113,7 @@ fn rooms() -> String {
 /// `text` as the map of a mod whose `textures/` holds `textures`, 64 texels
 /// square, so `diff`'s texture rule sizes them. The folder lives as long as
 /// the bench.
-fn in_mod(text: &str, textures: &[&str]) -> (tempfile::TempDir, Bench) {
+pub(super) fn in_mod(text: &str, textures: &[&str]) -> (tempfile::TempDir, Bench) {
     let root = tempfile::tempdir().expect("a temp dir");
     for texture in textures {
         write_png(&root.path().join(format!("textures/{texture}.png")), 64, 64);
@@ -270,12 +271,16 @@ fn assert_projection_carried(
     }
 }
 
-/// One face verb's run on [`SOURCE_FACE`], and the texture the face holds
-/// after it.
+/// One face verb's run on [`SOURCE_FACE`], the texture the face holds after
+/// it, and the offsets every instance's face holds where the run writes
+/// them exactly. A Valve 220 rotation turns the axes by an `f32` angle a
+/// hair off a quarter, so the copies' offsets land a hair off too, and only
+/// the projection is checked.
 struct Case {
     verb: &'static str,
     run: fn(&Bench) -> Output,
     texture: &'static str,
+    offsets: Option<[f64; 2]>,
 }
 
 /// Linked groups 1: an edit to one face of the source instance lands in
@@ -284,13 +289,47 @@ struct Case {
 /// edited face, modulo texture size, and the instances still prove copies.
 #[test]
 fn face_edits_carry_into_turned_and_mirrored_instances() {
-    // `face set` and `face align` join here as they land.
-    let cases = [Case {
-        verb: "retexture",
-        run: |bench| bench.run("retexture", &[SOURCE_FACE, "stone/b", "--json"]),
-        texture: "stone/b",
-    }];
-    for Case { verb, run, texture } in cases {
+    let cases = [
+        Case {
+            verb: "retexture",
+            run: |bench| bench.run("retexture", &[SOURCE_FACE, "stone/b", "--json"]),
+            texture: "stone/b",
+            offsets: Some([8.5, 4.0]),
+        },
+        Case {
+            verb: "face set offset scale",
+            run: |bench| {
+                bench.run_face("set", &[SOURCE_FACE, "offset+=16,0", "scale=2,1", "--json"])
+            },
+            texture: "stone/mark",
+            offsets: Some([24.5, 4.0]),
+        },
+        Case {
+            verb: "face set rotation",
+            run: |bench| bench.run_face("set", &[SOURCE_FACE, "rotation+=90", "--json"]),
+            texture: "stone/mark",
+            offsets: None,
+        },
+        Case {
+            verb: "face align reset",
+            run: |bench| bench.run_face("align", &[SOURCE_FACE, "reset", "--json"]),
+            texture: "stone/mark",
+            offsets: Some([0.0, 0.0]),
+        },
+        Case {
+            verb: "face align fit",
+            run: |bench| bench.run_face("align", &[SOURCE_FACE, "fit", "2,1", "--json"]),
+            texture: "stone/mark",
+            offsets: Some([8.5, 4.0]),
+        },
+    ];
+    for Case {
+        verb,
+        run,
+        texture,
+        offsets: written,
+    } in cases
+    {
         let (_root, bench) = in_mod(&rooms(), &TEXTURES);
         let output = run(&bench);
         ok(&output);
@@ -300,8 +339,11 @@ fn face_edits_carry_into_turned_and_mirrored_instances() {
         assert_projection_carried(&after, texture, IN_MIRRORED, mirrored);
         // The offsets the carry writes, by hand: the turned copy's axes are
         // the source's turned, and the face centre's texel stays.
-        assert_eq!(offsets(&after, IN_TURNED), [8.5, 4.0], "{verb}");
-        assert_eq!(offsets(&after, IN_MIRRORED), [8.5, 4.0], "{verb}");
+        if let Some(written) = written {
+            for at in [SOURCE, IN_TURNED, IN_MIRRORED] {
+                assert_eq!(offsets(&after, at), written, "{verb}");
+            }
+        }
         // Each copy held TrenchBroom's default alignment, not the source's
         // carried, so it takes the whole carried face and the report says
         // so.
@@ -360,6 +402,28 @@ fn relative_face_op_applies_once_across_instances() {
         assert!(!copy.contains("0,0,0..64,32,16"), "{note}");
     }
     assert_projection_carried(&after, "stone/b", IN_TURNED, turned);
+
+    // `face set offset+=16,0` on the marked face of the same two instances:
+    // the source shifts by 16 once, and every instance takes its result.
+    let (_root, bench) = in_mod(&before, &TEXTURES);
+    let output = bench.run_face(
+        "set",
+        &[
+            "kind:face",
+            "texture:stone/mark",
+            "bounds:-8,-8,-8..520,72,24",
+            "--all",
+            "offset+=16,0",
+            "--json",
+        ],
+    );
+    ok(&output);
+    assert_eq!(json(&output)["realigned"]["faces"], 3, "{}", output.stdout);
+    let after = bench.text();
+    for at in [SOURCE, IN_TURNED, IN_MIRRORED] {
+        assert_eq!(offsets(&after, at), [24.5, 4.0], "{at:?}");
+    }
+    assert_projection_carried(&after, "stone/mark", IN_TURNED, turned);
 }
 
 /// The face line in `text` starting with `points` and naming `texture`.
@@ -426,6 +490,33 @@ fn carry_replaces_a_differing_copy_and_flags_it() {
     assert_eq!(flagged.len(), 1, "{flagged:?}");
     assert!(flagged[0].contains(MIRRORED_FACE), "{flagged:?}");
     assert!(proves(&after));
+
+    // `face set scale=2,2` where the turned copy's rotation field differed
+    // from the carried source's, its axes the same: that copy takes the
+    // whole carried face and is flagged; the agreeing mirrored copy changes
+    // only in its scales.
+    let turned_line = line_starting(&after, "( 480 0 0 )", "stone/b");
+    let mut words: Vec<&str> = turned_line.split(' ').collect();
+    words[28] = "90";
+    bench.replace(&after.replace(&turned_line, &words.join(" ")));
+    let mirrored_line = line_starting(&after, "( -512 32 16 )", "stone/b");
+    let output = bench.run_face("set", &[SOURCE_FACE, "scale=2,2", "--json"]);
+    ok(&output);
+    let scaled = bench.text();
+    let mut words: Vec<&str> = mirrored_line.split(' ').collect();
+    assert_eq!(words[29..], ["0.5", "2"], "{mirrored_line}");
+    words.splice(29.., ["2", "2"]);
+    assert!(scaled.contains(&words.join(" ")), "{scaled}");
+    let flagged = notes(&output);
+    assert_eq!(flagged.len(), 1, "{flagged:?}");
+    assert!(flagged[0].contains(TURNED_FACE), "{flagged:?}");
+    let turned_now = line_starting(&scaled, "( 480 0 0 )", "stone/b");
+    assert_eq!(
+        turned_now.split(' ').nth(28),
+        turned_line.split(' ').nth(28)
+    );
+    assert_projection_carried(&scaled, "stone/b", IN_TURNED, turned);
+    assert!(proves(&scaled));
 }
 
 /// Linked groups 6: a face edit in a link whose instances are not proved

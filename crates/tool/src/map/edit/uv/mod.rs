@@ -4,7 +4,8 @@
 //! `transform`). Valve 220 faces carry their axes ([`parallel`]); Standard
 //! faces recompute rotation, scale and offsets against a base pair
 //! (`paraxial`). Translation, linked copies and rotation all come through
-//! [`transform`].
+//! [`transform`]. The face verbs read a line's alignment as an
+//! [`Alignment`] and write one back through [`realigned`].
 //!
 //! TrenchBroom holds offsets, rotation and scales in `f32`; this module
 //! computes them the same way, since the written text depends on it, and
@@ -61,16 +62,23 @@ impl Attributes {
     }
 }
 
-/// `computeUVCoords`: `point` along each axis divided by its scale, a scale
-/// within 0.001 of zero read as 1 (`safeScaleAxis`), in `f32`.
+/// A scale as TrenchBroom draws it (`safeScale`): one within 0.001 of zero
+/// reads as 1.
+pub(crate) fn drawn_scale(scale: f32) -> f32 {
+    if f64::from(scale).abs() <= 0.001 {
+        1.0
+    } else {
+        scale
+    }
+}
+
+/// `computeUVCoords`: `point` along each axis divided by its scale as drawn
+/// ([`drawn_scale`]), in `f32`.
 fn uv_coords(axes: [DVec3; 2], point: DVec3, scale: [f32; 2]) -> [f32; 2] {
-    let safe = |scale: f32| {
-        let scale = f64::from(scale);
-        if scale.abs() <= 0.001 { 1.0 } else { scale }
-    };
+    let drawn = |scale: f32| f64::from(drawn_scale(scale));
     [
-        vm::dot(point, axes[0] / safe(scale[0])) as f32,
-        vm::dot(point, axes[1] / safe(scale[1])) as f32,
+        vm::dot(point, axes[0] / drawn(scale[0])) as f32,
+        vm::dot(point, axes[1] / drawn(scale[1])) as f32,
     ]
 }
 
@@ -102,14 +110,15 @@ fn number(fields: &[SurfaceField], at: usize) -> Option<f64> {
 
 /// A face line's alignment: its attributes, and its axes when it states
 /// them (Valve 220).
-struct Alignment {
-    attributes: Attributes,
-    axes: Option<[DVec3; 2]>,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Alignment {
+    pub(crate) attributes: Attributes,
+    pub(crate) axes: Option<[DVec3; 2]>,
 }
 
 impl Alignment {
     /// `None` when a field TrenchBroom reads is not a number.
-    fn read(surface: &Surface) -> Option<Self> {
+    pub(crate) fn read(surface: &Surface) -> Option<Self> {
         let fields = &surface.fields;
         let f32_at = |at: usize| number(fields, at).map(|value| value as f32);
         let attributes = |offset: [usize; 2], rotation: usize| -> Option<Attributes> {
@@ -166,6 +175,70 @@ impl Alignment {
                 put(STANDARD_ROTATION + 1, from_f32(attributes.scale[0]));
                 put(STANDARD_ROTATION + 2, from_f32(attributes.scale[1]));
             }
+        }
+    }
+}
+
+/// `face` with every alignment field `alignment` holds written into its
+/// line: offsets, rotation and scales, and a Valve 220 face's axes. A field
+/// whose value does not change, as TrenchBroom holds it (`f32` for offsets,
+/// rotation and scales, `f64` for axes), keeps its text, and a line whose
+/// every field keeps its value keeps its text whole. The points, the name
+/// and any trailing fields stay.
+pub(crate) fn realigned(face: &Face, alignment: &Alignment) -> Face {
+    let attributes = alignment.attributes;
+    let mut wanted: Vec<(usize, f64)> = Vec::new();
+    let (offsets, rotation) = match alignment.axes {
+        Some(axes) => {
+            for (at, axis) in [(VALVE_U, axes[0]), (VALVE_V, axes[1])] {
+                wanted.extend([(at, axis.x), (at + 1, axis.y), (at + 2, axis.z)]);
+            }
+            ([VALVE_U + 3, VALVE_V + 3], VALVE_ROTATION)
+        }
+        None => ([0, 1], STANDARD_ROTATION),
+    };
+    let held_in_f32 = [
+        (offsets[0], attributes.offset[0]),
+        (offsets[1], attributes.offset[1]),
+        (rotation, attributes.rotation),
+        (rotation + 1, attributes.scale[0]),
+        (rotation + 2, attributes.scale[1]),
+    ];
+    let mut edited = face.clone();
+    let mut changed = false;
+    let mut put = |at: usize, value: f64, same: bool| {
+        if let Some(slot) = edited.surface.fields.get_mut(at)
+            && !same
+        {
+            *slot = SurfaceField::Number(value);
+            changed = true;
+        }
+    };
+    let fields = &face.surface.fields;
+    for (at, value) in wanted {
+        put(at, value, number(fields, at) == Some(value));
+    }
+    for (at, value) in held_in_f32 {
+        let same = number(fields, at).map(|held| held as f32) == Some(value);
+        put(at, from_f32(value), same);
+    }
+    if changed {
+        edited.source.text = None;
+    }
+    edited
+}
+
+/// The axes a face's texture lies along, unit length as TrenchBroom
+/// projects them: a Valve 220 face's own, normalised; a Standard face's
+/// base pair for its normal, turned by its rotation. `None` for a face with
+/// no plane or a field that is not a number.
+pub(crate) fn texture_axes(face: &Face) -> Option<[DVec3; 2]> {
+    let alignment = Alignment::read(&face.surface)?;
+    match alignment.axes {
+        Some(axes) => Some(axes.map(vm::normalize)),
+        None => {
+            let plane = vm::Plane::from_points(&face.points)?;
+            Some(paraxial::Paraxial::new(plane.normal, alignment.attributes.rotation).axes)
         }
     }
 }

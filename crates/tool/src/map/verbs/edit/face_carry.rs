@@ -23,8 +23,9 @@ use crate::map::view::ObjectId;
 
 /// Apply `edit` to each face of `faces`, the map as read in file order as
 /// [`super::faces::select`] gives them, and carry the result into every
-/// linked copy of it. `edit` takes a face as read and returns it edited,
-/// its points unchanged; a face whose line text it keeps prints that text.
+/// linked copy of it. `edit` takes a selected face and its line as read and
+/// returns the line edited, its points unchanged; a face whose line text it
+/// keeps prints that text.
 /// A face the selection reaches in several instances of one link takes the
 /// edit once, in the first in file order, so a relative edit applies once
 /// (research LK-1). Each face the run changes takes the
@@ -37,7 +38,7 @@ pub(super) fn apply(
     session: &mut Session<'_>,
     faces: &[HeldFace],
     sizes: &TextureSizes,
-    edit: impl Fn(&Face) -> Result<Face, String>,
+    edit: impl Fn(&HeldFace, &Face) -> Result<Face, String>,
 ) -> Vec<HeldFace> {
     let opening: &Opening = session.opening;
     let document = &opening.input.maps[0].document;
@@ -51,7 +52,7 @@ pub(super) fn apply(
         }
         let at = session.index.view.brushes[held.brush].source.1;
         let read = &document.entities[held.entity].brushes[at].faces[held.line];
-        let edited = match edit(read) {
+        let edited = match edit(&held, read) {
             Ok(edited) => edited,
             Err(reason) => {
                 let problem = format!("{}: {reason}", session.describe(ObjectId::Face(held.face)));

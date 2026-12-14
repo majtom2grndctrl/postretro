@@ -112,9 +112,16 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         Err(message) => return Output::failure(None, &Failure::Usage(message), json),
     };
     if args.help {
+        // `face set --help` and `face align --help` have their own text.
+        let name = match (verb, args.positionals.first()) {
+            ("face", Some(command)) if edit::FACE_COMMANDS.contains(&command.as_str()) => {
+                format!("face {command}")
+            }
+            _ => verb.to_string(),
+        };
         return Output {
             code: 0,
-            stdout: format!("{}\n", help::verb(verb)),
+            stdout: format!("{}\n", help::verb(&name)),
             stderr: String::new(),
         };
     }
@@ -159,8 +166,10 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
         // paths reach it; its first two words are texture names.
         "rename-texture" => return String::new(),
         "diff" => &args.positionals[..args.positionals.len().min(2)],
-        // `brush <shape> <map>`.
-        "brush" => &args.positionals[args.positionals.len().min(1)..args.positionals.len().min(2)],
+        // `brush <shape> <map>`, `face <command> <map>`.
+        "brush" | "face" => {
+            &args.positionals[args.positionals.len().min(1)..args.positionals.len().min(2)]
+        }
         _ => &args.positionals[..args.positionals.len().min(1)],
     };
     let mut out = String::new();

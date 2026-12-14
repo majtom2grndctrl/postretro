@@ -328,8 +328,11 @@ fn add(
             }
         }
     }
+    let opening = session.opening;
     let fresh = |plane: &Plane, points: &[DVec3; 3]| {
-        new_surface(textures.for_plane(plane), dialect, points)
+        let texture = textures.for_plane(plane);
+        let alignment = opening.new_face(texture).attributes;
+        new_surface(texture, dialect, points, &alignment)
     };
     // The selected instance's lines, the first target's. When they fail,
     // the run refuses, so a copy left with fresh faces is never written.

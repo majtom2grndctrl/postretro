@@ -80,6 +80,12 @@ pub(crate) fn from_f32(value: f32) -> f64 {
     format!("{value}").parse().unwrap_or(f64::from(value))
 }
 
+/// The scales a face line holds, in `f32` as TrenchBroom reads them;
+/// `None` when a field TrenchBroom reads is not a number.
+pub(crate) fn scale(surface: &Surface) -> Option<[f32; 2]> {
+    Alignment::read(surface).map(|alignment| alignment.attributes.scale)
+}
+
 fn number(fields: &[SurfaceField], at: usize) -> Option<f64> {
     match fields.get(at)? {
         SurfaceField::Number(value) => Some(*value),

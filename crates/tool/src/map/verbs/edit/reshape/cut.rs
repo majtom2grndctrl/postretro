@@ -513,7 +513,7 @@ fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held
     let brush = held.brush(session).clone();
     let kept = planed(&brush);
     let given = given(tool.blades());
-    let fresh = Exposed::of(&brush, &source, tool.blades(), job.texture);
+    let fresh = Exposed::of(session.opening, &brush, &source, tool.blades(), job.texture);
     // A copy's new faces carry the selected brush's, as TrenchBroom's
     // linked-group sync leaves them.
     let carried = match from {

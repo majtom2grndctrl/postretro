@@ -10,9 +10,19 @@ use glam::DVec3;
 use super::{Attributes, uv_coords};
 use crate::map::vm::{self, Mat4, Quat};
 
+/// The axes `ParallelUVCoordSystem`'s constructor gives a new face:
+/// [`initial_axes`] for `normal`, then `applyRotation` by the face's
+/// rotation field, always, even at 0. TrenchBroom hands the field, in
+/// degrees, to `applyRotation`, which takes radians, so a rotation of 45
+/// turns the axes 45 radians while the field records 45. The turn at 0
+/// still runs, and leaves a `-0` component of the initial axes `+0`.
+pub(crate) fn constructed_axes(normal: DVec3, rotation: f32) -> [DVec3; 2] {
+    apply_rotation(initial_axes(normal), normal, f64::from(rotation))
+}
+
 /// `computeInitialAxes`: two axes perpendicular to `normal` and to each
 /// other, a new face's axes before its rotation.
-pub(crate) fn initial_axes(normal: DVec3) -> [DVec3; 2] {
+fn initial_axes(normal: DVec3) -> [DVec3; 2] {
     let u = if abs_max_axis(normal) == 2 {
         vm::normalize(vm::cross(DVec3::Y, normal))
     } else {
@@ -52,9 +62,6 @@ fn texture_normal(axes: [DVec3; 2]) -> DVec3 {
 
 /// `applyRotation`: both axes turned counter-clockwise by `radians` about
 /// `normal`.
-// First callers outside tests: `face set rotation` and the new-face
-// constructor, later tasks of E26--map-cli-face-edits.
-#[cfg_attr(not(test), allow(dead_code))]
 fn apply_rotation(axes: [DVec3; 2], normal: DVec3, radians: f64) -> [DVec3; 2] {
     let turn = Quat::new(normal, radians);
     [turn.rotate(axes[0]), turn.rotate(axes[1])]

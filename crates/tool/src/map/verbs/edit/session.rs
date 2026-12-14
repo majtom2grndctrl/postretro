@@ -1,6 +1,7 @@
 //! One edit run's shared state and its ending: the selection as read, the
 //! working tree, the lock test, the run's notes and refusals; then
-//! `--resolve`, the rename guard, the light check, the report and the write.
+//! `--resolve`, the rename guard, the light check, the report (the new-face
+//! rule's sources among it) and the write.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -427,6 +428,7 @@ impl Session<'_> {
                     fields.push(&key, value);
                 }
             }
+            fields.push("new_faces", opening.new_faces.report_json());
             let strings =
                 |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
             fields.push("notes", strings(&notes.notes));
@@ -439,6 +441,7 @@ impl Session<'_> {
             });
         }
         let mut stdout = crate::map::verbs::read::diff_text(index, &after, &entries);
+        stdout.push_str(&opening.new_faces.report_text());
         for note in &notes.notes {
             let _ = writeln!(stdout, "note: {note}");
         }

@@ -1,7 +1,8 @@
 //! An exact solid as face lines: kept faces keep their lines, new faces
 //! state three of their own vertices, every point one a printed number
-//! states exactly, faces in TrenchBroom's order. New faces take
-//! TrenchBroom 2026.2's default alignment in the map's dialect.
+//! states exactly, faces in TrenchBroom's order. New faces take the
+//! alignment the new-face rule gives them, written as TrenchBroom 2026.2's
+//! brush builder writes it in the map's dialect.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -10,7 +11,7 @@ use glam::DVec3;
 use super::{Plane, Point, Solid, printed};
 use crate::map::document::{Document, Face, Node, Surface, SurfaceField};
 use crate::map::edit::translate::face_order;
-use crate::map::edit::uv::parallel;
+use crate::map::edit::uv::{Attributes, from_f32, parallel};
 use crate::map::vm;
 
 /// How a map states texture alignment.
@@ -141,39 +142,49 @@ pub(crate) fn as_printed(point: &Point) -> Option<DVec3> {
     Some(DVec3::from_array(read))
 }
 
-/// A new face's surface as TrenchBroom 2026.2 gives a face it makes:
-/// offsets 0, rotation 0, scales 1 (`BrushFaceAttributes`; the project's
-/// game config sets no defaults). Valve 220 states the axes
-/// `computeInitialAxes` picks from the normal of the points as written.
-pub(crate) fn new_surface(texture: &str, dialect: Dialect, points: &[DVec3; 3]) -> Surface {
+/// A new face's surface as TrenchBroom 2026.2's brush builder gives a face
+/// it makes from `alignment` (`BrushFace::create`, with the defaults the
+/// new-face rule resolves). Standard writes offsets, rotation and scales as
+/// given (`createCubeDefaults`). Valve 220 writes them as given too, and
+/// states the axes `ParallelUVCoordSystem`'s constructor picks from the
+/// normal of the points as written and the rotation.
+pub(crate) fn new_surface(
+    texture: &str,
+    dialect: Dialect,
+    points: &[DVec3; 3],
+    alignment: &Attributes,
+) -> Surface {
     let number = SurfaceField::Number;
+    let [offset_u, offset_v] = alignment.offset.map(from_f32);
+    let rotation = from_f32(alignment.rotation);
+    let [scale_u, scale_v] = alignment.scale.map(from_f32);
     let fields = match dialect {
         Dialect::Standard => vec![
-            number(0.0),
-            number(0.0),
-            number(0.0),
-            number(1.0),
-            number(1.0),
+            number(offset_u),
+            number(offset_v),
+            number(rotation),
+            number(scale_u),
+            number(scale_v),
         ],
         Dialect::Valve => {
-            let [u, v] = initial_axes(points);
+            let [u, v] = constructed_axes(points, alignment.rotation);
             let word = |text: &str| SurfaceField::Word(text.to_string());
             vec![
                 word("["),
                 number(u.x),
                 number(u.y),
                 number(u.z),
-                number(0.0),
+                number(offset_u),
                 word("]"),
                 word("["),
                 number(v.x),
                 number(v.y),
                 number(v.z),
-                number(0.0),
+                number(offset_v),
                 word("]"),
-                number(0.0),
-                number(1.0),
-                number(1.0),
+                number(rotation),
+                number(scale_u),
+                number(scale_v),
             ]
         }
     };
@@ -183,27 +194,137 @@ pub(crate) fn new_surface(texture: &str, dialect: Dialect, points: &[DVec3; 3]) 
     }
 }
 
-/// `ParallelUVCoordSystem`'s constructor at rotation 0: the initial axes
-/// for the normal of `points`, in the editor's `f64` steps so the written
-/// axes match its own to the bit.
-fn initial_axes(points: &[DVec3; 3]) -> [DVec3; 2] {
+/// `ParallelUVCoordSystem`'s constructor: the axes for the normal of
+/// `points`, turned by `rotation`, in the editor's `f64` steps so the
+/// written axes match its own to the bit.
+fn constructed_axes(points: &[DVec3; 3], rotation: f32) -> [DVec3; 2] {
     let normal = vm::normalize(vm::cross(points[2] - points[0], points[1] - points[0]));
-    parallel::initial_axes(normal)
+    parallel::constructed_axes(normal, rotation)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::map::edit::new_face::BUILT_IN;
+
+    /// The fields of a new face's line after its texture.
+    fn fields(dialect: Dialect, points: &[DVec3; 3], alignment: &Attributes) -> Vec<SurfaceField> {
+        new_surface("wall", dialect, points, alignment).fields
+    }
+
+    fn numbers(fields: &[SurfaceField]) -> Vec<f64> {
+        fields
+            .iter()
+            .filter_map(|field| match field {
+                SurfaceField::Number(value) => Some(*value),
+                SurfaceField::Word(_) => None,
+            })
+            .collect()
+    }
+
+    /// `[u, v]` of a Valve 220 line's fields.
+    fn axes(fields: &[SurfaceField]) -> [DVec3; 2] {
+        let n = numbers(fields);
+        [DVec3::new(n[0], n[1], n[2]), DVec3::new(n[4], n[5], n[6])]
+    }
+
+    /// TrenchBroom's `createCube(128)` faces: left, right, front, back, top
+    /// and bottom.
+    fn cube() -> [[DVec3; 3]; 6] {
+        let (min, max) = (DVec3::splat(-64.0), DVec3::splat(64.0));
+        let (x, y, z) = (DVec3::X, DVec3::Y, DVec3::Z);
+        [
+            [min, min + y, min + z],
+            [max, max + z, max + y],
+            [min, min + z, min + x],
+            [max, max + x, max + z],
+            [max, max + y, max + x],
+            [min, min + x, min + y],
+        ]
+    }
 
     #[test]
     fn new_valve_faces_take_the_axes_trenchbroom_gives_a_box() {
         // The axes TrenchBroom writes on a box it builds (`test_maps::AXES`
-        // order): -x and +z faces.
+        // order): -x, -y and +z faces.
         let west = [DVec3::ZERO, DVec3::Y, DVec3::Z];
-        let [u, v] = initial_axes(&west);
+        let [u, v] = axes(&fields(Dialect::Valve, &west, &BUILT_IN));
         assert_eq!((u, v.z), (DVec3::new(0.0, -1.0, 0.0), -1.0));
         let top = [DVec3::Z, DVec3::Z + DVec3::Y, DVec3::Z + DVec3::X];
-        let [u, v] = initial_axes(&top);
+        let [u, v] = axes(&fields(Dialect::Valve, &top, &BUILT_IN));
         assert_eq!((u, v), (DVec3::X, DVec3::new(0.0, -1.0, 0.0)));
+    }
+
+    /// The constructor turns the axes even at rotation 0, as v2026.2's
+    /// `ParallelUVCoordSystem` does: `computeInitialAxes` gives the -y face
+    /// `u = (1, 0, -0)`, and the turn leaves it `(1, 0, 0)`, so the line
+    /// reads `[ 1 0 0 0 ]` as `test_maps::AXES` has it from TrenchBroom.
+    #[test]
+    fn a_new_valve_face_at_rotation_zero_writes_no_negative_zero_axis() {
+        let south = [DVec3::ZERO, DVec3::Z, DVec3::X];
+        let surface = new_surface("wall", Dialect::Valve, &south, &BUILT_IN);
+        let [u, _] = axes(&surface.fields);
+        assert_eq!(u, DVec3::X);
+        assert!(u.z.is_sign_positive(), "{u:?}");
+        let line = crate::map::style::face_line(
+            &crate::map::document::Face {
+                points: south,
+                surface,
+                source: crate::map::document::Node {
+                    lead: String::new(),
+                    text: None,
+                },
+            },
+            "\n",
+        );
+        assert!(
+            line.contains("wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1"),
+            "{line}"
+        );
+    }
+
+    /// Port of v2026.2 `tst_BrushBuilder.cpp` `createCubeDefaults`: a
+    /// Standard builder gives every face the default attributes as they are.
+    #[test]
+    fn a_new_standard_face_writes_the_default_alignment_as_given() {
+        let defaults = Attributes {
+            offset: [0.5, 0.5],
+            rotation: 45.0,
+            scale: [0.5, 0.5],
+        };
+        for points in cube() {
+            assert_eq!(
+                numbers(&fields(Dialect::Standard, &points, &defaults)),
+                [0.5, 0.5, 45.0, 0.5, 0.5]
+            );
+        }
+    }
+
+    /// v2026.2's `ParallelUVCoordSystem(point0, point1, point2, attribs)`
+    /// turns the initial axes by `double(attribs.rotation())` through
+    /// `applyRotation`, which takes radians: rotation 45 turns the top
+    /// face's axes 45 radians about +z, not 45 degrees. The line still
+    /// records offsets, rotation and scales as given.
+    #[test]
+    fn a_new_valve_face_turns_its_axes_by_the_rotation_read_as_radians() {
+        let defaults = Attributes {
+            offset: [16.0, 8.0],
+            rotation: 45.0,
+            scale: [2.0, 2.0],
+        };
+        let top = cube()[4];
+        let fields = fields(Dialect::Valve, &top, &defaults);
+        let [u, v] = axes(&fields);
+        // Initial axes u = +x, v = -y, turned counter-clockwise about +z.
+        let (sin, cos) = 45.0_f64.sin_cos();
+        let close = |a: DVec3, b: DVec3| (a - b).length() < 1e-12;
+        assert!(close(u, DVec3::new(cos, sin, 0.0)), "{u:?}");
+        assert!(close(v, DVec3::new(sin, -cos, 0.0)), "{v:?}");
+        // Not the 45-degree turn.
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        assert!(!close(u, DVec3::new(half, half, 0.0)));
+        let n = numbers(&fields);
+        assert_eq!((n[3], n[7]), (16.0, 8.0));
+        assert_eq!(&n[8..], [45.0, 2.0, 2.0]);
     }
 }

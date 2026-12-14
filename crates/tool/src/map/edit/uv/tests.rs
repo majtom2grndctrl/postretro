@@ -9,6 +9,7 @@ use glam::{DMat3, DVec3};
 use super::paraxial::Paraxial;
 use super::{Alignment, moved_points, parallel, transform, transform_by, uv_coords};
 use crate::map::document::{Document, Face, Node, Surface, SurfaceField};
+use crate::map::edit::new_face::BUILT_IN;
 use crate::map::exact::{Dialect, new_surface};
 use crate::map::geometry::{Hull, Plane};
 use crate::map::merge::linked::Motion;
@@ -74,7 +75,12 @@ fn cube(dialect: Dialect) -> Vec<Face> {
         [min, min + x, min + y],
     ]
     .into_iter()
-    .map(|points| face(points, new_surface("testMaterial", dialect, &points)))
+    .map(|points| {
+        face(
+            points,
+            new_surface("testMaterial", dialect, &points, &BUILT_IN),
+        )
+    })
     .collect()
 }
 
@@ -423,7 +429,7 @@ fn turned_valve_box() -> Vec<Face> {
     ]
     .into_iter()
     .map(|points| {
-        let mut surface = new_surface("metal/plate", Dialect::Valve, &points);
+        let mut surface = new_surface("metal/plate", Dialect::Valve, &points, &BUILT_IN);
         let axes = Alignment::read(&surface)
             .and_then(|alignment| alignment.axes)
             .expect("Valve axes");

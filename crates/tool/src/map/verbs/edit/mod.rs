@@ -1,8 +1,9 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, and the geometry
 //! verbs `brush`, `push`, `clip`, `carve`, `intersect`, which make brushes
-//! and reshape them. Each opens one map, resolves its selection once against
-//! the file as read, runs its operations as one transaction, reports every
-//! object it changed, and writes atomically unless `--dry-run`.
+//! and reshape them. Each opens one map and reads the project manifest above
+//! it, resolves its selection once against the file as read, runs its
+//! operations as one transaction, reports every object it changed, and
+//! writes atomically unless `--dry-run`.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -21,6 +22,8 @@ mod lock_tests;
 mod moves;
 #[cfg(test)]
 mod moves_tests;
+#[cfg(test)]
+mod new_face_tests;
 mod refs;
 #[cfg(test)]
 mod refs_tests;
@@ -41,6 +44,7 @@ use std::path::{Path, PathBuf};
 use super::args::Args;
 use super::{Input, Loaded, Refusal, exactly_one, find_all, read_words, usage};
 use crate::map::document::{Document, NodeId};
+use crate::map::edit::new_face::{NewFaces, ProjectDefaults, Resolved};
 use crate::map::editor::{self, Detector};
 use crate::map::index::Index;
 use crate::map::lost_write;
@@ -141,12 +145,26 @@ pub(in crate::map::verbs) fn execute(
 }
 
 /// One map opened for editing, read as an [`Input`] so the read surface's
-/// selection runs on it unchanged.
+/// selection runs on it unchanged, with the new-face rule of the project
+/// above it.
 pub(super) struct Opening {
     pub(super) opened: Opened,
     pub(super) input: Input,
+    pub(super) new_faces: NewFaces,
 }
 
+impl Opening {
+    /// The alignment a new face of `texture` takes in this map as read.
+    pub(super) fn new_face(&self, texture: &str) -> Resolved {
+        self.new_faces
+            .resolve(&self.input.maps[0].document, texture)
+    }
+}
+
+/// Open `path` for an edit: read and parse the map, then read the
+/// `postretro.toml` above it, every edit verb's one manifest read, before
+/// any planning. No manifest found means TrenchBroom's built-in face
+/// defaults; one the shared reader refuses stops the edit, exit status 1.
 pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
     let typed = path.to_string();
     let fail = |failure| Refusal::failure(Some(typed.clone()), failure);
@@ -158,6 +176,8 @@ pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
     let opened = save::open(Path::new(path)).map_err(|message| fail(Failure::Input(message)))?;
     let document = Document::parse(opened.text.clone())
         .map_err(|error| fail(Failure::Input(error.to_string())))?;
+    let project = ProjectDefaults::above(Path::new(path))
+        .map_err(|message| fail(Failure::Refused(message)))?;
     Ok(Opening {
         opened,
         input: Input {
@@ -168,6 +188,7 @@ pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
                 document,
             }],
         },
+        new_faces: NewFaces::new(project),
     })
 }
 

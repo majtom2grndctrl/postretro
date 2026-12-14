@@ -49,6 +49,12 @@ macro_rules! pool_suites {
             mod proptests {
                 include!("proptests.rs");
             }
+            mod reopen_latch_tests {
+                include!("reopen_latch_tests.rs");
+            }
+            mod room_hold_tests {
+                include!("room_hold_tests.rs");
+            }
             mod reservation_tests {
                 include!("reservation_tests.rs");
             }
@@ -60,6 +66,12 @@ macro_rules! pool_suites {
             }
             mod tests {
                 include!("tests.rs");
+            }
+            mod victim_tests {
+                include!("victim_tests.rs");
+            }
+            mod worker_chain_equivalence_tests {
+                include!("worker_chain_equivalence_tests.rs");
             }
             mod worker_plan_tests {
                 include!("worker_plan_tests.rs");

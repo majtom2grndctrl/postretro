@@ -90,12 +90,16 @@ impl LightmapPoolModel {
     fn plan_drain_inner(&mut self, request: DrainRequest<'_>, from_empty: bool) -> &DrainPlan {
         self.drain += 1;
         self.journal.clear();
+        self.reopen_at_start = self.reopen_log.len();
         self.settle_plan_state();
         self.clear_parked_compactions();
         self.clear_ended_spread();
         self.touched.clear();
         self.plan.clear();
-        self.scratch.victims_built = false;
+        #[cfg(test)]
+        {
+            self.scratch.victims_built = false;
+        }
         self.scratch.demand_changed = false;
         self.scratch.holding = false;
         self.scratch.chain_waits = false;
@@ -122,14 +126,7 @@ impl LightmapPoolModel {
         self.classify_ready(request.ready, request.waiters);
         self.seat_waiters();
         if self.scratch.demand_changed {
-            #[cfg(test)]
-            {
-                self.demand_passes += 1;
-            }
-            for kind in PoolKind::ALL {
-                self.reopen_compaction(kind);
-                self.hold_room_for_demand(kind);
-            }
+            self.demand_pass();
         }
         self.place_never_refused();
         self.place_band();

@@ -9,6 +9,16 @@ use super::*;
 use crate::streaming::drain_budget::DrainItem;
 use crate::streaming::shared_drain::SharedDrain;
 
+// Target slots a batch's build walked, for the proof that a rolled-back
+// batch costs its own deltas and not a walk of every target.
+#[cfg(test)]
+thread_local!(static TARGET_WALK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+
+#[cfg(test)]
+pub(super) fn target_walk() -> u64 {
+    TARGET_WALK.with(std::cell::Cell::get)
+}
+
 impl LightmapResidencyController {
     /// Offers every ready pair to the shared drain as one item, so a pair is
     /// admitted or deferred whole. Nothing is offered while the renderer has
@@ -79,6 +89,8 @@ impl LightmapResidencyController {
             content_tag: self.content_tag,
             ..LightmapDrainBatch::default()
         };
+        self.in_flight_sent.clear();
+        self.in_flight_reset = false;
         if self.held {
             // A held failure owes no reset (`abort_drain`), and the hold
             // begins only after a batch the renderer accepted.
@@ -93,6 +105,8 @@ impl LightmapResidencyController {
             return Ok(batch);
         }
         if self.needs_target_reset {
+            #[cfg(test)]
+            TARGET_WALK.with(|walk| walk.set(walk.get() + self.slots.len() as u64));
             let mut reset = Vec::new();
             for (block, slot) in self.slots.iter_mut().enumerate() {
                 let block = block as u32;
@@ -103,8 +117,11 @@ impl LightmapResidencyController {
             self.pending_delta.clear();
             batch.target_reset = Some(reset);
             self.needs_target_reset = false;
+            self.in_flight_reset = true;
         } else {
             self.pending_delta.sort_unstable();
+            #[cfg(test)]
+            TARGET_WALK.with(|walk| walk.set(walk.get() + self.pending_delta.len() as u64));
             for &block in &self.pending_delta {
                 let slot = &mut self.slots[block as usize];
                 slot.pending_delta = false;
@@ -116,6 +133,7 @@ impl LightmapResidencyController {
                     Some(target) => batch.target_set.push(target),
                     None => batch.target_remove.push(block),
                 }
+                self.in_flight_sent.push((block, slot.sent));
                 slot.sent = now;
             }
             self.pending_delta.clear();
@@ -197,6 +215,7 @@ impl LightmapResidencyController {
             slot.phase = BlockPhase::Refused;
             slot.refused_headroom = headroom;
             slot.refused_by = refusal.short;
+            self.file_refusal(block);
             self.demand.recheck_if_held(block);
             self.refused_blocks += 1;
             self.counters.refusals += 1;
@@ -232,15 +251,17 @@ impl LightmapResidencyController {
             self.ready.insert(block, prepared);
         }
         self.note_hold(outcome.held);
+        let before = self.pool.map(|pool| pool.band_headroom_texels);
         let headroom_grew = PoolKind::ALL
             .iter()
-            .any(|&kind| headroom[kind] > self.pool[kind].band_headroom_texels);
+            .any(|&kind| headroom[kind] > before[kind]);
         self.pool = outcome.pool;
         if headroom_grew {
             self.requests_due = true;
-            self.unrefuse_with_room(headroom);
+            self.unrefuse_with_room(before, headroom);
         }
         self.in_drain.clear();
+        self.in_flight_sent.clear();
         self.drain_outstanding = false;
         Ok(())
     }
@@ -303,10 +324,13 @@ impl LightmapResidencyController {
     /// pair returns to Absent, its buffers and permit released, to be read
     /// again; a held one is re-evaluated at the next demand update, so it is
     /// not read at the raised class its pair earned. Each counts as failed
-    /// for this frame's misses. The next batch re-sends every target as a
-    /// reset, unless the level's pools were held: a held batch carries no
-    /// target and no pair, and the renderer's rollback leaves the hold at the
-    /// slice it failed, so the next batch is its next try. Does nothing
+    /// for this frame's misses. The renderer's targets are back where they
+    /// stood before the batch, so each target change the batch carried
+    /// returns to what was sent before it and waits, queued, for the next
+    /// batch: work in the batch's own deltas, never a walk of every target.
+    /// A failed reset batch is sent again as a reset. A held batch carries
+    /// no target and no pair, and the renderer's rollback leaves the hold at
+    /// the slice it failed, so the next batch is its next try. Does nothing
     /// without an outstanding batch.
     pub(crate) fn abort_drain(&mut self) {
         if !self.drain_outstanding {
@@ -327,29 +351,21 @@ impl LightmapResidencyController {
         }
         self.in_drain.clear();
         self.drain_outstanding = false;
-        self.needs_target_reset = true;
-        self.counters.aborted_drains += 1;
-    }
-
-    /// Refused band blocks become requestable again once every pool that
-    /// refused them reports room for at least one more of their slots than it
-    /// had then, so a refused block is not re-read on every small gain, nor on
-    /// room in a pool that never turned it away.
-    fn unrefuse_with_room(&mut self, headroom: PerPool<u64>) {
-        if self.refused_blocks == 0 {
-            return;
+        if std::mem::take(&mut self.in_flight_reset) {
+            self.needs_target_reset = true;
         }
-        for (block, slot) in self.slots.iter_mut().enumerate() {
-            let texels = self.map.facts(block as u32).texels;
-            let has_room = |kind: PoolKind| {
-                !slot.refused_by[kind]
-                    || slot.refused_headroom[kind].saturating_add(texels[kind]) <= headroom[kind]
-            };
-            if slot.phase == BlockPhase::Refused && PoolKind::ALL.iter().all(|&k| has_room(k)) {
-                slot.phase = BlockPhase::Absent;
-                self.refused_blocks -= 1;
+        let mut sent = std::mem::take(&mut self.in_flight_sent);
+        for &(block, before) in &sent {
+            let slot = &mut self.slots[block as usize];
+            slot.sent = before;
+            if !slot.pending_delta {
+                slot.pending_delta = true;
+                self.pending_delta.push(block);
             }
         }
+        sent.clear();
+        self.in_flight_sent = sent;
+        self.counters.aborted_drains += 1;
     }
 
     fn validate_outcome(

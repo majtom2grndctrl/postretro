@@ -101,7 +101,7 @@ impl LightmapPoolModel {
     /// Hold `slot`, already allocated in `kind`'s pool, for `item`.
     pub(super) fn reserve(&mut self, kind: PoolKind, item: u32, slot: Slot) {
         self.touch(kind.block_of(item));
-        self.pools[kind].room.hold(item, slot);
+        self.pools[kind].hold_room(item, slot);
         self.journal.push(JournalOp::Reserve { kind, item, slot });
     }
 
@@ -113,7 +113,7 @@ impl LightmapPoolModel {
         }
         self.touch(kind.block_of(item));
         let pool = &mut self.pools[kind];
-        let slot = pool.room.take(item).expect("checked above");
+        let slot = pool.take_room(item).expect("checked above");
         pool.attach(item, slot);
         self.journal.push(JournalOp::Land { kind, item, slot });
         true
@@ -133,10 +133,8 @@ impl LightmapPoolModel {
         };
         self.touch(kind.block_of(item));
         let pool = &mut self.pools[kind];
-        pool.room.take(item);
-        pool.allocator
-            .free(slot)
-            .expect("a reservation names its live allocation");
+        pool.take_room(item);
+        pool.free_slot(slot);
         self.journal
             .push(JournalOp::ReturnRoom { kind, item, slot });
     }
@@ -152,11 +150,14 @@ impl LightmapPoolModel {
     /// nothing, for each mandatory and visible target with none, tallest first
     /// so a demand arriving shortest first does not shelve itself out of the
     /// pool. A target it cannot seat waits for its pair: only a ready pair
-    /// evicts, repacks or grows. Runs when targets change or the pool grows.
+    /// evicts, repacks or grows. Walks every item: it runs after a growth,
+    /// and as the reference the changed drain's bounded pass
+    /// ([`hold_room_for_changed`](Self::hold_room_for_changed)) is held to.
     pub(super) fn hold_room_for_demand(&mut self, kind: PoolKind) {
         let mut pending = std::mem::take(&mut self.scratch.unseated);
         pending.clear();
         let pool = &self.pools[kind];
+        super::demand_pass::count_demand_work(0, pool.items().len());
         pending.extend(pool.items().iter().copied().filter(|&item| {
             self.is_never_refused(kind.block_of(item))
                 && pool.slot(item).is_none()

@@ -32,6 +32,8 @@ mod miss_causes;
 mod preload;
 #[path = "reads.rs"]
 mod reads;
+#[path = "refusal_lift.rs"]
+mod refusal_lift;
 #[path = "retarget.rs"]
 mod retarget;
 #[path = "settle.rs"]
@@ -45,6 +47,9 @@ pub(crate) use preload::LightmapPreloadReads;
 use reads::PairCharge;
 pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
+#[cfg(test)]
+#[path = "bounded_walk_tests.rs"]
+mod bounded_walk_tests;
 #[cfg(test)]
 #[path = "decode_tests.rs"]
 mod decode_tests;
@@ -151,6 +156,12 @@ pub(crate) struct LightmapResidencyController {
     /// baked set and the pins.
     camera_set_only: bool,
     needs_target_reset: bool,
+    /// The outstanding batch's target changes, each block with what was sent
+    /// before it: a rolled-back batch puts these back and re-queues them,
+    /// rather than re-sending every target. Empty for a reset batch, which
+    /// `in_flight_reset` marks.
+    in_flight_sent: Vec<(u32, Option<LightmapTarget>)>,
+    in_flight_reset: bool,
     drain_outstanding: bool,
     /// The latest outcome held the level's pools still: a repack spreads
     /// across drains. Until an outcome ends it, a batch carries no target
@@ -174,6 +185,8 @@ pub(crate) struct LightmapResidencyController {
     never_refused_texels: PerPool<u64>,
     pool: LightmapPoolReport,
     refused_blocks: usize,
+    /// Refused band blocks by the headroom that lifts them, per pool.
+    refusal_index: refusal_lift::RefusalIndex,
     counters: LightmapResidencyCounters,
     residency: LightmapResidencyBytes,
     /// The latest demand update drew cells whose blocks have not yet been
@@ -298,6 +311,8 @@ impl LightmapResidencyController {
             may_request: false,
             camera_set_only: false,
             needs_target_reset: true,
+            in_flight_sent: Vec::new(),
+            in_flight_reset: false,
             drain_outstanding: false,
             held: false,
             hold_frames: 0,
@@ -310,6 +325,7 @@ impl LightmapResidencyController {
             never_refused_texels: PerPool::default(),
             pool: LightmapPoolReport::default(),
             refused_blocks: 0,
+            refusal_index: refusal_lift::RefusalIndex::default(),
             counters: LightmapResidencyCounters::default(),
             residency: LightmapResidencyBytes::default(),
             misses_due: false,

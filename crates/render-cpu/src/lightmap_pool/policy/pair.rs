@@ -108,11 +108,30 @@ impl LightmapPoolModel {
             }
             self.place(kind, item, slot);
         }
+        #[cfg(test)]
         self.scratch.victims.push(victim);
     }
 
+    /// The resident band block with the farthest lead: the heap's top. Under
+    /// test, the sorted list it replaced, rebuilt after every rollback, picks
+    /// too, and the two must agree.
     fn next_victim(&mut self) -> Option<u32> {
+        let victim = self.pools.lightmap.band.top();
+        #[cfg(test)]
+        assert_eq!(
+            victim,
+            self.next_victim_rebuilt(),
+            "the heap and the rebuilt list"
+        );
+        victim
+    }
+
+    /// Today's victim list: every resident walked for band blocks and sorted,
+    /// again after every rollback. The reference the heap is held to.
+    #[cfg(test)]
+    fn next_victim_rebuilt(&mut self) -> Option<u32> {
         if !self.scratch.victims_built {
+            super::victims::count_rebuilt_work(self.pools.lightmap.resident.len());
             let mut victims = std::mem::take(&mut self.scratch.victims);
             victims.clear();
             victims.extend(
@@ -283,6 +302,8 @@ impl LightmapPoolModel {
         } else {
             needed
         };
+        // New layers are room a target without any may take.
+        self.pools[kind].roomless.note_freed();
     }
 
     /// Band pairs take what room is free in any layer, clear of reserved room,

@@ -452,8 +452,9 @@ impl LightmapStreamingSession {
     }
 
     /// The renderer failed the parked batch. The controller takes its pairs
-    /// back (they return to Absent and are read again) and re-sends every
-    /// target in the next batch. A rolled-back drain warns once per session.
+    /// back (they return to Absent and are read again) and sends the batch's
+    /// target changes again in the next batch. A rolled-back drain warns once
+    /// per session.
     pub(crate) fn renderer_drain_failed(
         &mut self,
         error: &LightmapResidencyDrainError,

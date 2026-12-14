@@ -89,6 +89,7 @@ impl LightmapResidencyController {
             .set(block, next.map(|target| target.drain_class));
         match (next, self.slots[index].phase) {
             (None, BlockPhase::Refused) => {
+                self.unfile_refusal(block);
                 self.refused_blocks -= 1;
                 self.slots[index].phase = BlockPhase::Absent;
             }
@@ -103,6 +104,7 @@ impl LightmapResidencyController {
                 self.counters.departed_reads += 1;
             }
             (Some(target), BlockPhase::Refused) if target.class != LightmapBlockClass::Band => {
+                self.unfile_refusal(block);
                 self.refused_blocks -= 1;
                 self.slots[index].phase = BlockPhase::Absent;
             }

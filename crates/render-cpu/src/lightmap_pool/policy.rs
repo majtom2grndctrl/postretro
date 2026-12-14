@@ -3,6 +3,7 @@
 
 mod compaction;
 mod copy_order;
+mod demand_pass;
 mod growth;
 mod journal;
 mod pair;
@@ -12,8 +13,10 @@ mod plan;
 mod pool_state;
 mod repack;
 mod reservation;
+mod roomless;
 mod shared;
 mod spread;
+mod victims;
 mod worker_chain;
 mod worker_plan;
 
@@ -106,8 +109,11 @@ struct Scratch {
     landing: bool,
     /// Items of one pool without room, while reservation runs.
     unseated: Vec<u32>,
-    /// Resident band blocks, nearest lead first; eviction pops the farthest.
+    /// The victim list the heap replaced, nearest lead first; eviction pops
+    /// the farthest. Kept under test as the heap's reference.
+    #[cfg(test)]
     victims: Vec<u32>,
+    #[cfg(test)]
     victims_built: bool,
     /// The pools the last failed placement found no room in, with every band
     /// block evicted.
@@ -164,6 +170,15 @@ pub struct LightmapPoolModel {
     /// A repack whose copies span drains, kept through the drain that ends
     /// it so that drain can still undo.
     spread: Option<spread::Spread>,
+    /// Changed drains and demand flips since a pool's compaction was spent,
+    /// for the worker's latched reopen. Lent with a request.
+    reopen_log: Shared<Vec<demand_pass::ReopenEntry>>,
+    /// The log's length at the drain's start, for an abort.
+    reopen_at_start: usize,
+    /// Reserve for every target without room in every changed drain, as
+    /// before the bounded retry: the reference the bounded pass is held to.
+    #[cfg(test)]
+    whole_room_walk: bool,
     /// Copies one drain records: [`REPACK_COPIES_PER_DRAIN`] outside tests.
     copies_per_drain: usize,
     journal: Vec<JournalOp>,
@@ -234,6 +249,10 @@ impl LightmapPoolModel {
             slicing: parked_checks::Slicing::default(),
             parked: PerPool::default(),
             spread: None,
+            reopen_log: Shared::new(Vec::new()),
+            reopen_at_start: 0,
+            #[cfg(test)]
+            whole_room_walk: false,
             copies_per_drain: REPACK_COPIES_PER_DRAIN,
             journal: Vec::new(),
             drain: 0,
@@ -442,7 +461,6 @@ impl LightmapPoolModel {
             s.waiting.capacity(),
             s.seated_waiters.capacity(),
             s.unseated.capacity(),
-            s.victims.capacity(),
             s.repack_pending.capacity(),
             s.repack_keep.capacity(),
             s.repack_band.capacity(),

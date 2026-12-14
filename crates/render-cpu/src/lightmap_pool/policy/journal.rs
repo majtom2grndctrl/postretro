@@ -164,6 +164,7 @@ impl LightmapPoolModel {
     /// drain applies the slice this one failed; and the plan is cleared.
     pub fn abort_drain(&mut self) {
         self.rollback_to(0);
+        self.truncate_reopen_log();
         // Nothing this drain deferred stands.
         self.drain += 1;
         self.plan.clear();
@@ -209,9 +210,12 @@ impl LightmapPoolModel {
         self.journal.push(JournalOp::Target { block, previous });
         self.account_demand(block, previous, target, true);
         self.targets[block as usize] = target;
+        self.mirror_band_lead(block, previous, target);
         let never_refused = |t: Option<Target>| t.is_some_and(|t| !t.is_band());
         if never_refused(previous) != never_refused(target) {
             self.scratch.demand_changed = true;
+            self.set_wanted(block, never_refused(target));
+            self.log_demand_flip(block);
         }
         if !never_refused(target) {
             self.return_room(block);
@@ -220,6 +224,14 @@ impl LightmapPoolModel {
             // Its room may seat a target that found none.
             self.scratch.demand_changed = true;
             self.release(block, EvictionReason::Untargeted);
+        }
+    }
+
+    /// Keep the victim heap's lead for `block` as its target goes `from` `to`.
+    fn mirror_band_lead(&mut self, block: u32, from: Option<Target>, to: Option<Target>) {
+        let lead = |t: Option<Target>| t.filter(|t| t.is_band()).map(|t| t.lead);
+        if lead(from) != lead(to) {
+            self.pools.lightmap.set_band_lead(block, lead(to));
         }
     }
 
@@ -246,10 +258,7 @@ impl LightmapPoolModel {
         self.touch(block);
         self.touched[self.touch_index[block as usize] as usize].reason = Some(reason);
         let slot = self.pools[kind].detach(item);
-        self.pools[kind]
-            .allocator
-            .free(slot)
-            .expect("a resident slot names its live allocation");
+        self.pools[kind].free_slot(slot);
         self.journal.push(JournalOp::Free { kind, item, slot });
     }
 
@@ -313,7 +322,10 @@ impl LightmapPoolModel {
             let op = self.journal.pop().expect("journal is longer than len");
             self.undo(op);
         }
-        self.scratch.victims_built = false;
+        #[cfg(test)]
+        {
+            self.scratch.victims_built = false;
+        }
     }
 
     fn undo(&mut self, op: JournalOp) {
@@ -322,14 +334,17 @@ impl LightmapPoolModel {
                 let current = self.targets[block as usize];
                 self.account_demand(block, current, previous, false);
                 self.targets[block as usize] = previous;
+                self.mirror_band_lead(block, current, previous);
+                let never_refused = |t: Option<Target>| t.is_some_and(|t| !t.is_band());
+                if never_refused(previous) != never_refused(current) {
+                    self.set_wanted(block, never_refused(previous));
+                }
             }
             JournalOp::Place { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
                 let placed = pool.detach(item);
                 debug_assert_eq!(placed, slot, "undo frees the slot it placed");
-                pool.allocator
-                    .free(slot)
-                    .expect("undo replays newest-first, so the placed slot is live");
+                pool.free_slot(slot);
             }
             JournalOp::Free { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
@@ -350,23 +365,21 @@ impl LightmapPoolModel {
             }
             JournalOp::Reserve { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
-                pool.room.take(item);
-                pool.allocator
-                    .free(slot)
-                    .expect("undo replays newest-first, so the reserved slot is live");
+                pool.take_room(item);
+                pool.free_slot(slot);
             }
             JournalOp::ReturnRoom { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
                 pool.allocator
                     .restore(slot)
                     .expect("undo replays newest-first, so the returned rect is free");
-                pool.room.hold(item, slot);
+                pool.hold_room(item, slot);
             }
             JournalOp::Land { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
                 let placed = pool.detach(item);
                 debug_assert_eq!(placed, slot, "undo unlands the slot it landed");
-                pool.room.hold(item, slot);
+                pool.hold_room(item, slot);
             }
             JournalOp::CompactionGate { kind, previous } => {
                 self.pools[kind].room.compaction_spent = previous;
@@ -384,9 +397,9 @@ impl LightmapPoolModel {
             JournalOp::Slice { kind, previous } => self.rewind_slice(kind, previous),
             JournalOp::InstallLayout { kind } => self.uninstall_layout(kind),
             JournalOp::HoldSeat { kind, item } => {
-                self.pools[kind].room.take(item);
+                self.pools[kind].take_room(item);
             }
-            JournalOp::DropRoom { kind, item, slot } => self.pools[kind].room.hold(item, slot),
+            JournalOp::DropRoom { kind, item, slot } => self.pools[kind].hold_room(item, slot),
             JournalOp::BeginSpread => self.spread = None,
             JournalOp::SpreadSlice { previous } => self.rewind_spread(previous),
             JournalOp::AbandonSpread => self.resume_spread(),

@@ -59,6 +59,7 @@ impl LightmapPoolModel {
         let mut demand = std::mem::take(&mut self.scratch.demand);
         demand.clear();
         let pool = &self.pools[kind];
+        super::demand_pass::count_demand_work(1, pool.items().len());
         demand.extend(
             pool.items()
                 .iter()

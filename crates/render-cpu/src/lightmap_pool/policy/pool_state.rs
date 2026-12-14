@@ -7,6 +7,8 @@ use postretro_level_loader::PoolReport;
 
 use super::super::{BlockPool, Slot, place_all_resident};
 use super::reservation::DemandRoom;
+use super::roomless::Roomless;
+use super::victims::BandVictims;
 
 /// Marks an item absent from `resident`.
 const NOT_RESIDENT: u32 = u32::MAX;
@@ -51,6 +53,11 @@ pub struct PoolState {
     /// Allocated texels per allocator layer, for band headroom.
     used_texels: Vec<u64>,
     pub(super) room: DemandRoom,
+    /// Wanted items with neither a place nor room, for the room a changed
+    /// drain holds.
+    pub(super) roomless: Roomless,
+    /// Resident band blocks, farthest lead on top: the lightmap pool's only.
+    pub(super) band: BandVictims,
     pub(super) layers: u32,
     /// Layers every item placed at once fills: no growth reserves past it.
     pub(super) all_resident_layers: u32,
@@ -116,6 +123,8 @@ impl PoolState {
             allocator: BlockPool::new(edge, None),
             used_texels: Vec::new(),
             room: DemandRoom::new(count),
+            roomless: Roomless::new(count),
+            band: BandVictims::new(count),
             layers,
             all_resident_layers,
             max_layers,
@@ -161,6 +170,8 @@ impl PoolState {
             allocator: self.allocator.clone(),
             used_texels: self.used_texels.clone(),
             room: self.room.worker_copy(),
+            roomless: self.roomless.clone(),
+            band: self.band.clone(),
             layers: self.layers,
             all_resident_layers: self.all_resident_layers,
             max_layers: self.max_layers,
@@ -186,6 +197,8 @@ impl PoolState {
             allocator: self.allocator.emptied(),
             used_texels: Vec::new(),
             room: self.room.emptied(),
+            roomless: self.roomless.emptied(&self.items),
+            band: self.band.emptied(),
             layers: self.layers,
             all_resident_layers: self.all_resident_layers,
             max_layers: self.max_layers,
@@ -244,6 +257,49 @@ impl PoolState {
             self.used_texels.resize(layer + 1, 0);
         }
         self.used_texels[layer] += u64::from(slot.width) * u64::from(slot.height);
+        self.sync_item(item);
+    }
+
+    /// Hold `slot`, already allocated, as `item`'s room.
+    pub(super) fn hold_room(&mut self, item: u32, slot: Slot) {
+        self.room.hold(item, slot);
+        self.sync_item(item);
+    }
+
+    /// Let go of `item`'s room record, leaving the allocator alone.
+    pub(super) fn take_room(&mut self, item: u32) -> Option<Slot> {
+        let slot = self.room.take(item);
+        self.sync_item(item);
+        slot
+    }
+
+    /// Free `slot` in the allocator: room a roomless item may now take.
+    pub(super) fn free_slot(&mut self, slot: Slot) {
+        self.allocator
+            .free(slot)
+            .expect("a freed slot names its live allocation");
+        self.roomless.note_freed();
+    }
+
+    /// Whether `item`'s block is a mandatory or visible target, as the model
+    /// last set it.
+    pub(super) fn set_wanted(&mut self, item: u32, wanted: bool) {
+        self.roomless.set_wanted(item, wanted);
+        self.sync_item(item);
+    }
+
+    /// `item`'s band lead, `None` when its block is no band target.
+    pub(super) fn set_band_lead(&mut self, item: u32, lead: Option<u32>) {
+        let resident = self.slots[item as usize].is_some();
+        self.band.set_lead(item, lead, resident);
+    }
+
+    fn sync_item(&mut self, item: u32) {
+        self.band.sync(item, self.slots[item as usize].is_some());
+        let member = self.roomless.is_wanted(item)
+            && self.slots[item as usize].is_none()
+            && self.room.slot(item).is_none();
+        self.roomless.sync(item, member);
     }
 
     pub(super) fn detach(&mut self, item: u32) -> Slot {
@@ -256,6 +312,7 @@ impl PoolState {
         }
         self.resident_pos[at] = NOT_RESIDENT;
         self.used_texels[slot.layer as usize] -= u64::from(slot.width) * u64::from(slot.height);
+        self.sync_item(item);
         slot
     }
 
@@ -330,6 +387,8 @@ impl PoolState {
     pub(super) fn capacities(&self) -> Vec<usize> {
         let mut capacities = vec![self.resident.capacity(), self.used_texels.capacity()];
         capacities.extend(self.room.capacities());
+        capacities.extend(self.roomless.capacities());
+        capacities.extend(self.band.capacities());
         capacities
     }
 }

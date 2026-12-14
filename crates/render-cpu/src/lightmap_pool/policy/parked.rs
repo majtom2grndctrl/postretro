@@ -186,13 +186,14 @@ impl LightmapPoolModel {
     /// back the very one it was.
     fn install_layout(&mut self, kind: PoolKind, parked: &mut ParkedCompaction) {
         std::mem::swap(&mut self.pools[kind].allocator, &mut parked.allocator);
+        self.pools[kind].roomless.note_freed();
         parked.installed = true;
         self.journal.push(JournalOp::InstallLayout { kind });
         for index in 0..self.pools[kind].items().len() {
             let item = self.pools[kind].items()[index];
             if let Some(slot) = self.pools[kind].room.slot(item) {
                 self.touch(kind.block_of(item));
-                self.pools[kind].room.take(item);
+                self.pools[kind].take_room(item);
                 self.journal.push(JournalOp::DropRoom { kind, item, slot });
             }
         }
@@ -207,7 +208,7 @@ impl LightmapPoolModel {
         }
         for seat in parked.seats.iter().filter(|seat| !seat.placed) {
             self.touch(kind.block_of(seat.item));
-            self.pools[kind].room.hold(seat.item, seat.slot);
+            self.pools[kind].hold_room(seat.item, seat.slot);
             self.journal.push(JournalOp::HoldSeat {
                 kind,
                 item: seat.item,
@@ -241,6 +242,7 @@ impl LightmapPoolModel {
             .last_mut()
             .expect("an installed compaction is parked");
         std::mem::swap(&mut self.pools[kind].allocator, &mut parked.allocator);
+        self.pools[kind].roomless.note_freed();
         parked.installed = false;
     }
 

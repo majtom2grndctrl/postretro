@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolDemand, PoolKind};
 
+use super::demand_pass::ReopenEntry;
 use super::journal::Touched;
 use super::plan::PoolPlan;
 use super::pool_state::PoolState;
@@ -53,6 +54,9 @@ pub struct PlanRequest {
     pub(super) demand: Arc<PoolDemand>,
     pub(super) targets: Arc<Vec<Option<Target>>>,
     pub(super) pools: Arc<PerPool<PoolState>>,
+    /// The changed drains since a pool's compaction was spent: the chain's
+    /// head reopens it if any of their demands packs.
+    pub(super) reopen_log: Arc<Vec<ReopenEntry>>,
     pub(super) pairs: Vec<u32>,
     pub(super) short: PerPool<bool>,
     pub(super) retiring: PerPool<bool>,
@@ -182,6 +186,8 @@ struct Pending {
 struct Landed {
     chain: Box<PlannedChain>,
     replaced: Arc<PerPool<PoolState>>,
+    /// The reopen log the chain's head read, which the landing ends.
+    reopen_log: Arc<Vec<ReopenEntry>>,
     retiring: PerPool<bool>,
     gate: PerPool<Option<u64>>,
 }
@@ -208,6 +214,9 @@ impl LightmapPoolModel {
     #[cfg(any(test, feature = "test-support"))]
     pub fn plan_in_drain(&mut self) {
         assert!(!self.plan_out(), "switch planners between chains");
+        // The drain reopens inline from here: what the log owes, now.
+        let log = self.reopen_log.replace(Vec::new());
+        self.reopen_latched(&log);
         self.plan_state.off_thread = false;
     }
 
@@ -257,6 +266,7 @@ impl LightmapPoolModel {
             demand: self.demand.lend(),
             targets: self.targets.lend(),
             pools: self.pools.lend(),
+            reopen_log: self.reopen_log.lend(),
             pairs,
             short,
             retiring: self.retiring,
@@ -310,6 +320,12 @@ impl LightmapPoolModel {
             let lent = self.targets.replace(copy);
             self.plan_state.retired.push(RetiredPlanState::new(lent));
         }
+        // And the reopen log, which no chain has read.
+        if self.reopen_log.is_lent() {
+            let copy = (*self.reopen_log).clone();
+            let lent = self.reopen_log.replace(copy);
+            self.plan_state.retired.push(RetiredPlanState::new(lent));
+        }
     }
 
     /// Let go of what the last drain kept for its undo.
@@ -318,6 +334,7 @@ impl LightmapPoolModel {
         if let Some(landed) = state.landed.take() {
             state.retired.push(RetiredPlanState::new(landed.chain));
             state.retired.push(RetiredPlanState::new(landed.replaced));
+            state.retired.push(RetiredPlanState::new(landed.reopen_log));
         }
         if let Some(pools) = state.swapped_out.take() {
             state.retired.push(RetiredPlanState::new(pools));
@@ -400,6 +417,8 @@ impl LightmapPoolModel {
             .take()
             .expect("an offered chain holds its pools");
         let replaced = self.pools.replace(pools);
+        // The chain's head read every logged drain: the log starts over.
+        let reopen_log = self.reopen_log.replace(Vec::new());
         let retiring = self.retiring;
         let gate = self.plan_state.gate;
         for &touched in &chain.touched {
@@ -433,6 +452,7 @@ impl LightmapPoolModel {
         self.plan_state.landed = Some(Landed {
             chain,
             replaced,
+            reopen_log,
             retiring,
             gate,
         });
@@ -447,6 +467,7 @@ impl LightmapPoolModel {
         let Landed {
             mut chain,
             replaced,
+            reopen_log,
             retiring,
             gate,
         } = self
@@ -455,6 +476,7 @@ impl LightmapPoolModel {
             .take()
             .expect("a landing keeps its chain");
         let landed = self.pools.restore(replaced);
+        self.reopen_log.restore(reopen_log);
         chain.pools = Some(Arc::try_unwrap(landed).expect("landed pools are lent to no request"));
         self.retiring = retiring;
         self.plan_state.gate = gate;

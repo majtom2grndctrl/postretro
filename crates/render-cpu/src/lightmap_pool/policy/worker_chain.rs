@@ -41,6 +41,7 @@ impl PlanRequest {
             demand,
             targets,
             pools,
+            reopen_log,
             pairs,
             short,
             retiring,
@@ -63,6 +64,8 @@ impl PlanRequest {
             model.growth_sizing = settings.growth_sizing;
             model.downward_only = settings.downward_only;
         }
+        model.reopen_latched(&reopen_log);
+        drop(reopen_log);
         model.run_chain(&pairs, short);
         if model.cancelled() {
             return None;
@@ -124,7 +127,7 @@ impl LightmapPoolModel {
         for (kind, item) in self.halves(block) {
             let pool = &mut self.pools[kind];
             let slot = pool.detach(item);
-            pool.room.hold(item, slot);
+            pool.hold_room(item, slot);
         }
     }
 

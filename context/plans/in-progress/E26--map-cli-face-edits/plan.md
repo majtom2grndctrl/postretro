@@ -1,12 +1,12 @@
 # E26--map-cli-face-edits — plan of record
 
 mode: resumable
-status: blocked
+status: approved
 read at: 981b3e487
 
-## Block
+## Block (cleared)
 
-Two Acceptance rows cite TrenchBroom v2026.2 tests that assert no fields. v2026.2 has no `tst_ParallelUVCoordSystem.cpp` or `tst_ParaxialUVCoordSystem.cpp`. Its UV tests are sections of `lib/TbMdlLib/test/src/tst_BrushFace.cpp`. `testAlignmentLock_Paraxial` and `testAlignmentLock_Parallel` assert that each cube vertex keeps its UV, and assert no field values. `testValveRotation` asserts the rotation field and axes after `rotateUV(45)`. No test asserts the field after a reset, an align-to-face or a carry. Proposed wording for the two rows, under *AC-to-proof*: Texture lock 2 and 3. Each keeps "TrenchBroom's numbers" and takes them from a map TrenchBroom saved wherever its tests give none.
+Texture lock 2 and 3 cited TrenchBroom v2026.2 tests that assert no fields. The owner accepted the restated rows and the fixtures F1–F4, 2026-12-13; the brief carries the new wording.
 
 ## Corrections
 - Path order puts `retexture` and `rename-texture` before the transform, so a stop on `computeRotationAngle` halts only the alignment verbs. That question is pinned below without a stop, so the transform slice goes first. It tests the riskiest premise: one rule writes shipped `move`'s bytes.
@@ -26,7 +26,7 @@ Two Acceptance rows cite TrenchBroom v2026.2 tests that assert no fields. v2026.
 - Standard new faces keep the default attributes verbatim (`tst_BrushBuilder.cpp` `createCubeDefaults`).
 
 ## Fixtures the owner saves in TrenchBroom 2026.2
-The automated rows that compare with "a map TrenchBroom saved" need these. Texture lock stays on. The textures are any found PNGs. Each fixture is a before map and an after map.
+The automated rows that compare with "a map TrenchBroom saved" need these. Texture lock stays on; textures are any found PNGs. Saved under `crates/tool/tests/fixtures/map/tb/` as `<fixture>-before.map` and `<fixture>-<operation>.map`, each after map edited from the before map, nothing else changed.
 - **F1** (Default alignment 5): in a scratch project whose `postretro.toml` sets `[trenchbroom.face_defaults]` `offset = [16, 8]`, `rotation = 30`, `scale = [2, 2]`, after `postretro trenchbroom install`, one box brush drawn in a Valve 220 map and one in a Standard map.
 - **F2** (Texture lock 3, Linked groups 9, manual row 1's preview): a Valve 220 map with a three-instance link: the source, a copy turned a quarter about z, and a copy mirrored across x. From that before map, one after map per operation, each on one wall face of the source instance: rotation set to 90; reset alignment; align to face; a retexture.
 - **F3** (Linked groups 5): a Standard map with a two-instance link, the copy turned 30° about z; after it, one face's X offset in the source instance moved by 16.
@@ -69,8 +69,8 @@ The automated rows that compare with "a map TrenchBroom saved" need these. Textu
 | Default alignment 9 — per-field sources, text and `--json` (DA-3) | `new_face_report_names_each_field_source` | achievable as stated |
 | Default alignment 10 — unfound texture carry warns, wraps 1; `move` warns, same bytes | `unfound_texture_carry_and_move_warn` | achievable as stated |
 | Texture lock 1 — Valve projection invariant under quarter, half, mirrors plus translation | `valve_lock_keeps_every_vertex_uv` | achievable as stated |
-| Texture lock 2 — Standard: "the fields TrenchBroom v2026.2's paraxial coordinate-system tests give" | — | **needs restatement**: "Standard: TrenchBroom v2026.2's paraxial lock tests (`tst_BrushFace.cpp` `testAlignmentLock_Paraxial`), ported, pass: each vertex of a cube face keeps its texture coordinate under translation, 90° and 180° turns, and single-axis 30° and 45° turns. A quarter turn and a half turn about the vertical, and a mirror in each axis, give the fields TrenchBroom wrote for the same motion in a map it saved." Proof then: port plus fixture F4 |
-| Texture lock 3 — rotation field for `face set rotation`, `reset`, `plane`, carry "from its own tests" | — | **needs restatement**: "`face set rotation`, `face align reset` and `plane`, and a linked carry, on a Valve face write the rotation field TrenchBroom v2026.2 writes for the same operation: `testValveRotation`'s for `face set rotation`, and a map TrenchBroom saved for the rest." Proof then: port plus fixture F2 |
+| Texture lock 2 — Standard: ported `testAlignmentLock_Paraxial` passes; quarter, half and mirrors give the fields of a TrenchBroom-saved map (restated, owner 2026-12-13) | `paraxial_lock_keeps_cube_uvs` (port); fixture F4 | achievable; needs F4 |
+| Texture lock 3 — Valve rotation field: `testValveRotation` for `face set rotation`, a TrenchBroom-saved map for reset, plane and carry (restated, owner 2026-12-13) | `valve_rotate_uv_matches_trenchbroom` (port); fixture F2 | achievable; needs F2 |
 | Texture lock 4 — pure translation = shipped `move` bytes over every `content/dev/maps` brush | `translation_through_the_general_rule_matches_shipped_move` (digest recorded from shipped code before the swap) | achievable as stated |
 | Texture lock 5 — ported TrenchBroom UV tests give its numbers | `tst_BrushFace` sections listed under *Corrections* | achievable (clarified, *Corrections*) |
 | Linked groups 1 — three instances, quarter and mirror: `face set`, `face align`, `retexture` land; per-vertex UV; still prove | `face_edits_carry_into_turned_and_mirrored_instances` | achievable as stated |

@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 
 use super::super::super::BlockPlacement;
+use super::grid::Row;
 use super::{LAYERS_TRIED_FOR_CLEARING, Order, texels};
 
 impl Order<'_> {
@@ -98,12 +99,22 @@ impl Order<'_> {
         if self.s.used[layer as usize] + texels(&m) > u64::from(edge) * u64::from(edge) {
             return None;
         }
-        self.work_left = self
-            .work_left
-            .saturating_sub(self.s.grid.rows(layer).pow(2));
-        self.s
-            .grid
-            .free_spot(layer, m.width, m.height, edge)
-            .map(|(x, y)| BlockPlacement { layer, x, y })
+        let rows = self.s.grid.rows(layer);
+        self.work_left = self.work_left.saturating_sub(rows.pow(2));
+        for candidate in 0..rows {
+            if self.stop() {
+                return None;
+            }
+            match self
+                .s
+                .grid
+                .try_row(layer, candidate, m.width, m.height, edge)
+            {
+                Row::Fits(x, y) => return Some(BlockPlacement { layer, x, y }),
+                Row::Full => {}
+                Row::End => return None,
+            }
+        }
+        None
     }
 }

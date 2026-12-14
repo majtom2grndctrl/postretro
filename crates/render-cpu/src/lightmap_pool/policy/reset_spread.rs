@@ -12,10 +12,14 @@
 // them, oldest first, and any rect a new pair's upload takes clears every old
 // entry addressing it in the same submission. While old entries remain, no
 // repack runs and no chain is asked: either would move texels into rects old
-// entries address.
+// entries address. A reset is also the reopen log's barrier: it takes the log
+// whole (`demand_pass::reopen_at_reset`).
+
+use std::sync::Arc;
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 
+use super::demand_pass::ReopenEntry;
 use super::pool_state::{PoolReset, PoolState};
 use super::shared::Shared;
 use super::table_mirror::{Rect, TableMirror};
@@ -61,6 +65,11 @@ struct ResetUndo {
     in_place: Option<(PerPool<PoolReset>, Vec<u32>)>,
     /// The old entries before the reset.
     old: usize,
+    /// The reopen log the reset took, which a dropped request may still
+    /// read: the next drain retires it.
+    reopen_log: Arc<Vec<ReopenEntry>>,
+    /// `settle_due` before the reset cleared it.
+    settle_due: bool,
 }
 
 /// A reset's work, counted on this thread for the proof that each part is
@@ -188,17 +197,17 @@ impl LightmapPoolModel {
     pub(super) fn settle_reset(&mut self) {
         let epoch = self.reset.epoch;
         if let Some(mirror) = &mut self.reset.mirror {
-            let mut work = 0;
             for write in &self.plan.table_writes {
-                work += mirror.apply(write, epoch, &self.pools);
+                #[cfg_attr(not(test), allow(unused_variables))]
+                let work = mirror.apply(write, epoch, &self.pools);
+                #[cfg(test)]
+                count(|w| w.mirrored += work as u64);
             }
-            #[cfg(test)]
-            count(|w| w.mirrored += work as u64);
-            let _ = work;
         }
         self.reset.forced.clear();
         if let Some(undo) = self.reset.undo.take() {
             self.reset.settle_due |= undo.in_place.is_some();
+            self.plan_state.retire(undo.reopen_log);
         }
         if self.reset.settle_due && !self.pools.is_lent() && !self.targets.is_lent() {
             for kind in PoolKind::ALL {
@@ -230,18 +239,25 @@ impl LightmapPoolModel {
                 .map(|&kind| u64::from(self.pools[kind].emptied_layers()))
                 .sum::<u64>()
         });
-        // Either way the live pair's kept log, if a request held it out of
-        // reach, is gone: the reset cleared it, or the pair is the standby,
-        // whose next reset clears it.
-        self.reset.settle_due = false;
+        // Either way the live pair's kept undo log, the values an earlier
+        // in-place reset's `Gated` stores kept for its drain's undo, is gone
+        // if a request held it out of reach: this reset cleared it, or the
+        // pair is the standby, whose next reset clears it.
+        let settle_due = std::mem::replace(&mut self.reset.settle_due, false);
         let old = self
             .reset
             .mirror
             .as_mut()
             .map_or(0, TableMirror::begin_reset);
+        // At a drain's start a log that holds anything ends with its last
+        // changed drain's mark, so the last entry answers in constant work.
+        let reopen_log = self.reopen_log.replace(Vec::new());
+        let marked = reopen_log.last() == Some(&ReopenEntry::Mark);
         self.reset.undo = Some(ResetUndo {
             in_place: taken,
             old,
+            reopen_log,
+            settle_due,
         });
         self.reset.epoch += 1;
         let demand_texels = std::mem::take(&mut self.plan_state.demand_texels);
@@ -250,6 +266,7 @@ impl LightmapPoolModel {
             demand_texels,
             gate,
         });
+        self.reopen_at_reset(marked);
         self.scratch.demand_changed = true;
     }
 
@@ -302,6 +319,8 @@ impl LightmapPoolModel {
         if let Some(mirror) = &mut self.reset.mirror {
             mirror.undo_reset(undo.old);
         }
+        self.reopen_log.restore(undo.reopen_log);
+        self.reset.settle_due = undo.settle_due;
         self.reset.epoch -= 1;
         self.plan_state.demand_texels = demand_texels;
         self.plan_state.gate = gate;
@@ -318,7 +337,6 @@ impl LightmapPoolModel {
         }
         let epoch = self.reset.epoch;
         let mut forced = std::mem::take(&mut self.reset.forced);
-        let mut searched = 0;
         for upload in &self.plan.uploads {
             for (kind, item) in self.halves(upload.block) {
                 if let Some(slot) = self.pools[kind].slot(item) {
@@ -329,20 +347,21 @@ impl LightmapPoolModel {
                         width: slot.width,
                         height: slot.height,
                     };
-                    searched += mirror.old_overlapping(kind, rect, epoch, &self.pools, &mut forced);
+                    #[cfg_attr(not(test), allow(unused_variables))]
+                    let searched =
+                        mirror.old_overlapping(kind, rect, epoch, &self.pools, &mut forced);
+                    #[cfg(test)]
+                    count(|w| w.searched += searched as u64);
                 }
             }
         }
         let before = forced.len();
         mirror.front_old(epoch, self.reset.entries_per_drain, &mut forced);
+        #[cfg_attr(not(test), allow(unused_variables))]
         let cleared = forced.len() - before;
         self.reset.forced = forced;
         #[cfg(test)]
-        count(|w| {
-            w.units += cleared as u64;
-            w.searched += searched as u64;
-        });
-        let _ = (cleared, searched);
+        count(|w| w.units += cleared as u64);
     }
 
     /// Table entry `block + 1` as the GPU holds it after the last drain:

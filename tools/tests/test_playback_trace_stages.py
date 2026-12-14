@@ -186,9 +186,23 @@ class HoldAndGrowthTests(unittest.TestCase):
         self.assertEqual(facts["hold"]["post_hold_delta"], 37)
         self.assertEqual(facts["hold"]["uncharged_bytes"], 196_608)
         text = SR.facts_text(facts)
-        self.assertIn("lm plan landed after 3 frames, post-hold delta 37, uncharged 192.0 KiB",
+        # `lightmap_plan_frames` counts lightmap drains.
+        self.assertIn("lm plan landed after 3 drains, post-hold delta 37, uncharged 192.0 KiB",
                       text)
         self.assertNotIn("held", text, "the hold ended before this frame's drain")
+
+    def test_a_spread_repacks_later_slice_reads_slice_with_its_copies(self):
+        # The plan's kind showed on the frame it took effect; a later slice's
+        # row reads kind `none` with the copies it recorded.
+        facts = self.worst_facts(lightmap_held=True, lightmap_pool_repack_copies=256)
+        self.assertEqual(facts["pools"]["lightmap"]["repack"], "none")
+        text = SR.facts_text(facts)
+        self.assertIn("lightmap pool slice x256", text)
+        self.assertIn("lm held", text)
+        facts = self.worst_facts(lightmap_pool_repack="compaction",
+                                 lightmap_pool_repack_copies=256)
+        self.assertIn("lightmap pool compaction x256", SR.facts_text(facts))
+        self.assertNotIn("slice", SR.facts_text(facts))
 
     def test_a_growth_slice_frame_reads_growing_and_the_swap_reads_grew(self):
         facts = self.worst_facts(lightmap_held=True, lightmap_pool_growth_layers_copied=2,
@@ -215,10 +229,26 @@ class HoldAndGrowthTests(unittest.TestCase):
                         or k.endswith("growth_layers_zeroed")]:
                 del r["drain"][key]
         with_cpu(rows[2], lightmap_drain=9_000_000)
+        rows[2]["drain"].update(lightmap_pool_growth_layers_copied=2)
         facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]["drain"]
         self.assertEqual(set(facts["hold"].values()), {None})
         self.assertIsNone(facts["pools"]["mask"]["growth_layers_zeroed"])
-        self.assertNotIn("lm held", SR.facts_text(facts))
+        text = SR.facts_text(facts)
+        self.assertIn("lm hold ?", text)
+        self.assertNotIn("lm held", text)
+        self.assertIn("lightmap pool growing (2 layers copied, zeroed ?)", text)
+        self.assertNotIn("mask pool", text, "no growth, so no zeroed layers to read")
+
+    def test_a_record_with_some_hold_columns_reads_the_missing_ones_unrecorded(self):
+        # The hold's own columns came before the plan's.
+        rows = [row(k) for k in range(0, 4)]
+        for r in rows:
+            for key in [k for k in r["drain"] if k.startswith("lightmap_plan")]:
+                del r["drain"][key]
+        with_cpu(rows[2], lightmap_drain=9_000_000)
+        rows[2]["drain"].update(lightmap_held=True)
+        facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]["drain"]
+        self.assertIn("lm held, plan in flight ?, plan drains ?", SR.facts_text(facts))
 
 
 class MarkedRowTests(unittest.TestCase):
@@ -328,7 +358,13 @@ class AbsentStageTests(unittest.TestCase):
         facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")[
             "worst"]["drain"]
         self.assertIsNone(facts["pools"]["lightmap"]["repack"])
-        self.assertIn("lightmap pool repack unrecorded", SR.facts_text(facts))
+        self.assertIn("lightmap pool repack ?", SR.facts_text(facts))
+        for r in rows:
+            for key in [k for k in r["drain"] if k.endswith("_pool_grew")]:
+                del r["drain"][key]
+        facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")[
+            "worst"]["drain"]
+        self.assertIn("lightmap pool ?; mask pool ?", SR.facts_text(facts))
 
 
 class CliTests(unittest.TestCase):
@@ -364,6 +400,12 @@ class CliTests(unittest.TestCase):
             code, _, err = run_cli("stages", "--record", str(self.write(tmp, bad)))
             self.assertEqual(code, 2)
             self.assertIn("cpu_ns.lightmap_drain", err)
+            # A row with no CPU split still has its drain checked.
+            bad = record([row(0), row(1, cpu=None)], cpu_timing="disabled")
+            bad["rows"][1]["drain"]["sh_admitted_bytes"] = 1.5
+            code, _, err = run_cli("stages", "--record", str(self.write(tmp, bad)))
+            self.assertEqual(code, 2)
+            self.assertIn("record row 1: `drain.sh_admitted_bytes` is not an integer", err)
 
 
 if __name__ == "__main__":

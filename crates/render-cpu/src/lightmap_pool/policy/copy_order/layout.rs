@@ -33,10 +33,14 @@ impl Order<'_> {
     }
 
     /// Undo hops back to `mark`. No landing is in progress: a landing that
-    /// fails ends before its build undoes it.
+    /// fails ends before its build undoes it. A dropped request's order
+    /// stops at the next hop and leaves the rest: it is discarded.
     pub(super) fn undo_to(&mut self, mark: usize) {
         debug_assert!(self.s.landing_on.is_none(), "an undo inside a landing");
         while self.s.hops.len() > mark {
+            if self.stop() {
+                return;
+            }
             let hop = self.s.hops.pop().expect("above the mark");
             let now = self.s.at[hop.block as usize].expect("a hop left a place");
             self.leave(hop.block, now.layer);

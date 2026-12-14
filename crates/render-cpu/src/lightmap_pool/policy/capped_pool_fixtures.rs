@@ -40,21 +40,30 @@ const MAX_DRAINS: usize = 2000;
 
 const SEED: u64 = 7;
 
-/// Which capped pool: about 900 blocks, or twice that at half the texels each.
+/// Which capped pool: about 900 blocks, or twice that at half the texels each;
+/// or the first draw with one block in [`LARGE_EVERY`] a large one, a mix
+/// whose mean area its few large blocks set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CappedSize {
     Base,
     Doubled,
+    Bimodal,
 }
 
 impl CappedSize {
     pub(super) fn factor(self) -> usize {
         match self {
-            CappedSize::Base => 1,
+            CappedSize::Base | CappedSize::Bimodal => 1,
             CappedSize::Doubled => 2,
         }
     }
 }
+
+/// One drawn block in this many is large in the bimodal mix.
+const LARGE_EVERY: usize = 20;
+
+/// The bimodal mix's large block: half a layer wide, a quarter tall.
+const LARGE: (u32, u32) = (SCALE_EDGE / 2, SCALE_EDGE / 4);
 
 /// One drain of a history, as the controller would send it.
 #[derive(Debug, Default)]
@@ -147,18 +156,21 @@ fn capped_model(extents: &[(u32, u32)]) -> LightmapPoolModel {
 }
 
 /// The hallway mix drawn with replacement and shrunk. The doubled size halves
-/// each block's longer side, so it holds half the texels.
+/// each block's longer side, so it holds half the texels. The bimodal mix
+/// swaps one draw in [`LARGE_EVERY`] for a [`LARGE`] block.
 fn capped_extents(size: CappedSize) -> Vec<(u32, u32)> {
     let mix = hallway_mix();
     let mut rng = Rng::new(SEED);
     (0..CANDIDATES * size.factor())
-        .map(|_| {
+        .map(|at| {
             let (w, h) = mix[rng.below(mix.len())];
             let (w, h) = (w.div_ceil(SHRINK), h.div_ceil(SHRINK));
             match size {
                 CappedSize::Base => (w, h),
                 CappedSize::Doubled if w >= h => (w.div_ceil(2), h),
                 CappedSize::Doubled => (w, h.div_ceil(2)),
+                CappedSize::Bimodal if at % LARGE_EVERY == 0 => LARGE,
+                CappedSize::Bimodal => (w, h),
             }
         })
         .collect()

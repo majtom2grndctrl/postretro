@@ -14,7 +14,9 @@ use super::victims::BandVictims;
 /// Marks an item absent from `resident`.
 const NOT_RESIDENT: u32 = u32::MAX;
 
-/// One pool's usable layers as [`PoolState::occupancy`] reads them.
+/// One pool's live usable layers as
+/// [`LightmapPoolModel::occupancy`](super::LightmapPoolModel::occupancy)
+/// reads them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PoolOccupancy {
     /// Texels of one layer.
@@ -145,12 +147,18 @@ impl PoolState {
         self.kind
     }
 
-    /// Usable layers of the active generation; its texture has one more.
+    /// Usable layers of the model's generation; its texture has one more.
+    /// While a growth spreads, the model holds the grown count and the live
+    /// textures the old one: this matches the live generation only with no
+    /// growth pending. For the live count, see
+    /// [`LightmapPoolModel::live_layers`].
     pub fn layers(&self) -> u32 {
         self.layers
     }
 
-    /// Array index of the spare layer in the active pool texture.
+    /// Array index of the spare layer in the model's generation's texture,
+    /// which is the live texture's only with no growth pending (see
+    /// [`layers`](Self::layers)).
     pub fn spare_layer(&self) -> u32 {
         self.layers
     }
@@ -286,6 +294,7 @@ impl PoolState {
     pub(super) fn slots_vec(&self) -> Vec<Option<Slot>> {
         self.slots.to_vec()
     }
+
     /// Layers holding at least one item: one past the highest non-empty.
     pub fn occupied_layers(&self) -> u32 {
         self.allocator.extent() as u32
@@ -298,10 +307,6 @@ impl PoolState {
 
     pub(super) fn edge(&self) -> u32 {
         self.edge
-    }
-
-    pub(super) fn alignment(&self) -> u32 {
-        self.alignment
     }
 
     pub(super) fn items(&self) -> &[u32] {
@@ -419,16 +424,19 @@ impl PoolState {
         self.used_texels[..used.map_or(0, |last| last + 1)].to_vec()
     }
 
-    /// What the pool's usable layers hold now, in texels of its `edge`²
+    /// What the pool's first `layers` hold now, in texels of its `edge`²
     /// layers: placements slot-aligned, room held for demand, and the free
-    /// room either leaves. The spare layer is never counted.
-    pub fn occupancy(&self) -> PoolOccupancy {
+    /// room either leaves. The spare layer is never counted. Callers pass the
+    /// live generation's layers
+    /// ([`LightmapPoolModel::occupancy`](super::LightmapPoolModel::occupancy)):
+    /// a growing pool's layers past them have no texture yet.
+    pub(super) fn occupancy(&self, layers: u32) -> PoolOccupancy {
         let mut occupancy = PoolOccupancy {
             layer_texels: u64::from(self.edge) * u64::from(self.edge),
-            band_headroom_texels: self.band_headroom_texels(self.layers),
+            band_headroom_texels: self.band_headroom_texels(layers),
             ..PoolOccupancy::default()
         };
-        for layer in 0..self.layers as usize {
+        for layer in 0..layers as usize {
             let used = self.used_texels.get(layer).copied().unwrap_or(0);
             let held = self.room.held_texels_in(layer);
             occupancy.live_texels += used;

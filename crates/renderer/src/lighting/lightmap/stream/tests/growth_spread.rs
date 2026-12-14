@@ -321,3 +321,146 @@ fn a_reset_during_a_growth_drops_the_generation_off_the_frame_thread() {
         stream.assert_samples_own_texels();
     }
 }
+
+/// Park `thread` on a job that waits for the returned sender: the in-play
+/// lane's jobs queue behind it, in order. Returns once it is parked.
+fn park_upload_thread(thread: &UploadThread) -> std::sync::mpsc::Sender<()> {
+    let (parked_tx, parked_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    thread.submit_then(
+        move |_: &crate::render::UploadContext| {
+            parked_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+            Ok(())
+        },
+        |_: Result<(), crate::render::UploadError>| {},
+    );
+    parked_rx.recv().unwrap();
+    release_tx
+}
+
+/// Wait until every job queued on `thread` so far has run, the in-play
+/// lane's included: a handshake, never a clock.
+fn flush_upload_thread(thread: &UploadThread) {
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    thread.submit_then(
+        |_: &crate::render::UploadContext| Ok(()),
+        move |_: Result<(), crate::render::UploadError>| {
+            let _ = done_tx.send(());
+        },
+    );
+    done_rx.recv().unwrap();
+}
+
+/// The lightmap pool's generation events, in order.
+fn lightmap_events(
+    ledger: &std::sync::Mutex<super::super::growth::GrowthLedger>,
+) -> Vec<GenerationEvent> {
+    let ledger = ledger.lock().unwrap();
+    ledger
+        .events
+        .iter()
+        .filter(|(kind, _)| *kind == PoolKind::Lightmap)
+        .map(|&(_, event)| event)
+        .collect()
+}
+
+const CREATED: GenerationEvent = GenerationEvent::Created {
+    on_upload_thread: true,
+};
+const DROPPED: GenerationEvent = GenerationEvent::Dropped {
+    on_upload_thread: true,
+};
+
+// AC 46 (P28): a creation a reset dropped while still queued drops what it
+// built in its own job, on the upload thread, so the pool's next creation,
+// queued behind it, never runs beside it: never more than two generations.
+// Ordered by a handshake on an upload thread the test parks, with the old
+// creation and then the new one queued behind the park.
+#[test]
+fn a_dropped_creation_still_queued_drops_in_its_job_before_the_next_runs() {
+    let test = "a_dropped_creation_still_queued_drops_in_its_job_before_the_next_runs";
+    let Some(mut stream) = full_pool(test, 4) else {
+        return;
+    };
+    let thread = UploadThread::spawn(stream.ctx.device.clone(), stream.ctx.queue.clone()).unwrap();
+    stream.state.attach_uploads(thread.submitter().unwrap());
+    let release = park_upload_thread(&thread);
+    ask_for_growth(&mut stream, 4);
+
+    // The reset drops the growth with its creation still queued.
+    stream.generation += 1;
+    let blocks: Vec<u32> = (0..4).collect();
+    let outcome = stream.drain(stream.reset(
+        blocks.iter().map(|&block| mandatory(block)).collect(),
+        blocks.iter().map(|&block| stream.prepared(block)).collect(),
+    ));
+    assert!(stream.state.model().plan().pools.lightmap.growth_dropped);
+    assert_eq!(outcome.installed, blocks);
+    while stream.state.model().reset_spreading() {
+        stream.drain(stream.delta(vec![], vec![], vec![]));
+    }
+    // The next growth: its creation queues behind the dropped one.
+    ask_for_growth(&mut stream, 4);
+    assert!(
+        lightmap_events(&stream.state.growth.ledger).is_empty(),
+        "both wait"
+    );
+    release.send(()).unwrap();
+    stream.drain_out_hold();
+    assert_eq!(stream.drain(stream.waiters(&[4])).installed, vec![4]);
+    stream.assert_samples_own_texels();
+    stream.state.settle_plan();
+
+    let events = lightmap_events(&stream.state.growth.ledger);
+    assert_eq!(events[..3], [CREATED, DROPPED, CREATED], "{events:?}");
+    let alive = stream
+        .state
+        .growth
+        .ledger
+        .lock()
+        .unwrap()
+        .alive_after_each(PoolKind::Lightmap);
+    assert!(alive.iter().all(|&count| count <= 2), "{alive:?}");
+}
+
+// AC 47 (P27), AC 45: the level ending drops each generation off the frame
+// thread, on the upload thread's in-play lane: one still retiring, its work
+// not yet done, and one created whose reply the frame thread has not read.
+#[test]
+fn a_level_ending_drops_its_generations_on_the_upload_thread() {
+    let test = "a_level_ending_drops_its_generations_on_the_upload_thread";
+    for retiring in [true, false] {
+        let Some(mut stream) = full_pool(test, 4) else {
+            return;
+        };
+        let thread =
+            UploadThread::spawn(stream.ctx.device.clone(), stream.ctx.queue.clone()).unwrap();
+        stream.state.attach_uploads(thread.submitter().unwrap());
+        ask_for_growth(&mut stream, 4);
+        if retiring {
+            let swap = stream
+                .drain_out_hold()
+                .pop()
+                .expect("the growth held the level");
+            assert!(swap.pool.lightmap.grew);
+            stream
+                .state
+                .retiring_pool_mut(PoolKind::Lightmap)
+                .expect("the old generation retires")
+                .hold_completion();
+        } else {
+            // The creation ran and replied; no drain read the reply.
+            flush_upload_thread(&thread);
+        }
+        let ledger = Arc::clone(&stream.state.growth.ledger);
+        assert_eq!(lightmap_events(&ledger), [CREATED], "retiring {retiring}");
+        drop(stream);
+        flush_upload_thread(&thread);
+        assert_eq!(
+            lightmap_events(&ledger),
+            [CREATED, DROPPED],
+            "retiring {retiring}: dropped on the upload thread"
+        );
+    }
+}

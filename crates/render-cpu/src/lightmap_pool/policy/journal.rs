@@ -33,10 +33,13 @@ pub(super) enum JournalOp {
         block: u32,
         previous: Option<Target>,
     },
+    /// `tried` holds the item's stamp when it waited in the roomless tried
+    /// queue, which its undo returns it to.
     Place {
         kind: PoolKind,
         item: u32,
         slot: Slot,
+        tried: Option<u64>,
     },
     Free {
         kind: PoolKind,
@@ -115,6 +118,8 @@ pub(super) enum JournalOp {
         demand_texels: PerPool<u64>,
         gate: PerPool<Option<u64>>,
     },
+    /// The in-drain planner's chain read its reopen mark.
+    EndReopenMark,
     /// The drain asked the planning worker for a chain.
     RequestPlan,
     /// The drain applied the worker's chain.
@@ -285,8 +290,14 @@ impl LightmapPoolModel {
     /// Record `slot` (already allocated in `kind`'s pool) as `item`'s placement.
     pub(super) fn place(&mut self, kind: PoolKind, item: u32, slot: Slot) {
         self.touch(kind.block_of(item));
+        let tried = self.pools[kind].roomless.tried_stamp(item);
         self.pools[kind].attach(item, slot);
-        self.journal.push(JournalOp::Place { kind, item, slot });
+        self.journal.push(JournalOp::Place {
+            kind,
+            item,
+            slot,
+            tried,
+        });
     }
 
     /// Free whichever halves of `block` are placed: a block leaves both pools.
@@ -370,10 +381,20 @@ impl LightmapPoolModel {
                     self.set_wanted(block, never_refused(previous));
                 }
             }
-            JournalOp::Place { kind, item, slot } => {
+            JournalOp::Place {
+                kind,
+                item,
+                slot,
+                tried,
+            } => {
                 let pool = &mut self.pools[kind];
                 let placed = pool.detach(item);
                 debug_assert_eq!(placed, slot, "undo frees the slot it placed");
+                // Back to the queue it came from, stamped as it was, before
+                // the free that undoes the place counts.
+                if let Some(stamp) = tried {
+                    pool.roomless.restore_tried(item, stamp);
+                }
                 pool.free_slot(slot);
             }
             JournalOp::Free { kind, item, slot } => {
@@ -437,6 +458,7 @@ impl LightmapPoolModel {
                 demand_texels,
                 gate,
             } => self.undo_reset(demand_texels, gate),
+            JournalOp::EndReopenMark => self.restore_reopen_mark(),
             JournalOp::RequestPlan => self.withdraw_request(),
             JournalOp::LandPlan => self.unland_plan(),
             JournalOp::BeginGrowth { kind } => self.withdraw_growth(kind),

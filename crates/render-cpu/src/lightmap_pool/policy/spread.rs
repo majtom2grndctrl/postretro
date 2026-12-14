@@ -247,6 +247,9 @@ impl LightmapPoolModel {
         self.scratch.never_refused.clear();
         self.scratch.band_ready.clear();
         self.scratch.seated_waiters.clear();
+        // A drain that lands nothing and has no generation to slice applies
+        // only a spread's slice: it makes no room.
+        let makes_no_room = !self.plan_offered() && !self.growth_pending();
         if self.plan_offered() {
             // The worker's chain lands; past the bound, its copies spread
             // from this drain.
@@ -262,6 +265,21 @@ impl LightmapPoolModel {
         }
         self.slice_growths();
         self.finish();
+        if makes_no_room {
+            self.extend_jam();
+        }
+    }
+
+    /// A held drain that made no room carries the last landed chain's
+    /// deferred pairs' failure through it, if the hold since the landing
+    /// made none either: the first drain after the hold reads them as a
+    /// jam, as it would after a chain whose copies fit one drain. An aborted
+    /// drain bumps the drain count, so an extension it made never matches.
+    fn extend_jam(&mut self) {
+        let state = &mut self.plan_state;
+        if state.jam_through == self.drain - 1 {
+            state.jam_through = self.drain;
+        }
     }
 
     /// The item each of `kind`'s planned copies moves, in order: the copies

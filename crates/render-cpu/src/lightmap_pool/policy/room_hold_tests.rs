@@ -370,3 +370,31 @@ fn a_freeing_drain_retries_a_bounded_number_and_walks_no_whole_pool_at_both_size
         assert!(whole_walked > 2 * WAITING as u64);
     }
 }
+
+// A seat undone puts a tried item back in the tried queue with its stamp,
+// not among the untried, whom every changed drain tries whatever their
+// number. Block 1 found no room; its pair then seats by evicting band block
+// 2, and the drain fails.
+#[test]
+fn an_undone_seat_returns_a_tried_item_to_the_tried_queue_with_its_stamp() {
+    let mut h = Harness::new(&[(EDGE, 32), (EDGE, 32), (EDGE, 32)], 1);
+    h.drain(&[mandatory(0), band(2, 3)], &[], &[0, 2]);
+    h.drain(&[mandatory(1)], &[], &[]);
+    let tried = h.model.pools[POOL].roomless.queue_of(item(1));
+    assert!(
+        matches!(tried, Some((true, _))),
+        "block 1 found no room: {tried:?}"
+    );
+
+    let plan = h.model.plan_drain(request(&[], &[], &[1]));
+    assert_eq!(plan.installed, vec![1], "the pair seats in band block 2's place");
+    assert_eq!(plan.evicted.len(), 1);
+    h.model.abort_drain();
+    assert_eq!(
+        h.model.pools[POOL].roomless.queue_of(item(1)),
+        tried,
+        "back where it waited, stamped as it was"
+    );
+    assert!(h.model.is_resident(2), "the victim is back");
+    assert_roomless_exact(&h.model);
+}

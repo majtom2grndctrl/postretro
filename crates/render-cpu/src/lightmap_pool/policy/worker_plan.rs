@@ -6,8 +6,9 @@
 // worker once the drain has submitted. The request lends the worker the pools,
 // targets and demand by reference count: nothing on the frame thread copies a
 // pool, and nothing writes one while the level holds. The worker copies the
-// pools into a scratch model, runs today's chain there (each short pool's
-// repack in pool order, then placement with growth, with no copy bound), turns
+// pools into a scratch model, runs the in-drain planner's chain there (each
+// short pool's repack in pool order, then placement with growth, with no copy
+// bound), turns
 // the pairs' seats into held room, and returns the scratch pools with the
 // chain's plan. The first drain after the result is offered swaps those pools
 // in, adopts the chain's touched blocks, and finishes as the chain's own drain
@@ -45,6 +46,14 @@ impl RetiredPlanState {
         Self {
             _held: Box::new(held),
         }
+    }
+}
+
+impl PlanState {
+    /// Hand `held`, which a dropped request may still read, to the caller's
+    /// drop off the frame thread.
+    pub(super) fn retire(&mut self, held: impl Any + Send + Sync) {
+        self.retired.push(RetiredPlanState::new(held));
     }
 }
 
@@ -178,6 +187,13 @@ pub(super) struct PlanState {
     /// Per pool, the growth size the last chain that deferred pairs
     /// returned: a frame-thread growth after the jam takes it.
     pub(super) chain_size: PerPool<Option<u32>>,
+    /// The drain that landed the last chain, which stamps the pairs that
+    /// chain deferred; and the last drain of the hold through which their
+    /// failure stands: the landing drain, extended by each held drain after
+    /// it that only applied a slice of the chain's copies, which make no
+    /// room. The first drain after that hold reads those pairs as a jam.
+    pub(super) jam_landing: u64,
+    pub(super) jam_through: u64,
     /// Set on a worker's scratch model: the request's cancel flag.
     pub(super) cancel: Option<Arc<AtomicBool>>,
     /// Requests asked, landed, and dropped before landing.
@@ -214,6 +230,12 @@ impl LightmapPoolModel {
     /// the renderer's choice. The level compiler's dry run and the harnesses
     /// keep the chain in the drain.
     pub fn plan_off_thread(&mut self) {
+        if !self.plan_state.off_thread {
+            // The in-drain mark (`demand_pass`) logged no flips: the worker's
+            // backward walk cannot rebuild its demand. The drains it marked
+            // already reopened inline.
+            self.reopen_log.replace(Vec::new());
+        }
         self.plan_state.off_thread = true;
     }
 
@@ -225,6 +247,21 @@ impl LightmapPoolModel {
         assert!(!self.plan_out(), "switch planners between chains");
         // The drain reopens inline from here: what the log owes, now.
         let log = self.reopen_log.replace(Vec::new());
+        self.reopen_latched(&log);
+        self.plan_state.off_thread = false;
+    }
+
+    /// The caller's planning worker is gone, between drains: drop the chain
+    /// out, as a reset does, and run chains in the drain for the rest of the
+    /// level. Its pairs come back once the hold ends.
+    pub fn lose_plan_worker(&mut self) {
+        // The log first: a dropped request may still read it, and nothing
+        // writes it in place. The drain reopens inline from here, so the
+        // frame thread settles what the log owes, exactly, once.
+        let log = self.reopen_log.replace(Vec::new());
+        if self.plan_out() {
+            self.drop_plan();
+        }
         self.reopen_latched(&log);
         self.plan_state.off_thread = false;
     }
@@ -330,22 +367,22 @@ impl LightmapPoolModel {
             dropped = true;
         }
         state.counts.dropped += u64::from(dropped);
-        // A dropped request's worker may still read the targets: the reset
-        // writes a copy of them.
-        if self.targets.is_lent() {
-            let copy = (*self.targets).clone();
-            let lent = self.targets.replace(copy);
-            self.plan_state.retired.push(RetiredPlanState::new(lent));
-        }
-        // And the reopen log, which no chain has read.
-        if self.reopen_log.is_lent() {
-            let copy = (*self.reopen_log).clone();
-            let lent = self.reopen_log.replace(copy);
-            self.plan_state.retired.push(RetiredPlanState::new(lent));
-        }
+        // A dropped request's worker may still read what it was lent. Its
+        // callers leave none of it for the frame thread to write: a reset
+        // swapped the standby in for lent targets and took the reopen log
+        // (`begin_reset`), and a lost worker's model took the log first.
+        debug_assert!(
+            !self.targets.is_lent(),
+            "a dropped request's targets were swapped out"
+        );
+        debug_assert!(
+            !self.reopen_log.is_lent(),
+            "a dropped request's reopen log was taken"
+        );
     }
 
-    /// Let go of what the last drain kept for its undo.
+    /// Let go of what the last drain kept for its undo, and let a pool whose
+    /// gate lifted grow again after a given-up generation.
     pub(super) fn settle_plan_state(&mut self) {
         let state = &mut self.plan_state;
         if let Some(landed) = state.landed.take() {
@@ -353,6 +390,7 @@ impl LightmapPoolModel {
             state.retired.push(RetiredPlanState::new(landed.replaced));
             state.retired.push(RetiredPlanState::new(landed.reopen_log));
         }
+        self.lift_growth_caps();
     }
 
     /// The request drain: `pairs` failed their first try and `short` names
@@ -463,10 +501,13 @@ impl LightmapPoolModel {
             }
         }
         // A pair the chain deferred failed: the drain after the hold reads
-        // it as a jam, as it would the chain's own drain's.
+        // it as a jam, as it would the chain's own drain's, however many
+        // slices the chain's copies spread over (`extend_jam`).
         for &block in &chain.deferred {
             self.deferred_stamp[block as usize] = self.drain;
         }
+        self.plan_state.jam_landing = self.drain;
+        self.plan_state.jam_through = self.drain;
         self.plan_state.landed = Some(Landed {
             chain,
             replaced,

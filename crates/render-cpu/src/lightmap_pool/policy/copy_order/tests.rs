@@ -29,7 +29,7 @@ fn a_target_layer_with_nothing_in_its_way_builds_on_a_spent_budget() {
         work_left: 0,
         cancelled: false,
     };
-    order.begin(BuildOrder::TallestFirst);
+    assert!(order.begin(BuildOrder::TallestFirst));
     assert!(order.run(), "a build with nothing in the way cannot fail");
     let copy = |src, dst| PoolCopy {
         src,
@@ -47,13 +47,9 @@ fn a_target_layer_with_nothing_in_its_way_builds_on_a_spent_budget() {
     assert_eq!(scratch.homes, [0]);
 }
 
-/// Two pool layers of two blocks each. Target layer 0 builds on the empty
-/// spare with nothing in its way. Then neither open layer is empty, and
-/// each holds a block of target layer 1 off its rect. With budget, a clear
-/// parks layer 0's block and target layer 1 lands there. On a spent
-/// budget the clear parks nothing and the build over blocks refuses.
-#[test]
-fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
+/// Two pool layers of 8² holding two 4² blocks each, every block bound
+/// elsewhere: the second target layer lands only once a clear parks a block.
+fn clearing_moves() -> [BlockMove; 4] {
     let at = |layer, x, y| BlockPlacement { layer, x, y };
     let block = |src, dst| BlockMove {
         src: Some(src),
@@ -61,12 +57,22 @@ fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
         width: 4,
         height: 4,
     };
-    let moves = [
+    [
         block(at(0, 4, 0), at(0, 0, 0)),
         block(at(1, 4, 0), at(0, 4, 0)),
         block(at(0, 4, 4), at(1, 0, 0)),
         block(at(1, 0, 0), at(1, 4, 0)),
-    ];
+    ]
+}
+
+/// Two pool layers of two blocks each. Target layer 0 builds on the empty
+/// spare with nothing in its way. Then neither open layer is empty, and
+/// each holds a block of target layer 1 off its rect. With budget, a clear
+/// parks layer 0's block and target layer 1 lands there. On a spent
+/// budget the clear parks nothing and the build over blocks refuses.
+#[test]
+fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
+    let moves = clearing_moves();
     let input = CopyOrderInput {
         moves: &moves,
         layers: 2,
@@ -84,7 +90,7 @@ fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
             work_left,
             cancelled: false,
         };
-        order.begin(BuildOrder::TallestFirst);
+        assert!(order.begin(BuildOrder::TallestFirst));
         let placed = order.run();
         let parked = scratch.hops.iter().filter(|hop| hop.parked).count();
         (placed, parked, copies.len())
@@ -100,4 +106,69 @@ fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
         (false, 0, 2),
         "a spent budget parks nothing after target layer 0's two landings"
     );
+}
+
+/// The cancel contract, on an order that lands two target layers with a
+/// clear between: the flag set before the order, or raised at any one of its
+/// checks, mid-landing and mid-clear among them, stops it at that check. No
+/// order is found, the copies are as they were, and no planner work runs
+/// after the check.
+#[test]
+fn a_dropped_order_stops_at_its_next_check_and_finds_none() {
+    use super::super::worker_chain::{cancel_interval, worker_work};
+    let at = |layer, x, y| BlockPlacement { layer, x, y };
+    let moves = clearing_moves();
+    let flag = AtomicBool::new(false);
+    let input = CopyOrderInput {
+        moves: &moves,
+        layers: 2,
+        edge: 8,
+        cancel: Some(&flag),
+    };
+    let earlier = PoolCopy {
+        src: at(0, 0, 0),
+        dst: at(1, 0, 0),
+        width: 4,
+        height: 4,
+    };
+    let mut scratch = CopyOrderScratch::default();
+    let mut copies = vec![earlier];
+
+    let before = worker_work()[1];
+    cancel_interval::start(None);
+    let found = plan_copy_order(input, &mut scratch, &mut copies);
+    assert!(
+        found.is_ok_and(|stats| stats.parked > 0),
+        "the order clears a layer: {found:?}"
+    );
+    let checks = worker_work()[1] - before;
+    copies.truncate(1);
+
+    flag.store(true, Ordering::Release);
+    cancel_interval::start(None);
+    assert_eq!(
+        plan_copy_order(input, &mut scratch, &mut copies),
+        Err(NoCopyOrder)
+    );
+    assert_eq!(copies, [earlier], "set before: the copies as they were");
+    assert_eq!(cancel_interval::most(), 0, "set before: no work");
+
+    for trip in 1..=checks {
+        flag.store(false, Ordering::Release);
+        cancel_interval::start(Some(trip));
+        assert_eq!(
+            plan_copy_order(input, &mut scratch, &mut copies),
+            Err(NoCopyOrder),
+            "the flag at check {trip} of {checks}"
+        );
+        assert_eq!(copies, [earlier], "the flag at check {trip}");
+        assert_eq!(
+            cancel_interval::after_trip(),
+            0,
+            "the flag at check {trip}: no work after it"
+        );
+    }
+    // Unset again, the scratch a dropped order left plans the same order.
+    flag.store(false, Ordering::Release);
+    assert_eq!(plan_copy_order(input, &mut scratch, &mut copies), found);
 }

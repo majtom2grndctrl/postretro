@@ -41,20 +41,32 @@ def size_text(value):
 
 
 def pool_text(pool, facts):
-    """One pool's repack and growth, or None when it did neither."""
+    """One pool's repack and growth, or None when it did neither.
+
+    A repack kind of `none` with copies is a later slice of a spread repack,
+    whose kind shows on the frame its plan took effect: it reads `slice` with
+    its copies. A field the record lacks, as one from before it existed, reads
+    `?`: the whole pool when it lacks both the repack kind and the growth flag,
+    `repack ?` when it lacks the kind, and `zeroed ?` beside a growth when it
+    lacks the zeroed layers."""
     if facts["repack"] is None and facts["grew"] is None:
-        return f"{pool} pool unrecorded"
+        return f"{pool} pool ?"
     parts = ["compaction failed"] if facts["compaction_failed"] else []
     if facts["repack"] is None:
-        parts.append("repack unrecorded")
+        parts.append("repack ?")
     elif facts["repack"] != "none":
         parts.append(f"{facts['repack']} x{facts['repack_copies']}")
+    elif facts["repack_copies"]:
+        parts.append(f"slice x{facts['repack_copies']}")
     # A spread growth copies and zeroes layers on the frames before its swap,
     # so a frame shows them whether or not it grew.
     layers = facts["growth_layers_copied"]
     zeroed = facts.get("growth_layers_zeroed")
-    growth = [text for text in (f"{layers} layers copied" if layers else None,
-                                f"{zeroed} zeroed" if zeroed else None) if text]
+    growth = [f"{layers} layers copied"] if layers else []
+    if zeroed is None and (layers or facts["grew"]):
+        growth.append("zeroed ?")
+    elif zeroed:
+        growth.append(f"{zeroed} zeroed")
     if facts["grew"]:
         parts.append("grew" + (f" ({', '.join(growth)})" if growth else ""))
     elif growth:
@@ -62,22 +74,30 @@ def pool_text(pool, facts):
     return f"{pool} pool " + ", ".join(parts) if parts else None
 
 
+# Each hold field: its name when the record lacks it, and its text when set.
+HOLD_FIELDS = (
+    ("held", "held", lambda value: "held"),
+    ("plan_in_flight", "plan in flight", lambda value: "plan in flight"),
+    # `lightmap_plan_frames` counts lightmap drains, not frames.
+    ("plan_frames", "plan drains", lambda value: f"plan landed after {value} drains"),
+    ("post_hold_delta", "post-hold delta", lambda value: f"post-hold delta {value}"),
+    ("uncharged_bytes", "uncharged", lambda value: f"uncharged {size_text(value)}"),
+)
+
+
 def hold_text(hold):
-    """The lightmap pools' hold on one frame, or None when nothing held; `?`
-    is a field the record lacks."""
+    """The lightmap pools' hold on one frame, or None when nothing held. A
+    field the record lacks reads `?`: `lm hold ?` when it lacks them all, as a
+    record from before the hold fields does."""
     if hold is None or all(value is None for value in hold.values()):
-        return None
+        return "lm hold ?"
     parts = []
-    if hold["held"]:
-        parts.append("held")
-    if hold["plan_in_flight"]:
-        parts.append("plan in flight")
-    if hold["plan_frames"]:
-        parts.append(f"plan landed after {hold['plan_frames']} frames")
-    if hold["post_hold_delta"]:
-        parts.append(f"post-hold delta {hold['post_hold_delta']}")
-    if hold["uncharged_bytes"]:
-        parts.append(f"uncharged {size_text(hold['uncharged_bytes'])}")
+    for key, name, text in HOLD_FIELDS:
+        value = hold.get(key)
+        if value is None:
+            parts.append(f"{name} ?")
+        elif value:
+            parts.append(text(value))
     return "lm " + ", ".join(parts) if parts else None
 
 

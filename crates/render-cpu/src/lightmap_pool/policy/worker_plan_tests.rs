@@ -417,11 +417,14 @@ fn a_pool_gated_at_the_device_limit_asks_no_chain_until_a_mandatory_block_leaves
     assert_eq!(plan.installed, vec![1]);
 }
 // AC 10 (P37): the worker checks its cancel flag through the chain: per item
-// of a downward pass, per pair placed, per item packed, and inside the copy
-// order at each landing turn, park probe and layer ranked. On the capped pool
-// at N near 900 and twice that, one k bounds both the work between two checks
-// and the work after the flag is raised, so cancel latency does not grow
-// with the pool.
+// of a downward pass, per pair placed, per block, entry and item of the
+// latched reopen's packs, per item packed, and inside the copy order at each
+// index layer emptied and block entered, layer ranked and occupant weighed,
+// landing turn, park probe and candidate row, hop undone and block moved off
+// the spare. On the capped pool at N near 900 and twice that, one k bounds
+// both the work between two checks and the work after the flag is raised,
+// and the most between two checks does not grow from N to 2N, so cancel
+// latency does not grow with the pool.
 #[test]
 fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
     use super::worker_chain::cancel_interval;
@@ -432,6 +435,7 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
         capped.model.plan_drain(request(&set, &remove, &ready, &[]));
         capped.model.take_plan_request().unwrap()
     };
+    let mut most_at = Vec::new();
     for size in [CappedSize::Base, CappedSize::Doubled] {
         let out = request_out(size);
         let before = super::worker_chain::worker_work()[1];
@@ -439,7 +443,8 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
         assert!(out.run().is_some());
         let checks = super::worker_chain::worker_work()[1] - before;
         let most = cancel_interval::most();
-        println!("{size:?}: {checks} cancel checks, at most {most} work units between two");
+        most_at.push(most);
+        eprintln!("AC 10 {size:?}: {checks} cancel checks, at most {most} work units between two");
         assert!(checks > 100, "{size:?}: a check an item, at least");
         assert!(most <= CANCEL_INTERVAL_UNITS, "{size:?}: {most} units between checks");
 
@@ -455,14 +460,21 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
                 "{size:?}: {after} units after the flag at check {trip}"
             );
         }
-        println!("{size:?}: at most {after_most} work units after the flag");
+        eprintln!("AC 10 {size:?}: at most {after_most} work units after the flag");
     }
+    assert!(
+        most_at[1] <= most_at[0],
+        "the interval grew from N to 2N: {most_at:?}"
+    );
 }
 
 /// k: the most planner work units, on the capped pool at either size,
-/// between two cancel checks or after the flag is raised. Measured
-/// 2026-12-13: 948 between checks at N near 900 and 1,811 at twice that,
-/// 0 after the flag at both. k is the larger with a fifth of headroom. The
-/// longest stretch is one shelf allocation of the compaction's target
-/// pack, which scans the pool's layers and checks nothing inside.
-const CANCEL_INTERVAL_UNITS: u64 = 2_200;
+/// between two cancel checks or after the flag is raised. A unit counts the
+/// copy order's grid index work and candidate rows as well as its overlap
+/// tests, probes and shelf allocator steps. The longest stretch is one index
+/// layer emptied as an order begins: a layer's occupancy words, (2048 / 4)
+/// rows of 8 words, or its 64 × 64 cells, 4,096 either way at both sizes.
+/// The next, one shelf allocation of the compaction's target pack, which
+/// checks nothing inside, was measured 2026-12-13 at 948 at N near 900 and
+/// 1,811 at twice that. k is 4,096 with a fifth of headroom.
+const CANCEL_INTERVAL_UNITS: u64 = 5_000;

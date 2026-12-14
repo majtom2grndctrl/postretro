@@ -149,9 +149,10 @@ impl LightmapResidencyController {
             debug_assert!(slot.sent.is_none(), "an unsent block was sent");
             slot.sent = slot.target.map(|target| target.wire(block));
             targets.extend(slot.sent);
-            if !reset {
-                self.in_flight_sent.push((block, None));
-            }
+            // A reset batch records its slice too: a block untargeted while
+            // the batch is out leaves the reset's list, and only this record
+            // restores it should the batch fail.
+            self.in_flight_sent.push((block, None));
         }
         if reset {
             targets.sort_unstable_by_key(|target| target.block);
@@ -260,6 +261,16 @@ impl LightmapResidencyController {
             // the hold out, never offered again: the first batch after the
             // hold carries it uncharged.
             let block = prepared.block;
+            if self.slots[block as usize].target.is_none() {
+                // Its block left demand while the batch was out. It is
+                // released, as a ready pair that leaves demand is: kept, it
+                // would ride the next batch as an untargeted waiter, or sit
+                // in hand unoffered.
+                self.release_in_hand(block);
+                self.slots[block as usize].phase = BlockPhase::Absent;
+                self.counters.departed_reads += 1;
+                continue;
+            }
             self.slots[block as usize].phase = BlockPhase::Ready;
             if outcome.held {
                 self.slots[block as usize].waiting = true;
@@ -288,8 +299,8 @@ impl LightmapResidencyController {
     }
 
     /// Tracks the level hold across outcomes: one outcome a frame, from the
-    /// request drain that begins a hold to the drain of its last slice. A
-    /// hold that ends past [`HOLD_CEILING_FRAMES`] is logged and counted.
+    /// request drain that begins a hold to the drain that ends it. A hold
+    /// that ends past [`HOLD_CEILING_FRAMES`] is logged and counted.
     fn note_hold(&mut self, held: bool) {
         if held {
             if !self.held {
@@ -299,7 +310,8 @@ impl LightmapResidencyController {
             self.hold_frames += 1;
             self.counters.held_drains += 1;
         } else if self.held {
-            // This drain recorded the last slice.
+            // This drain ended the hold: a repack's last copy slice, or a
+            // growth's swap.
             self.hold_frames += 1;
             let frames = self.hold_frames;
             let counters = &mut self.counters;
@@ -308,8 +320,8 @@ impl LightmapResidencyController {
                 counters.holds_past_ceiling += 1;
                 log::warn!(
                     "[Lightmap streaming] A level hold lasted {frames} frames, past its \
-                     {HOLD_CEILING_FRAMES}-frame ceiling: a repack spread over more drains than \
-                     the budget allows"
+                     {HOLD_CEILING_FRAMES}-frame ceiling: a repack plan, its copy slices or a \
+                     pool growth took more drains than the ceiling allows"
                 );
             }
             self.hold_frames = 0;
@@ -372,17 +384,22 @@ impl LightmapResidencyController {
         }
         self.in_drain.clear();
         self.drain_outstanding = false;
-        if std::mem::take(&mut self.in_flight_reset) {
+        let reset = std::mem::take(&mut self.in_flight_reset);
+        if reset {
             // Owed again: what its slice sent goes back to unsent.
             for &block in self.reset.owe_again() {
                 self.slots[block as usize].sent = None;
             }
         }
+        // A reset batch's record is its slice. It also restores a sliced
+        // block untargeted while the batch was out, which the reset's list no
+        // longer holds; the reset owed again resends the rest, so nothing
+        // queues as a delta.
         let mut sent = std::mem::take(&mut self.in_flight_sent);
         for &(block, before) in &sent {
             let slot = &mut self.slots[block as usize];
             slot.sent = before;
-            if !slot.pending_delta {
+            if !reset && !slot.pending_delta {
                 slot.pending_delta = true;
                 self.pending_delta.push(block);
             }

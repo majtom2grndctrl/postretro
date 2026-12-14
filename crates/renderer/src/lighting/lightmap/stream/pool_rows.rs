@@ -8,6 +8,7 @@ use postretro_memory::{
 use postretro_render_cpu::lightmap_pool::PoolKind;
 
 use super::LightmapStreamState;
+use super::textures::PoolGeneration;
 
 /// Why the layers row's mandatory figure is absent before the first accepted
 /// drain batch: the controller's targets arrive with its batches, so until
@@ -16,7 +17,7 @@ const NO_TARGETS_YET: &str = "no drain batch has been accepted yet: the lightmap
                               mandatory targets arrive with its batches";
 
 /// One pool's peaks since the last window snapshot: placed texels, and the
-/// bytes of its live and retiring generations together.
+/// bytes of its live, growing and retiring generations together.
 #[derive(Debug, Default)]
 pub(super) struct PoolPeaks {
     live_texels: HighWater,
@@ -82,15 +83,24 @@ impl LightmapStreamState {
             let peaks = &self.high_water[kind];
             peaks
                 .live_texels
-                .observe(self.model.pool(kind).occupancy().live_texels);
+                .observe(self.model.occupancy(kind).live_texels);
             peaks
                 .footprint
-                .observe(generation.live.bytes() + generation.retiring_bytes());
+                .observe(self.footprint_bytes(kind, generation));
         }
     }
 
+    /// Bytes `kind`'s generations hold together: live, growing and retiring.
+    fn footprint_bytes(&self, kind: PoolKind, generation: &PoolGeneration) -> u64 {
+        generation.live.bytes()
+            + self.counters.growing_pool_bytes[kind]
+            + generation.retiring_bytes()
+    }
+
     /// Each pool with a generation as two rows, its usable layers and its
-    /// spare, the retiring generation apart. Mandatory prices the mandatory
+    /// spare, the retiring generation apart. A growing pool's rows read its
+    /// live generation, the texture bound now; its footprint holds the
+    /// growing generation too. Mandatory prices the mandatory
     /// targets' halves at their slots, resident or not. A texture whose array
     /// layers disagree with the model's gives the layers row alone
     /// ([`layer_split`]).
@@ -103,7 +113,9 @@ impl LightmapStreamState {
 
     fn pool_row(&self, kind: PoolKind, read: HighWaterRead) -> Option<Pool> {
         let generation = self.pools[kind].as_ref()?;
-        let pool = self.model.pool(kind);
+        // The live generation's layers: a growing pool's model already holds
+        // the grown count, and its texture does not until the swap.
+        let model_layers = self.model.live_layers(kind);
         let peaks = &self.high_water[kind];
         // Before the reads below: a take returns the peak since this baseline.
         let high_water_since = peaks.footprint.since();
@@ -112,15 +124,15 @@ impl LightmapStreamState {
         let array_layers = generation.live.array_layers();
         debug_assert_eq!(
             Some(array_layers),
-            pool.layers().checked_add(1),
+            model_layers.checked_add(1),
             "{kind:?} pool texture: the model's usable layers plus the spare"
         );
         let LayerSplit {
             layer_bytes,
             usable_bytes: usable,
             spare_bytes,
-        } = layer_split(active, array_layers, pool.layers());
-        let occupancy = pool.occupancy();
+        } = layer_split(active, array_layers, model_layers);
+        let occupancy = self.model.occupancy(kind);
         let bytes = |texels| texel_bytes(texels, occupancy.layer_texels, layer_bytes);
         let live = bytes(occupancy.live_texels).min(usable);
         let peak = peaks.live_texels.read(read, occupancy.live_texels);
@@ -149,7 +161,7 @@ impl LightmapStreamState {
             mandatory,
             high_water_bytes: bytes(peak).min(usable).max(live),
             room: PoolRoom::Layers(LayerRoom {
-                layers: pool.layers().min(row_layers),
+                layers: model_layers.min(row_layers),
                 layer_bytes,
                 free_whole_layers,
                 free_whole_layer_bytes: u64::from(free_whole_layers) * layer_bytes,
@@ -175,7 +187,9 @@ impl LightmapStreamState {
             family: Family::Lightmap,
             rows: std::iter::once(layers).chain(spare).collect(),
             retiring_bytes: retiring,
-            footprint_high_water_bytes: peaks.footprint.read(read, active + retiring),
+            footprint_high_water_bytes: peaks
+                .footprint
+                .read(read, self.footprint_bytes(kind, generation)),
             high_water_since,
         })
     }

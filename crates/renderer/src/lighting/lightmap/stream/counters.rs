@@ -96,9 +96,6 @@ pub struct LightmapStreamCounters {
     pub last_plan_drains: u64,
     /// Chains that landed past the fixed landing count of a harness.
     pub plan_overruns: u64,
-    /// Level holds that ran past the hold ceiling, each counted once; the
-    /// hold itself runs on.
-    pub long_holds: u64,
 }
 
 impl LightmapStreamCounters {

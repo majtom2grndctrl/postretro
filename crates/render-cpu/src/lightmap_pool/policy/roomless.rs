@@ -155,6 +155,44 @@ impl Roomless {
         self.push_back(Queue::Tried, item);
     }
 
+    /// The free count at `item`'s last fruitless try while it waits in the
+    /// tried queue; `None` in any other state.
+    pub(super) fn tried_stamp(&self, item: u32) -> Option<u64> {
+        let link = self.link(item);
+        (link.queue == Queue::Tried).then_some(link.tried_at)
+    }
+
+    /// Undo of a seat that took `item` out of the tried queue, once its
+    /// detach linked it untried: it waits in the tried queue again, stamped
+    /// `stamp`, where the queue's order keeps it. Due, it goes in front with
+    /// the other due items; not due, its stamp is the free count, at least
+    /// every other stamp, and it goes last. Constant work.
+    pub(super) fn restore_tried(&mut self, item: u32, stamp: u64) {
+        if self.link(item).queue != Queue::Untried {
+            return;
+        }
+        self.unlink(item);
+        self.links
+            .update(item as usize, |link| link.tried_at = stamp);
+        if stamp < self.freed {
+            self.push_front(Queue::Tried, item);
+        } else {
+            self.push_back(Queue::Tried, item);
+        }
+    }
+
+    /// Whether `item` waits in the tried queue rather than the untried one,
+    /// with its stamp; `None` when it waits in neither.
+    #[cfg(test)]
+    pub(super) fn queue_of(&self, item: u32) -> Option<(bool, u64)> {
+        let link = self.link(item);
+        match link.queue {
+            Queue::Out => None,
+            Queue::Untried => Some((false, link.tried_at)),
+            Queue::Tried => Some((true, link.tried_at)),
+        }
+    }
+
     /// Tried items a free since their try makes worth trying again.
     #[cfg(test)]
     pub(super) fn retries_due(&self) -> usize {
@@ -200,6 +238,20 @@ impl Roomless {
             tail => self.links.update(tail as usize, |link| link.next = item),
         }
         self.ends(queue).tail = item;
+    }
+
+    fn push_front(&mut self, queue: Queue, item: u32) {
+        let head = self.ends(queue).head;
+        self.links.update(item as usize, |link| {
+            link.queue = queue;
+            link.prev = NIL;
+            link.next = head;
+        });
+        match head {
+            NIL => self.ends(queue).tail = item,
+            head => self.links.update(head as usize, |link| link.prev = item),
+        }
+        self.ends(queue).head = item;
     }
 
     fn unlink(&mut self, item: u32) {

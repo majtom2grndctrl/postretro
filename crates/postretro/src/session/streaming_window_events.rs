@@ -377,7 +377,7 @@ pub(crate) struct LightmapGauges {
     pub(crate) install_last_ms: f64,
     pub(crate) install_max_ms: f64,
     /// The longest ended level hold so far, in frames from its request drain
-    /// to its last slice.
+    /// to the drain that ended it: a repack's last slice or a growth's swap.
     pub(crate) longest_hold_frames: u32,
 }
 

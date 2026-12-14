@@ -34,9 +34,10 @@ pub struct LightmapMissBuckets {
     /// This frame's latest drain to carry it handed it back unplaced: a pool
     /// it must grow was retiring, or growth would pass the device limit.
     pub deferred_by_pool: u64,
-    /// Ready while the level's pools hold still for a repack spreading across
-    /// drains: a held drain handed it back, or the hold kept it from being
-    /// offered. Wins over the other ready causes.
+    /// Ready while the level's pools hold still: a repack plan is out on the
+    /// worker, a repack spreads its copies across drains, or a growth waits
+    /// for its swap. A held drain handed it back, or the hold kept it from
+    /// being offered. Wins over the other ready causes.
     pub waiting_on_hold: u64,
     /// A band pair the pool refused, or whose read waits for band headroom.
     pub refused: u64,
@@ -91,14 +92,18 @@ pub struct LightmapStreamingLiveDiagnostics {
     pub evictions: u64,
     pub refusals: u64,
     pub deferrals: u64,
-    /// Level holds: drains after which a repack spread across drains held
-    /// the level's pools still, and nothing for them was sent.
+    /// Level holds begun: outcomes that held the level's pools still after a
+    /// drain that did not, for a repack plan out on the worker, a repack's
+    /// copy slices or a growth before its swap. No target or pair is sent
+    /// while one lasts.
     pub holds: u64,
     /// Pairs a held drain handed back: each rode a later batch uncharged.
     pub hold_deferrals: u64,
-    /// Longest hold, in frames from its request drain to its last slice.
+    /// Longest ended hold, in frames from its request drain to the drain that
+    /// ended it.
     pub longest_hold_frames: u32,
-    /// Holds that ran past the 24-frame ceiling: reported, not enforced.
+    /// Ended holds past the engine controller's hold ceiling: reported, not
+    /// enforced.
     pub holds_past_ceiling: u64,
     pub failed_reads: u64,
     pub failed_installs: u64,

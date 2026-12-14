@@ -149,17 +149,17 @@ It then holds one row per held or flown frame. Each row has:
 - the bytes and items of lightmap and probe lighting installed that frame
 - whether that install had to create a new upload buffer (`cold`) or grow a lightmap pool
 - for each of the lightmap pool and the shadow-mask pool (`lightmap_pool_…` and `mask_pool_…` in the row's `drain`):
-  - `_repack`: how the frame's install rearranged the pool to make room. `none`; `downward`, which moved blocks only to the same or a lower layer; or `compaction`, which packed the pool again from scratch, the costly kind.
-  - `_compaction_failed`: whether a compaction was tried and found no order to copy the blocks in. The search still took its full time, then the pool kept its layout and fell back to `downward` or grew, so `_repack` alone doesn't show it.
-  - `_repack_copies`: how many blocks a rearrangement copied that frame. A large rearrangement copies a bounded number a frame over several frames: its first frame shows `_repack`, and the frames after show `none` with their copies.
+  - `_repack`: how the frame's install rearranged the pool to make room. `none`; `downward`, which moved blocks only to the same or a lower layer; or `compaction`, which packed the pool again from scratch, the costly kind. A rearrangement is worked out in the background, and this names it on the frame it takes effect.
+  - `_compaction_failed`: whether a compaction that found no order to copy the blocks in took effect that frame. Its search ran in the background over the frames before, not in this one. The pool kept its layout and fell back to `downward` or grew, so `_repack` alone doesn't show it.
+  - `_repack_copies`: how many block copies a rearrangement made that frame, not how many it planned. A large rearrangement copies a bounded number a frame over several frames: its first frame shows `_repack`, and the frames after show `none` with their copies.
   - `_grew`: whether the pool grew that frame. A growth is spread over several frames: the bigger pool is made and cleared in the background while its layers are copied across a few a frame, and `_grew` is true on the frame the bigger pool takes over.
   - `_growth_layers_copied`: how many full layers were copied into the bigger pool that frame, at most two
   - `_growth_layers_zeroed`: how many of the bigger pool's new layers the background cleared, counted on the frame that learned of it
-- `lightmap_held`: whether the lightmap pools were holding still that frame while a rearrangement or a growth spread its copies over several frames. No lightmap block installs or leaves while they hold.
+- `lightmap_held`: whether the lightmap pools were left holding still at the end of that frame: a rearrangement was being worked out in the background or was copying its blocks over several frames, or a pool was growing and the bigger pool had not taken over yet. While they hold, no new lightmap block is sent to them. The frame that starts a hold can still install and free blocks before it does, and the frame a rearrangement takes effect can drop optional blocks it no longer has room for.
 - `lightmap_post_hold_delta`: on the first frame after a hold, how many lightmap block changes had waited for it to end
-- `lightmap_uncharged_bytes`: bytes of lightmap blocks that waited out a hold and installed that frame without counting against the drain cap
+- `lightmap_uncharged_bytes`: bytes of lightmap blocks that waited out a hold and were sent to the pools that frame without counting against the drain cap. They count when they are sent, whether or not they all fit.
 - `lightmap_plan_in_flight`: whether a lightmap rearrangement was still being worked out in the background at the end of that frame. The pools hold still meanwhile.
-- `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many frames it took from being asked for; 0 on every other frame
+- `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many lightmap installs it took from being asked for; 0 on every other frame. It counts installs, not frames, so a frame with no lightmap install adds nothing.
 - how many lightmap blocks and probe clusters the frame drew before they were ready
 
 Some rows are marked, and they stay in the report:
@@ -186,7 +186,7 @@ python3 tools/playback_trace_reduce.py stages --record far-point.playback.json
 
 It prints:
 - the run's median, 99th-percentile and worst frame time
-- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies, whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied and cleared, and whether an install created an upload buffer. For the lightmap it also shows whether the pools were holding, whether a rearrangement was still being worked out, how many block changes waited for a hold to end, and the bytes of blocks that waited out a hold and installed outside the drain cap.
+- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies (a later frame of a spread rearrangement reads `slice` with its copies), whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied and cleared, and whether an install created an upload buffer. For the lightmap it also shows whether the pools were holding, whether a rearrangement was still being worked out, how many block changes waited for a hold to end, and the bytes of blocks that waited out a hold and installed outside the drain cap.
 - the ten slowest frame times, each beside the frame that took it, with that frame's main CPU stages and the same install facts
 
 Every figure covers flown rows only. Hold, no-draw, change-marked and gap-marked rows are left out.
@@ -197,7 +197,7 @@ The engine writes its 120-row telemetry window and memory snapshot at the end of
 
 The bundle's engine runs slower than a shipped game, so read its times for which frames stand out, not for how long they take (see *Timing figures need a measurement build*).
 
-A stage that didn't run on any flown frame says so rather than reading zero. With CPU timing off, the stage list reads unavailable. A report from before the repack and growth fields existed shows them as `?`. Add `--json` for everything the reducer computed.
+A stage that didn't run on any flown frame says so rather than reading zero. With CPU timing off, the stage list reads unavailable. A report from before the repack, growth and hold fields existed shows them as `?`. Add `--json` for everything the reducer computed.
 
 ### GPU time on a Mac
 

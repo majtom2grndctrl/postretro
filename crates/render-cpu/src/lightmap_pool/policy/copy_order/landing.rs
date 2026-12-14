@@ -40,7 +40,7 @@ impl Order<'_> {
     fn rank_homes(&mut self, target: u32) {
         let mut ranked = std::mem::take(&mut self.s.ranked);
         ranked.clear();
-        for layer in 0..=self.input.layers {
+        'layers: for layer in 0..=self.input.layers {
             if !self.s.open[layer as usize] {
                 continue;
             }
@@ -49,6 +49,9 @@ impl Order<'_> {
             }
             let (mut in_the_way, mut kept) = (0, 0);
             for at in 0..self.s.occupants[layer as usize].len() {
+                if self.stop() {
+                    break 'layers;
+                }
                 let other = self.s.occupants[layer as usize][at];
                 let texels = texels(&self.input.moves[other as usize]);
                 if self.is_landed(other, target, layer) {
@@ -241,20 +244,25 @@ impl Order<'_> {
     }
 
     /// A target layer left on the spare's index moves to the pool layer no
-    /// target layer claimed, at the same coordinates.
-    pub(super) fn vacate_the_spare(&mut self) {
+    /// target layer claimed, at the same coordinates. False when the request
+    /// was dropped part-way.
+    pub(super) fn vacate_the_spare(&mut self) -> bool {
         let spare = self.input.layers;
         let Some(target) = self.s.homes.iter().position(|&home| home == spare) else {
-            return;
+            return true;
         };
         let free = (0..spare)
             .find(|&layer| self.s.open[layer as usize])
             .expect("a target layer on the spare leaves a pool layer unclaimed");
         for at in 0..self.s.by_target[target].len() {
+            if self.stop() {
+                return false;
+            }
             let block = self.s.by_target[target][at];
             let dst = self.input.moves[block as usize].dst;
             self.hop(block, BlockPlacement { layer: free, ..dst }, false);
         }
         self.s.homes[target] = free;
+        true
     }
 }

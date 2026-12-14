@@ -146,13 +146,15 @@ fn indexed_copy_order_matches_the_reference_on_the_packing_histories() {
     assert!(failed_then_found > 0, "no build order failed in a found plan");
 }
 
-/// AC 1 and 2 on the capped synthetic pool. The compacting drain plans in
-/// `Checked` mode, so the indexed plan must equal the reference's, and each
-/// planner's work is counted apart. N is the blocks the compaction lands: the
-/// copy order's input, every block of the target.
+/// AC 1 and 2 on the capped synthetic pool, and on its bimodal mix, where a
+/// few large blocks set the mean area and the median block's side sizes the
+/// grid's cells. The compacting drain plans in `Checked` mode, so the indexed
+/// plan must equal the reference's, and each planner's work is counted apart.
+/// N is the blocks the compaction lands: the copy order's input, every block
+/// of the target.
 #[test]
 fn capped_synthetic_pool_plans_as_the_reference_with_work_bounded_per_block_landed() {
-    for size in [CappedSize::Base, CappedSize::Doubled] {
+    for size in [CappedSize::Base, CappedSize::Doubled, CappedSize::Bimodal] {
         let mut pool = CappedPool::build(size);
         WORK.with(|work| work.set([0; 4]));
         let ((), compared) = with_planner(Planner::Checked, || {
@@ -190,10 +192,12 @@ fn capped_synthetic_pool_plans_as_the_reference_with_work_bounded_per_block_land
             "{size:?}: {} overlap tests and probes for {landed} blocks",
             counted(indexed)
         );
-        assert!(
-            counted(reference) > WORK_PER_BLOCK_LANDED * landed,
-            "{size:?}: the reference stays within the bound"
-        );
+        if size != CappedSize::Bimodal {
+            assert!(
+                counted(reference) > WORK_PER_BLOCK_LANDED * landed,
+                "{size:?}: the reference stays within the bound"
+            );
+        }
         assert_eq!(indexed[1], reference[1], "{size:?}: the same probes");
     }
 }

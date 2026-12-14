@@ -45,7 +45,7 @@ impl LightmapPoolModel {
         loop {
             let short = self.seat_halves(block, only);
             if !short.any() {
-                self.reinstate_spare_victims(checkpoint);
+                self.reinstate_unneeded_victims(checkpoint);
                 return true;
             }
             let Some(victim) = self.next_victim() else {
@@ -63,7 +63,7 @@ impl LightmapPoolModel {
     /// whole, of both pools. The last victim is the one that made room. A
     /// reinstated victim returns to the top of the victim stack in lead order,
     /// so the next pair still evicts farthest first.
-    fn reinstate_spare_victims(&mut self, checkpoint: usize) {
+    fn reinstate_unneeded_victims(&mut self, checkpoint: usize) {
         let mut at = self.journal.len();
         let mut last_victim = true;
         while at > checkpoint {
@@ -126,8 +126,9 @@ impl LightmapPoolModel {
         victim
     }
 
-    /// Today's victim list: every resident walked for band blocks and sorted,
-    /// again after every rollback. The reference the heap is held to.
+    /// The victim list the heap replaced: every resident walked for band
+    /// blocks and sorted, again after every rollback. The reference the heap
+    /// is held to.
     #[cfg(test)]
     fn next_victim_rebuilt(&mut self) -> Option<u32> {
         if !self.scratch.victims_built {

@@ -106,12 +106,13 @@ pub(crate) struct RowDrain {
     pub(crate) lightmap_pool_grew: bool,
     pub(crate) mask_pool_grew: bool,
     pub(crate) lightmap_pool_repack: RowRepack,
-    /// A lightmap pool compaction found no copy order: the planner ran in
-    /// full, then the layout stood and the pool fell back to the downward
+    /// A lightmap pool compaction that found no copy order landed this
+    /// frame. In play its search ran before, on the planning worker, not in
+    /// this frame; the layout stood and the pool fell back to the downward
     /// pass or growth, so the repack kind alone reads `none` or `downward`.
     pub(crate) lightmap_pool_compaction_failed: bool,
-    /// Block copies the lightmap pool's repack planned; each records once
-    /// per plane texture.
+    /// Block copies the lightmap pool's repacks recorded this frame, a
+    /// spread's later slices included; each records once per plane texture.
     pub(crate) lightmap_pool_repack_copies: u64,
     /// Live layers the lightmap pool's growth slices copied into its new
     /// generation this frame; a growth spreads them over several frames.
@@ -124,20 +125,26 @@ pub(crate) struct RowDrain {
     pub(crate) mask_pool_repack_copies: u64,
     pub(crate) mask_pool_growth_layers_copied: u64,
     pub(crate) mask_pool_growth_layers_zeroed: u64,
-    /// A lightmap drain left the level's pools held: a repack was out, and
-    /// no target or pair reached them.
+    /// A lightmap drain left the level's pools held: a repack plan was out
+    /// on the worker, a repack was spreading its copies, or a growth was
+    /// pending its swap. No later batch carries a target or pair until the
+    /// hold ends. The drain that begins a hold may still free and seat
+    /// blocks before its request, and the drain a plan lands in may evict the
+    /// plan's band drop.
     pub(crate) lightmap_held: bool,
     /// Target changes the first lightmap batch after a hold carried: the
     /// delta withheld while the pools held still.
     pub(crate) lightmap_post_hold_delta: u64,
     /// Payload bytes of the lightmap pairs that waited a hold and rode this
-    /// frame's batch outside the shared drain budget.
+    /// frame's batch outside the shared drain budget, whether or not they
+    /// installed.
     pub(crate) lightmap_uncharged_bytes: u64,
     /// A lightmap repack plan was out on the planning worker after the
     /// frame's drain, not yet landed.
     pub(crate) lightmap_plan_in_flight: bool,
-    /// On the frame a repack plan landed, the frames from its request to its
-    /// landing; 0 on every other frame.
+    /// On the frame a repack plan landed, the lightmap drains from its
+    /// request to its landing; 0 on every other frame. It counts drains, so a
+    /// frame with no lightmap drain adds nothing.
     pub(crate) lightmap_plan_frames: u64,
     /// Lightmap blocks the frame drew while not installed; `null` when the
     /// level's lightmap does not stream.
@@ -147,8 +154,9 @@ pub(crate) struct RowDrain {
     pub(crate) sh_late_cluster_frames: Option<u32>,
 }
 
-/// The repack a frame's lightmap drain ran on one pool: the strongest, should
-/// the frame drain twice.
+/// The repack whose plan a frame's lightmap drain applied on one pool: the
+/// strongest, should the frame drain twice. Its later copy slices read
+/// `none`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RowRepack {

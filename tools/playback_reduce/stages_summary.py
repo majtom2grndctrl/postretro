@@ -39,10 +39,14 @@ def drain_facts(row):
         "admitted_bytes": {r: drain.get(f"{r}_admitted_bytes") for r in RESOURCES},
         "cold": {r: drain.get(f"cold_{r}") for r in RESOURCES},
         "pools": {pool: {
+            # The kind shows on the frame a repack's plan takes effect; its later
+            # slices read `none` with their copies.
             "repack": drain.get(f"{pool}_pool_repack"),
-            # A compaction that found no copy order: the planner ran in full and
-            # the repack kind reads `none` or `downward`.
+            # A compaction that found no copy order took effect: its search ran
+            # earlier, on the planning worker, and the repack kind reads `none`
+            # or `downward`.
             "compaction_failed": drain.get(f"{pool}_pool_compaction_failed"),
+            # Copies recorded on this frame, not the plan's total.
             "repack_copies": drain.get(f"{pool}_pool_repack_copies"),
             # A growth spreads: `grew` marks its swap, and the copies and the
             # upload thread's zeroing land on the frames before it.
@@ -50,10 +54,12 @@ def drain_facts(row):
             "growth_layers_copied": drain.get(f"{pool}_pool_growth_layers_copied"),
             "growth_layers_zeroed": drain.get(f"{pool}_pool_growth_layers_zeroed"),
         } for pool in POOLS},
-        # The lightmap pools' hold: held after the frame's drain, a repack plan
-        # still out on the worker, the frames a landed plan took, and on the
-        # first batch after a hold, the target changes it carried and the
-        # waiting pairs' bytes it rode outside the drain budget.
+        # The lightmap pools' hold: held after the frame's drain (a plan out,
+        # a repack's copy slices or a growth before its swap), a repack plan
+        # still out on the worker, the lightmap drains a landed plan took
+        # (`lightmap_plan_frames` counts drains), and on the first batch after
+        # a hold, the target changes it carried and the bytes of the waiting
+        # pairs it carried outside the drain budget, installed or not.
         "hold": {
             "held": drain.get("lightmap_held"),
             "plan_in_flight": drain.get("lightmap_plan_in_flight"),
@@ -152,21 +158,23 @@ def worst_rows(rows, by_frame):
 
 
 def validate_cpu(rows):
+    """Each row's CPU split and admitted bytes. The drain is checked on every
+    row, CPU split or not."""
     for row in rows:
-        cpu = row.get("cpu_ns")
-        if cpu is None:
-            continue
         where = f"record row {row['frame']}"
-        if not isinstance(cpu, dict):
-            raise ReduceError(f"{where}: `cpu_ns` is not an object")
-        for label, value in cpu.items():
-            if value is not None and not is_number(value):
-                raise ReduceError(f"{where}: `cpu_ns.{label}` is not a number ({value!r})")
         drain = row.get("drain") or {}
         for key in ("lightmap_admitted_bytes", "sh_admitted_bytes"):
             value = drain.get(key)
             if value is not None and not is_int(value):
                 raise ReduceError(f"{where}: `drain.{key}` is not an integer")
+        cpu = row.get("cpu_ns")
+        if cpu is None:
+            continue
+        if not isinstance(cpu, dict):
+            raise ReduceError(f"{where}: `cpu_ns` is not an object")
+        for label, value in cpu.items():
+            if value is not None and not is_number(value):
+                raise ReduceError(f"{where}: `cpu_ns.{label}` is not a number ({value!r})")
 
 
 def summarize_stages(record, path=None):

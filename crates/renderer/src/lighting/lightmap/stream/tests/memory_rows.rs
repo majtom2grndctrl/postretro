@@ -55,7 +55,8 @@ fn bytes(amount: &Amount) -> u64 {
 }
 
 /// Both pools: the rows sum to the live generation, the spare is one layer
-/// with nothing live, and live ≤ high-water ≤ usable capacity.
+/// with nothing live, live ≤ high-water ≤ usable capacity, and the footprint
+/// holds the live, growing and retiring generations.
 fn assert_pool_shape(stream: &Stream, pools: &[Pool]) {
     let active = stream.state.counters().active_pool_bytes;
     for (id, kind) in [
@@ -66,7 +67,7 @@ fn assert_pool_shape(stream: &Stream, pools: &[Pool]) {
         let (layers, spare) = rows(pool);
         let room = room(layers);
         assert_eq!(pool.capacity_bytes(), active[kind]);
-        assert_eq!(room.layers, stream.state.model().pool(kind).layers());
+        assert_eq!(room.layers, stream.state.model().live_layers(kind));
         assert_eq!(room.layer_bytes * u64::from(room.layers + 1), active[kind]);
         assert_eq!(
             layers.capacity_bytes,
@@ -84,7 +85,11 @@ fn assert_pool_shape(stream: &Stream, pools: &[Pool]) {
             pool.retiring_bytes,
             stream.state.counters().retiring_pool_bytes[kind]
         );
-        assert!(pool.footprint_high_water_bytes >= pool.capacity_bytes() + pool.retiring_bytes);
+        let growing = stream.state.counters().growing_pool_bytes[kind];
+        assert!(
+            pool.footprint_high_water_bytes
+                >= pool.capacity_bytes() + growing + pool.retiring_bytes
+        );
     }
 }
 
@@ -270,4 +275,59 @@ fn lightmap_free_layers_and_headroom_bytes_after_growth() {
     );
     assert!(layers.live_bytes < peak);
     eprintln!("[MemoryProof] lightmap free layers and headroom in bytes after growth; ran on GPU");
+}
+
+// AC 50 (P29): mid-growth, before the swap, the rows read the live
+// generation, the texture bound now: its layers and its spare as before the
+// growth, no layer past them counted as room, and the growing generation in
+// the footprint once it is created. In a debug build the row asserts the
+// texture and the model agree.
+#[test]
+fn lightmap_rows_read_the_live_generation_mid_growth() {
+    const LIVE: u32 = 4;
+    let test = "lightmap_rows_read_the_live_generation_mid_growth";
+    let Some(mut stream) = Stream::new(test, &[(WIDE, 1100); 2 * LIVE as usize], LIVE) else {
+        return;
+    };
+    let blocks: Vec<u32> = (0..LIVE).collect();
+    let ready = blocks.iter().map(|&block| stream.prepared(block)).collect();
+    stream.drain(stream.reset(blocks.iter().map(|&b| mandatory(b)).collect(), ready));
+    let before = pools(&stream);
+    let room_before = room(rows(pool(&before, PoolId::Lightmap)).0);
+    assert_eq!(
+        (room_before.layers, room_before.free_whole_layers),
+        (LIVE, 0)
+    );
+
+    let asked =
+        stream.drain(stream.delta(vec![mandatory(LIVE)], vec![], vec![stream.prepared(LIVE)]));
+    assert!(asked.held);
+    assert!(
+        stream.state.model().pool(PoolKind::Lightmap).layers() > LIVE,
+        "the model already holds the grown layers"
+    );
+    let mut read_growing = false;
+    loop {
+        let mid = pools(&stream);
+        assert_pool_shape(&stream, &mid);
+        let lightmap = pool(&mid, PoolId::Lightmap);
+        let room_mid = room(rows(lightmap).0);
+        assert_eq!(room_mid.layers, LIVE, "the live generation's layers");
+        assert_eq!(room_mid.layer_bytes, room_before.layer_bytes);
+        assert_eq!(room_mid.free_whole_layers, 0, "no layer past the live ones");
+        assert_eq!(room_mid.held_room_bytes, room_before.held_room_bytes);
+        read_growing |= stream.state.counters().growing_pool_bytes.lightmap > 0;
+        stream.state.settle_plan();
+        let outcome = stream.drain(stream.delta(vec![], vec![], vec![]));
+        if outcome.pool.lightmap.grew {
+            break;
+        }
+        assert!(outcome.held);
+    }
+    assert!(
+        read_growing,
+        "the rows were read with the generation created"
+    );
+    assert_eq!(stream.drain(stream.waiters(&[LIVE])).installed, vec![LIVE]);
+    assert_pool_shape(&stream, &pools(&stream));
 }

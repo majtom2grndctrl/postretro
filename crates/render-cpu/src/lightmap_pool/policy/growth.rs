@@ -17,8 +17,9 @@ pub const POOL_POLICY_IDENTITY: &str = concat!(
     "first generation floored at 96 MiB of each pool's layers and capped at all-resident × 5/4"
 );
 
-/// How a growth is sized. `PerDrain` is the sizing demand sizing replaced,
-/// kept so tests can show the deferrals it caused.
+/// How a growth is sized. `PerDrain` sizes a growth to the drain's own
+/// pairs, the rule `Demand` sizing replaced, kept so tests can show the
+/// deferrals it caused.
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum GrowthSizing {
@@ -63,6 +64,8 @@ impl LightmapPoolModel {
 
     /// Layers a from-scratch shelf pack of every mandatory and visible
     /// target's items in `kind`'s pool fills, in the shared packing order.
+    /// On the planning worker the pack checks the cancel flag before each
+    /// item placed; a dropped request's count is 0, and nothing reads it.
     pub(super) fn targeted_demand_layers(&mut self, kind: PoolKind) -> u32 {
         let mut demand = std::mem::take(&mut self.scratch.demand);
         demand.clear();
@@ -74,8 +77,7 @@ impl LightmapPoolModel {
                 .filter(|&&item| self.is_never_refused(kind.block_of(item)))
                 .map(|&item| pool.alloc_extent(item)),
         );
-        let layers = super::super::place_all_resident(&demand, pool.alignment(), pool.edge())
-            .map_or(0, |pool| pool.layer_count);
+        let layers = self.pack_layers(kind, &demand).unwrap_or(0);
         self.scratch.demand = demand;
         layers
     }

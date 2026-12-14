@@ -3,14 +3,14 @@
 //
 // Selection, ranking and clearing ask which blocks lie on a rect: the cells
 // answer from the blocks near it, never the layer's whole list. A cell is
-// about one block's side, so a query reads a few blocks however full the
-// layer is. Free-space search asks where a block fits: each candidate row is
-// answered from occupancy bits, a word per 64 aligned texels across, however
-// many blocks cross it. Every hop updates both, and both are rebuilt from the
-// input at the start of each build order.
+// about the median block's shorter side, so a query reads a few blocks
+// however full the layer is. Free-space search asks where a block fits: each
+// candidate row is answered from occupancy bits, a word per 64 aligned texels
+// across, however many blocks cross it. Every hop updates both, and both are
+// rebuilt from the input at the start of each build order, a layer at a time.
 
 use super::super::super::BlockPlacement;
-use super::{BlockMove, texels};
+use super::BlockMove;
 
 /// Most cells along a layer's side. Past it, cells grow: a pool of tiny
 /// blocks still clears a bounded index per build order.
@@ -44,11 +44,23 @@ pub(super) struct Grid {
     /// One band's occupancy, then the places a block fits in it.
     band: Vec<u64>,
     fits: Vec<u64>,
+    /// Each block's shorter side, for the cell size.
+    sides: Vec<u32>,
+}
+
+/// Where a free-space search's candidate row left it.
+pub(super) enum Row {
+    /// The block fits here, the leftmost place on the row.
+    Fits(u32, u32),
+    /// It fits nowhere on the row; try the next.
+    Full,
+    /// No row from here down holds it.
+    End,
 }
 
 impl Grid {
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> [usize; 7] {
+    pub(super) fn capacities(&self) -> [usize; 8] {
         [
             self.occupants.capacity(),
             self.targets.capacity(),
@@ -57,25 +69,41 @@ impl Grid {
             self.bottoms.capacity(),
             self.band.capacity(),
             self.fits.capacity(),
+            self.sides.capacity(),
         ]
     }
 
-    /// Size the index for `moves` and empty it: `layers` target layers and
-    /// one more array layer, the spare.
+    /// Size the index for `moves`: `layers` target layers and one more
+    /// array layer, the spare. It empties a layer at a time after
+    /// ([`clear_cells`](Self::clear_cells), [`clear_rows`](Self::clear_rows),
+    /// [`clear_targets`](Self::clear_targets)), each a bounded piece of work,
+    /// so a dropped request's order can stop between them.
+    ///
+    /// A cell's side is the median block's shorter side, rounded down to a
+    /// power of two, so a query reads a few blocks for most blocks whatever
+    /// the mix: a mean over the area lets a few large blocks size the cells
+    /// for a pool of small ones. At most [`MAX_CELLS_PER_SIDE`] cells span a
+    /// side.
     pub(super) fn reset(&mut self, moves: &[BlockMove], layers: u32, edge: u32) {
         let mut unit = edge;
-        let mut area = 0u64;
+        let mut sides = std::mem::take(&mut self.sides);
+        sides.clear();
         for m in moves {
             debug_assert!(m.width > 0 && m.height > 0, "a block with no texels: {m:?}");
             for at in m.src.iter().chain([&m.dst]) {
                 unit = gcd(gcd(unit, at.x), at.y);
             }
             unit = gcd(gcd(unit, m.width), m.height);
-            area += texels(m);
+            sides.push(m.width.min(m.height));
         }
         let unit = unit.max(1);
-        let side = (area / moves.len().max(1) as u64).isqrt().max(1);
-        let mut shift = 63 - side.leading_zeros();
+        let side = match sides.len() {
+            0 => 1,
+            len => *sides.select_nth_unstable(len / 2).1,
+        }
+        .max(1);
+        self.sides = sides;
+        let mut shift = 31 - side.leading_zeros();
         while edge.div_ceil(1 << shift) > MAX_CELLS_PER_SIDE {
             shift += 1;
         }
@@ -83,10 +111,8 @@ impl Grid {
         self.cells_per_side = edge.div_ceil(1 << shift) as usize;
         let plane = self.cells_per_side.pow(2);
         let array_layers = layers as usize + 1;
-        self.occupants.iter_mut().for_each(Vec::clear);
         self.occupants
             .resize_with((array_layers * plane).max(self.occupants.len()), Vec::new);
-        self.targets.iter_mut().for_each(Vec::clear);
         self.targets
             .resize_with((layers as usize * plane).max(self.targets.len()), Vec::new);
         self.seen.clear();
@@ -95,18 +121,47 @@ impl Grid {
         self.unit = unit;
         self.lines = (edge / unit) as usize;
         self.line_words = self.lines.div_ceil(64);
-        self.bits.clear();
         self.bits
             .resize(array_layers * self.lines * self.line_words, 0);
-        self.bottoms.iter_mut().for_each(Vec::clear);
         self.bottoms
             .resize_with(array_layers.max(self.bottoms.len()), Vec::new);
         self.band.clear();
         self.band.resize(self.line_words, 0);
         self.fits.clear();
         self.fits.resize(self.line_words, 0);
+    }
+
+    /// Empty array layer `layer`'s cells. Work: a layer's cells.
+    pub(super) fn clear_cells(&mut self, layer: u32) {
+        let plane = self.cells_per_side.pow(2);
+        let first = layer as usize * plane;
+        self.occupants[first..first + plane]
+            .iter_mut()
+            .for_each(Vec::clear);
         #[cfg(test)]
-        super::count_work_by(2, (array_layers * plane + self.bits.len()) as u64);
+        super::count_work_by(2, plane as u64);
+    }
+
+    /// Empty array layer `layer`'s occupancy and bottom edges. Work: a
+    /// layer's occupancy words.
+    pub(super) fn clear_rows(&mut self, layer: u32) {
+        let words = self.lines * self.line_words;
+        let first = layer as usize * words;
+        self.bits[first..first + words].fill(0);
+        self.bottoms[layer as usize].clear();
+        #[cfg(test)]
+        super::count_work_by(2, words as u64);
+    }
+
+    /// Empty target layer `target`'s cells. Work: a layer's cells.
+    pub(super) fn clear_targets(&mut self, target: u32) {
+        let plane = self.cells_per_side.pow(2);
+        let first = target as usize * plane;
+        self.targets[first..first + plane]
+            .iter_mut()
+            .for_each(Vec::clear);
+        #[cfg(test)]
+        super::count_work_by(2, plane as u64);
     }
 
     /// `block`, of `m`'s extent, now sits at `at` in array layer `layer`.
@@ -227,31 +282,32 @@ impl Grid {
         1 + self.bottoms[layer as usize].len()
     }
 
-    /// Topmost, then leftmost, place in `layer` where a `width`×`height` rect
-    /// meets no block: on the first candidate row, 0 or a bottom edge, where
-    /// one fits, at the leftmost place it fits there.
-    pub(super) fn free_spot(
+    /// Candidate row `candidate` of a free-space search in `layer` for a
+    /// `width`×`height` rect: row 0, then each bottom edge in turn. The first
+    /// row with a place where the rect meets no block holds the topmost, then
+    /// leftmost, such place, at the leftmost place on it. The caller walks
+    /// the rows, checking its cancel flag between them.
+    pub(super) fn try_row(
         &mut self,
         layer: u32,
+        candidate: usize,
         width: u32,
         height: u32,
         edge: u32,
-    ) -> Option<(u32, u32)> {
-        for candidate in 0..self.rows(layer) {
-            let y = match candidate {
-                0 => 0,
-                _ => self.bottoms[layer as usize][candidate - 1].0,
-            };
-            if y + height > edge {
-                return None;
-            }
-            #[cfg(test)]
-            super::count_work(3);
-            if let Some(x) = self.leftmost_fit(layer, y, width, height) {
-                return Some((x, y));
-            }
+    ) -> Row {
+        let y = match candidate {
+            0 => 0,
+            _ => self.bottoms[layer as usize][candidate - 1].0,
+        };
+        if y + height > edge {
+            return Row::End;
         }
-        None
+        #[cfg(test)]
+        super::count_work(3);
+        match self.leftmost_fit(layer, y, width, height) {
+            Some(x) => Row::Fits(x, y),
+            None => Row::Full,
+        }
     }
 
     /// Leftmost `x` where a `width`×`height` rect at row `y` of `layer` meets

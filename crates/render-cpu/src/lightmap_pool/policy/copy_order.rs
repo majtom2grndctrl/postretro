@@ -68,8 +68,9 @@ pub(super) struct CopyOrderInput<'a> {
     pub layers: u32,
     pub edge: u32,
     /// A planning worker's cancel flag. Once it is set, the order stops at
-    /// its next check and finds none. `None` on the frame thread and in the
-    /// compiler, where nothing is checked.
+    /// its next check and finds none, undoing nothing. `None` where nothing
+    /// can drop the order and nothing is checked: the in-drain planner of the
+    /// level compiler's dry run, the harnesses and the equivalence reference.
     pub cancel: Option<&'a AtomicBool>,
 }
 
@@ -190,15 +191,16 @@ enum BuildOrder {
 const LAYERS_TRIED_FOR_CLEARING: usize = 4;
 
 /// Free-space search an order may spend per block, in candidate rows squared,
-/// before it gives up: planning runs on the frame thread, and a pool that jams
-/// retries every target layer on every open layer. It is checked between
-/// steps, never inside one: before each layer a build over blocks tries, and
-/// before each layer a clear tries. So an order overruns it by at most one
-/// step, one landing or one layer's parking. Once it is spent, no step that
-/// searches free space starts: a build over blocks refuses and a clear does
-/// nothing. Only a build with nothing in its way, which searches nothing,
-/// still lands. Measured on the hallway's block mix, a tighter budget starts
-/// losing orders that exist.
+/// before it gives up: the level holds until the chain that plans it lands
+/// (on the planning worker; in the drain for the in-drain planner), and a
+/// pool that jams retries every target layer on every open layer. It is
+/// checked between steps, never inside one: before each layer a build over
+/// blocks tries, and before each layer a clear tries. So an order overruns
+/// it by at most one step, one landing or one layer's parking. Once it is
+/// spent, no step that searches free space starts: a build over blocks
+/// refuses and a clear does nothing. Only a build with nothing in its way,
+/// which searches nothing, still lands. Measured on the hallway's block mix,
+/// a tighter budget starts losing orders that exist.
 const WORK_PER_BLOCK: usize = 8192;
 
 /// Append to `copies` an order that takes every block to its target rect and
@@ -230,8 +232,7 @@ pub(super) fn plan_copy_order(
             work_left: WORK_PER_BLOCK * input.moves.len(),
             cancelled: false,
         };
-        order.begin(build_order);
-        let ordered = order.run();
+        let ordered = order.begin(build_order) && order.run();
         #[cfg(test)]
         order.s.attempts.push((ordered, order.work_left));
         if ordered {
@@ -265,9 +266,13 @@ struct Order<'a> {
 
 impl Order<'_> {
     /// Whether the request this order plans for was dropped. Checked at each
-    /// landing turn and block queued, each layer a park probes, and each layer
-    /// ranked or cleared, so a dropped order stops within a slice of work that
-    /// does not grow with the pool.
+    /// index layer emptied and block entered as the order begins, each layer
+    /// ranked and occupant it weighs, each landing turn and block queued, each
+    /// layer a park probes and candidate row it searches, each layer cleared,
+    /// each hop undone, and each block moved off the spare; so a dropped order
+    /// stops within a slice of work that does not grow with the pool. A
+    /// stopped order undoes nothing: it is discarded, and the next begins
+    /// from the input.
     fn stop(&mut self) -> bool {
         let Some(cancel) = self.input.cancel else {
             return false;
@@ -278,7 +283,10 @@ impl Order<'_> {
         self.cancelled
     }
 
-    fn begin(&mut self, build_order: BuildOrder) {
+    /// Set the layout up from the input. False when the request was dropped
+    /// part-way: the index empties a layer at a time and the blocks enter
+    /// one at a time, a check before each.
+    fn begin(&mut self, build_order: BuildOrder) -> bool {
         let CopyOrderInput { moves, layers, .. } = self.input;
         let targets = layers as usize;
         let array_layers = targets + 1;
@@ -307,7 +315,27 @@ impl Order<'_> {
         s.next_to_land.clear();
         s.occupant_at.clear();
         s.occupant_at.resize(moves.len(), u32::MAX);
+        for layer in 0..=layers {
+            if self.stop() {
+                return false;
+            }
+            self.s.grid.clear_cells(layer);
+            if self.stop() {
+                return false;
+            }
+            self.s.grid.clear_rows(layer);
+        }
+        for target in 0..layers {
+            if self.stop() {
+                return false;
+            }
+            self.s.grid.clear_targets(target);
+        }
         for (block, m) in moves.iter().enumerate() {
+            if self.stop() {
+                return false;
+            }
+            let s = &mut *self.s;
             if let Some(src) = m.src {
                 let occupants = &mut s.occupants[src.layer as usize];
                 s.occupant_at[block] = occupants.len() as u32;
@@ -318,12 +346,19 @@ impl Order<'_> {
             s.by_target[m.dst.layer as usize].push(block as u32);
             s.grid.add_target(block as u32, m);
         }
+        let s = &mut *self.s;
+        debug_assert!(
+            s.occupants[targets].is_empty(),
+            "the spare starts empty: {} blocks sit there",
+            s.occupants[targets].len()
+        );
         s.todo.clear();
         s.todo
             .extend((0..targets as u32).filter(|&target| !s.by_target[target as usize].is_empty()));
         if build_order == BuildOrder::ShortestFirst {
             s.todo.reverse();
         }
+        true
     }
 
     fn run(&mut self) -> bool {
@@ -337,8 +372,7 @@ impl Order<'_> {
             self.s.todo.remove(next);
             self.clear_a_layer();
         }
-        self.vacate_the_spare();
-        true
+        self.vacate_the_spare()
     }
 
     fn stats(&self) -> CopyOrderStats {

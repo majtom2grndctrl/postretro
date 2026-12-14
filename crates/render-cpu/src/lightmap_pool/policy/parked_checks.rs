@@ -13,8 +13,8 @@ pub(super) enum Slicing {
     /// In one slice, as production does.
     #[default]
     Whole,
-    /// Today's whole-pool replay (`commit_target`), the reference the parked
-    /// compaction must match.
+    /// The whole-pool replay (`commit_target`) that parking replaced, the
+    /// reference the parked compaction must match.
     Reference,
     /// In slices of `bound` copies within the drain that plans it, each
     /// recorded for the mirrors, and some undone and applied again.

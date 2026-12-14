@@ -203,6 +203,46 @@ fn a_reset_during_a_growth_drops_the_generation_and_its_layers() {
     }
 }
 
+// A generation the caller gave up, its jobs failing past their retries: an
+// aborted drop drain leaves it pending and the pool ungated. The next held
+// drain drops it as a reset does, returns the pair's held room, ends the
+// hold, gates the pool, and holds its layer limit at the live layers, so the
+// pair's next tries grow nothing. A resident mandatory block leaving lifts
+// the gate, and the next drain the limit.
+#[test]
+fn a_given_up_growth_drops_in_the_next_held_drain_and_gates_the_pool() {
+    let mut h = full_pool(4, 8);
+    h.drain(&[mandatory(4)], &[], &[4]);
+    let growth = h.model.growing(POOL).expect("the drain asks for a generation");
+    h.model.abandon_growth(POOL);
+    h.model.plan_drain(DrainRequest::default());
+    h.model.abort_drain();
+    assert_eq!(h.model.growing(POOL), Some(growth), "an aborted drop drops nothing");
+    assert_eq!(h.model.pool(POOL).layers(), growth.to_layers);
+    assert!(!h.model.gated_at_device_limit(POOL) && !h.model.growth_abandoned(POOL));
+
+    let plan = held_drain(&mut h);
+    assert!(plan.pools[POOL].growth_dropped);
+    assert!(returned(plan).contains(&4), "the pair's held room goes back");
+    assert!(h.model.growing(POOL).is_none() && !h.model.level_held());
+    assert_eq!(h.model.pool(POOL).layers(), 4, "the live generation's layers");
+    assert!(h.model.gated_at_device_limit(POOL) && h.model.growth_abandoned(POOL));
+    assert_within_live_layers(&h.model);
+
+    for _ in 0..2 {
+        let plan = h.drain(&[], &[], &[4]);
+        assert_eq!(plan.deferred, vec![4]);
+        assert!(plan.pools[POOL].growth_request.is_none(), "it grows nothing");
+        assert!(!h.model.level_held());
+    }
+    let plan = h.drain(&[], &[0], &[4]);
+    assert_eq!(plan.installed, vec![4]);
+    assert!(!h.model.gated_at_device_limit(POOL), "a resident mandatory block left");
+    h.drain(&[], &[], &[]);
+    assert!(!h.model.growth_abandoned(POOL));
+    assert_within_live_layers(&h.model);
+}
+
 // AC 42 (P30): a pair the chain deferred behind a retiring generation is a
 // jam. Once the retirement clears, with demand unchanged, its drain grows on
 // the frame thread with no demand packed, at the size the chain returned,

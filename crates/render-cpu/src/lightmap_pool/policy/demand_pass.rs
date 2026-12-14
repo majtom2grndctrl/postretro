@@ -9,12 +9,25 @@
 // to the worker, which rebuilds each logged drain's demand backward from the
 // targets it reads and reopens the gate if any of them packs, before its
 // chain's first repack. Only a repack reads the gate, and off the frame thread
-// only the worker repacks, so the gate a chain reads is the one today's
-// per-drain reopen leaves.
+// only the worker repacks, so the gate a chain reads is the one the in-drain
+// planner's per-drain reopen leaves.
+//
+// A from-empty reset is the log's barrier. It empties the targets in
+// constant work, flipping no block one at a time, so no walk back from the
+// targets after it rebuilds a demand before it. The reset takes the log whole
+// and reopens every spent compaction if the log held a mark. That is a
+// superset of the per-drain reopen, recorded as a correction: a marked drain
+// whose demand did not pack reopens here too, which costs at most one
+// compaction that spends the gate again. The exact reopen would pack each
+// marked demand on the frame thread, or log the old targets' standing, work
+// in the targets the reset held; neither is bounded by the reset's own work.
+// The in-drain planner, the equivalence reference, keeps one mark from a
+// changed drain that leaves a compaction spent until its next chain, and
+// follows the same rule.
 
-use postretro_level_format::lightmap_pool::PoolKind;
+use postretro_level_format::lightmap_pool::{BlockPool, PoolKind, packing_order_key};
 
-use super::LightmapPoolModel;
+use super::{JournalOp, LightmapPoolModel};
 
 /// Tried targets without room a changed drain tries again, per pool, once
 /// room was freed since their try. Targets that changed this drain are all
@@ -76,7 +89,14 @@ impl LightmapPoolModel {
             }
             self.hold_room_for_changed(kind);
         }
-        if latched && self.logs_reopens() {
+        if latched {
+            if self.logs_reopens() {
+                self.reopen_log.push(ReopenEntry::Mark);
+            }
+        } else if self.reopen_log.is_empty() && self.any_compaction_spent() {
+            // The in-drain mark: this drain's reopen ran and left a
+            // compaction spent, so a reset before the next chain reopens it,
+            // as it would off the frame thread.
             self.reopen_log.push(ReopenEntry::Mark);
         }
     }
@@ -124,10 +144,13 @@ impl LightmapPoolModel {
     /// Whether this drain's demand changes go in the reopen log: off the
     /// frame thread, while a pool's compaction is spent.
     fn logs_reopens(&self) -> bool {
-        self.plan_state.off_thread
-            && PoolKind::ALL
-                .iter()
-                .any(|&kind| self.pools[kind].room.compaction_spent)
+        self.plan_state.off_thread && self.any_compaction_spent()
+    }
+
+    fn any_compaction_spent(&self) -> bool {
+        PoolKind::ALL
+            .iter()
+            .any(|&kind| self.pools[kind].room.compaction_spent)
     }
 
     pub(super) fn log_demand_flip(&mut self, block: u32) {
@@ -143,9 +166,44 @@ impl LightmapPoolModel {
         }
     }
 
+    /// The reset's barrier: `marked`, the log it took held a mark, so every
+    /// spent compaction reopens, journaled. Unmarked, nothing reopens.
+    pub(super) fn reopen_at_reset(&mut self, marked: bool) {
+        if !marked {
+            return;
+        }
+        for kind in PoolKind::ALL {
+            if self.pools[kind].room.compaction_spent {
+                self.set_compaction_spent(kind, false);
+            }
+        }
+    }
+
+    /// The in-drain planner's chain reads its mark: the next reset reopens
+    /// nothing unless a later changed drain marks again. Journaled, as the
+    /// chain's own drain may fail.
+    pub(super) fn end_reopen_mark(&mut self) {
+        if self.plan_state.off_thread || self.reopen_log.is_empty() {
+            return;
+        }
+        debug_assert_eq!(
+            self.reopen_log.as_slice(),
+            [ReopenEntry::Mark],
+            "the in-drain log holds one mark"
+        );
+        self.reopen_log.clear();
+        self.journal.push(JournalOp::EndReopenMark);
+    }
+
+    /// Undo of [`JournalOp::EndReopenMark`].
+    pub(super) fn restore_reopen_mark(&mut self) {
+        self.reopen_log.push(ReopenEntry::Mark);
+    }
+
     /// The worker's latched reopen, at its chain's head: each spent pool
     /// whose demand packed at any logged drain reopens. Each logged demand
-    /// is rebuilt backward from the targets, one flip at a time.
+    /// is rebuilt backward from the targets, one flip at a time. A dropped
+    /// request's worker stops at the next block, entry or item placed.
     pub(super) fn reopen_latched(&mut self, log: &[ReopenEntry]) {
         if !log.contains(&ReopenEntry::Mark) {
             return;
@@ -156,40 +214,75 @@ impl LightmapPoolModel {
                 continue;
             }
             wanted.clear();
-            wanted.extend((0..self.block_count()).map(|block| self.is_never_refused(block)));
+            for block in 0..self.block_count() {
+                if self.cancelled() {
+                    return;
+                }
+                wanted.push(self.is_never_refused(block));
+            }
             for &entry in log.iter().rev() {
                 if self.cancelled() {
                     return;
                 }
                 match entry {
                     ReopenEntry::Flip(block) => wanted[block as usize] ^= true,
-                    ReopenEntry::Mark => {
-                        if self.demand_layers_of(kind, &wanted) <= self.pools[kind].layers {
+                    ReopenEntry::Mark => match self.demand_layers_of(kind, &wanted) {
+                        None => return,
+                        Some(layers) if layers <= self.pools[kind].layers => {
                             self.set_compaction_spent(kind, false);
                             break;
                         }
-                    }
+                        Some(_) => {}
+                    },
                 }
             }
         }
     }
 
     /// Layers a from-scratch shelf pack of `kind`'s items of the `wanted`
-    /// blocks fills, in the shared packing order.
-    pub(super) fn demand_layers_of(&mut self, kind: PoolKind, wanted: &[bool]) -> u32 {
+    /// blocks fills, in the shared packing order (`place_all_resident`'s
+    /// pack, item by item). `None` when the request was dropped part-way.
+    fn demand_layers_of(&mut self, kind: PoolKind, wanted: &[bool]) -> Option<u32> {
         let mut demand = std::mem::take(&mut self.scratch.demand);
         demand.clear();
-        let pool = &self.pools[kind];
-        count_demand_work(1, pool.items().len());
-        demand.extend(
-            pool.items()
-                .iter()
-                .filter(|&&item| wanted[kind.block_of(item) as usize])
-                .map(|&item| pool.alloc_extent(item)),
-        );
-        let layers = super::super::place_all_resident(&demand, pool.alignment(), pool.edge())
-            .map_or(0, |pool| pool.layer_count);
+        count_demand_work(1, self.pools[kind].items().len());
+        let mut cancelled = false;
+        for &item in self.pools[kind].items() {
+            if self.cancelled() {
+                cancelled = true;
+                break;
+            }
+            if wanted[kind.block_of(item) as usize] {
+                demand.push(self.pools[kind].alloc_extent(item));
+            }
+        }
+        let layers = if cancelled {
+            None
+        } else {
+            self.pack_layers(kind, &demand)
+        };
         self.scratch.demand = demand;
         layers
+    }
+
+    /// Layers `extents`, aligned slots in a fixed order, fill packed from
+    /// scratch in the shared packing order, with a cancel check before each
+    /// item placed. `None` when the request was dropped part-way.
+    pub(super) fn pack_layers(&self, kind: PoolKind, extents: &[(u32, u32)]) -> Option<u32> {
+        let mut order: Vec<u32> = (0..extents.len() as u32).collect();
+        order.sort_unstable_by_key(|&at| packing_order_key(at, extents[at as usize]));
+        let mut pack = BlockPool::new(self.pools[kind].edge(), None);
+        for &at in &order {
+            if self.cancelled() {
+                return None;
+            }
+            let (width, height) = extents[at as usize];
+            if pack.allocate(width, height).is_none() {
+                // A slot past a layer, which the loader rejects: no layer
+                // count, read as `place_all_resident`'s failure always was.
+                return Some(0);
+            }
+        }
+        Some(pack.extent() as u32)
     }
 }

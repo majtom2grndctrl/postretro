@@ -308,7 +308,6 @@ impl LightmapResources {
             })
     }
 
-    /// Counters of the streamed pool, `None` when the level does not stream.
     /// Wait for the streamed pools' repack chain out on the planning worker,
     /// if one is. Only the synchronous preload and harnesses call this.
     pub(crate) fn settle_stream_plan(&mut self) -> bool {
@@ -331,6 +330,7 @@ impl LightmapResources {
         }
     }
 
+    /// Counters of the streamed pool, `None` when the level does not stream.
     pub(crate) fn stream_counters(&self) -> Option<LightmapStreamCounters> {
         self.stream.as_ref().map(LightmapStreamState::counters)
     }

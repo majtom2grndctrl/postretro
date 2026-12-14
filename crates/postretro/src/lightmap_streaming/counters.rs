@@ -24,8 +24,8 @@ pub(crate) struct LightmapResidencyCounters {
     pub(crate) holds: u64,
     /// Outcomes that left the level's pools held.
     pub(crate) held_drains: u64,
-    /// Longest ended hold, in frames from its request drain to the drain of
-    /// its last slice, both counted: one batch a frame.
+    /// Longest ended hold, in frames from its request drain to the drain
+    /// that ended it, both counted: one batch a frame.
     pub(crate) longest_hold_frames: u32,
     /// Ended holds longer than [`HOLD_CEILING_FRAMES`]: reported, not
     /// enforced.
@@ -36,7 +36,9 @@ pub(crate) struct LightmapResidencyCounters {
     /// Pairs the renderer could not install (payload did not fill its
     /// block): a contract violation, handled as a failed read.
     pub(crate) failed_installs: u64,
-    /// Reads that completed after their block left demand; dropped.
+    /// Read pairs whose block left demand before they installed: completed
+    /// after it left, ready when it left, or handed back deferred after it
+    /// left; dropped.
     pub(crate) departed_reads: u64,
     /// Completions from another generation or content; dropped.
     pub(crate) stale_completions: u64,

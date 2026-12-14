@@ -196,3 +196,64 @@ fn a_both_pool_chain_writes_each_moved_block_once_a_slice() {
     let seated = h.drain(&[], &[], &[2], &[2]);
     assert_eq!(seated.installed, vec![2]);
 }
+
+// F8: a pair the chain deferred stays a jam however many slices the chain's
+// copies spread over. The lightmap pool's generation is retiring, so the
+// chain repacks and still defers the pair it was asked for; the drain after
+// the hold reads that deferral as the last drain's and asks for no second
+// chain.
+#[test]
+fn a_pair_a_spreading_chain_deferred_is_a_jam_after_the_hold() {
+    let blocks = [
+        ((64, 24), A),
+        ((64, 16), A),
+        ((64, 40), A),
+        ((64, 24), NONE),
+    ];
+    let mut h = Worker::new(&blocks, 1, 1);
+    h.model.set_repack_copies_per_drain(1);
+    h.drain(
+        &[mandatory(0), mandatory(1), mandatory(3)],
+        &[],
+        &[0, 1, 3],
+        &[],
+    );
+    // Its growth cannot start until the old generation's work is done.
+    h.model.retiring[Lightmap] = true;
+    let asked = h.drain(&[mandatory(2)], &[0], &[2], &[]);
+    assert_eq!(asked.deferred, vec![2]);
+    assert!(h.model.plan_out(), "the drain asked for a chain");
+
+    let landed = h.land();
+    assert!(
+        landed.pools.mask.repack.is_some(),
+        "the chain repacks the mask pool: {:?}",
+        landed.pools.mask
+    );
+    assert!(
+        landed.pools.lightmap.growth.is_none(),
+        "a retiring pool grows not"
+    );
+    assert!(
+        h.model.level_held(),
+        "the chain's copies spread past the landing drain"
+    );
+    let mut slices = 1;
+    while h.model.level_held() {
+        slices += 1;
+        assert!(slices < 64, "the spread ends");
+        h.held();
+    }
+    assert!(slices >= 2, "the chain spread over {slices} slices");
+    let requested = h.model.plan_counts().requested;
+
+    let after = h.drain(&[], &[], &[2], &[2]);
+    assert_eq!(
+        after.deferred,
+        vec![2],
+        "the pair still waits on the retirement"
+    );
+    assert!(after.installed.is_empty());
+    assert!(!h.model.plan_out(), "the jam asks for no second chain");
+    assert_eq!(h.model.plan_counts().requested, requested);
+}

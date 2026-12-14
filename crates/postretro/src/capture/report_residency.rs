@@ -258,7 +258,8 @@ struct LightmapStreamingCountersJson {
     refusals: u64,
     deferrals: u64,
     /// Level holds begun, the pairs a held drain handed back, the longest
-    /// ended hold in frames, and holds past the 24-frame ceiling.
+    /// ended hold in frames, and holds past the controller's hold ceiling
+    /// (`HOLD_CEILING_FRAMES`).
     holds: u64,
     hold_deferrals: u64,
     longest_hold_frames: u32,

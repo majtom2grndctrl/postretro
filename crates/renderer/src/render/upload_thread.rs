@@ -1,5 +1,5 @@
-// Renderer-owned upload thread: off-main GPU creation with per-job error scopes.
-// See: context/lib/boot_sequence.md §2 · context/lib/rendering_pipeline.md §1
+// Renderer-owned upload thread: off-main GPU creation with per-job error scopes, and an in-play lane whose jobs run, in their own order, ahead of every job queued behind the one running.
+// See: context/lib/boot_sequence.md §2 · context/lib/rendering_pipeline.md §1, §4 (Bounded lightmap pool)
 
 use crate::render::GpuDevice;
 use std::cell::{Cell, RefCell};

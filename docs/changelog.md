@@ -3,6 +3,31 @@
 What changed in each SDK release, newest first. **Upgrading** lists the steps
 someone holding the previous version's bundle takes.
 
+## Unreleased
+
+### Added
+
+- `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
+  level's lightmap and mask pools at those layer counts, so a camera-route run
+  shows what a pool's growth, and the compactions after it, cost. A player
+  build warns and ignores it. See "Starting the lightmap pools small for a
+  growth test" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's lightmap installs did. For
+  the lightmap pool and the mask pool: `_repack`, `_repack_copies`,
+  `_compaction_failed`, `_growth_layers_copied` and `_growth_layers_zeroed`.
+  For the lightmap pools' hold: `lightmap_held`, `lightmap_post_hold_delta`,
+  `lightmap_uncharged_bytes`, `lightmap_plan_in_flight` and
+  `lightmap_plan_frames`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- `python3 tools/playback_trace_reduce.py stages --record <report>` reads one
+  camera-route report and names each CPU stage's slowest frame, the ten
+  slowest frame times, and what those frames' streaming installs did. See
+  "Finding the worst frames" in `docs/camera-routes.md`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the lightmap pools' holds: `holds`, `hold_deferrals`, `holds_past_ceiling`
+  and `miss_hold` in `delta` and `total`, and `longest_hold_frames` in `now`.
+
 ## 0.3.0 — 2026-12-12
 
 ### Upgrading

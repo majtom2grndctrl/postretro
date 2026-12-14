@@ -3,14 +3,15 @@
 //
 // The thread runs only plan requests and drops of state the model let go of,
 // so a request never queues behind decode or level-load work, which runs on
-// other threads. Among its own jobs a request runs first: on each wake the
-// worker takes every queued job and runs the requests ahead of the drops. A
-// job already running is the most a request waits behind. Dropping the worker
-// closes its queue and waits on nothing: the thread finishes the job in hand,
-// whose cancel flag is set, and exits. This file names no GPU type: planning
-// reads the model and nothing else.
+// other threads. Among its own jobs a request runs first: before each job the
+// worker takes everything new in its queue and runs the oldest request ahead
+// of the drops. A job already running is the most a request waits behind.
+// Dropping the worker closes its queue and waits on nothing: the thread
+// finishes the job in hand, whose cancel flag is set, and exits. This file
+// names no GPU type: planning reads the model and nothing else.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::collections::VecDeque;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 
 use postretro_render_cpu::lightmap_pool::{
@@ -21,12 +22,27 @@ enum Job {
     Plan(PlanRequest),
     Drop(Vec<RetiredPlanState>),
     /// Test-only: the worker parks until the sender lets go, and records
-    /// which job it ran in order.
+    /// which job it ran in order. `panic`: on release it panics instead of
+    /// going on, as a worker that dies mid-job would.
     #[cfg(test)]
     Park {
         parked: Sender<()>,
         release: Receiver<()>,
+        panic: bool,
     },
+}
+
+/// The worker thread ended, so no result will come: it panicked, since only
+/// dropping the worker closes its queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct WorkerGone;
+
+/// The next job to run: the oldest request, else the oldest job.
+fn next_job(queued: &mut VecDeque<Job>) -> Option<Job> {
+    match queued.iter().position(|job| matches!(job, Job::Plan(_))) {
+        Some(at) => queued.remove(at),
+        None => queued.pop_front(),
+    }
 }
 
 /// The worker thread and its two channels.
@@ -51,15 +67,18 @@ impl PlanWorker {
         let thread = std::thread::Builder::new()
             .name("lightmap plan worker".into())
             .spawn(move || {
-                let mut queued = Vec::new();
+                let mut queued = VecDeque::new();
                 while let Ok(job) = inbox.recv() {
-                    queued.push(job);
-                    while let Ok(job) = inbox.try_recv() {
-                        queued.push(job);
-                    }
-                    // Requests first, in the order they came; then the rest.
-                    queued.sort_by_key(|job| !matches!(job, Job::Plan(_)));
-                    for job in queued.drain(..) {
+                    queued.push_back(job);
+                    loop {
+                        // Before each job: a request that came in while the
+                        // last one ran goes ahead of the drops queued.
+                        while let Ok(job) = inbox.try_recv() {
+                            queued.push_back(job);
+                        }
+                        let Some(job) = next_job(&mut queued) else {
+                            break;
+                        };
                         match job {
                             Job::Plan(request) => {
                                 #[cfg(test)]
@@ -76,10 +95,15 @@ impl PlanWorker {
                                 drop(retired);
                             }
                             #[cfg(test)]
-                            Job::Park { parked, release } => {
+                            Job::Park {
+                                parked,
+                                release,
+                                panic,
+                            } => {
                                 log.lock().expect("plan log").push("park");
                                 let _ = parked.send(());
                                 let _ = release.recv();
+                                assert!(!panic, "the plan worker dies, as a test asked");
                             }
                         }
                     }
@@ -109,9 +133,20 @@ impl PlanWorker {
         }
     }
 
-    /// A result, if one is in. Never waits.
-    pub(super) fn try_result(&self) -> Option<PlannedChain> {
-        self.results.try_recv().ok()
+    /// A result, if one is in. Never waits. The worker is gone once its
+    /// results channel closed and its thread finished: the thread drops
+    /// what it held as it unwinds, the request it was lent among it, and
+    /// nothing of it lingers after.
+    pub(super) fn try_result(&self) -> Result<Option<PlannedChain>, WorkerGone> {
+        match self.results.try_recv() {
+            Ok(chain) => Ok(Some(chain)),
+            Err(TryRecvError::Disconnected)
+                if self.thread.as_ref().is_none_or(JoinHandle::is_finished) =>
+            {
+                Err(WorkerGone)
+            }
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => Ok(None),
+        }
     }
 
     /// The next result, waiting for it: only the synchronous preload and
@@ -123,7 +158,8 @@ impl PlanWorker {
     fn send(&self, job: Job) {
         if let Some(jobs) = &self.jobs {
             // A worker that panicked dropped its queue: the job drops here,
-            // and the plan never lands, which a held level reports.
+            // on the frame thread. The next drain finds the worker gone
+            // (`try_result`) and stops sending it requests.
             let _ = jobs.send(job);
         }
     }
@@ -132,14 +168,32 @@ impl PlanWorker {
     /// handshake-ordered tests. Returns once the worker is parked.
     #[cfg(test)]
     pub(super) fn park(&self) -> Sender<()> {
+        let (is_parked, release) = self.park_later(false);
+        is_parked.recv().expect("the worker parks");
+        release
+    }
+
+    /// Queue a park: the first receiver hears once the worker is parked,
+    /// and dropping the sender releases it. `panic`: the release ends the
+    /// thread in a panic instead.
+    #[cfg(test)]
+    pub(super) fn park_later(&self, panic: bool) -> (Receiver<()>, Sender<()>) {
         let (release, waits) = channel();
         let (parked, is_parked) = channel();
         self.send(Job::Park {
             parked,
             release: waits,
+            panic,
         });
-        is_parked.recv().expect("the worker parks");
-        release
+        (is_parked, release)
+    }
+
+    /// Wait for a worker a panic ends. Returns whether it panicked.
+    #[cfg(test)]
+    pub(super) fn wait_for_end(&mut self) -> bool {
+        self.thread
+            .take()
+            .is_some_and(|thread| thread.join().is_err())
     }
 
     /// The cancel flag of the request out, if any.
@@ -213,6 +267,25 @@ mod tests {
         worker.send(Job::Plan(request));
         drop(release);
         assert_eq!(worker.join(), vec!["park", "plan", "drop"]);
+    }
+
+    // AC 21 (P31): the worker looks for a request before every job, so one
+    // that arrives while a job runs goes ahead of the drops still queued.
+    // Ordered by two parks: the second runs between two queued drops, and the
+    // request arrives while it is parked.
+    #[test]
+    fn a_request_arriving_mid_queue_runs_ahead_of_the_drops_left() {
+        let worker = PlanWorker::spawn();
+        let release = worker.park();
+        worker.send(Job::Drop(Vec::new()));
+        let (second_parked, second_release) = worker.park_later(false);
+        worker.send(Job::Drop(Vec::new()));
+        drop(release);
+        second_parked.recv().expect("the worker parks again");
+        let (_model, request) = fragmented_request();
+        worker.send(Job::Plan(request));
+        drop(second_release);
+        assert_eq!(worker.join(), vec!["park", "drop", "park", "plan", "drop"]);
     }
 
     /// A one-layer pool where block 2 needs block 1 moved: the drain that

@@ -4,25 +4,21 @@
 use postretro_render_cpu::lightmap_pool::{PlanCounts, PlannedChain, PoolKind};
 
 use super::LightmapStreamState;
+use super::plan_worker::WorkerGone;
 use crate::render::{GpuDevice, UploadSubmitter};
 
-/// Drains a level hold may run, from its request to its last slice, before
-/// it is reported: 24 frames, 0.4 s at 60 Hz, at production's one drain a
-/// frame. A hold past it is logged and counted once, never cut short.
-pub(crate) const HOLD_CEILING_DRAINS: u64 = 24;
-
-/// When a chain the worker returned lands.
+/// When a chain the worker returned lands under test. Production lands it
+/// in the first drain after the result is in, and no drain waits for it;
+/// the CPU walk harness lands its own chains at a fixed count
+/// (`PoolMirror`).
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlanLanding {
-    /// Production: in the first drain after the result is in. No drain
-    /// waits for it.
+    /// As production does.
     FirstReady,
-    /// Harnesses and tests: no earlier than this many drains after the one
-    /// that asked, so repeated runs land alike. A result not in by then
-    /// lands in the first drain after it is, and counts as an overrun.
-    /// Production builds construct none; the CPU walk harness lands its
-    /// own chains the same way (`PoolMirror`).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// No earlier than this many drains after the one that asked, so
+    /// repeated runs land alike. A result not in by then lands in the first
+    /// drain after it is, and counts as an overrun.
     AfterDrains(u64),
 }
 
@@ -35,18 +31,24 @@ impl LightmapStreamState {
 
     /// Before a drain plans: take what the worker returned and offer the
     /// request's chain if the landing policy allows it this drain. Never
-    /// waits.
+    /// waits. A worker that is gone drops the chain out, and the level plans
+    /// in the drain from then on.
     pub(super) fn offer_plan_results(&mut self) {
-        while let Some(chain) = self.planner.try_result() {
-            self.receive_chain(chain);
+        self.retire_stale_chain();
+        loop {
+            match self.planner.try_result() {
+                Ok(Some(chain)) => self.receive_chain(chain),
+                Ok(None) => break,
+                Err(WorkerGone) => {
+                    self.lose_planner();
+                    break;
+                }
+            }
         }
         let Some(chain) = self.waiting_chain.take() else {
             return;
         };
-        let landing_drain = self.drains_since_request() + 1;
-        if let PlanLanding::AfterDrains(count) = self.landing
-            && landing_drain < count
-        {
+        if self.landing_due_later() {
             self.waiting_chain = Some(chain);
             return;
         }
@@ -58,11 +60,52 @@ impl LightmapStreamState {
     /// Keep the result of the request out; anything else is stale, and
     /// drops on the worker.
     fn receive_chain(&mut self, chain: PlannedChain) {
+        self.retire_stale_chain();
         if self.model.plan_out_id() == Some(chain.id()) {
             self.waiting_chain = Some(chain);
         } else {
             self.planner.retire(vec![chain.retire()]);
         }
+    }
+
+    /// A held result a reset dropped the request of drops on the worker,
+    /// before a newer result takes its place or a wait reads it as in.
+    fn retire_stale_chain(&mut self) {
+        let current = self.model.plan_out_id();
+        if let Some(chain) = self
+            .waiting_chain
+            .take_if(|chain| Some(chain.id()) != current)
+        {
+            self.planner.retire(vec![chain.retire()]);
+        }
+    }
+
+    /// The planning worker is gone: it panicked, so no result will come.
+    /// Logged once; the model drops the chain out and plans in the drain for
+    /// the rest of the level, which degrades the level without holding it.
+    fn lose_planner(&mut self) {
+        if std::mem::replace(&mut self.planner_lost, true) {
+            return;
+        }
+        log::error!(
+            "[Renderer] Streamed lightmap: the planning worker is gone; the chain out is dropped, \
+             and this level plans its repacks in the drain from now on"
+        );
+        // Nothing is left to drop it on: it drops here.
+        drop(self.waiting_chain.take());
+        self.model.lose_plan_worker();
+    }
+
+    /// Whether the landing policy holds a result in hand back this drain.
+    #[cfg(test)]
+    fn landing_due_later(&self) -> bool {
+        let landing_drain = self.drains_since_request() + 1;
+        matches!(self.landing, PlanLanding::AfterDrains(count) if landing_drain < count)
+    }
+
+    #[cfg(not(test))]
+    fn landing_due_later(&self) -> bool {
+        false
     }
 
     fn drains_since_request(&self) -> u64 {
@@ -77,44 +120,36 @@ impl LightmapStreamState {
             self.plan_requested_at = self.counters.drains;
         }
         self.planner.retire(self.model.take_retired_plan_state());
-        self.note_hold_length();
         let after = self.model.plan_counts();
+        let since_request = self.drains_since_request();
         let c = &mut self.counters;
         c.plans_requested = after.requested;
         c.plans_dropped = after.dropped;
         c.plan_in_flight_drains += u64::from(self.model.plan_out());
         if after.landed > before.landed {
             c.plans_landed = after.landed;
-            let drains = c.drains - self.plan_requested_at;
-            c.last_plan_drains = drains;
-            if let PlanLanding::AfterDrains(count) = self.landing
-                && drains > count
-            {
-                c.plan_overruns += 1;
-                log::warn!(
-                    "[Renderer] A lightmap repack plan landed {drains} drains after its \
-                     request, past the fixed {count}"
-                );
-            }
+            c.last_plan_drains = since_request;
+            self.count_overrun();
         }
     }
 
-    /// Count a hold that has just run past the ceiling.
-    fn note_hold_length(&mut self) {
-        let drains = self.counters.drains;
-        if !self.model.level_held() {
-            self.hold_began_at = None;
-            return;
-        }
-        let began = *self.hold_began_at.get_or_insert(drains);
-        if drains - began == HOLD_CEILING_DRAINS {
-            self.counters.long_holds += 1;
+    /// A harness's chain that landed past its fixed count.
+    #[cfg(test)]
+    fn count_overrun(&mut self) {
+        let drains = self.counters.last_plan_drains;
+        if let PlanLanding::AfterDrains(count) = self.landing
+            && drains > count
+        {
+            self.counters.plan_overruns += 1;
             log::warn!(
-                "[Renderer] A lightmap pool hold ran past its ceiling of {HOLD_CEILING_DRAINS} \
-                 drains; it goes on until its last slice lands"
+                "[Renderer] A lightmap repack plan landed {drains} drains after its request, \
+                 past the fixed {count}"
             );
         }
     }
+
+    #[cfg(not(test))]
+    fn count_overrun(&mut self) {}
 
     /// Wait for the worker's result for the request out, and for every
     /// growth job out on the upload thread: only the synchronous preload and
@@ -123,6 +158,7 @@ impl LightmapStreamState {
     /// drain offers a finished generation.
     pub(crate) fn settle_plan(&mut self) -> bool {
         let growth_reported = self.growth.settle(&mut self.counters);
+        self.retire_stale_chain();
         while self.waiting_chain.is_none() && self.model.plan_awaited() {
             let Some(chain) = self.planner.wait_result() else {
                 return growth_reported;
@@ -134,14 +170,13 @@ impl LightmapStreamState {
 
     /// After the drain submitted: drop each generation a reset let go of
     /// before its swap, and ask the upload thread for each one the drain
-    /// asked for. Growth runs on a frame with no scope open: its jobs read in
-    /// the stream's family and lifetime.
+    /// asked for. Each request carries the stream's memory claim, which its
+    /// jobs read in, retries included.
     pub(super) fn hand_out_growth(
         &mut self,
         device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
     ) {
-        let _claim = postretro_memory::scope_claim(self.table.claim());
         for kind in PoolKind::ALL {
             let pool = &self.model.plan().pools[kind];
             let (dropped, request) = (pool.growth_dropped, pool.growth_request);
@@ -149,8 +184,14 @@ impl LightmapStreamState {
                 self.growth.drop_growth(kind, &mut self.counters);
             }
             if let Some(growth) = request {
-                self.growth
-                    .request(kind, growth, self.format, device, queue.raw());
+                self.growth.request(
+                    kind,
+                    growth,
+                    self.format,
+                    self.table.claim(),
+                    device,
+                    queue.raw(),
+                );
             }
         }
     }

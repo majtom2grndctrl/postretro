@@ -254,6 +254,59 @@ fn a_failed_held_drain_owes_no_target_reset() {
     assert_eq!(batch.waiters, vec![1, 2]);
 }
 
+// A deferred pair whose block left its targets while its batch was out is
+// released, held outcome or not. Kept, a held one would ride the batch after
+// the hold as an untargeted waiter, which the renderer turns away, and an
+// unheld one would sit in hand, never offered.
+#[test]
+fn a_deferred_pair_whose_target_left_while_its_batch_was_out_is_released() {
+    for held in [true, false] {
+        let mut rig = Rig::corridor(None);
+        let batch = rig.portal(0, &[]).unwrap();
+        rig.install_all(&batch, headroom(8));
+        rig.complete_all();
+        let batch = rig.portal(0, &[]).unwrap();
+        assert_eq!(blocks_of(&batch), vec![0, 1, 2]);
+        // Camera 6 untargets 0 to 4 while the batch is out.
+        assert!(rig.portal(6, &[]).is_none(), "the batch is outstanding");
+        assert_eq!(rig.controller.target(2), None);
+        let in_hand = rig.controller.in_hand_bytes();
+        let before = rig.controller.counters();
+        rig.controller
+            .apply_outcome(outcome(batch, &[0], &[1, 2], held))
+            .unwrap();
+        for block in [1, 2] {
+            assert_eq!(
+                rig.controller.phase(block),
+                BlockPhase::Absent,
+                "held {held}: block {block} released"
+            );
+        }
+        assert!(
+            rig.controller.in_hand_bytes() < in_hand,
+            "held {held}: their buffers released"
+        );
+        let counters = rig.controller.counters();
+        assert_eq!(
+            (
+                counters.hold_deferrals,
+                counters.deferrals,
+                counters.departed_reads - before.departed_reads
+            ),
+            (0, 0, 2),
+            "held {held}: released, not deferred"
+        );
+        if held {
+            slice(&mut rig, 6, &[], true);
+        }
+        let batch = rig.portal(6, &[]).unwrap();
+        assert!(
+            batch.waiters.is_empty() && batch.ready.is_empty(),
+            "held {held}: {batch:?}"
+        );
+    }
+}
+
 // AC 8 (P2): a drawn pair that waits on a hold counts in the hold's bucket
 // and no other: a waiter, and a fresh pair not offered while held.
 #[test]
@@ -297,8 +350,8 @@ fn hold_of(frames: u32) -> Rig {
     rig
 }
 
-// The 24-frame ceiling is reported, not enforced: a hold that ends at it
-// counts no overrun; one past it is counted and warned of once.
+// The hold ceiling is reported, not enforced: a hold that ends at it counts
+// no overrun; one past it is counted and warned of once.
 #[test]
 fn a_hold_past_its_ceiling_is_counted_and_warned_of() {
     let capture = LogCapture::start();
@@ -316,7 +369,11 @@ fn a_hold_past_its_ceiling_is_counted_and_warned_of() {
     assert_eq!(counters.holds_past_ceiling, 1);
     capture.assert_logged_once(
         Level::Warn,
-        "A level hold lasted 25 frames, past its 24-frame ceiling",
+        &format!(
+            "A level hold lasted {} frames, past its {HOLD_CEILING_FRAMES}-frame ceiling: a \
+             repack plan, its copy slices or a pool growth",
+            HOLD_CEILING_FRAMES + 1
+        ),
     );
 }
 

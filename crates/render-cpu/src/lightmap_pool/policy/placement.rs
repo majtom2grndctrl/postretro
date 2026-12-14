@@ -86,6 +86,17 @@ impl LightmapPoolModel {
     /// its place in band order. Should a waiter seat and the first try then
     /// fail, the chain waits a drain: no repack moves a block whose texels
     /// this drain has yet to upload.
+    ///
+    /// A model planning its chains off the frame thread
+    /// ([`plan_off_thread`](Self::plan_off_thread)) runs none of the repack
+    /// and growth chain here: the drain whose first try fails defers its
+    /// pairs, holds the level and asks for the chain
+    /// ([`take_plan_request`](Self::take_plan_request)), and the first drain
+    /// after the worker's result is offered lands it, its copies spreading
+    /// as above. A growth that spreads asks for its generation and holds the
+    /// level until a slice drain swaps it in. A new generation's reset
+    /// ([`plan_batch_from_empty`](Self::plan_batch_from_empty)) empties the
+    /// pools at once and clears the old table entries a slice a drain.
     pub fn plan_drain(&mut self, request: DrainRequest<'_>) -> &DrainPlan {
         self.plan_drain_inner(request, false)
     }
@@ -121,7 +132,9 @@ impl LightmapPoolModel {
             self.drop_growths();
             self.begin_reset_drain();
             // It drops any chain asked for: the worker stops at its next
-            // cancel check, and nothing here waits on it.
+            // cancel check, and nothing here waits on it. The drop is not
+            // journaled: a cancel cannot be taken back, and a failed reset
+            // batch is resent as a reset, which would drop the chain again.
             if self.plan_out() {
                 self.drop_plan();
             }
@@ -147,7 +160,13 @@ impl LightmapPoolModel {
     fn begin_reset_drain(&mut self) {
         #[cfg(test)]
         if self.whole_reset {
+            // The reference takes the reopen log at the same barrier. Like
+            // its gate, the log is not restored on abort.
+            use super::demand_pass::ReopenEntry;
+            let taken = self.reopen_log.replace(Vec::new());
+            let marked = taken.last() == Some(&ReopenEntry::Mark);
             self.forget_residency_whole();
+            self.reopen_at_reset(marked);
             return;
         }
         self.begin_reset();
@@ -169,10 +188,6 @@ impl LightmapPoolModel {
     /// name, ascending, among its own: work in the targets held and sent,
     /// never every block.
     fn apply_targets(&mut self, request: DrainRequest<'_>) {
-        let to_target = |t: &LightmapTarget| Target {
-            class: t.class,
-            lead: t.lead,
-        };
         if let Some(reset) = request.target_reset {
             #[cfg(test)]
             if self.whole_reset {
@@ -209,10 +224,6 @@ impl LightmapPoolModel {
     }
 
     fn apply_deltas(&mut self, request: DrainRequest<'_>) {
-        let to_target = |t: &LightmapTarget| Target {
-            class: t.class,
-            lead: t.lead,
-        };
         for t in request.target_set {
             self.set_target(t.block, Some(to_target(t)));
         }
@@ -351,6 +362,11 @@ impl LightmapPoolModel {
                     lightmap: short.lightmap || !self.seats_alone(PoolKind::Lightmap, &list),
                     mask: short.mask || !self.seats_alone(PoolKind::Mask, &list),
                 };
+                if self.ungated(short).any() {
+                    // The in-drain chain: it reads the drains marked since
+                    // the last, as a worker's chain head reads its log.
+                    self.end_reopen_mark();
+                }
                 for kind in PoolKind::ALL {
                     if short[kind] {
                         self.plan.pools[kind].repack = self.repack_for(kind, &list);
@@ -396,15 +412,20 @@ impl LightmapPoolModel {
         seats
     }
 
-    /// These pairs were deferred last drain and nothing has made room since,
-    /// so every repack would fail as it did then. A jam behind a retiring
-    /// generation or the device limit costs a drain no repack and no
-    /// reservation work.
+    /// These pairs were deferred last drain, or by the chain that landed
+    /// before a hold that ended last drain and made no room, and nothing has
+    /// made room since, so every repack would fail as it did then. A jam
+    /// behind a retiring generation or the device limit costs a drain no
+    /// repack and no reservation work.
     fn pairs_failed_last_drain(&self, list: &[u32]) -> bool {
+        let last = self.drain - 1;
+        let state = &self.plan_state;
+        let held_jam = state.jam_through == last;
         !self.scratch.demand_changed
-            && list
-                .iter()
-                .all(|&block| self.deferred_stamp[block as usize] == self.drain - 1)
+            && list.iter().all(|&block| {
+                let stamp = self.deferred_stamp[block as usize];
+                stamp == last || (held_jam && stamp == state.jam_landing)
+            })
     }
 
     /// Whole demand first, downward and then by compaction, so what repacks
@@ -525,5 +546,13 @@ impl LightmapPoolModel {
             .evicted
             .sort_unstable_by_key(|eviction| eviction.block);
         self.plan.report = self.report(self.plan.repacked(), self.plan.grew());
+    }
+}
+
+/// The model's target for a controller's.
+fn to_target(t: &LightmapTarget) -> Target {
+    Target {
+        class: t.class,
+        lead: t.lead,
     }
 }

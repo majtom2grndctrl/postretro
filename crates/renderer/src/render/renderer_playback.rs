@@ -18,18 +18,20 @@ pub struct PlaybackDrainCounters {
     pub sh_staging_created: u64,
     pub lightmap_pool: PlaybackPoolCounters,
     pub mask_pool: PlaybackPoolCounters,
-    /// Lightmap drains after which the level's pools were held.
+    /// Lightmap drains after which the level's pools were held: a repack
+    /// plan out on the worker, a repack spreading its copies, or a growth
+    /// pending its swap.
     pub lightmap_held_drains: u64,
     /// Target changes the first batch after each lightmap hold carried.
     pub lightmap_post_hold_target_deltas: u64,
     /// Payload bytes of lightmap pairs that waited a hold and rode a later
-    /// batch uncharged.
+    /// batch uncharged, counted as they ride, whether or not they install.
     pub lightmap_waiter_bytes: u64,
     /// Lightmap drains after which a repack chain was out on the planning
     /// worker, not yet landed.
     pub lightmap_plan_in_flight_drains: u64,
-    /// Repack chains landed, and the drains the last one took from its
-    /// request to its landing.
+    /// Repack chains landed, and the drains, not frames, the last one took
+    /// from its request to its landing.
     pub lightmap_plans_landed: u64,
     pub lightmap_last_plan_drains: u64,
 }
@@ -38,16 +40,19 @@ pub struct PlaybackDrainCounters {
 /// the lightmap drain's counters.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlaybackPoolCounters {
-    /// Drains that repacked the pool, by either pass.
+    /// Drains that repacked the pool, by either pass: each counts in the
+    /// drain its plan applies in, however many drains its copies spread over.
     pub repacks: u64,
     /// Of those, drains that compacted it.
     pub compactions: u64,
-    /// Compactions that found no copy order: the planner ran in full, the
+    /// Compactions that found no copy order, counted in the drain their plan
+    /// lands in; in play the search ran before, on the planning worker. The
     /// layout stood, and the drain fell back to the downward pass, then
     /// growth. Not counted in `compactions`.
     pub compaction_rollbacks: u64,
-    /// Block copies those repacks planned; each records once per texture of
-    /// the pool.
+    /// Block copies the pool's repacks recorded, each in the drain that
+    /// records it, a spread's slices included; each records once per texture
+    /// of the pool.
     pub repack_copies: u64,
     /// Drains whose swap made a grown generation of the pool live.
     pub growths: u64,

@@ -8,7 +8,11 @@ use std::sync::Arc;
 /// count and never by copy. The frame thread reads it freely; a write while
 /// the worker still holds it panics, so a write the worker could read is a
 /// bug the first test that reaches it finds. While a plan is out the level
-/// is held, and nothing on the frame thread writes either pool.
+/// is held, and nothing on the frame thread writes either pool. The reopen
+/// log is lent too, and is safe only because of that hold: a drain logs
+/// into it only when its targets change, and a held drain changes none; a
+/// reset, the one held drain that does, takes the log whole rather than
+/// writing it.
 #[derive(Debug)]
 pub(super) struct Shared<T>(Arc<T>);
 

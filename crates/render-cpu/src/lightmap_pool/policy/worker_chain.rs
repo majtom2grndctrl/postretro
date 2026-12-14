@@ -197,8 +197,9 @@ impl LightmapPoolModel {
 }
 
 /// The counted cancel interval: planner work units between one cancel check
-/// and the next. A unit is a rect-overlap test or free-space probe of the
-/// copy order, or a shelf or span the shelf allocator examines.
+/// and the next. A unit is a rect-overlap test, free-space probe, grid index
+/// entry or occupancy word, or candidate row of the copy order, or a shelf or
+/// span the shelf allocator examines.
 #[cfg(test)]
 pub(super) mod cancel_interval {
     use std::cell::Cell;
@@ -214,8 +215,12 @@ pub(super) mod cancel_interval {
     }
 
     fn units() -> u64 {
-        let [overlaps, probes, ..] = super::super::copy_order::WORK.with(Cell::get);
-        overlaps + probes + postretro_level_format::lightmap_pool::work_counters::read()
+        let [overlaps, probes, index, rows] = super::super::copy_order::WORK.with(Cell::get);
+        overlaps
+            + probes
+            + index
+            + rows
+            + postretro_level_format::lightmap_pool::work_counters::read()
     }
 
     pub(in super::super) fn check(cancel: &AtomicBool) {

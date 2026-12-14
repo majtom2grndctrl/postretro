@@ -82,11 +82,8 @@ pub mod work_counters {
 
     thread_local!(static EXAMINED: Cell<u64> = const { Cell::new(0) });
 
-    /// Shelves and spans examined on this thread since the last take.
-    pub fn take() -> u64 {
-        EXAMINED.with(Cell::take)
-    }
-
+    /// Shelves and spans examined on this thread so far. A test reads it
+    /// before and after the work it counts.
     pub fn read() -> u64 {
         EXAMINED.with(Cell::get)
     }

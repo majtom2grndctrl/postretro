@@ -191,6 +191,13 @@ impl PoolGeneration {
         done.then(|| self.retiring.take().expect("checked above").textures)
     }
 
+    /// Take the retiring generation, its work done or not, for its drop off
+    /// the frame thread as the level ends: wgpu keeps a texture that
+    /// submitted work still reads until that work is done.
+    pub(super) fn take_retiring(&mut self) -> Option<PoolTextures> {
+        self.retiring.take().map(|retiring| retiring.textures)
+    }
+
     pub(super) fn retiring_bytes(&self) -> u64 {
         self.retiring.as_ref().map_or(0, RetiringPool::bytes)
     }

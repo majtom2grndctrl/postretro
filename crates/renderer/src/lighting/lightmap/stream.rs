@@ -8,6 +8,8 @@ mod counters;
 mod execute;
 mod growth;
 #[cfg(test)]
+mod growth_ledger;
+#[cfg(test)]
 mod install_cost_measurement;
 #[cfg(test)]
 mod install_timing_measurement;
@@ -32,6 +34,7 @@ use postretro_render_cpu::lightmap_pool::{
 pub use counters::LightmapStreamCounters;
 use growth::GrowthLane;
 use plan_worker::PlanWorker;
+#[cfg(test)]
 pub(crate) use planning::PlanLanding;
 use pool_rows::PoolPeaks;
 use textures::{PoolGeneration, PoolTextures};
@@ -108,9 +111,10 @@ pub(crate) struct DrainEffects {
 /// One level's streamed lightmap and mask pools.
 ///
 /// Owned by `LightmapResources` for the level's lifetime. Level unload or
-/// reload drops it, and with it each pool's textures, the block table and any
-/// retiring generation, whether or not that generation's release has fired:
-/// the queue callback holds only a flag.
+/// reload drops it, and with it each pool's textures and the block table. A
+/// retiring generation, whether or not its release has fired (the queue
+/// callback holds only a flag), and any generation on its way drop on the
+/// upload thread's in-play lane.
 pub(crate) struct LightmapStreamState {
     model: LightmapPoolModel,
     header: LightmapHeader,
@@ -143,17 +147,17 @@ pub(crate) struct LightmapStreamState {
     /// The last drain ended a level hold: the next batch carries the delta
     /// withheld during it.
     post_hold_due: bool,
-    /// The level's planning worker, and when its chains land.
+    /// The level's planning worker, and when its chains land under test.
     planner: PlanWorker,
+    #[cfg(test)]
     landing: PlanLanding,
     /// The worker's result for the request out, held until the landing
     /// policy offers it.
     waiting_chain: Option<postretro_render_cpu::lightmap_pool::PlannedChain>,
     /// `counters.drains` after the drain that asked for the chain out.
     plan_requested_at: u64,
-    /// `counters.drains` after the drain that began the level's hold, while
-    /// it lasts.
-    hold_began_at: Option<u64>,
+    /// The planning worker died: the level plans its chains in the drain.
+    planner_lost: bool,
     /// Each pool's next generation on its way from the upload thread, and
     /// the drops of those that leave.
     growth: GrowthLane,
@@ -252,10 +256,11 @@ impl LightmapStreamState {
             device_limit_warned: PerPool::both(false),
             post_hold_due: false,
             planner: PlanWorker::spawn(),
+            #[cfg(test)]
             landing: PlanLanding::FirstReady,
             waiting_chain: None,
             plan_requested_at: 0,
-            hold_began_at: None,
+            planner_lost: false,
             growth: GrowthLane::new(),
             #[cfg(test)]
             fail_next_execute: false,
@@ -426,9 +431,13 @@ impl LightmapStreamState {
 
     /// A deferral at the device limit repeats every drain the same blocks
     /// stay wanted, so it is logged once per pool per level, as the lasting
-    /// miss it is; `deferred_pairs` still counts each one.
+    /// miss it is; `deferred_pairs` still counts each one. A pool held at its
+    /// live layers after a given-up growth defers the same way, and its
+    /// give-up was logged instead.
     fn warn_device_limit_once(&mut self) {
-        let limited = PerPool::from_fn(|kind| self.model.plan().pools[kind].device_limited);
+        let limited = PerPool::from_fn(|kind| {
+            self.model.plan().pools[kind].device_limited && !self.model.growth_abandoned(kind)
+        });
         for kind in PoolKind::ALL {
             if !limited[kind] || self.device_limit_warned[kind] {
                 continue;
@@ -542,5 +551,21 @@ impl LightmapStreamState {
     #[cfg(test)]
     fn retiring_pool_mut(&mut self, kind: PoolKind) -> Option<&mut textures::RetiringPool> {
         self.pools[kind].as_mut()?.retiring.as_mut()
+    }
+}
+
+impl Drop for LightmapStreamState {
+    /// The level ends: a generation still retiring drops on the upload
+    /// thread's in-play lane, as a completed one would, and the growth lane
+    /// then drops what is on its way.
+    fn drop(&mut self) {
+        for kind in PoolKind::ALL {
+            if let Some(retiring) = self.pools[kind]
+                .as_mut()
+                .and_then(PoolGeneration::take_retiring)
+            {
+                self.growth.retire(kind, retiring);
+            }
+        }
     }
 }

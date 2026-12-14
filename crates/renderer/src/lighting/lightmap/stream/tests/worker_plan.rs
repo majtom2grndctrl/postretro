@@ -243,43 +243,6 @@ fn a_level_ending_with_a_chain_out_drops_it_and_the_next_level_plans_alike() {
     assert_eq!((counters.plans_requested, counters.plans_landed), (1, 1));
 }
 
-// Hold ceiling (24): a hold whose plan has not landed 24 drains after its
-// request is counted and warned once, and goes on; nothing cuts it short.
-#[test]
-fn a_hold_past_its_ceiling_is_reported_once_and_runs_on() {
-    use crate::lighting::lightmap::stream::planning::HOLD_CEILING_DRAINS;
-    use log::Level;
-    use postretro_test_log_capture::LogCapture;
-
-    let Some(mut stream) = Stream::new(
-        "a_hold_past_its_ceiling_is_reported_once_and_runs_on",
-        &FRAGMENTED,
-        1,
-    ) else {
-        return;
-    };
-    let capture = LogCapture::start();
-    let release = stream.state.planner.park();
-    request_drain(&mut stream);
-    for _ in 1..HOLD_CEILING_DRAINS {
-        assert!(stream.drain(stream.delta(vec![], vec![], vec![])).held);
-    }
-    assert_eq!(stream.state.counters().long_holds, 0, "at the ceiling");
-    for _ in 0..3 {
-        assert!(stream.drain(stream.delta(vec![], vec![], vec![])).held);
-    }
-    assert_eq!(stream.state.counters().long_holds, 1, "counted once");
-    capture.assert_logged_once(Level::Warn, "hold ran past its ceiling");
-    drop(release);
-    assert!(stream.state.settle_plan());
-    let landing = stream.drain(stream.delta(vec![], vec![], vec![]));
-    assert!(
-        landing.pool.lightmap.repacked,
-        "the hold ran on to its landing"
-    );
-    stream.assert_samples_own_texels();
-}
-
 // AC 29 (P21): a growth's old generation retires; a repack request goes out
 // while it does, and its work completes during the hold. The drain that sees
 // it done releases it, the meter drops its bytes in that drain, and the
@@ -367,4 +330,45 @@ fn a_retirement_completing_during_a_hold_leaves_the_meter_and_the_next_growth_re
     batch.waiters = vec![6];
     assert_eq!(stream.drain(batch).installed, vec![6]);
     stream.assert_samples_own_texels();
+}
+
+// A planning worker that dies holds the level no longer: the drain after
+// its death drops the chain out, logs the death once, and the level plans
+// its chains in the drain from then on, where the pair seats. Ordered by a
+// park the worker panics out of.
+#[test]
+fn a_dead_planning_worker_drops_its_chain_and_the_level_plans_in_the_drain() {
+    use log::Level;
+    use postretro_test_log_capture::LogCapture;
+
+    let Some(mut stream) = Stream::new(
+        "a_dead_planning_worker_drops_its_chain_and_the_level_plans_in_the_drain",
+        &FRAGMENTED,
+        1,
+    ) else {
+        return;
+    };
+    let capture = LogCapture::start();
+    let (parked, release) = stream.state.planner.park_later(true);
+    parked.recv().expect("the worker parks");
+    request_drain(&mut stream);
+    drop(release);
+    assert!(stream.state.planner.wait_for_end(), "the worker panicked");
+
+    let after = stream.drain(stream.delta(vec![], vec![], vec![]));
+    assert!(!after.held && !stream.state.plan_out(), "the hold ends");
+    assert!(
+        !stream.state.model().plans_off_thread(),
+        "chains plan in the drain"
+    );
+    assert_eq!(stream.state.counters().plans_dropped, 1);
+    stream.assert_samples_own_texels();
+
+    let seated = waiters_drain(&mut stream);
+    assert!(seated.pool.lightmap.repacked && !seated.held);
+    assert_eq!(seated.installed, vec![2]);
+    stream.assert_samples_own_texels();
+    stream.drain(stream.delta(vec![], vec![], vec![]));
+    capture.assert_logged_once(Level::Error, "planning worker is gone");
+    assert_eq!(stream.state.counters().plans_landed, 0);
 }

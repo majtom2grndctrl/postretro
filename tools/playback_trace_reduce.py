@@ -241,10 +241,13 @@ mark, no gap.
   out when its interval row is a window close), and the worst rows.
 * Per stage: every `cpu_ns` column the rows carry, the frames it ran on, its
   worst frame, that frame's interval row and interval, and its drain facts:
-  admitted items and bytes per resource, each pool's repack kind and copies,
-  a compaction that found no copy order, growth and layers copied, cold
-  staging. A drain field the record lacks reads
-  unrecorded (`?`, `null`), never zero.
+  admitted items and bytes per resource; each pool's repack kind and the
+  copies recorded that frame (a spread repack's later slices read `slice`); a
+  compaction that found no copy order; growth, and the layers copied and
+  zeroed; cold staging; and the lightmap hold: held, plan in flight, the
+  drains a landed plan took, the post-hold delta and the uncharged bytes the
+  first batch after a hold carried. A drain field the record lacks reads
+  `?` in text and `null` in JSON, never zero.
 * Absent is not zero. With CPU timing off the stages read unavailable with the
   header's reason; a column that ran on no unmarked route frame says so.
 * The ten worst intervals, each with its charged frame's CPU split and drain

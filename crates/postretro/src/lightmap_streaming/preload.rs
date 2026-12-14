@@ -31,9 +31,10 @@ impl LightmapResidencyController {
     /// a frame spends installing; no frame renders until this batch is
     /// installed, so the whole set goes in one batch. One batch also means at
     /// most one growth per pool and no pool deferral: the pool is fresh, so no
-    /// generation is retiring. Should its repack spread across drains, the
-    /// hold's batches follow from [`Self::preload_followup`]. The cost is a
-    /// transient: every pair's bytes are held together until the drain.
+    /// generation is retiring. Should its repack or growth hold the level
+    /// across drains, the hold's batches and then its waiters follow from
+    /// [`Self::preload_followup`]. The cost is a transient: every pair's bytes
+    /// are held together until the drain.
     ///
     /// Call once, after a demand update and before any read or drain. The
     /// renderer's outcome goes back through [`Self::apply_outcome`].

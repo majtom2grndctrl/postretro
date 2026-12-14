@@ -238,6 +238,43 @@ fn frames_through(
     }
 }
 
+// AC 26 (P52): a block of a reset batch's slice that leaves its targets while
+// the batch is out has left the reset's list, yet the batch counted it sent.
+// The batch's rollback restores it with the rest of its slice, so the model's
+// targets equal sent after the rollback and after every outcome that follows.
+#[test]
+fn a_rolled_back_reset_restores_a_sliced_block_untargeted_while_it_was_out() {
+    let n = RESET_SIZES[0];
+    let mut rig = line(n);
+    let mut model = pool_model(&rig.source);
+    let mut generation = 0;
+    let all: Vec<u32> = (0..n).collect();
+    let batch = rig.portal(0, &all).unwrap();
+    let slice = batch
+        .target_reset
+        .clone()
+        .expect("the generation's first batch");
+    // Cell 0's own block stays targeted; the slice's last is drawn only.
+    let dropped = slice.last().expect("a non-empty slice").block;
+    assert_ne!(dropped, 0);
+
+    let before = generation;
+    renderer_drain(&mut model, batch, &mut generation);
+    model.abort_drain();
+    generation = before;
+    let drawn: Vec<u32> = all.iter().copied().filter(|&b| b != dropped).collect();
+    assert!(rig.portal(0, &drawn).is_none(), "the batch is outstanding");
+    assert_eq!(rig.controller.target(dropped), None);
+    rig.controller.abort_drain();
+    assert!(rig.controller.reset.owed());
+    assert_applied_equals_sent(&rig, &model, "a rolled-back reset");
+
+    // Drawn again, it rides a later slice like any unsent target.
+    frames_through(&mut rig, &mut model, &mut generation, &all, 8, usize::MAX);
+    assert_eq!(rig.controller.reset.unsent(), 0, "every slice sent");
+    assert!(rig.controller.slots[dropped as usize].sent.is_some());
+}
+
 // AC 26 and AC 27 (P52, P43): a controller replaced mid-level sends its
 // targets in slices to a renderer still holding the old one's residency.
 // After every outcome, and after every rollback, reset batch included, the

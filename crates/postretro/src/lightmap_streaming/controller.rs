@@ -119,8 +119,10 @@ pub(crate) const MAX_BAND_IN_HAND_PAIR_BYTES: u64 = MAX_IN_HAND_PAIR_BYTES / 2;
 /// failed-request policy), so corrupt data is not re-read every frame.
 const MAX_BLOCK_FAILURES: u8 = 2;
 /// Frames a level hold should end within, counted from its request drain to
-/// the drain of its last slice, one batch a frame. A longer hold is logged
-/// and counted, never cut short.
+/// the drain that ends it, one batch a frame: the hold covers a repack plan
+/// out on the worker, its copy slices, and a growth up to its swap. A longer
+/// hold is logged and counted, never cut short. This is the only hold
+/// ceiling: comments and reports refer to it rather than repeat its value.
 pub(crate) const HOLD_CEILING_FRAMES: u32 = 24;
 
 /// Session-local lightmap block policy. It owns demand, reads, and the
@@ -164,14 +166,16 @@ pub(crate) struct LightmapResidencyController {
     reset: ResetSlices,
     /// The outstanding batch's target changes, each block with what was sent
     /// before it: a rolled-back batch puts these back and re-queues them,
-    /// rather than re-sending every target. Empty for a reset batch, which
-    /// `in_flight_reset` marks.
+    /// rather than re-sending every target. A reset batch, which
+    /// `in_flight_reset` marks, records only its slice; a rollback puts that
+    /// back without queuing it, since the reset owed again resends it.
     in_flight_sent: Vec<(u32, Option<LightmapTarget>)>,
     in_flight_reset: bool,
     drain_outstanding: bool,
-    /// The latest outcome held the level's pools still: a repack spreads
-    /// across drains. Until an outcome ends it, a batch carries no target
-    /// and no pair; the delta nets in `pending_delta`.
+    /// The latest outcome held the level's pools still: a repack plan is out
+    /// on the worker, a repack spreads its copies, or a growth waits for its
+    /// swap. Until an outcome ends it, a batch carries no target and no pair;
+    /// the delta nets in `pending_delta`.
     held: bool,
     /// Outcomes of the current hold, its request drain's included.
     hold_frames: u32,

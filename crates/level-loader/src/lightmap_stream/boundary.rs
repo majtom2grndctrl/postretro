@@ -73,9 +73,9 @@ pub struct LightmapDrainBatch {
     /// Pairs admitted by the shared drain budget this drain, and the pairs
     /// that waited a level hold, which ride uncharged.
     pub ready: Vec<PreparedLightmapBlock>,
-    /// The pairs of `ready` a held outcome handed back: they waited for the
-    /// level's pools to hold still, and seat ahead of the drain's first try.
-    /// Sorted by block id, unique, each one of `ready`.
+    /// The pairs of `ready` a held outcome handed back: they waited out the
+    /// level's hold, and ride this batch uncharged, outside the shared drain
+    /// budget. Sorted by block id, unique, each one of `ready`.
     pub waiters: Vec<u32>,
 }
 

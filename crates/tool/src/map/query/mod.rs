@@ -88,6 +88,18 @@ pub(crate) fn brushes_of(index: &Index<'_>, object: ObjectId) -> Vec<usize> {
     }
 }
 
+/// The faces an object holds: a face itself, or every face of the brushes
+/// it holds at any depth. A point entity holds none.
+pub(crate) fn faces_of(index: &Index<'_>, object: ObjectId) -> Vec<usize> {
+    match object {
+        ObjectId::Face(face) => vec![face],
+        other => brushes_of(index, other)
+            .into_iter()
+            .flat_map(|brush| index.view.brushes[brush].faces.clone())
+            .collect(),
+    }
+}
+
 /// The summed volume of the solids an object's brushes bound; a brush with
 /// no solid adds nothing.
 pub(crate) fn volume_of(index: &Index<'_>, object: ObjectId) -> f64 {

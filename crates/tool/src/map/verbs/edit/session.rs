@@ -1,7 +1,7 @@
 //! One edit run's shared state and its ending: the selection as read, the
 //! working tree, the lock test, the run's notes and refusals; then
 //! `--resolve`, the rename guard, the light check, the report (the new-face
-//! rule's sources among it) and the write.
+//! rule's sources and `retexture`'s counts among it) and the write.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::linked::Links;
+use super::retexture::Retextured;
 use super::{Opening, Seams, entity_node, light, refs, refused, select};
 use crate::map::document::{Document, NodeId};
 use crate::map::edit::lock::Locks;
@@ -48,6 +49,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     lock_tested: HashSet<ObjectId>,
     /// Each brush a cut made, with its source's descriptor as read.
     pub(super) pieces: Vec<(NodeId, String)>,
+    /// `retexture`'s faces changed, by old name, for the report.
+    pub(super) retextured: Option<Retextured>,
 }
 
 impl<'a> Session<'a> {
@@ -68,6 +71,7 @@ impl<'a> Session<'a> {
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
             pieces: Vec::new(),
+            retextured: None,
         }
     }
 
@@ -319,6 +323,7 @@ impl Session<'_> {
             notes,
             common,
             pieces,
+            retextured,
             ..
         } = self;
         let (index, links, common) = (&index, &links, &common);
@@ -428,6 +433,9 @@ impl Session<'_> {
                     fields.push(&key, value);
                 }
             }
+            if let Some(retextured) = &retextured {
+                fields.push("retextured", retextured.json());
+            }
             fields.push("new_faces", opening.new_faces.report_json());
             let strings =
                 |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
@@ -441,6 +449,9 @@ impl Session<'_> {
             });
         }
         let mut stdout = crate::map::verbs::read::diff_text(index, &after, &entries);
+        if let Some(retextured) = &retextured {
+            stdout.push_str(&retextured.text());
+        }
         stdout.push_str(&opening.new_faces.report_text());
         for note in &notes.notes {
             let _ = writeln!(stdout, "note: {note}");

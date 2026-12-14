@@ -1,15 +1,16 @@
-//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, and the geometry
-//! verbs `brush`, `push`, `clip`, `carve`, `intersect`, which make brushes
-//! and reshape them. Each opens one map and reads the project manifest above
-//! it, resolves its selection once against the file as read, runs its
-//! operations as one transaction, reports every object it changed, and
-//! writes atomically unless `--dry-run`.
+//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, the face verb
+//! `retexture`, and the geometry verbs `brush`, `push`, `clip`, `carve`,
+//! `intersect`, which make brushes and reshape them. Each opens one map and
+//! reads the project manifest above it, resolves its selection once against
+//! the file as read, runs its operations as one transaction, reports every
+//! object it changed, and writes atomically unless `--dry-run`.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod add;
 mod brush;
 mod exact_args;
+mod faces;
 mod light;
 #[cfg(test)]
 mod light_tests;
@@ -31,6 +32,9 @@ mod remove;
 #[cfg(test)]
 mod remove_tests;
 mod reshape;
+mod retexture;
+#[cfg(test)]
+mod retexture_tests;
 mod session;
 mod set;
 #[cfg(test)]
@@ -63,6 +67,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "add",
     "remove",
     "move",
+    "retexture",
     "brush",
     "push",
     "clip",
@@ -96,7 +101,9 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "brush" | "push" | "clip" | "carve" | "intersect" => &["--dry-run", "--force-lock"],
+        "retexture" | "brush" | "push" | "clip" | "carve" | "intersect" => {
+            &["--dry-run", "--force-lock"]
+        }
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -135,6 +142,7 @@ pub(in crate::map::verbs) fn execute(
         "add" => add::add(args, seams),
         "remove" => remove::remove(args, seams),
         "move" => moves::move_(args, seams),
+        "retexture" => retexture::retexture(args, seams),
         "brush" => brush::brush(args, seams),
         "push" => reshape::push::push(args, seams),
         "clip" => reshape::cut::clip(args, seams),

@@ -64,6 +64,8 @@ USAGE:
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map brush <shape> <file.map> <box or points> --texture <name>
       [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]
       [--dry-run] [--resolve <note>] [--force-lock] [--json]
@@ -116,6 +118,9 @@ number with --all; --dry-run prints the report and writes nothing):
             region:<name> removes every entity of the region
   move      move entities, brushes or groups by x,y,z, with texture lock;
             region:<name> moves every entity of the region
+  retexture set the texture name on every selected face, keeping its
+            alignment; a brush, entity, group or layer stands for its faces;
+            in:<name> takes the region's members, region:<name> refuses
   brush     make a box, convex hull, ramp, stairs, cylinder or room of
             brushes from typed corners, exactly
   push      move brush faces along their normals, by a distance or --by x,y,z

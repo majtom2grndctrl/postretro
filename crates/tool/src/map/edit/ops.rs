@@ -80,6 +80,29 @@ impl Transaction<'_> {
         owner.remove_brushes(&mask).pop()
     }
 
+    /// Give face line `line` of brush `id` texture `name`, every other byte
+    /// of the line kept. Returns the old name.
+    pub(crate) fn retexture_face(
+        &mut self,
+        id: NodeId,
+        line: usize,
+        name: &str,
+    ) -> Result<String, Refused> {
+        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let face = self.doc.entities[entity].brushes[held]
+            .faces
+            .get_mut(line)
+            .ok_or("the face is gone")?;
+        let old = face.surface.texture.clone();
+        face.set_texture(name);
+        self.require(Post::Texture {
+            brush: id,
+            line,
+            texture: name.to_string(),
+        });
+        Ok(old)
+    }
+
     /// Remove brush `id` from its entity.
     pub(crate) fn remove_brush(&mut self, id: NodeId) -> Result<(), Refused> {
         self.take_brush(id);

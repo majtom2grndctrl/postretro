@@ -122,7 +122,7 @@ fn lights(lights: &[(&str, &[(&str, &str)])]) -> String {
 
 /// The lines of `after` that differ from `before`, which must have as
 /// many lines: the edit changed values in place and nothing else.
-fn changed_lines(before: &str, after: &str) -> Vec<(String, String)> {
+pub(crate) fn changed_lines(before: &str, after: &str) -> Vec<(String, String)> {
     let (old, new): (Vec<_>, Vec<_>) = (before.lines().collect(), after.lines().collect());
     assert_eq!(old.len(), new.len(), "{after}");
     old.iter()

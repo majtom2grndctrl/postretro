@@ -97,7 +97,7 @@ fn non_finite(value: f64) -> String {
 
 /// TrenchBroom quotes a name only when it is empty or holds a quote, a
 /// backslash, a space or a tab.
-fn texture_name(name: &str) -> String {
+pub(crate) fn texture_name(name: &str) -> String {
     if name.is_empty() || name.contains(['"', '\\', ' ', '\t']) {
         format!("\"{name}\"")
     } else {

@@ -172,6 +172,30 @@ fn edit_verb(name: &str) -> Option<String> {
              into or out of a locked region refuses.",
             "",
         ),
+        "retexture" => (
+            "postretro map retexture <map> <term>… <texture> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Set the texture name on every selected face; the last word is the\n\
+             name. A face descriptor, or kind:face with other terms, selects\n\
+             faces; a brush, brush entity, group or layer stands for every face\n\
+             it holds. So kind:face 'texture:a/*' changes only the faces named\n\
+             a/*, while 'texture:a/*' alone changes every face of each brush\n\
+             holding one. Each face changes once however many selected objects\n\
+             reach it, and only its name changes: the rest of its line, its\n\
+             alignment included, keeps its text. A face already holding the name\n\
+             is left as it is. The report counts the faces changed by their old\n\
+             name; run --dry-run first to see what a selection caught.\n\
+             \n\
+             region:<name> refuses: in:<name> selects the faces of what lies in\n\
+             the region, never the region's own brushes. A selection that\n\
+             reaches no face, such as a point entity alone, refuses. A name not\n\
+             under the map's textures folder warns, with close matches, and is\n\
+             written as typed; one a face line cannot hold refuses. A face in a\n\
+             TrenchBroom linked group refuses, naming the link: make that edit in\n\
+             TrenchBroom. A changed face whose brush lies in a locked region\n\
+             refuses.",
+            "",
+        ),
         "push" => (
             "postretro map push <map> <face term>… (<distance> | --by x,y,z) [--all]\n      \
              [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]",
@@ -255,7 +279,7 @@ fn edit_verb(name: &str) -> Option<String> {
         _ => return None,
     };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
-    if matches!(name, "push" | "clip" | "carve" | "intersect") {
+    if matches!(name, "retexture" | "push" | "clip" | "carve" | "intersect") {
         // These verbs take no --with-refs: they rename nothing, and what they
         // remove is brushes, which no key references.
         let (head, tail) = EDIT_OPTIONS

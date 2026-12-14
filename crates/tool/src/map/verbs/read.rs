@@ -264,13 +264,7 @@ pub(super) fn textures(args: &Args) -> Result<Output, Refusal> {
                     .objects
                     .iter()
                     .filter(|(at, _)| *at == map)
-                    .flat_map(|&(_, object)| match object {
-                        ObjectId::Face(face) => vec![face],
-                        other => query::brushes_of(index, other)
-                            .into_iter()
-                            .flat_map(|brush| index.view.brushes[brush].faces.clone())
-                            .collect(),
-                    })
+                    .flat_map(|&(_, object)| query::faces_of(index, object))
                     .collect();
                 faces.sort_unstable();
                 faces.dedup();

@@ -248,12 +248,20 @@ fn id_42_with_no_plane_reads_zero_in_both_modes() {
             &queue,
             batch(1, Some(every_block_mandatory(2)), vec![], ready),
         )
+        .expect("both blocks wait for the growth");
+    assert!(outcome.installed.is_empty() && outcome.held);
+    let (swap, _) = drain_out_resources_hold(&ctx, &queue, &mut resources, 1)
+        .pop()
+        .expect("the growth held the level");
+    assert!(swap.pool.lightmap.grew, "the rebind keeps the placeholder");
+    assert_eq!(swap.pool.mask.layers, 0);
+    let (outcome, _) = resources
+        .drain_streaming(
+            &ctx.device,
+            &queue,
+            waiter_batch(1, vec![prepared(&level, 1, 0), prepared(&level, 1, 1)]),
+        )
         .expect("both blocks install");
-    assert!(
-        outcome.pool.lightmap.grew,
-        "the rebind keeps the placeholder"
-    );
-    assert_eq!(outcome.pool.mask.layers, 0);
     assert_eq!(outcome.installed, vec![0, 1]);
     assert_reads_zero(&resources, "streamed");
 }

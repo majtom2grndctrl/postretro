@@ -34,6 +34,9 @@ macro_rules! pool_suites {
             mod copy_order_equivalence_tests {
                 include!("copy_order_equivalence_tests.rs");
             }
+            mod growth_spread_tests {
+                include!("growth_spread_tests.rs");
+            }
             mod occupancy_tests {
                 include!("occupancy_tests.rs");
             }

@@ -35,13 +35,17 @@ pub struct LightmapStreamCounters {
     /// takes two; a move to another layer takes one, or more when the item
     /// parks on the way.
     pub repack_copy_commands: PerPool<u64>,
-    /// Drains that grew a new generation of each pool.
+    /// Drains whose swap made a grown generation of each pool live.
     pub growths: PerPool<u64>,
-    /// Live layers those growths copied into their new generations.
+    /// Live layers growth slices copied into new generations, each in the
+    /// drain that records it.
     pub growth_layers_copied: PerPool<u64>,
-    /// Texture sets created for each pool on this level: the first plus one
-    /// per growth, none for a pool with nothing to hold. A repack never adds
-    /// one.
+    /// Layers of new generations at or past the live count, spare included,
+    /// the upload thread zeroed: counted as their jobs report.
+    pub growth_layers_zeroed: PerPool<u64>,
+    /// Texture sets asked for each pool on this level: the first plus one
+    /// per growth, counted in the drain that asks, none for a pool with
+    /// nothing to hold. A repack never adds one.
     pub pool_texture_sets: PerPool<u32>,
     /// Usable layers of each pool's live generation (its textures have one
     /// more).
@@ -50,7 +54,11 @@ pub struct LightmapStreamCounters {
     pub active_pool_bytes: PerPool<u64>,
     /// Requested bytes of each pool's retiring generation, zero when none.
     pub retiring_pool_bytes: PerPool<u64>,
-    /// Largest live-plus-retiring bytes both pools held at once after a growth.
+    /// Requested bytes of each pool's generation created and not yet live,
+    /// zero when none.
+    pub growing_pool_bytes: PerPool<u64>,
+    /// Largest live, growing and retiring bytes both pools held at once,
+    /// read as a generation arrives and at each swap.
     pub growth_transient_peak_bytes: u64,
     /// Block-table entries written, the install's whole table included.
     pub table_entries_written: u64,
@@ -66,7 +74,9 @@ pub struct LightmapStreamCounters {
     /// Largest such drain time, in microseconds.
     pub max_drain_install_micros: u64,
     /// Drains after which the level's pools were held: a repack was out,
-    /// from the drain that planned it to the one before its last slice.
+    /// from the drain that planned it to the one before its last slice, or
+    /// a growth was, from the drain that asked for its generation to the one
+    /// before its swap.
     pub held_drains: u64,
     /// Target changes the first batch after each hold carried, set and
     /// removed: the delta the controller withheld while the pools held still.
@@ -92,8 +102,10 @@ pub struct LightmapStreamCounters {
 }
 
 impl LightmapStreamCounters {
-    /// Live and retiring bytes of both pools.
+    /// Live, growing and retiring bytes of both pools.
     pub fn held_bytes(&self) -> u64 {
-        self.active_pool_bytes.total() + self.retiring_pool_bytes.total()
+        self.active_pool_bytes.total()
+            + self.growing_pool_bytes.total()
+            + self.retiring_pool_bytes.total()
     }
 }

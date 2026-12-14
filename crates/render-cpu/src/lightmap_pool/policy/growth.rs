@@ -40,10 +40,18 @@ impl LightmapPoolModel {
     /// what the level needs all-resident and by the device limit, and never
     /// below `needed`: a fragmented pool can need more than the all-resident
     /// layers. `needed` never passes the device limit.
+    ///
+    /// A model whose chains run on the planning worker grows on the frame
+    /// thread only after a jam (a retiring generation, or the device limit,
+    /// cleared with demand unchanged): it takes the size the last chain that
+    /// deferred the pairs returned, never below `needed`, and packs nothing.
     pub(super) fn growth_reserve_layers(&mut self, kind: PoolKind, needed: u32) -> u32 {
         #[cfg(test)]
         if self.growth_sizing == GrowthSizing::PerDrain {
             return needed;
+        }
+        if self.plan_state.off_thread {
+            return self.plan_state.chain_size[kind].map_or(needed, |size| size.max(needed));
         }
         let pool = &self.pools[kind];
         let ceiling = pool.all_resident_layers.min(pool.max_layers);

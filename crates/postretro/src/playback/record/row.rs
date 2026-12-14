@@ -113,12 +113,17 @@ pub(crate) struct RowDrain {
     /// Block copies the lightmap pool's repack planned; each records once
     /// per plane texture.
     pub(crate) lightmap_pool_repack_copies: u64,
-    /// Live layers the lightmap pool's growth copied into its new generation.
+    /// Live layers the lightmap pool's growth slices copied into its new
+    /// generation this frame; a growth spreads them over several frames.
     pub(crate) lightmap_pool_growth_layers_copied: u64,
+    /// Layers of the lightmap pool's new generation the upload thread zeroed,
+    /// counted on the frame whose drain took their report.
+    pub(crate) lightmap_pool_growth_layers_zeroed: u64,
     pub(crate) mask_pool_repack: RowRepack,
     pub(crate) mask_pool_compaction_failed: bool,
     pub(crate) mask_pool_repack_copies: u64,
     pub(crate) mask_pool_growth_layers_copied: u64,
+    pub(crate) mask_pool_growth_layers_zeroed: u64,
     /// A lightmap drain left the level's pools held: a repack was out, and
     /// no target or pair reached them.
     pub(crate) lightmap_held: bool,
@@ -195,10 +200,12 @@ impl RowDrain {
             lightmap_pool_compaction_failed: lightmap.compaction_rollbacks > 0,
             lightmap_pool_repack_copies: lightmap.repack_copies,
             lightmap_pool_growth_layers_copied: lightmap.growth_layers_copied,
+            lightmap_pool_growth_layers_zeroed: lightmap.growth_layers_zeroed,
             mask_pool_repack: RowRepack::of(mask),
             mask_pool_compaction_failed: mask.compaction_rollbacks > 0,
             mask_pool_repack_copies: mask.repack_copies,
             mask_pool_growth_layers_copied: mask.growth_layers_copied,
+            mask_pool_growth_layers_zeroed: mask.growth_layers_zeroed,
             lightmap_held: after.lightmap_held_drains > before.lightmap_held_drains,
             lightmap_post_hold_delta: after
                 .lightmap_post_hold_target_deltas

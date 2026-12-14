@@ -83,6 +83,48 @@ fn upload_thread_reports_job_panic_as_error() {
     assert_eq!(wait_for(next).unwrap(), "still serving");
 }
 
+// AC 41 (P18): a job on the in-play lane runs after the job running now and
+// ahead of every job queued before it. Ordered by a handshake: the first job
+// parks the thread until both later jobs are queued.
+#[test]
+fn an_in_play_job_runs_ahead_of_queued_jobs() {
+    let Some(ctx) = gpu_or_skip("an_in_play_job_runs_ahead_of_queued_jobs") else {
+        return;
+    };
+    let thread = UploadThread::spawn(ctx.device.clone(), ctx.queue.clone()).unwrap();
+    let submitter = thread.submitter().unwrap();
+    let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (parked_tx, parked_rx) = mpsc::channel::<()>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let log = |name: &'static str| {
+        let order = std::sync::Arc::clone(&order);
+        move |_: &UploadContext| {
+            order.lock().unwrap().push(name);
+            Ok(())
+        }
+    };
+    let park = {
+        let order = std::sync::Arc::clone(&order);
+        thread.submit(move |_: &UploadContext| {
+            order.lock().unwrap().push("parked");
+            parked_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+            Ok(())
+        })
+    };
+    parked_rx.recv().unwrap();
+    let load = thread.submit(log("level load"));
+    let (in_play_tx, in_play_rx) = mpsc::channel();
+    assert!(submitter.submit_in_play(log("in play"), move |result| {
+        in_play_tx.send(result).unwrap()
+    }));
+    release_tx.send(()).unwrap();
+    wait_for(park).unwrap();
+    wait_for(load).unwrap();
+    in_play_rx.recv().unwrap().unwrap();
+    assert_eq!(*order.lock().unwrap(), ["parked", "in play", "level load"]);
+}
+
 // Delivery runs outside the job's `catch_unwind`; a panic there is contained
 // so the thread still serves every later job.
 #[test]

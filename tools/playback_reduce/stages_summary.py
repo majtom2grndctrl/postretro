@@ -44,9 +44,23 @@ def drain_facts(row):
             # the repack kind reads `none` or `downward`.
             "compaction_failed": drain.get(f"{pool}_pool_compaction_failed"),
             "repack_copies": drain.get(f"{pool}_pool_repack_copies"),
+            # A growth spreads: `grew` marks its swap, and the copies and the
+            # upload thread's zeroing land on the frames before it.
             "grew": drain.get(f"{pool}_pool_grew"),
             "growth_layers_copied": drain.get(f"{pool}_pool_growth_layers_copied"),
+            "growth_layers_zeroed": drain.get(f"{pool}_pool_growth_layers_zeroed"),
         } for pool in POOLS},
+        # The lightmap pools' hold: held after the frame's drain, a repack plan
+        # still out on the worker, the frames a landed plan took, and on the
+        # first batch after a hold, the target changes it carried and the
+        # waiting pairs' bytes it rode outside the drain budget.
+        "hold": {
+            "held": drain.get("lightmap_held"),
+            "plan_in_flight": drain.get("lightmap_plan_in_flight"),
+            "plan_frames": drain.get("lightmap_plan_frames"),
+            "post_hold_delta": drain.get("lightmap_post_hold_delta"),
+            "uncharged_bytes": drain.get("lightmap_uncharged_bytes"),
+        },
     }
 
 

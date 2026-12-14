@@ -6,6 +6,7 @@ mod copy_order;
 mod demand_pass;
 mod gated;
 mod growth;
+mod growth_spread;
 mod journal;
 mod pair;
 mod parked;
@@ -34,6 +35,7 @@ use super::{BlockAddresses, BlockPlacement, BlockTableEntry, MaskAddresses, Slot
 use compaction::CompactionScratch;
 pub use copy_order::CopyOrderStats;
 pub use growth::POOL_POLICY_IDENTITY;
+pub use growth_spread::{GROWTH_LAYERS_PER_DRAIN, GrowthSlice};
 use journal::{JournalOp, Touched};
 pub use plan::{
     BlockUpload, DrainPlan, EvictionReason, NotAPlannedUpload, PlannedEviction, PoolCopy,
@@ -174,6 +176,9 @@ pub struct LightmapPoolModel {
     retiring: PerPool<bool>,
     /// The chain asked of, out on, or back from the planning worker.
     plan_state: worker_plan::PlanState,
+    /// Each pool's generation asked for and not yet live, when growth
+    /// spreads across drains.
+    growth_spread: growth_spread::GrowthSpread,
     #[cfg(test)]
     growth_sizing: growth::GrowthSizing,
     /// Repack as the pool did before compaction, so a test can show what
@@ -265,6 +270,7 @@ impl LightmapPoolModel {
             whole_reset: false,
             retiring: PerPool::default(),
             plan_state: worker_plan::PlanState::default(),
+            growth_spread: growth_spread::GrowthSpread::default(),
             #[cfg(test)]
             growth_sizing: growth::GrowthSizing::default(),
             #[cfg(test)]
@@ -458,15 +464,17 @@ impl LightmapPoolModel {
         self.pair_stamp[block as usize] == self.drain
     }
 
+    /// Each pool as its live generation stands: a growing pool reports the
+    /// layers and headroom it has until its swap.
     fn report(&self, repacked: PerPool<bool>, grew: PerPool<bool>) -> LightmapPoolReport {
-        PerPool {
-            lightmap: (self.pools.lightmap).report(
-                repacked.lightmap,
-                grew.lightmap,
-                self.retiring.lightmap,
-            ),
-            mask: (self.pools.mask).report(repacked.mask, grew.mask, self.retiring.mask),
-        }
+        PerPool::from_fn(|kind| {
+            self.pools[kind].report(
+                self.live_layers(kind),
+                repacked[kind],
+                grew[kind],
+                self.retiring[kind],
+            )
+        })
     }
 
     /// Capacities of every per-drain buffer, for the steady-drain allocation

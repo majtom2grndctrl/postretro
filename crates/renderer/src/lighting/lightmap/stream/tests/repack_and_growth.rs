@@ -1,6 +1,7 @@
 // GPU proofs of repack through the spare, growth and retirement, and the device limit's deferral.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
+use super::super::growth::GenerationEvent;
 use super::*;
 
 // A repack moves blocks through the spare layer of the one
@@ -96,10 +97,12 @@ fn a_failed_install_after_a_repack_leaves_every_entry_on_its_own_block() {
     stream.assert_samples_own_texels();
 }
 
-// Growth: a mandatory block that fits no repack grows a new generation; the old
-// one retires and is released only once its submitted work is done, and a pair
-// failing in the growth drain leaves every other entry on its own block in the
-// new generation.
+// Growth: a mandatory block that fits no repack asks for a new generation; the
+// drain creates nothing and its pairs wait, held. Live layers that fit one
+// slice copy and swap in the drain the generation arrives (AC 44); the old one
+// retires and is released only once its submitted work is done, and dropped on
+// the upload thread. The pairs seat in the first batch after, and one failing
+// there leaves every other entry on its own block in the new generation.
 #[test]
 fn growth_keeps_every_block_on_its_own_texels_and_retires_the_old_set_until_work_is_done() {
     let Some(mut stream) = Stream::new(
@@ -117,17 +120,41 @@ fn growth_keeps_every_block_on_its_own_texels_and_retires_the_old_set_until_work
     let outcome = stream.drain(stream.delta(
         vec![mandatory(1), mandatory(2)],
         vec![],
-        vec![stream.prepared(1), broken],
+        vec![stream.prepared(1), stream.prepared(2)],
     ));
-    assert!(outcome.pool.lightmap.grew && outcome.pool.lightmap.retiring);
-    assert_eq!(outcome.installed, vec![1]);
-    assert_eq!(outcome.failed, vec![2]);
-    assert!(outcome.refused.is_empty());
-    assert_eq!(outcome.pool.lightmap.layers, 2);
+    assert!(outcome.held, "the growth holds the level until its swap");
+    assert!(!outcome.pool.lightmap.grew && !outcome.pool.lightmap.retiring);
+    assert_eq!(outcome.pool.lightmap.layers, 1, "the live generation's");
+    let deferred: Vec<u32> = outcome.deferred.iter().map(|p| p.block).collect();
+    assert_eq!(deferred, vec![1, 2], "both pairs wait for the swap");
+    assert!(outcome.installed.is_empty() && outcome.failed.is_empty());
+    assert_eq!(
+        stream.state.counters().pool_texture_sets.lightmap,
+        2,
+        "asked for"
+    );
+    assert_eq!(
+        stream.state.irradiance().size().depth_or_array_layers,
+        2,
+        "the old generation stays bound until the swap"
+    );
+    stream.assert_samples_own_texels();
+
+    let held = stream.drain_out_hold();
+    assert_eq!(held.len(), 1, "one slice: it swaps in the drain it arrives");
+    let swap = &held[0];
+    assert!(swap.pool.lightmap.grew && swap.pool.lightmap.retiring);
+    assert_eq!(swap.pool.lightmap.layers, 2);
     let counters = stream.state.counters();
     assert_eq!(counters.growths.lightmap, 1);
     assert_eq!(counters.pool_texture_sets.lightmap, 2);
     assert_eq!(counters.pool_layers.lightmap, 2);
+    assert_eq!(counters.growth_layers_copied.lightmap, 1);
+    assert_eq!(
+        counters.growth_layers_zeroed.lightmap, 2,
+        "layer 1 and the spare"
+    );
+    assert_eq!(counters.growing_pool_bytes.total(), 0);
     assert_eq!(
         counters.retiring_pool_bytes.lightmap,
         first_generation_bytes
@@ -156,17 +183,45 @@ fn growth_keeps_every_block_on_its_own_texels_and_retires_the_old_set_until_work
             .retiring_pool(PoolKind::Lightmap)
             .is_some_and(|r| r.is_complete())
     );
-    let outcome = stream.drain(stream.delta(vec![], vec![], vec![stream.prepared(2)]));
+    let mut waiters = stream.waiters(&[1, 2]);
+    waiters.ready[1] = broken;
+    let outcome = stream.drain(waiters);
     assert!(!outcome.pool.lightmap.retiring);
+    assert_eq!(outcome.installed, vec![1]);
+    assert_eq!(outcome.failed, vec![2]);
+    assert!(outcome.refused.is_empty());
+    assert!(stream.state.retiring_pool(PoolKind::Lightmap).is_none());
+    assert!(!stream.state.model().retiring(PoolKind::Lightmap));
+    assert_eq!(stream.state.counters().retiring_pool_bytes.total(), 0);
+    stream.assert_samples_own_texels();
+
+    let outcome = stream.drain(stream.delta(vec![], vec![], vec![stream.prepared(2)]));
     assert_eq!(
         outcome.installed,
         vec![2],
         "a retry installs in the new set"
     );
-    assert!(stream.state.retiring_pool(PoolKind::Lightmap).is_none());
-    assert!(!stream.state.model().retiring(PoolKind::Lightmap));
-    assert_eq!(stream.state.counters().retiring_pool_bytes.total(), 0);
     stream.assert_samples_own_texels();
+    stream.state.settle_plan();
+    let ledger = stream.state.growth.ledger.lock().unwrap();
+    assert_eq!(
+        ledger.events,
+        [
+            (
+                PoolKind::Lightmap,
+                GenerationEvent::Created {
+                    on_upload_thread: true
+                }
+            ),
+            (
+                PoolKind::Lightmap,
+                GenerationEvent::Dropped {
+                    on_upload_thread: true
+                }
+            ),
+        ],
+        "created and retired on the upload thread"
+    );
 }
 
 // A pair that needs growth past the device's array-layer limit is deferred

@@ -225,14 +225,19 @@ impl LightmapPoolModel {
     ///
     /// A chain asked of the planning worker holds the level too, from the
     /// drain that asks for it until it lands, and then through its spread.
+    ///
+    /// A growth spread across drains holds it too, from the drain that asks
+    /// for the generation to the drain that swaps it in.
     pub fn level_held(&self) -> bool {
-        self.repack_spreading() || self.plan_out()
+        self.repack_spreading() || self.plan_out() || self.growth_pending()
     }
 
     /// A drain while the level holds: the worker's chain lands if it was
-    /// offered, or the next slice of a spread applies, and nothing else. The request carries nothing: a target or a pair reaching a held
-    /// level breaks the drain contract, which the caller checks first
-    /// ([`level_held`](Self::level_held)). Walks only the slice.
+    /// offered, or the next slice of a spread applies, then the next slice
+    /// of each arrived generation's layers, and nothing else. The request
+    /// carries nothing: a target or a pair reaching a held level breaks the
+    /// drain contract, which the caller checks first
+    /// ([`level_held`](Self::level_held)). Walks only the slices.
     pub(super) fn plan_held_drain(&mut self, request: DrainRequest<'_>) {
         debug_assert!(
             !request.carries_work(),
@@ -255,6 +260,7 @@ impl LightmapPoolModel {
                 self.apply_spread_slice();
             }
         }
+        self.slice_growths();
         self.finish();
     }
 

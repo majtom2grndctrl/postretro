@@ -117,6 +117,8 @@ impl LightmapPoolModel {
             if self.repack_spreading() {
                 self.abandon_spread(self.reset_frees_whole());
             }
+            // And drops a generation not yet live, its layers with it.
+            self.drop_growths();
             self.begin_reset_drain();
             // It drops any chain asked for: the worker stops at its next
             // cancel check, and nothing here waits on it.
@@ -368,8 +370,16 @@ impl LightmapPoolModel {
             self.place_with_growth(&list);
             for kind in PoolKind::ALL {
                 if self.plan.pools[kind].growth.is_some() {
-                    self.hold_room_for_demand(kind);
+                    // Off the frame thread's chain, a growth here follows a
+                    // jam: room for the targets without it, a bounded number.
+                    match self.plan_state.off_thread {
+                        true => self.hold_room_for_changed(kind),
+                        false => self.hold_room_for_demand(kind),
+                    }
                 }
+            }
+            if self.growth_spread.on && self.plan.grew().any() {
+                self.hold_for_growth(&list);
             }
         }
         self.scratch.never_refused = list;

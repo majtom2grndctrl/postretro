@@ -309,9 +309,9 @@ use postretro_render_data::material::TextureMaterial;
 use postretro_visibility::{CameraCullVisibility, VisibleCells};
 pub use renderer_resources::{LevelInstallError, lightmap_family_inputs};
 pub use upload_thread::UPLOAD_SUBMIT_CHUNK_BYTES;
-pub(crate) use upload_thread::UploadThread;
 #[cfg(feature = "test-seams")]
 pub use upload_thread::UploadWrites;
+pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
 
 pub use crate::lighting::lightmap::{LightmapResidencyDrainError, LightmapStreamCounters};

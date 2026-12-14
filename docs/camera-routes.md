@@ -152,9 +152,10 @@ It then holds one row per held or flown frame. Each row has:
   - `_repack`: how the frame's install rearranged the pool to make room. `none`; `downward`, which moved blocks only to the same or a lower layer; or `compaction`, which packed the pool again from scratch, the costly kind.
   - `_compaction_failed`: whether a compaction was tried and found no order to copy the blocks in. The search still took its full time, then the pool kept its layout and fell back to `downward` or grew, so `_repack` alone doesn't show it.
   - `_repack_copies`: how many blocks a rearrangement copied that frame. A large rearrangement copies a bounded number a frame over several frames: its first frame shows `_repack`, and the frames after show `none` with their copies.
-  - `_grew`: whether the pool grew
-  - `_growth_layers_copied`: how many full layers the growth copied into the bigger pool
-- `lightmap_held`: whether the lightmap pools were holding still that frame while a rearrangement spread its copies over several frames. No lightmap block installs or leaves while they hold.
+  - `_grew`: whether the pool grew that frame. A growth is spread over several frames: the bigger pool is made and cleared in the background while its layers are copied across a few a frame, and `_grew` is true on the frame the bigger pool takes over.
+  - `_growth_layers_copied`: how many full layers were copied into the bigger pool that frame, at most two
+  - `_growth_layers_zeroed`: how many of the bigger pool's new layers the background cleared, counted on the frame that learned of it
+- `lightmap_held`: whether the lightmap pools were holding still that frame while a rearrangement or a growth spread its copies over several frames. No lightmap block installs or leaves while they hold.
 - `lightmap_post_hold_delta`: on the first frame after a hold, how many lightmap block changes had waited for it to end
 - `lightmap_uncharged_bytes`: bytes of lightmap blocks that waited out a hold and installed that frame without counting against the drain cap
 - `lightmap_plan_in_flight`: whether a lightmap rearrangement was still being worked out in the background at the end of that frame. The pools hold still meanwhile.
@@ -185,7 +186,7 @@ python3 tools/playback_trace_reduce.py stages --record far-point.playback.json
 
 It prints:
 - the run's median, 99th-percentile and worst frame time
-- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies, whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied, and whether an install created an upload buffer.
+- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies, whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied and cleared, and whether an install created an upload buffer. For the lightmap it also shows whether the pools were holding, whether a rearrangement was still being worked out, how many block changes waited for a hold to end, and the bytes of blocks that waited out a hold and installed outside the drain cap.
 - the ten slowest frame times, each beside the frame that took it, with that frame's main CPU stages and the same install facts
 
 Every figure covers flown rows only. Hold, no-draw, change-marked and gap-marked rows are left out.

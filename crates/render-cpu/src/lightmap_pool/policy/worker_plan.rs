@@ -61,6 +61,9 @@ pub struct PlanRequest {
     pub(super) pairs: Vec<u32>,
     pub(super) short: PerPool<bool>,
     pub(super) retiring: PerPool<bool>,
+    /// The model spreads growth: a growing pool's copies stage through its
+    /// live spare.
+    pub(super) spread_growth: bool,
     pub(super) cancel: Arc<AtomicBool>,
     #[cfg(test)]
     pub(super) settings: TestSettings,
@@ -93,6 +96,10 @@ pub struct PlannedChain {
     /// Pairs the chain could not seat even with growth: behind a retiring
     /// generation or at the device limit.
     pub(super) deferred: Vec<u32>,
+    /// Per pool, the growth size the chain returned when it deferred pairs:
+    /// what a growth after that jam takes, never packing on the frame
+    /// thread.
+    pub(super) sizes: PerPool<Option<u32>>,
 }
 
 impl std::fmt::Debug for PlannedChain {
@@ -168,6 +175,9 @@ pub(super) struct PlanState {
     pub(super) gate: PerPool<Option<u64>>,
     /// Mandatory and visible demand per pool, in slot texels.
     pub(super) demand_texels: PerPool<u64>,
+    /// Per pool, the growth size the last chain that deferred pairs
+    /// returned: a frame-thread growth after the jam takes it.
+    pub(super) chain_size: PerPool<Option<u32>>,
     /// Set on a worker's scratch model: the request's cancel flag.
     pub(super) cancel: Option<Arc<AtomicBool>>,
     /// Requests asked, landed, and dropped before landing.
@@ -188,6 +198,7 @@ struct Landed {
     reopen_log: Arc<Vec<ReopenEntry>>,
     retiring: PerPool<bool>,
     gate: PerPool<Option<u64>>,
+    chain_size: PerPool<Option<u32>>,
 }
 
 /// How many chains a model asked for, landed and dropped.
@@ -275,6 +286,7 @@ impl LightmapPoolModel {
             pairs,
             short,
             retiring: self.retiring,
+            spread_growth: self.growth_spread.on,
             cancel,
             #[cfg(test)]
             settings: TestSettings {
@@ -423,6 +435,7 @@ impl LightmapPoolModel {
         let reopen_log = self.reopen_log.replace(Vec::new());
         let retiring = self.retiring;
         let gate = self.plan_state.gate;
+        let chain_size = self.plan_state.chain_size;
         for &touched in &chain.touched {
             let block = touched.block as usize;
             self.touch_stamp[block] = self.drain;
@@ -439,11 +452,14 @@ impl LightmapPoolModel {
             plan.device_limited = from.device_limited;
             plan.copies.extend_from_slice(&from.copies);
             copies += from.copies.len();
-            if from.growth.is_some() {
+            if from.growth.is_some() && !self.growth_spread.on {
                 self.retiring[kind] = true;
             }
             if from.device_limited {
                 self.plan_state.gate[kind] = Some(self.plan_state.demand_texels[kind]);
+            }
+            if let Some(size) = chain.sizes[kind] {
+                self.plan_state.chain_size[kind] = Some(size);
             }
         }
         // A pair the chain deferred failed: the drain after the hold reads
@@ -457,9 +473,15 @@ impl LightmapPoolModel {
             reopen_log,
             retiring,
             gate,
+            chain_size,
         });
         self.plan_state.counts.landed += 1;
         self.journal.push(JournalOp::LandPlan);
+        if self.growth_spread.on {
+            // The generation is asked for once this drain submits, and its
+            // layers copy over in later drains.
+            self.request_growths();
+        }
         copies > self.copies_per_drain
     }
 
@@ -472,6 +494,7 @@ impl LightmapPoolModel {
             reopen_log,
             retiring,
             gate,
+            chain_size,
         } = self
             .plan_state
             .landed
@@ -482,6 +505,7 @@ impl LightmapPoolModel {
         chain.pools = Some(Arc::try_unwrap(landed).expect("landed pools are lent to no request"));
         self.retiring = retiring;
         self.plan_state.gate = gate;
+        self.plan_state.chain_size = chain_size;
         self.plan_state.counts.landed -= 1;
         self.plan_state.ready = Some(chain);
     }

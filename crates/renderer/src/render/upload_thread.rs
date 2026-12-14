@@ -273,9 +273,29 @@ impl std::error::Error for UploadError {}
 
 type Job = Box<dyn FnOnce(&UploadContext) + Send + 'static>;
 
-/// One thread that runs GPU creation jobs in submission order.
+/// Jobs for the level in play, run ahead of every queued job: a growing
+/// lightmap pool's generation never waits behind a level load's build.
+type InPlayLane = std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<Job>>>;
+
+/// Run every in-play job queued so far, oldest first.
+fn run_in_play(lane: &InPlayLane, context: &UploadContext) {
+    loop {
+        let next = lane
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop_front();
+        let Some(job) = next else {
+            return;
+        };
+        job(context);
+    }
+}
+
+/// One thread that runs GPU creation jobs in submission order, the in-play
+/// lane's ahead of the rest.
 pub struct UploadThread {
     jobs: Option<mpsc::Sender<Job>>,
+    in_play: InPlayLane,
     // Kept, not joined: see `Drop`. Handed off by `take_retirement`.
     handle: Option<JoinHandle<()>>,
     #[cfg(feature = "test-seams")]
@@ -285,6 +305,8 @@ pub struct UploadThread {
 impl UploadThread {
     pub fn spawn(device: GpuDevice, queue: wgpu::Queue) -> std::io::Result<Self> {
         let (jobs, receiver) = mpsc::channel::<Job>();
+        let in_play = InPlayLane::default();
+        let thread_in_play = std::sync::Arc::clone(&in_play);
         #[cfg(feature = "test-seams")]
         let ledger = std::sync::Arc::<UploadWriteLedger>::default();
         #[cfg(feature = "test-seams")]
@@ -304,13 +326,17 @@ impl UploadThread {
                 // the jobs' own writer.
                 THREAD_WRITES.with(|writes| *writes.borrow_mut() = Some(context.writes.clone()));
                 let _clear_writes = ClearThreadWrites;
-                // A closed channel (the owner dropped) ends the thread.
+                // A closed channel (the owner dropped) ends the thread. Each
+                // in-play job sends a wake after it is queued, so none waits
+                // on a later job to run.
                 while let Ok(job) = receiver.recv() {
+                    run_in_play(&thread_in_play, &context);
                     job(&context);
                 }
             })?;
         Ok(Self {
             jobs: Some(jobs),
+            in_play,
             handle: Some(handle),
             #[cfg(feature = "test-seams")]
             ledger,
@@ -362,7 +388,10 @@ impl UploadThread {
     /// A handle that queues jobs on this thread from any thread; `None` once
     /// the thread is retired.
     pub(crate) fn submitter(&self) -> Option<UploadSubmitter> {
-        self.jobs.clone().map(UploadSubmitter)
+        self.jobs.clone().map(|jobs| UploadSubmitter {
+            jobs,
+            in_play: std::sync::Arc::clone(&self.in_play),
+        })
     }
 
     /// Close the job queue and hand off the thread for a poll-and-join
@@ -378,7 +407,10 @@ impl UploadThread {
 /// Queues jobs on one upload thread from any thread. Cloned into a level
 /// build's builder, so pool tasks queue their parts directly.
 #[derive(Clone)]
-pub(crate) struct UploadSubmitter(mpsc::Sender<Job>);
+pub(crate) struct UploadSubmitter {
+    jobs: mpsc::Sender<Job>,
+    in_play: InPlayLane,
+}
 
 impl UploadSubmitter {
     /// [`UploadThread::submit_then`] from any thread. Returns `false`, with
@@ -388,26 +420,61 @@ impl UploadSubmitter {
         job: impl FnOnce(&UploadContext) -> Result<T, UploadError> + Send + 'static,
         deliver: impl FnOnce(Result<T, UploadError>) + Send + 'static,
     ) -> bool {
-        // Claims are per thread, so the job carries the submitter's family and
-        // lifetime and reopens them on the upload thread: what it creates there
-        // reads in the submitter's row from creation, never in `unclaimed`.
-        let claim = postretro_memory::current_claim();
-        let wrapped: Job = Box::new(move |context| {
-            let _claim = claim.map(postretro_memory::scope_claim);
-            let result = run_job(context, job);
-            // Delivery runs outside the job's `catch_unwind`; a panic here
-            // must not end the thread every later job (other loads') needs.
-            if let Err(payload) =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| deliver(result)))
-            {
-                log::error!(
-                    "[Renderer] upload job delivery panicked: {}",
-                    panic_message(payload.as_ref())
-                );
-            }
-        });
-        self.0.send(wrapped).is_ok()
+        self.jobs.send(wrap_job(job, deliver)).is_ok()
     }
+
+    /// [`Self::submit_then`] on the in-play lane: the job runs after the one
+    /// running now and ahead of every job queued through `submit_then`, in
+    /// order with the lane's others. For the level in play's own work, which
+    /// must not wait behind a level load's build. Returns `false`, with both
+    /// closures dropped unrun, when the thread is gone.
+    pub(crate) fn submit_in_play<T: 'static>(
+        &self,
+        job: impl FnOnce(&UploadContext) -> Result<T, UploadError> + Send + 'static,
+        deliver: impl FnOnce(Result<T, UploadError>) + Send + 'static,
+    ) -> bool {
+        self.in_play
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_back(wrap_job(job, deliver));
+        // The wake runs the lane before itself, whatever is queued ahead.
+        let woken = self.jobs.send(Box::new(|_| {})).is_ok();
+        if !woken {
+            // Nothing will run the lane again: its jobs drop unrun here.
+            drop(std::mem::take(
+                &mut *self
+                    .in_play
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            ));
+        }
+        woken
+    }
+}
+
+/// `job` under its error scopes and the submitter's claim, then `deliver`.
+fn wrap_job<T: 'static>(
+    job: impl FnOnce(&UploadContext) -> Result<T, UploadError> + Send + 'static,
+    deliver: impl FnOnce(Result<T, UploadError>) + Send + 'static,
+) -> Job {
+    // Claims are per thread, so the job carries the submitter's family and
+    // lifetime and reopens them on the upload thread: what it creates there
+    // reads in the submitter's row from creation, never in `unclaimed`.
+    let claim = postretro_memory::current_claim();
+    Box::new(move |context| {
+        let _claim = claim.map(postretro_memory::scope_claim);
+        let result = run_job(context, job);
+        // Delivery runs outside the job's `catch_unwind`; a panic here
+        // must not end the thread every later job (other loads') needs.
+        if let Err(payload) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| deliver(result)))
+        {
+            log::error!(
+                "[Renderer] upload job delivery panicked: {}",
+                panic_message(payload.as_ref())
+            );
+        }
+    })
 }
 
 /// A torn-down renderer's upload thread, joined only once it has finished.

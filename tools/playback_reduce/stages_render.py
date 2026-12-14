@@ -49,10 +49,36 @@ def pool_text(pool, facts):
         parts.append("repack unrecorded")
     elif facts["repack"] != "none":
         parts.append(f"{facts['repack']} x{facts['repack_copies']}")
+    # A spread growth copies and zeroes layers on the frames before its swap,
+    # so a frame shows them whether or not it grew.
+    layers = facts["growth_layers_copied"]
+    zeroed = facts.get("growth_layers_zeroed")
+    growth = [text for text in (f"{layers} layers copied" if layers else None,
+                                f"{zeroed} zeroed" if zeroed else None) if text]
     if facts["grew"]:
-        layers = facts["growth_layers_copied"]
-        parts.append("grew" + ("" if layers is None else f" ({layers} layers copied)"))
+        parts.append("grew" + (f" ({', '.join(growth)})" if growth else ""))
+    elif growth:
+        parts.append("growing (" + ", ".join(growth) + ")")
     return f"{pool} pool " + ", ".join(parts) if parts else None
+
+
+def hold_text(hold):
+    """The lightmap pools' hold on one frame, or None when nothing held; `?`
+    is a field the record lacks."""
+    if hold is None or all(value is None for value in hold.values()):
+        return None
+    parts = []
+    if hold["held"]:
+        parts.append("held")
+    if hold["plan_in_flight"]:
+        parts.append("plan in flight")
+    if hold["plan_frames"]:
+        parts.append(f"plan landed after {hold['plan_frames']} frames")
+    if hold["post_hold_delta"]:
+        parts.append(f"post-hold delta {hold['post_hold_delta']}")
+    if hold["uncharged_bytes"]:
+        parts.append(f"uncharged {size_text(hold['uncharged_bytes'])}")
+    return "lm " + ", ".join(parts) if parts else None
 
 
 def facts_text(facts):
@@ -65,6 +91,9 @@ def facts_text(facts):
                 for resource, name in (("lightmap", "lm"), ("sh", "sh"))]
     parts = [", ".join(admitted)]
     parts += [text for text in (pool_text(pool, facts["pools"][pool]) for pool in POOLS) if text]
+    hold = hold_text(facts.get("hold"))
+    if hold:
+        parts.append(hold)
     cold = [resource for resource, flag in facts["cold"].items() if flag]
     if cold:
         parts.append("cold " + "+".join(cold))

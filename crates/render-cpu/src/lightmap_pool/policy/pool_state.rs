@@ -425,7 +425,7 @@ impl PoolState {
     pub fn occupancy(&self) -> PoolOccupancy {
         let mut occupancy = PoolOccupancy {
             layer_texels: u64::from(self.edge) * u64::from(self.edge),
-            band_headroom_texels: self.band_headroom_texels(),
+            band_headroom_texels: self.band_headroom_texels(self.layers),
             ..PoolOccupancy::default()
         };
         for layer in 0..self.layers as usize {
@@ -442,10 +442,11 @@ impl PoolState {
     /// controller holds in hand is charged here and not again there: the
     /// plan's `room_reserved` tells it which. While a repack spreads, a
     /// layer can hold both a block not yet copied out and room reserved in
-    /// the finished layout; such a layer counts as full.
-    fn band_headroom_texels(&self) -> u64 {
+    /// the finished layout; such a layer counts as full. Over the first
+    /// `layers`: a growing pool's live generation's.
+    fn band_headroom_texels(&self, layers: u32) -> u64 {
         let layer_texels = u64::from(self.edge) * u64::from(self.edge);
-        (0..self.layers as usize)
+        (0..layers as usize)
             .map(|layer| {
                 let used = self.used_texels.get(layer).copied().unwrap_or(0);
                 layer_texels.saturating_sub(used + self.room.held_texels_in(layer))
@@ -453,10 +454,17 @@ impl PoolState {
             .sum()
     }
 
-    pub(super) fn report(&self, repacked: bool, grew: bool, retiring: bool) -> PoolReport {
+    /// The pool as its first `layers` stand: the live generation's.
+    pub(super) fn report(
+        &self,
+        layers: u32,
+        repacked: bool,
+        grew: bool,
+        retiring: bool,
+    ) -> PoolReport {
         PoolReport {
-            layers: self.layers,
-            band_headroom_texels: self.band_headroom_texels(),
+            layers,
+            band_headroom_texels: self.band_headroom_texels(layers),
             repacked,
             grew,
             retiring,

@@ -46,6 +46,7 @@ impl PlanRequest {
             pairs,
             short,
             retiring,
+            spread_growth,
             cancel,
             #[cfg(test)]
             settings,
@@ -60,6 +61,7 @@ impl PlanRequest {
         drop(pools);
         let mut model = LightmapPoolModel::scratch(demand, targets, scratch_pools, retiring);
         model.plan_state.cancel = Some(Arc::clone(&cancel));
+        model.growth_spread.on = spread_growth;
         #[cfg(test)]
         {
             model.growth_sizing = settings.growth_sizing;
@@ -120,6 +122,29 @@ impl LightmapPoolModel {
                 self.schedule_repack_copies(kind);
             }
         }
+        self.size_jams();
+    }
+
+    /// The growth each pool would take for the pairs the chain deferred,
+    /// behind a retiring generation or at the device limit: a growth after
+    /// that jam takes it, so the frame thread packs no demand.
+    fn size_jams(&mut self) {
+        if self.plan.deferred.is_empty() {
+            return;
+        }
+        for kind in PoolKind::ALL {
+            if self.cancelled() {
+                return;
+            }
+            let pool = &self.plan.pools[kind];
+            self.plan_state.chain_size[kind] = match pool.growth {
+                Some(growth) => Some(growth.to_layers),
+                None if self.retiring[kind] || pool.device_limited => {
+                    Some(self.growth_reserve_layers(kind, 0))
+                }
+                None => None,
+            };
+        }
     }
 
     /// A seated pair's places become its held room: the allocator keeps
@@ -137,6 +162,7 @@ impl LightmapPoolModel {
             pools,
             touched,
             mut plan,
+            plan_state,
             ..
         } = self;
         let pools = Arc::try_unwrap(pools.into_arc()).expect("a scratch model lends nothing");
@@ -146,6 +172,7 @@ impl LightmapPoolModel {
             touched,
             plans: std::mem::take(&mut plan.pools),
             deferred: std::mem::take(&mut plan.deferred),
+            sizes: plan_state.chain_size,
         }
     }
 

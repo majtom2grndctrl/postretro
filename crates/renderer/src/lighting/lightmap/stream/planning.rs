@@ -1,9 +1,10 @@
-// Repack chains between a level's drains and its planning worker: the request after a submit, the result offered as the landing policy allows, and the wait only the synchronous preload and harnesses make.
+// Repack chains between a level's drains and its planning worker, and growth between them and the upload thread: the request after a submit, the result offered as the landing policy allows, and the wait only the synchronous preload and harnesses make.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
-use postretro_render_cpu::lightmap_pool::{PlanCounts, PlannedChain};
+use postretro_render_cpu::lightmap_pool::{PlanCounts, PlannedChain, PoolKind};
 
 use super::LightmapStreamState;
+use crate::render::{GpuDevice, UploadSubmitter};
 
 /// Drains a level hold may run, from its request to its last slice, before
 /// it is reported: 24 frames, 0.4 s at 60 Hz, at production's one drain a
@@ -115,17 +116,53 @@ impl LightmapStreamState {
         }
     }
 
-    /// Wait for the worker's result for the request out: only the
-    /// synchronous preload and test harnesses call this. Returns whether
-    /// a result came in; the landing policy still decides the drain it lands.
+    /// Wait for the worker's result for the request out, and for every
+    /// growth job out on the upload thread: only the synchronous preload and
+    /// test harnesses call this. Returns whether anything came in; the
+    /// landing policy still decides the drain a chain lands, and the next
+    /// drain offers a finished generation.
     pub(crate) fn settle_plan(&mut self) -> bool {
+        let growth_reported = self.growth.settle(&mut self.counters);
         while self.waiting_chain.is_none() && self.model.plan_awaited() {
             let Some(chain) = self.planner.wait_result() else {
-                return false;
+                return growth_reported;
             };
             self.receive_chain(chain);
         }
-        self.waiting_chain.is_some()
+        self.waiting_chain.is_some() || growth_reported
+    }
+
+    /// After the drain submitted: drop each generation a reset let go of
+    /// before its swap, and ask the upload thread for each one the drain
+    /// asked for. Growth runs on a frame with no scope open: its jobs read in
+    /// the stream's family and lifetime.
+    pub(super) fn hand_out_growth(
+        &mut self,
+        device: &GpuDevice,
+        queue: &crate::render::uploads::UploadQueue,
+    ) {
+        let _claim = postretro_memory::scope_claim(self.table.claim());
+        for kind in PoolKind::ALL {
+            let pool = &self.model.plan().pools[kind];
+            let (dropped, request) = (pool.growth_dropped, pool.growth_request);
+            if dropped {
+                self.growth.drop_growth(kind, &mut self.counters);
+            }
+            if let Some(growth) = request {
+                self.growth
+                    .request(kind, growth, self.format, device, queue.raw());
+            }
+        }
+    }
+
+    /// Whether growth has no upload thread to build on yet.
+    pub(crate) fn needs_uploads(&self) -> bool {
+        self.growth.needs_uploads()
+    }
+
+    /// Build growth on the renderer's upload thread, its in-play lane.
+    pub(crate) fn attach_uploads(&mut self, uploads: UploadSubmitter) {
+        self.growth.attach(uploads);
     }
 
     /// Whether a chain is out, offered, or waiting to land.

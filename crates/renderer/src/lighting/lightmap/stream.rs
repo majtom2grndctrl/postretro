@@ -6,6 +6,7 @@
 mod compaction_timing_measurement;
 mod counters;
 mod execute;
+mod growth;
 #[cfg(test)]
 mod install_cost_measurement;
 #[cfg(test)]
@@ -29,6 +30,7 @@ use postretro_render_cpu::lightmap_pool::{
 };
 
 pub use counters::LightmapStreamCounters;
+use growth::GrowthLane;
 use plan_worker::PlanWorker;
 pub(crate) use planning::PlanLanding;
 use pool_rows::PoolPeaks;
@@ -152,6 +154,9 @@ pub(crate) struct LightmapStreamState {
     /// `counters.drains` after the drain that began the level's hold, while
     /// it lasts.
     hold_began_at: Option<u64>,
+    /// Each pool's next generation on its way from the upload thread, and
+    /// the drops of those that leave.
+    growth: GrowthLane,
     /// The next execution fails after recording its plan and before
     /// submitting it, as a staging failure would.
     #[cfg(test)]
@@ -179,8 +184,10 @@ impl LightmapStreamState {
             plan.max_array_layers.saturating_sub(1),
         )
         .expect("plan_streaming_pool checked that every block fits a pool layer");
-        // Repack and growth chains run on the level's planning worker.
+        // Repack and growth chains run on the level's planning worker, and
+        // each growth spreads across drains behind the upload thread.
         model.plan_off_thread();
+        model.spread_growth();
         let format = PoolFormat::from_header(&plan.header);
         let pools = PerPool::from_fn(|kind| {
             let pool = model.pool(kind);
@@ -249,6 +256,7 @@ impl LightmapStreamState {
             waiting_chain: None,
             plan_requested_at: 0,
             hold_began_at: None,
+            growth: GrowthLane::new(),
             #[cfg(test)]
             fail_next_execute: false,
         }
@@ -351,7 +359,10 @@ impl LightmapStreamState {
             let Some(generation) = self.pools[kind].as_mut() else {
                 continue;
             };
-            if generation.release_completed() {
+            // Its drop queues on the upload thread's in-play lane, ahead of
+            // the pool's next creation.
+            if let Some(retired) = generation.take_completed() {
+                self.growth.retire(kind, retired);
                 self.model.release_retirement(kind);
                 self.counters.retiring_pool_bytes[kind] = 0;
                 effects.meter_changed = true;
@@ -360,8 +371,10 @@ impl LightmapStreamState {
         }
 
         // A chain the worker returned lands in this drain, as the landing
-        // policy allows. Nothing here waits on the worker.
+        // policy allows, and a generation the upload thread finished is
+        // offered. Nothing here waits on either.
         self.offer_plan_results();
+        self.growth.poll(&mut self.model, &mut self.counters);
         let plans_before = self.model.plan_counts();
         let started = std::time::Instant::now();
         let was_held = self.model.level_held();
@@ -380,8 +393,9 @@ impl LightmapStreamState {
         };
         self.generation = batch.generation;
         self.record_drain(executed, started, &mut effects);
-        // The drain submitted: its request goes out now, never before.
+        // The drain submitted: its requests go out now, never before.
         self.hand_out_plan(plans_before);
+        self.hand_out_growth(device, queue);
         self.record_hold(&batch, was_held && !from_empty);
         self.observe_pool_high_water();
         self.warn_device_limit_once();

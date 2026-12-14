@@ -97,6 +97,64 @@ fn demand_band_blocks_make_room_for_grows_nothing() {
     capture.assert_not_logged(Level::Warn, "pool grew");
 }
 
+// AC 50 (P29): a spread growth. Until its swap the controller reads the live
+// generation's layers and headroom, so it lifts no refusal on room the new
+// generation will add, and says nothing; the warning logs once, at the swap.
+// The generation arrives the drain after it is asked for, as an upload thread
+// would report it.
+#[test]
+fn a_spread_growth_reports_the_live_generation_and_warns_at_its_swap() {
+    let capture = LogCapture::start();
+    let mut rig = Rig::corridor(None);
+    let mut model = pool(&rig, 1, EVERY_PLANE);
+    model.spread_growth();
+    let (mut asked_at, mut swapped_at) = (None, None);
+    for frame in 0..12 {
+        let batch = rig.portal(0, &[]).expect("no outcome outstanding");
+        let live = model.live_layers(PoolKind::Lightmap);
+        let headroom = model.plan().report.lightmap.band_headroom_texels;
+        let outcome = model_drain(&mut model, batch);
+        let grew = outcome.pool.lightmap.grew;
+        let reported = (
+            outcome.pool.lightmap.layers,
+            outcome.pool.lightmap.band_headroom_texels,
+        );
+        rig.controller.apply_outcome(outcome).unwrap();
+        rig.complete_all();
+        if grew {
+            swapped_at = Some(frame);
+            capture.assert_logged_once(
+                Level::Warn,
+                "The lightmap pool grew to 4 layers at camera cell 0",
+            );
+        } else if model.growing(PoolKind::Lightmap).is_some() {
+            asked_at.get_or_insert(frame);
+            assert_eq!(
+                reported.0, live,
+                "frame {frame}: the live generation's layers"
+            );
+            assert_eq!(rig.controller.pool_report().lightmap.layers, live);
+            if asked_at != Some(frame) {
+                assert_eq!(reported.1, headroom, "frame {frame}: the live headroom");
+            }
+            capture.assert_not_logged(Level::Warn, "pool grew");
+            model.generation_arrived(PoolKind::Lightmap);
+        }
+        model.release_retirement(PoolKind::Lightmap);
+    }
+    let (asked_at, swapped_at) = (asked_at.expect("asked"), swapped_at.expect("swapped"));
+    assert!(
+        asked_at < swapped_at,
+        "the swap comes after the request's drain"
+    );
+    assert_eq!(rig.controller.unsettled_blocks(), Some(0));
+    assert_eq!(rig.controller.pool_report().lightmap.layers, 4);
+    capture.assert_logged_once(
+        Level::Warn,
+        "The lightmap pool grew to 4 layers at camera cell 0",
+    );
+}
+
 // The device limit defers as it always has: a counted miss, and no growth to
 // warn about.
 #[test]

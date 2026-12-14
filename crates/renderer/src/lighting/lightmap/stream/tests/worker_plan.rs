@@ -307,12 +307,20 @@ fn a_retirement_completing_during_a_hold_leaves_the_meter_and_the_next_growth_re
     let ready = vec![stream.prepared(0), stream.prepared(1)];
     stream.drain(stream.reset(vec![mandatory(0), mandatory(1)], ready));
     // The swap: blocks 2 and 3 grow the pool, and the first generation
-    // retires. No submit follows until the request drain, so its work is
-    // not yet reported done.
+    // retires. The test holds its completion until the hold below.
     let ready = vec![stream.prepared(2), stream.prepared(3)];
-    let grown = stream.drain(stream.delta(vec![mandatory(2), mandatory(3)], vec![], ready));
+    stream.drain(stream.delta(vec![mandatory(2), mandatory(3)], vec![], ready));
+    let grown = stream
+        .drain_out_hold()
+        .pop()
+        .expect("the growth held the level");
     assert!(grown.pool.lightmap.grew);
-    assert_eq!(grown.installed, vec![2, 3]);
+    let done = stream
+        .state
+        .retiring_pool_mut(PoolKind::Lightmap)
+        .expect("the first generation retires")
+        .hold_completion();
+    assert_eq!(stream.drain(stream.waiters(&[2, 3])).installed, vec![2, 3]);
     let layers = stream.state.model().pool(PoolKind::Lightmap).layers();
     assert!(stream.state.counters().retiring_pool_bytes.lightmap > 0);
 
@@ -326,6 +334,7 @@ fn a_retirement_completing_during_a_hold_leaves_the_meter_and_the_next_growth_re
 
     // Its work completes; the next drain, still held, releases it.
     stream.assert_samples_own_texels();
+    done.store(true, Ordering::Release);
     let released = stream.drain(stream.delta(vec![], vec![], vec![]));
     assert!(released.held && stream.state.plan_out(), "the hold goes on");
     assert!(!released.pool.lightmap.retiring);
@@ -351,9 +360,7 @@ fn a_retirement_completing_during_a_hold_leaves_the_meter_and_the_next_growth_re
         asked.held,
         "it asks for a chain, not a wait behind retirement"
     );
-    assert!(stream.state.settle_plan());
-    stream.drain(stream.delta(vec![], vec![], vec![]));
-    let grows = stream.drain(stream.delta(vec![], vec![], vec![]));
+    let grows = stream.drain_out_hold().pop().expect("held to the swap");
     assert!(grows.pool.lightmap.grew, "the chain read the pool released");
     assert!(stream.state.model().pool(PoolKind::Lightmap).layers() > layers);
     let mut batch = stream.delta(vec![], vec![], vec![stream.prepared(6)]);

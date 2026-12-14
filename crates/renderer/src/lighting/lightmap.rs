@@ -317,6 +317,20 @@ impl LightmapResources {
             .is_some_and(LightmapStreamState::settle_plan)
     }
 
+    /// Whether the streamed pools have no upload thread to grow on yet.
+    pub(crate) fn stream_needs_uploads(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(LightmapStreamState::needs_uploads)
+    }
+
+    /// Grow the streamed pools on the renderer's upload thread.
+    pub(crate) fn attach_stream_uploads(&mut self, uploads: crate::render::UploadSubmitter) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.attach_uploads(uploads);
+        }
+    }
+
     pub(crate) fn stream_counters(&self) -> Option<LightmapStreamCounters> {
         self.stream.as_ref().map(LightmapStreamState::counters)
     }

@@ -119,6 +119,33 @@ pub(super) enum JournalOp {
     RequestPlan,
     /// The drain applied the worker's chain.
     LandPlan,
+    /// The drain asked for `kind`'s next generation, spread across drains.
+    BeginGrowth {
+        kind: PoolKind,
+    },
+    /// A slice copied live layers into `kind`'s growing generation from
+    /// `previous` copied.
+    GrowthSlice {
+        kind: PoolKind,
+        previous: u32,
+    },
+    /// The slice's swap made `kind`'s grown generation live.
+    SwapGeneration {
+        kind: PoolKind,
+        pending: super::growth_spread::PendingGrowth,
+    },
+    /// A from-empty reset dropped `kind`'s generation before its swap.
+    DropGrowth {
+        kind: PoolKind,
+        pending: super::growth_spread::PendingGrowth,
+    },
+    /// `item`, seated at `slot` this drain, holds it as room until a spread
+    /// growth swaps.
+    SeatAsRoom {
+        kind: PoolKind,
+        item: u32,
+        slot: Slot,
+    },
 }
 
 /// A block's state when the drain first touched it, so the plan's outputs
@@ -309,7 +336,8 @@ impl LightmapPoolModel {
             kind,
             previous_layers,
         });
-        self.retiring[kind] = true;
+        // A spread growth retires its old generation at the swap.
+        self.retiring[kind] = !self.growth_spread.on;
         self.pools[kind].texture_allocations += 1;
         self.set_compaction_spent(kind, false);
     }
@@ -411,6 +439,15 @@ impl LightmapPoolModel {
             } => self.undo_reset(demand_texels, gate),
             JournalOp::RequestPlan => self.withdraw_request(),
             JournalOp::LandPlan => self.unland_plan(),
+            JournalOp::BeginGrowth { kind } => self.withdraw_growth(kind),
+            JournalOp::GrowthSlice { kind, previous } => self.rewind_growth(kind, previous),
+            JournalOp::SwapGeneration { kind, pending } => self.unswap_generation(kind, pending),
+            JournalOp::DropGrowth { kind, pending } => self.undrop_growth(kind, pending),
+            JournalOp::SeatAsRoom { kind, item, slot } => {
+                let pool = &mut self.pools[kind];
+                pool.take_room(item);
+                pool.attach(item, slot);
+            }
         }
     }
 

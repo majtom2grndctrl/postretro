@@ -49,10 +49,14 @@ pub struct PlaybackPoolCounters {
     /// Block copies those repacks planned; each records once per texture of
     /// the pool.
     pub repack_copies: u64,
-    /// Drains that grew the pool.
+    /// Drains whose swap made a grown generation of the pool live.
     pub growths: u64,
-    /// Live layers those growths copied into the new generation.
+    /// Live layers growth slices copied into new generations, each in the
+    /// drain that records it.
     pub growth_layers_copied: u64,
+    /// Layers of new generations the upload thread zeroed, counted in the
+    /// drain that takes their job's report.
+    pub growth_layers_zeroed: u64,
 }
 
 impl PlaybackPoolCounters {
@@ -64,6 +68,7 @@ impl PlaybackPoolCounters {
             repack_copies: counters.repack_copy_commands[kind],
             growths: counters.growths[kind],
             growth_layers_copied: counters.growth_layers_copied[kind],
+            growth_layers_zeroed: counters.growth_layers_zeroed[kind],
         }
     }
 
@@ -80,6 +85,9 @@ impl PlaybackPoolCounters {
             growth_layers_copied: self
                 .growth_layers_copied
                 .saturating_sub(before.growth_layers_copied),
+            growth_layers_zeroed: self
+                .growth_layers_zeroed
+                .saturating_sub(before.growth_layers_zeroed),
         }
     }
 }

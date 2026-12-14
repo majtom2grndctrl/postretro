@@ -216,7 +216,13 @@ impl LightmapPoolModel {
             }
         }
         moves.sort_unstable_by_key(|m| (m.dst.layer, m.src.layer, m.dst.y, m.dst.x));
-        let spare = self.pools[kind].spare_layer();
+        // A spread growth's copies run in the live generation, before its
+        // layers copy over: they stage through the live spare.
+        let plan = &self.plan.pools[kind];
+        let spare = match plan.growth.or(plan.growth_request) {
+            Some(growth) if self.growth_spread.on => growth.from_layers,
+            _ => self.pools[kind].spare_layer(),
+        };
         let staged = |at: BlockPlacement| BlockPlacement { layer: spare, ..at };
         let copies = &mut self.plan.pools[kind].copies;
         for group in moves.chunk_by(|a, b| a.dst.layer == b.dst.layer) {

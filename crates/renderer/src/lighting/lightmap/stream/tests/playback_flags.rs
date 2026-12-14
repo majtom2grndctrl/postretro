@@ -94,16 +94,37 @@ fn a_drain_that_grows_the_lightmap_pool_flags_growth_and_its_copied_layers_and_o
     assert_eq!(work.growth_layers_copied, 0);
     assert_eq!(fitted.mask_pool.since(before.mask_pool).growths, 0);
 
+    // The drain that asks for the generation flags no growth: nothing is
+    // created, copied or zeroed on it.
     let outcome = stream.drain(stream.delta(vec![mandatory(1)], vec![], vec![stream.prepared(1)]));
-    assert!(outcome.pool.lightmap.grew);
+    assert!(!outcome.pool.lightmap.grew && outcome.held);
+    let asked = counters(&stream);
+    let work = asked.lightmap_pool.since(fitted.lightmap_pool);
+    assert_eq!(
+        (
+            work.growths,
+            work.growth_layers_copied,
+            work.growth_layers_zeroed
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(work.repacks, 0, "growth comes after every repack failed");
+
+    // The swap's drain flags the growth and the live layer its slice copied,
+    // and reads the layers the upload thread zeroed.
+    let swap = stream
+        .drain_out_hold()
+        .pop()
+        .expect("the growth held the level");
+    assert!(swap.pool.lightmap.grew);
     let grown = counters(&stream);
-    let work = grown.lightmap_pool.since(fitted.lightmap_pool);
+    let work = grown.lightmap_pool.since(asked.lightmap_pool);
     assert_eq!(work.growths, 1, "block 1 needs a second layer");
     assert_eq!(
         work.growth_layers_copied, 1,
         "the one live layer copies into the new generation"
     );
-    assert_eq!(work.repacks, 0, "growth comes after every repack failed");
+    assert_eq!(work.growth_layers_zeroed, 2, "the new layer and the spare");
     assert_eq!(
         grown.mask_pool.since(fitted.mask_pool),
         PlaybackPoolCounters::default(),

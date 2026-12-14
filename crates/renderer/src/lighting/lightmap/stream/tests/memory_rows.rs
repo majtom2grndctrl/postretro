@@ -222,8 +222,15 @@ fn lightmap_free_layers_and_headroom_bytes_after_growth() {
     stream.drain(stream.reset(vec![mandatory(0)], vec![stream.prepared(0)]));
     let first_generation = stream.state.counters().active_pool_bytes.lightmap;
 
-    let outcome = stream.drain(stream.delta(vec![mandatory(1)], vec![], vec![stream.prepared(1)]));
-    assert!(outcome.pool.lightmap.grew && outcome.pool.lightmap.retiring);
+    stream.drain(stream.delta(vec![mandatory(1)], vec![], vec![stream.prepared(1)]));
+    let swap = stream
+        .drain_out_hold()
+        .pop()
+        .expect("the growth held the level");
+    assert!(swap.pool.lightmap.grew && swap.pool.lightmap.retiring);
+    let outcome = stream.drain(stream.waiters(&[1]));
+    assert_eq!(outcome.installed, vec![1]);
+    assert!(outcome.pool.lightmap.retiring);
     let grown = pools(&stream);
     assert_pool_shape(&stream, &grown);
     let lightmap = pool(&grown, PoolId::Lightmap);

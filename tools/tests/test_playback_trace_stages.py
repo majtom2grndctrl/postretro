@@ -33,8 +33,11 @@ DRAIN = dict(
     lightmap_pool_grew=False, mask_pool_grew=False,
     lightmap_pool_repack="none", lightmap_pool_compaction_failed=False,
     lightmap_pool_repack_copies=0, lightmap_pool_growth_layers_copied=0,
+    lightmap_pool_growth_layers_zeroed=0,
     mask_pool_repack="none", mask_pool_compaction_failed=False, mask_pool_repack_copies=0,
-    mask_pool_growth_layers_copied=0,
+    mask_pool_growth_layers_copied=0, mask_pool_growth_layers_zeroed=0,
+    lightmap_held=False, lightmap_post_hold_delta=0, lightmap_uncharged_bytes=0,
+    lightmap_plan_in_flight=False, lightmap_plan_frames=0,
     lightmap_late_block_frames=0, sh_late_cluster_frames=0)
 
 STAGES = ("total", "work", "lightmap_residency", "lightmap_drain", "render_sh_drain")
@@ -139,7 +142,8 @@ class ChargingTests(unittest.TestCase):
         pools = worst["drain"]["pools"]
         self.assertEqual(pools["mask"], {"repack": "downward", "compaction_failed": False,
                                          "repack_copies": 6, "grew": True,
-                                         "growth_layers_copied": 3})
+                                         "growth_layers_copied": 3,
+                                         "growth_layers_zeroed": 0})
         self.assertEqual(worst["drain"]["cold"], {"lightmap": False, "sh": True})
         text = SR.facts_text(worst["drain"])
         self.assertIn("mask pool downward x6, grew (3 layers copied)", text)
@@ -157,6 +161,64 @@ class ChargingTests(unittest.TestCase):
         self.assertEqual(self.summary["record"]["unmarked_route_rows"], 8)
         self.assertEqual(self.summary["intervals"]["all"]["n"], 8)
         self.assertEqual(self.summary["intervals"]["all"]["max_us"], 250_000)
+
+
+class HoldAndGrowthTests(unittest.TestCase):
+    """A worst frame shows the lightmap pools' hold and a spread growth's
+    progress: a plan in flight, the delta and uncharged bytes of the first
+    batch after the hold, and the layers each frame copied and zeroed."""
+
+    def worst_facts(self, **drain):
+        rows = [row(k) for k in range(0, 4)]
+        with_cpu(rows[2], lightmap_drain=50_000_000)
+        rows[2]["drain"].update(drain)
+        return stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]["drain"]
+
+    def test_a_held_frame_with_a_plan_in_flight_reads_both(self):
+        facts = self.worst_facts(lightmap_held=True, lightmap_plan_in_flight=True)
+        self.assertEqual(facts["hold"], {"held": True, "plan_in_flight": True, "plan_frames": 0,
+                                         "post_hold_delta": 0, "uncharged_bytes": 0})
+        self.assertIn("lm held, plan in flight", SR.facts_text(facts))
+
+    def test_the_first_frame_after_a_hold_reads_its_delta_and_uncharged_bytes(self):
+        facts = self.worst_facts(lightmap_post_hold_delta=37, lightmap_uncharged_bytes=196_608,
+                                 lightmap_plan_frames=3)
+        self.assertEqual(facts["hold"]["post_hold_delta"], 37)
+        self.assertEqual(facts["hold"]["uncharged_bytes"], 196_608)
+        text = SR.facts_text(facts)
+        self.assertIn("lm plan landed after 3 frames, post-hold delta 37, uncharged 192.0 KiB",
+                      text)
+        self.assertNotIn("held", text, "the hold ended before this frame's drain")
+
+    def test_a_growth_slice_frame_reads_growing_and_the_swap_reads_grew(self):
+        facts = self.worst_facts(lightmap_held=True, lightmap_pool_growth_layers_copied=2,
+                                 lightmap_pool_growth_layers_zeroed=2)
+        self.assertEqual(facts["pools"]["lightmap"]["growth_layers_zeroed"], 2)
+        text = SR.facts_text(facts)
+        self.assertIn("lightmap pool growing (2 layers copied, 2 zeroed)", text)
+        self.assertIn("lm held", text)
+        facts = self.worst_facts(lightmap_pool_grew=True, pool_grew=True,
+                                 lightmap_pool_growth_layers_copied=1)
+        self.assertIn("lightmap pool grew (1 layers copied)", SR.facts_text(facts))
+
+    def test_a_quiet_frame_says_nothing_of_holds_or_growth(self):
+        text = SR.facts_text(self.worst_facts())
+        self.assertNotIn("lm held", text)
+        self.assertNotIn("pool", text)
+
+    def test_a_record_from_before_the_hold_columns_reads_them_none(self):
+        rows = [row(k) for k in range(0, 4)]
+        for r in rows:
+            for key in [k for k in r["drain"] if k.startswith("lightmap_plan")
+                        or k in ("lightmap_held", "lightmap_post_hold_delta",
+                                 "lightmap_uncharged_bytes")
+                        or k.endswith("growth_layers_zeroed")]:
+                del r["drain"][key]
+        with_cpu(rows[2], lightmap_drain=9_000_000)
+        facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")["worst"]["drain"]
+        self.assertEqual(set(facts["hold"].values()), {None})
+        self.assertIsNone(facts["pools"]["mask"]["growth_layers_zeroed"])
+        self.assertNotIn("lm held", SR.facts_text(facts))
 
 
 class MarkedRowTests(unittest.TestCase):

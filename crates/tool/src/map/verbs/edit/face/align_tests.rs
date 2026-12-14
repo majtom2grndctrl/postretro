@@ -183,6 +183,107 @@ fn show_face_alignment_numbers() {
     );
 }
 
+/// TrenchBroom projects a Valve 220 texture along the face's axes as
+/// stated (`UVCoordSystem::computeUVCoords`), so an axis of length 2 draws
+/// the texture twice as often. `fit 1,1` on a 256-wide face whose u axis
+/// is `[2 0 0]` sets u scale 8, one repeat; `show` reads 1 repeat and a
+/// quarter texel per unit along it.
+#[test]
+fn fit_and_show_project_along_the_axis_as_stated() {
+    let long_u = slab("stone/a").replacen(
+        "[ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1",
+        "[ 2 0 0 0 ] [ 0 0 -1 0 ] 0 1 1",
+        1,
+    );
+    let (_root, bench) = in_mod(&long_u, &["stone/a"]);
+    let alignment = shown_alignment(&bench, FRONT);
+    assert_eq!(
+        alignment["repeats"],
+        serde_json::json!([8, 1]),
+        "{alignment}"
+    );
+    assert_eq!(alignment["texels_per_unit"], serde_json::json!([2, 1]));
+    ok(&bench.run_face("align", &[FRONT, "fit", "1,1"]));
+    let (face, polygon) = face_facing(&bench.text(), DVec3::NEG_Y);
+    assert_eq!(scale(&face), [8.0, 1.0]);
+    assert_eq!(repeats(&face, &polygon, 64.0), [1.0, 1.0]);
+    let alignment = shown_alignment(&bench, FRONT);
+    assert_eq!(
+        alignment["repeats"],
+        serde_json::json!([1, 1]),
+        "{alignment}"
+    );
+    assert_eq!(alignment["texels_per_unit"], serde_json::json!([0.25, 1]));
+}
+
+/// `show --json` stays JSON whatever a face holds: a scale past the largest
+/// `f32` (TrenchBroom reads it as infinite) prints `null`, and so does
+/// what follows from it; a Valve 220 axis of length 0 reads 0 texels and 0
+/// repeats along it, as TrenchBroom projects it.
+#[test]
+fn show_prints_null_for_a_number_json_cannot_hold() {
+    let huge = slab("stone/a").replacen(
+        "[ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1",
+        "[ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1e39 1",
+        1,
+    );
+    let (_root, bench) = in_mod(&huge, &["stone/a"]);
+    let alignment = shown_alignment(&bench, FRONT);
+    assert_eq!(
+        alignment["scale"],
+        serde_json::json!([null, 1]),
+        "{alignment}"
+    );
+    assert_eq!(
+        alignment["repeats"],
+        serde_json::json!([0, 1]),
+        "{alignment}"
+    );
+
+    let flat_u = slab("stone/a").replacen(
+        "[ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1",
+        "[ 0 0 0 0 ] [ 0 0 -1 0 ] 0 1 1",
+        1,
+    );
+    let (_root, bench) = in_mod(&flat_u, &["stone/a"]);
+    let alignment = shown_alignment(&bench, FRONT);
+    assert_eq!(
+        alignment["texels_per_unit"],
+        serde_json::json!([0, 1]),
+        "{alignment}"
+    );
+    assert_eq!(
+        alignment["repeats"],
+        serde_json::json!([0, 1]),
+        "{alignment}"
+    );
+}
+
+/// A fit whose scale no map can hold, or one TrenchBroom draws as 1
+/// (within 0.001 of 0), refuses, exit 1, naming the face; nothing is
+/// written.
+#[test]
+fn fit_refuses_a_scale_it_cannot_write() {
+    for (counts, says) in [
+        ("1e-40,1", "the edit would write inf for its u scale"),
+        (
+            "1000000,1",
+            "the fit needs u scale 4e-06, within 0.001 of 0",
+        ),
+    ] {
+        let (_root, bench) = in_mod(&slab("stone/a"), &["stone/a"]);
+        let before = bench.text();
+        let output = bench.run_face("align", &[FRONT, "fit", counts]);
+        assert_eq!(output.code, 1, "{counts}: {output:?}");
+        assert!(
+            output.stderr.contains(&format!("'{FRONT}': {says}")),
+            "{counts}: {}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before, "{counts} wrote");
+    }
+}
+
 /// Face verbs 19: `fit` with no counts gives one repeat on each axis.
 #[test]
 fn face_align_fit_defaults_to_one_repeat() {

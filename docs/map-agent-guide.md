@@ -360,9 +360,9 @@ postretro map face align maps/e1m1.map 'brush[400,0,16..512,16,224]:-y' reset   
 
 **Retexturing.** `retexture` changes only the name: the rest of the face line, its alignment included, keeps its text. Run it with `--dry-run` first. The report counts the faces it would change by their old name, so a selection that caught more than you meant shows before anything is written. A name the map's textures folder lacks warns, with close matches, and is written as typed.
 
-**Setting fields.** `face set` takes `offset=u,v`, `scale=u,v` and `rotation=<degrees>`; one number sets both axes of an offset or scale. `+=` and `*=` add to or scale what the face holds, in order, each seeing the last. A scale of 0, typed or as a `*=` factor, is a bad argument (exit status 2): TrenchBroom draws a 0 as 1. On a Valve 220 face a rotation turns the texture axes with it, as TrenchBroom's rotate does; on a Standard face it sets the field. An edit that sets the rotation writes it as at least 0 and under 360; one that does not leaves it as held.
+**Setting fields.** `face set` takes `offset=u,v`, `scale=u,v` and `rotation=<degrees>`; one number sets both axes of an offset or scale. `+=` and `*=` add to or scale what the face holds, in order, each seeing the last. A typed scale within 0.001 of 0, or a `*=` factor of 0, is a bad argument (exit status 2): TrenchBroom draws such a scale as 1. An edit that leaves a scale there refuses, exit status 1. On a Valve 220 face a rotation turns the texture axes with it, as TrenchBroom's rotate does; on a Standard face it sets the field. An edit that sets the rotation writes it as at least 0 and under 360; one that does not leaves it as held.
 
-**Reset and fit.** `face align reset` gives each face the alignment a new face of its texture takes (see [New-face alignment](#new-face-alignment)), with its axes from the face's normal on a Valve 220 face. `fit u,v` sets the scale so the texture repeats u times along its u axis and v times along its v axis, keeping the scale's sign; no other field changes. `fit` needs the texture's size: a texture not found, or whose PNG cannot be read, refuses, naming it. A count of 0 is a bad argument. The last command above puts the wall face `face set` changed back to the scale most of the map's `concrete/wall_03` faces hold.
+**Reset and fit.** `face align reset` gives each face the alignment a new face of its texture takes (see [New-face alignment](#new-face-alignment)), with its axes from the face's normal on a Valve 220 face. `fit u,v` sets the scale so the texture repeats u times along its u axis and v times along its v axis, keeping the scale's sign; no other field changes. `fit` needs the texture's size: a texture not found, or whose PNG cannot be read, refuses, naming it. A count of 0 is a bad argument; a fit that needs a scale within 0.001 of 0 refuses. The last command above puts the wall face `face set` changed back to the scale most of the map's `concrete/wall_03` faces hold.
 
 **Copying a face.** `face copy` gives each selected face the source face's texture name, offset, scale and rotation, as TrenchBroom's Alt-click writes them. The source is one shell word that selects exactly one face; one that selects none, or several, refuses, naming the count. On a Valve 220 face the texture wraps across the edge the two faces' planes share:
 
@@ -377,11 +377,11 @@ A Standard face takes the source's fields as they are. Copying from a neighbouri
 |---|---|
 | `texture` | `found`, `missing` or `unreadable`, by the rule `diff` uses (see [Texture sizes](#what-changed)). |
 | `png`, `size` | The texture file and its size in texels. |
-| `scale` | The scale as TrenchBroom draws it: a held 0 reads as 1. |
-| `texels_per_unit` | Texels per map unit: 1 over the scale. |
+| `scale` | The scale as TrenchBroom draws it: one held within 0.001 of 0 reads as 1. |
+| `texels_per_unit` | Texels per map unit along the texture axis: 1 over the scale, times the axis's length on a Valve 220 face whose axis is not unit length. |
 | `repeats` | How many times the texture spans the face. |
 
-A missing or unreadable texture gives no size, texels or repeats, and a brush that is not a closed solid gives no repeats.
+A missing or unreadable texture gives no size, texels or repeats, and a brush that is not a closed solid gives no repeats. A number too large to print, such as a scale past the largest a map's float holds, reads `null`.
 
 **Linked groups.** A face edit inside a linked instance lands in every instance, turned and mirrored ones included, carried by texture lock as TrenchBroom's sync leaves it: the `fit` above on the cap in `group#212` also fits its copy in `group#300`, which `show` then reads. A copy whose alignment differed takes the carried face whole, and the report notes it. A link whose instances are no longer copies of each other refuses, naming it. A selected face in another instance of the `face copy` source's link stands for its copy in the source's instance, as in TrenchBroom.
 

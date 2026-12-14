@@ -352,11 +352,12 @@ fn face_set_rotation_writes_what_trenchbroom_test_valve_rotation_asserts() {
     }
 }
 
-/// Face verbs 20 (research FS-1): a typed scale of 0, or a `*=` factor of 0
-/// on it, and a fit count of 0, are bad arguments. A scale the map holds at
-/// 0 reads as 1, as TrenchBroom draws it (`safeScaleAxis`): `show` reports
+/// Face verbs 20 (research FS-1): a typed scale within 0.001 of 0 (the
+/// range TrenchBroom's `safeScale` draws as 1), a `*=` factor of 0 on it,
+/// and a fit count of 0, are bad arguments. A scale the map holds there
+/// reads as 1, as TrenchBroom draws it (`safeScaleAxis`): `show` reports
 /// scale 1 and its texel numbers, and a relative op reads 1; an edit that
-/// leaves a scale of 0 refuses.
+/// leaves a scale there refuses, exit 1, naming the face.
 #[test]
 fn zero_scale_arguments_and_held_zero() {
     let bench = Bench::new(&one_box());
@@ -366,38 +367,141 @@ fn zero_scale_arguments_and_held_zero() {
         "scale*=0",
         "scale*=0,1",
         "scale=-0",
+        "scale=0.0005",
+        "scale=2,0.000999",
+        "scale=-0.0009,2",
     ] {
         let output = bad_argument(&bench, "set", &[TOP, typed]);
-        assert!(output.stderr.contains("a scale of 0"), "{}", output.stderr);
+        assert!(
+            output.stderr.contains("a scale within 0.001 of 0"),
+            "{typed}: {}",
+            output.stderr
+        );
     }
+    // Just outside the range draws as written: TrenchBroom compares the
+    // `f32` scale widened to `f64`, and `0.001` as an `f32` lies above it.
+    ok(&bench.run_face("set", &[TOP, "scale=0.001"]));
+    let bench = Bench::new(&one_box());
     let output = bad_argument(&bench, "align", &[TOP, "fit", "0,1"]);
     assert!(output.stderr.contains("above 0"), "{}", output.stderr);
 
-    let held_zero = one_box().replace(
-        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
-        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 0 0",
-    );
-    let (_root, bench) = in_mod(&held_zero, &["wall"]);
-    let shown = bench.run("show", &[TOP, "--json"]);
-    ok(&shown);
-    let numbers = &json(&shown)["objects"][0]["alignment"];
-    for field in ["scale", "texels_per_unit", "repeats"] {
-        assert_eq!(numbers[field], serde_json::json!([1, 1]), "{numbers}");
+    for held in ["0 0", "0.0005 -0.0009"] {
+        let held_zero = one_box().replace(
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+            &format!("wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 {held}"),
+        );
+        let (_root, bench) = in_mod(&held_zero, &["wall"]);
+        let shown = bench.run("show", &[TOP, "--json"]);
+        ok(&shown);
+        let numbers = &json(&shown)["objects"][0]["alignment"];
+        for field in ["scale", "texels_per_unit", "repeats"] {
+            assert_eq!(
+                numbers[field],
+                serde_json::json!([1, 1]),
+                "{held}: {numbers}"
+            );
+        }
+        ok(&bench.run_face("set", &[TOP, "scale*=2"]));
+        let (top, _) = face_facing(&parse(&bench.text()), DVec3::Z);
+        assert_eq!(alignment(&top).attributes.scale, [2.0, 2.0], "{held}");
     }
-    ok(&bench.run_face("set", &[TOP, "scale*=2"]));
-    let (top, _) = face_facing(&parse(&bench.text()), DVec3::Z);
-    assert_eq!(alignment(&top).attributes.scale, [2.0, 2.0]);
 
+    for computed in ["scale+=-1,0", "scale*=0.0005", "scale+=-0.9995"] {
+        let bench = Bench::new(&one_box());
+        let before = bench.text();
+        let output = bench.run_face("set", &[TOP, computed]);
+        assert_eq!(output.code, 1, "{computed}: {output:?}");
+        assert!(
+            output.stderr.contains(TOP) && output.stderr.contains("within 0.001 of 0"),
+            "{computed}: {}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before);
+    }
+}
+
+/// An edit whose result no map can hold refuses, exit 1, naming the face
+/// and the field, and writes nothing: an offset or scale past the largest
+/// `f32`, and axes that are not numbers (a rotation turns a Valve 220
+/// face's axes about their normal, and zero axes have none).
+#[test]
+fn face_set_refuses_a_number_no_map_can_hold() {
+    let zero_axes = one_box().replace(
+        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+        "wall [ 0 0 0 0 ] [ 0 0 0 0 ] 0 1 1",
+    );
+    for (text, fields, says) in [
+        (
+            one_box(),
+            &["offset=3e38", "offset+=3e38"][..],
+            "inf for its u offset",
+        ),
+        (
+            one_box(),
+            &["scale=3e38", "scale*=2"],
+            "inf for its u scale",
+        ),
+        (zero_axes, &["rotation=90"], "nan for its u axis"),
+    ] {
+        let bench = Bench::new(&text);
+        let before = bench.text();
+        let mut args = vec![TOP];
+        args.extend(fields);
+        let output = bench.run_face("set", &args);
+        assert_eq!(output.code, 1, "{fields:?}: {output:?}");
+        assert!(
+            output
+                .stderr
+                .contains(&format!("'{TOP}': the edit would write {says}")),
+            "{fields:?}: {}",
+            output.stderr
+        );
+        assert!(
+            !output.stderr.contains("internal error"),
+            "{}",
+            output.stderr
+        );
+        assert_eq!(bench.text(), before, "{fields:?} wrote");
+    }
+}
+
+/// A rotation so far below 0 that TrenchBroom's `normalize_degrees` never
+/// brings it into `[0, 360)` (the editor would not return): typed, it is a
+/// bad argument; reached by `+=`, the face refuses, exit 1. A face that
+/// holds one keeps it under an edit that does not set the rotation, and
+/// takes a new one from `rotation=`.
+#[test]
+fn face_set_refuses_a_rotation_trenchbroom_never_turns() {
     let bench = Bench::new(&one_box());
+    let output = bad_argument(&bench, "set", &[TOP, "rotation=-1e10"]);
+    assert!(
+        output.stderr.contains("never brings it into [0, 360)"),
+        "{}",
+        output.stderr
+    );
     let before = bench.text();
-    let output = bench.run_face("set", &[TOP, "scale+=-1,0"]);
+    let output = bench.run_face("set", &[TOP, "rotation+=-1e10"]);
     assert_eq!(output.code, 1, "{output:?}");
     assert!(
-        output.stderr.contains("leaves a scale of 0"),
+        output.stderr.contains(&format!(
+            "'{TOP}': after the edit, its rotation -10000000000"
+        )),
         "{}",
         output.stderr
     );
     assert_eq!(bench.text(), before);
+
+    let held = one_box().replace(
+        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] -1e10 1 1",
+    );
+    let bench = Bench::new(&held);
+    ok(&bench.run_face("set", &[TOP, "scale=2"]));
+    let (top, _) = face_facing(&parse(&bench.text()), DVec3::Z);
+    assert_eq!(alignment(&top).attributes.rotation, -1e10);
+    ok(&bench.run_face("set", &[TOP, "rotation=30"]));
+    let (top, _) = face_facing(&parse(&bench.text()), DVec3::Z);
+    assert_eq!(alignment(&top).attributes.rotation, 30.0);
 }
 
 /// Field words `face set` cannot read are bad arguments, and so is a run

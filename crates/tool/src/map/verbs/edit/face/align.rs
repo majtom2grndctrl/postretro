@@ -22,6 +22,7 @@ use crate::map::query::diff::textures::{Lookup, Size, TextureSizes};
 use crate::map::verbs::args::Args;
 use crate::map::verbs::edit::Seams;
 use crate::map::verbs::{Refusal, usage};
+use crate::map::{style, vm};
 
 /// What `face align` does to each face.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -113,6 +114,9 @@ fn reset(opening: &Opening, read: &Face) -> Result<Face, String> {
     if Alignment::read(&read.surface).is_none() {
         return Err(unreadable_fields());
     }
+    if read.surface.states_axes() && vm::Plane::from_points(&read.points).is_none() {
+        return Err("its points lie on one line, so it has no plane to take axes from".to_string());
+    }
     let texture = &read.surface.texture;
     let dialect = if read.surface.states_axes() {
         Dialect::Valve
@@ -194,9 +198,10 @@ fn polygons(document: &Document, selected: &[HeldFace]) -> HashMap<usize, Vec<DV
 }
 
 /// `read` scaled so a texture of `size` repeats `counts` times across
-/// `polygon`: along each texture axis, normalised, the polygon's extent
-/// over the texture's size times the count, with the sign of the scale
-/// held (read as drawn).
+/// `polygon`: along each texture axis as TrenchBroom projects it
+/// ([`uv::extents`]), the polygon's extent over the texture's size times
+/// the count, with the sign of the scale held (read as drawn). A scale that
+/// TrenchBroom would draw as 1 refuses ([`uv::draws_as_one`]).
 fn fit(
     read: &Face,
     polygon: Option<&Vec<DVec3>>,
@@ -207,15 +212,21 @@ fn fit(
     let polygon = polygon.ok_or("its brush is not a closed solid, so the face has no extent")?;
     let extents = uv::extents(read, polygon).ok_or("its plane cannot be read")?;
     for (axis, extent) in extents.into_iter().enumerate() {
-        if extent <= 0.0 {
+        let name = ["u", "v"][axis];
+        if extent.is_nan() || extent <= 0.0 {
             return Err(format!(
-                "the face has no extent along the texture's {} axis",
-                ["u", "v"][axis]
+                "the face has no extent along the texture's {name} axis"
             ));
         }
         let held = uv::drawn_scale(alignment.attributes.scale[axis]);
         let repeat = f64::from(size[axis]) * f64::from(counts[axis]);
         let scale = (extent / repeat) as f32;
+        if uv::draws_as_one(scale) {
+            return Err(format!(
+                "the fit needs {name} scale {}, within 0.001 of 0, which TrenchBroom draws as 1",
+                style::number(uv::from_f32(scale))
+            ));
+        }
         alignment.attributes.scale[axis] = if held < 0.0 { -scale } else { scale };
     }
     Ok(uv::realigned(read, &alignment))

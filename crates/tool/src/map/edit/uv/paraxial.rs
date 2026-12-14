@@ -113,11 +113,11 @@ pub(super) fn transform(
         signed_angle(base_v, unit_v)
     };
     // TrenchBroom: "for some reason, when the texture plane normal is the Y
-    // axis, we must rotate clockwise".
-    if (new_index / 2) * 6 == 12 {
+    // axis, we must rotate clockwise": the ±y entries of the base axes.
+    if new_index / 2 == 2 {
         radians = -radians;
     }
-    let rotation = vm::correct(vm::normalize_degrees32(vm::to_degrees32(radians)), 4);
+    let rotation = vm::correct(vm::normalize_degrees(vm::to_degrees32(radians)), 4);
     let new = Paraxial::new(new_normal, rotation);
 
     let mut new_scale = [

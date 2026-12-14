@@ -5,7 +5,8 @@
 //! `[0, 360)` as TrenchBroom's does, and on a Valve 220 face turns the axes
 //! from the old field to the new (`ParallelUVCoordSystem::setRotation`); on
 //! a Standard face it sets the field. A scale the map holds within 0.001 of
-//! zero reads as 1 where a relative op reads it, as TrenchBroom draws it.
+//! zero reads as 1 where a relative op reads it, as TrenchBroom draws it,
+//! and the edit never writes one there.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -20,7 +21,7 @@ use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::edit::Seams;
 use crate::map::verbs::{Refusal, usage};
-use crate::map::vm;
+use crate::map::{style, vm};
 
 pub(super) fn set(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let (path, rest) = path_and_rest(args, "set")?;
@@ -70,8 +71,10 @@ struct FieldEdit {
 
 impl FieldEdit {
     /// `offset` and `scale` take one number for both axes, or `u,v`;
-    /// `rotation` takes one. A typed scale of zero, or a `*=` factor of zero
-    /// on it, is a bad argument: TrenchBroom draws a scale of 0 as 1.
+    /// `rotation` takes one. A typed scale within 0.001 of 0, or a `*=`
+    /// factor of 0 on it, is a bad argument: TrenchBroom draws such a scale
+    /// as 1 (`safeScale`). So is a typed rotation TrenchBroom never brings
+    /// into `[0, 360)` ([`uv::unturnable`]).
     fn parse(typed: &Assignment) -> Result<Self, Refusal> {
         let words = typed.typed();
         let bad = |reason: &str| usage(format!("face set: `{words}`: {reason}"));
@@ -98,10 +101,21 @@ impl FieldEdit {
             (_, &[u, v]) => [u, v],
             _ => return Err(bad("takes one number for both axes, or u,v")),
         };
-        if field == Field::Scale && typed.op != Op::Add && values.contains(&0.0) {
+        let near_zero = match typed.op {
+            Op::Set => values.iter().any(|&value| uv::draws_as_one(value)),
+            Op::Scale => values.contains(&0.0),
+            Op::Add => false,
+        };
+        if field == Field::Scale && near_zero {
             return Err(bad(
-                "a scale of 0 draws as 1 in TrenchBroom; give a scale other than 0",
+                "a scale within 0.001 of 0 draws as 1 in TrenchBroom; give one further from 0",
             ));
+        }
+        if field == Field::Rotation
+            && typed.op == Op::Set
+            && let Some(reason) = uv::unturnable(values[0])
+        {
+            return Err(bad(&reason));
         }
         Ok(Self {
             field,
@@ -133,7 +147,11 @@ fn edited(read: &Face, edits: &[FieldEdit]) -> Result<Face, String> {
             Field::Scale => attributes.scale = edit.apply(attributes.scale.map(uv::drawn_scale)),
             Field::Rotation => {
                 let old = attributes.rotation;
-                let new = vm::normalize_degrees32(edit.apply([old, 0.0])[0]);
+                let turned = edit.apply([old, 0.0])[0];
+                if let Some(reason) = uv::unturnable(turned) {
+                    return Err(format!("after the edit, its {reason}"));
+                }
+                let new = vm::normalize_degrees(turned);
                 if let Some(axes) = &mut alignment.axes {
                     *axes = parallel::set_rotation(*axes, old, new);
                 }
@@ -142,8 +160,17 @@ fn edited(read: &Face, edits: &[FieldEdit]) -> Result<Face, String> {
         }
     }
     let scaled = edits.iter().any(|edit| edit.field == Field::Scale);
-    if scaled && alignment.attributes.scale.contains(&0.0) {
-        return Err("the edit leaves a scale of 0, which TrenchBroom draws as 1".to_string());
+    if let Some(&scale) = alignment
+        .attributes
+        .scale
+        .iter()
+        .find(|&&scale| uv::draws_as_one(scale))
+        && scaled
+    {
+        return Err(format!(
+            "the edit leaves scale {}, within 0.001 of 0, which TrenchBroom draws as 1",
+            style::number(uv::from_f32(scale))
+        ));
     }
     Ok(uv::realigned(read, &alignment))
 }

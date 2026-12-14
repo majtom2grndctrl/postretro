@@ -14,7 +14,7 @@ use super::linked::Links;
 use super::{Opening, Seams, entity_node, light, refs, refused, select};
 use crate::map::document::{Document, NodeId};
 use crate::map::edit::lock::Locks;
-use crate::map::edit::{Transaction, report};
+use crate::map::edit::{Transaction, report, uv};
 use crate::map::editor;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
@@ -23,6 +23,7 @@ use crate::map::meta::{NAME_KEY, NOTE_CLASS, REGION_CLASS};
 use crate::map::output::{Failure, Output};
 use crate::map::query::diff::report::{Entry, Sizes};
 use crate::map::query::diff::textures::TextureSizes;
+use crate::map::style;
 use crate::map::verbs::Refusal;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::json::{Fields, Json};
@@ -154,6 +155,7 @@ impl<'a> Session<'a> {
             self.resolve_note(&typed)?;
         }
         self.region_names();
+        self.unwritable_faces();
         if self.problems.is_empty() {
             refs::guard(
                 &mut self.run,
@@ -173,6 +175,75 @@ impl<'a> Session<'a> {
             return Err(refused(&self.opening.input, &self.problems));
         }
         self.conclude(seams)
+    }
+
+    /// Refuse each face the run would write holding a number that is not
+    /// finite, named as read: no map can hold `inf` or `nan`, and
+    /// TrenchBroom could not read it back. Every face edit, carry, copy,
+    /// move and cut reaches the save through here. A line as read is finite
+    /// (the parser refuses others) and a line that keeps its text prints
+    /// it, so only lines whose text the run dropped are read.
+    fn unwritable_faces(&mut self) {
+        let mut found = Vec::new();
+        for brush in self
+            .run
+            .doc
+            .entities
+            .iter()
+            .flat_map(|entity| &entity.brushes)
+        {
+            for (line, face) in brush.faces.iter().enumerate() {
+                if face.source.text.is_some() {
+                    continue;
+                }
+                let fault = if face.points.iter().any(|point| !point.is_finite()) {
+                    Some(None)
+                } else {
+                    uv::non_finite(&face.surface).map(Some)
+                };
+                if let Some(fault) = fault {
+                    found.push((brush.id, line, face.surface.texture.clone(), fault));
+                }
+            }
+        }
+        for (id, line, texture, fault) in found {
+            let view = &self.index.view;
+            let as_read = (0..view.brushes.len()).find(|&brush| {
+                let (entity, held) = view.brushes[brush].source;
+                view.document.entities[entity].brushes[held].id == id
+            });
+            let read = as_read.and_then(|brush| {
+                let (entity, held) = view.brushes[brush].source;
+                view.document.entities[entity].brushes[held].faces.get(line)
+            });
+            let named = match as_read {
+                Some(brush) if read.is_some() => {
+                    self.describe(ObjectId::Face(view.brushes[brush].faces.start + line))
+                }
+                Some(brush) => format!(
+                    "face line {line} of {}",
+                    self.describe(ObjectId::Brush(brush))
+                ),
+                None => format!("a face of `{texture}` the run makes"),
+            };
+            let held_rotation = read
+                .and_then(|face| uv::Alignment::read(&face.surface))
+                .and_then(|alignment| uv::unturnable(alignment.attributes.rotation));
+            let problem = match (fault, held_rotation) {
+                (None, _) => format!(
+                    "{named}: the edit would move its points past the largest number a map can \
+                     hold"
+                ),
+                (Some(("rotation", _)), Some(reason)) => {
+                    format!("{named}: its {reason}; set one with face set rotation=<angle> first")
+                }
+                (Some((field, value)), _) => format!(
+                    "{named}: the edit would write {} for its {field}, which no map can hold",
+                    style::number(value)
+                ),
+            };
+            self.problems.push(problem);
+        }
     }
 
     /// `--resolve <note>`: one `map_note`, removed in the same write. A

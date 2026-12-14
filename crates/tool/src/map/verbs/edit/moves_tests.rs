@@ -640,3 +640,40 @@ fn diff_absorbs_the_valve_rotation_turn_of_each_locked_move() {
     assert_eq!(keys, ["kind", "moved", "new", "old"], "{report}");
     assert_eq!(entry["new"], "brush[16,8,0..80,72,64]");
 }
+
+/// A Valve 220 face holding a rotation so far below 0 that TrenchBroom's
+/// `normalize_degrees` never brings it into `[0, 360)`, so the editor's
+/// texture lock would never return: `move` refuses, exit 1, naming the
+/// face and how to clear it, and `diff` reading the face across a move
+/// ends, reporting the brush moved.
+#[test]
+fn a_rotation_trenchbroom_never_turns_refuses_a_move_and_diff_ends() {
+    let at = |min: [f64; 3], max: [f64; 3]| {
+        map(&[worldspawn(&[cuboid(min, max, ["wall"; 6])])]).replace(
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] -1e10 1 1",
+        )
+    };
+    let before = at([0.0; 3], [64.0; 3]);
+    assert!(before.contains("-1e10"), "{before}");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        &["brush[0,0,0..64,64,64]", "16,0,0"],
+        &[
+            "'brush[0,0,0..64,64,64]:+z': its rotation -10000000000 lies so far below 0 that \
+             TrenchBroom never brings it into [0, 360)",
+            "face set rotation=<angle>",
+        ],
+    );
+
+    let root = tempfile::tempdir().expect("a temp dir");
+    let old = root.path().join("old.map");
+    let new = root.path().join("new.map");
+    std::fs::write(&old, &before).expect("the map writes");
+    std::fs::write(&new, at([16.0, 0.0, 0.0], [80.0, 64.0, 64.0])).expect("the map writes");
+    let report = diff(&old, &new);
+    let changed = report["changed"].as_array().expect("changed");
+    assert_eq!(changed.len(), 1, "{report}");
+    assert_eq!(changed[0]["new"], "brush[16,0,0..80,64,64]", "{report}");
+}

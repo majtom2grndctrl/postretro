@@ -181,7 +181,7 @@ pub(crate) fn turned_rotation(
     transform: &Mat4,
 ) -> f32 {
     let delta = rotation_angle(axes, old_normal, transform);
-    vm::correct(vm::normalize_degrees32(rotation + delta), 4)
+    vm::correct(vm::normalize_degrees(rotation + delta), 4)
 }
 
 /// `transform` with alignment lock on: the face whose old boundary normal

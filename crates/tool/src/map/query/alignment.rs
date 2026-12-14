@@ -18,12 +18,16 @@ use crate::map::verbs::json::{Fields, Json};
 ///   excludes), or `unreadable` (a PNG whose size cannot be read);
 /// - `png`: the file found, `null` when missing;
 /// - `size`: width and height in texels, `null` unless found;
-/// - `scale`: per axis as drawn, a held 0 read as 1;
-/// - `texels_per_unit`: per axis, `null` unless found;
+/// - `scale`: per axis as drawn, one held within 0.001 of 0 read as 1;
+/// - `texels_per_unit`: per axis, along the texture axis as TrenchBroom
+///   projects it (a Valve 220 axis of length 2 draws twice the texels),
+///   `null` unless found;
 /// - `repeats`: per axis across the face, `null` unless found, or for a
 ///   face whose brush is not a closed solid.
 ///
-/// `Null` for a face whose alignment fields are not all numbers.
+/// A number that is not finite prints `null`, so the JSON stays JSON: a
+/// held scale past the largest `f32`, or what follows from it. `Null` for
+/// a face whose alignment fields are not all numbers.
 pub(crate) fn alignment(index: &Index<'_>, face: usize, sizes: &TextureSizes) -> Json {
     let view = &index.view;
     let held = &view.faces[face];
@@ -46,14 +50,29 @@ pub(crate) fn alignment(index: &Index<'_>, face: usize, sizes: &TextureSizes) ->
         .as_ref()
         .and_then(|hull| hull.faces.iter().find(|face| face.line == held.line))
         .map(|face| face.polygon.as_slice());
-    // One texel spans |scale| map units along its axis.
-    let units_per_texel = scale.map(|scale| f64::from(scale).abs());
-    let texels_per_unit = size.map(|_| units_per_texel.map(|units| 1.0 / units));
+    // A texture coordinate is the point along the axis over the scale, so
+    // one map unit along the axis's direction spans |axis| / |scale|
+    // texels.
+    let lengths = uv::texture_axes(line).map(|axes| axes.map(|axis| axis.length()));
+    let texels_per_unit = size
+        .and(lengths)
+        .map(|lengths| [0, 1].map(|axis| lengths[axis] / f64::from(scale[axis]).abs()));
     let repeats = size.and_then(|size| {
         let extents = uv::extents(line, polygon?)?;
-        Some([0, 1].map(|axis| extents[axis] / (units_per_texel[axis] * f64::from(size[axis]))))
+        Some(
+            [0, 1]
+                .map(|axis| extents[axis] / (f64::from(scale[axis]).abs() * f64::from(size[axis]))),
+        )
     });
-    let measures = |values: [f64; 2]| Json::Array(values.map(Json::measure).to_vec());
+    let finite = |value: f64, json: fn(f64) -> Json| {
+        if value.is_finite() {
+            json(value)
+        } else {
+            Json::Null
+        }
+    };
+    let measures =
+        |values: [f64; 2]| Json::Array(values.map(|value| finite(value, Json::measure)).to_vec());
     Fields::new()
         .with("texture", status)
         .with("png", png.map(|png| png.display().to_string()))
@@ -67,7 +86,9 @@ pub(crate) fn alignment(index: &Index<'_>, face: usize, sizes: &TextureSizes) ->
             "scale",
             Json::Array(
                 scale
-                    .map(|scale| Json::Number(style::number(from_f32(scale))))
+                    .map(|scale| {
+                        finite(from_f32(scale), |value| Json::Number(style::number(value)))
+                    })
                     .to_vec(),
             ),
         )

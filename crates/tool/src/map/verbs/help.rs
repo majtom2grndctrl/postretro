@@ -244,10 +244,12 @@ fn edit_verb(name: &str) -> Option<String> {
              turns the texture axes about the texture's normal, from the rotation\n\
              the face holds to the new one, so the texture turns with it, as\n\
              TrenchBroom's rotate does; rotation=<held> turns nothing. On a Standard\n\
-             face it sets the field. A scale of 0, typed or as a *= factor, is a bad\n\
-             argument (exit 2): TrenchBroom draws it as 1. A scale the map holds at 0\n\
-             reads as 1 where += or *= reads it; an edit that leaves a scale of 0\n\
-             refuses.",
+             face it sets the field. A typed scale within 0.001 of 0, or a *= factor\n\
+             of 0, is a bad argument (exit 2): TrenchBroom draws such a scale as 1.\n\
+             A scale the map holds there reads as 1 where += or *= reads it; an edit\n\
+             that leaves one there refuses (exit 1). So does a rotation so far below\n\
+             0 that TrenchBroom never brings it into [0, 360); typed, it is a bad\n\
+             argument.",
             "",
         ),
         "face align" => (
@@ -268,7 +270,8 @@ fn edit_verb(name: &str) -> Option<String> {
              copy takes the fitted face carried into its frame, offsets included. It\n\
              sizes a texture as diff does, from textures/ in the map's content root;\n\
              a texture not found there, or whose PNG cannot be read, refuses, naming\n\
-             it or the file. A count of 0 or below is a bad argument (exit 2).",
+             it or the file. A count of 0 or below is a bad argument (exit 2); a fit\n\
+             that needs a scale within 0.001 of 0 refuses (exit 1).",
             "",
         ),
         "face copy" => (

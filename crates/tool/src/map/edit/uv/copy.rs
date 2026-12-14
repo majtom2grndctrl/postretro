@@ -34,14 +34,15 @@ use crate::map::vm;
 /// text ([`realigned`]); trailing fields stay the target's.
 ///
 /// `Err` names why the copy cannot be read or written: a field that is not
-/// a number, a face with no plane, or faces of different formats.
+/// a number, a source rotation TrenchBroom never brings into `[0, 360)`, a
+/// face with no plane, or faces of different formats.
 pub(crate) fn copied(
     source: &Face,
     target: &Face,
     centre: DVec3,
     size: Size,
     style: WrapStyle,
-) -> Result<Copied, &'static str> {
+) -> Result<Copied, String> {
     let unreadable = "its alignment fields, or the source's, are not all numbers";
     let from = Alignment::read(&source.surface).ok_or(unreadable)?;
     let onto = Alignment::read(&target.surface).ok_or(unreadable)?;
@@ -50,7 +51,10 @@ pub(crate) fn copied(
     // own axes by the rotation's change, but the snapshot below replaces
     // them.
     let mut attributes = from.attributes;
-    attributes.rotation = vm::normalize_degrees32(attributes.rotation);
+    if let Some(reason) = super::unturnable(attributes.rotation) {
+        return Err(format!("the source face's {reason}"));
+    }
+    attributes.rotation = vm::normalize_degrees(attributes.rotation);
     let mut wrapped = false;
     let axes = match (from.axes, onto.axes) {
         (Some(snapshot), Some(_)) => {
@@ -73,7 +77,8 @@ pub(crate) fn copied(
         (None, None) => None,
         _ => {
             return Err(
-                "it and the source face are in different map formats, Valve 220 and Standard",
+                "it and the source face are in different map formats, Valve 220 and Standard"
+                    .to_string(),
             );
         }
     };
@@ -103,7 +108,10 @@ pub(crate) struct Copied {
 /// `correct(modOffset(offset + desired − current), 4)`, wrapped by `size`.
 /// Parallel planes have no seam and keep the offsets. Returns the axes, and
 /// whether the offsets moved.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors copyUVCoordSystemFromFace's inputs"
+)]
 pub(super) fn copy_uv_coord_system(
     snapshot: [DVec3; 2],
     source_attributes: &Attributes,

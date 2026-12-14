@@ -5,8 +5,8 @@
 
 use glam::DVec3;
 
-use super::translate;
 use super::{Post, Transaction};
+use super::{translate, uv};
 use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
 use crate::map::query::diff::textures::Size;
 
@@ -161,13 +161,21 @@ impl Transaction<'_> {
             let mut moved = self.doc.entities[entity].brushes[held].clone();
             translate::translate_brush(&mut moved, delta, size);
             // Texture coordinates are `f32`, so a far move can overflow
-            // them before the points overflow `f64`.
+            // them before the points overflow `f64`. A rotation that is not
+            // a number is the face's, not the move's (one TrenchBroom never
+            // turns into `[0, 360)`): the run's last check names the face.
             let finite = moved.faces.iter().all(|face| {
+                let rotation = uv::rotation_field(&face.surface);
                 face.points.iter().all(|point| point.is_finite())
-                    && face.surface.fields.iter().all(|field| match field {
-                        SurfaceField::Number(value) => value.is_finite(),
-                        SurfaceField::Word(_) => true,
-                    })
+                    && face
+                        .surface
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .all(|(at, field)| match field {
+                            SurfaceField::Number(value) => at == rotation || value.is_finite(),
+                            SurfaceField::Word(_) => true,
+                        })
             });
             if !finite {
                 return Err(format!("the brush {PAST_LIMIT}"));

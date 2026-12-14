@@ -81,13 +81,66 @@ fn mod_offset(offset: f32, size: f32) -> f32 {
 }
 
 /// A scale as TrenchBroom draws it (`safeScale`): one within 0.001 of zero
-/// reads as 1.
+/// ([`draws_as_one`]) reads as 1.
 pub(crate) fn drawn_scale(scale: f32) -> f32 {
-    if f64::from(scale).abs() <= 0.001 {
-        1.0
+    if draws_as_one(scale) { 1.0 } else { scale }
+}
+
+/// Whether TrenchBroom draws `scale` as 1 (`safeScale`): it lies within
+/// 0.001 of zero (`vm::constants::almost_zero`).
+pub(crate) fn draws_as_one(scale: f32) -> bool {
+    f64::from(scale).abs() <= vm::ALMOST_ZERO
+}
+
+/// Why an edit cannot turn a face holding rotation field `rotation`: one so
+/// far below 0 that TrenchBroom's `normalize_degrees` never brings it into
+/// `[0, 360)` ([`vm::normalize_degrees`]), so the editor would never
+/// return. `None` for any other rotation.
+pub(crate) fn unturnable(rotation: f32) -> Option<String> {
+    vm::normalize_degrees(rotation).is_nan().then(|| {
+        format!(
+            "rotation {} lies so far below 0 that TrenchBroom never brings it into [0, 360)",
+            crate::map::style::number(from_f32(rotation))
+        )
+    })
+}
+
+/// The first number on `surface`'s line that is not finite, by the name of
+/// its field, with its value; `None` when every number is finite. No map
+/// can hold one, and TrenchBroom could not read it back.
+pub(crate) fn non_finite(surface: &Surface) -> Option<(&'static str, f64)> {
+    let (at, value) = surface
+        .fields
+        .iter()
+        .enumerate()
+        .find_map(|(at, field)| match field {
+            SurfaceField::Number(value) if !value.is_finite() => Some((at, *value)),
+            _ => None,
+        })?;
+    let rotation = rotation_field(surface);
+    let name = if at == rotation {
+        "rotation"
+    } else if at == rotation + 1 {
+        "u scale"
+    } else if at == rotation + 2 {
+        "v scale"
+    } else if !surface.states_axes() {
+        ["u offset", "v offset"]
+            .get(at)
+            .copied()
+            .unwrap_or("trailing field")
+    } else if at == VALVE_U + 3 {
+        "u offset"
+    } else if at == VALVE_V + 3 {
+        "v offset"
+    } else if (VALVE_U..VALVE_U + 3).contains(&at) {
+        "u axis"
+    } else if (VALVE_V..VALVE_V + 3).contains(&at) {
+        "v axis"
     } else {
-        scale
-    }
+        "trailing field"
+    };
+    Some((name, value))
 }
 
 /// `computeUVCoords`: `point` along each axis divided by its scale as drawn
@@ -246,14 +299,15 @@ pub(crate) fn realigned(face: &Face, alignment: &Alignment) -> Face {
     edited
 }
 
-/// The axes a face's texture lies along, unit length as TrenchBroom
-/// projects them: a Valve 220 face's own, normalised; a Standard face's
-/// base pair for its normal, turned by its rotation. `None` for a face with
-/// no plane or a field that is not a number.
+/// The axes a face's texture lies along, as TrenchBroom projects them
+/// (`UVCoordSystem::computeUVCoords`): a Valve 220 face's own, as stated,
+/// so an axis of length 2 draws the texture twice as often; a Standard
+/// face's base pair for its normal, turned by its rotation, unit length.
+/// `None` for a face with no plane or a field that is not a number.
 pub(crate) fn texture_axes(face: &Face) -> Option<[DVec3; 2]> {
     let alignment = Alignment::read(&face.surface)?;
     match alignment.axes {
-        Some(axes) => Some(axes.map(vm::normalize)),
+        Some(axes) => Some(axes),
         None => {
             let plane = vm::Plane::from_points(&face.points)?;
             Some(paraxial::Paraxial::new(plane.normal, alignment.attributes.rotation).axes)
@@ -262,11 +316,11 @@ pub(crate) fn texture_axes(face: &Face) -> Option<[DVec3; 2]> {
 }
 
 /// How far `polygon`, the face's polygon, reaches along each of the face's
-/// texture axes ([`texture_axes`]), in map units: the greatest projection
-/// of a vertex less the least. Over a scale as drawn it is the texels the
-/// face spans on that axis, so `face align fit` sets a scale from it and
-/// `show` reads repeats from it. `None` as for [`texture_axes`], and for an
-/// empty polygon.
+/// texture axes ([`texture_axes`]): the greatest projection of a vertex
+/// less the least, in map units times the axis's length. Over a scale as
+/// drawn it is the texels the face spans on that axis, so `face align fit`
+/// sets a scale from it and `show` reads repeats from it. `None` as for
+/// [`texture_axes`], and for an empty polygon.
 pub(crate) fn extents(face: &Face, polygon: &[DVec3]) -> Option<[f64; 2]> {
     if polygon.is_empty() {
         return None;

@@ -24,16 +24,6 @@ use crate::map::merge::linked::Motion;
 use crate::map::query::diff::textures::Size;
 use crate::map::vm;
 
-/// `vm::normalize_degrees`: into `[0, 360)`.
-pub(crate) fn normalize_degrees(degrees: f64) -> f64 {
-    let wrapped = degrees % 360.0;
-    if wrapped < 0.0 {
-        wrapped + 360.0
-    } else {
-        wrapped
-    }
-}
-
 /// The rotation field a Valve 220 face writes after a translation with
 /// texture lock: `rotation` turned by the angle from `u` to `v` about the
 /// face's `normal`.

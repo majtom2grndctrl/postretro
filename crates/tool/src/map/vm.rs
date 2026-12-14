@@ -77,13 +77,27 @@ pub(crate) trait Scalar:
     + std::ops::Sub<Output = Self>
     + std::ops::Mul<Output = Self>
     + std::ops::Div<Output = Self>
+    + std::ops::Rem<Output = Self>
 {
     const ZERO: Self;
     const ONE: Self;
     const HALF: Self;
     const CORRECT_EPSILON: Self;
+    const NAN: Self;
+    /// The magnitude from which a step of 360 may round: below it 360 is a
+    /// whole number of the value's units in the last place (each at most
+    /// 8), so `angle + 360` is exact while `angle` is below `-360`.
+    const TURNS_EXACT_BELOW: Self;
 
     fn trunc(self) -> Self;
+
+    fn is_finite(self) -> bool;
+
+    /// A whole-numbered value as an integer, exactly.
+    fn to_i128(self) -> i128;
+
+    /// A whole number the type holds exactly.
+    fn from_i128(value: i128) -> Self;
 
     fn abs(self) -> Self {
         if self < Self::ZERO {
@@ -136,6 +150,20 @@ impl Scalar for f64 {
     const ONE: Self = 1.0;
     const HALF: Self = 0.5;
     const CORRECT_EPSILON: Self = CORRECT_EPSILON;
+    const NAN: Self = f64::NAN;
+    const TURNS_EXACT_BELOW: Self = 72_057_594_037_927_936.0; // 2^56
+
+    fn is_finite(self) -> bool {
+        f64::is_finite(self)
+    }
+
+    fn to_i128(self) -> i128 {
+        self as i128
+    }
+
+    fn from_i128(value: i128) -> Self {
+        value as f64
+    }
 
     fn power_of_two(decimals: u32) -> Self {
         (1u32 << decimals) as f64
@@ -155,6 +183,20 @@ impl Scalar for f32 {
     const ONE: Self = 1.0;
     const HALF: Self = 0.5;
     const CORRECT_EPSILON: Self = CORRECT_EPSILON as f32;
+    const NAN: Self = f32::NAN;
+    const TURNS_EXACT_BELOW: Self = 134_217_728.0; // 2^27
+
+    fn is_finite(self) -> bool {
+        f32::is_finite(self)
+    }
+
+    fn to_i128(self) -> i128 {
+        self as i128
+    }
+
+    fn from_i128(value: i128) -> Self {
+        value as f32
+    }
 
     fn power_of_two(decimals: u32) -> Self {
         (1u32 << decimals) as f32
@@ -184,12 +226,61 @@ pub(crate) fn correct<T: Scalar>(v: T, decimals: u32) -> T {
     }
 }
 
-/// `vm::normalize_degrees` in `f32`: into `[0, 360)` by `vm::mod`.
-pub(crate) fn normalize_degrees32(mut angle: f32) -> f32 {
-    while angle < 0.0 {
-        angle += 360.0;
+/// `vm::normalize_degrees` (`scalar.h`): `angle` into `[0, 360)`, to the
+/// bit as the library's `while (angle < 0) angle += 360`, then `vm::mod`,
+/// leaves it, without taking the steps one by one. `NaN` where that loop
+/// never ends, so the editor never returns: at `-inf`, and below -2^33 in
+/// `f32` (-2^62 in `f64`), where a step of 360 rounds back to where it
+/// began. Its caller refuses a `NaN`.
+pub(crate) fn normalize_degrees<T: Scalar>(angle: T) -> T {
+    if angle < T::ZERO {
+        return match wound_up(angle) {
+            Some(wound) => wound.modulo(T::from_i128(360)),
+            None => T::NAN,
+        };
     }
-    angle.modulo(360.0)
+    angle.modulo(T::from_i128(360))
+}
+
+/// The library's `while (angle < 0) angle += 360` on a negative `angle`;
+/// `None` when it never ends.
+///
+/// From [`Scalar::TURNS_EXACT_BELOW`] up, `angle` is a whole number and a
+/// step rounds 360 to a whole number of units in the last place. Within
+/// one binary order of magnitude that rounding gives every step the same
+/// size, except at a tie, which rounds to an even last digit and then stays
+/// even; so once two steps in a row agree, every step that stays in that
+/// magnitude (its exact result does not fall below it) agrees too, and
+/// those are taken at once. Below the bound each step is exact, so the
+/// loop's last negative value is `angle % 360`, and its last step the one
+/// rounded addition.
+fn wound_up<T: Scalar>(mut angle: T) -> Option<T> {
+    let turn = T::from_i128(360);
+    if !angle.is_finite() {
+        return None;
+    }
+    while angle <= T::ZERO - T::TURNS_EXACT_BELOW {
+        let next = angle + turn;
+        if next == angle {
+            return None;
+        }
+        let magnitude = -angle.to_i128();
+        let floor = 1i128 << (127 - magnitude.leading_zeros());
+        let step = (next - angle).to_i128();
+        let steady = ((next + turn) - next).to_i128() == step;
+        angle = if steady && magnitude - 360 >= floor {
+            let steps = (magnitude - 360 - floor) / step + 1;
+            T::from_i128(steps * step - magnitude)
+        } else {
+            next
+        };
+    }
+    let rest = angle % turn;
+    Some(if rest == T::ZERO {
+        T::ZERO
+    } else {
+        rest + turn
+    })
 }
 
 pub(crate) fn to_radians64(degrees: f64) -> f64 {
@@ -421,9 +512,7 @@ impl Plane {
         let d = dot(self.distance * self.normal - point, self.normal) / cos;
         Some(point + direction * d)
     }
-}
 
-impl Plane {
     /// `plane::anchor`: the point on the plane nearest the origin.
     fn anchor(&self) -> DVec3 {
         self.normal * self.distance
@@ -457,7 +546,7 @@ impl Line {
 /// to `plane`; `None` when the line runs nearly parallel to it.
 fn intersect_line_plane(line: &Line, plane: &Plane) -> Option<f64> {
     let f = dot(line.direction, plane.normal);
-    if f == 0.0 || f.abs() <= ALMOST_ZERO {
+    if f.abs() <= ALMOST_ZERO {
         return None;
     }
     Some(dot(plane.distance * plane.normal - line.point, plane.normal) / f)
@@ -523,5 +612,77 @@ mod tests {
         // snaps to +0, never -0.
         assert!(correct(-0.0004_f64, 0).is_sign_positive());
         assert!(correct(-0.0_f32, 4).is_sign_positive());
+    }
+
+    /// `vm::normalize_degrees` as the library writes it, step by step.
+    /// Ends only where the library's loop ends.
+    fn normalize_degrees_by_steps(mut angle: f32) -> f32 {
+        while angle < 0.0 {
+            angle += 360.0;
+        }
+        angle.modulo(360.0)
+    }
+
+    /// Every angle the library's loop ends on gives its bits: whole turns,
+    /// steps that round (from 2^27 up, where 360 is no longer a whole
+    /// number of the angle's last-place units), the tie binade (2^27 to
+    /// 2^28, where a step rounds to an even last digit) and the last
+    /// binade before the loop never ends (2^32 to 2^33).
+    #[test]
+    fn normalize_degrees_gives_the_librarys_bits() {
+        let mut angles: Vec<f32> = vec![
+            0.0,
+            -0.0,
+            360.0,
+            -360.0,
+            -720.0,
+            359.5,
+            -0.25,
+            -1e-10,
+            -1e-30,
+            1e10,
+            7.5e8,
+            -1000.3,
+            -123_456.79,
+            -134_217_712.0,
+        ];
+        for exponent in 27..33 {
+            let floor = 2f32.powi(exponent);
+            let unit = floor * f32::EPSILON;
+            for multiple in [0.0, 1.0, 2.0, 3.0, 5.0, 4_095.0, 1_048_575.0] {
+                angles.push(-(floor + multiple * unit));
+            }
+            // Just under the next power of two.
+            angles.push(-(2.0 * floor - unit));
+        }
+        for angle in angles {
+            let expected = normalize_degrees_by_steps(angle);
+            assert_eq!(
+                normalize_degrees(angle).to_bits(),
+                expected.to_bits(),
+                "{angle}: {expected}"
+            );
+        }
+    }
+
+    /// Below -2^33 a step of 360 rounds back to the same `f32`, and at
+    /// `-inf` it changes nothing, so the library's loop never ends; those
+    /// read `NaN` for the caller to refuse. The `f64` twin agrees on
+    /// whole turns and ends likewise.
+    #[test]
+    fn normalize_degrees_ends_where_the_library_never_does() {
+        for angle in [-1e10_f32, -8_589_935_616.0, f32::MIN, f32::NEG_INFINITY] {
+            assert!(normalize_degrees(angle).is_nan(), "{angle}");
+        }
+        assert!(normalize_degrees(f32::NAN).is_nan());
+        // -2^33 itself still steps: the next value up lies 512 away.
+        assert!(normalize_degrees(-8_589_934_592.0_f32).is_finite());
+
+        assert_eq!(normalize_degrees(-90.0_f64), 270.0);
+        assert!(normalize_degrees(-720.0_f64).is_sign_positive());
+        assert_eq!(normalize_degrees(360.0_f64), 0.0);
+        assert!(normalize_degrees(-1e30_f64).is_nan());
+        assert!(normalize_degrees(f64::NEG_INFINITY).is_nan());
+        assert!(normalize_degrees(-1e17_f64).is_finite());
     }
 }

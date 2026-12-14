@@ -465,3 +465,24 @@ fn face_copy_into_a_turned_instance_lands_in_every_instance() {
         "{notes:?}"
     );
 }
+
+/// A source face whose rotation lies so far below 0 that TrenchBroom never
+/// brings it into `[0, 360)` (its Alt-click would not return): the copy
+/// refuses, exit 1, naming the target and the source's rotation, and
+/// writes nothing.
+#[test]
+fn face_copy_refuses_a_source_rotation_trenchbroom_never_turns() {
+    let text = floor_and_ramp().replace(" 30 0.5 2", " -1e10 0.5 2");
+    let (_root, bench) = in_mod(&text, &TEXTURES);
+    let before = bench.text();
+    let output = bench.run_face("copy", &[FLOOR_TOP, SLOPE]);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert!(
+        output.stderr.contains(&format!(
+            "'{SLOPE}': the source face's rotation -10000000000 lies so far below 0"
+        )),
+        "{}",
+        output.stderr
+    );
+    assert_eq!(bench.text(), before);
+}

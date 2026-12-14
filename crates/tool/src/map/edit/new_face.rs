@@ -261,8 +261,9 @@ impl Tally {
             let Some(scale) = uv::scale(&face.surface) else {
                 continue;
             };
-            // A held zero reads as 1, as TrenchBroom draws it.
-            let key = scale.map(|axis| if axis == 0.0 { 1.0_f32 } else { axis }.to_bits());
+            // A held scale within 0.001 of 0 reads as 1, as TrenchBroom
+            // draws it.
+            let key = scale.map(|axis| uv::drawn_scale(axis).to_bits());
             let scales = by_texture
                 .entry(face.surface.texture.to_lowercase())
                 .or_default();
@@ -348,6 +349,21 @@ mod tests {
         let outside = NewFaces::new(None).resolve(&document, "metal/b");
         assert_eq!(outside.attributes, BUILT_IN);
         assert_eq!(outside.scale, Source::BuiltIn);
+    }
+
+    /// A held scale within 0.001 of 0 counts as 1, the scale TrenchBroom
+    /// draws: with it, `1 1` leads `2 2` twelve faces to six; read as held,
+    /// the three scales would tie and no map scale would win.
+    #[test]
+    fn the_tally_counts_a_scale_drawn_as_1_as_1() {
+        let document = parse(&map(&[worldspawn(&[
+            faces_at("stone/a", "0.0005 -0.0009", 0.0),
+            faces_at("stone/a", "1 1", 64.0),
+            faces_at("stone/a", "2 2", 128.0),
+        ])]));
+        let resolved = NewFaces::new(None).resolve(&document, "stone/a");
+        assert_eq!(resolved.attributes.scale, [1.0, 1.0]);
+        assert_eq!(resolved.scale, Source::Map { faces: 12, of: 18 });
     }
 
     /// Research DA-1: the tally reads the map as read, so faces the run

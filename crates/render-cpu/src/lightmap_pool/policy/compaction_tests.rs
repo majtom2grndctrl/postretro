@@ -26,6 +26,7 @@ fn input(moves: &[BlockMove], layers: u32) -> CopyOrderInput<'_> {
         moves,
         layers,
         edge: EDGE,
+        cancel: None,
     }
 }
 

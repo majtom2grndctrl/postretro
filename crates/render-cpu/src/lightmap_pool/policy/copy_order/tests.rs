@@ -17,6 +17,7 @@ fn a_target_layer_with_nothing_in_its_way_builds_on_a_spent_budget() {
         moves: &moves,
         layers: 1,
         edge: 64,
+        cancel: None,
     };
     let mut scratch = CopyOrderScratch::default();
     let mut copies = Vec::new();
@@ -26,6 +27,7 @@ fn a_target_layer_with_nothing_in_its_way_builds_on_a_spent_budget() {
         copies: &mut copies,
         built_over: 0,
         work_left: 0,
+        cancelled: false,
     };
     order.begin(BuildOrder::TallestFirst);
     assert!(order.run(), "a build with nothing in the way cannot fail");
@@ -69,6 +71,7 @@ fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
         moves: &moves,
         layers: 2,
         edge: 8,
+        cancel: None,
     };
     let run = |work_left| {
         let mut scratch = CopyOrderScratch::default();
@@ -79,6 +82,7 @@ fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
             copies: &mut copies,
             built_over: 0,
             work_left,
+            cancelled: false,
         };
         order.begin(BuildOrder::TallestFirst);
         let placed = order.run();

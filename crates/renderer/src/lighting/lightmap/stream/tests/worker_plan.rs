@@ -269,3 +269,85 @@ fn a_hold_past_its_ceiling_is_reported_once_and_runs_on() {
     );
     stream.assert_samples_own_texels();
 }
+
+// AC 29 (P21): a growth's old generation retires; a repack request goes out
+// while it does, and its work completes during the hold. The drain that sees
+// it done releases it, the meter drops its bytes in that drain, and the
+// retiring state clears with no write to anything the worker reads (a write
+// to lent state panics). The first growth decision after the hold reads it
+// cleared: a pair past every repack grows the pool instead of waiting.
+#[test]
+fn a_retirement_completing_during_a_hold_leaves_the_meter_and_the_next_growth_reads_it() {
+    const EXTENTS: [(u32, u32); 7] = [
+        (WIDE, 768),
+        (WIDE, 512),
+        (WIDE, 1280),
+        (WIDE, 1280),
+        (WIDE, 768),
+        (WIDE, 1280),
+        (WIDE, 1280),
+    ];
+    let Some(mut stream) = Stream::new(
+        "a_retirement_completing_during_a_hold_leaves_the_meter_and_the_next_growth_reads_it",
+        &EXTENTS,
+        1,
+    ) else {
+        return;
+    };
+    let ready = vec![stream.prepared(0), stream.prepared(1)];
+    stream.drain(stream.reset(vec![mandatory(0), mandatory(1)], ready));
+    // The swap: blocks 2 and 3 grow the pool, and the first generation
+    // retires. No submit follows until the request drain, so its work is
+    // not yet reported done.
+    let ready = vec![stream.prepared(2), stream.prepared(3)];
+    let grown = stream.drain(stream.delta(vec![mandatory(2), mandatory(3)], vec![], ready));
+    assert!(grown.pool.lightmap.grew);
+    assert_eq!(grown.installed, vec![2, 3]);
+    let layers = stream.state.model().pool(PoolKind::Lightmap).layers();
+    assert!(stream.state.counters().retiring_pool_bytes.lightmap > 0);
+
+    // The repack request: block 0 leaves and 5 fits only once block 1 moves
+    // down. The worker takes the retiring state as the request read it.
+    stream.state.model.plan_off_thread();
+    stream.state.set_plan_landing(PlanLanding::AfterDrains(2));
+    let asked = stream.drain(stream.delta(vec![mandatory(5)], vec![0], vec![stream.prepared(5)]));
+    assert!(asked.held && stream.state.plan_out());
+    assert!(stream.state.model().retiring(PoolKind::Lightmap));
+
+    // Its work completes; the next drain, still held, releases it.
+    stream.assert_samples_own_texels();
+    let released = stream.drain(stream.delta(vec![], vec![], vec![]));
+    assert!(released.held && stream.state.plan_out(), "the hold goes on");
+    assert!(!released.pool.lightmap.retiring);
+    assert!(!stream.state.model().retiring(PoolKind::Lightmap));
+    assert_eq!(
+        stream.state.counters().retiring_pool_bytes.lightmap,
+        0,
+        "the bytes left the meter in that drain"
+    );
+
+    assert!(stream.state.settle_plan());
+    let landing = stream.drain(stream.delta(vec![], vec![], vec![]));
+    assert!(landing.pool.lightmap.repacked && !landing.pool.lightmap.grew);
+    assert!(!landing.held && !landing.pool.lightmap.retiring);
+    let mut batch = stream.delta(vec![], vec![], vec![stream.prepared(5)]);
+    batch.waiters = vec![5];
+    assert_eq!(stream.drain(batch).installed, vec![5]);
+    stream.assert_samples_own_texels();
+
+    // The first growth decision after the hold: block 6 fits no repack.
+    let asked = stream.drain(stream.delta(vec![mandatory(6)], vec![], vec![stream.prepared(6)]));
+    assert!(
+        asked.held,
+        "it asks for a chain, not a wait behind retirement"
+    );
+    assert!(stream.state.settle_plan());
+    stream.drain(stream.delta(vec![], vec![], vec![]));
+    let grows = stream.drain(stream.delta(vec![], vec![], vec![]));
+    assert!(grows.pool.lightmap.grew, "the chain read the pool released");
+    assert!(stream.state.model().pool(PoolKind::Lightmap).layers() > layers);
+    let mut batch = stream.delta(vec![], vec![], vec![stream.prepared(6)]);
+    batch.waiters = vec![6];
+    assert_eq!(stream.drain(batch).installed, vec![6]);
+    stream.assert_samples_own_texels();
+}

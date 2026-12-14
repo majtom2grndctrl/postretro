@@ -22,7 +22,7 @@ impl Order<'_> {
         self.rank_homes(target);
         for at in 0..self.s.ranked.len() {
             let (in_the_way, _, layer) = self.s.ranked[at];
-            if self.work_left == 0 && in_the_way > 0 {
+            if self.stop() || (self.work_left == 0 && in_the_way > 0) {
                 return false;
             }
             let mark = self.s.hops.len();
@@ -43,6 +43,9 @@ impl Order<'_> {
         for layer in 0..=self.input.layers {
             if !self.s.open[layer as usize] {
                 continue;
+            }
+            if self.stop() {
+                break;
             }
             let (mut in_the_way, mut kept) = (0, 0);
             for at in 0..self.s.occupants[layer as usize].len() {
@@ -97,6 +100,9 @@ impl Order<'_> {
         );
         self.s.next_to_land.clear();
         for &block in &landing {
+            if self.stop() {
+                break;
+            }
             let in_the_way = self.texels_in_the_way(block, layer);
             self.s.in_the_way[block as usize] = in_the_way;
             self.s.waiting[block as usize] = true;
@@ -105,6 +111,10 @@ impl Order<'_> {
         self.s.landing_on = Some((target, layer));
         let mut landed = true;
         for _ in 0..landing.len() {
+            if self.stop() {
+                landed = false;
+                break;
+            }
             let block = self.take_next_to_land();
             self.s.waiting[block as usize] = false;
             if !self.clear_for(block, layer) {

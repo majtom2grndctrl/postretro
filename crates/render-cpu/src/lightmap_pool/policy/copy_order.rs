@@ -38,6 +38,7 @@ mod tests;
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::BlockPlacement;
 use super::plan::PoolCopy;
@@ -66,6 +67,10 @@ pub(super) struct CopyOrderInput<'a> {
     /// index past them, and must be empty.
     pub layers: u32,
     pub edge: u32,
+    /// A planning worker's cancel flag. Once it is set, the order stops at
+    /// its next check and finds none. `None` on the frame thread and in the
+    /// compiler, where nothing is checked.
+    pub cancel: Option<&'a AtomicBool>,
 }
 
 /// No order through the one spare was found.
@@ -223,6 +228,7 @@ pub(super) fn plan_copy_order(
             copies: &mut *copies,
             built_over: 0,
             work_left: WORK_PER_BLOCK * input.moves.len(),
+            cancelled: false,
         };
         order.begin(build_order);
         let ordered = order.run();
@@ -232,7 +238,12 @@ pub(super) fn plan_copy_order(
             found = Ok(order.stats());
             break;
         }
+        let cancelled = order.cancelled;
         copies.truncate(start);
+        if cancelled {
+            // A dropped request's order is discarded: no second build order.
+            return Err(NoCopyOrder);
+        }
     }
     #[cfg(test)]
     if planner == checked::Planner::Checked {
@@ -248,9 +259,25 @@ struct Order<'a> {
     copies: &'a mut Vec<PoolCopy>,
     built_over: u32,
     work_left: usize,
+    /// The cancel flag was seen set: every later check stops too.
+    cancelled: bool,
 }
 
 impl Order<'_> {
+    /// Whether the request this order plans for was dropped. Checked at each
+    /// landing turn and block queued, each layer a park probes, and each layer
+    /// ranked or cleared, so a dropped order stops within a slice of work that
+    /// does not grow with the pool.
+    fn stop(&mut self) -> bool {
+        let Some(cancel) = self.input.cancel else {
+            return false;
+        };
+        #[cfg(test)]
+        super::worker_chain::cancel_interval::check(cancel);
+        self.cancelled |= cancel.load(Ordering::Acquire);
+        self.cancelled
+    }
+
     fn begin(&mut self, build_order: BuildOrder) {
         let CopyOrderInput { moves, layers, .. } = self.input;
         let targets = layers as usize;
@@ -301,6 +328,9 @@ impl Order<'_> {
 
     fn run(&mut self) -> bool {
         while !self.s.todo.is_empty() {
+            if self.stop() {
+                return false;
+            }
             let Some(next) = (0..self.s.todo.len()).find(|&at| self.build(self.s.todo[at])) else {
                 return false;
             };

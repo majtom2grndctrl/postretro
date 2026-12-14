@@ -178,6 +178,8 @@ pub(super) mod cancel_interval {
         static UNITS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
         /// Trip the flag at this check, counted from the first.
         static TRIP_AT: Cell<Option<u64>> = const { Cell::new(None) };
+        /// Units when the flag was tripped.
+        static TRIPPED: Cell<u64> = const { Cell::new(0) };
     }
 
     fn units() -> u64 {
@@ -191,6 +193,7 @@ pub(super) mod cancel_interval {
             work.set([copies, checks + 1]);
             if TRIP_AT.with(Cell::get) == Some(checks + 1) {
                 cancel.store(true, Ordering::Release);
+                TRIPPED.with(|cell| cell.set(units()));
             }
         });
         let now = units();
@@ -207,8 +210,15 @@ pub(super) mod cancel_interval {
         UNITS.with(|cell| cell.set((units(), 0)));
     }
 
-    /// The most units between two checks since `start`.
+    /// The most units between two checks since `start`, the stretch after
+    /// the last check included.
     pub(in super::super) fn most() -> u64 {
-        UNITS.with(Cell::get).1
+        let (last, most) = UNITS.with(Cell::get);
+        most.max(units() - last)
+    }
+
+    /// Units since the flag was tripped.
+    pub(in super::super) fn after_trip() -> u64 {
+        units() - TRIPPED.with(Cell::get)
     }
 }

@@ -73,30 +73,30 @@ impl ParkedCompaction {
 impl LightmapPoolModel {
     /// `kind`'s compaction as `c` planned it, ready to apply: the finished
     /// layout and the block each copy of `copies`, the planned order, moves.
-    /// Built off the live model, which it leaves as it is.
+    /// Built off the live model, which it leaves as it is. `None` only when
+    /// a dropped request's worker stops part-way, a seat at a time.
     pub(super) fn park_compaction(
         &self,
         kind: PoolKind,
         c: &CompactionScratch,
         copies: &[PoolCopy],
-    ) -> ParkedCompaction {
+    ) -> Option<ParkedCompaction> {
         let mut allocator = self.pools[kind].allocator.emptied();
-        let seats: Vec<Seat> = c
-            .target
-            .iter()
-            .zip(&c.moves)
-            .map(|(&(item, slot), planned)| {
-                let home = c.copy_order.homes[slot.layer as usize];
-                let slot = allocator
-                    .allocate_at(home, slot.x, slot.y, slot.width, slot.height)
-                    .expect("the packing order replays onto empty layers");
-                Seat {
-                    item,
-                    slot,
-                    placed: planned.src.is_some(),
-                }
-            })
-            .collect();
+        let mut seats: Vec<Seat> = Vec::with_capacity(c.target.len());
+        for (&(item, slot), planned) in c.target.iter().zip(&c.moves) {
+            if self.cancelled() {
+                return None;
+            }
+            let home = c.copy_order.homes[slot.layer as usize];
+            let slot = allocator
+                .allocate_at(home, slot.x, slot.y, slot.width, slot.height)
+                .expect("the packing order replays onto empty layers");
+            seats.push(Seat {
+                item,
+                slot,
+                placed: planned.src.is_some(),
+            });
+        }
         // A block with no texels yet hops without a copy.
         let mut moved = vec![false; seats.len()];
         let steps: Vec<Step> = c
@@ -125,7 +125,7 @@ impl LightmapPoolModel {
             .copied()
             .filter(|item| seated.binary_search(item).is_err())
             .collect();
-        ParkedCompaction {
+        Some(ParkedCompaction {
             allocator,
             seats,
             unseated_band,
@@ -133,7 +133,7 @@ impl LightmapPoolModel {
             unmoved,
             applied: None,
             installed: false,
-        }
+        })
     }
 
     /// Apply the next `max_copies` copies of `kind`'s parked compaction, and

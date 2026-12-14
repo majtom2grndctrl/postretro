@@ -29,7 +29,7 @@ impl Order<'_> {
         ranked.sort_unstable();
         ranked.truncate(LAYERS_TRIED_FOR_CLEARING);
         for &(_, _, layer) in &ranked {
-            if self.work_left == 0 {
+            if self.work_left == 0 || self.stop() {
                 break;
             }
             let mark = self.s.hops.len();
@@ -65,9 +65,16 @@ impl Order<'_> {
                 .map(|layer| (Reverse(self.s.used[layer as usize]), layer)),
         );
         fullest.sort_unstable();
-        let spot = fullest
-            .iter()
-            .find_map(|&(_, layer)| self.free_spot(block, layer));
+        let mut spot = None;
+        for &(_, layer) in &fullest {
+            if self.stop() {
+                break;
+            }
+            spot = self.free_spot(block, layer);
+            if spot.is_some() {
+                break;
+            }
+        }
         self.s.fullest = fullest;
         match spot {
             Some(spot) => {

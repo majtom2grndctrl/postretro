@@ -52,6 +52,10 @@ impl LightmapPoolModel {
         pending: &[u32],
         scope: RepackScope,
     ) -> bool {
+        // A dropped request's worker leaves its scratch model as it stands.
+        if self.cancelled() {
+            return false;
+        }
         #[cfg(test)]
         let examined = postretro_level_format::lightmap_pool::work_counters::read();
         let limit = self.pools[kind].layers;
@@ -99,31 +103,40 @@ impl LightmapPoolModel {
         });
 
         self.return_all_room(kind);
+        let mut released = true;
         for &item in &residents {
+            if self.cancelled() {
+                released = false;
+                break;
+            }
             self.release_item(kind, item, EvictionReason::Pressure);
         }
-        let fits = keep.iter().all(|entry| {
-            // A dropped request's worker stops here, an item at a time.
-            if self.cancelled() {
-                return false;
-            }
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(entry.item);
-            let bound = Some(entry.bound as usize);
-            match pool.allocator.allocate_within(width, height, bound) {
-                Some(slot) if entry.room => {
-                    self.reserve(kind, entry.item, slot);
-                    true
+        let fits = released
+            && keep.iter().all(|entry| {
+                // A dropped request's worker stops here, an item at a time.
+                if self.cancelled() {
+                    return false;
                 }
-                Some(slot) => {
-                    self.place(kind, entry.item, slot);
-                    true
+                let pool = &mut self.pools[kind];
+                let (width, height) = pool.alloc_extent(entry.item);
+                let bound = Some(entry.bound as usize);
+                match pool.allocator.allocate_within(width, height, bound) {
+                    Some(slot) if entry.room => {
+                        self.reserve(kind, entry.item, slot);
+                        true
+                    }
+                    Some(slot) => {
+                        self.place(kind, entry.item, slot);
+                        true
+                    }
+                    None => false,
                 }
-                None => false,
-            }
-        });
+            });
         if fits {
             for &item in &waiting {
+                if self.cancelled() {
+                    break;
+                }
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(item);
                 let bound = Some(limit as usize);
@@ -132,6 +145,9 @@ impl LightmapPoolModel {
                 }
             }
             for &(item, bound) in &band {
+                if self.cancelled() {
+                    break;
+                }
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(item);
                 let bound = Some(bound as usize);
@@ -140,6 +156,9 @@ impl LightmapPoolModel {
                 }
             }
             for &(item, _) in &band {
+                if self.cancelled() {
+                    break;
+                }
                 self.drop_unseated_band(kind, item);
             }
         } else {

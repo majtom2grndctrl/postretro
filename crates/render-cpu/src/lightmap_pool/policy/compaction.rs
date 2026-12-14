@@ -139,7 +139,7 @@ impl LightmapPoolModel {
             self.commit_target(kind, c);
             return Some(stats);
         }
-        let parked = self.park_compaction(kind, c, &self.plan.pools[kind].copies[copies_from..]);
+        let parked = self.park_compaction(kind, c, &self.plan.pools[kind].copies[copies_from..])?;
         self.plan.pools[kind].copies.truncate(copies_from);
         self.parked[kind].push(parked);
         self.journal.push(JournalOp::Park { kind });
@@ -180,6 +180,11 @@ impl LightmapPoolModel {
             }
             if let Some(stats) = self.plan_target_copies(kind, c) {
                 return Layout::Planned(stats);
+            }
+            if self.cancelled() {
+                // A dropped request found no order: no warning, nothing spent
+                // that outlives the discarded scratch.
+                return Layout::DoesNotPack;
             }
             if !band_may_stay {
                 break;
@@ -228,6 +233,9 @@ impl LightmapPoolModel {
         let mut pool = BlockPool::new(state.edge(), None);
         target.clear();
         for &item in keep {
+            if self.cancelled() {
+                return false;
+            }
             let (width, height) = state.alloc_extent(item);
             match pool.allocate_within(width, height, layers) {
                 Some(slot) => target.push((item, slot)),
@@ -235,6 +243,9 @@ impl LightmapPoolModel {
             }
         }
         for &item in extra.iter().chain(band) {
+            if self.cancelled() {
+                return false;
+            }
             let (width, height) = state.alloc_extent(item);
             if let Some(slot) = pool.allocate_within(width, height, layers) {
                 target.push((item, slot));
@@ -262,6 +273,7 @@ impl LightmapPoolModel {
                 moves: &c.moves,
                 layers: pool.layers,
                 edge: pool.edge(),
+                cancel: self.plan_state.cancel.as_deref(),
             },
             &mut c.copy_order,
             &mut self.plan.pools[kind].copies,

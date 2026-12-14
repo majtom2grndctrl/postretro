@@ -303,8 +303,13 @@ impl LightmapPoolModel {
         self.set_compaction_spent(kind, false);
     }
 
+    /// Undo the journal back to `len`. A dropped request's worker stops
+    /// part-way: its scratch model is discarded, and nothing reads it again.
     pub(super) fn rollback_to(&mut self, len: usize) {
         while self.journal.len() > len {
+            if self.cancelled() {
+                return;
+            }
             let op = self.journal.pop().expect("journal is longer than len");
             self.undo(op);
         }

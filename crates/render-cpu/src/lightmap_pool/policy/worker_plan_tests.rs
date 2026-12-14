@@ -542,19 +542,23 @@ fn a_pool_gated_at_the_device_limit_asks_no_chain_until_a_mandatory_block_leaves
     assert_eq!(plan.installed, vec![1]);
 }
 // AC 10 (P37): the worker checks its cancel flag through the chain: per item
-// of a downward pass, per pair placed, and around each compaction phase.
-// The most planner work between two checks is counted on the capped pool at
-// both sizes, and a flag raised at any check stops the chain there: the
-// checks after it only unwind, each returning at once.
+// of a downward pass, per pair placed, per item packed, and inside the copy
+// order at each landing turn, park probe and layer ranked. On the capped pool
+// at N near 900 and twice that, one k bounds both the work between two checks
+// and the work after the flag is raised, so cancel latency does not grow
+// with the pool.
 #[test]
 fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
     use super::worker_chain::cancel_interval;
-    for size in [CappedSize::Base, CappedSize::Doubled] {
+    let request_out = |size| {
         let mut capped = CappedPool::build(size);
         capped.model.plan_off_thread();
         let (set, remove, ready) = (capped.set.clone(), capped.remove.clone(), capped.ready.clone());
         capped.model.plan_drain(request(&set, &remove, &ready, &[]));
-        let out = capped.model.take_plan_request().unwrap();
+        capped.model.take_plan_request().unwrap()
+    };
+    for size in [CappedSize::Base, CappedSize::Doubled] {
+        let out = request_out(size);
         let before = super::worker_chain::worker_work()[1];
         cancel_interval::start(None);
         assert!(out.run().is_some());
@@ -562,37 +566,31 @@ fn a_dropped_chain_stops_within_its_counted_cancel_interval() {
         let most = cancel_interval::most();
         println!("{size:?}: {checks} cancel checks, at most {most} work units between two");
         assert!(checks > 100, "{size:?}: a check an item, at least");
-        let ceiling = match size {
-            CappedSize::Base => CANCEL_INTERVAL_UNITS,
-            CappedSize::Doubled => CANCEL_INTERVAL_UNITS_2N,
-        };
-        assert!(most <= ceiling, "{size:?}: {most} units between checks");
-    }
+        assert!(most <= CANCEL_INTERVAL_UNITS, "{size:?}: {most} units between checks");
 
-    for trip in [1, 50, 300] {
-        let mut capped = CappedPool::build(CappedSize::Base);
-        capped.model.plan_off_thread();
-        let (set, remove, ready) = (capped.set.clone(), capped.remove.clone(), capped.ready.clone());
-        capped.model.plan_drain(request(&set, &remove, &ready, &[]));
-        let out = capped.model.take_plan_request().unwrap();
-        let before = super::worker_chain::worker_work()[1];
-        cancel_interval::start(Some(trip));
-        assert!(out.run().is_none(), "the flag at check {trip} drops the chain");
-        let checks = super::worker_chain::worker_work()[1] - before;
-        assert!(
-            checks <= trip + 6,
-            "flagged at check {trip}, it stopped by check {checks}"
-        );
+        let mut after_most = 0;
+        for trip in [1, checks / 3, 2 * checks / 3, checks - 1] {
+            let out = request_out(size);
+            cancel_interval::start(Some(trip));
+            assert!(out.run().is_none(), "the flag at check {trip} drops the chain");
+            let after = cancel_interval::after_trip();
+            after_most = after_most.max(after);
+            assert!(
+                after <= CANCEL_INTERVAL_UNITS,
+                "{size:?}: {after} units after the flag at check {trip}"
+            );
+        }
+        println!("{size:?}: at most {after_most} work units after the flag");
     }
 }
 
-/// The most planner work units between two cancel checks on the capped
-/// pool: measured 503,637 (Base) and 2,195,594 (Doubled), with a fifth of
-/// headroom. The longest stretch is one whole-demand copy-order search,
-/// which checks nothing inside; it grows a little faster than the pool.
-const CANCEL_INTERVAL_UNITS: u64 = 605_000;
-const CANCEL_INTERVAL_UNITS_2N: u64 = 2_635_000;
-// AC 34 (P16, P50): every chain lands a fixed two drains after its request,
+/// k: the most planner work units, on the capped pool at either size,
+/// between two cancel checks or after the flag is raised. Measured
+/// 2026-12-13: 948 between checks at N near 900 and 1,811 at twice that,
+/// 0 after the flag at both. k is the larger with a fifth of headroom. The
+/// longest stretch is one shelf allocation of the compaction's target
+/// pack, which scans the pool's layers and checks nothing inside.
+const CANCEL_INTERVAL_UNITS: u64 = 2_200;// AC 34 (P16, P50): every chain lands a fixed two drains after its request,
 // so two runs of one history agree exactly, chain for chain and block for
 // block.
 #[test]

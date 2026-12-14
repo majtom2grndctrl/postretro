@@ -236,8 +236,11 @@ impl LightmapResidencyController {
             // Demand's own target decides, not the slot's: the slot's can be
             // the in-hand pair's hold, which a band block a non-portal frame
             // draws reads as visible, and that hold ended with the release.
-            let demanded = self.demand.target(&self.map, block);
-            if self.slots[block as usize].target.is_none() || demanded.is_none() {
+            let demanded = self
+                .demand
+                .target(&self.map, block)
+                .filter(|_| self.slots[block as usize].target.is_some());
+            let Some(demanded) = demanded else {
                 // It left demand while the batch was out. Released, as a
                 // deferred pair whose target is gone is: filed, it would sit
                 // Refused and indexed with nothing demanding it.
@@ -245,8 +248,8 @@ impl LightmapResidencyController {
                 self.demand.recheck_if_held(block);
                 self.counters.departed_reads += 1;
                 continue;
-            }
-            if demanded.is_some_and(|d| d.class != LightmapBlockClass::Band) {
+            };
+            if demanded.class != LightmapBlockClass::Band {
                 // Promoted out of the band while the batch was out, so the
                 // band target the renderer turned away no longer stands.
                 // Filed, it would sit Refused until a headroom lift. It

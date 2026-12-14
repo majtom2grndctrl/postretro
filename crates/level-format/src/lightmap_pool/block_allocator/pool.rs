@@ -146,20 +146,17 @@ impl BlockPool {
         // the layers below it open, so a refused restore opens none.
         let mut layer = ShelfLayer::new(self.edge, self.edge);
         layer.restore_checked(x, y, width, height, owner, cancel)?;
-        self.layers
-            .resize(at, ShelfLayer::new(self.edge, self.edge));
+        let edge = self.edge;
+        self.layers.resize_with(at, || ShelfLayer::new(edge, edge));
         self.layers.push(layer);
         Ok(())
     }
 
-    /// Whether [`Self::restore`] would take `slot`, with nothing touched.
-    pub fn can_restore(&self, slot: Slot) -> bool {
-        self.can_restore_checked(slot, None)
-    }
-
-    /// [`can_restore`](Self::can_restore) with `cancel` checked before each
-    /// shelf and span it examines, as in
-    /// [`allocate_within`](Self::allocate_within). False once stopped.
+    /// Whether [`Self::restore`] would take `slot`, with nothing touched,
+    /// `cancel` checked before each shelf and span it examines, as in
+    /// [`allocate_within`](Self::allocate_within). False once stopped on an
+    /// opened layer; an unopened one takes any slot within the edge with no
+    /// walk, so no check.
     pub fn can_restore_checked(&self, slot: Slot, cancel: Option<&AtomicBool>) -> bool {
         if slot.width > self.edge || slot.height > self.edge {
             return false;

@@ -1,10 +1,18 @@
 # E26--map-cli-face-edits — plan of record
 
 mode: resumable
-status: approved
+status: blocked
 read at: 981b3e487
 
-## Block (cleared)
+## Block — Texture lock 4
+
+Task 1's port writes shipped `move`'s bytes on every Valve 220 line, but not on 343 of 377,814 Standard face lines (0.09%). Those are every `content/dev/maps` brush moved by (16,32,48), (-24,40,-8) and (0.5,-1.25,7); the lines are listed in `translation-diff.tsv`. Only offsets differ. Each difference is a place where shipped `move` departs from v2026.2; restoring each departure in the port reproduces shipped's bytes:
+1. `style::correct` snaps by `|v − round(v·2^d)/2^d|`. v2026.2 `vm::correct` (`VmLib/include/vm/scalar.h`) tests `|v − round(v·2^d)| < ε`, so `correct(x, 4)` snaps only near zero. Shipped writes `-38.75` where TrenchBroom writes `-38.750977` (~258 lines).
+2. Shipped divides by the scale as `f64`; TrenchBroom uses the `f32` scale (~30 lines).
+3. Shipped turns Standard axes by Quake's sin and cos on the `f64` rotation; TrenchBroom uses `rotateAxes`, a quaternion on the `f32` rotation (~55 lines).
+"One rule" holds; shipped `move` was not exactly TrenchBroom. Texture lock 4 asks for shipped bytes, so it needs the owner. Task 1 code is in the working tree, uncommitted.
+
+## Earlier block (cleared)
 
 Texture lock 2 and 3 cited TrenchBroom v2026.2 tests that assert no fields. The owner accepted the restated rows and the fixtures F1–F4, 2026-12-13; the brief carries the new wording.
 

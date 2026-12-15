@@ -251,7 +251,7 @@ pub(crate) fn lower_attack_weapon_and_mode(
 }
 
 /// A weapon's `defineEntity` value: its canonical name and authored modes.
-fn weapon_entity<'a>(
+pub(crate) fn weapon_entity<'a>(
     entity: &'a Map<String, Value>,
     path: &str,
 ) -> Result<(String, &'a [Value]), DescriptorError> {

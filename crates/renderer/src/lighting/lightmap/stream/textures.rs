@@ -183,6 +183,7 @@ impl PoolTextures {
         copy: PoolCopy,
     ) {
         for region in block_copy_regions(self.pool(), format, copy) {
+            super::execute::prof_add(9, 1); // PROFILE-EXPERIMENT (measurement branch only)
             let texture = self.plane(region.plane);
             encoder.copy_texture_to_texture(
                 wgpu::TexelCopyTextureInfo {

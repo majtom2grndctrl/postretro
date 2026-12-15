@@ -346,6 +346,8 @@ impl LightmapStreamState {
         queue: &crate::render::uploads::UploadQueue,
         batch: LightmapDrainBatch,
     ) -> Result<(LightmapDrainOutcome, DrainEffects), LightmapResidencyDrainError> {
+        let mut prof_t = std::time::Instant::now(); // PROFILE-EXPERIMENT
+        let prof_start = prof_t;
         batch
             .validate_contract(self.model.block_count(), self.content_tag)
             .map_err(|error| LightmapResidencyDrainError::InvalidBatch(error.to_string()))?;
@@ -383,12 +385,14 @@ impl LightmapStreamState {
         let plans_before = self.model.plan_counts();
         let started = std::time::Instant::now();
         let was_held = self.model.level_held();
+        execute::prof_lap(0, &mut prof_t);
         if from_empty {
             self.model.plan_batch_from_empty(&batch);
         } else {
             self.model.plan_batch(&batch);
         }
         self.fail_mismatched_payloads(&batch);
+        execute::prof_lap(1, &mut prof_t);
         let executed = match self.execute(device, queue, &batch.ready) {
             Ok(executed) => executed,
             Err(error) => {
@@ -396,6 +400,7 @@ impl LightmapStreamState {
                 return Err(error);
             }
         };
+        let mut prof_post = std::time::Instant::now(); // PROFILE-EXPERIMENT
         self.generation = batch.generation;
         self.record_drain(executed, started, &mut effects);
         // The drain submitted: its requests go out now, never before. The
@@ -406,6 +411,17 @@ impl LightmapStreamState {
         self.hand_out_growth(device, queue);
         self.record_hold(&batch, was_held && !from_empty);
         self.warn_device_limit_once();
+        // PROFILE-EXPERIMENT: one line per submitting drain.
+        execute::prof_lap(8, &mut prof_post);
+        let total = prof_start.elapsed().as_nanos() as u64;
+        let p = execute::PROF.with(|p| std::mem::take(&mut *p.borrow_mut()));
+        if p[9] + p[10] + p[11] > 0 {
+            log::info!(
+                target: "lm_prof",
+                "lm_prof total={} pre={} model={} copies={} uploads={} table={} record={} finish={} submit={} regions={} table_writes={} upload_pairs={} pool_copies={}",
+                total, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[9], p[10], p[11], p[12]
+            );
+        }
         Ok((self.outcome(batch), effects))
     }
 

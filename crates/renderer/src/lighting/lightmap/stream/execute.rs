@@ -11,6 +11,22 @@ use super::{DrainEffects, LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::StagedUploads;
 use crate::render::uploads::MarkSite;
 
+// PROFILE-EXPERIMENT (measurement branch only): per-phase drain timing, ns
+// and counts. 0 pre, 1 model, 2 copies, 3 uploads, 4 table, 5 staging record,
+// 6 finish, 7 submit, 8 post, 9 regions, 10 table writes, 11 uploads, 12 copies.
+thread_local! {
+    pub(super) static PROF: std::cell::RefCell<[u64; 13]> =
+        const { std::cell::RefCell::new([0; 13]) };
+}
+pub(super) fn prof_add(i: usize, v: u64) {
+    PROF.with(|p| p.borrow_mut()[i] += v);
+}
+pub(super) fn prof_lap(i: usize, t: &mut std::time::Instant) {
+    let now = std::time::Instant::now();
+    prof_add(i, (now - *t).as_nanos() as u64);
+    *t = now;
+}
+
 /// What one drain's execution did on the GPU.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Executed {
@@ -70,6 +86,14 @@ impl LightmapStreamState {
             copies: PerPool::from_fn(|kind| plan.pools[kind].copies.len() as u64),
             ..Executed::default()
         };
+        let mut lap = std::time::Instant::now();
+        prof_add(
+            12,
+            PoolKind::ALL
+                .iter()
+                .map(|&k| executed.copies[k])
+                .sum::<u64>(),
+        );
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("Streamed Lightmap Drain"),
@@ -98,6 +122,7 @@ impl LightmapStreamState {
                     .record_slice(kind, slice, &generation.live, &mut encoder);
             }
         }
+        prof_lap(2, &mut lap);
 
         let targets =
             PerPool::from_fn(|kind| self.pools[kind].as_ref().map(|generation| &generation.live));
@@ -147,6 +172,8 @@ impl LightmapStreamState {
             }
             executed.uploads += 1;
         }
+        prof_add(11, executed.uploads);
+        prof_lap(3, &mut lap);
         // One write per entry, both words in it: a block evicted and its
         // places re-tenanted in one drain never shows a lightmap word beside
         // a stale mask word.
@@ -167,6 +194,8 @@ impl LightmapStreamState {
             }
         }
         executed.table_writes = plan.table_writes.len() as u64;
+        prof_add(10, executed.table_writes);
+        prof_lap(4, &mut lap);
         #[cfg(test)]
         if std::mem::take(&mut self.fail_next_execute) {
             self.keep_upload_scratch(uploads.into_scratch());
@@ -176,10 +205,14 @@ impl LightmapStreamState {
         }
 
         let recorded = uploads.record(&mut self.staging, device, &mut encoder);
+        prof_lap(5, &mut lap);
         queue.close_frame_mark(&mut encoder, MarkSite::LightmapDrain, marked);
-        queue.submit(std::iter::once(encoder.finish()));
+        let commands = encoder.finish();
+        prof_lap(6, &mut lap);
+        queue.submit(std::iter::once(commands));
         let scratch = recorded.finish(&self.staging);
         self.keep_upload_scratch(scratch);
+        prof_lap(7, &mut lap);
 
         for kind in PoolKind::ALL {
             let Some(slice) = self.model.plan().pools[kind].growth_slice else {

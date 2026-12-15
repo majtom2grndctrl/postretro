@@ -64,7 +64,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 
 ### 1.2 Mac perf target, 2026-12-15
 
-`main` cfbcaad14, no code changed. AMD Radeon Pro 5300M, Metal, no `TIMESTAMP_QUERY` and so no GPU timing. Release with `dev-tools`, `--present-mode no-vsync`, `--camera-route-hold 60`, `POSTRETRO_CPU_TIMING=1`, frame-locked. Routes: `generate-camera-route`, far-point and smoothed, seed `0x5eedb10c`, 2,000 steps. Reductions, reducer and environment records: `measurements/sh-pool-mac-baseline/` on branch `streaming-frame-bounds--lightmap-pool--mac-runs` (cab82eda2). The playback records are not kept.
+`main` cfbcaad14, no code changed. AMD Radeon Pro 5300M, Metal, no `TIMESTAMP_QUERY` and so no GPU timing. Release with `dev-tools`, `--present-mode no-vsync`, `--camera-route-hold 60`, `POSTRETRO_CPU_TIMING=1`, frame-locked. Routes: `generate-camera-route`, far-point and smoothed, seed `0x5eedb10c`, 2,000 steps. Reductions, reducer and environment records: `measurements/sh-pool-mac-baseline/` on branch `streaming-frame-bounds--lightmap-pool--mac-runs` (a0ee9845c). The playback records are not kept.
 
 | Run | Route frames | `render_sh_drain` p50 / p99 / p99.9 / max (ms) | Frames over 3 / 10 / 20 ms | Drains admitting nothing: over 3 / over 10 ms, worst |
 |---|---|---|---|---|
@@ -72,7 +72,7 @@ About 40 of the 44.5 staged MiB were word mirrors. 221,510 words in two mirrors 
 | `stress-warren-mini-glossy`, smoothed | 218,751 | 0.010 / 1.57 / 18.5 / 64.2 | 1,506 / 759 / 185 | 683 / 146, 35.8 ms |
 | `campaign-test`, far-point | 100,459 | 0.008 / 0.012 / 0.029 / 9.7 | 3 / 0 / 0 | none; the worst frame is level entry's first hold frame |
 
-The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 and 74.7 ms.
+The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 and 74.7 ms. The first run's record was overwritten, so every other figure here is the second run's.
 
 **The worst frames are installs.** The twelve worst frames of each glossy run admitted one or two clusters:
 
@@ -83,11 +83,11 @@ The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 an
 | 15,464,856 B | yes | 64.2, 74.7 | 4.2–4.8 |
 | 12,318,688 B | no | 40.6–43.4 (nine frames, smoothed) | 3.3–3.5 |
 
-- The far-point run's 890 admitting drains had a median of 11.75 ms; the 415 that admitted over 7 MB had a median of 15.9 ms. It admitted 1,107 clusters and 5.64 GB, about 5.1 MB a cluster.
+- In the far-point run 894 drains admitted at least one cluster: median 12.11 ms, 838 of them over 3 ms. The 420 that admitted more than 7 MB had a median of 16.3 ms; the 474 that admitted 7 MB or less, 9.39 ms. The run admitted 1,107 clusters and 5.64 GB, about 5.1 MB a cluster.
 - One far-point drain and two smoothed drains created a staging buffer. The two created-buffer rows above run 13–34 ms over the warm installs of the same cluster; a 16 MiB buffer at the creation rate `lightmap-pool` measured on this machine (§9) is about 22 ms. So creation is the cost of one or two frames a run, and of none of the other frames over 3 ms.
-- The 5 s `[SH streaming]` lines of one far-point run sum to 1,052 installs, 5,444 MiB decoded and 11.87 s of install CPU: 11.3 ms an install, 2.2 ms a MiB. The spike's warm fit was 1.0–1.2 ms a MiB with compose included (`drafts/streaming-drain-time-budget`).
+- The 5 s `[SH streaming]` lines kept from a far-point run sum to 1,052 installs, 5,444 MiB decoded and 11.87 s of install CPU: 11.3 ms an install, 2.2 ms a MiB. The spike's warm fit was 1.0–1.2 ms a MiB with compose included (`drafts/streaming-drain-time-budget`).
 - Those lines count 1,043 evictions, ten at most in a window, and no pool growth. No pool grew in any run of either set.
-- The stalls are held frames. Frame 86444 of one far-point run spent 72 ms in the drain, and the next row's `interval_us` was 83 ms: a held frame shows in the next row.
+- The stalls are held frames. Frame 58452 spent 66.0 ms in the drain and 74.0 ms in the whole render stage, and 133 frames of the run pair more than 4 ms in the drain with a frame interval over 30 ms. A held frame's length shows in the next row's `interval_us`; the reductions list each row's own interval, so no next-row figure is quoted here.
 - `campaign-test` has no stall in play. The cost follows cluster bytes, so it is specific to SH-dense content.
 
 **What this set does not show.** A playback row carries no eviction, promotion or copy count, so a drain that admitted nothing cannot be split into eviction and the promotion of a cluster installed a drain earlier; both run there (`promote_and_evict`). The row carries no phase times either, so which step of a warm install dominates is not measured. `index.md`'s first step is that split.

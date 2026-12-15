@@ -7,6 +7,8 @@ use postretro_foundation::{ActionVerb, BehaviorActivityDescriptor, BehaviorLayer
 pub(super) fn action_available(bound: &BrainEntityPrograms, action: &ActionVerb) -> bool {
     match action {
         ActionVerb::Attack { name, .. } => bound.attack_available(name),
+        // Schema admission precedes the canonical switch predicate integration.
+        ActionVerb::Wield { .. } => false,
     }
 }
 

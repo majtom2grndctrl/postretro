@@ -450,3 +450,105 @@ fn npc_equipment_mounts_mutually_exclusive_gear_and_weapon_do_not_warn_overlap()
 fn guard_fixture_for_teacher() -> EntityTypeDescriptor {
     guard("teacher", &["rifle"])
 }
+
+#[test]
+fn npc_equipment_wield_load_validates_declared_union_and_no_equipment_rules() {
+    let mut actor = guard("grunt", &["rifle"]);
+    graph(&mut actor, |graph| {
+        graph["activities"]["draw"] = json!({"animation":"draw","action":{"wield":"rifle"}})
+    });
+    check(&[actor.clone(), rifle("rifle")]).unwrap();
+    actor.equipment = None;
+    let error = check(&[actor.clone(), rifle("rifle")]).unwrap_err();
+    assert!(
+        error.contains("grunt") && error.contains("requires equipment"),
+        "{error}"
+    );
+    actor.equipment = Some(vec![
+        serde_json::from_value(json!({"set":{"name":"pistolKit","weapons":["pistol"]}})).unwrap(),
+    ]);
+    assert!(
+        check(&[actor.clone(), rifle("pistol"), rifle("rifle")])
+            .unwrap_err()
+            .contains("no equipment set lists")
+    );
+    // A declared but unresolved reference is allowed; effective availability
+    // still excludes it when a rest/initial would actually need the switch.
+    actor.equipment.as_mut().unwrap()[0]
+        .set
+        .weapons
+        .push("rifle".into());
+    check(&[actor, rifle("pistol")]).unwrap();
+}
+
+#[test]
+fn npc_equipment_wield_load_rest_and_initial_checks_each_hand_and_builtin() {
+    let mut actor = guard("grunt", &["rifle", "pistol"]);
+    graph(&mut actor, |graph| {
+        graph["activities"]["draw"] = json!({"animation":"draw","action":{"wield":"rifle"}});
+        graph["transitions"]["rest"] = json!([{"to":"draw"},{"to":"shot"}]);
+        graph["restExits"] = json!({"rest":["draw","shot"]});
+    });
+    check(&[actor.clone(), rifle("rifle"), rifle("pistol")]).unwrap();
+    let mut stuck = actor.clone();
+    graph(&mut stuck, |graph| {
+        graph["restExits"]["rest"] = json!(["draw"]);
+    });
+    let error = check(&[stuck.clone(), rifle("rifle"), rifle("pistol")]).unwrap_err();
+    for name in ["grunt", "kit", "rest", "rifle"] {
+        assert!(error.contains(name), "{error}");
+    }
+    actor.mesh = Some(mesh(vec![MountDescriptor {
+        item: "rifle".into(),
+        attachments: None,
+        holstered: None,
+        muzzle_socket: Some("tip".into()),
+    }]));
+    check(&[actor.clone(), rifle("rifle"), rifle("pistol")]).unwrap();
+    graph(&mut actor, |graph| graph["initial"] = json!("draw"));
+    let error = check(&[actor.clone(), rifle("rifle"), rifle("pistol")]).unwrap_err();
+    assert!(error.contains("initial descent activity `draw`"), "{error}");
+    actor.mesh = None;
+    let error = check(&[actor, rifle("rifle"), rifle("pistol")]).unwrap_err();
+    assert!(error.contains("while wielding `rifle`"), "{error}");
+    graph(&mut stuck, |graph| {
+        graph["initial"] = json!("outer");
+        graph["activities"]["outer"] = json!({"layers":{"offense":{"initial":"nestedDraw","activities":{"nestedDraw":{"animation":"draw","action":{"wield":"rifle"}}},"transitions":{}}}});
+    });
+    assert!(
+        check(&[stuck, rifle("rifle"), rifle("pistol")])
+            .unwrap_err()
+            .contains("nestedDraw")
+    );
+}
+
+#[test]
+fn npc_equipment_wield_guard_load_checks_union_and_implicit_attack_weapons() {
+    for prefix in ["@carries.", "@wields."] {
+        for equipment in [false, true] {
+            let mut actor = guard("grunt", &["rifle"]);
+            if !equipment {
+                actor.equipment = None;
+            }
+            for (name, valid) in [("rifle", true), ("pistol", false), ("", false)] {
+                graph(
+                    &mut actor,
+                    |graph| graph["transitions"]["idle"] = json!([{"to":"shot","when":{"op":"input","name":format!("{prefix}{name}")}}]),
+                );
+                let result = check(&[actor.clone(), rifle("rifle")]);
+                assert_eq!(result.is_ok(), valid, "{result:?}");
+            }
+            if equipment {
+                actor.equipment.as_mut().unwrap().push(
+                    serde_json::from_value(json!({"set":{"name":"spare","weapons":["pistol"]}}))
+                        .unwrap(),
+                );
+                graph(
+                    &mut actor,
+                    |graph| graph["transitions"]["idle"] = json!([{"to":"shot","when":{"op":"input","name":format!("{prefix}pistol")}}]),
+                );
+                check(&[actor, rifle("rifle")]).unwrap();
+            }
+        }
+    }
+}

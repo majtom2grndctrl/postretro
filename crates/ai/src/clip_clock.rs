@@ -261,7 +261,15 @@ pub(super) fn settle(
     let defaulted = brain
         .activity_at_depth(owner)
         .and_then(|(_, activity)| activity.action.as_ref())
-        .is_some_and(|ActionVerb::Attack { at_default, .. }| *at_default);
+        .is_some_and(|action| {
+            matches!(
+                action,
+                ActionVerb::Attack {
+                    at_default: true,
+                    ..
+                }
+            )
+        });
     let gated = gate == Some(owner);
     let clock = &mut brain.clip_clock;
     let Some((event, facts)) = timing else {

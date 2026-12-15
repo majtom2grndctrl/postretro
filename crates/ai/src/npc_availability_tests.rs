@@ -384,3 +384,32 @@ fn unavailable_weapon_cancels_burst_while_skipped_before_next_decide_releases_tu
         "owed cooldown cannot keep an unavailable turn"
     );
 }
+
+#[test]
+fn unavailable_wield_row_never_borrows_an_attack_turn_or_clip_moment() {
+    let mut graph = fixture_graph();
+    graph.envelope.activities.insert(
+        "draw".to_string(),
+        act(
+            "shoot",
+            Some(ActionVerb::Wield {
+                name: "not_carried".to_string(),
+                at: Some("hit".to_string()),
+            }),
+        ),
+    );
+    graph
+        .envelope
+        .transitions
+        .insert("idle".to_string(), vec![row("draw"), row("ready")]);
+    let (mut scene, enemy) = scene(&graph, "idle");
+    let result = scene.tick();
+    assert_eq!(scene.state(enemy), "ready");
+    assert_eq!(
+        result.projectile_spawns.len(),
+        1,
+        "the skipped wield's future moment never delays the attack"
+    );
+    assert_eq!(held_names(&scene, enemy), vec![SHOT]);
+    assert!(scene.brain(enemy).attack_turns.request.is_none());
+}

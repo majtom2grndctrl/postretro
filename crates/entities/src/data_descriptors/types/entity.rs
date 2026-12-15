@@ -516,7 +516,7 @@ fn repeating_releases_loop(
                         Some(postretro_foundation::ActionVerb::Attack { name, .. }) => {
                             name.as_str()
                         }
-                        None => "",
+                        Some(postretro_foundation::ActionVerb::Wield { .. }) | None => "",
                     };
                     return Err(DescriptorError::InvalidShape {
                         reason: format!(

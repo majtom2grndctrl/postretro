@@ -157,6 +157,7 @@ pub(super) fn evaluate(
                         ActionVerb::Attack { name, .. } => {
                             brain.attack_cooldown_remaining_ms.get(name).copied()
                         }
+                        ActionVerb::Wield { .. } => None,
                     })
                 })
                 .flatten()

@@ -107,6 +107,8 @@ pub(crate) enum BrainInputHandle {
     AttackTurn(usize),
     /// Index into the interned `@status.*` reads of the brain's own statuses.
     Status(usize),
+    /// Equipment guards stay closed until canonical switch snapshots are wired.
+    EquipmentUnavailable,
 }
 
 /// Values whose meaning changes with the activity level currently being
@@ -568,6 +570,10 @@ impl BindingScope for BrainScope {
                 ),
                 ir_type: IrType::Bool,
             }),
+            BrainInputRef::Carries(_) | BrainInputRef::Wields(_) => Some(ResolvedInput {
+                handle: BrainInputHandle::EquipmentUnavailable,
+                ir_type: IrType::Bool,
+            }),
             BrainInputRef::Status(status) => Some(ResolvedInput {
                 handle: BrainInputHandle::Status(self.intern_status_read(status)),
                 ir_type: IrType::Bool,
@@ -595,6 +601,7 @@ impl BindingScope for BrainScope {
                 IrValue::Bool(self.attack_turn_values.borrow()[*index])
             }
             BrainInputHandle::Status(index) => IrValue::Bool(self.status_values.borrow()[*index]),
+            BrainInputHandle::EquipmentUnavailable => IrValue::Bool(false),
         }
     }
 

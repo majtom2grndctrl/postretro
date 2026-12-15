@@ -331,3 +331,88 @@ fn npc_equipment_readers_warn_drop_once_without_behavior_including_invalid_block
             .any(|record| record.level == log::Level::Warn)
     );
 }
+
+#[test]
+fn npc_equipment_wield_readers_lower_equal_actions_events_and_guard_prefixes() {
+    let base = source(&format!(
+        r#"[{{set: {{kind: "equipment", name: "kit", weapons: [{RIFLE}]}}}}]"#
+    ));
+    for action in [r#"{wield: "rifle"}"#, r#"{wield: "rifle", at: "drawn"}"#] {
+        let source = base.replace(
+            r#"motion: "hold""#,
+            &format!(r#"motion: "hold", action: {action}"#),
+        );
+        let js = parse_js(&source).unwrap();
+        let lua = parse_lua(&luau(&source)).unwrap();
+        assert_eq!(js.behavior, lua.behavior);
+        let activity = &js.behavior.unwrap().envelope.activities["idle"];
+        assert!(matches!(
+            activity.action,
+            Some(postretro_foundation::ActionVerb::Wield { .. })
+        ));
+        assert_eq!(activity.attack_turn, None);
+    }
+    for prefix in ["@carries.rifle", "@wields.rifle"] {
+        let source = base
+            .replace("activities: { idle:", r#"activities: { other: { animation: "idle", motion: "hold" }, idle:"#)
+            .replace("transitions: {}", &format!(r#"transitions: {{idle: [{{to: "other", when: {{op: "input", name: "{prefix}"}}}}]}}"#));
+        let js = parse_js(&source).unwrap();
+        let lua = parse_lua(&luau(&source)).unwrap();
+        assert_eq!(js.behavior, lua.behavior);
+    }
+}
+
+#[test]
+fn npc_equipment_wield_readers_reject_closed_shapes_selectors_and_bad_events() {
+    let base = source(&format!(
+        r#"[{{set: {{kind: "equipment", name: "kit", weapons: [{RIFLE}]}}}}]"#
+    ));
+    for action in [
+        r#"{wield: ""}"#,
+        r#"{wield: "rifle", at: "bad.event"}"#,
+        r#"{wield: "rifle", typo: true}"#,
+        r#"{wield: "rifle", atDefault: false}"#,
+    ] {
+        let source = base.replace(
+            r#"motion: "hold""#,
+            &format!(r#"motion: "hold", action: {action}"#),
+        );
+        let js = parse_js(&source).unwrap_err().to_string();
+        let lua = parse_lua(&luau(&source)).unwrap_err().to_string();
+        assert_eq!(js, lua);
+    }
+    for layer in ["offense", "presentation", "custom"] {
+        let source = base.replace(
+            r#"animation: "idle", motion: "hold""#,
+            &format!(r#"layers: {{{layer}: [{{action: {{wield: "rifle"}}}}]}}"#),
+        );
+        let js = parse_js(&source).unwrap_err().to_string();
+        let lua = parse_lua(&luau(&source)).unwrap_err().to_string();
+        assert_eq!(js, lua);
+        assert!(js.contains("selector row"), "{js}");
+    }
+    let source = base.replace(
+        r#"motion: "hold""#,
+        r#"motion: "moveToAnchor", action: {wield: "rifle"}"#,
+    );
+    assert_eq!(
+        parse_js(&source).unwrap_err().to_string(),
+        parse_lua(&luau(&source)).unwrap_err().to_string()
+    );
+    for (js_value, lua_value) in [("() => 1", "function() return 1 end"), ("NaN", "0/0")] {
+        let source = base.replace(
+            r#"motion: "hold""#,
+            r#"motion: "hold", action: {wield: "rifle", at: VALUE}"#,
+        );
+        let js = parse_js(&source.replace("VALUE", js_value))
+            .unwrap_err()
+            .to_string();
+        let lua = parse_lua(&luau(&source).replace("VALUE", lua_value))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            js.contains("at") && lua.contains("at"),
+            "JS {js}, Lua {lua}"
+        );
+    }
+}

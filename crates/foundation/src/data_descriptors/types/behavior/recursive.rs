@@ -470,7 +470,7 @@ impl BehaviorGraphDescriptor {
                 .get(name)
                 .and_then(|attack| attack.engagement_radius.or(attack.max_range))
                 .unwrap_or_else(|| self.engagement_radius()),
-            None => self.engagement_radius(),
+            None | Some(ActionVerb::Wield { .. }) => self.engagement_radius(),
         }
     }
 
@@ -522,7 +522,7 @@ impl BehaviorGraphDescriptor {
                 .get(name)
                 .and_then(|attack| attack.standoff_distance)
                 .unwrap_or_else(|| self.engagement_radius_for_action(action)),
-            None => self.engagement_radius_for_action(None),
+            None | Some(ActionVerb::Wield { .. }) => self.engagement_radius_for_action(None),
         }
     }
 

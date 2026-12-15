@@ -615,7 +615,9 @@ pub(super) fn evaluate(
             && let Some((attack_name, cooldown_ms, outcome)) = programs
                 .with_entry_scope(snap.id, |bound, scope| {
                     let action = action_for_path(bound, scope, &brain)?;
-                    let ActionVerb::Attack { name, .. } = action;
+                    let ActionVerb::Attack { name, .. } = action else {
+                        return None;
+                    };
                     let attack = brain.graph.attacks.get(name)?;
 
                     if !later_pass
@@ -727,12 +729,14 @@ pub(super) fn evaluate(
         // fires now, which a burst another attack started does not count for.
         let (standoff_distance, path_attack) = programs
             .with_entry_scope(snap.id, |bound, scope| {
-                action_for_path(bound, scope, &brain).map(|action| {
-                    let ActionVerb::Attack { name, .. } = action;
-                    (
+                action_for_path(bound, scope, &brain).and_then(|action| {
+                    let ActionVerb::Attack { name, .. } = action else {
+                        return None;
+                    };
+                    Some((
                         brain.graph.standoff_distance_for_action(Some(action)),
                         attack_turns::attack_index(&brain.graph, name),
-                    )
+                    ))
                 })
             })
             .flatten()

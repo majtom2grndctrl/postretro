@@ -50,6 +50,14 @@ fn validate_handle_fields_lua(
         }
         _ => {}
     }
+    if let LuaValue::Table(action) = table.raw_get("action").map_err(lua_err)?
+        && !matches!(
+            action.raw_get::<LuaValue>("wield").map_err(lua_err)?,
+            LuaValue::Nil
+        )
+    {
+        reject_vm_values_lua(&action, &format!("{path}.action"))?;
+    }
     for pair in table.pairs::<LuaValue, LuaValue>() {
         let (key, value) = pair.map_err(lua_err)?;
         let LuaValue::Table(child) = value else {

@@ -172,6 +172,9 @@ pub const ATTACK_TURN_HELD_INPUT_PREFIX: &str = "@attackTurnHeld.";
 /// attack would be granted now against the previous tick's counts and
 /// reservations. False with no target.
 pub const ATTACK_TURN_FREE_INPUT_PREFIX: &str = "@attackTurnFree.";
+/// Named equipment identity reads; both project as Bool.
+pub const CARRIES_INPUT_PREFIX: &str = "@carries.";
+pub const WIELDS_INPUT_PREFIX: &str = "@wields.";
 
 /// The distance reported for [`BRAIN_TARGET_DISTANCE_INPUT`] when the enemy has
 /// no selected target.
@@ -241,26 +244,40 @@ pub const BRAIN_INPUTS: [(&str, IrType); 26] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrainInputRef<'a> {
     /// A fixed engine fact: the index into [`BRAIN_INPUTS`] and its type.
-    Fixed { index: usize, ir_type: IrType },
+    Fixed {
+        index: usize,
+        ir_type: IrType,
+    },
     /// A per-entity numeric state leaf; carries the field name after the
     /// [`ENTITY_STATE_INPUT_PREFIX`]. Always projects as a number.
     State(&'a str),
     /// The brain entity's own layer, `@defense.<layer>[.capacity]`. The layer
     /// name is checked against the registered vocabulary at load.
-    Defense { layer: &'a str, capacity: bool },
+    Defense {
+        layer: &'a str,
+        capacity: bool,
+    },
     /// `@attackTurnHeld.<attack>`: one of the brain archetype's attacks, checked
     /// at load. Projects as a boolean.
     AttackTurnHeld(&'a str),
     /// `@attackTurnFree.<attack>`: one of the brain archetype's attacks, checked
     /// at load. Projects as a boolean.
     AttackTurnFree(&'a str),
+    Carries(&'a str),
+    Wields(&'a str),
     /// `@status.<status>`: whether the brain entity carries that registered
     /// status, checked at load. Projects as a boolean.
     Status(&'a str),
 }
 
-/// The attack name a named attack-turn read carries, or `None` for any other
-/// input name.
+/// The weapon identity carried by either named equipment read.
+pub fn equipment_input(name: &str) -> Option<&str> {
+    name.strip_prefix(CARRIES_INPUT_PREFIX)
+        .or_else(|| name.strip_prefix(WIELDS_INPUT_PREFIX))
+        .filter(|weapon| !weapon.is_empty())
+}
+
+/// The attack name a named attack-turn read carries, or `None` for any other input.
 pub fn attack_turn_input(name: &str) -> Option<&str> {
     name.strip_prefix(ATTACK_TURN_HELD_INPUT_PREFIX)
         .or_else(|| name.strip_prefix(ATTACK_TURN_FREE_INPUT_PREFIX))
@@ -284,6 +301,12 @@ pub fn resolve_brain_input(name: &str) -> Option<BrainInputRef<'_>> {
     }
     if let Some(attack) = name.strip_prefix(ATTACK_TURN_FREE_INPUT_PREFIX) {
         return (!attack.is_empty()).then_some(BrainInputRef::AttackTurnFree(attack));
+    }
+    if let Some(weapon) = name.strip_prefix(CARRIES_INPUT_PREFIX) {
+        return (!weapon.is_empty()).then_some(BrainInputRef::Carries(weapon));
+    }
+    if let Some(weapon) = name.strip_prefix(WIELDS_INPUT_PREFIX) {
+        return (!weapon.is_empty()).then_some(BrainInputRef::Wields(weapon));
     }
     let index = BRAIN_INPUTS
         .iter()
@@ -320,7 +343,9 @@ impl BindingScope for BrainValidationScope {
             BrainInputRef::State(_) | BrainInputRef::Defense { .. } => IrType::Number,
             BrainInputRef::AttackTurnHeld(_)
             | BrainInputRef::AttackTurnFree(_)
-            | BrainInputRef::Status(_) => IrType::Bool,
+            | BrainInputRef::Status(_)
+            | BrainInputRef::Carries(_)
+            | BrainInputRef::Wields(_) => IrType::Bool,
         };
         Some(ResolvedInput {
             handle: ir_type,
@@ -644,5 +669,26 @@ mod tests {
             bind_brain_guard(&guard),
             Err(BindError::TypeMismatch { .. })
         ));
+    }
+    #[test]
+    fn npc_equipment_wield_guard_prefixes_bind_only_nonempty_bool_identities() {
+        for (name, reference) in [
+            ("@carries.rifle", BrainInputRef::Carries("rifle")),
+            ("@wields.rifle", BrainInputRef::Wields("rifle")),
+        ] {
+            assert_eq!(resolve_brain_input(name), Some(reference));
+            assert_eq!(equipment_input(name), Some("rifle"));
+            let bound = bind_brain_guard(&input(name)).unwrap();
+            assert_eq!(bound.root_type, IrType::Bool);
+            assert_eq!(
+                eval_value(&bound, &BrainValidationScope),
+                IrValue::Bool(false)
+            );
+        }
+        for name in ["@carries.", "@wields.", "@carry.rifle", "@wield.rifle"] {
+            assert_eq!(resolve_brain_input(name), None);
+            assert_eq!(equipment_input(name), None);
+            assert!(bind_brain_guard(&input(name)).is_err());
+        }
     }
 }

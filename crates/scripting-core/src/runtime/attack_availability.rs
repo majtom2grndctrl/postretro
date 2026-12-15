@@ -7,6 +7,8 @@ use postretro_foundation::{
 };
 use std::collections::BTreeSet;
 
+mod references;
+
 pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Result<(), String> {
     let descriptors = super::equipment_checks::descriptor_table(entities);
     super::equipment_checks::check_equipment_declarations(entities, &descriptors)?;
@@ -17,6 +19,7 @@ pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Re
         descriptor
             .validate_across_components()
             .map_err(|error| error.to_string())?;
+        references::check_equipment_references(descriptor)?;
         let builtin = |weapon: &str| {
             descriptor
                 .mesh
@@ -63,9 +66,15 @@ pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Re
                             .then_some(name.as_str())
                         })
                         .collect();
+                    let wieldable: BTreeSet<&str> = carried
+                        .iter()
+                        .copied()
+                        .filter(|weapon| !builtin(weapon) && wielded != Some(*weapon))
+                        .collect();
                     check_envelope(
                         &graph.envelope,
                         &available,
+                        &wieldable,
                         false,
                         owner,
                         wielded.unwrap_or("<none>"),
@@ -84,15 +93,27 @@ pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Re
                 .into_iter()
                 .find(|weapon| !builtin(weapon))
                 .unwrap_or("<none>");
-            check_envelope(&graph.envelope, &available, false, owner, wielded)?;
+            check_envelope(
+                &graph.envelope,
+                &available,
+                &BTreeSet::new(),
+                false,
+                owner,
+                wielded,
+            )?;
         }
     }
     Ok(())
 }
 
-fn activity_available(activity: &BehaviorActivityDescriptor, available: &BTreeSet<&str>) -> bool {
+fn activity_available(
+    activity: &BehaviorActivityDescriptor,
+    available: &BTreeSet<&str>,
+    wieldable: &BTreeSet<&str>,
+) -> bool {
     activity.action.as_ref().is_none_or(|action| match action {
         ActionVerb::Attack { name, .. } => available.contains(name.as_str()),
+        ActionVerb::Wield { name, .. } => wieldable.contains(name.as_str()),
     }) && activity
         .attack_turn
         .as_deref()
@@ -105,16 +126,17 @@ fn unavailable_descent<'a>(
     envelope: &'a BehaviorGraphEnvelope,
     name: &str,
     available: &BTreeSet<&str>,
+    wieldable: &BTreeSet<&str>,
 ) -> Option<&'a str> {
     let Some((name, activity)) = envelope.activities.get_key_value(name) else {
         return Some(&envelope.initial);
     };
-    if !activity_available(activity, available) {
+    if !activity_available(activity, available, wieldable) {
         return Some(name);
     }
     activity.layers.values().find_map(|layer| match layer {
         BehaviorLayerDescriptor::Graph(child) => {
-            unavailable_descent(child, &child.initial, available)
+            unavailable_descent(child, &child.initial, available, wieldable)
         }
         BehaviorLayerDescriptor::Selector(_) => None,
     })
@@ -126,8 +148,9 @@ fn row_exit(
     target: &str,
     wildcard: bool,
     available: &BTreeSet<&str>,
+    wieldable: &BTreeSet<&str>,
 ) -> bool {
-    if source == target || unavailable_descent(envelope, target, available).is_some() {
+    if source == target || unavailable_descent(envelope, target, available, wieldable).is_some() {
         return false;
     }
     if wildcard
@@ -153,6 +176,7 @@ fn has_row_exit(
     source: &str,
     wildcard: bool,
     available: &BTreeSet<&str>,
+    wieldable: &BTreeSet<&str>,
 ) -> bool {
     envelope
         .transitions
@@ -163,18 +187,19 @@ fn has_row_exit(
             row.queue
                 .as_deref()
                 .is_none_or(|attack| available.contains(attack))
-                && row_exit(envelope, source, &row.to, wildcard, available)
+                && row_exit(envelope, source, &row.to, wildcard, available, wieldable)
         })
 }
 
 fn check_envelope(
     envelope: &BehaviorGraphEnvelope,
     available: &BTreeSet<&str>,
+    wieldable: &BTreeSet<&str>,
     ancestor_exit: bool,
     owner: &str,
     wielded: &str,
 ) -> Result<(), String> {
-    if let Some(activity) = unavailable_descent(envelope, &envelope.initial, available) {
+    if let Some(activity) = unavailable_descent(envelope, &envelope.initial, available, wieldable) {
         return Err(format!(
             "archetype `{owner}` initial descent activity `{activity}` is unavailable while wielding `{wielded}`"
         ));
@@ -183,10 +208,10 @@ fn check_envelope(
         // The saved targets are authored rest rows only. A generated breakOn
         // must not let an enemy that nobody shoots hold a stuck stance forever.
         if !ancestor_exit
-            && !has_row_exit(envelope, rest, true, available)
+            && !has_row_exit(envelope, rest, true, available, wieldable)
             && !targets
                 .iter()
-                .any(|target| row_exit(envelope, rest, target, false, available))
+                .any(|target| row_exit(envelope, rest, target, false, available, wieldable))
         {
             return Err(format!(
                 "archetype `{owner}` rest `{rest}` has no available way out while wielding `{wielded}`"
@@ -197,12 +222,12 @@ fn check_envelope(
         // An unavailable ancestor leaves through a row or the validated root
         // initial fallback, even when it authored no exit of its own.
         let can_leave = ancestor_exit
-            || !activity_available(activity, available)
-            || has_row_exit(envelope, name, false, available)
-            || has_row_exit(envelope, name, true, available);
+            || !activity_available(activity, available, wieldable)
+            || has_row_exit(envelope, name, false, available, wieldable)
+            || has_row_exit(envelope, name, true, available, wieldable);
         for layer in activity.layers.values() {
             if let BehaviorLayerDescriptor::Graph(child) = layer {
-                check_envelope(child, available, can_leave, owner, wielded)?;
+                check_envelope(child, available, wieldable, can_leave, owner, wielded)?;
             }
         }
     }

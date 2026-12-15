@@ -1238,11 +1238,7 @@ fn behavior_descriptor_typedefs_match_the_foundation_enums() {
     );
     assert_eq!(
         ActionVerb::all(),
-        [ActionVerb::Attack {
-            name: "attack".to_string(),
-            at: None,
-            at_default: false,
-        }],
+        [ActionVerb::attack("attack"), ActionVerb::wield("weapon")],
         "`ActionVerb::all()` must retain its representative named payload"
     );
 }

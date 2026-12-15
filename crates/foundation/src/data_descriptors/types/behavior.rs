@@ -80,10 +80,11 @@ impl MotionVerb {
 /// What an activity does besides moving. An attack name resolves against the
 /// root graph's `attacks` map, including from nested layers.
 ///
-/// Authored as `{ attack: NAME, at?: EVENT }`; unknown keys reject. Stance
-/// lowering may add `atDefault: true` beside `at`; authors never write it.
+/// Authored as exactly one of `{ attack: NAME, at?: EVENT }` and
+/// `{ wield: WEAPON, at?: EVENT }`; unknown keys reject. Stance lowering may
+/// add `atDefault: true` only to an attack; authors never write that marker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "RawActionVerb", into = "RawActionVerb")]
+#[serde(try_from = "RawActionVerb", into = "RawActionVerb")]
 pub enum ActionVerb {
     /// Fire the attack `name`. `at` names a clip event: the attack fires on
     /// the tick the activity's clip reaches it, once per entry, instead of on
@@ -98,11 +99,13 @@ pub enum ActionVerb {
         at: Option<String>,
         at_default: bool,
     },
+    /// Switch to a carried weapon; absent `at` uses the default swap event.
+    Wield { name: String, at: Option<String> },
 }
 
 impl ActionVerb {
-    pub fn all() -> [ActionVerb; 1] {
-        [ActionVerb::attack("attack")]
+    pub fn all() -> [ActionVerb; 2] {
+        [ActionVerb::attack("attack"), ActionVerb::wield("weapon")]
     }
 
     /// Fire `name` on entry: no clip event.
@@ -122,6 +125,18 @@ impl ActionVerb {
             at_default: false,
         }
     }
+    pub fn wield(name: &str) -> ActionVerb {
+        ActionVerb::Wield {
+            name: name.to_owned(),
+            at: None,
+        }
+    }
+    pub fn wield_at(name: &str, event: &str) -> ActionVerb {
+        ActionVerb::Wield {
+            name: name.to_owned(),
+            at: Some(event.to_owned()),
+        }
+    }
 }
 
 /// The authored object shape of [`ActionVerb`]. The enum keeps one variant
@@ -129,38 +144,77 @@ impl ActionVerb {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawActionVerb {
-    attack: String,
+    #[serde(
+        default,
+        deserialize_with = "action_name",
+        skip_serializing_if = "Option::is_none"
+    )]
+    attack: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "action_name",
+        skip_serializing_if = "Option::is_none"
+    )]
+    wield: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     at: Option<String>,
-    #[serde(default, rename = "atDefault", skip_serializing_if = "is_false")]
-    at_default: bool,
+    #[serde(
+        default,
+        rename = "atDefault",
+        deserialize_with = "action_marker",
+        skip_serializing_if = "Option::is_none"
+    )]
+    at_default: Option<bool>,
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
+// Supplied null names/markers are errors, not absence. In particular a null
+// attack must not hide beside wield and bypass the mutually exclusive shape.
+fn action_name<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+fn action_marker<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(deserializer).map(Some)
 }
 
-impl From<RawActionVerb> for ActionVerb {
-    fn from(raw: RawActionVerb) -> Self {
-        ActionVerb::Attack {
-            name: raw.attack,
-            at: raw.at,
-            at_default: raw.at_default,
+impl TryFrom<RawActionVerb> for ActionVerb {
+    type Error = String;
+    fn try_from(raw: RawActionVerb) -> Result<Self, Self::Error> {
+        match (raw.attack, raw.wield) {
+            (Some(name), None) => Ok(Self::Attack {
+                name,
+                at: raw.at,
+                at_default: raw.at_default.unwrap_or(false),
+            }),
+            (None, Some(name)) if raw.at_default.is_none() => Ok(Self::Wield { name, at: raw.at }),
+            (None, Some(_)) => Err("`atDefault` belongs only to an attack action".into()),
+            _ => Err("an action must name exactly one of `attack` or `wield`".into()),
         }
     }
 }
 
 impl From<ActionVerb> for RawActionVerb {
     fn from(action: ActionVerb) -> Self {
-        let ActionVerb::Attack {
-            name,
-            at,
-            at_default,
-        } = action;
-        RawActionVerb {
-            attack: name,
-            at,
-            at_default,
+        match action {
+            ActionVerb::Attack {
+                name,
+                at,
+                at_default,
+            } => Self {
+                attack: Some(name),
+                wield: None,
+                at,
+                at_default: at_default.then_some(true),
+            },
+            ActionVerb::Wield { name, at } => Self {
+                attack: None,
+                wield: Some(name),
+                at,
+                at_default: None,
+            },
         }
     }
 }

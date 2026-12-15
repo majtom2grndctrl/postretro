@@ -272,6 +272,18 @@ impl Lowering {
         action: &mut Map<String, Value>,
         path: &str,
     ) -> Result<(), DescriptorError> {
+        if action.contains_key("wield") {
+            // Canonical identity at this native seam; SDK handle lowering lands separately.
+            if let Some(at) = action.get("at")
+                && !at.is_null()
+                && !at.is_string()
+            {
+                return Err(shape(format!(
+                    "`{path}.at` must be a clip event name string"
+                )));
+            }
+            return Ok(());
+        }
         let attack_path = format!("{path}.attack");
         match action.get_mut("attack") {
             Some(slot) => self.resolve_reference(slot, &attack_path),

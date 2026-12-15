@@ -68,7 +68,7 @@ impl LightmapResidencyController {
     /// previous batch's outcome is outstanding; its deltas wait.
     ///
     /// A settling drain sends what is left of a reset whole. Settling
-    /// presents no frame, and the renderer reserves room for a whole reset
+    /// presents no world frame, and the renderer reserves room for a whole reset
     /// in one tallest-first pass; a level entry sent in slices packs worse
     /// and repacks early. A play drain sends the next slice.
     pub(crate) fn finish_drain(

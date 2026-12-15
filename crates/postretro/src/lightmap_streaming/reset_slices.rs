@@ -1,10 +1,11 @@
-//! The controller's target reset, sent a slice a drain.
+//! The controller's target reset, sent a slice a play drain. A settling drain
+//! and the preload send it whole.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 //!
 //! A new generation's renderer knows no target. The controller tells it its
-//! targets a slice a drain: the first batch carries the first slice as its
-//! target reset, and later batches carry the next slices as deltas against
-//! it. The targeted blocks are kept as a list split in two: those the
+//! targets a slice a play drain: the first batch carries the first slice as
+//! its target reset, and later batches carry the next slices as deltas
+//! against it. The targeted blocks are kept as a list split in two: those the
 //! renderer has been sent, then those it has not. A slice takes the next
 //! unsent ones, so each drain's work is its own slice, never a walk of
 //! every block. A block targeted after the reset began joins the sent side,
@@ -12,7 +13,8 @@
 //! its slice.
 
 /// Reset targets one play batch sends at most. A settling batch sends the
-/// rest whole: Settling presents no frame, and a whole reset packs as one.
+/// rest whole: Settling presents no world frame, and a whole reset reserves
+/// its room in one pass.
 pub(crate) const RESET_TARGETS_PER_DRAIN: usize = 256;
 
 const ABSENT: u32 = u32::MAX;

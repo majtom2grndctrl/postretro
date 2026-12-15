@@ -194,7 +194,7 @@ fn a_reset_sends_its_targets_a_slice_a_batch_at_both_sizes() {
 }
 
 // A level entry's reset goes out whole on a settling drain, at both sizes:
-// Settling presents no frame, and the renderer reserves room for every
+// Settling presents no world frame, and the renderer reserves room for every
 // target in one tallest-first pass. In slices it packs worse, and the level
 // repacks early on its first cell change.
 #[test]

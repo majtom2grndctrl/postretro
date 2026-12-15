@@ -43,11 +43,11 @@ use super::StreamingPoolPlan;
 use super::pool::{PoolFormat, PoolPlane};
 use crate::render::StagingPool;
 
-/// Bytes each warmed staging buffer holds: the largest install drain
-/// measured, rounded up to its size class.
+/// Bytes each warmed staging buffer holds: the largest install drain measured
+/// on the stress map, about 3.5 MiB, rounded up to its 4 MiB size class.
 const WARM_STAGING_BYTES: u64 = 4 * 1024 * 1024;
-/// Staging buffers warmed at level install: enough that a drain finds one free
-/// while the others' batches are in flight.
+/// Staging buffers warmed at level install: the most the pool held free at
+/// once at an acquire on the measured runs.
 const WARM_STAGING_BUFFERS: usize = 4;
 
 /// A drain the renderer refused. Every variant leaves the pool, the table
@@ -274,12 +274,9 @@ impl LightmapStreamState {
         }
     }
 
-    /// Fill the staging pool at level install, so play's drains reuse
-    /// buffers instead of creating them. Creating a mapped staging buffer
-    /// costs about 1.4 ms a MiB on Metal and 0.2 ms on a GTX 1660, and a
-    /// drain after a hold stages its waiters whole. Measured on the stress
-    /// map, an install drain staged at most 3.6 MB, and up to four buffers
-    /// sat free at once while others were in flight.
+    /// Fill the staging pool at level install, so the install pays buffer
+    /// creation off the frame and play's drains reuse instead of creating (a
+    /// drain after a hold stages its waiters whole).
     pub(crate) fn warm_staging(&mut self, device: &GpuDevice) {
         self.staging
             .warm(device, WARM_STAGING_BYTES, WARM_STAGING_BUFFERS);

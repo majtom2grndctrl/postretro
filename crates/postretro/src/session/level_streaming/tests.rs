@@ -216,7 +216,9 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
             )
             .unwrap();
         drain.admit().unwrap();
-        lightmap.finish_drain(&drain, Some(reads.issuer())).unwrap();
+        lightmap
+            .finish_drain(&drain, Some(reads.issuer()), false)
+            .unwrap();
         lightmap.take_drain_batch_for_renderer().unwrap();
         lightmap
             .apply_outcome(LightmapDrainOutcome {

@@ -101,7 +101,22 @@ fn a_warmed_stream_s_first_drains_create_no_staging() {
     assert_eq!(outcome.installed, vec![1]);
     assert!(
         !counters(&stream).lightmap_cold_since(first),
-        "a second drain, its predecessor's buffer still in flight, takes another"
+        "a second drain also reuses a pooled buffer"
+    );
+}
+
+// The production install path warms the pool itself: a level built through
+// `LightmapResources::new` holds its warm set before any drain runs.
+#[test]
+fn a_streamed_level_install_warms_its_staging_pool() {
+    let Some(ctx) = bc_gpu_or_skip("a_streamed_level_install_warms_its_staging_pool") else {
+        return;
+    };
+    let level = fixture(&[(128, 128)]);
+    let resources = sized_resources(&ctx, &level, mask_holds_every_plane(&level, 1), 0);
+    assert_eq!(
+        resources.stream_staging_buffers_created(),
+        Some(super::super::WARM_STAGING_BUFFERS as u64)
     );
 }
 

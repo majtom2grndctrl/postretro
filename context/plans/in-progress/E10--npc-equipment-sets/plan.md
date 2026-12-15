@@ -352,3 +352,7 @@ Before the stage that first significantly extends an oversized file, extract a c
 
 - Extracted the existing controller sync/retention/passive/cancel/read hooks verbatim into `weapon_controller/lifecycle.rs` before significant switch expansion. Source comparison matched HEAD exactly apart from module wrapper/formatting. No behavioral change. AI library:669 passed,4 existing ignored; fmt and diff checks passed. Disk45GiB. Task6 remains pending.
 - Timed resumption/deleted consumed timer recorded above. Architecture adviser self-checked lifecycle/source/presentation seams; findings are durable in `task6-lifecycle-notes.md`. Ordered request side effects and settlement→raise between AI calls require explicit integration, not final-list-only reconciliation.
+
+## Task 6 preparation — action validation
+
+- Moved foundation recursive action validation verbatim into the existing clip/action validation module before Wield expansion. Worker compared the moved body to HEAD and self-checked imports/semantics. Focused clip_timed_actions:12 passed; fmt/diff passed. No new verb or guard semantics yet.

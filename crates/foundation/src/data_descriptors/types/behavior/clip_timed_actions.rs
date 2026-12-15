@@ -2,9 +2,10 @@
 //! turn mark it implies.
 //! See: context/lib/entity_model.md §7c (Clip-timed attacks).
 
-use super::{ActionVerb, BehaviorActivityDescriptor};
+use super::{ActionVerb, AttackParams, BehaviorActivityDescriptor};
 use crate::clip_events::is_clip_event_name;
 use crate::data_descriptors::DescriptorError;
+use std::collections::BTreeMap;
 
 /// `at` must name an event a clip could carry, so a typo rejects at load
 /// instead of never matching. `atDefault` marks a defaulted `at`, so it
@@ -66,6 +67,29 @@ pub(super) fn imply_attack_turn(
         }
     }
     Ok(())
+}
+
+pub(super) fn validate_action(
+    action: &ActionVerb,
+    path: &str,
+    attacks: &BTreeMap<String, AttackParams>,
+) -> Result<(), DescriptorError> {
+    let ActionVerb::Attack { name, .. } = action;
+    if attacks.is_empty() {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}.attack` names \"{name}\", so `components.behavior.attacks` must declare at least one entry"
+            ),
+        });
+    }
+    if !attacks.contains_key(name) {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}.attack` names \"{name}\", which is not declared in `components.behavior.attacks`"
+            ),
+        });
+    }
+    validate_at_name(action, path)
 }
 
 #[cfg(test)]

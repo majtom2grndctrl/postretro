@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::activity_motion::validate_reposition;
 use super::attack_turn_marks::validate_attack_turn_marks;
-use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_at_name};
+use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_action};
 use super::stance_defaults::MAX_RELEASE_REPEAT;
 use super::{
     ActionVerb, AttackParams, FacingPolicy, MotionVerb, PatrolDescriptor, RepositionParams,
@@ -1213,29 +1213,6 @@ fn validate_guard(when: &IrNode, path: &str) -> Result<(), DescriptorError> {
         });
     }
     Ok(())
-}
-
-fn validate_action(
-    action: &ActionVerb,
-    path: &str,
-    attacks: &BTreeMap<String, AttackParams>,
-) -> Result<(), DescriptorError> {
-    let ActionVerb::Attack { name, .. } = action;
-    if attacks.is_empty() {
-        return Err(DescriptorError::InvalidShape {
-            reason: format!(
-                "`{path}.attack` names \"{name}\", so `components.behavior.attacks` must declare at least one entry"
-            ),
-        });
-    }
-    if !attacks.contains_key(name) {
-        return Err(DescriptorError::InvalidShape {
-            reason: format!(
-                "`{path}.attack` names \"{name}\", which is not declared in `components.behavior.attacks`"
-            ),
-        });
-    }
-    validate_at_name(action, path)
 }
 
 /// A leaf's own `leap`: it paces itself to arrive by its own attack's clip

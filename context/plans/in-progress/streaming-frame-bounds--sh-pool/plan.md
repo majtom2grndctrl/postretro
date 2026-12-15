@@ -1,10 +1,13 @@
 # streaming-frame-bounds--sh-pool — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: c7811675b
 
 Every source symbol that Decisions and Path cite was re-read at c7811675b. Between the brief's read (cfbcaad14) and c7811675b no file changed in the SH residency tree (`crates/renderer/src/render/sh_streaming*`, `mover_depth_tiles.rs`, `renderer_resources/sh_family.rs`), the SH controller (`crates/postretro/src/sh_streaming/`, `session/sh_residency/`, `streaming/`) or `level-loader/src/sh_stream`. The 52 commits between them are `lightmap-pool`'s. No Decision premise is false.
+
+## Owner rulings
+- **Approval (2026-12-15).** Plan approved as proposed. Builds run in the main checkout on its warm `target/`; the parked E26 branch moves aside and resumes in its own worktree. The executor runs the Mac measurements on this machine; the GTX 1660 Super runs go through the Windows agent. Task 1 runs its Mac half now; the build then pauses until the owner brings the Windows machine back online.
 
 ## Corrections
 - "`apply_targets` calls `clear_session` … (`lifecycle.rs`)" → both are renderer-side, in `crates/renderer/src/render/sh_streaming/lifecycle.rs` (`apply_targets` :152, `clear_session` :244), not the controller's `sh_streaming/lifecycle.rs`. A generation that differs from the current one counts as new, the first included (`plan_target_transition` :176). No plan change.

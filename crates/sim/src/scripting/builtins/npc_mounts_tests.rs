@@ -99,23 +99,16 @@ fn store_with(models: &[(&str, &[&str])]) -> HitZoneStore {
 }
 
 #[test]
-fn an_npc_composes_base_then_each_attack_weapons_entry_with_entries_winning() {
+fn an_npc_composes_base_then_its_wieldable_entry_with_entries_winning() {
     let descriptor = npc(Some(vec![
         entry("rifle", &[("hand_r", BAKE)]),
-        entry(
-            "pistol",
-            &[("hand_r", BAKE), ("hip", "models/holster.gltf")],
-        ),
+        muzzle_entry("pistol", "cannon_tip"),
         // No attack names it: it mounts nothing.
         entry("knife", &[("belt", "models/knife.gltf")]),
     ]));
     assert_eq!(
         compose(&descriptor),
-        pairs(&[
-            ("back", "models/sling.gltf"),
-            ("hand_r", BAKE),
-            ("hip", "models/holster.gltf"),
-        ])
+        pairs(&[("back", "models/sling.gltf"), ("hand_r", BAKE),])
     );
 }
 

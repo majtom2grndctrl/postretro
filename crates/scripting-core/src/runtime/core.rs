@@ -684,7 +684,7 @@ impl ScriptRuntime {
             // Presentation retention can add removed descriptors. Validate the
             // exact active union and the separate next-level snapshot before
             // changing deferred state, live components, or stores.
-            if let Err(reason) = super::staged_preflight::validate_life_state_snapshots(
+            if let Err(reason) = super::staged_preflight::validate_descriptor_snapshots(
                 &incoming_descriptors,
                 &next_descriptors,
             )

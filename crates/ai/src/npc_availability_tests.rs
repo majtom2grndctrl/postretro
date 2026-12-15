@@ -1,0 +1,386 @@
+// Unavailable attacks at the graph/turn/clip boundary, without equipment sets.
+use std::sync::Arc;
+
+use super::*;
+use crate::ai_host::{AiRun, AiSchedule};
+use crate::alloc_probe::AllocSnapshot;
+use crate::brain_programs::bind_graph;
+use crate::brain_scope::BrainScope;
+use crate::candidate_scope::CandidateScope;
+use crate::graph_eval::{action_for_path, select_transitions};
+
+const RIFLE: &str = "availability.rifle";
+const BAD: &str = "unavailable";
+const SHOT: &str = "projectile";
+
+fn always() -> IrNode {
+    IrNode::Const {
+        value: IrValue::Bool(true),
+    }
+}
+fn attack(weapon: &str) -> AttackParams {
+    AttackParams {
+        weapon: Some(weapon.to_string()),
+        ..contact_attack(1000.0)
+    }
+}
+fn row(to: &str) -> GuardedRow {
+    edge(to, always())
+}
+fn rifle() -> EntityTypeDescriptor {
+    projectile_weapon_descriptor(RIFLE, 12.0, 6.0, 1000.0)
+}
+fn fixture_graph() -> BehaviorGraphDescriptor {
+    clip_graph(
+        "idle",
+        vec![
+            ("idle", act("idle", None)),
+            ("bad", act("shoot", Some(untimed(BAD)))),
+            ("ready", act("shoot", Some(untimed(SHOT)))),
+        ],
+        vec![],
+        vec![(BAD, attack("missing")), (SHOT, attack(RIFLE))],
+    )
+}
+fn scene(graph: &BehaviorGraphDescriptor, state: &str) -> (Scene, EntityId) {
+    let mut scene = Scene::new(vec![looping("shoot", 1.0, &[("hit", 0.8)])]);
+    scene.descriptors = vec![rifle()];
+    let enemy = scene.spawn(0, graph, state);
+    (scene, enemy)
+}
+fn held_names(scene: &Scene, enemy: EntityId) -> Vec<String> {
+    let brain = scene.brain(enemy);
+    brain
+        .attack_turns
+        .held()
+        .filter_map(|turn| {
+            crate::attack_turns::attack_name(&brain.graph, turn.attack).map(str::to_string)
+        })
+        .collect()
+}
+fn tick_generation(scene: &mut Scene, generation: u64, run: AiRun) -> AiTickResult {
+    let schedule = |_| run;
+    run_ai_tick_with_navigation_and_impact(
+        &mut scene.reg,
+        &mut scene.runtime,
+        DT,
+        AiTickInputs {
+            mover_nav: crate::nav::MoverNav::none(),
+            nav_graph: None,
+            collision_world: Some(&CollisionWorld::new()),
+            descriptors: &scene.descriptors,
+            descriptor_generation: generation,
+            factions: &FactionRegistry::default(),
+            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+            clips: Some(&scene.clips),
+            schedule: AiSchedule::scheduled(&schedule),
+            cpu: None,
+        },
+        |_| {},
+    )
+}
+
+#[test]
+fn no_equipment_rows_skip_unavailable_direct_wildcard_queued_and_nested_targets() {
+    for kind in ["direct", "wildcard", "queued", "nested", "nested_mark"] {
+        let mut graph = fixture_graph();
+        let mut skipped = row("bad");
+        if kind == "queued" {
+            skipped.queue = Some(BAD.to_string());
+        }
+        if kind.starts_with("nested") {
+            let mut initial = act("shoot", Some(untimed(BAD)));
+            if kind == "nested_mark" {
+                initial.action = None;
+                initial.attack_turn = Some(BAD.to_string());
+            }
+            let child = BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
+                initial: "initial".to_string(),
+                activities: BTreeMap::from([("initial".to_string(), initial)]),
+                transitions: Default::default(),
+            };
+            let mut compound = act("idle", None);
+            compound
+                .layers
+                .insert("offense".to_string(), BehaviorLayerDescriptor::Graph(child));
+            graph
+                .envelope
+                .activities
+                .insert("compound".to_string(), compound);
+            skipped.to = "compound".to_string();
+        }
+        graph.envelope.transitions.insert(
+            if kind == "wildcard" { "*" } else { "idle" }.to_string(),
+            vec![skipped, row("ready")],
+        );
+        let (mut scene, enemy) = scene(&graph, "idle");
+        let result = scene.tick();
+        assert_eq!(
+            scene.state(enemy),
+            "ready",
+            "{kind}: next row enters on this decide"
+        );
+        assert_eq!(
+            result.projectile_spawns.len(),
+            1,
+            "{kind}: next row fires on this tick"
+        );
+        assert_eq!(
+            held_names(&scene, enemy),
+            vec![SHOT],
+            "{kind}: skipped attack takes no turn"
+        );
+        let brain = scene.brain(enemy);
+        assert!(
+            !brain.attack_cooldown_remaining_ms.contains_key(BAD),
+            "{kind}: no whiff cooldown"
+        );
+        assert!(
+            brain.attack_turns.request.is_none(),
+            "{kind}: no queued request left behind"
+        );
+    }
+}
+
+#[test]
+fn no_equipment_selector_skips_unavailable_rows_before_record_and_keeps_its_activity() {
+    for fallback in [Some(SHOT), None] {
+        let mut graph = fixture_graph();
+        let mut activity = act("shoot", None);
+        let selector_row = |name: &str| {
+            BehaviorSelectorEntry::Row(BehaviorSelectorRow {
+                when: None,
+                motion: None,
+                action: Some(untimed(name)),
+            })
+        };
+        let mut rows = vec![selector_row(BAD)];
+        if let Some(name) = fallback {
+            rows.push(selector_row(name));
+        }
+        activity.layers.insert(
+            "offense".to_string(),
+            BehaviorLayerDescriptor::Selector(rows),
+        );
+        graph
+            .envelope
+            .activities
+            .insert("selector".to_string(), activity);
+        let (mut scene, enemy) = scene(&graph, "selector");
+        let result = scene.tick();
+        assert_eq!(scene.state(enemy), "selector");
+        assert_eq!(
+            result.projectile_spawns.len(),
+            usize::from(fallback.is_some())
+        );
+        assert_eq!(
+            held_names(&scene, enemy),
+            fallback.into_iter().map(str::to_string).collect::<Vec<_>>()
+        );
+        // The next non-decide recalls the selected available row, not the bad first row.
+        let result = tick_generation(&mut scene, 0, AiRun::RunDormant { decide: false });
+        assert!(result.projectile_spawns.is_empty(), "one attack per entry");
+        assert_eq!(scene.state(enemy), "selector");
+    }
+}
+
+#[test]
+fn no_equipment_modes_gate_per_attack_and_contact_always_fires() {
+    for contact in [false, true] {
+        let mut graph = fixture_graph();
+        let mut descriptor = rifle();
+        let weapon = descriptor.weapon.as_mut().unwrap();
+        let projectile = weapon.projectile.take().unwrap();
+        weapon.resolution = postretro_foundation::ResolutionMode::Hitscan;
+        weapon.modes = vec![
+            serde_json::from_value(serde_json::json!({"name":"hitscan"})).unwrap(),
+            serde_json::from_value(serde_json::json!({"name":"live", "projectile": projectile}))
+                .unwrap(),
+        ];
+        weapon.default_mode = Some("hitscan".to_string());
+        graph.attacks.insert(BAD.to_string(), attack(RIFLE)); // default is unfireable
+        graph.attacks.get_mut(SHOT).unwrap().mode = Some("live".to_string());
+        if contact {
+            graph
+                .attacks
+                .insert(SHOT.to_string(), contact_attack(1000.0));
+        }
+        graph
+            .envelope
+            .transitions
+            .insert("idle".to_string(), vec![row("bad"), row("ready")]);
+        let (mut scene, enemy) = scene(&graph, "idle");
+        scene.descriptors = if contact {
+            Vec::new()
+        } else {
+            vec![descriptor]
+        };
+        let hp = player_hp(&scene.reg, scene.pawn);
+        let result = scene.tick();
+        assert_eq!(scene.state(enemy), "ready");
+        assert_eq!(result.projectile_spawns.len(), usize::from(!contact));
+        assert_eq!(player_hp(&scene.reg, scene.pawn) < hp, contact);
+        assert_eq!(held_names(&scene, enemy), vec![SHOT]);
+        assert!(
+            !scene
+                .brain(enemy)
+                .attack_cooldown_remaining_ms
+                .contains_key(BAD)
+        );
+    }
+}
+
+#[test]
+fn unavailable_active_mark_hold_and_release_exit_only_on_next_decide_and_free_turn() {
+    for kind in ["mark", "hold", "release"] {
+        for exit in ["local", "wildcard", "initial"] {
+            let mut graph = fixture_graph();
+            graph.attacks.insert(BAD.to_string(), attack(RIFLE));
+            let mut active = act("shoot", None);
+            active.attack_turn = Some(BAD.to_string());
+            if kind == "hold" {
+                active.pose = Some("stance".to_string());
+            }
+            if kind == "release" {
+                active.action = Some(timed(BAD, "hit"));
+            }
+            graph.envelope.activities.insert("bad".to_string(), active);
+            if exit != "initial" {
+                // Keep this row false until availability changes; the next decide opens it.
+                let mut escape = edge("idle", after_ms(DT * 1500.0));
+                escape.after_moment = kind == "release";
+                escape.release_after = (kind == "hold").then_some([100_000.0, 100_000.0]);
+                graph.envelope.transitions.insert(
+                    if exit == "wildcard" { "*" } else { "bad" }.to_string(),
+                    vec![escape],
+                );
+            }
+            let (mut scene, enemy) = scene(&graph, "bad");
+            assert!(
+                scene.tick().projectile_spawns.is_empty(),
+                "mark/hold/future moment never fire initially"
+            );
+            assert_eq!(held_names(&scene, enemy), vec![BAD]);
+            scene.descriptors.clear(); // descriptor invalidation is visible to binding immediately
+            for run in [AiRun::Skip, AiRun::RunDormant { decide: false }] {
+                assert!(
+                    tick_generation(&mut scene, 1, run)
+                        .projectile_spawns
+                        .is_empty()
+                );
+                assert_eq!(
+                    scene.state(enemy),
+                    "bad",
+                    "{kind}/{exit}: path waits for decide"
+                );
+                assert_eq!(held_names(&scene, enemy), vec![BAD], "turn waits with path");
+            }
+            assert!(
+                tick_generation(&mut scene, 1, AiRun::RunDormant { decide: true })
+                    .projectile_spawns
+                    .is_empty()
+            );
+            assert_eq!(
+                scene.state(enemy),
+                "idle",
+                "{kind}/{exit}: closure cannot strand unavailable attack"
+            );
+            assert!(held_names(&scene, enemy).is_empty());
+            let brain = scene.brain(enemy);
+            assert!(brain.attack_turns.request.is_none());
+            assert!(
+                !brain.attack_cooldown_remaining_ms.contains_key(BAD),
+                "no whiff on cancellation"
+            );
+        }
+    }
+}
+
+#[test]
+fn unavailable_graph_selection_and_selector_walk_add_no_tick_allocations() {
+    let mut graph = fixture_graph();
+    graph
+        .envelope
+        .transitions
+        .insert("idle".to_string(), vec![row("bad"), row("ready")]);
+    graph
+        .envelope
+        .activities
+        .get_mut("idle")
+        .unwrap()
+        .layers
+        .insert(
+            "offense".to_string(),
+            BehaviorLayerDescriptor::Selector(vec![BehaviorSelectorEntry::Row(
+                BehaviorSelectorRow {
+                    when: None,
+                    motion: None,
+                    action: Some(untimed(BAD)),
+                },
+            )]),
+        );
+    let scope = BrainScope::for_validation();
+    let candidate = CandidateScope::for_validation();
+    let bound = bind_graph(
+        &scope,
+        &candidate,
+        Arc::new(graph.clone()),
+        None,
+        &[],
+        0,
+        &postretro_foundation::attack_budget::AttackBudgetVocabulary::default(),
+        &mut HashSet::new(),
+    );
+    let mut brain = BrainComponent::from_graph(&graph);
+    let mut scope = scope;
+    // Both weapon rows are unavailable; no path entry/allocation occurs.
+    let allocations = AllocSnapshot::arm();
+    let pass = select_transitions(&bound, &mut scope, &mut brain, None);
+    assert!(!pass.transitioned && pass.queued.is_none());
+    assert!(action_for_path(&bound, &mut scope, &brain).is_none());
+    assert_eq!(allocations.allocs_since(), 0);
+}
+
+#[test]
+fn unavailable_weapon_cancels_burst_while_skipped_before_next_decide_releases_turn() {
+    let mut graph = fixture_graph();
+    graph.attacks.insert(BAD.to_string(), attack(RIFLE));
+    let mut active = act("shoot", Some(untimed(BAD)));
+    active.attack_turn = Some(BAD.to_string());
+    graph.envelope.activities.insert("bad".to_string(), active);
+    let (mut scene, enemy) = scene(&graph, "bad");
+    scene.descriptors[0].weapon.as_mut().unwrap().primary = serde_json::from_value(
+        serde_json::json!({"trigger":"press", "recoveryMs":1000, "steps":[
+            {"kind":"shot"}, {"kind":"wait", "durationMs":16}, {"kind":"shot"},
+            {"kind":"wait", "durationMs":16}, {"kind":"shot"},
+        ]}),
+    )
+    .unwrap();
+    assert_eq!(scene.tick().projectile_spawns.len(), 1, "burst starts");
+    assert_eq!(held_names(&scene, enemy), vec![BAD]);
+    scene.descriptors.clear();
+    for run in [AiRun::Skip, AiRun::RunDormant { decide: false }] {
+        assert!(
+            tick_generation(&mut scene, 1, run)
+                .projectile_spawns
+                .is_empty()
+        );
+        assert_eq!(scene.state(enemy), "bad");
+        assert_eq!(held_names(&scene, enemy), vec![BAD]);
+        assert!(
+            scene.runtime.weapons.executing_attack(enemy).is_none(),
+            "invalid descriptor cancels execution immediately"
+        );
+    }
+    assert!(
+        tick_generation(&mut scene, 1, AiRun::RunDormant { decide: true })
+            .projectile_spawns
+            .is_empty()
+    );
+    assert_eq!(scene.state(enemy), "idle");
+    assert!(
+        held_names(&scene, enemy).is_empty(),
+        "owed cooldown cannot keep an unavailable turn"
+    );
+}

@@ -83,6 +83,10 @@ pub struct BehaviorGraphEnvelope {
     #[serde(deserialize_with = "deserialize_activities")]
     pub activities: BTreeMap<String, BehaviorActivityDescriptor>,
     pub transitions: BTreeMap<String, Vec<GuardedRow>>,
+    /// Lowering-only stance rest exits, excluding generated breakOn rows.
+    /// Wildcard and ancestor exits remain in their envelopes' normal rows.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rest_exits: BTreeMap<String, Vec<String>>,
 }
 
 /// A leaf (animation plus optional motion/action sugar) or a composite
@@ -350,6 +354,8 @@ struct RawBehaviorGraphDescriptor {
     activities: BTreeMap<String, BehaviorActivityDescriptor>,
     transitions: BTreeMap<String, Vec<GuardedRow>>,
     #[serde(default)]
+    rest_exits: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
     candidate_filter: Option<IrNode>,
     #[serde(default)]
     retaliation: Option<RetaliationDescriptor>,
@@ -377,6 +383,7 @@ impl<'de> Deserialize<'de> for BehaviorGraphDescriptor {
         Ok(Self {
             knockback: raw.knockback,
             envelope: BehaviorGraphEnvelope {
+                rest_exits: raw.rest_exits,
                 initial: raw.initial,
                 activities: raw.activities,
                 transitions: raw.transitions,
@@ -1493,6 +1500,7 @@ mod tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "idle".to_string(),
                 activities: BTreeMap::new(),
                 transitions: BTreeMap::new(),

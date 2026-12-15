@@ -124,3 +124,12 @@ pub(super) fn resolve_projectile_attacks(
         })
         .collect()
 }
+
+impl super::BrainEntityPrograms {
+    /// Availability reads bind-time resolution, never weapon descriptors on a tick.
+    pub(crate) fn attack_available(&self, name: &str) -> bool {
+        self.graph.attacks.get(name).is_some_and(|attack| {
+            attack.weapon.is_none() || self.resolved_projectile_attack(name).is_some()
+        })
+    }
+}

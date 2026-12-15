@@ -6,6 +6,9 @@
 #[path = "clip_timed_test_fixtures.rs"]
 mod fixtures;
 
+#[path = "npc_availability_tests.rs"]
+mod npc_availability;
+
 #[path = "clip_timed_shipped_tests.rs"]
 mod shipped;
 
@@ -907,6 +910,7 @@ fn nested_done_tick(parent: bool) -> Option<usize> {
         inner.insert("jab".to_string(), done);
     }
     let offense = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "windup".to_string(),
         activities: BTreeMap::from([
             ("windup".to_string(), act("idle", None)),

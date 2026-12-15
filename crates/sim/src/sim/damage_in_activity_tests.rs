@@ -79,6 +79,7 @@ fn graph(activities: &[&str], rows: &[(&str, &str, f32)]) -> BehaviorGraphDescri
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: activities[0].to_string(),
             activities: activities.iter().map(|name| hold(name)).collect(),
             transitions,

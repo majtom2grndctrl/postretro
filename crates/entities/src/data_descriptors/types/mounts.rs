@@ -47,6 +47,12 @@ pub struct MountDescriptor {
 }
 
 impl MeshDescriptor {
+    /// Built-in weapons fire from the rig itself and never occupy its hand.
+    pub fn is_builtin_weapon(&self, item: &str) -> bool {
+        self.mount(item)
+            .is_some_and(|entry| entry.muzzle_socket.is_some() && entry.attachments.is_none())
+    }
+
     /// The table entry for `item` (a canonical weapon name), if this
     /// character declares one.
     pub fn mount(&self, item: &str) -> Option<&MountDescriptor> {

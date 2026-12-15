@@ -171,6 +171,12 @@ impl ScriptRuntime {
             )?
         };
 
+        super::attack_availability::check_attack_availability(&manifest.entities).map_err(
+            |reason| ScriptError::InvalidArgument {
+                reason: format!("mod-init: {reason}"),
+            },
+        )?;
+
         let store_plan = self
             .script_ctx
             .slot_table

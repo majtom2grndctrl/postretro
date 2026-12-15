@@ -375,44 +375,53 @@ fn lua_npc(mounts: &str) -> String {
     )
 }
 
-// Two weapons an NPC's attacks name may share a socket only with one model.
-// Entries no attack names are ignored, so they may disagree freely.
+// One held weapon is unambiguous without equipment; body weapons are independent.
 #[test]
-fn attack_weapons_may_share_a_socket_only_with_one_model_in_both_runtimes() {
-    let a = "models/ar_4/a.gltf";
-    let b = "models/ar_4/b.gltf";
-    let js_table = |rifle: (&str, &str), pistol: (&str, &str)| {
-        format!(
-            r#"[{{ item: "rifle", attachments: {{ {}: "{}" }} }}, {{ item: "pistol", attachments: {{ {}: "{}" }} }}, {{ item: "knife", attachments: {{ hand_r: "{b}" }} }}]"#,
-            rifle.0, rifle.1, pistol.0, pistol.1
-        )
-    };
-    let lua_table = |rifle: (&str, &str), pistol: (&str, &str)| {
-        format!(
-            r#"{{ {{ item = "rifle", attachments = {{ {} = "{}" }} }}, {{ item = "pistol", attachments = {{ {} = "{}" }} }}, {{ item = "knife", attachments = {{ hand_r = "{b}" }} }} }}"#,
-            rifle.0, rifle.1, pistol.0, pistol.1
-        )
-    };
-
-    // Different models on one socket reject, naming the archetype and socket.
-    let conflict = js_error(&js_npc(&js_table(("hand_r", a), ("hand_r", b))));
-    let lua_conflict = lua_error(&lua_npc(&lua_table(("hand_r", a), ("hand_r", b))));
-    let expected = "entity `trooper`: attack weapons `pistol` and `rifle` mount different models on socket `hand_r`";
-    assert!(conflict.contains(expected), "QuickJS: {conflict}");
-    assert_eq!(
-        conflict, lua_conflict,
-        "both runtimes reject with one message"
-    );
-
-    // The same model on the shared socket, or different sockets, load.
-    for (rifle, pistol) in [(("hand_r", a), ("hand_r", a)), (("hand_r", a), ("hip", b))] {
-        let js = eval_js(&js_npc(&js_table(rifle, pistol)), |ctx, value| {
-            entity_descriptor_from_js(ctx, value).expect("QuickJS loads the NPC")
-        });
-        let lua = eval_lua(&lua_npc(&lua_table(rifle, pistol)), |value| {
-            entity_descriptor_from_lua(value).expect("Luau loads the NPC")
-        });
-        assert_eq!(js.mesh.unwrap().mounts, lua.mesh.unwrap().mounts);
+fn npc_without_equipment_rejects_two_wieldable_weapons_in_both_runtimes() {
+    for (rifle_socket, pistol_socket, pistol_model) in [
+        ("hand_r", "hand_r", "models/a.gltf"),
+        ("hand_r", "hand_r", "models/b.gltf"),
+        ("hand_r", "hip", "models/b.gltf"),
+    ] {
+        let js = js_error(&js_npc(&format!(
+            r#"[
+            {{ item: "rifle", attachments: {{ {rifle_socket}: "models/a.gltf" }} }},
+            {{ item: "pistol", attachments: {{ {pistol_socket}: "{pistol_model}" }} }}]"#
+        )));
+        let lua = lua_error(&lua_npc(&format!(
+            r#"{{
+            {{ item = "rifle", attachments = {{ {rifle_socket} = "models/a.gltf" }} }},
+            {{ item = "pistol", attachments = {{ {pistol_socket} = "{pistol_model}" }} }} }}"#
+        )));
+        for name in ["trooper", "pistol", "rifle", "only one may be wieldable"] {
+            assert!(js.contains(name), "{js}");
+        }
+        assert_eq!(js, lua);
+    }
+    for both_builtin in [false, true] {
+        let js_rifle = if both_builtin {
+            r#"{ item: "rifle", muzzleSocket: "cannon_tip" }"#
+        } else {
+            r#"{ item: "rifle", attachments: { hand_r: "models/a.gltf" } }"#
+        };
+        let lua_rifle = if both_builtin {
+            r#"{ item = "rifle", muzzleSocket = "cannon_tip" }"#
+        } else {
+            r#"{ item = "rifle", attachments = { hand_r = "models/a.gltf" } }"#
+        };
+        let js = eval_js(
+            &js_npc(&format!(
+                r#"[{js_rifle}, {{ item: "pistol", muzzleSocket: "other_tip" }}]"#
+            )),
+            |ctx, value| entity_descriptor_from_js(ctx, value).unwrap(),
+        );
+        let lua = eval_lua(
+            &lua_npc(&format!(
+                r#"{{{lua_rifle}, {{ item = "pistol", muzzleSocket = "other_tip" }} }}"#
+            )),
+            |value| entity_descriptor_from_lua(value).unwrap(),
+        );
+        assert_eq!(js.mesh, lua.mesh);
     }
 }
 

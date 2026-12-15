@@ -320,6 +320,7 @@ fn attach_brain(registry: &mut EntityRegistry, id: EntityId) {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: postretro_foundation::BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: std::collections::BTreeMap::from([(
                 "idle".to_string(),

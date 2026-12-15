@@ -130,6 +130,7 @@ fn burst_graph() -> BehaviorGraphDescriptor {
         },
     };
     graph.envelope = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "fire".to_string(),
         activities: BTreeMap::from([
             (

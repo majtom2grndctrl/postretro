@@ -1,6 +1,7 @@
 // Top-level scripting runtime: owns both subsystems and dispatches by file
 // extension. See: context/lib/scripting.md
 
+mod attack_availability;
 mod compile;
 mod core;
 mod data_script;

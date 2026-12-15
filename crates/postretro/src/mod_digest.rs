@@ -495,6 +495,7 @@ pub(crate) mod tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "idle".to_string(),
                 activities: BTreeMap::from([(
                     "idle".to_string(),

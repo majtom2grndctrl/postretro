@@ -15,6 +15,7 @@ use super::brain_programs::{BoundLayer, BrainEntityPrograms};
 use super::brain_scope::{BrainScope, ScopeRelativeValues, SelectorLayer as Layer};
 use super::engine_floor::SteeringIntent;
 
+mod availability;
 mod transitions;
 #[cfg(test)]
 pub(crate) use transitions::select_transition_path;
@@ -246,7 +247,10 @@ fn selector_action<'a>(
         BehaviorSelectorEntry::Motion(_) => None,
     };
     if let Some(row) = scope.recalled_row(depth, Layer::Offense) {
-        return row.and_then(|row| entries.get(row)).and_then(action_of);
+        return row
+            .and_then(|row| entries.get(row))
+            .and_then(action_of)
+            .filter(|action| availability::action_available(bound, action));
     }
     scope.repoint_scope_relative(ScopeRelativeValues {
         time_in_activity_ms: brain.activity_timer(depth).unwrap_or(0.0),
@@ -262,7 +266,9 @@ fn selector_action<'a>(
             // A passing row with no action reads as no match: the search
             // goes on to the next row.
             BehaviorSelectorEntry::Row(row) => {
-                row.action.is_some()
+                row.action
+                    .as_ref()
+                    .is_some_and(|action| availability::action_available(bound, action))
                     && (row.when.is_none()
                         || program.as_ref().is_some_and(|program| {
                             eval_value(program, scope) == IrValue::Bool(true)
@@ -453,6 +459,7 @@ mod statechart_tests {
 
     fn nested_fixture(outer_escape: bool) -> BehaviorGraphDescriptor {
         let offense = BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "windup".to_string(),
             activities: BTreeMap::from([
                 (
@@ -514,6 +521,7 @@ mod statechart_tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "engage".to_string(),
                 activities: BTreeMap::from([
                     (
@@ -856,6 +864,7 @@ mod statechart_tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: activities[0].to_string(),
                 activities: activities
                     .iter()
@@ -1083,6 +1092,7 @@ mod statechart_tests {
     #[test]
     fn selector_guards_read_their_own_levels_roll() {
         let inner = BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: BTreeMap::from([(
                 "idle".to_string(),
@@ -1120,6 +1130,7 @@ mod statechart_tests {
         ]);
         let mut graph = nested_fixture(false);
         graph.envelope = BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "engage".to_string(),
             activities: BTreeMap::from([(
                 "engage".to_string(),

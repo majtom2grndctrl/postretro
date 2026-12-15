@@ -89,6 +89,7 @@ fn envelope(
         transitions.entry(from.to_string()).or_default().push(row);
     }
     BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: initial.to_string(),
         activities: activities
             .into_iter()

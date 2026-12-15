@@ -5,6 +5,7 @@ use postretro_entities::EntityId;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_foundation::{BehaviorGraphEnvelope, IrValue, eval_value};
 
+use super::availability::{activity_available, initial_descent_available};
 use crate::brain_programs::{BoundLayer, BrainEntityPrograms};
 use crate::brain_scope::{BrainScope, ScopeRelativeValues};
 use crate::clip_clock;
@@ -91,7 +92,10 @@ pub(crate) fn select_transitions(
         // and its holds still pass. A release row also waits out the pose's
         // drawn release time and its turn on the current target, a queued
         // row its attack's turn, and a release's own rows its moment.
+        let unavailable = !activity_available(bound, current);
         let wildcard_rows = RowSelection {
+            bound,
+            leaving_unavailable: unavailable,
             envelope,
             current_name,
             current_pose: current.pose.as_deref(),
@@ -120,7 +124,7 @@ pub(crate) fn select_transitions(
             &mut level_queued,
         )
         .or_else(|| {
-            if staggered {
+            if staggered && !unavailable {
                 current
                     .stagger_to
                     .as_deref()
@@ -139,6 +143,12 @@ pub(crate) fn select_transitions(
             return TransitionPass {
                 transitioned: brain.enter_activity_at(depth, target_index),
                 queued,
+            };
+        }
+        if unavailable {
+            return TransitionPass {
+                transitioned: brain.reseat_to_initial(),
+                queued: None,
             };
         }
         queued = queued.or(level_queued);
@@ -165,6 +175,8 @@ pub(crate) fn select_transitions(
 /// What one level's row walk needs about the activity active there.
 #[derive(Clone, Copy)]
 struct RowSelection<'e> {
+    bound: &'e BrainEntityPrograms,
+    leaving_unavailable: bool,
     envelope: &'e BehaviorGraphEnvelope,
     current_name: &'e str,
     /// Skip rows into this pose: set for the `"*"` rows only.
@@ -183,15 +195,28 @@ impl RowSelection<'_> {
     /// row before its time or without its turn on the current target, or a
     /// release's own row before its moment.
     fn skips(&self, row: &postretro_foundation::GuardedRow) -> bool {
+        if !self
+            .envelope
+            .activities
+            .get(&row.to)
+            .is_some_and(|activity| initial_descent_available(self.bound, activity))
+            || row
+                .queue
+                .as_deref()
+                .is_some_and(|name| !self.bound.attack_available(name))
+        {
+            return true;
+        }
         if row.to == self.current_name {
             return true;
         }
-        if row.release_after.is_some()
+        if !self.leaving_unavailable
+            && row.release_after.is_some()
             && !(self.release_due && self.turns.release_held(self.envelope, &row.to))
         {
             return true;
         }
-        if row.after_moment && !self.moment_resolved {
+        if !self.leaving_unavailable && row.after_moment && !self.moment_resolved {
             return true;
         }
         self.current_pose.is_some_and(|pose| {

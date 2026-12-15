@@ -535,6 +535,7 @@ fn entering_the_rest_from_a_recover_starts_the_pose_fresh_and_announces_it() {
 fn an_ancestor_reseat_and_another_levels_copy_start_the_pose_fresh() {
     let copy = || {
         BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: REST.to_string(),
             activities: BTreeMap::from([(
                 REST.to_string(),

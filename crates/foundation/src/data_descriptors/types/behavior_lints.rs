@@ -92,6 +92,7 @@ mod tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "initial".to_string(),
                 activities: BTreeMap::from([
                     ("initial".to_string(), leaf()),

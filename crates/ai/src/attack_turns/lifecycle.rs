@@ -147,6 +147,15 @@ pub(crate) fn arbitrate_attack_turns(
             if target.is_some_and(|target| target != turn.target) {
                 return false;
             }
+            // Invalidated attacks stop holding on the next decide, even if
+            // their previous cooldown or mark would otherwise keep the turn.
+            if outcome.decide
+                && programs_entry.is_some_and(|entry| {
+                    attack_name(graph, turn.attack).is_none_or(|name| !entry.attack_available(name))
+                })
+            {
+                return false;
+            }
             turn.pool = pool;
             // A reload that changed what the attack draws ends its turn; it
             // re-requests under the new draws.
@@ -353,6 +362,9 @@ pub(crate) fn next_request(
         (None, Some(queued)) => (queued, true),
         (None, None) => (attack_index(graph, &sources.pending?.attack_name)?, false),
     };
+    if !programs?.attack_available(attack_name(graph, attack)?) {
+        return None;
+    }
     if turns.holds_attack(attack) {
         return None;
     }

@@ -133,6 +133,7 @@ pub(super) fn expand_level(
     let star_targets = star_targets(envelope);
     let mut activities = Map::new();
     let mut rows = Map::new();
+    let mut rest_exits = Map::new();
     let mut struck = BTreeSet::new();
     for rest in &reach.rests {
         let stance = &catalog.stances[rest];
@@ -146,8 +147,21 @@ pub(super) fn expand_level(
             )));
         }
         activities.insert(rest.clone(), rest_activity(stance, rest));
+        let authored_rows: Vec<Value> = authored_rows
+            .into_iter()
+            .map(|row| lower_row(row, rest))
+            .collect();
+        rest_exits.insert(
+            rest.clone(),
+            Value::Array(
+                authored_rows
+                    .iter()
+                    .filter_map(|row| row.get("to").cloned())
+                    .collect(),
+            ),
+        );
         let mut rest_rows: Vec<Value> = break_row.iter().cloned().collect();
-        rest_rows.extend(authored_rows.into_iter().map(|row| lower_row(row, rest)));
+        rest_rows.extend(authored_rows);
         rows.insert(rest.clone(), Value::Array(rest_rows));
 
         for attack in reach.strikes.get(rest).into_iter().flatten() {
@@ -172,6 +186,9 @@ pub(super) fn expand_level(
     }
 
     lower_remaining_targets(envelope);
+    if !rest_exits.is_empty() {
+        envelope.insert("restExits".into(), Value::Object(rest_exits));
+    }
     if !activities.is_empty() {
         insert_all(envelope, "activities", activities);
         insert_all(envelope, "transitions", rows);

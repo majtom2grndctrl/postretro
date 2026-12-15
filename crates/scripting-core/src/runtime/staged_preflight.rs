@@ -7,6 +7,15 @@ use postretro_foundation::{LifeStatePosture, PlayerMovementComponent};
 
 use crate::refresh_plan::{DescriptorRefreshAction, DescriptorRefreshPlan};
 
+/// Availability is judged after presentation deferral, before any live write.
+pub(super) fn validate_descriptor_snapshots(
+    incoming: &[EntityTypeDescriptor],
+    active: &[EntityTypeDescriptor],
+) -> Result<(), String> {
+    validate_life_state_snapshots(incoming, active)?;
+    super::attack_availability::check_attack_availability(active)
+}
+
 /// Check the 255-name limit on the authored next-level snapshot, then on the
 /// active level's union, which also keeps removed presentation-bearing
 /// descriptors until the next level load. Neither slice is the manifest

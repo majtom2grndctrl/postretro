@@ -442,6 +442,27 @@ impl EntityTypeDescriptor {
     /// warning. The weapons its attacks name may also share a mount socket only
     /// with one model ([`super::mounts::validate_shared_attack_sockets`]).
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
+        if let Some(behavior) = self.behavior.as_ref() {
+            let wieldable: Vec<_> = behavior
+                .attack_weapons()
+                .into_iter()
+                .filter(|weapon| {
+                    !self
+                        .mesh
+                        .as_ref()
+                        .is_some_and(|mesh| mesh.is_builtin_weapon(weapon))
+                })
+                .collect();
+            if wieldable.len() > 1 {
+                return Err(DescriptorError::InvalidShape {
+                    reason: format!(
+                        "archetype `{}` without equipment names multiple weapons not built into its rig: {}; only one may be wieldable",
+                        self.canonical_name.as_deref().unwrap_or("<unnamed>"),
+                        wieldable.join(", "),
+                    ),
+                });
+            }
+        }
         let (Some(mesh), Some(behavior)) = (self.mesh.as_ref(), self.behavior.as_ref()) else {
             return Ok(());
         };

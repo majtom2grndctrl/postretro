@@ -533,6 +533,7 @@ mod tests {
                 "models/ar_4/trooper.gltf".to_string(),
             )])),
             muzzle_socket: None,
+            holstered: None,
         }]);
         let host = compose_attachments(&descriptor, descriptor.mesh.as_ref().unwrap());
         assert_eq!(

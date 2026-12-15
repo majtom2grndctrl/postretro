@@ -67,9 +67,9 @@ pub(super) fn string_map_from_js(
     Ok(out)
 }
 
-/// Read `components.mesh.mounts`: an array of `{ item, attachments }` or `{ item, muzzleSocket }`
-/// entries whose `item` the SDK has lowered to a canonical name. Shape
-/// errors name the character; the shared rules run in `MeshDescriptor::build`.
+/// Read ordered hand/holstered maps or body-muzzle entries. The SDK lowers
+/// each item to its identity name. Shape errors name the character; shared
+/// rules run in `MeshDescriptor::build`.
 pub(super) fn mounts_from_js(
     owner: &str,
     raw: JsValue<'_>,
@@ -77,7 +77,7 @@ pub(super) fn mounts_from_js(
     let Some(array) = raw.as_array() else {
         return Err(mount_shape_error(
             owner,
-            "`components.mesh.mounts` must be an array of `{ item, attachments }` or `{ item, muzzleSocket }` entries",
+            "`components.mesh.mounts` must be an array of item entries with `attachments` and/or `holstered`, or `muzzleSocket`",
         ));
     };
     let mut entries = Vec::with_capacity(array.len());
@@ -88,7 +88,7 @@ pub(super) fn mounts_from_js(
             return Err(mount_shape_error(
                 owner,
                 format_args!(
-                    "`{path}` must be an object `{{ item, attachments }}` or `{{ item, muzzleSocket }}`"
+                    "`{path}` must be an item object with `attachments` and/or `holstered`, or `muzzleSocket`"
                 ),
             ));
         }
@@ -115,6 +115,15 @@ pub(super) fn mounts_from_js(
                     .map_err(|reason| mount_shape_error(owner, reason))?,
             )
         };
+        let holstered: JsValue = entry.get("holstered").map_err(js_err)?;
+        let holstered = if holstered.is_undefined() {
+            None
+        } else {
+            Some(
+                string_map_from_js(holstered, &format!("{path}.holstered"))
+                    .map_err(|reason| mount_shape_error(owner, reason))?,
+            )
+        };
         let muzzle_socket: JsValue = entry.get("muzzleSocket").map_err(js_err)?;
         let muzzle_socket = if muzzle_socket.is_undefined() {
             None
@@ -130,6 +139,7 @@ pub(super) fn mounts_from_js(
         entries.push(MountDescriptor {
             item,
             attachments,
+            holstered,
             muzzle_socket,
         });
     }

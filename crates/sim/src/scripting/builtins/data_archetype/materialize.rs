@@ -125,7 +125,13 @@ pub(crate) fn attach_descriptor_components(
         owned_components.insert(DescriptorComponentKind::Movement);
     }
 
-    if let Some(component) = descriptor_mesh_component(descriptor, agent_params) {
+    if let Some(component) = descriptor_mesh_component_with_equipment(
+        descriptor,
+        agent_params,
+        registry
+            .npc_equipment(id)
+            .map(|equipment| equipment.items()),
+    ) {
         let component = component.with_body_frame(descriptor_body_frame(descriptor, spawn_path));
         let _ = registry.set_component(id, component);
         owned_components.insert(DescriptorComponentKind::Mesh);
@@ -267,8 +273,8 @@ pub(crate) fn attach_descriptor_components(
 }
 
 /// The behavior draw salt a descriptor spawn knows at attach: its authored
-/// entity index. A runtime spawner reseeds its enemies with its own placement
-/// and spawn count after attach (`spawner.rs`). A synthetic placement with no
+/// entity index. A runtime spawner supplies its final placement/count salt
+/// before attach (`spawner.rs`). A synthetic placement with no
 /// map ordinal falls back to the entity's registry id, the nearest identity
 /// that is replay-stable under a fixed spawn order.
 fn placement_draw_salt(id: EntityId, entity: &MapEntity) -> BehaviorDrawSalt {
@@ -289,6 +295,14 @@ fn placement_draw_salt(id: EntityId, entity: &MapEntity) -> BehaviorDrawSalt {
 pub(crate) fn descriptor_mesh_component(
     descriptor: &EntityTypeDescriptor,
     agent_params: Option<NavAgentParams>,
+) -> Option<MeshComponent> {
+    descriptor_mesh_component_with_equipment(descriptor, agent_params, None)
+}
+
+pub(crate) fn descriptor_mesh_component_with_equipment(
+    descriptor: &EntityTypeDescriptor,
+    agent_params: Option<NavAgentParams>,
+    equipment: Option<&postretro_entities::NpcEquipmentItems>,
 ) -> Option<MeshComponent> {
     let mesh_desc = descriptor.mesh.as_ref()?;
     let origin_offset = if let Some(movement) = descriptor.movement.as_ref() {
@@ -323,7 +337,8 @@ pub(crate) fn descriptor_mesh_component(
     };
     // Descriptor maps are unordered. Give the component a stable attachment
     // order so later presentation collection is deterministic across runs.
-    let attachments = super::super::npc_mounts::compose_attachments(descriptor, mesh_desc);
+    let attachments =
+        super::super::npc_mounts::compose_carried_attachments(descriptor, mesh_desc, equipment);
     Some(
         component
             .with_attachments(attachments)

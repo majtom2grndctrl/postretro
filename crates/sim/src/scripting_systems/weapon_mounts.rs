@@ -19,6 +19,14 @@ pub fn warn_missing_weapon_mount_entry(store: &HitZoneStore, character: &str, we
     }
 }
 
+pub fn warn_missing_gear_mount_entry(store: &HitZoneStore, character: &str, gear: &str) {
+    if store.mark_attachment_resolution_warning(format!("weapon-mount-entry:{character}:{gear}")) {
+        log::warn!(
+            "[Weapon mounts] entity `{character}` has no mounts entry for gear `{gear}`; it mounts nothing"
+        );
+    }
+}
+
 /// Warn once per level load that an entry names a socket the holder's rig
 /// lacks. The writer mounts nothing there, so the generic holder-socket
 /// warning never sees the mount.
@@ -81,10 +89,17 @@ pub fn warn_weapon_mount_model_missing(
 /// per-level warn-once set clears, so each warning repeats at most once per
 /// level load. A character without `mesh.mounts` logs nothing.
 pub fn check_weapon_mount_tables(descriptors: &[EntityTypeDescriptor], store: &HitZoneStore) {
+    let gear: std::collections::BTreeSet<&str> = descriptors
+        .iter()
+        .filter(|descriptor| descriptor.behavior.is_some())
+        .flat_map(|descriptor| descriptor.equipment.iter().flatten())
+        .flat_map(|entry| entry.set.gear.iter().map(String::as_str))
+        .collect();
     let is_weapon = |name: &str| {
-        descriptors.iter().any(|descriptor| {
-            descriptor.canonical_name.as_deref() == Some(name) && descriptor.weapon.is_some()
-        })
+        descriptors
+            .iter()
+            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
+            .is_some_and(|descriptor| descriptor.weapon.is_some())
     };
     for descriptor in descriptors {
         let Some(character) = descriptor.canonical_name.as_deref() else {
@@ -98,6 +113,7 @@ pub fn check_weapon_mount_tables(descriptors: &[EntityTypeDescriptor], store: &H
         };
         for entry in table {
             if !is_weapon(&entry.item)
+                && !gear.contains(entry.item.as_str())
                 && store.mark_attachment_resolution_warning(format!(
                     "weapon-mount-unknown:{character}:{}",
                     entry.item
@@ -109,10 +125,29 @@ pub fn check_weapon_mount_tables(descriptors: &[EntityTypeDescriptor], store: &H
                 );
             }
         }
-        // An NPC mounts every weapon its attacks name, whether or not it ever
-        // spawns, so each one the table lacks warns now. A pawn's missing entry
-        // shares the key, so the same text never doubles.
-        if let Some(behavior) = descriptor.behavior.as_ref() {
+        // Declared sets list every possible carried/worn item, independent of
+        // the spawn draw. No-set characters retain their attack-weapon rule.
+        if let Some(entries) = descriptor.equipment.as_deref() {
+            let weapons: std::collections::BTreeSet<&str> = entries
+                .iter()
+                .flat_map(|entry| entry.set.weapons.iter().map(String::as_str))
+                .filter(|name| is_weapon(name))
+                .collect();
+            let worn: std::collections::BTreeSet<&str> = entries
+                .iter()
+                .flat_map(|entry| entry.set.gear.iter().map(String::as_str))
+                .collect();
+            for weapon in weapons {
+                if mesh.mount(weapon).is_none() {
+                    warn_missing_weapon_mount_entry(store, character, weapon);
+                }
+            }
+            for item in worn {
+                if mesh.mount(item).is_none() {
+                    warn_missing_gear_mount_entry(store, character, item);
+                }
+            }
+        } else if let Some(behavior) = descriptor.behavior.as_ref() {
             for weapon in behavior.attack_weapons() {
                 if mesh.mount(weapon).is_none() {
                     warn_missing_weapon_mount_entry(store, character, weapon);

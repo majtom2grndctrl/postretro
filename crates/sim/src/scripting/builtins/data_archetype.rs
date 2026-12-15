@@ -60,6 +60,7 @@ mod materialize;
 pub(super) use materialize::keep_corpse_on_spawn;
 pub(crate) use materialize::{
     DescriptorSpawnInputs, attach_descriptor_components, descriptor_mesh_component,
+    descriptor_mesh_component_with_equipment,
 };
 
 /// Capsule fallback for a descriptor-spawned agent when the map has no navmesh
@@ -2858,6 +2859,7 @@ mod tests {
                     .collect(),
             ),
             muzzle_socket: None,
+            holstered: None,
         };
         let mut player = mesh_descriptor("player", false);
         player.mesh.as_mut().unwrap().mounts = Some(vec![

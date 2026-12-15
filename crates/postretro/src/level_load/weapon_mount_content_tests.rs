@@ -263,6 +263,7 @@ fn a_weapon_mount_entry_repointed_at_a_viewmodel_fails_the_table_check() {
         item: "reference_rifle".to_string(),
         attachments: Some([(MOUNT_SOCKET.to_string(), rifle_viewmodel)].into()),
         muzzle_socket: None,
+        holstered: None,
     }];
     let violations = table_violations(
         &table,
@@ -333,6 +334,7 @@ fn a_listed_bake_re_exported_without_extras_mount_fails_the_table_check() {
         item: "reference_rifle".to_string(),
         attachments: Some([(MOUNT_SOCKET.to_string(), model.to_string())].into()),
         muzzle_socket: None,
+        holstered: None,
     }];
 
     let violations = table_violations(

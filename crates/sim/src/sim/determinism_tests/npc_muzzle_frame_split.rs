@@ -88,6 +88,7 @@ fn gunner() -> EntityTypeDescriptor {
                     item: RIFLE.to_string(),
                     attachments: Some(HashMap::from([("hand_r".to_string(), BAKE.to_string())])),
                     muzzle_socket: None,
+                    holstered: None,
                 },
             ]),
         }),

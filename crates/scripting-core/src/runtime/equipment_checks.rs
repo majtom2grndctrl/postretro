@@ -6,6 +6,8 @@ use postretro_entities::data_descriptors::validate_equipment_set_bodies;
 use postretro_foundation::WeaponDescriptor;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod mounts;
+
 type DescriptorTable<'a> = BTreeMap<&'a str, &'a EntityTypeDescriptor>;
 
 pub(super) fn descriptor_table(entities: &[EntityTypeDescriptor]) -> DescriptorTable<'_> {
@@ -68,18 +70,9 @@ pub(super) fn check_equipment_declarations(
             ));
         }
     }
+    mounts::check(entities, table, &gear.keys().copied().collect())?;
     for descriptor in entities {
         let character = owner(descriptor);
-        if let Some(mesh) = descriptor.mesh.as_ref() {
-            for entry in mesh.mounts.iter().flatten() {
-                if gear.contains_key(entry.item.as_str()) && entry.muzzle_socket.is_some() {
-                    return Err(format!(
-                        "archetype `{character}` gear `{}` cannot name muzzleSocket",
-                        entry.item
-                    ));
-                }
-            }
-        }
         let Some(graph) = descriptor.behavior.as_ref() else {
             continue;
         };

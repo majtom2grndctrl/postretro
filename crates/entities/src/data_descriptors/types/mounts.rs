@@ -23,26 +23,27 @@ pub const MESH_DESCRIPTOR_KEYS: &[&str] = &[
 ];
 
 /// Every key one `components.mesh.mounts` entry accepts.
-pub const MOUNT_KEYS: &[&str] = &["item", "attachments", "muzzleSocket"];
+pub const MOUNT_KEYS: &[&str] = &["item", "attachments", "holstered", "muzzleSocket"];
 
-/// One entry of a character's mount table, for one weapon `item`: either the
-/// props this character mounts for it, each baked for its own rig (a player
-/// mounts its active weapon's entry; an NPC mounts the entry of every weapon its
-/// attacks name), or the body socket the weapon's shots leave from, for a weapon
-/// built into the body. Exactly one of `attachments` and `muzzle_socket` is set.
+/// One character-owned item mount. `attachments` draws in hand (or while gear
+/// is worn), `holstered` draws a slung weapon, and `muzzle_socket` describes a
+/// built-in weapon. Either or both prop maps may be present; neither may appear
+/// beside `muzzle_socket`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MountDescriptor {
-    /// Canonical name of the weapon descriptor. The SDK builders lower the
-    /// authored weapon handle to this name. Rust does not check that it names
-    /// a registered weapon; an unresolved name is a runtime warning.
+    /// Canonical weapon name or gear identity, lowered by the SDK. Mod-wide
+    /// validation resolves the role; an unresolved item is a load warning.
     pub item: String,
     /// Holder socket → content-relative prop model path, the same shape as
     /// [`MeshDescriptor::attachments`]. `None` for a `muzzleSocket` entry;
     /// present, it is never empty.
     pub attachments: Option<HashMap<String, String>>,
+    /// Socket → model path while a carried weapon is holstered. Present maps
+    /// are nonempty; a gear role ignores this beside attachments with a warning.
+    pub holstered: Option<HashMap<String, String>>,
     /// A socket on the character's own body model that this item's shots leave
-    /// from, for a weapon built into the body. The entry mounts nothing. Exactly
-    /// one of `attachments` and `muzzle_socket` is set; a non-empty name.
+    /// from, for a weapon built into the body. The entry mounts nothing; neither
+    /// prop map may be present. The socket name is nonempty.
     pub muzzle_socket: Option<String>,
 }
 
@@ -68,7 +69,8 @@ impl MeshDescriptor {
         self.mounts
             .iter()
             .flatten()
-            .filter_map(|entry| entry.attachments.as_ref())
+            .flat_map(|entry| [entry.attachments.as_ref(), entry.holstered.as_ref()])
+            .flatten()
             .flat_map(|attachments| attachments.values().map(String::as_str))
     }
 }
@@ -104,7 +106,7 @@ pub fn check_mount_key(owner: &str, index: usize, key: &str) -> Result<(), Descr
     }
     Err(DescriptorError::InvalidShape {
         reason: format!(
-            "{owner}: `components.mesh.mounts[{index}].{key}` is not a weapon-mount field; expected `item`, `attachments` or `muzzleSocket`"
+            "{owner}: `components.mesh.mounts[{index}].{key}` is not a weapon-mount field; expected `item`, `attachments`, `holstered` or `muzzleSocket`"
         ),
     })
 }
@@ -116,12 +118,9 @@ pub fn mount_shape_error(owner: &str, detail: impl std::fmt::Display) -> Descrip
     }
 }
 
-/// The load rules both readers share once they have gathered a table: each
-/// weapon has a non-empty name and appears once; each entry names exactly one
-/// of `attachments` and `muzzleSocket`; an `attachments` entry mounts at least
-/// one socket; socket names (the muzzle socket included) are non-empty; and each
-/// model path follows the content-relative rule weapon models follow
-/// (`components.weapon.viewmodel`).
+/// Shared local load rules: unique nonempty identities; at least one prop map
+/// or a muzzle socket, with muzzle and prop maps mutually exclusive; nonempty
+/// supplied maps/socket names and portable content-relative model paths.
 pub fn validate_mounts(owner: &str, entries: &[MountDescriptor]) -> Result<(), DescriptorError> {
     let mut seen = HashSet::with_capacity(entries.len());
     for (index, entry) in entries.iter().enumerate() {
@@ -141,61 +140,65 @@ pub fn validate_mounts(owner: &str, entries: &[MountDescriptor]) -> Result<(), D
                 ),
             ));
         }
-        let attachments = match (&entry.attachments, &entry.muzzle_socket) {
-            (Some(_), Some(_)) => {
-                return Err(mount_shape_error(
-                    owner,
-                    format_args!(
-                        "`{path}` names both `attachments` and `muzzleSocket`; an entry takes exactly one"
-                    ),
-                ));
-            }
-            (None, None) => {
-                return Err(mount_shape_error(
-                    owner,
-                    format_args!(
-                        "`{path}` names neither `attachments` nor `muzzleSocket`; an entry takes exactly one"
-                    ),
-                ));
-            }
-            (None, Some(socket)) => {
-                if socket.is_empty() {
-                    return Err(mount_shape_error(
-                        owner,
-                        format_args!("`{path}.muzzleSocket` must be a non-empty socket name"),
-                    ));
-                }
-                continue;
-            }
-            (Some(attachments), None) => attachments,
-        };
-        if attachments.is_empty() {
+        if entry.muzzle_socket.is_some()
+            && (entry.attachments.is_some() || entry.holstered.is_some())
+        {
             return Err(mount_shape_error(
                 owner,
                 format_args!(
-                    "`{path}.attachments` for weapon `{}` is empty; an entry mounts at least one socket",
-                    entry.item
+                    "`{path}` names `muzzleSocket` beside `attachments` or `holstered`; a built-in weapon cannot mount props"
                 ),
             ));
         }
-        // Sorted so a table with several bad sockets reports the same one in
-        // both runtimes.
-        let mut sockets: Vec<_> = attachments.iter().collect();
-        sockets.sort();
-        for (socket, model) in sockets {
+        if let Some(socket) = &entry.muzzle_socket {
             if socket.is_empty() {
                 return Err(mount_shape_error(
                     owner,
-                    format_args!("`{path}.attachments` must not contain an empty socket name"),
+                    format_args!("`{path}.muzzleSocket` must be a non-empty socket name"),
                 ));
             }
-            if !is_portable_content_relative_asset_path(model) {
+            continue;
+        }
+        if entry.attachments.is_none() && entry.holstered.is_none() {
+            return Err(mount_shape_error(
+                owner,
+                format_args!("`{path}` must name `attachments`, `holstered` or `muzzleSocket`"),
+            ));
+        }
+        for (field, attachments) in [
+            ("attachments", entry.attachments.as_ref()),
+            ("holstered", entry.holstered.as_ref()),
+        ] {
+            let Some(attachments) = attachments else {
+                continue;
+            };
+            if attachments.is_empty() {
                 return Err(mount_shape_error(
                     owner,
                     format_args!(
-                        "`{path}.attachments.{socket}` must be a non-empty, content-relative model path using forward slashes with no parent traversal"
+                        "`{path}.{field}` for weapon `{}` is empty; an entry mounts at least one socket",
+                        entry.item
                     ),
                 ));
+            }
+            // Sort so both runtimes diagnose the same invalid socket first.
+            let mut sockets: Vec<_> = attachments.iter().collect();
+            sockets.sort();
+            for (socket, model) in sockets {
+                if socket.is_empty() {
+                    return Err(mount_shape_error(
+                        owner,
+                        format_args!("`{path}.{field}` must not contain an empty socket name"),
+                    ));
+                }
+                if !is_portable_content_relative_asset_path(model) {
+                    return Err(mount_shape_error(
+                        owner,
+                        format_args!(
+                            "`{path}.{field}.{socket}` must be a non-empty, content-relative model path using forward slashes with no parent traversal"
+                        ),
+                    ));
+                }
             }
         }
     }

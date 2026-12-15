@@ -30,6 +30,7 @@ fn entry(weapon: &str, pairs: &[(&str, &str)]) -> MountDescriptor {
                 .collect(),
         ),
         muzzle_socket: None,
+        holstered: None,
     }
 }
 
@@ -38,6 +39,7 @@ fn muzzle_entry(weapon: &str, socket: &str) -> MountDescriptor {
         item: weapon.to_string(),
         attachments: None,
         muzzle_socket: Some(socket.to_string()),
+        holstered: None,
     }
 }
 
@@ -419,6 +421,13 @@ fn hits_on_an_npc_are_identical_with_and_without_its_mount_table() {
         None,
     ] {
         let mut descriptor = npc(table);
+        // This physical-hit fixture uses one held weapon under the no-set rule.
+        descriptor
+            .behavior
+            .as_mut()
+            .unwrap()
+            .attacks
+            .retain(|_, attack| attack.weapon.as_deref() == Some("rifle"));
         let mesh = descriptor.mesh.as_mut().unwrap();
         mesh.model = LIMITATOR.to_string();
         mesh.attachments.clear();
@@ -546,4 +555,253 @@ fn the_several_muzzles_warning_names_the_bake_the_resolver_launches_from() {
         ),
     );
     assert_eq!(warns(&logs, &format!("launch from `{BAKE}`")), 0);
+}
+
+fn carried_fixture() -> EntityTypeDescriptor {
+    let mut rifle = entry("rifle", &[("hand_r", BAKE)]);
+    rifle.holstered = Some(HashMap::from([("back".into(), "rifle_back.gltf".into())]));
+    let mut pistol = entry("pistol", &[("hand_r", BAKE_B)]);
+    pistol.holstered = Some(HashMap::from([("hip".into(), "pistol_hip.gltf".into())]));
+    let mut visor = entry(
+        "visor",
+        &[("hand_r", "visor.gltf"), ("head", "visor_head.gltf")],
+    );
+    visor.holstered = Some(HashMap::from([("neck".into(), "ignored.gltf".into())]));
+    let mut descriptor = npc(Some(vec![
+        rifle,
+        pistol,
+        visor,
+        entry("unused", &[("back", "unused.gltf")]),
+    ]));
+    descriptor.equipment = Some(vec![
+        serde_json::from_value(
+            serde_json::json!({"set":{"name":"kit","weapons":["rifle","pistol"],"gear":["visor"]}}),
+        )
+        .unwrap(),
+    ]);
+    for attack in descriptor.behavior.as_mut().unwrap().attacks.values_mut() {
+        *attack =
+            serde_json::from_value(serde_json::json!({"weapon":attack.weapon.clone().unwrap()}))
+                .unwrap();
+    }
+    descriptor.behavior = Some(descriptor.behavior.take().unwrap().validate().unwrap());
+    descriptor.validate_across_components().unwrap();
+    descriptor
+}
+fn carried_items() -> NpcEquipmentItems {
+    NpcEquipmentItems {
+        carried_weapons: vec!["rifle".into(), "pistol".into()],
+        wielded_weapon: Some("rifle".into()),
+        worn_gear: vec!["visor".into()],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn npc_equipment_mounts_compose_base_holstered_hand_then_gear_and_keep_muzzle_table() {
+    let descriptor = carried_fixture();
+    let mut items = carried_items();
+    assert_eq!(
+        compose_carried_attachments(&descriptor, descriptor.mesh.as_ref().unwrap(), Some(&items)),
+        pairs(&[
+            ("back", "models/sling.gltf"),
+            ("hand_r", "visor.gltf"),
+            ("head", "visor_head.gltf"),
+            ("hip", "pistol_hip.gltf")
+        ])
+    );
+    let store = store_with(&[
+        (BODY, &["hand_r", "back", "head", "hip"]),
+        (BAKE, &["muzzle"]),
+    ]);
+    assert!(matches!(
+        npc_muzzle_mount(&descriptor, "rifle", &store),
+        Some(MuzzleMount::Mounted {
+            holder_socket: "hand_r",
+            bake: BAKE
+        })
+    ));
+    items.wielded_weapon = Some("pistol".into());
+    items.worn_gear.clear();
+    assert_eq!(
+        compose_carried_attachments(&descriptor, descriptor.mesh.as_ref().unwrap(), Some(&items)),
+        pairs(&[("back", "rifle_back.gltf"), ("hand_r", BAKE_B)])
+    );
+    assert_eq!(
+        compose_attachments(&descriptor, descriptor.mesh.as_ref().unwrap()),
+        pairs(&[
+            ("back", "models/sling.gltf"),
+            ("hand_r", "models/base_rifle.gltf")
+        ])
+    );
+}
+
+#[test]
+fn npc_equipment_mounts_holstered_only_and_unlisted_items_never_supply_a_hand_muzzle() {
+    let mut descriptor = carried_fixture();
+    descriptor.mesh.as_mut().unwrap().attachments.clear();
+    descriptor.mesh.as_mut().unwrap().mounts.as_mut().unwrap()[0].attachments = None;
+    let mut items = carried_items();
+    items.worn_gear = vec!["unknownGear".into()];
+    items.carried_weapons.push("unknownWeapon".into());
+    let result =
+        compose_carried_attachments(&descriptor, descriptor.mesh.as_ref().unwrap(), Some(&items));
+    assert_eq!(result, pairs(&[("hip", "pistol_hip.gltf")]));
+    let store = store_with(&[(BODY, &["hand_r", "back", "hip"]), (BAKE, &["muzzle"])]);
+    assert!(npc_muzzle_mount(&descriptor, "rifle", &store).is_none());
+}
+
+#[test]
+fn npc_equipment_mounts_recompose_binds_changes_preserves_body_and_skips_repeated_work() {
+    use postretro_entities::components::mesh::{AttachmentBinding, MeshComponent};
+    use postretro_entities::{EntityRegistry, NpcEquipmentSpawn, Transform};
+    let mut descriptor = carried_fixture();
+    descriptor.mesh.as_mut().unwrap().attachments.clear();
+    let store = store_with(&[
+        (BODY, &["hand_r", "back", "head", "hip"]),
+        (BAKE, &["muzzle"]),
+        (BAKE_B, &["muzzle"]),
+        ("rifle_back.gltf", &[]),
+        ("pistol_hip.gltf", &[]),
+        ("visor.gltf", &[]),
+        ("visor_head.gltf", &[]),
+    ]);
+    let mut registry = EntityRegistry::new();
+    let id = registry.spawn(Transform::default());
+    let mut items = carried_items();
+    items.worn_gear.clear();
+    registry
+        .install_npc_equipment(
+            id,
+            items.clone(),
+            NpcEquipmentSpawn {
+                draw_seed: 1,
+                key: None,
+                spawner: None,
+            },
+        )
+        .unwrap();
+    let mesh =
+        crate::scripting::builtins::data_archetype::descriptor_mesh_component_with_equipment(
+            &descriptor,
+            None,
+            Some(&items),
+        )
+        .unwrap();
+    registry.set_component(id, mesh).unwrap();
+    let before = registry
+        .get_component::<MeshComponent>(id)
+        .unwrap()
+        .origin_offset;
+    items.wielded_weapon = Some("pistol".into());
+    registry.replace_npc_equipment_items(id, items.clone());
+    let tables = crate::scripting_systems::mesh_anim::MeshClipTables::default();
+    assert!(recompose_attachments(
+        &mut registry,
+        id,
+        &descriptor,
+        &tables,
+        &store
+    ));
+    let mesh = registry.get_component::<MeshComponent>(id).unwrap();
+    assert_eq!(mesh.origin_offset, before);
+    assert!(
+        mesh.attachments
+            .iter()
+            .all(|attachment| matches!(attachment.binding, AttachmentBinding::Rigid(_)))
+    );
+    assert_eq!(
+        mesh.attachments
+            .iter()
+            .map(|attachment| (attachment.socket.clone(), attachment.model.clone()))
+            .collect::<Vec<_>>(),
+        pairs(&[("back", "rifle_back.gltf"), ("hand_r", BAKE_B)])
+    );
+    assert!(!recompose_attachments(
+        &mut registry,
+        id,
+        &descriptor,
+        &tables,
+        &store
+    ));
+}
+
+#[test]
+fn npc_equipment_mounts_client_missing_models_and_entries_warn_once_and_skip() {
+    use postretro_entities::{EntityRegistry, Transform};
+    let logs = LogCapture::start();
+    let mut descriptor = carried_fixture();
+    descriptor.mesh.as_mut().unwrap().attachments.clear();
+    let store = store_with(&[(BODY, &["hand_r", "back", "head", "hip"])]);
+    let mut registry = EntityRegistry::new();
+    let id = registry.spawn(Transform::default());
+    registry
+        .set_component(
+            id,
+            crate::scripting::builtins::data_archetype::descriptor_mesh_component(
+                &descriptor,
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut items = carried_items();
+    items.worn_gear.push("missingGear".into());
+    items.carried_weapons.push("missingWeapon".into());
+    let tables = crate::scripting_systems::mesh_anim::MeshClipTables::default();
+    for _ in 0..2 {
+        recompose_attachments_from_items(
+            &mut registry,
+            id,
+            &descriptor,
+            Some(&items),
+            &tables,
+            &store,
+        );
+    }
+    assert!(
+        registry
+            .get_component::<postretro_entities::components::mesh::MeshComponent>(id)
+            .unwrap()
+            .attachments
+            .is_empty()
+    );
+    assert_eq!(warns(&logs, "has no mounts entry"), 2);
+    assert_eq!(warns(&logs, "is not loaded; skipping attachment"), 3);
+}
+
+#[test]
+fn npc_equipment_mounts_preload_and_missing_entry_checks_include_all_sets_and_known_gear() {
+    let logs = LogCapture::start();
+    let mut descriptor = carried_fixture();
+    descriptor.equipment.as_mut().unwrap()[0]
+        .set
+        .gear
+        .push("missingGear".into());
+    descriptor.equipment.as_mut().unwrap().push(serde_json::from_value(serde_json::json!({"set":{"name":"other","weapons":["rifle"],"gear":["missingGear"]},"weight":0})).unwrap());
+    let mut rifle = mesh_descriptor("rifle", false);
+    rifle.weapon=Some(serde_json::from_value(serde_json::json!({"damage":1,"range":20,"resolution":"hitscan","primary":{"trigger":"press","recoveryMs":100,"steps":[{"kind":"shot"}]}})).unwrap());
+    let mut pistol = rifle.clone();
+    pistol.canonical_name = Some("pistol".into());
+    let descriptors = [descriptor, rifle, pistol];
+    let store = HitZoneStore::new();
+    for _ in 0..2 {
+        crate::scripting_systems::weapon_mounts::check_weapon_mount_tables(&descriptors, &store);
+    }
+    assert_eq!(
+        warns(&logs, "has no mounts entry for gear `missingGear`"),
+        1
+    );
+    assert_eq!(
+        logs.records()
+            .iter()
+            .filter(|record| record.message.contains("names no weapon")
+                && record.message.contains("visor"))
+            .count(),
+        0
+    );
+    let models =
+        crate::scripting::builtins::data_archetype::weapon_presentation_models(&descriptors);
+    assert!(models.iter().any(|model| model == "rifle_back.gltf"));
+    assert!(models.iter().any(|model| model == "pistol_hip.gltf"));
 }

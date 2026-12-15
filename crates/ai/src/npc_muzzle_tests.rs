@@ -155,6 +155,7 @@ fn rifle_mount() -> MountDescriptor {
             BAKE.to_string(),
         )])),
         muzzle_socket: None,
+        holstered: None,
     }
 }
 
@@ -714,6 +715,7 @@ fn a_built_in_cannons_shots_leave_its_posed_body_socket_and_move_with_the_clip()
         item: RIFLE.to_string(),
         attachments: None,
         muzzle_socket: Some(CANNON_TIP.to_string()),
+        holstered: None,
     };
     let mut scene = rig_scene(
         CANNON_BODY,
@@ -2261,6 +2263,7 @@ fn a_weapon_with_no_usable_mount_launches_from_the_eye_without_a_warning() {
             bake.to_string(),
         )])),
         muzzle_socket: None,
+        holstered: None,
     };
     let graph = volley_graph("fire", vec![("fire", firing("shoot"))], vec![]);
     for (label, mounts) in [
@@ -2761,6 +2764,7 @@ fn two_rifle_scene(long: EntityTypeDescriptor) -> Scene {
         item: LONG.to_string(),
         attachments: None,
         muzzle_socket: Some(socket.to_string()),
+        holstered: None,
     };
     scene.descriptors[2] = archetype(BODY, Some(vec![rifle_mount(), mount]));
     let vocabulary = postretro_foundation::attack_budget::AttackBudgetVocabulary::from_manifest(

@@ -234,6 +234,7 @@ fn every_weapon_mount_table_model_is_swept_and_predicted_on_both_roles() {
             item: "reference_rifle".to_string(),
             attachments: Some([("back".to_string(), PROP_MODEL.to_string())].into()),
             muzzle_socket: None,
+            holstered: None,
         },
     ]);
     let placements = vec![record("player_spawn", &[], 0)];

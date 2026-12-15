@@ -172,6 +172,7 @@ fn npc_equipment_spawn_omits_unresolved_and_builtin_wield_falls_through_in_autho
         item: "rifle".into(),
         attachments: None,
         muzzle_socket: Some("arm".into()),
+        holstered: None,
     }]);
     let descriptors = descriptors(guard);
     let mut registry = EntityRegistry::new();

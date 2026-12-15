@@ -127,6 +127,7 @@ pub(super) fn entry(weapon: &str, attachments: &[(&str, &str)]) -> MountDescript
                 .collect(),
         ),
         muzzle_socket: None,
+        holstered: None,
     }
 }
 
@@ -804,6 +805,7 @@ fn a_pawn_with_a_muzzle_socket_entry_mounts_nothing_and_warns_nothing() {
             item: "pickup".to_string(),
             attachments: None,
             muzzle_socket: Some("cannon_tip".to_string()),
+            holstered: None,
         });
     let store = store();
     crate::scripting_systems::weapon_mounts::check_weapon_mount_tables(&descriptors, &store);

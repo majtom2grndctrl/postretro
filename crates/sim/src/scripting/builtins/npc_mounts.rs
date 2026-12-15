@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::data_descriptors::MeshDescriptor;
+use postretro_entities::{EntityTypeDescriptor, NpcEquipmentItems};
 use postretro_model::gltf_loader::SocketBinding;
 
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
@@ -41,32 +41,230 @@ fn sorted_attachments<'a>(mesh: &'a MeshDescriptor, weapon: &str) -> Vec<(&'a st
     pairs
 }
 
-/// The attachment list a mesh spawns with, in socket order: the base
-/// `mesh.attachments`, then, for an NPC, each attack weapon's entry, the entry
-/// winning on a socket both name. A `muzzleSocket` entry adds nothing, an entry
-/// for a weapon no attack names mounts nothing, and no table leaves the base
-/// alone. Host attach and client materialize both build the mesh here, so every
-/// peer composes the same list from the descriptor with no wire change.
+/// Descriptor-only fallback for old archetypes. Equipment-declaring rigs
+/// wait for instance identities; a set is never inferred for presentation.
 pub fn compose_attachments(
     descriptor: &EntityTypeDescriptor,
     mesh: &MeshDescriptor,
 ) -> Vec<(String, String)> {
-    // Descriptor maps are unordered; the BTreeMap gives the component a stable
-    // attachment order so later presentation collection is deterministic.
+    compose_carried_attachments(descriptor, mesh, None)
+}
+
+/// Compose base, holstered weapons, wielded weapon, then worn gear. Every
+/// consumer uses the same deterministic socket order. Muzzles read the table
+/// independently; hiding a held model never changes where that weapon aims.
+pub fn compose_carried_attachments(
+    descriptor: &EntityTypeDescriptor,
+    mesh: &MeshDescriptor,
+    equipment: Option<&NpcEquipmentItems>,
+) -> Vec<(String, String)> {
+    let legacy;
+    let equipment = if let Some(equipment) = equipment {
+        Some(equipment)
+    } else if descriptor.equipment.is_none() && descriptor.behavior.is_some() {
+        let carried_weapons: Vec<String> = attack_weapons(descriptor)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let wielded_weapon = carried_weapons
+            .iter()
+            .find(|name| !mesh.is_builtin_weapon(name))
+            .cloned();
+        legacy = NpcEquipmentItems {
+            carried_weapons,
+            wielded_weapon,
+            ..Default::default()
+        };
+        Some(&legacy)
+    } else {
+        None
+    };
     let mut mounted: BTreeMap<&str, &str> = mesh
         .attachments
         .iter()
         .map(|(socket, model)| (socket.as_str(), model.as_str()))
         .collect();
-    for weapon in attack_weapons(descriptor) {
-        for (socket, model) in sorted_attachments(mesh, weapon) {
-            mounted.insert(socket, model);
+    if let Some(equipment) = equipment {
+        for weapon in &equipment.carried_weapons {
+            if equipment.wielded_weapon.as_deref() == Some(weapon.as_str())
+                || mesh.is_builtin_weapon(weapon)
+            {
+                continue;
+            }
+            if let Some(attachments) = mesh
+                .mount(weapon)
+                .and_then(|entry| entry.holstered.as_ref())
+            {
+                mounted.extend(
+                    attachments
+                        .iter()
+                        .map(|(socket, model)| (socket.as_str(), model.as_str())),
+                );
+            }
+        }
+        if let Some(weapon) = equipment.wielded_weapon.as_deref().filter(|weapon| {
+            equipment
+                .carried_weapons
+                .iter()
+                .any(|carried| carried == weapon)
+        }) && let Some(attachments) = mesh
+            .mount(weapon)
+            .and_then(|entry| entry.attachments.as_ref())
+        {
+            mounted.extend(
+                attachments
+                    .iter()
+                    .map(|(socket, model)| (socket.as_str(), model.as_str())),
+            );
+        }
+        for gear in &equipment.worn_gear {
+            if let Some(attachments) = mesh
+                .mount(gear)
+                .and_then(|entry| entry.attachments.as_ref())
+            {
+                mounted.extend(
+                    attachments
+                        .iter()
+                        .map(|(socket, model)| (socket.as_str(), model.as_str())),
+                );
+            }
         }
     }
     mounted
         .into_iter()
-        .map(|(socket, model)| (socket.to_string(), model.to_string()))
+        .map(|(socket, model)| (socket.to_owned(), model.to_owned()))
         .collect()
+}
+
+/// Recompose from canonical host state only when equipment changes. Existing
+/// bindings survive on unchanged socket/model pairs; no resources upload here.
+pub fn recompose_attachments(
+    registry: &mut postretro_entities::EntityRegistry,
+    id: postretro_entities::EntityId,
+    descriptor: &EntityTypeDescriptor,
+    tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+    store: &HitZoneStore,
+) -> bool {
+    if registry
+        .get_component::<postretro_entities::components::mesh::MeshComponent>(id)
+        .is_err()
+    {
+        return false;
+    }
+    let Some(mesh) = descriptor.mesh.as_ref() else {
+        return false;
+    };
+    let items = registry
+        .npc_equipment(id)
+        .map(|equipment| equipment.items());
+    warn_missing_entries(descriptor, mesh, items, store);
+    let desired = compose_carried_attachments(descriptor, mesh, items);
+    apply_attachments(registry, id, descriptor, desired, tables, store)
+}
+
+/// Client metadata uses this same composer and bind path with its received
+/// identities. Missing locally loaded models are skipped with one warning.
+pub fn recompose_attachments_from_items(
+    registry: &mut postretro_entities::EntityRegistry,
+    id: postretro_entities::EntityId,
+    descriptor: &EntityTypeDescriptor,
+    items: Option<&NpcEquipmentItems>,
+    tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+    store: &HitZoneStore,
+) -> bool {
+    if registry
+        .get_component::<postretro_entities::components::mesh::MeshComponent>(id)
+        .is_err()
+    {
+        return false;
+    }
+    let Some(mesh) = descriptor.mesh.as_ref() else {
+        return false;
+    };
+    warn_missing_entries(descriptor, mesh, items, store);
+    let desired = compose_carried_attachments(descriptor, mesh, items);
+    apply_attachments(registry, id, descriptor, desired, tables, store)
+}
+
+fn warn_missing_entries(
+    descriptor: &EntityTypeDescriptor,
+    mesh: &MeshDescriptor,
+    items: Option<&NpcEquipmentItems>,
+    store: &HitZoneStore,
+) {
+    if mesh.mounts.is_none() {
+        return;
+    }
+    let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
+    if let Some(items) = items {
+        for weapon in &items.carried_weapons {
+            if mesh.mount(weapon).is_none() {
+                crate::scripting_systems::weapon_mounts::warn_missing_weapon_mount_entry(
+                    store, owner, weapon,
+                );
+            }
+        }
+        for gear in &items.worn_gear {
+            if mesh.mount(gear).is_none() {
+                crate::scripting_systems::weapon_mounts::warn_missing_gear_mount_entry(
+                    store, owner, gear,
+                );
+            }
+        }
+    } else if descriptor.equipment.is_none() {
+        for weapon in attack_weapons(descriptor) {
+            if mesh.mount(weapon).is_none() {
+                crate::scripting_systems::weapon_mounts::warn_missing_weapon_mount_entry(
+                    store, owner, weapon,
+                );
+            }
+        }
+    }
+}
+
+fn apply_attachments(
+    registry: &mut postretro_entities::EntityRegistry,
+    id: postretro_entities::EntityId,
+    descriptor: &EntityTypeDescriptor,
+    mut desired: Vec<(String, String)>,
+    tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+    store: &HitZoneStore,
+) -> bool {
+    use postretro_entities::components::mesh::{MeshAttachment, MeshComponent};
+    let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
+    desired.retain(|(_,model)| {
+        if store.get_by_name(model).is_some() { return true; }
+        if store.mark_attachment_resolution_warning(format!("npc-mount-model:{owner}:{model}")) {
+            log::warn!("[NPC mounts] archetype `{owner}` model `{model}` is not loaded; skipping attachment");
+        }
+        false
+    });
+    let Ok(mesh) = registry.get_component::<MeshComponent>(id) else {
+        return false;
+    };
+    if mesh
+        .attachments
+        .iter()
+        .map(|attachment| (&attachment.socket, &attachment.model))
+        .eq(desired.iter().map(|(socket, model)| (socket, model)))
+    {
+        return false;
+    }
+    let attachments = desired
+        .into_iter()
+        .map(|(socket, model)| {
+            mesh.attachments
+                .iter()
+                .find(|attachment| attachment.socket == socket && attachment.model == model)
+                .cloned()
+                .unwrap_or_else(|| MeshAttachment::unresolved(socket, model))
+        })
+        .collect();
+    let mut updated = mesh.clone();
+    updated.attachments = attachments;
+    let _ = registry.set_component(id, updated);
+    crate::sim::resolve_mesh_entity_bindings_for_entities(registry, tables, store, [id]);
+    true
 }
 
 /// Whether `model` is loaded and carries a rigid `muzzle` node socket.
@@ -126,7 +324,23 @@ pub fn check_npc_mount_models(descriptors: &[EntityTypeDescriptor], store: &HitZ
             continue;
         }
         let body = store.get_by_name(&mesh.model);
-        for weapon in attack_weapons(descriptor) {
+        let weapons = descriptor
+            .equipment
+            .as_deref()
+            .map(|entries| {
+                entries
+                    .iter()
+                    .flat_map(|entry| entry.set.weapons.iter().map(String::as_str))
+                    .filter(|name| {
+                        super::data_archetype::find_descriptor(descriptors, name)
+                            .is_some_and(|descriptor| descriptor.weapon.is_some())
+                    })
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_else(|| attack_weapons(descriptor));
+        for weapon in weapons {
             let Some(entry) = mesh.mount(weapon) else {
                 continue;
             };

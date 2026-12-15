@@ -61,6 +61,7 @@ fn mount(item: &str, socket: &str, model: &str) -> MountDescriptor {
             model.into(),
         )])),
         muzzle_socket: None,
+        holstered: None,
     }
 }
 fn check(entities: &[EntityTypeDescriptor]) -> Result<(), String> {
@@ -85,6 +86,7 @@ fn npc_equipment_load_checks_every_hand_even_when_default_hand_can_fire() {
         item: "rifle".into(),
         attachments: None,
         muzzle_socket: Some("arm_cannon".into()),
+        holstered: None,
     }]));
     check(&[guard, rifle("rifle"), rifle("pistol")]).unwrap();
 }
@@ -172,6 +174,7 @@ fn npc_equipment_load_rejects_gear_weapon_collisions_and_gear_muzzles() {
         item: "visor".into(),
         attachments: None,
         muzzle_socket: Some("head".into()),
+        holstered: None,
     }]));
     let reason = check(&[guard, rifle("rifle")]).unwrap_err();
     for name in ["grunt", "visor", "muzzleSocket"] {
@@ -250,4 +253,200 @@ fn npc_equipment_load_unavailable_ancestor_fallback_frees_its_rest_but_not_an_in
         reason.contains("initial descent activity `childShot`"),
         "{reason}"
     );
+}
+
+fn slung(item: &str, socket: &str, model: &str) -> MountDescriptor {
+    let mut entry = mount(item, socket, model);
+    entry.holstered = entry.attachments.take();
+    entry
+}
+fn add_set(guard: &mut EntityTypeDescriptor, name: &str, weapons: &[&str], gear: &[&str]) {
+    guard.equipment.as_mut().unwrap().push(
+        serde_json::from_value(json!({"set":{"name":name,"weapons":weapons,"gear":gear}})).unwrap(),
+    );
+}
+fn warnings(capture: &LogCapture, needle: &str) -> Vec<String> {
+    capture
+        .records()
+        .into_iter()
+        .filter(|record| record.level == log::Level::Warn && record.message.contains(needle))
+        .map(|record| record.message)
+        .collect()
+}
+
+#[test]
+fn npc_equipment_mounts_reject_holstered_collisions_only_within_one_set() {
+    let mut guard = guard("grunt", &["rifle", "pistol"]);
+    let mut rifle_mount = slung("rifle", "back", "rifle_back.gltf");
+    rifle_mount.attachments = mount("rifle", "hand", "rifle.gltf").attachments;
+    let mut pistol_mount = slung("pistol", "back", "pistol_back.gltf");
+    pistol_mount.attachments = mount("pistol", "hand", "pistol.gltf").attachments;
+    guard.mesh = Some(mesh(vec![rifle_mount, pistol_mount]));
+    let reason = check(&[guard.clone(), rifle("rifle"), rifle("pistol")]).unwrap_err();
+    for identity in ["grunt", "kit", "back", "holstered", "rifle", "pistol"] {
+        assert!(reason.contains(identity), "{reason}");
+    }
+    // Different in-hand models are alternatives; identical slung models may coexist.
+    guard.mesh.as_mut().unwrap().mounts.as_mut().unwrap()[1]
+        .holstered
+        .as_mut()
+        .unwrap()
+        .insert("back".into(), "rifle_back.gltf".into());
+    check(&[guard.clone(), rifle("rifle"), rifle("pistol")]).unwrap();
+    // Distinct sets never draw these holstered models together.
+    guard.mesh.as_mut().unwrap().mounts.as_mut().unwrap()[1]
+        .holstered
+        .as_mut()
+        .unwrap()
+        .insert("back".into(), "pistol_back.gltf".into());
+    guard.equipment.as_mut().unwrap()[0].set.weapons = vec!["rifle".into()];
+    add_set(&mut guard, "pistolKit", &["pistol"], &[]);
+    check(&[guard, rifle("rifle"), rifle("pistol")]).unwrap();
+}
+
+#[test]
+fn npc_equipment_mounts_reject_slung_only_gear_and_warn_once_when_hand_map_exists() {
+    let capture = LogCapture::start();
+    let mut guard = guard("grunt", &["rifle"]);
+    guard.equipment.as_mut().unwrap()[0].set.gear = vec!["visor".into()];
+    add_set(&mut guard, "other", &["rifle"], &["visor"]);
+    guard.mesh = Some(mesh(vec![slung("visor", "head", "ignored.gltf")]));
+    let reason = check(&[guard.clone(), rifle("rifle")]).unwrap_err();
+    for identity in ["grunt", "visor", "holstered", "attachments"] {
+        assert!(reason.contains(identity), "{reason}");
+    }
+    assert!(warnings(&capture, "ignored for gear").is_empty());
+    guard.mesh.as_mut().unwrap().mounts.as_mut().unwrap()[0].attachments =
+        mount("visor", "head", "visor.gltf").attachments;
+    check(&[guard, rifle("rifle")]).unwrap();
+    let messages = warnings(&capture, "ignored for gear");
+    assert_eq!(
+        messages.len(),
+        1,
+        "once per character/gear despite two sets: {messages:?}"
+    );
+    assert!(messages[0].contains("grunt") && messages[0].contains("visor"));
+}
+
+#[test]
+fn npc_equipment_mounts_unused_warning_names_only_known_roles_and_only_declared_sets() {
+    let capture = LogCapture::start();
+    let mut guard = guard("grunt", &["rifle"]);
+    guard.mesh = Some(mesh(vec![
+        mount("pistol", "hand", "pistol.gltf"),
+        mount("helmet", "head", "helmet.gltf"),
+        slung("unknown", "head", "unknown.gltf"),
+    ]));
+    let mut teacher = guard_fixture_for_teacher();
+    teacher.equipment.as_mut().unwrap()[0].set.name = "teacherKit".into();
+    teacher.equipment.as_mut().unwrap()[0].set.gear = vec!["helmet".into()];
+    // Another set does not multiply the unused-item warning.
+    add_set(&mut guard, "other", &["rifle"], &[]);
+    let mut unconfigured = guard.clone();
+    unconfigured.canonical_name = Some("unconfigured".into());
+    unconfigured.equipment = None;
+    check(&[
+        guard,
+        unconfigured,
+        teacher,
+        rifle("rifle"),
+        rifle("pistol"),
+    ])
+    .unwrap();
+    let messages = warnings(&capture, "unused by every declared equipment set");
+    assert_eq!(messages.len(), 2, "one per valid unused item: {messages:?}");
+    for message in &messages {
+        assert!(
+            message.contains("grunt")
+                && !message.contains("unconfigured")
+                && !message.contains("unknown")
+        );
+    }
+    assert!(messages.iter().any(|message| message.contains("pistol")));
+    assert!(messages.iter().any(|message| message.contains("helmet")));
+    // Unknown entries and missing table entries remain level-install diagnostics.
+    assert_eq!(warnings(&capture, "[Equipment]").len(), 2);
+}
+
+#[test]
+fn npc_equipment_mounts_gear_overlap_warns_per_set_gear_weapon_socket_once() {
+    let capture = LogCapture::start();
+    let mut guard = guard("grunt", &["rifle", "pistol", "missing"]);
+    guard.equipment.as_mut().unwrap()[0].set.gear = vec!["visor".into()];
+    add_set(&mut guard, "other", &["rifle"], &["visor"]);
+    add_set(&mut guard, "plain", &["pistol"], &[]);
+    let mut rifle_mount = mount("rifle", "hand", "rifle.gltf");
+    rifle_mount.holstered = slung("rifle", "hand", "slung.gltf").holstered;
+    let mut visor = mount("visor", "hand", "visor.gltf");
+    visor
+        .attachments
+        .as_mut()
+        .unwrap()
+        .insert("back".into(), "visor_back.gltf".into());
+    guard.mesh = Some(mesh(vec![
+        rifle_mount,
+        slung("pistol", "back", "pistol.gltf"),
+        visor,
+        mount("missing", "hand", "missing.gltf"),
+    ]));
+    check(&[guard, rifle("rifle"), rifle("pistol")]).unwrap();
+    let messages = warnings(&capture, "covers weapon");
+    assert_eq!(
+        messages.len(),
+        3,
+        "hand+slung same socket counts once; no unresolved weapon or gearless-set overlap: {messages:?}"
+    );
+    for message in &messages {
+        assert!(
+            message.contains("grunt") && message.contains("visor") && message.contains("gear wins")
+        );
+    }
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| message.contains("set `kit`")
+                && message.contains("weapon `rifle`")
+                && message.contains("socket `hand`"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| message.contains("set `kit`")
+                && message.contains("weapon `pistol`")
+                && message.contains("socket `back`"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| message.contains("set `other`") && message.contains("weapon `rifle`"))
+            .count(),
+        1
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.contains("missing") || message.contains("plain"))
+    );
+}
+
+#[test]
+fn npc_equipment_mounts_mutually_exclusive_gear_and_weapon_do_not_warn_overlap() {
+    let capture = LogCapture::start();
+    let mut guard = guard("grunt", &["rifle"]);
+    add_set(&mut guard, "visorKit", &[], &["visor"]);
+    guard.mesh = Some(mesh(vec![
+        mount("rifle", "head", "rifle.gltf"),
+        mount("visor", "head", "visor.gltf"),
+    ]));
+    check(&[guard, rifle("rifle")]).unwrap();
+    assert!(warnings(&capture, "covers weapon").is_empty());
+    assert!(warnings(&capture, "unused by every declared equipment set").is_empty());
+}
+
+fn guard_fixture_for_teacher() -> EntityTypeDescriptor {
+    guard("teacher", &["rifle"])
 }

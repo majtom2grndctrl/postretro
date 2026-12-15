@@ -83,6 +83,7 @@ fn rifle_mount(weapon: &str, bake: &str) -> Option<Vec<MountDescriptor>> {
                 .collect(),
         ),
         muzzle_socket: None,
+        holstered: None,
     }])
 }
 

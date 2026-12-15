@@ -1,0 +1,10 @@
+== ceil2-far-point 8744 rows 27d1192f2 complete gpu_timing unsupported
+ worst lightmap_drain 2.47 ms at f158; worst lm+sh 2.48 ms at f158; frames over 3 ms: 0; lm+sh over 4 ms: 0
+ cold_lightmap rows (route): []  (any phase): []
+ slice drains n 149 p50 1.51 p99 2.32 max 2.37
+ compaction 10 downward 10; holds 21 longest 10; late block-frames 213; growth rows [145]
+== ceil2-smoothed 12335 rows 27d1192f2 complete gpu_timing unsupported
+ worst lightmap_drain 2.33 ms at f5571; worst lm+sh 2.34 ms at f5571; frames over 3 ms: 0; lm+sh over 4 ms: 0
+ cold_lightmap rows (route): []  (any phase): []
+ slice drains n 214 p50 1.52 p99 2.17 max 2.33
+ compaction 10 downward 18; holds 29 longest 10; late block-frames 12; growth rows [181]

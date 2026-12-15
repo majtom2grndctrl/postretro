@@ -373,3 +373,6 @@ fn npc_equipment_queue_group_skips_only_settled_dead_and_warns_only_for_missing_
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].message.contains("other") && warnings[0].message.contains("both"));
 }
+
+#[path = "impact_mount_tests.rs"]
+mod impact_mount;

@@ -1,6 +1,9 @@
 // Full AI ticks on the existing clip rig, canonical equipment and real private
 // WeaponComponents, sharing the clip-clock fixture and authoritative lifecycle sweep.
 use super::*;
+
+#[path = "queue_resource_tests.rs"]
+mod queue_resources;
 use crate::ai_host::{AiRun, AiSchedule};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::data_descriptors::{MeshDescriptor, MountDescriptor};

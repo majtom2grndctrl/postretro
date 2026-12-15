@@ -356,3 +356,7 @@ Before the stage that first significantly extends an oversized file, extract a c
 ## Task 6 preparation — action validation
 
 - Moved foundation recursive action validation verbatim into the existing clip/action validation module before Wield expansion. Worker compared the moved body to HEAD and self-checked imports/semantics. Focused clip_timed_actions:12 passed; fmt/diff passed. No new verb or guard semantics yet.
+
+## Task 6 preparation — behavior step
+
+- Extracted compute decision/recall and motion resolution into `compute/behavior_step.rs` with copied inputs/result. Worker checked moved-block equivalence and byte-identical remaining compute body. Guard refresh, cooldown, transition, selector, recall, aggro, leap and stagger ordering preserved. AI library669 passed,4 existing ignored; fmt/diff passed. Root reviewed extraction seams. Task6 feature implementation follows.

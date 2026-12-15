@@ -377,3 +377,19 @@ fn npc_equipment_spawn_default_hand_and_capacity_storage_boundaries_precede_firs
         );
     }
 }
+
+#[test]
+fn npc_equipment_spawn_presence_tracks_declaration_including_empty_sets() {
+    let mut registry = EntityRegistry::new();
+    let declared = descriptors(guard(
+        serde_json::json!([{"set":{"name":"empty","weapons":[]}}]),
+    ));
+    let id = spawn(&mut registry, &declared, 1, None);
+    let state = registry.npc_equipment(id).unwrap();
+    assert!(state.has_declared_equipment());
+    assert!(state.items().carried_weapons.is_empty());
+    let mut implicit = descriptors(behavior_enemy_descriptor("grunt"));
+    implicit[0].equipment = None;
+    let id = spawn(&mut registry, &implicit, 2, None);
+    assert!(!registry.npc_equipment(id).unwrap().has_declared_equipment());
+}

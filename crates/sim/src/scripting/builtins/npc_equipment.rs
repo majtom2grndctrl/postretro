@@ -110,6 +110,7 @@ pub(crate) fn equip_at_spawn(
             spawner,
         },
     );
+    registry.set_npc_equipment_declared(id, descriptor.equipment.is_some());
 }
 
 fn warn_key(

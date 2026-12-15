@@ -120,6 +120,7 @@ pub fn produce_owned_snapshots_with_host_aim(
             last_processed_client_tick,
             entity_class,
             active_weapon_archetype,
+            npc_equipment: None,
             projectile_presentation: set.projectile_presentations.get(&id).copied(),
             presentation_binding: binding,
             rays_pass: registry.rays_pass(id),

@@ -3,6 +3,7 @@
 // its kind supports; a verb builds the closed wire descriptor.
 // See: context/lib/scripting.md §12 (Entity addressing)
 
+import { equipmentName, weaponName } from "./equipment";
 import type { StateRef } from "../data_script";
 import { npcEvent } from "./npc_events";
 import type { NpcEventDescriptor, NpcEventReaction, NpcEventSource } from "./npc_events";
@@ -51,6 +52,8 @@ export type RespawnOptions = { health?: number; lifeState?: string };
  * single player only.
  */
 export interface NpcGroup {
+  equip(set: import("postretro").Equipment): GroupCommand;
+  wield(weapon: import("postretro").WeaponEntityDescriptor): GroupCommand;
   /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
   on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
   /** Apply a typed partial to each NPC's state. */
@@ -240,6 +243,8 @@ export function npcs(filter?: NpcGroupFilter): NpcGroup {
   const tag = filter?.tag;
   const make = groupCommand("npc", tag);
   return Object.freeze({
+    equip: (set: import("postretro").Equipment) => make("equipNpc", { set: equipmentName(set, "npcs.equip") }),
+    wield: (weapon: import("postretro").WeaponEntityDescriptor) => make("wieldNpc", { weapon: weaponName(weapon, "npcs.wield") }),
     on: (source: NpcEventSource, fire: readonly NpcEventReaction[]) => npcEvent(tag, source, fire),
     update: (fields: NpcStateUpdateArgs) => make("updateNpcState", fields),
     damage: (amount: number, options?: DamageOptions) =>

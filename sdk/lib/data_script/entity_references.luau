@@ -1,6 +1,7 @@
 --!nocheck
 -- Entity descriptor reference lowering; internal SDK part, no public builders.
 -- See: context/lib/scripting.md §2 (Identity handles).
+local equipment = __postretroDataScriptParts.equipment
 local loweredValue = __postretroExpressionRefs.loweredValue
 
 -- Lists and entries these builders already lowered. A defined entity's
@@ -77,6 +78,13 @@ local function lowerMountReferences(descriptor: EntityTypeDescriptor)
     end
     local weaponName = "components.mesh.mounts[" .. tostring(index - 1) .. "].item"
     local weapon = entry.item
+    if type(weapon) == "table" and rawget(weapon,"kind") == "gear" then
+      local copy = table.clone(entry)
+      copy.item = equipment.gearName(weapon,weaponName)
+      loweredMountEntries[copy] = true
+      lowered[index] = copy
+      continue
+    end
     if type(weapon) ~= "table" or hasNumericKey(weapon) then
       error(weaponName .. " must reference an entity descriptor", 3)
     end
@@ -159,8 +167,27 @@ local function lowerDefenseLayerReferences(descriptor: EntityTypeDescriptor)
 end
 
 
+local function validateWieldReferences(descriptor)
+  local seen = {}
+  local function visit(value,path,depth)
+    if type(value) ~= "table" or depth >= 64 or seen[value] then return end
+    seen[value] = true
+    local action = rawget(value,"action")
+    if type(action) == "table" and rawget(action,"wield") ~= nil then
+      for key in pairs(action) do
+        if key ~= "wield" and key ~= "at" then error(path .. ".action: unknown key " .. tostring(key),3) end
+      end
+      equipment.weaponName(action.wield,path .. ".action.wield")
+    end
+    for key,child in pairs(value) do visit(child,path .. "." .. tostring(key),depth+1) end
+  end
+  local components = descriptor.components
+  visit(if type(components)=="table" then components.behavior else nil,"components.behavior",0)
+end
+
 return {
   builders = {},
+  validateWieldReferences = validateWieldReferences,
   lowerLoadoutReferences = lowerLoadoutReferences,
   lowerMountReferences = lowerMountReferences,
   lowerAssistableReferences = lowerAssistableReferences,

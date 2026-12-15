@@ -2273,6 +2273,7 @@ fn stale_snapshot_for(h: &LoopbackHarness) -> postretro_net::wire::SnapshotMessa
             // rejected by the sequence guard before apply, so no class is stamped.
             entity_class: None,
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,

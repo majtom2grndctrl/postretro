@@ -15,6 +15,7 @@ impl RawEntityRecord {
                 let entity_class = self.validate_entity_class(&components)?;
                 let active_weapon_archetype = self.validate_active_weapon_metadata(&components)?;
                 let assist_facts = self.validate_assist_facts()?;
+                let npc_equipment = self.validate_npc_equipment()?;
                 self.validate_projectile_presentation(&components, entity_class.as_deref())?;
                 self.validate_presentation_binding(&components, entity_class.as_deref())?;
                 Ok(EntityRecord::FullBaseline {
@@ -25,6 +26,7 @@ impl RawEntityRecord {
                     assist_facts,
                     entity_class,
                     active_weapon_archetype,
+                    npc_equipment,
                     components,
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
@@ -37,6 +39,7 @@ impl RawEntityRecord {
                 let entity_class = self.validate_entity_class(&components)?;
                 let active_weapon_archetype = self.validate_active_weapon_metadata(&components)?;
                 let assist_facts = self.validate_assist_facts()?;
+                let npc_equipment = self.validate_npc_equipment()?;
                 self.validate_projectile_presentation(&components, entity_class.as_deref())?;
                 self.validate_presentation_binding(&components, entity_class.as_deref())?;
                 Ok(EntityRecord::Delta {
@@ -48,6 +51,7 @@ impl RawEntityRecord {
                     assist_facts,
                     entity_class,
                     active_weapon_archetype,
+                    npc_equipment,
                     components,
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
@@ -67,6 +71,7 @@ impl RawEntityRecord {
                     || !self.active_weapon_archetype.is_empty()
                     || self.projectile_presentation.is_some()
                     || self.presentation_binding.is_some()
+                    || self.carries_npc_equipment_fields()
                     || self.rays_pass
                 {
                     return Err(ValidationError::MetadataOnDespawn);

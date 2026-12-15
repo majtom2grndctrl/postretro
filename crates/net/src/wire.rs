@@ -40,6 +40,8 @@ pub use assist::{
 mod ghost;
 mod ghost_audio;
 mod input_playout;
+mod npc_equipment;
+pub use npc_equipment::WireNpcEquipment;
 mod records;
 mod teleport;
 pub use components::{
@@ -414,7 +416,7 @@ impl WeaponCuesMessage {
 /// presentation record, and bindings the emissive-volume kind.
 /// Bumped to 28 for the rays-pass bit on entity records.
 /// Bumped to 29 for the envelope's per-recipient input-playout record.
-pub const SNAPSHOT_VERSION: u16 = 29;
+pub const SNAPSHOT_VERSION: u16 = 30;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -504,6 +506,9 @@ pub struct RawEntityRecord {
     /// non-despawn record carrying `PlayerMovementState`; no value means no weapon
     /// is currently equipped.
     pub active_weapon_archetype: String,
+    /// Optional current NPC item identities; absence differs from present empty lists.
+    pub has_npc_equipment: bool,
+    pub npc_equipment: WireNpcEquipment,
     pub components: Vec<RawComponentPayload>,
     pub projectile_presentation: Option<WireProjectilePresentation>,
     pub presentation_binding: Option<WirePresentationBinding>,
@@ -593,6 +598,7 @@ pub enum EntityRecord {
         /// `None` when it has no active weapon. Valid only on records carrying
         /// `PlayerMovementState` (enforced at `validate`).
         active_weapon_archetype: Option<String>,
+        npc_equipment: Option<WireNpcEquipment>,
         components: Vec<ComponentPayload>,
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
@@ -612,6 +618,7 @@ pub enum EntityRecord {
         entity_class: Option<String>,
         /// See `FullBaseline::active_weapon_archetype`.
         active_weapon_archetype: Option<String>,
+        npc_equipment: Option<WireNpcEquipment>,
         components: Vec<ComponentPayload>,
         projectile_presentation: Option<WireProjectilePresentation>,
         presentation_binding: Option<WirePresentationBinding>,
@@ -708,6 +715,8 @@ pub enum ValidationError {
     /// `has_active_weapon_archetype` was `false` but its string was non-empty, or
     /// it was `true` but its string was empty.
     MalformedActiveWeaponMetadata,
+    /// Inconsistent presence, unordered/duplicate lists, or uncarried wielded name.
+    InvalidNpcEquipmentMetadata,
     /// Active-weapon metadata is meaningful only on a `PlayerMovementState` record.
     ActiveWeaponMetadataWithoutMovement,
     /// A `PlayerMovementState` payload carried a non-finite float (NaN/inf) in one
@@ -759,6 +768,9 @@ pub enum ValidationError {
 impl std::fmt::Display for ValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ValidationError::InvalidNpcEquipmentMetadata => {
+                write!(f, "invalid NPC equipment metadata")
+            }
             ValidationError::NonFinitePresentationState(kind) => {
                 write!(f, "non-finite presentation state for component kind {kind}")
             }
@@ -1495,6 +1507,8 @@ mod tests {
             entity_class: String::new(),
             has_active_weapon_archetype: false,
             active_weapon_archetype: String::new(),
+            has_npc_equipment: false,
+            npc_equipment: crate::wire::WireNpcEquipment::default(),
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -2215,6 +2229,7 @@ mod tests {
                 local_player: false,
                 entity_class: None,
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -2260,6 +2275,7 @@ mod tests {
                 local_player: false,
                 entity_class: None,
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -2630,6 +2646,7 @@ mod tests {
                 local_player: false,
                 entity_class: None,
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -2647,6 +2664,7 @@ mod tests {
                 local_player: false,
                 entity_class: None,
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -2779,6 +2797,7 @@ mod tests {
                 local_player: true,
                 entity_class: None,
                 active_weapon_archetype: Some("reference_pistol".to_string()),
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -2813,6 +2832,7 @@ mod tests {
                 local_player: false,
                 entity_class: None,
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -3036,6 +3056,7 @@ mod tests {
                 local_player: true,
                 entity_class: Some("player".to_string()),
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -3066,6 +3087,7 @@ mod tests {
                 local_player: false,
                 entity_class: Some("boomer".to_string()),
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -3103,6 +3125,7 @@ mod tests {
                 local_player: false,
                 entity_class: Some("boomer".to_string()),
                 active_weapon_archetype: None,
+                npc_equipment: None,
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,

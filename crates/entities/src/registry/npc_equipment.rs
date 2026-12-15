@@ -39,6 +39,7 @@ pub struct NpcEquipmentSpawn {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NpcCarriedEquipment {
     items: NpcEquipmentItems,
+    has_declared_equipment: bool,
     spawn: NpcEquipmentSpawn,
     revision: u64,
     switch: Option<NpcEquipmentSwitch>,
@@ -50,6 +51,11 @@ pub struct NpcCarriedEquipment {
 }
 
 impl NpcCarriedEquipment {
+    /// Whether the live archetype declares equipment, including an empty set.
+    /// Implicit attack-weapon storage has no equipment field on the wire.
+    pub fn has_declared_equipment(&self) -> bool {
+        self.has_declared_equipment
+    }
     pub fn items(&self) -> &NpcEquipmentItems {
         &self.items
     }
@@ -131,6 +137,7 @@ impl EntityRegistry {
             id,
             NpcCarriedEquipment {
                 items,
+                has_declared_equipment: true,
                 spawn,
                 revision,
                 switch: None,
@@ -142,6 +149,22 @@ impl EntityRegistry {
             },
         );
         Ok(())
+    }
+
+    /// Change declared-vs-implicit presence at spawn or reload without replacing
+    /// carried identities or resource incarnations. Installation defaults to
+    /// declared; materializers explicitly mark legacy archetypes implicit.
+    pub fn set_npc_equipment_declared(&mut self, id: EntityId, declared: bool) -> bool {
+        let Some(equipment) = self.npc_equipment.entries.get_mut(&id) else {
+            return false;
+        };
+        if equipment.has_declared_equipment == declared {
+            return false;
+        }
+        equipment.has_declared_equipment = declared;
+        equipment.revision = equipment.revision.wrapping_add(1);
+        self.mark_npc_equipment_mount_change(id);
+        true
     }
 
     /// Replace current items while preserving the original selection inputs.
@@ -284,5 +307,41 @@ mod tests {
         assert!(registry.npc_equipment.entries.is_empty());
         let replacement = registry.spawn(Transform::default());
         assert!(registry.npc_equipment(replacement).is_none());
+    }
+}
+
+#[cfg(test)]
+mod presence_tests {
+    use super::*;
+    use crate::Transform;
+
+    #[test]
+    fn npc_equipment_presence_distinguishes_empty_declared_and_implicit_without_item_changes() {
+        let mut registry = EntityRegistry::new();
+        let id = registry.spawn(Transform::default());
+        registry
+            .install_npc_equipment(
+                id,
+                NpcEquipmentItems::default(),
+                NpcEquipmentSpawn {
+                    draw_seed: 1,
+                    key: None,
+                    spawner: None,
+                },
+            )
+            .unwrap();
+        let initial = registry.npc_equipment(id).unwrap().clone();
+        assert!(initial.has_declared_equipment());
+        assert!(!registry.set_npc_equipment_declared(id, true));
+        assert!(registry.set_npc_equipment_declared(id, false));
+        let implicit = registry.npc_equipment(id).unwrap();
+        assert!(!implicit.has_declared_equipment());
+        assert_eq!(implicit.items(), initial.items());
+        assert_eq!(implicit.spawn(), initial.spawn());
+        assert_eq!(implicit.revision(), initial.revision() + 1);
+        assert_eq!(registry.take_npc_equipment_mount_changes(), vec![id]);
+        assert!(!registry.set_npc_equipment_declared(id, false));
+        assert!(registry.set_npc_equipment_declared(id, true));
+        assert!(registry.npc_equipment(id).unwrap().has_declared_equipment());
     }
 }

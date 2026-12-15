@@ -273,7 +273,14 @@ impl Lowering {
         path: &str,
     ) -> Result<(), DescriptorError> {
         if action.contains_key("wield") {
-            // Canonical identity at this native seam; SDK handle lowering lands separately.
+            if let Some(weapon) = action.get_mut("wield")
+                && let Some(object) = weapon.as_object()
+            {
+                let (name, _) =
+                    super::attack_mode_lowering::weapon_entity(object, &format!("{path}.wield"))?;
+                *weapon = Value::String(name);
+            }
+            // Canonical strings also serve the normalized native descriptor seam.
             if let Some(at) = action.get("at")
                 && !at.is_null()
                 && !at.is_string()

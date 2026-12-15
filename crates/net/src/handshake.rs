@@ -75,7 +75,8 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// The attack-mode selection press on `WireActivationInput`, the host's
 /// selection acknowledgement, the carried loadout's per-slot mode and the
 /// mode-naming projectile class advance it to 47; `SNAPSHOT_VERSION` holds.
-pub const WIRE_VERSION: u32 = 47;
+/// NPC carried identities advance it to 48 (`SNAPSHOT_VERSION` 30).
+pub const WIRE_VERSION: u32 = 48;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {

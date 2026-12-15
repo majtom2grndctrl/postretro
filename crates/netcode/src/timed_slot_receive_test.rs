@@ -228,6 +228,8 @@ fn descriptor_record() -> RawEntityRecord {
         entity_class: "player".into(),
         has_active_weapon_archetype: false,
         active_weapon_archetype: String::new(),
+        has_npc_equipment: false,
+        npc_equipment: postretro_net::wire::WireNpcEquipment::default(),
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,

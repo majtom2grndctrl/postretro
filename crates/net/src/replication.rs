@@ -88,6 +88,8 @@ pub struct EntitySnapshot {
     /// unarmed. Shared-visible presentation metadata; a change advances the entity
     /// baseline so recipients observe an equip/unequip within one snapshot interval.
     pub active_weapon_archetype: Option<String>,
+    /// Current NPC identities; changes advance the baseline even at a fixed pose.
+    pub npc_equipment: Option<crate::wire::WireNpcEquipment>,
     pub projectile_presentation: Option<WireProjectilePresentation>,
     pub presentation_binding: Option<WirePresentationBinding>,
     /// A change advances the baseline even when the body's pose is unchanged.
@@ -107,6 +109,7 @@ impl EntitySnapshot {
             last_processed_client_tick: None,
             entity_class: None,
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -144,6 +147,7 @@ struct EntityState {
     /// Active weapon canonical name for a movement pawn. Unlike immutable class and
     /// authority metadata, a change makes the snapshot dirty and advances its baseline.
     active_weapon_archetype: Option<String>,
+    npc_equipment: Option<crate::wire::WireNpcEquipment>,
     projectile_presentation: Option<WireProjectilePresentation>,
     presentation_binding: Option<WirePresentationBinding>,
     rays_pass: bool,
@@ -732,6 +736,8 @@ mod tests {
 
     mod baseline_resend_tests;
     mod join_budget_mover_order_tests;
+    #[path = "../npc_equipment_tests.rs"]
+    mod npc_equipment_tests;
 
     #[test]
     fn forgetting_bound_entity_clears_all_delivery_state_without_tombstone() {
@@ -840,6 +846,7 @@ mod tests {
             last_processed_client_tick: last_tick,
             entity_class: Some("player".to_string()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -1958,6 +1965,7 @@ mod tests {
             last_processed_client_tick: None,
             entity_class: Some(class.to_string()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -2022,6 +2030,7 @@ mod tests {
             last_processed_client_tick: None,
             entity_class: Some(String::new()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -2140,6 +2149,7 @@ mod tests {
             last_processed_client_tick: Some(3),
             entity_class: Some("grunt".to_string()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,

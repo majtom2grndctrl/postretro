@@ -11,6 +11,7 @@
 -- See: context/lib/scripting.md §7 (SDK library globals), §12
 
 local CommandsSdk = {}
+local equipment = __postretroDataScriptParts.equipment
 
 local playerEvent = __postretroDataScriptParts.playerEvents.playerEvent
 local npcEvent = __postretroDataScriptParts.npcEvents.npcEvent
@@ -156,6 +157,8 @@ function CommandsSdk.npcs(filter: NpcGroupFilter?): NpcGroup
   local call = if tag ~= nil then string.format("npcs({ tag = %q })", tag) else "npcs()"
   local make = groupCommand("npc", tag)
   return opaqueTarget(call, {
+    equip = function(_self,set) return make("equipNpc",{set=equipment.equipmentName(set,"npcs.equip")}) end,
+    wield = function(_self,weapon) return make("wieldNpc",{weapon=equipment.weaponName(weapon,"npcs.wield")}) end,
     on = function(_self, source: NpcEventSource, fire: {NpcEventReaction})
       return npcEvent(tag, source, fire)
     end,

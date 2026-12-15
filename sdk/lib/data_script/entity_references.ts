@@ -1,5 +1,6 @@
 // Entity descriptor reference lowering, shared by the identity builder.
 // See: context/lib/scripting.md §2 (Identity handles).
+import { weaponName, gearName } from "./equipment";
 import { loweredValue } from "../util/expression_refs";
 
 // Lists and entries these builders already lowered. A defined entity's
@@ -66,6 +67,13 @@ export function lowerMountReferences(descriptor: import("postretro").EntityTypeD
     if (weapon === null || typeof weapon !== "object" || Array.isArray(weapon)) {
       throw new Error(`${weaponName} must reference an entity descriptor`);
     }
+    if ((weapon as { kind?: unknown }).kind === "gear") {
+      const fields = Object.getOwnPropertyDescriptors(entry);
+      fields.item = { value: gearName(weapon, weaponName), enumerable: true };
+      const copy = Object.defineProperties({}, fields);
+      loweredMountEntries.add(copy);
+      return copy;
+    }
     const reference = weapon as import("postretro").EntityTypeDescriptor;
     const weaponBlock = reference.components?.weapon;
     if (weaponBlock === null || typeof weaponBlock !== "object" || Array.isArray(weaponBlock)) {
@@ -74,15 +82,18 @@ export function lowerMountReferences(descriptor: import("postretro").EntityTypeD
     if (typeof reference.canonicalName !== "string" || reference.canonicalName.length === 0) {
       throw new Error(`${weaponName} must reference a descriptor with a canonical name`);
     }
-    const loweredEntry = { ...(entry as object), item: reference.canonicalName };
+    const fields = Object.getOwnPropertyDescriptors(entry);
+    fields.item = { value: reference.canonicalName, enumerable: true };
+    const loweredEntry = Object.defineProperties({}, fields);
     loweredMountEntries.add(loweredEntry);
     return loweredEntry;
   });
 
-  (descriptor as { components: unknown }).components = {
-    ...components,
-    mesh: { ...mesh, mounts: lowered },
-  };
+  const meshFields = Object.getOwnPropertyDescriptors(mesh);
+  meshFields.mounts = { value: lowered, enumerable: true };
+  const componentFields = Object.getOwnPropertyDescriptors(components);
+  componentFields.mesh = { value: Object.defineProperties({}, meshFields), enumerable: true };
+  (descriptor as { components: unknown }).components = Object.defineProperties({}, componentFields);
 }
 
 /**
@@ -130,3 +141,22 @@ export function lowerDefenseLayerReferences(descriptor: import("postretro").Enti
   lowerResist(health.resist);
 }
 
+
+/** Check new own-action weapon references without copying away raw fields. */
+export function validateWieldReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
+  const seen = new WeakSet<object>();
+  const visit = (value: unknown, path: string, depth: number): void => {
+    if (value === null || typeof value !== "object" || depth >= 64 || seen.has(value)) return;
+    seen.add(value);
+    const node = value as Record<string, unknown>;
+    const action = node.action;
+    if (action !== null && typeof action === "object" && Object.prototype.hasOwnProperty.call(action, "wield")) {
+      for (const key of Reflect.ownKeys(action)) {
+        if (key !== "wield" && key !== "at") throw new TypeError(`${path}.action: unknown key ${String(key)}`);
+      }
+      weaponName((action as { wield: unknown }).wield, `${path}.action.wield`);
+    }
+    for (const key of Object.getOwnPropertyNames(value)) visit(node[key], `${path}.${key}`, depth + 1);
+  };
+  visit(descriptor.components?.behavior, "components.behavior", 0);
+}

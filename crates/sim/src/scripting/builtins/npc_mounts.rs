@@ -47,12 +47,19 @@ pub fn compose_attachments(
     descriptor: &EntityTypeDescriptor,
     mesh: &MeshDescriptor,
 ) -> Vec<(String, String)> {
-    compose_carried_attachments(descriptor, mesh, None)
+    let empty = NpcEquipmentItems::default();
+    compose_carried_attachments(
+        descriptor,
+        mesh,
+        descriptor.equipment.as_ref().map(|_| &empty),
+    )
 }
 
 /// Compose base, holstered weapons, wielded weapon, then worn gear. Every
 /// consumer uses the same deterministic socket order. Muzzles read the table
 /// independently; hiding a held model never changes where that weapon aims.
+/// Explicit absent instance metadata (`None`) means legacy attack-weapon mounts,
+/// even if a client still has an equipment-declaring descriptor after host reload.
 pub fn compose_carried_attachments(
     descriptor: &EntityTypeDescriptor,
     mesh: &MeshDescriptor,
@@ -61,7 +68,7 @@ pub fn compose_carried_attachments(
     let legacy;
     let equipment = if let Some(equipment) = equipment {
         Some(equipment)
-    } else if descriptor.equipment.is_none() && descriptor.behavior.is_some() {
+    } else if descriptor.behavior.is_some() {
         let carried_weapons: Vec<String> = attack_weapons(descriptor)
             .into_iter()
             .map(str::to_owned)
@@ -234,7 +241,7 @@ fn warn_missing_entries(
                 );
             }
         }
-    } else if descriptor.equipment.is_none() {
+    } else {
         for weapon in attack_weapons(descriptor) {
             if mesh.mount(weapon).is_none() {
                 crate::scripting_systems::weapon_mounts::warn_missing_weapon_mount_entry(

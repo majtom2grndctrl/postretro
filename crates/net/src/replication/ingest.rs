@@ -22,6 +22,7 @@ impl ServerReplication {
                 Some(existing)
                     if existing.components == snap.components
                         && existing.active_weapon_archetype == snap.active_weapon_archetype
+                        && existing.npc_equipment == snap.npc_equipment
                         && existing.projectile_presentation == snap.projectile_presentation
                         && existing.presentation_binding == snap.presentation_binding
                         && existing.rays_pass == snap.rays_pass =>
@@ -40,6 +41,7 @@ impl ServerReplication {
                     existing.last_processed_client_tick = snap.last_processed_client_tick;
                     existing.entity_class = snap.entity_class;
                     existing.active_weapon_archetype = snap.active_weapon_archetype;
+                    existing.npc_equipment = snap.npc_equipment;
                     existing.projectile_presentation = snap.projectile_presentation;
                     existing.presentation_binding = snap.presentation_binding;
                 }
@@ -50,6 +52,7 @@ impl ServerReplication {
                     existing.last_processed_client_tick = snap.last_processed_client_tick;
                     existing.entity_class = snap.entity_class;
                     existing.active_weapon_archetype = snap.active_weapon_archetype;
+                    existing.npc_equipment = snap.npc_equipment;
                     existing.projectile_presentation = snap.projectile_presentation;
                     existing.presentation_binding = snap.presentation_binding;
                     existing.rays_pass = snap.rays_pass;
@@ -67,6 +70,7 @@ impl ServerReplication {
                             last_processed_client_tick: snap.last_processed_client_tick,
                             entity_class: snap.entity_class,
                             active_weapon_archetype: snap.active_weapon_archetype,
+                            npc_equipment: snap.npc_equipment,
                             projectile_presentation: snap.projectile_presentation,
                             presentation_binding: snap.presentation_binding,
                             rays_pass: snap.rays_pass,

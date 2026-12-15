@@ -5,7 +5,7 @@
 import type { ComputedRef, Ref } from "./ui/widgets";
 import type { PresentationTemplate } from "./ui/presentation";
 import type { RuntimeValue } from "postretro";
-import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences } from "./data_script/entity_references";
+import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences, validateWieldReferences } from "./data_script/entity_references";
 import { numberNode, boolNode, numberRef, boolRef, loweredValue } from "./util/expression_refs";
 import type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
 export type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
@@ -58,6 +58,7 @@ export { assist, defineImpactEvent, fromRuntime, inLifeState, present, read, set
 export type { Assist, AssistSide, Effect, EffectOrGroup, GatedEffect, Impact, ImpactEvent, ImpactEventFilter, ImpactEventOverrideFilter, SourceHandle, TargetHandle } from "./data_script/impact_events";
 import { attackTokenDeclarationOf } from "./data_script/attack_budget";
 export { defaultToken, defineAttackToken } from "./data_script/attack_budget";
+export { defineGear, defineEquipment } from "./data_script/equipment";
 export { attackMode, defineAttack, defineAttackMode, defineStance } from "./data_script/attacks";
 export type {
   TriggerEventDescriptor,
@@ -384,6 +385,7 @@ const storeDeclarations = new WeakMap<object, StoreDeclaration>();
 export function defineEntity<T>(
   descriptor: T & import("postretro").EntityTypeDescriptor,
 ): T {
+  validateWieldReferences(descriptor);
   lowerLoadoutReferences(descriptor);
   lowerMountReferences(descriptor);
   lowerAssistableReferences(descriptor);

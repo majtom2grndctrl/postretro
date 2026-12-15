@@ -700,6 +700,7 @@ local lowerDefenseLayerReferences = dataScriptParts.entityReferences.lowerDefens
 
 
 function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
+  dataScriptParts.entityReferences.validateWieldReferences(descriptor)
   lowerLoadoutReferences(descriptor)
   lowerMountReferences(descriptor)
   lowerAssistableReferences(descriptor)
@@ -1075,6 +1076,7 @@ for _, part in ipairs({
   dataScriptParts.impactEvents,
   dataScriptParts.attackBudget,
   dataScriptParts.attacks,
+  dataScriptParts.equipment,
   dataScriptParts.playerEvents,
   dataScriptParts.npcEvents,
   dataScriptParts.commands,

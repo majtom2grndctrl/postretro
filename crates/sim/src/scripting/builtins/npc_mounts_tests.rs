@@ -838,3 +838,29 @@ fn npc_equipment_mounts_preload_and_missing_entry_checks_include_all_sets_and_kn
     assert!(models.iter().any(|model| model == "rifle_back.gltf"));
     assert!(models.iter().any(|model| model == "pistol_hip.gltf"));
 }
+
+#[test]
+fn npc_equipment_explicit_absence_uses_legacy_mounts_despite_local_declared_equipment() {
+    let mut descriptor = npc(Some(vec![
+        entry("rifle", &[("hand_r", BAKE)]),
+        entry("pistol", &[("hand_r", BAKE_B)]),
+    ]));
+    let expected_legacy = compose(&descriptor);
+    descriptor.equipment = Some(
+        serde_json::from_value(serde_json::json!([
+            {"set":{"name":"empty","weapons":[]}}
+        ]))
+        .unwrap(),
+    );
+    let mesh = descriptor.mesh.as_ref().unwrap();
+    assert_eq!(
+        compose_carried_attachments(&descriptor, mesh, None),
+        expected_legacy
+    );
+    let empty = NpcEquipmentItems::default();
+    assert_eq!(
+        compose_carried_attachments(&descriptor, mesh, Some(&empty)),
+        compose(&descriptor)
+    );
+    assert_ne!(compose(&descriptor), expected_legacy);
+}

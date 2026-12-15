@@ -1,0 +1,46 @@
+// Rig-independent equipment declarations and strict identity references.
+// See: context/lib/scripting.md §2 (Equipment sets and gear).
+export function weaponName(value: unknown, path: string): string {
+  const entity = value as import("postretro").WeaponEntityDescriptor | null;
+  if (entity === null || typeof entity !== "object" || Array.isArray(entity)
+      || "kind" in entity || entity.components?.weapon === null
+      || typeof entity.components?.weapon !== "object" || Array.isArray(entity.components.weapon)
+      || typeof entity.canonicalName !== "string" || entity.canonicalName.length === 0) {
+    throw new TypeError(`${path}: pass the weapon's defineEntity value, never a string`);
+  }
+  return entity.canonicalName;
+}
+function identity(value: unknown, kind: string, path: string): string {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError(`${path}: pass a ${kind} handle`);
+  const handle = value as { kind?: unknown; name?: unknown };
+  if (handle.kind !== kind || typeof handle.name !== "string" || handle.name.length === 0) throw new TypeError(`${path}: pass a ${kind} handle`);
+  if (kind === "gear" && Reflect.ownKeys(handle).some(key => key !== "kind" && key !== "name")) throw new TypeError(`${path}: gear handle has unknown keys`);
+  return handle.name;
+}
+export function gearName(value: unknown, path: string): string { return identity(value, "gear", path); }
+export function equipmentName(value: unknown, path: string): string { return identity(value, "equipment", path); }
+
+export function defineGear(): import("postretro").Gear;
+export function defineGear(name: string): import("postretro").Gear;
+export function defineGear(name?: string): import("postretro").Gear {
+  if (arguments.length > 1 || typeof name !== "string" || name.length === 0) throw new TypeError("defineGear needs a nonempty name: use a direct binding or defineGear(name)");
+  return Object.freeze({ kind: "gear", name }) as unknown as import("postretro").Gear;
+}
+export function defineEquipment(options?: import("postretro").EquipmentOptions): import("postretro").Equipment;
+export function defineEquipment(name: string, options?: import("postretro").EquipmentOptions): import("postretro").Equipment;
+export function defineEquipment(name: string | import("postretro").EquipmentOptions = {}, options: import("postretro").EquipmentOptions = {}): import("postretro").Equipment {
+  if (typeof name !== "string" || name.length === 0) throw new TypeError("defineEquipment needs a nonempty name: use a direct binding with literal options or defineEquipment(name, options)");
+  if (options === null || typeof options !== "object" || Array.isArray(options)) throw new TypeError(`equipment ${name}: options must be an object`);
+  for (const key of Reflect.ownKeys(options)) {
+    if (typeof key !== "string" || !["weapons", "wield", "gear", "layers"].includes(key)) throw new TypeError(`equipment ${name}: unknown key ${String(key)}`);
+  }
+  if (Array.isArray(options.weapons)) options.weapons.forEach((weapon, index) => weaponName(weapon, `equipment ${name}.weapons[${index}]`));
+  if (options.wield !== undefined && options.wield !== null) weaponName(options.wield, `equipment ${name}.wield`);
+  if (Array.isArray(options.gear)) options.gear.forEach((gear, index) => gearName(gear, `equipment ${name}.gear[${index}]`));
+  // Preserve raw supplied fields, including non-enumerable known keys and bad
+  // VM values, for the strict native adapter; no spread or JSON bridge here.
+  const fields = Object.getOwnPropertyDescriptors(options);
+  fields.kind = { value: "equipment", enumerable: true };
+  fields.name = { value: name, enumerable: true };
+  return Object.freeze(Object.defineProperties({}, fields)) as import("postretro").Equipment;
+}

@@ -101,6 +101,11 @@ const DATA_SCRIPT_LUAU_SRC: &str = include_str!("../../../sdk/lib/data_script.lu
 /// Both event chunks come before `commands`, which reads their builders at load.
 const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
     (
+        "equipment",
+        include_str!("../../../sdk/lib/data_script/equipment.luau"),
+        "data_script/equipment.luau",
+    ),
+    (
         "entityReferences",
         include_str!("../../../sdk/lib/data_script/entity_references.luau"),
         "data_script/entity_references.luau",

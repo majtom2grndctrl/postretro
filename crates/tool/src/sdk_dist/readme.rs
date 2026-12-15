@@ -90,9 +90,10 @@ sources are in `{STARTER_TEMPLATE}/` for copying into a new project.\n\
 Or experiment in place, inside `{mod_root}/`:\n\
 \n\
 1. **Edit a level** in TrenchBroom, saved as `{mod_root}/maps/<name>.map`.\n\
-   Install the Postretro game first: the whole `sdk/TrenchBroom/` folder\n\
-   (`GameConfig.cfg`, `postretro.fgd` and the editor models' `assets/`).\n\
-   The steps are under \"Setting Up TrenchBroom\" in `docs/level_design.md`.\n\
+   Set TrenchBroom up first with `{BIN_DIR}/{tool} trenchbroom install`,\n\
+   then restart it: it installs the Postretro game from `sdk/TrenchBroom/`\n\
+   and sets its game path. \"Setting Up TrenchBroom\" in\n\
+   `docs/level_design.md` describes its settings.\n\
 2. **Compile the level**:\n\
    `{BIN_DIR}/{prl_build} {mod_root}/maps/<name>.map --baked-root baked \\\n\
    --cache-dir .build-caches/prl-cache -o {mod_root}/maps/<name>.prl`.\n\
@@ -168,9 +169,7 @@ mod tests {
             "hot-reloads",
             "postretro.toml",
             "sdk/TrenchBroom/",
-            "postretro.fgd",
-            "GameConfig.cfg",
-            "assets/",
+            "trenchbroom install",
             "prl-build",
             "scripts-build",
             "bin/postretro run",
@@ -186,6 +185,21 @@ mod tests {
             "tools/",
         ] {
             assert!(readme.contains(needle), "README missing {needle:?}");
+        }
+    }
+
+    /// `trenchbroom install` sets TrenchBroom up; the README names no manual
+    /// copy of the SDK's game.
+    #[test]
+    fn readme_sets_trenchbroom_up_with_the_command_not_a_copy() {
+        let readme = render_readme().replace('\n', " ");
+        assert!(readme.contains("trenchbroom install"), "{readme}");
+        for sentence in readme.split(". ") {
+            let lower = sentence.to_ascii_lowercase();
+            assert!(
+                !(lower.contains("sdk/trenchbroom/") && lower.contains("cop")),
+                "{sentence}"
+            );
         }
     }
 

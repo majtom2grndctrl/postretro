@@ -158,7 +158,9 @@ pub(super) fn guard(
         )
     };
     let mut scripts = BTreeMap::new();
-    scripts_for(map, before, &mut scripts);
+    // The rename guard proceeds without the mod-script warnings when the
+    // manifest does not read; `map refs` and `trenchbroom install` refuse it.
+    let _ = scripts_for(map, before, &mut scripts);
 
     let mut rewrites: Vec<(NodeId, String, String, String)> = Vec::new();
     for (token, changes) in tokens {

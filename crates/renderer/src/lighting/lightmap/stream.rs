@@ -43,6 +43,13 @@ use super::StreamingPoolPlan;
 use super::pool::{PoolFormat, PoolPlane};
 use crate::render::StagingPool;
 
+/// Bytes each warmed staging buffer holds: the largest install drain
+/// measured, rounded up to its size class.
+const WARM_STAGING_BYTES: u64 = 4 * 1024 * 1024;
+/// Staging buffers warmed at level install: enough that a drain finds one free
+/// while the others' batches are in flight.
+const WARM_STAGING_BUFFERS: usize = 4;
+
 /// A drain the renderer refused. Every variant leaves the pool, the table
 /// and the model exactly as they were before the drain, except that a failed
 /// execution keeps any retirement the drain released, since its GPU work was
@@ -267,6 +274,17 @@ impl LightmapStreamState {
         }
     }
 
+    /// Fill the staging pool at level install, so play's drains reuse
+    /// buffers instead of creating them. Creating a mapped staging buffer
+    /// costs about 1.4 ms a MiB on Metal and 0.2 ms on a GTX 1660, and a
+    /// drain after a hold stages its waiters whole. Measured on the stress
+    /// map, an install drain staged at most 3.6 MB, and up to four buffers
+    /// sat free at once while others were in flight.
+    pub(crate) fn warm_staging(&mut self, device: &GpuDevice) {
+        self.staging
+            .warm(device, WARM_STAGING_BYTES, WARM_STAGING_BUFFERS);
+    }
+
     /// Keep `scratch` for the next batch: uncapped, so its host row reads
     /// the largest batch the level has staged.
     fn keep_upload_scratch(&mut self, scratch: Vec<u8>) {
@@ -315,8 +333,9 @@ impl LightmapStreamState {
         self.counters
     }
 
-    /// Staging buffers this level's drains have created: a drain that adds
-    /// one found no pooled buffer to reuse (a cold drain).
+    /// Staging buffers this level's pool has created: the install's warm set,
+    /// then one for each drain that found no pooled buffer to reuse (a cold
+    /// drain).
     #[cfg(feature = "dev-tools")]
     pub(crate) fn staging_buffers_created(&self) -> u64 {
         self.staging.counts().1

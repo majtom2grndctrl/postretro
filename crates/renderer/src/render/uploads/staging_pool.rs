@@ -156,11 +156,46 @@ impl StagingPool {
             return buffer;
         }
         drop(free);
+        self.create(device, requested_class)
+    }
+
+    /// Create `count` buffers that each stage up to `len` bytes, into the
+    /// free list now. Acquires of up to `len` bytes then reuse them, and
+    /// create only while every one is in flight. For a stream's level
+    /// install, where creating costs no frame: creating a mapped buffer
+    /// costs about 1.4 ms a MiB on Metal. Stops at the pool's bounds.
+    pub(crate) fn warm(&mut self, device: &GpuDevice, len: u64, count: usize) {
+        let class = staging_buffer_size_with_minimum(len, self.minimum);
+        for _ in 0..count {
+            let room = {
+                let free = self
+                    .state
+                    .free
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                free.buffers.len() < self.state.max_buffers
+                    && class <= self.state.max_bytes.saturating_sub(free.bytes)
+            };
+            if !room {
+                break;
+            }
+            let buffer = self.create(device, class);
+            let mut free = self
+                .state
+                .free
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            free.bytes += class;
+            free.buffers.push(buffer);
+        }
+    }
+
+    fn create(&self, device: &GpuDevice, class: u64) -> GpuBuffer {
         self.state.created.fetch_add(1, Ordering::Relaxed);
         self.state.live.fetch_add(1, Ordering::Relaxed);
         let descriptor = wgpu::BufferDescriptor {
             label: Some("Renderer Upload Staging"),
-            size: requested_class,
+            size: class,
             usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         };

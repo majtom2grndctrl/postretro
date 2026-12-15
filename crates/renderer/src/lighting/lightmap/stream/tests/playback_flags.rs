@@ -76,6 +76,35 @@ fn a_drain_creating_staging_is_cold_and_one_reusing_it_or_a_frame_upload_is_not(
     assert_eq!(counters(&stream), second, "no drain counter moved");
 }
 
+// A level install warms the pool, so even the first drain stages into a
+// pooled buffer and reads warm.
+#[test]
+fn a_warmed_stream_s_first_drains_create_no_staging() {
+    let Some(mut stream) = Stream::new(
+        "a_warmed_stream_s_first_drains_create_no_staging",
+        &[(128, 128), (128, 128)],
+        1,
+    ) else {
+        return;
+    };
+    stream.state.warm_staging(&stream.ctx.device);
+    let warmed = counters(&stream);
+    assert_eq!(
+        stream.state.staging_buffers_created(),
+        super::super::WARM_STAGING_BUFFERS as u64
+    );
+    let outcome = stream.drain(stream.reset(vec![mandatory(0)], vec![stream.prepared(0)]));
+    assert_eq!(outcome.installed, vec![0]);
+    let first = counters(&stream);
+    assert!(!first.lightmap_cold_since(warmed), "the first drain reuses");
+    let outcome = stream.drain(stream.delta(vec![mandatory(1)], vec![], vec![stream.prepared(1)]));
+    assert_eq!(outcome.installed, vec![1]);
+    assert!(
+        !counters(&stream).lightmap_cold_since(first),
+        "a second drain, its predecessor's buffer still in flight, takes another"
+    );
+}
+
 #[test]
 fn a_drain_that_grows_the_lightmap_pool_flags_growth_and_its_copied_layers_and_one_that_fits_does_not()
  {

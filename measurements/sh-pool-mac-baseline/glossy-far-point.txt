@@ -1,0 +1,23 @@
+rows 113324 {'hold': 59, 'route': 113265}
+sh_drain ms p50 0.009 p99 5.070 p99.9 23.475 max 74.719
+>1 ms: 3850
+>3 ms: 1469
+>4 ms: 1288
+>10 ms: 736
+>20 ms: 189
+f6770 74.72ms ph=route adm_items=1 adm_B=15464856 cold_sh=True cold=True grew=False late=0 interval_us=13915 render_ms=82.49 lmdrain=0.01
+f58452 65.99ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=17582 render_ms=73.96 lmdrain=0.01
+f68596 65.85ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=13212 render_ms=73.99 lmdrain=0.01
+f105299 65.24ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=15969 render_ms=73.38 lmdrain=0.01
+f86444 64.53ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=25418 render_ms=72.37 lmdrain=0.01
+f112269 63.68ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=15578 render_ms=71.10 lmdrain=0.01
+f94362 62.97ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=15304 render_ms=70.46 lmdrain=0.01
+f31095 61.66ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=13014 render_ms=69.45 lmdrain=0.01
+f90399 61.64ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=14672 render_ms=69.25 lmdrain=0.01
+f53297 61.28ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=14523 render_ms=70.44 lmdrain=0.01
+f5577 59.47ms ph=route adm_items=2 adm_B=7657736 cold_sh=False cold=False grew=False late=0 interval_us=15864 render_ms=67.86 lmdrain=0.01
+f13409 48.08ms ph=route adm_items=1 adm_B=15464856 cold_sh=False cold=False grew=False late=0 interval_us=12765 render_ms=57.23 lmdrain=0.01
+zero-admit worst 31.71, zero-admit drains >3ms: 631, >10ms: 125
+cold_sh 1 pool_grew 0 late_cluster_frames 9 admit items 1107 bytes 5638189128
+interval us p50 14954 p99 32187 max 1014885
+sh>4ms with interval>30ms: 133

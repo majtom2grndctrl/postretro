@@ -1,0 +1,23 @@
+rows 218810 {'hold': 59, 'route': 218751}
+sh_drain ms p50 0.010 p99 1.574 p99.9 18.513 max 64.167
+>1 ms: 13278
+>3 ms: 1506
+>4 ms: 1348
+>10 ms: 759
+>20 ms: 185
+f12750 64.17ms ph=route adm_items=1 adm_B=15464856 cold_sh=True cold=True grew=False late=0 interval_us=14546 render_ms=69.94 lmdrain=0.00
+f141908 51.27ms ph=route adm_items=1 adm_B=15464856 cold_sh=False cold=False grew=False late=0 interval_us=18022 render_ms=62.34 lmdrain=0.01
+f189088 43.39ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=25924 render_ms=51.09 lmdrain=0.01
+f123154 43.10ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=16090 render_ms=52.92 lmdrain=0.01
+f166322 42.79ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=31541 render_ms=51.57 lmdrain=0.01
+f202625 42.27ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=24136 render_ms=50.20 lmdrain=0.01
+f195681 41.70ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=24288 render_ms=49.53 lmdrain=0.01
+f216229 41.46ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=27009 render_ms=48.93 lmdrain=0.01
+f149773 41.38ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=20407 render_ms=48.96 lmdrain=0.01
+f173746 41.24ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=22843 render_ms=49.96 lmdrain=0.01
+f123155 40.84ms ph=route adm_items=1 adm_B=15464856 cold_sh=False cold=False grew=False late=0 interval_us=54647 render_ms=50.01 lmdrain=0.01
+f111939 40.63ms ph=route adm_items=1 adm_B=12318688 cold_sh=False cold=False grew=False late=0 interval_us=21218 render_ms=48.16 lmdrain=0.01
+zero-admit worst 35.79, zero-admit drains >3ms: 683, >10ms: 146
+cold_sh 2 pool_grew 0 late_cluster_frames 0 admit items 1064 bytes 5453643904
+interval us p50 14469 p99 30152 max 1019604
+sh>4ms with interval>30ms: 134

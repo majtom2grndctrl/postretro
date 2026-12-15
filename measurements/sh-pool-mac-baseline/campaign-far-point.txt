@@ -1,0 +1,23 @@
+rows 100518 {'hold': 59, 'route': 100459}
+sh_drain ms p50 0.008 p99 0.012 p99.9 0.029 max 9.689
+>1 ms: 5
+>3 ms: 3
+>4 ms: 2
+>10 ms: 0
+>20 ms: 0
+f1 9.69ms ph=hold adm_items=3 adm_B=7252820 cold_sh=False cold=False grew=False late=0 interval_us=28896 render_ms=18.29 lmdrain=1.10
+f243 6.92ms ph=route adm_items=2 adm_B=5898648 cold_sh=False cold=False grew=False late=0 interval_us=19554 render_ms=9.72 lmdrain=0.00
+f241 3.84ms ph=route adm_items=4 adm_B=1466356 cold_sh=False cold=False grew=False late=0 interval_us=6442 render_ms=8.68 lmdrain=1.32
+f242 2.03ms ph=route adm_items=0 adm_B=0 cold_sh=False cold=True grew=False late=0 interval_us=10950 render_ms=4.89 lmdrain=13.52
+f2 1.77ms ph=hold adm_items=1 adm_B=170728 cold_sh=False cold=True grew=False late=0 interval_us=24735 render_ms=10.42 lmdrain=6.57
+f244 0.82ms ph=route adm_items=0 adm_B=0 cold_sh=False cold=False grew=False late=0 interval_us=10929 render_ms=7.59 lmdrain=1.96
+f361 0.13ms ph=route adm_items=1 adm_B=327656 cold_sh=False cold=False grew=False late=0 interval_us=10202 render_ms=5.97 lmdrain=0.16
+f24449 0.10ms ph=route adm_items=0 adm_B=0 cold_sh=False cold=False grew=False late=0 interval_us=10593 render_ms=3.93 lmdrain=0.01
+f27404 0.09ms ph=route adm_items=0 adm_B=0 cold_sh=False cold=False grew=False late=0 interval_us=15490 render_ms=3.94 lmdrain=0.01
+f84323 0.09ms ph=route adm_items=0 adm_B=0 cold_sh=False cold=False grew=False late=0 interval_us=9500 render_ms=3.84 lmdrain=0.00
+f62119 0.08ms ph=route adm_items=0 adm_B=0 cold_sh=False cold=False grew=False late=0 interval_us=19800 render_ms=3.89 lmdrain=0.01
+f3 0.08ms ph=hold adm_items=1 adm_B=170728 cold_sh=False cold=False grew=False late=0 interval_us=43910 render_ms=2.79 lmdrain=1.73
+zero-admit worst 2.03, zero-admit drains >3ms: 0, >10ms: 0
+cold_sh 0 pool_grew 0 late_cluster_frames 0 admit items 12 bytes 15286936
+interval us p50 10674 p99 25008 max 68467
+sh>4ms with interval>30ms: 0

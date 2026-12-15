@@ -8,6 +8,7 @@ mod grant_layer_binding_tests;
 pub(crate) mod group_tick_tests;
 mod install;
 mod manifest_events;
+mod npc_commands;
 mod partition;
 #[cfg(test)]
 mod tests;

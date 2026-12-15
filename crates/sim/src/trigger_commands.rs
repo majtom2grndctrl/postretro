@@ -1,6 +1,8 @@
 //! Bound trigger commands and their fixed-tick execution.
 //! Governing context: `context/lib/development_guide.md` §4.3; `context/lib/scripting.md` §12.
 
+mod npc_commands;
+
 use postretro_entities::components::projectile_trap::TrapRequest;
 use postretro_entities::{
     ComponentKind, EntityId, EntityRegistry, GroupTarget, MoverCommand, ScriptCtx, SlotTable,
@@ -530,32 +532,7 @@ impl BoundTriggerCommand {
                 }
             }
             Self::UpdateNpcState { target, aggro } => {
-                let targets: Vec<_> = match target {
-                    BoundTarget::Tag(tag) => registry
-                        .query_by_component_and_tag(ComponentKind::Brain, Some(tag))
-                        .map(|(entity, _)| entity)
-                        .collect(),
-                    BoundTarget::Group(group) => resolve_group(registry, group),
-                    BoundTarget::Entity(_)
-                    | BoundTarget::Activators
-                    | BoundTarget::FiredTrigger
-                    | BoundTarget::FiredTeleporter
-                    | BoundTarget::FiredSeam
-                    | BoundTarget::EventPlayer => {
-                        log::warn!(
-                            "[Trigger] updateNpcState requires a tag or group target; special target is invalid; skipping"
-                        );
-                        return;
-                    }
-                };
-                if targets.is_empty() {
-                    log::debug!("[Trigger] updateNpcState: empty Brain match, no-op");
-                    return;
-                }
-                let args = UpdateNpcStateArgs { aggro: *aggro };
-                for entity in targets {
-                    apply_update_npc_state_to_brain(registry, entity, &args);
-                }
+                npc_commands::apply_npc_state(registry, target, *aggro);
             }
             Self::Spawn { target } => match target {
                 BoundTarget::Tag(tag) => spawn_from_spawner_tag(registry, tag, spawn_context),

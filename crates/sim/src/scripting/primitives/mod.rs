@@ -5,10 +5,13 @@
 // `light`, `store`, `world`); this file owns shared types and the `register_all`
 // entry point that the engine and tests converge on.
 
+mod action_types;
 pub(crate) mod entity;
+mod entity_types;
 mod life_states;
 pub mod light;
 pub(crate) mod manifest;
+mod mesh_types;
 pub mod store;
 pub(crate) mod world;
 
@@ -98,65 +101,10 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("scaleWithSpeed?", "bool", "Whether the enemy stride rule may scale this state's playback rate. Optional; defaults to true. `false` plays the state at `playbackRate` however its activity moves, so an airborne clip keeps its hit time while the enemy steers.")
         .field("playbackRate?", "f32", "Fixed playback speed for an enemy state the stride rule does not scale: one outside the rate-scaled set, or one with `scaleWithSpeed: false`. Optional; must be finite and > 0; defaults to 1. Not bounded by the stride clamp. Clip moments such as `hit` land at clip time divided by this rate. A stride-scaled state ignores it.")
         .finish();
-    registry
-        .register_type("MeshDescriptor")
-        .doc("Authored mesh component preset attached to `EntityTypeDescriptor.components.mesh`. A descriptor carrying `components.mesh` is directly map-placeable via `canonicalName`. `model` is the model handle; `animations` declares the per-entity logical animation-state map (state name → clip + loop + crossfade + interrupt). When `animations` is present it must be non-empty and `defaultState` must name a declared state; omit both for a stateless mesh. Unknown keys are rejected.")
-        .field("model", "String", "Model handle this entity renders. Must be non-empty.")
-        .field(
-            "attachments?",
-            "MeshAttachments",
-            "Optional socket-name → content-relative prop-model map. Both socket names and model paths must be non-empty. Attachments are presentation-only and follow their holder's authored socket.",
-        )
-        .field(
-            "mounts?",
-            "Vec<MountDescriptor>",
-            "Optional per-weapon table fitted to this model's rig, one entry per weapon: `{ item, attachments }` (props mounted on sockets) or `{ item, muzzleSocket }` (exactly one). A player mounts its active weapon's entry; its sockets replace `attachments` on the same sockets, and return to `attachments` when the weapon leaves. An NPC mounts the entry of every weapon its attacks name, entries winning over `attachments`; two attack weapons may share a socket only with one model, or the load fails. Mounts draw on every peer, composed from the descriptors. On the host an NPC's shots start at the fired weapon's mounted bake `muzzle` socket, or at the entry's `muzzleSocket`, and the gun's near path from that point gates the shot; a player's fire origin ignores mounts, and hit tests ignore them. A weapon built into the body uses `{ item, muzzleSocket }`. Declaring the table makes a missing entry (a loadout weapon, or an attack weapon) warn at load; omit it for a character with no mounted weapon. Each weapon appears at most once. A hot-reload edit applies at the next level load.",
-        )
-        .field("shadowBiasScale?", "number", "Per-model skinned pool-shadow receiver-bias multiplier. Defaults to 1.0; must be finite and in 0.0..=4.0. Set 0.0 to disable the receiver offset for this model.")
-        .field("shadowOnly?", "bool", "When true, hides this mesh from the main view: it renders only into shadow-depth passes and, at Reflection quality very high and ultra, the water mirror. Optional; defaults to false. For player descriptors this applies only to the owning local view; peer viewers render the avatar forward.")
-        .field(
-            "animations?",
-            "MeshAnimationStates",
-            "Declared animation states keyed by author-defined state name (e.g. idle/locomotion/attack/death). Optional; when present, must be non-empty and accompanied by a `defaultState` naming one of these states. Omit for a stateless mesh. On a player descriptor the engine selects locomotion by state name: `defaultState` when standing idle; `walk_forward` (or `walk`) and `walk_backward` at walking speed; `run_forward` (or `run`) and `run_backward` once speed passes the midpoint between `movement.ground.speed.walk` and `.run`, with a band either side so the clip does not flicker. Backward states play when travel points behind the aim, with the legs turned against travel, toward the aim; a missing or unresolved backward state plays its tier's forward state instead, and `run_backward` needs a run forward state beside it. Crouching, not speed, selects `crouch_idle` when still and `crouch_forward` or `crouch_backward` when moving, rate-scaled against `travelSpeed`, falling back to `.crouch`; a slide holds `crouch_idle` at its authored rate. A missing `crouch_backward` plays `crouch_forward`, a missing `crouch_idle` plays `defaultState`, and without a resolved `crouch_forward` crouching and sliding select as standing does. In the air, `jump_up` plays from a jump's takeoff until the apex or its clip ends, then `jump_loop`; a fall without a jump keeps the ground stride for about 0.15 s first. An air jump after takeoff keeps `jump_loop`; a launch without a jump (knockback, a push) falls into `jump_loop` after the delay. A landing at or below `.walk` plays `jump_down` until its clip ends, the player speeds up, or jumps again; a faster landing returns straight to the stride. Swim, vault, dash and slide never play jump states. A missing `jump_up` takes off into `jump_loop`, a missing `jump_down` lands straight into the ground states, and without a resolved `jump_loop` there is no jump sequence. `loop` defaults to false: declare `loop: true` on the repeating states (walk, run, crouch and `jump_loop`); `jump_up` and `jump_down` play once. Without `walk_forward` or `walk` the engine drives none of these. On an enemy, a launch into the air plays `jump_loop` after the same fall delay, and under target facing an activity clip `X` resolves to `X_left`, `X_right` or `X_backward` by travel direction, falling back to `X`.",
-        )
-        .field(
-            "defaultState?",
-            "String",
-            "The state entered at spawn. Required exactly when `animations` is present; must name a declared state.",
-        )
-        .field(
-            "locomotion?",
-            "LocomotionDescriptor",
-            "Optional locomotion calibration block. Carries the `speedScale` rate-scaling toggle; omit for the default (rate-scaled) behavior.",
-        )
-        .finish();
-    registry
-        .register_type("MountDescriptor")
-        .doc("One entry of `MeshDescriptor.mounts`: either the props a character mounts for one weapon, each baked for this character's rig (`postretro solve-weapon-mount`), or the body socket a built-in weapon's NPC shots leave from. Unknown keys are rejected.")
-        .field("item", "WeaponEntityDescriptor", "The weapon this entry mounts for: the value `defineEntity` returned for a descriptor declaring a weapon block, as in `components.inventory.loadout`. The SDK lowers it to the weapon's canonical name.")
-        .field("attachments?", "MeshAttachments", "Socket-name → content-relative prop-model map, mounted while a player wields this weapon, or always on an NPC whose attacks name it. Must be non-empty; each model path uses forward slashes and stays inside the content root. Exactly one of `attachments` and `muzzleSocket` is required; naming both or neither rejects load.")
-        .field("muzzleSocket?", "String", "A socket on the character's own body model that this weapon's shots leave from, for a weapon built into the body. The entry mounts nothing. Must be a non-empty socket name. Exactly one of `attachments` and `muzzleSocket` is required; naming both or neither rejects load.")
-        .finish();
-    registry
-        .register_type("LocomotionDescriptor")
-        .doc("Authored per-archetype locomotion calibration attached to `MeshDescriptor.locomotion`. Sibling to the per-state `travelSpeed` override.")
-        .field(
-            "speedScale?",
-            "bool",
-            "Whether the engine rate-scales engine-selected player locomotion and the brain graph's locomotion state, with its `_left`, `_right` and `_backward` variants. Other animation states are never rate-scaled. Optional; defaults to true. Set false to play the authored cadence unscaled.",
-        )
-        .finish();
-    registry
-        .register_type("EntityTypeDescriptor")
-        .doc("Entity archetype registered through `ModManifest.entities`. `defineEntity()` is a typed identity helper for constructing this object. The descriptor is engine-global and survives level unloads.")
-        .field("canonicalName?", "String", "Stable archetype name used by map classname routing and inventory loadout references. Required for direct map placement and for weapon descriptors named by `components.inventory.loadout`; omit only for archetypes that are never addressed by name.")
-        .field("ghost?", "bool", "Whether entities of this archetype can ghost: draw as a translucent ghost in the other room copy while inside an armed ghost link. Optional; defaults to false for every descriptor, a player's included. A link only narrows what descriptors opt in. Each peer reads it from its own descriptors; it never affects simulation.")
-        .field(
-            "components?",
-            "EntityTypeComponents",
-            "Optional component presets. Direct map placement materializes light, emitter, movement, mesh, health, and touchable presets; `player_spawn` also composes its inventory loadout into separate wieldable instances.",
-        )
-        .finish();
+    mesh_types::register_meshdescriptor(registry);
+    mesh_types::register_mountdescriptor(registry);
+    mesh_types::register_locomotiondescriptor(registry);
+    entity_types::register_entitytypedescriptor(registry);
     registry
         .register_type("BillboardEmitterComponent")
         .doc("Engine-managed particle emitter. It creates camera-facing sprite particles; prefer the SDK `emitter()` builder or presets such as `smokeEmitter()` so their defaults and validation are applied.")
@@ -309,22 +257,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         )
         .finish();
     life_states::register_types(registry);
-    registry
-        .register_type("EntityTypeComponents")
-        .doc("Component presets carried by `EntityTypeDescriptor.components`. Each key is optional and independent; present values are validated when the mod manifest loads.")
-        .field("light?", "Option<LightDescriptor>", "Dynamic-light preset materialized on each spawned instance.")
-        .field("emitter?", "Option<BillboardEmitterComponent>", "Billboard-particle emitter preset materialized on each spawned instance.")
-        .field("movement?", "Option<PlayerMovementDescriptor>", "Player movement, collision capsule, and first-person view-feel preset.")
-        .field("lifeStates?", "Option<DescriptorLifeStates>", "Author-named life states. Players use capability profiles and may define rejoin policy. Brain-bearing NPCs use body profiles.")
-        .field("inventory?", "Option<InventoryDescriptor>", "Pawn-owned ordered wieldable loadout. Input cursor and dwell state are never stored here.")
-        .field("weapon?", "Option<WeaponDescriptor>", "Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`.")
-        .field("touchable?", "Option<TouchableDescriptor>", "Host-authoritative touch interaction tuning. Its presence makes a descriptor directly map-placeable and permits its weapon component to attach to that world instance.")
-        .field("mesh?", "Option<MeshDescriptor>", "Mesh preset: model handle plus an optional per-state animation map. A descriptor carrying this is directly map-placeable by canonicalName.")
-        .field("health?", "Option<HealthDescriptor>", "Hit points plus an optional hitscan hitbox. A descriptor carrying this is directly map-placeable by canonicalName.")
-        .field("faction?", "Option<String>", "Optional named faction declared in `ModManifest.factions`. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state.")
-        .field("tolerance?", "Option<f32>", "Optional finite retaliation tolerance for this brain-bearing archetype. Candidate guards read only the resolved `candidate.tolerance` relationship fact, never engine-owned state storage.")
-        .field("behavior?", "Option<BehaviorGraphDescriptor>", "Authored hierarchical enemy behavior statechart: recursive envelopes hold named activities and source-keyed guarded rows; composites own orthogonal layers. It materializes a brain plus a navigation agent at spawn.")
-        .finish();
+    entity_types::register_entitytypecomponents(registry);
     registry
         .register_type("InventoryDescriptor")
         .doc("Ordered weapon descriptor references composed beside a player pawn at spawn. The SDK lowers them to canonical wieldable archetype names before the manifest crosses FFI. The ten-slot engine capacity truncates longer authored lists.")
@@ -731,12 +664,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("arc?", "RepositionArc", "`[min, max]` degrees around the target, measured from the bearing from the target to the enemy at entry: 0 is straight back toward its start, 90 lateral, 180 the far side. Either side qualifies. Must lie within 0 to 180 with min <= max and contain a multiple of 45, since the ring steps in 45° slots. Defaults to `[0, 180]`.")
         .field("minTravel?", "f32", "Metres the slot must lie from the enemy's position at entry. Must be finite and >= 0. Defaults to one slot spacing, the distance between neighboring ring slots at standoff.")
         .finish();
-    registry
-        .register_type("ActionVerb")
-        .doc("What a behavior activity does besides moving. Omit the key for an activity with no action.")
-        .field("attack", "Attack", "The attack handle, from `defineAttack`, that this activity fires. The behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise.")
-        .field("at?", "String", "Names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`. The attack fires on the tick the activity's clip reaches it, once per entry, instead of on entry. Only an activity's own action may carry it; a selector row's rejects at load. It implies the attack's turn mark, as `attackTurn` would.")
-        .finish();
+    action_types::register_actionverb(registry);
     registry
         .register_type("AttackParams")
         .doc("An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.")

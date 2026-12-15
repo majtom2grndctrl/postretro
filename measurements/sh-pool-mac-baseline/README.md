@@ -15,3 +15,7 @@ Baseline for `streaming-frame-bounds--sh-pool`, measured before any of that brie
 | campaign-test far-point | 100,459 | 0.008 / 0.012 / 0.029 / 9.7 | 3 | 0 | 0 | none (hold frame 1 is the worst) |
 
 Zero pool growths in every run. The worst frames on the glossy map are drains that admitted one or two clusters of 7.7-15.5 MB (44-75 ms), not only eviction drains. The held frame shows in the next row's `interval_us` (frame 86444: 72 ms drain, next row's interval 83 ms).
+
+## Admitting drains, glossy far-point (second run)
+
+894 drains admitted at least one cluster: median 12.11 ms, 838 over 3 ms. 420 admitted more than 7 MB (median 16.3 ms); 474 admitted 7 MB or less (median 9.39 ms). Worst four frames: f6770 74.7 ms (15,464,856 B, cold SH install), f58452 66.0 ms (2 clusters, 7,657,736 B), f5577 59.5 ms (same size), f13409 48.1 ms (15,464,856 B). The first run's frame 86444 (72 ms drain, next row's interval 83 ms) is not in these reports; the raw report was overwritten.

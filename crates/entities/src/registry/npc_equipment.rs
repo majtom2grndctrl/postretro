@@ -1,0 +1,221 @@
+// Canonical NPC carried identities and spawn provenance. Weapon resources live
+// in the host AI controllers. Original authored selection keys are provenance;
+// no resolved or drawn equipment-set identity is retained.
+// See: context/lib/entity_model.md §2 (Equipment sets), §7c.
+
+use std::collections::{BTreeMap, HashMap};
+
+use super::{EntityId, EntityRegistry, RegistryError};
+
+/// The items and capacity overrides an instance currently carries.
+/// Weapon order is authored order. Replication derives canonical lists on change.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NpcEquipmentItems {
+    pub carried_weapons: Vec<String>,
+    pub wielded_weapon: Option<String>,
+    pub worn_gear: Vec<String>,
+    pub layer_capacities: BTreeMap<String, f64>,
+}
+
+/// Durable spawn inputs for a reload that first adds equipment. A spawner id
+/// identifies the owner of its key and warn-once scope, not an equipment set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NpcEquipmentSpawn {
+    pub draw_seed: u64,
+    /// Original authored key only; guards, attack gates and wire never read it.
+    pub key: Option<String>,
+    pub spawner: Option<EntityId>,
+}
+
+/// One actor's current carried state. Mutations go through the registry so
+/// consumers can use the revision to rebuild only after a change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NpcCarriedEquipment {
+    items: NpcEquipmentItems,
+    spawn: NpcEquipmentSpawn,
+    revision: u64,
+}
+
+impl NpcCarriedEquipment {
+    pub fn items(&self) -> &NpcEquipmentItems {
+        &self.items
+    }
+    pub fn spawn(&self) -> &NpcEquipmentSpawn {
+        &self.spawn
+    }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn carries(&self, weapon: &str) -> bool {
+        self.items.carried_weapons.iter().any(|name| name == weapon)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct NpcEquipmentTable {
+    entries: HashMap<EntityId, NpcCarriedEquipment>,
+}
+impl NpcEquipmentTable {
+    pub(super) fn remove(&mut self, id: EntityId) {
+        self.entries.remove(&id);
+    }
+    pub(super) fn clear_level(&mut self) {
+        self.entries.clear();
+    }
+}
+
+impl EntityRegistry {
+    pub fn npc_equipment(&self, id: EntityId) -> Option<&NpcCarriedEquipment> {
+        self.npc_equipment.entries.get(&id)
+    }
+
+    /// Install spawn state on a live actor, without creating item entities or
+    /// an Inventory. The materializer owns descriptor and actor-kind checks.
+    pub fn install_npc_equipment(
+        &mut self,
+        id: EntityId,
+        items: NpcEquipmentItems,
+        spawn: NpcEquipmentSpawn,
+    ) -> Result<(), RegistryError> {
+        self.validate(id)?;
+        let revision = self
+            .npc_equipment
+            .entries
+            .get(&id)
+            .map_or(1, |old| old.revision.wrapping_add(1));
+        self.npc_equipment.entries.insert(
+            id,
+            NpcCarriedEquipment {
+                items,
+                spawn,
+                revision,
+            },
+        );
+        Ok(())
+    }
+
+    /// Replace current items while preserving the original selection inputs.
+    /// An unchanged replacement does not invalidate derived consumers.
+    pub fn replace_npc_equipment_items(&mut self, id: EntityId, items: NpcEquipmentItems) -> bool {
+        let Some(equipment) = self.npc_equipment.entries.get_mut(&id) else {
+            return false;
+        };
+        if equipment.items == items {
+            return false;
+        }
+        equipment.items = items;
+        equipment.revision = equipment.revision.wrapping_add(1);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ComponentKind, Transform};
+
+    fn items() -> NpcEquipmentItems {
+        NpcEquipmentItems {
+            carried_weapons: vec!["rifle".into(), "pistol".into()],
+            wielded_weapon: Some("rifle".into()),
+            worn_gear: vec!["visor".into()],
+            layer_capacities: BTreeMap::from([("armor".into(), 40.0)]),
+        }
+    }
+    fn source() -> NpcEquipmentSpawn {
+        NpcEquipmentSpawn {
+            draw_seed: 123,
+            key: Some("rifleKit".into()),
+            spawner: None,
+        }
+    }
+
+    #[test]
+    fn npc_equipment_storage_is_host_state_without_inventory_or_item_entities() {
+        let mut registry = EntityRegistry::new();
+        let actor = registry.spawn(Transform::default());
+        let count = registry
+            .query_by_component_and_tag(ComponentKind::Transform, None)
+            .count();
+        registry
+            .install_npc_equipment(actor, items(), source())
+            .unwrap();
+        assert_eq!(
+            registry
+                .query_by_component_and_tag(ComponentKind::Transform, None)
+                .count(),
+            count
+        );
+        assert!(
+            !registry
+                .has_component_kind(actor, ComponentKind::Inventory)
+                .unwrap()
+        );
+        assert!(
+            !registry
+                .has_component_kind(actor, ComponentKind::Weapon)
+                .unwrap()
+        );
+        let carried = registry.npc_equipment(actor).unwrap();
+        assert_eq!(carried.items(), &items());
+        assert_eq!(carried.spawn(), &source());
+        assert!(carried.carries("pistol"));
+        assert!(!carried.carries("rocket"));
+        assert_eq!(carried.revision(), 1);
+    }
+
+    #[test]
+    fn npc_equipment_storage_replacement_preserves_source_and_revises_only_changes() {
+        let mut registry = EntityRegistry::new();
+        let actor = registry.spawn(Transform::default());
+        registry
+            .install_npc_equipment(actor, items(), source())
+            .unwrap();
+        assert!(!registry.replace_npc_equipment_items(actor, items()));
+        let mut changed = items();
+        changed.wielded_weapon = Some("pistol".into());
+        assert!(registry.replace_npc_equipment_items(actor, changed.clone()));
+        let carried = registry.npc_equipment(actor).unwrap();
+        assert_eq!(carried.items(), &changed);
+        assert_eq!(carried.spawn(), &source());
+        assert_eq!(carried.revision(), 2);
+    }
+
+    #[test]
+    fn npc_equipment_storage_despawn_and_slot_reuse_never_inherit_state() {
+        let mut registry = EntityRegistry::new();
+        let old = registry.spawn(Transform::default());
+        registry
+            .install_npc_equipment(old, items(), source())
+            .unwrap();
+        registry.despawn(old).unwrap();
+        let new = registry.spawn(Transform::default());
+        assert_ne!(new, old);
+        assert!(registry.npc_equipment(old).is_none());
+        assert!(registry.npc_equipment(new).is_none());
+        assert!(!registry.replace_npc_equipment_items(old, items()));
+        assert!(
+            registry
+                .install_npc_equipment(old, items(), source())
+                .is_err()
+        );
+        registry
+            .install_npc_equipment(new, items(), source())
+            .unwrap();
+        assert_eq!(registry.npc_equipment(new).unwrap().revision(), 1);
+    }
+
+    #[test]
+    fn npc_equipment_storage_level_unload_removes_all_carried_state() {
+        let mut registry = EntityRegistry::new();
+        let actor = registry.spawn(Transform::default());
+        registry
+            .install_npc_equipment(actor, items(), source())
+            .unwrap();
+        registry.clear_for_level_unload();
+        assert!(registry.npc_equipment(actor).is_none());
+        assert!(registry.npc_equipment.entries.is_empty());
+        let replacement = registry.spawn(Transform::default());
+        assert!(registry.npc_equipment(replacement).is_none());
+    }
+}

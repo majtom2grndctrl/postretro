@@ -357,6 +357,11 @@ impl ShResidencyState {
             .map(StreamingGpuPools::staging_buffers_created)
     }
 
+    /// SPIKE: the streamed total atlas, for the contention spike's `pool` target.
+    pub(in crate::render) fn spike_total_atlas(&self) -> Option<wgpu::Texture> {
+        self.gpu.as_ref().map(|gpu| (*gpu.total).clone())
+    }
+
     /// The manifest base lattice, origin and cell size: what this level's
     /// streamed grid uniform carries, so what the SH sampler reads.
     pub(in crate::render) fn base_lattice(&self) -> ([f32; 3], [f32; 3]) {
@@ -423,6 +428,13 @@ impl Renderer {
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let outcome = self.drain_streamed_sh(batch)?;
         self.write_mover_depth_tiles()?;
+        let atlas = self
+            .full
+            .as_ref()
+            .and_then(|full| full.level.as_ref())
+            .and_then(|level| level.sh_streaming.as_ref())
+            .and_then(ShResidencyState::spike_total_atlas);
+        super::stream_spike::drain(&self.device, &self.queue, atlas);
         Ok(outcome)
     }
 

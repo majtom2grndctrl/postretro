@@ -34,6 +34,9 @@ pub struct PlaybackDrainCounters {
     /// from its request to its landing.
     pub lightmap_plans_landed: u64,
     pub lightmap_last_plan_drains: u64,
+    /// SPIKE: the contention spike's build nanoseconds so far and batches submitted.
+    pub spike_build_ns: u64,
+    pub spike_batches_submitted: u64,
 }
 
 /// One lightmap-family pool's cumulative repack and growth work, read from
@@ -106,7 +109,10 @@ impl PlaybackDrainCounters {
         sh_staging_created: Option<u64>,
     ) -> Self {
         let (lightmap_staging_created, counters) = lightmap.unwrap_or_default();
+        let (spike_build_ns, spike_batches_submitted) = super::stream_spike::counters();
         Self {
+            spike_build_ns,
+            spike_batches_submitted,
             lightmap_staging_created,
             sh_staging_created: sh_staging_created.unwrap_or(0),
             lightmap_pool: PlaybackPoolCounters::of(&counters, PoolKind::Lightmap),

@@ -152,6 +152,10 @@ pub(crate) struct RowDrain {
     /// SH clusters the frame drew while not Sampleable; `null` when the
     /// level's SH does not stream.
     pub(crate) sh_late_cluster_frames: Option<u32>,
+    /// SPIKE: microseconds the contention spike's thread spent building during this frame, and
+    /// whether this frame's SH drain submitted a spike batch.
+    pub(crate) spike_build_us: u64,
+    pub(crate) spike_submitted: bool,
 }
 
 /// The repack whose plan a frame's lightmap drain applied on one pool: the
@@ -230,6 +234,8 @@ impl RowDrain {
             },
             lightmap_late_block_frames: late.0,
             sh_late_cluster_frames: late.1,
+            spike_build_us: after.spike_build_ns.saturating_sub(before.spike_build_ns) / 1000,
+            spike_submitted: after.spike_batches_submitted > before.spike_batches_submitted,
         }
     }
 }

@@ -943,4 +943,130 @@ mod tests {
         );
         assert_eq!(report, DeathReport::default());
     }
+    fn equipment_test_life_states() -> postretro_entities::LifeStatesDescriptor {
+        use postretro_entities::{LifeStatesDescriptor, NpcBody, NpcLifeStateProfile};
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+        LifeStatesDescriptor {
+            initial: "living".into(),
+            states: BTreeMap::new(),
+            rejoin: BTreeMap::new(),
+            npc_states: Arc::new(BTreeMap::from([
+                ("living".into(), NpcLifeStateProfile::default()),
+                (
+                    "down".into(),
+                    NpcLifeStateProfile {
+                        body: NpcBody::Down,
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "corpse".into(),
+                    NpcLifeStateProfile {
+                        body: NpcBody::Corpse,
+                        ..Default::default()
+                    },
+                ),
+            ])),
+            state_ids: Arc::new(BTreeMap::from([
+                ("living".into(), 0),
+                ("down".into(), 1),
+                ("corpse".into(), 2),
+            ])),
+            table_revision: 1,
+        }
+    }
+
+    #[test]
+    fn npc_equipment_settled_death_waits_for_stateless_sweep() {
+        let mut registry = EntityRegistry::new();
+        let actor = spawn_health_entity(&mut registry, 100.0, 0.0, &[]);
+        make_brain(&mut registry, actor);
+        assert!(registry.npc_is_dead(actor));
+        assert!(!registry.npc_death_has_settled(actor));
+        sweep_deaths(&mut registry);
+        assert!(registry.npc_death_has_settled(actor));
+        assert!(registry.exists(actor));
+        sweep_deaths(&mut registry);
+        assert!(registry.npc_death_has_settled(actor));
+    }
+
+    #[test]
+    fn npc_equipment_settled_death_preserves_living_zero_and_down_then_clears_on_raise() {
+        let mut registry = EntityRegistry::new();
+        let actor = spawn_health_entity(&mut registry, 100.0, 0.0, &[]);
+        make_brain(&mut registry, actor);
+        registry.bind_npc_life_states(actor, Some(&equipment_test_life_states()), None);
+        sweep_deaths(&mut registry);
+        assert!(
+            !registry.npc_death_has_settled(actor),
+            "zero health awaits policy"
+        );
+        assert!(registry.enter_npc_life_state(actor, "down"));
+        sweep_deaths(&mut registry);
+        assert!(!registry.npc_death_has_settled(actor), "down never settles");
+        assert!(registry.enter_npc_life_state(actor, "corpse"));
+        assert!(
+            !registry.npc_death_has_settled(actor),
+            "the corpse awaits the sweep"
+        );
+        sweep_deaths(&mut registry);
+        assert!(registry.npc_death_has_settled(actor));
+        assert!(registry.enter_npc_life_state(actor, "living"));
+        assert!(!registry.npc_death_has_settled(actor));
+        assert!(
+            !registry
+                .get_component::<HealthComponent>(actor)
+                .unwrap()
+                .death_handled
+        );
+        sweep_deaths(&mut registry);
+        assert!(
+            !registry.npc_death_has_settled(actor),
+            "raised living zero still awaits policy"
+        );
+    }
+
+    #[test]
+    fn npc_equipment_settled_death_sweeps_positive_health_corpses_and_excludes_players() {
+        let mut registry = EntityRegistry::new();
+        let actor = spawn_health_entity(&mut registry, 100.0, 100.0, &[]);
+        make_brain(&mut registry, actor);
+        registry.bind_npc_life_states(actor, Some(&equipment_test_life_states()), None);
+        assert!(registry.enter_npc_life_state(actor, "corpse"));
+        assert!(!registry.npc_death_has_settled(actor));
+        let player = spawn_health_entity(&mut registry, 100.0, 0.0, &[]);
+        make_brain(&mut registry, player);
+        make_player(&mut registry, player);
+        sweep_deaths(&mut registry);
+        assert!(registry.npc_death_has_settled(actor));
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(actor)
+                .unwrap()
+                .current,
+            100.0
+        );
+        assert!(
+            registry
+                .get_component::<HealthComponent>(player)
+                .unwrap()
+                .death_handled
+        );
+        assert!(!registry.npc_death_has_settled(player));
+    }
+
+    #[test]
+    fn npc_equipment_settled_death_without_health_follows_explicit_corpse_state() {
+        let mut registry = EntityRegistry::new();
+        let actor = registry.spawn(Transform::default());
+        make_brain(&mut registry, actor);
+        registry.bind_npc_life_states(actor, Some(&equipment_test_life_states()), None);
+        assert!(!registry.npc_death_has_settled(actor));
+        assert!(registry.enter_npc_life_state(actor, "corpse"));
+        sweep_deaths(&mut registry);
+        assert!(registry.npc_death_has_settled(actor));
+        assert!(registry.enter_npc_life_state(actor, "down"));
+        assert!(!registry.npc_death_has_settled(actor));
+    }
 }

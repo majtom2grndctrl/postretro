@@ -109,6 +109,17 @@ impl EntityRegistry {
         }
     }
 
+    /// A health-bearing NPC settles only after the death sweep accepts its
+    /// death. Zero health awaiting policy and down states do not settle.
+    /// An explicit corpse without Health has no sweep latch to wait for.
+    pub fn npc_death_has_settled(&self, id: EntityId) -> bool {
+        if !self.is_npc(id) || !self.npc_is_dead(id) {
+            return false;
+        }
+        self.get_component::<HealthComponent>(id)
+            .map_or(true, |health| health.death_handled)
+    }
+
     /// Also used by connected-client casts, which know only the replicated bit.
     pub fn rays_pass(&self, id: EntityId) -> bool {
         self.npc_lifecycle

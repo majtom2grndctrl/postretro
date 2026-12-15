@@ -316,7 +316,7 @@ The stream thread is renderer code, so every wgpu call stays in the renderer. It
 
 ## 9. Figures from `lightmap-pool`
 
-Branch `streaming-frame-bounds--lightmap-pool` (6bbcdeaf2), `plan.md`, and its Mac runs on `streaming-frame-bounds--lightmap-pool--mac-runs` under `measurements/lightmap-pool-mac*/`.
+The landed `streaming-frame-bounds--lightmap-pool` brief (`context/plans/done/streaming-frame-bounds--lightmap-pool/`, `plan.md`; merged in #756), and its Mac runs on `streaming-frame-bounds--lightmap-pool--mac-runs` under `measurements/lightmap-pool-mac*/`.
 
 - **Shares** (plan, Delegated answers): `lightmap_drain` + `render_sh_drain` ≤ 4 ms of CPU in any frame, 3 ms lightmap and 1 ms SH. GPU: 1.5 ms lightmap, 0.5 ms SH. SH's figure rested on that brief's own records, where `render_sh_drain` p99 was 0.02 ms and its worst 1.36 ms, on a map that is not SH-dense.
 - **Hold ceiling:** 24 frames.

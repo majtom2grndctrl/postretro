@@ -26,6 +26,7 @@ fn input(moves: &[BlockMove], layers: u32) -> CopyOrderInput<'_> {
         moves,
         layers,
         edge: EDGE,
+        cancel: None,
     }
 }
 
@@ -53,20 +54,6 @@ fn lands_intact(input: CopyOrderInput<'_>) -> (CopyOrderStats, Vec<PoolCopy>) {
         gpu.assert_holds(POOL, block as u32, landed, m.width, m.height);
     }
     (stats, std::mem::take(&mut plan.pools[POOL].copies))
-}
-
-/// Two half-full layers no pending block fits: 32 + 20 texels wide each, with
-/// a 24-wide block arriving. Tallest first, the 32s share a layer and the 20s
-/// join the arrival, so the 20 in layer 0 and the 32 in layer 1 trade places
-/// while each waits on the other.
-fn crossed_layers() -> Harness {
-    let mut h = Harness::new(&[(32, 64), (20, 64), (32, 64), (20, 64), (24, 64)], 2);
-    h.drain(&[mandatory(0), mandatory(1)], &[], &[0, 1]);
-    h.drain(&[mandatory(2), mandatory(3)], &[], &[2, 3]);
-    assert_eq!(h.model.pool(POOL).layers(), 2);
-    assert_eq!(h.model.at(0).unwrap().layer, 0);
-    assert_eq!(h.model.at(2).unwrap().layer, 1);
-    h
 }
 
 fn compaction_stats(plan: &DrainPlan) -> CopyOrderStats {
@@ -148,11 +135,7 @@ fn a_layer_that_must_empty_parks_its_blocks_in_free_pool_space() {
 
 #[test]
 fn a_downward_repack_that_fits_never_escalates_to_compaction() {
-    // Freeing the middle row leaves two 16-tall gaps: the 32-tall arrival
-    // fits only once the third block slides up, which a downward pass can do.
-    let mut h = Harness::new(&[(64, 24), (64, 16), (64, 8), (64, 32)], 1);
-    h.drain(&[mandatory(0), mandatory(1), mandatory(2)], &[], &[0, 1, 2]);
-    h.drain(&[], &[1], &[]);
+    let mut h = a_layer_only_a_downward_pass_fits();
     h.plan(&[mandatory(3)], &[], &[3]);
     let plan = h.model.plan();
     assert_eq!(plan.pools[POOL].repack, Some(RepackKind::Downward));

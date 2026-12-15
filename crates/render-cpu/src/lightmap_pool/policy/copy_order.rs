@@ -18,11 +18,31 @@
 // free space always adds up to a whole layer, and a layer's blocks always fit
 // it by area. Fragmentation can: a block can find no hole. `Err` means that
 // happened, not that no order exists.
+//
+// The order's steps live beside this file: `landing` builds target layers,
+// `parking` finds free space and clears layers, `layout` simulates hops, and
+// `grid` indexes the layout by place so no step scans a whole layer per block.
+// The planner before that index is kept as `reference`, for tests, and
+// `checked` runs it beside the indexed one to compare.
+
+#[cfg(test)]
+pub(super) mod checked;
+mod grid;
+mod landing;
+mod layout;
+mod parking;
+#[cfg(test)]
+mod reference;
+#[cfg(test)]
+mod tests;
 
 use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::BlockPlacement;
 use super::plan::PoolCopy;
+use grid::Grid;
 
 /// One block a compaction plans around.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +67,11 @@ pub(super) struct CopyOrderInput<'a> {
     /// index past them, and must be empty.
     pub layers: u32,
     pub edge: u32,
+    /// A planning worker's cancel flag. Once it is set, the order stops at
+    /// its next check and finds none, undoing nothing. `None` where nothing
+    /// can drop the order and nothing is checked: the in-drain planner of the
+    /// level compiler's dry run, the harnesses and the equivalence reference.
+    pub cancel: Option<&'a AtomicBool>,
 }
 
 /// No order through the one spare was found.
@@ -78,6 +103,8 @@ pub(super) struct CopyOrderScratch {
     at: Vec<Option<BlockPlacement>>,
     /// Block indices per array layer, the spare last.
     occupants: Vec<Vec<u32>>,
+    /// Each placed block's index in its layer's `occupants`.
+    occupant_at: Vec<u32>,
     /// Texels held per array layer.
     used: Vec<u64>,
     /// Layers no target layer has claimed yet.
@@ -94,19 +121,39 @@ pub(super) struct CopyOrderScratch {
     clearing: Vec<u32>,
     /// `(texels held, layer)`, the fullest first, for one park.
     fullest: Vec<(Reverse<u64>, u32)>,
-    /// Candidate `y`s of one free-space search, and the `(start, end)` of what
-    /// crosses one of them.
-    rows: Vec<u32>,
-    spans: Vec<(u32, u32)>,
     hops: Vec<Hop>,
     /// The pool layer each target layer landed on.
     pub homes: Vec<u32>,
+    /// Where blocks sit and where they go, by place.
+    grid: Grid,
+    /// What one grid query found.
+    found: Vec<u32>,
+    /// The landing in progress, `(target, layer)`: while it runs, each hop
+    /// updates the texels in the way of the blocks still waiting.
+    landing_on: Option<(u32, u32)>,
+    /// Per block: waiting to land in the landing in progress, and its texels
+    /// in the way there.
+    waiting: Vec<bool>,
+    in_the_way: Vec<u64>,
+    /// Waiting blocks by `(texels in the way, largest, block)`, least first.
+    /// An entry whose count has since changed is stale and skipped.
+    next_to_land: BinaryHeap<Reverse<(u64, Reverse<u64>, u32)>>,
+    /// `(ordered, budget left)` after each build order the last plan tried,
+    /// for the reference comparison.
+    #[cfg(test)]
+    attempts: Vec<(bool, usize)>,
 }
 
 impl CopyOrderScratch {
+    /// The block each hop of the last planned order moved, in order. A block
+    /// with texels took exactly one copy per hop.
+    pub(super) fn hop_blocks(&self) -> impl Iterator<Item = u32> + '_ {
+        self.hops.iter().map(|hop| hop.block)
+    }
+
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> [usize; 14] {
-        [
+    pub(super) fn capacities(&self) -> Vec<usize> {
+        let mut capacities = vec![
             self.at.capacity(),
             self.occupants.capacity(),
             self.used.capacity(),
@@ -117,11 +164,16 @@ impl CopyOrderScratch {
             self.ranked.capacity(),
             self.clearing.capacity(),
             self.fullest.capacity(),
-            self.rows.capacity(),
-            self.spans.capacity(),
             self.hops.capacity(),
             self.homes.capacity(),
-        ]
+            self.occupant_at.capacity(),
+            self.found.capacity(),
+            self.waiting.capacity(),
+            self.in_the_way.capacity(),
+            self.next_to_land.capacity(),
+        ];
+        capacities.extend(self.grid.capacities());
+        capacities
     }
 }
 
@@ -139,15 +191,16 @@ enum BuildOrder {
 const LAYERS_TRIED_FOR_CLEARING: usize = 4;
 
 /// Free-space search an order may spend per block, in candidate rows squared,
-/// before it gives up: planning runs on the frame thread, and a pool that jams
-/// retries every target layer on every open layer. It is checked between
-/// steps, never inside one: before each layer a build over blocks tries, and
-/// before each layer a clear tries. So an order overruns it by at most one
-/// step, one landing or one layer's parking. Once it is spent, no step that
-/// searches free space starts: a build over blocks refuses and a clear does
-/// nothing. Only a build with nothing in its way, which searches nothing,
-/// still lands. Measured on the hallway's block mix, a tighter budget starts
-/// losing orders that exist.
+/// before it gives up: the level holds until the chain that plans it lands
+/// (on the planning worker; in the drain for the in-drain planner), and a
+/// pool that jams retries every target layer on every open layer. It is
+/// checked between steps, never inside one: before each layer a build over
+/// blocks tries, and before each layer a clear tries. So an order overruns
+/// it by at most one step, one landing or one layer's parking. Once it is
+/// spent, no step that searches free space starts: a build over blocks
+/// refuses and a clear does nothing. Only a build with nothing in its way,
+/// which searches nothing, still lands. Measured on the hallway's block mix,
+/// a tighter budget starts losing orders that exist.
 const WORK_PER_BLOCK: usize = 8192;
 
 /// Append to `copies` an order that takes every block to its target rect and
@@ -158,22 +211,49 @@ pub(super) fn plan_copy_order(
     scratch: &mut CopyOrderScratch,
     copies: &mut Vec<PoolCopy>,
 ) -> Result<CopyOrderStats, NoCopyOrder> {
+    #[cfg(test)]
+    let planner = checked::planner();
+    #[cfg(test)]
+    if planner == checked::Planner::Reference {
+        return checked::plan_into(input, scratch, copies);
+    }
     let start = copies.len();
+    #[cfg(test)]
+    scratch.attempts.clear();
+    #[cfg(test)]
+    let started = std::time::Instant::now();
+    let mut found = Err(NoCopyOrder);
     for build_order in [BuildOrder::TallestFirst, BuildOrder::ShortestFirst] {
         let mut order = Order {
             input,
             s: &mut *scratch,
             copies: &mut *copies,
             built_over: 0,
+            moved: 0,
+            parked: 0,
             work_left: WORK_PER_BLOCK * input.moves.len(),
+            cancelled: false,
         };
-        order.begin(build_order);
-        if order.run() {
-            return Ok(order.stats());
+        let ordered = order.begin(build_order) && order.run();
+        #[cfg(test)]
+        order.s.attempts.push((ordered, order.work_left));
+        if ordered {
+            found = Ok(order.stats());
+            break;
         }
+        let cancelled = order.cancelled;
         copies.truncate(start);
+        if cancelled {
+            // A dropped request's order is discarded: no second build order.
+            return Err(NoCopyOrder);
+        }
     }
-    Err(NoCopyOrder)
+    #[cfg(test)]
+    if planner == checked::Planner::Checked {
+        let micros = started.elapsed().as_micros() as u64;
+        checked::compare(input, scratch, &copies[start..], found, micros);
+    }
+    found
 }
 
 struct Order<'a> {
@@ -181,392 +261,159 @@ struct Order<'a> {
     s: &'a mut CopyOrderScratch,
     copies: &'a mut Vec<PoolCopy>,
     built_over: u32,
+    /// Blocks with texels off their source, and park hops, kept at each hop
+    /// and undo: the order's figures need no walk after its last check.
+    moved: u32,
+    parked: u32,
     work_left: usize,
+    /// The cancel flag was seen set: every later check stops too.
+    cancelled: bool,
 }
 
 impl Order<'_> {
-    fn begin(&mut self, build_order: BuildOrder) {
-        let CopyOrderInput { moves, layers, .. } = self.input;
+    /// Whether the request this order plans for was dropped. Checked at each
+    /// block measured, index layer emptied, block entered and target layer
+    /// queued as the order begins, each layer ranked and occupant it weighs,
+    /// each landing turn and block queued, each layer a park probes and
+    /// candidate row it searches, each layer cleared, each hop undone, each
+    /// block moved off the spare, and once more as the order ends; so a
+    /// dropped order stops within a slice of work that does not grow with the
+    /// pool, and a flag raised before the order ends finds none. A stopped
+    /// order undoes nothing: it is discarded, and the next begins from the
+    /// input.
+    fn stop(&mut self) -> bool {
+        let Some(cancel) = self.input.cancel else {
+            return false;
+        };
+        #[cfg(test)]
+        super::worker_chain::cancel_interval::check(cancel);
+        self.cancelled |= cancel.load(Ordering::Acquire);
+        self.cancelled
+    }
+
+    /// Set the layout up from the input. False when the request was dropped
+    /// part-way: the blocks are measured one at a time, the index and the
+    /// per-layer state empty a layer at a time, and the blocks enter one at a
+    /// time, a check before each. Nothing before the first check walks the
+    /// input or the layers.
+    fn begin(&mut self, build_order: BuildOrder) -> bool {
+        let CopyOrderInput {
+            moves,
+            layers,
+            edge,
+            ..
+        } = self.input;
         let targets = layers as usize;
-        let array_layers = targets + 1;
         let s = &mut *self.s;
         s.at.clear();
-        s.at.extend(moves.iter().map(|m| m.src));
-        s.occupants.iter_mut().for_each(Vec::clear);
-        s.occupants
-            .resize_with(array_layers.max(s.occupants.len()), Vec::new);
+        s.waiting.clear();
+        s.in_the_way.clear();
+        s.occupant_at.clear();
         s.used.clear();
-        s.used.resize(array_layers, 0);
         s.open.clear();
-        s.open.resize(array_layers, true);
-        s.by_target.iter_mut().for_each(Vec::clear);
-        s.by_target
-            .resize_with(targets.max(s.by_target.len()), Vec::new);
         s.homes.clear();
-        s.homes.resize(targets, u32::MAX);
         s.hops.clear();
+        s.todo.clear();
+        s.next_to_land.clear();
+        s.landing_on = None;
+        s.grid.start_reset(edge);
+        for m in moves {
+            if self.stop() {
+                return false;
+            }
+            let s = &mut *self.s;
+            s.grid.measure(m);
+            s.at.push(m.src);
+            s.waiting.push(false);
+            s.in_the_way.push(0);
+            s.occupant_at.push(u32::MAX);
+        }
+        self.s.grid.size(edge);
+        for layer in 0..=layers {
+            if self.stop() {
+                return false;
+            }
+            let s = &mut *self.s;
+            match s.occupants.get_mut(layer as usize) {
+                Some(occupants) => occupants.clear(),
+                None => s.occupants.push(Vec::new()),
+            }
+            s.used.push(0);
+            s.open.push(true);
+            s.grid.clear_cells(layer);
+            if self.stop() {
+                return false;
+            }
+            self.s.grid.clear_rows(layer);
+        }
+        for target in 0..targets {
+            if self.stop() {
+                return false;
+            }
+            let s = &mut *self.s;
+            match s.by_target.get_mut(target) {
+                Some(blocks) => blocks.clear(),
+                None => s.by_target.push(Vec::new()),
+            }
+            s.homes.push(u32::MAX);
+            s.grid.clear_targets(target as u32);
+        }
         for (block, m) in moves.iter().enumerate() {
+            if self.stop() {
+                return false;
+            }
+            let s = &mut *self.s;
             if let Some(src) = m.src {
-                s.occupants[src.layer as usize].push(block as u32);
+                let occupants = &mut s.occupants[src.layer as usize];
+                s.occupant_at[block] = occupants.len() as u32;
+                occupants.push(block as u32);
                 s.used[src.layer as usize] += texels(m);
+                s.grid.enter(src.layer, block as u32, src, m);
             }
             s.by_target[m.dst.layer as usize].push(block as u32);
+            s.grid.add_target(block as u32, m);
         }
-        s.todo.clear();
-        s.todo
-            .extend((0..targets as u32).filter(|&target| !s.by_target[target as usize].is_empty()));
-        if build_order == BuildOrder::ShortestFirst {
-            s.todo.reverse();
+        debug_assert!(
+            self.s.occupants[targets].is_empty(),
+            "the spare starts empty: {} blocks sit there",
+            self.s.occupants[targets].len()
+        );
+        for at in 0..layers {
+            if self.stop() {
+                return false;
+            }
+            #[cfg(test)]
+            count_work(2);
+            let target = match build_order {
+                BuildOrder::TallestFirst => at,
+                BuildOrder::ShortestFirst => layers - 1 - at,
+            };
+            if !self.s.by_target[target as usize].is_empty() {
+                self.s.todo.push(target);
+            }
         }
+        true
     }
 
     fn run(&mut self) -> bool {
         while !self.s.todo.is_empty() {
+            if self.stop() {
+                return false;
+            }
             let Some(next) = (0..self.s.todo.len()).find(|&at| self.build(self.s.todo[at])) else {
                 return false;
             };
             self.s.todo.remove(next);
             self.clear_a_layer();
         }
-        self.vacate_the_spare();
-        true
+        self.vacate_the_spare()
     }
 
-    /// Build `target` on the open layer with the fewest texels in its way,
-    /// the one holding most of it in place among equals. A layer with nothing
-    /// in the way parks nothing, so it searches no free space and cannot fail:
-    /// it builds even on a spent budget. A layer with blocks in the way needs
-    /// budget left to start, so a spent budget refuses it and every layer
-    /// ranked after it.
-    fn build(&mut self, target: u32) -> bool {
-        self.rank_homes(target);
-        for at in 0..self.s.ranked.len() {
-            let (in_the_way, _, layer) = self.s.ranked[at];
-            if self.work_left == 0 && in_the_way > 0 {
-                return false;
-            }
-            let mark = self.s.hops.len();
-            if self.land_on(target, layer) {
-                self.s.open[layer as usize] = false;
-                self.s.homes[target as usize] = layer;
-                self.built_over += u32::from(in_the_way > 0);
-                return true;
-            }
-            self.undo_to(mark);
-        }
-        false
-    }
-
-    fn rank_homes(&mut self, target: u32) {
-        let mut ranked = std::mem::take(&mut self.s.ranked);
-        ranked.clear();
-        for layer in 0..=self.input.layers {
-            if !self.s.open[layer as usize] {
-                continue;
-            }
-            let (mut in_the_way, mut kept) = (0, 0);
-            for &other in &self.s.occupants[layer as usize] {
-                let texels = texels(&self.input.moves[other as usize]);
-                if self.is_landed(other, target, layer) {
-                    kept += texels;
-                } else if self.lies_on_target(other, target) {
-                    in_the_way += texels;
-                }
-            }
-            ranked.push((in_the_way, Reverse(kept), layer));
-        }
-        ranked.sort_unstable();
-        self.s.ranked = ranked;
-    }
-
-    fn is_landed(&self, block: u32, target: u32, layer: u32) -> bool {
-        let dst = self.input.moves[block as usize].dst;
-        dst.layer == target && self.s.at[block as usize] == Some(BlockPlacement { layer, ..dst })
-    }
-
-    fn lies_on_target(&self, block: u32, target: u32) -> bool {
-        self.s.by_target[target as usize]
-            .iter()
-            .any(|&other| other == block || self.covers_dst(block, other))
-    }
-
-    /// `block`, where it sits now, lies on `other`'s target rect.
-    fn covers_dst(&self, block: u32, other: u32) -> bool {
-        let moves = self.input.moves;
-        let (b, o) = (&moves[block as usize], &moves[other as usize]);
-        let place = self.s.at[block as usize].expect("a block on a layer has a place");
-        other != block && overlap(place, b, o.dst, o)
-    }
-
-    /// Land every block of `target` on `layer`: at each turn the one with the
-    /// fewest texels in its way, the largest among equals, parking what is.
-    fn land_on(&mut self, target: u32, layer: u32) -> bool {
-        let mut landing = std::mem::take(&mut self.s.landing);
-        landing.clear();
-        landing.extend(
-            self.s.by_target[target as usize]
-                .iter()
-                .copied()
-                .filter(|&block| !self.is_landed(block, target, layer)),
-        );
-        let mut landed = true;
-        while !landing.is_empty() {
-            let next = (0..landing.len())
-                .min_by_key(|&at| {
-                    let block = landing[at];
-                    (
-                        self.texels_in_the_way(block, layer),
-                        Reverse(texels(&self.input.moves[block as usize])),
-                        block,
-                    )
-                })
-                .expect("not empty");
-            let block = landing.swap_remove(next);
-            if !self.clear_for(block, layer) {
-                landed = false;
-                break;
-            }
-            let dst = self.input.moves[block as usize].dst;
-            self.hop(block, BlockPlacement { layer, ..dst }, false);
-        }
-        self.s.landing = landing;
-        landed
-    }
-
-    fn texels_in_the_way(&self, block: u32, layer: u32) -> u64 {
-        let own = self.s.at[block as usize].filter(|at| at.layer == layer);
-        let block_texels = own.map_or(0, |_| texels(&self.input.moves[block as usize]));
-        self.s.occupants[layer as usize]
-            .iter()
-            .filter(|&&other| self.covers_dst(other, block))
-            .map(|&other| texels(&self.input.moves[other as usize]))
-            .sum::<u64>()
-            + block_texels
-    }
-
-    /// Park whatever lies on `block`'s rect in `layer`, and `block` itself if
-    /// it sits in `layer` already: a copy cannot stay within one layer.
-    fn clear_for(&mut self, block: u32, layer: u32) -> bool {
-        let mut clearing = std::mem::take(&mut self.s.clearing);
-        clearing.clear();
-        clearing.extend(
-            self.s.occupants[layer as usize]
-                .iter()
-                .copied()
-                .filter(|&other| other == block || self.covers_dst(other, block)),
-        );
-        let parked = self.park_all(&mut clearing, layer);
-        self.s.clearing = clearing;
-        parked
-    }
-
-    /// Keep a layer empty for the next target layer, if one can clear. A
-    /// spent budget clears nothing, and tries no further layer once a try
-    /// spends it; the next target layer then lands only where nothing is in
-    /// its way.
-    fn clear_a_layer(&mut self) {
-        if self.s.todo.is_empty() || self.work_left == 0 {
-            return;
-        }
-        let mut ranked = std::mem::take(&mut self.s.ranked);
-        ranked.clear();
-        ranked.extend(
-            (0..=self.input.layers)
-                .filter(|&layer| self.s.open[layer as usize])
-                .map(|layer| (self.s.used[layer as usize], Reverse(0), layer)),
-        );
-        if ranked.iter().any(|&(used, _, _)| used == 0) {
-            self.s.ranked = ranked;
-            return;
-        }
-        ranked.sort_unstable();
-        ranked.truncate(LAYERS_TRIED_FOR_CLEARING);
-        for &(_, _, layer) in &ranked {
-            if self.work_left == 0 {
-                break;
-            }
-            let mark = self.s.hops.len();
-            let mut clearing = std::mem::take(&mut self.s.clearing);
-            clearing.clear();
-            clearing.extend_from_slice(&self.s.occupants[layer as usize]);
-            let cleared = self.park_all(&mut clearing, layer);
-            self.s.clearing = clearing;
-            if cleared {
-                break;
-            }
-            self.undo_to(mark);
-        }
-        self.s.ranked = ranked;
-    }
-
-    /// Park `blocks`, all in `layer`, largest first: a small block fits the
-    /// holes a large one leaves behind, and not the other way round.
-    fn park_all(&mut self, blocks: &mut [u32], layer: u32) -> bool {
-        let moves = self.input.moves;
-        blocks.sort_unstable_by_key(|&block| (Reverse(texels(&moves[block as usize])), block));
-        blocks.iter().all(|&block| self.park(block, layer))
-    }
-
-    /// Hop `block` out of `from` into the fullest layer with a hole for it:
-    /// the emptier layers keep their room in one piece.
-    fn park(&mut self, block: u32, from: u32) -> bool {
-        let mut fullest = std::mem::take(&mut self.s.fullest);
-        fullest.clear();
-        fullest.extend(
-            (0..=self.input.layers)
-                .filter(|&layer| layer != from)
-                .map(|layer| (Reverse(self.s.used[layer as usize]), layer)),
-        );
-        fullest.sort_unstable();
-        let spot = fullest
-            .iter()
-            .find_map(|&(_, layer)| self.free_spot(block, layer));
-        self.s.fullest = fullest;
-        match spot {
-            Some(spot) => {
-                self.hop(block, spot, true);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Topmost, then leftmost, free place for `block` in `layer`. A free rect
-    /// slides up until it touches something, so the top and the far edges of
-    /// what is in the layer hold every row worth testing, and they stay aligned
-    /// because every edge in the pool is.
-    fn free_spot(&mut self, block: u32, layer: u32) -> Option<BlockPlacement> {
-        let m = self.input.moves[block as usize];
-        let edge = self.input.edge;
-        if self.s.used[layer as usize] + texels(&m) > u64::from(edge) * u64::from(edge) {
-            return None;
-        }
-        let mut rows = std::mem::take(&mut self.s.rows);
-        rows.clear();
-        rows.push(0);
-        rows.extend(self.placed(layer).map(|(at, o)| at.y + o.height));
-        rows.sort_unstable();
-        rows.dedup();
-        self.work_left = self.work_left.saturating_sub(rows.len().pow(2));
-        let spot = rows
-            .iter()
-            .take_while(|&&y| y + m.height <= edge)
-            .find_map(|&y| {
-                self.free_x_in_row(&m, layer, y)
-                    .map(|x| BlockPlacement { layer, x, y })
-            });
-        self.s.rows = rows;
-        spot
-    }
-
-    /// Leftmost `x` where `m` fits between what crosses the row at `y`.
-    fn free_x_in_row(&mut self, m: &BlockMove, layer: u32, y: u32) -> Option<u32> {
-        let mut spans = std::mem::take(&mut self.s.spans);
-        spans.clear();
-        spans.extend(
-            self.placed(layer)
-                .filter(|(at, o)| at.y < y + m.height && y < at.y + o.height)
-                .map(|(at, o)| (at.x, at.x + o.width)),
-        );
-        spans.sort_unstable();
-        let mut x = 0;
-        for &(start, end) in &spans {
-            if x + m.width <= start {
-                break;
-            }
-            x = x.max(end);
-        }
-        self.s.spans = spans;
-        (x + m.width <= self.input.edge).then_some(x)
-    }
-
-    fn placed(&self, layer: u32) -> impl Iterator<Item = (BlockPlacement, &BlockMove)> + '_ {
-        self.s.occupants[layer as usize].iter().map(|&other| {
-            let at = self.s.at[other as usize].expect("an occupant has a place");
-            (at, &self.input.moves[other as usize])
-        })
-    }
-
-    /// A target layer left on the spare's index moves to the pool layer no
-    /// target layer claimed, at the same coordinates.
-    fn vacate_the_spare(&mut self) {
-        let spare = self.input.layers;
-        let Some(target) = self.s.homes.iter().position(|&home| home == spare) else {
-            return;
-        };
-        let free = (0..spare)
-            .find(|&layer| self.s.open[layer as usize])
-            .expect("a target layer on the spare leaves a pool layer unclaimed");
-        for at in 0..self.s.by_target[target].len() {
-            let block = self.s.by_target[target][at];
-            let dst = self.input.moves[block as usize].dst;
-            self.hop(block, BlockPlacement { layer: free, ..dst }, false);
-        }
-        self.s.homes[target] = free;
-    }
-
-    fn hop(&mut self, block: u32, to: BlockPlacement, parked: bool) {
-        let m = self.input.moves[block as usize];
-        let from = self.s.at[block as usize];
-        if let Some(from) = from {
-            debug_assert_ne!(from.layer, to.layer, "a copy within one subresource");
-            self.leave(block, from.layer);
-        }
-        // A block with no texels yet takes its place without a copy.
-        if let (Some(from), true) = (from, m.src.is_some()) {
-            self.copies.push(PoolCopy {
-                src: from,
-                dst: to,
-                width: m.width,
-                height: m.height,
-            });
-        }
-        self.enter(block, to);
-        self.s.hops.push(Hop {
-            block,
-            from,
-            parked,
-        });
-    }
-
-    fn undo_to(&mut self, mark: usize) {
-        while self.s.hops.len() > mark {
-            let hop = self.s.hops.pop().expect("above the mark");
-            let now = self.s.at[hop.block as usize].expect("a hop left a place");
-            self.leave(hop.block, now.layer);
-            if self.input.moves[hop.block as usize].src.is_some() {
-                self.copies.pop();
-            }
-            match hop.from {
-                Some(from) => self.enter(hop.block, from),
-                None => self.s.at[hop.block as usize] = None,
-            }
-        }
-    }
-
-    fn leave(&mut self, block: u32, layer: u32) {
-        let occupants = &mut self.s.occupants[layer as usize];
-        let was = occupants
-            .iter()
-            .position(|&other| other == block)
-            .expect("a block sits in its layer's occupants");
-        occupants.swap_remove(was);
-        self.s.used[layer as usize] -= texels(&self.input.moves[block as usize]);
-    }
-
-    fn enter(&mut self, block: u32, at: BlockPlacement) {
-        self.s.occupants[at.layer as usize].push(block);
-        self.s.used[at.layer as usize] += texels(&self.input.moves[block as usize]);
-        self.s.at[block as usize] = Some(at);
-    }
-
+    /// The figures kept as the order ran. Constant work.
     fn stats(&self) -> CopyOrderStats {
-        let moves = self.input.moves;
-        let moved = (0..moves.len())
-            .filter(|&block| moves[block].src.is_some() && moves[block].src != self.s.at[block]);
         CopyOrderStats {
-            moved_blocks: moved.count() as u32,
-            parked: self.s.hops.iter().filter(|hop| hop.parked).count() as u32,
+            moved_blocks: self.moved,
+            parked: self.parked,
             built_over: self.built_over,
         }
     }
@@ -579,111 +426,31 @@ fn texels(m: &BlockMove) -> u64 {
 /// Whether rects of `a`'s and `b`'s extents overlap at these places, in one
 /// layer.
 fn overlap(at_a: BlockPlacement, a: &BlockMove, at_b: BlockPlacement, b: &BlockMove) -> bool {
+    #[cfg(test)]
+    count_work(0);
     at_a.x < at_b.x + b.width
         && at_b.x < at_a.x + a.width
         && at_a.y < at_b.y + b.height
         && at_b.y < at_a.y + a.height
 }
 
+// This thread's planner work, for the tests that count it: rect-overlap tests
+// [0], free-space probes [1], index work [2] (grid cell entries and occupancy
+// words read or written; for the reference, each block a free-space row search
+// reads), and candidate rows a free-space search tried [3].
 #[cfg(test)]
-mod tests {
-    use super::*;
+thread_local!(pub(super) static WORK: std::cell::Cell<[u64; 4]> = const { std::cell::Cell::new([0; 4]) });
 
-    /// A one-layer pool whose block moves within its layer: the target layer
-    /// builds on the empty spare, with nothing in its way, then moves off it.
-    /// A budget spent before that build, as a step that emptied a layer can
-    /// spend it, must not refuse a build that searches nothing.
-    #[test]
-    fn a_target_layer_with_nothing_in_its_way_builds_on_a_spent_budget() {
-        let at = |layer, x, y| BlockPlacement { layer, x, y };
-        let moves = [BlockMove {
-            src: Some(at(0, 0, 0)),
-            dst: at(0, 4, 0),
-            width: 4,
-            height: 4,
-        }];
-        let input = CopyOrderInput {
-            moves: &moves,
-            layers: 1,
-            edge: 64,
-        };
-        let mut scratch = CopyOrderScratch::default();
-        let mut copies = Vec::new();
-        let mut order = Order {
-            input,
-            s: &mut scratch,
-            copies: &mut copies,
-            built_over: 0,
-            work_left: 0,
-        };
-        order.begin(BuildOrder::TallestFirst);
-        assert!(order.run(), "a build with nothing in the way cannot fail");
-        let copy = |src, dst| PoolCopy {
-            src,
-            dst,
-            width: 4,
-            height: 4,
-        };
-        assert_eq!(
-            copies,
-            [
-                copy(at(0, 0, 0), at(1, 4, 0)),
-                copy(at(1, 4, 0), at(0, 4, 0)),
-            ]
-        );
-        assert_eq!(scratch.homes, [0]);
-    }
+#[cfg(test)]
+fn count_work(kind: usize) {
+    count_work_by(kind, 1);
+}
 
-    /// Two pool layers of two blocks each. Target layer 0 builds on the empty
-    /// spare with nothing in its way. Then neither open layer is empty, and
-    /// each holds a block of target layer 1 off its rect. With budget, a clear
-    /// parks layer 0's block and target layer 1 lands there. On a spent
-    /// budget the clear parks nothing and the build over blocks refuses.
-    #[test]
-    fn a_spent_budget_refuses_a_build_over_blocks_and_clears_nothing() {
-        let at = |layer, x, y| BlockPlacement { layer, x, y };
-        let block = |src, dst| BlockMove {
-            src: Some(src),
-            dst,
-            width: 4,
-            height: 4,
-        };
-        let moves = [
-            block(at(0, 4, 0), at(0, 0, 0)),
-            block(at(1, 4, 0), at(0, 4, 0)),
-            block(at(0, 4, 4), at(1, 0, 0)),
-            block(at(1, 0, 0), at(1, 4, 0)),
-        ];
-        let input = CopyOrderInput {
-            moves: &moves,
-            layers: 2,
-            edge: 8,
-        };
-        let run = |work_left| {
-            let mut scratch = CopyOrderScratch::default();
-            let mut copies = Vec::new();
-            let mut order = Order {
-                input,
-                s: &mut scratch,
-                copies: &mut copies,
-                built_over: 0,
-                work_left,
-            };
-            order.begin(BuildOrder::TallestFirst);
-            let placed = order.run();
-            let parked = scratch.hops.iter().filter(|hop| hop.parked).count();
-            (placed, parked, copies.len())
-        };
-
-        assert_eq!(
-            run(WORK_PER_BLOCK * moves.len()),
-            (true, 1, 7),
-            "with budget, a clear parks one block and every target layer lands"
-        );
-        assert_eq!(
-            run(0),
-            (false, 0, 2),
-            "a spent budget parks nothing after target layer 0's two landings"
-        );
-    }
+#[cfg(test)]
+fn count_work_by(kind: usize, by: u64) {
+    WORK.with(|work| {
+        let mut counts = work.get();
+        counts[kind] += by;
+        work.set(counts);
+    });
 }

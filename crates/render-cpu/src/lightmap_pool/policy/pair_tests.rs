@@ -52,6 +52,7 @@ impl Pair {
             target_set: set,
             target_remove: remove,
             ready,
+            waiters: &[],
         })
     }
 
@@ -154,7 +155,7 @@ fn a_band_pair_short_of_the_lightmap_pool_leaves_no_plane_behind() {
 fn a_pair_that_cannot_land_retries_whole() {
     let blocks = [(FULL, A), (FULL, A), (FULL, B)];
     let mut h = Pair::new(&blocks, 3, 1);
-    h.model.pools.mask.retiring = true;
+    h.model.retiring.mask = true;
     h.drain(&[mandatory(0)], &[], &[0]);
     let lightmap_room = h.free_of(Lightmap);
     let plan = h.drain(&[mandatory(1)], &[], &[1]);
@@ -229,13 +230,13 @@ fn growth_waits_only_on_its_own_pools_retirement() {
     let plan = h.drain(&[mandatory(0), mandatory(1)], &[], &[0, 1]);
     assert!(plan.pools.mask.growth.is_some());
     h.model.release_retirement(Lightmap);
-    assert!(h.model.pool(Mask).retiring());
+    assert!(h.model.retiring(Mask));
 
     let plan = h.drain(&[mandatory(2), mandatory(3)], &[], &[2, 3]);
     assert_eq!(plan.installed, vec![2, 3]);
     assert!(plan.pools.lightmap.growth.is_some());
     assert_eq!(plan.pools.mask.growth, None);
-    assert!(h.model.pool(Mask).retiring(), "the mask pool retires alone");
+    assert!(h.model.retiring(Mask), "the mask pool retires alone");
 }
 
 // Only the mask pool lacked room, and the victim leaves both.
@@ -387,7 +388,7 @@ fn abort_restores_both_pools() {
     for kind in PoolKind::ALL {
         let pool = h.model.pool(kind);
         assert_eq!((pool.layers(), pool.texture_allocations()), (1, 1));
-        assert!(!pool.retiring());
+        assert!(!h.model.retiring(kind));
     }
     assert_eq!(h.model.plan().table_writes, Vec::new());
     h.gpu.assert_matches(&h.model);
@@ -556,11 +557,8 @@ fn repack_beside_growth_stands_in_one_plan() {
         "{:?}",
         plan.pools.lightmap
     );
-    assert!(h.model.pool(Lightmap).retiring());
-    assert!(
-        !h.model.pool(Mask).retiring(),
-        "only the grown pool retires"
-    );
+    assert!(h.model.retiring(Lightmap));
+    assert!(!h.model.retiring(Mask), "only the grown pool retires");
     assert_eq!(h.model.pool(Mask).texture_allocations(), 1);
 }
 
@@ -609,13 +607,13 @@ fn repack_while_retiring_touches_live_generation() {
         assert!(plan.pools[kind].growth.is_some());
         let layers = h.model.pool(kind).layers();
         assert_eq!(layers, 2);
-        assert!(h.model.pool(kind).retiring());
+        assert!(h.model.retiring(kind));
 
         let plan = h.drain(&[mandatory(3)], &[1], &[3]);
         assert!(plan.pools[kind].repack.is_some(), "{:?}", plan.pools[kind]);
         assert_eq!(plan.pools[kind].growth, None);
         assert_eq!(plan.installed, vec![3]);
-        assert!(h.model.pool(kind).retiring(), "it retires on");
+        assert!(h.model.retiring(kind), "it retires on");
         assert_eq!(h.model.pool(kind).layers(), layers);
         assert_eq!(h.model.pool(kind).texture_allocations(), 2);
     }
@@ -677,7 +675,7 @@ fn room_held_in_one_pool_waits_for_the_other() {
     assert!(plan.pools.mask.room_reserved.is_empty());
 
     // Its pair needs mask growth, which a retiring pool cannot give.
-    h.model.pools.mask.retiring = true;
+    h.model.retiring.mask = true;
     let plan = h.drain(&[], &[], &[1]);
     assert_eq!(plan.deferred, vec![1]);
     assert!(

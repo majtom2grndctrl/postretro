@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use postretro_render_cpu::lightmap_pool::PoolKind;
+
 use super::*;
 
 /// Cumulative drain-side counters of the installed level, read before and
@@ -14,8 +16,85 @@ use super::*;
 pub struct PlaybackDrainCounters {
     pub lightmap_staging_created: u64,
     pub sh_staging_created: u64,
-    pub lightmap_pool_growths: u64,
-    pub mask_pool_growths: u64,
+    pub lightmap_pool: PlaybackPoolCounters,
+    pub mask_pool: PlaybackPoolCounters,
+    /// Lightmap drains after which the level's pools were held: a repack
+    /// plan out on the worker, a repack spreading its copies, or a growth
+    /// pending its swap.
+    pub lightmap_held_drains: u64,
+    /// Target changes the first batch after each lightmap hold carried.
+    pub lightmap_post_hold_target_deltas: u64,
+    /// Payload bytes of lightmap pairs that waited a hold and rode a later
+    /// batch uncharged, counted as they ride, whether or not they install.
+    pub lightmap_waiter_bytes: u64,
+    /// Lightmap drains after which a repack chain was out on the planning
+    /// worker, not yet landed.
+    pub lightmap_plan_in_flight_drains: u64,
+    /// Repack chains landed, and the drains, not frames, the last one took
+    /// from its request to its landing.
+    pub lightmap_plans_landed: u64,
+    pub lightmap_last_plan_drains: u64,
+}
+
+/// One lightmap-family pool's cumulative repack and growth work, read from
+/// the lightmap drain's counters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlaybackPoolCounters {
+    /// Drains that repacked the pool, by either pass: each counts in the
+    /// drain its plan applies in, however many drains its copies spread over.
+    pub repacks: u64,
+    /// Of those, drains that compacted it.
+    pub compactions: u64,
+    /// Compactions that found no copy order, counted in the drain their plan
+    /// lands in; in play the search ran before, on the planning worker. The
+    /// layout stood, and the drain fell back to the downward pass, then
+    /// growth. Not counted in `compactions`.
+    pub compaction_rollbacks: u64,
+    /// Block copies the pool's repacks recorded, each in the drain that
+    /// records it, a spread's slices included; each records once per texture
+    /// of the pool.
+    pub repack_copies: u64,
+    /// Drains whose swap made a grown generation of the pool live.
+    pub growths: u64,
+    /// Live layers growth slices copied into new generations, each in the
+    /// drain that records it.
+    pub growth_layers_copied: u64,
+    /// Layers of new generations the upload thread zeroed, counted in the
+    /// drain that takes their job's report.
+    pub growth_layers_zeroed: u64,
+}
+
+impl PlaybackPoolCounters {
+    fn of(counters: &LightmapStreamCounters, kind: PoolKind) -> Self {
+        Self {
+            repacks: counters.repacks[kind],
+            compactions: counters.compactions[kind],
+            compaction_rollbacks: counters.compaction_rollbacks[kind],
+            repack_copies: counters.repack_copy_commands[kind],
+            growths: counters.growths[kind],
+            growth_layers_copied: counters.growth_layers_copied[kind],
+            growth_layers_zeroed: counters.growth_layers_zeroed[kind],
+        }
+    }
+
+    /// The work done after `before`: each count's difference.
+    pub fn since(self, before: Self) -> Self {
+        Self {
+            repacks: self.repacks.saturating_sub(before.repacks),
+            compactions: self.compactions.saturating_sub(before.compactions),
+            compaction_rollbacks: self
+                .compaction_rollbacks
+                .saturating_sub(before.compaction_rollbacks),
+            repack_copies: self.repack_copies.saturating_sub(before.repack_copies),
+            growths: self.growths.saturating_sub(before.growths),
+            growth_layers_copied: self
+                .growth_layers_copied
+                .saturating_sub(before.growth_layers_copied),
+            growth_layers_zeroed: self
+                .growth_layers_zeroed
+                .saturating_sub(before.growth_layers_zeroed),
+        }
+    }
 }
 
 impl PlaybackDrainCounters {
@@ -26,15 +105,18 @@ impl PlaybackDrainCounters {
         lightmap: Option<(u64, LightmapStreamCounters)>,
         sh_staging_created: Option<u64>,
     ) -> Self {
-        let (lightmap_staging_created, growths) = lightmap
-            .map_or((0, Default::default()), |(created, counters)| {
-                (created, counters.growths)
-            });
+        let (lightmap_staging_created, counters) = lightmap.unwrap_or_default();
         Self {
             lightmap_staging_created,
             sh_staging_created: sh_staging_created.unwrap_or(0),
-            lightmap_pool_growths: growths.lightmap,
-            mask_pool_growths: growths.mask,
+            lightmap_pool: PlaybackPoolCounters::of(&counters, PoolKind::Lightmap),
+            mask_pool: PlaybackPoolCounters::of(&counters, PoolKind::Mask),
+            lightmap_held_drains: counters.held_drains,
+            lightmap_post_hold_target_deltas: counters.post_hold_target_deltas,
+            lightmap_waiter_bytes: counters.waiter_bytes,
+            lightmap_plan_in_flight_drains: counters.plan_in_flight_drains,
+            lightmap_plans_landed: counters.plans_landed,
+            lightmap_last_plan_drains: counters.last_plan_drains,
         }
     }
 
@@ -46,16 +128,6 @@ impl PlaybackDrainCounters {
     /// The SH residency uploads created a staging buffer after `before`.
     pub fn sh_cold_since(self, before: Self) -> bool {
         self.sh_staging_created > before.sh_staging_created
-    }
-
-    /// A lightmap drain grew the lightmap pool after `before`.
-    pub fn lightmap_pool_grew_since(self, before: Self) -> bool {
-        self.lightmap_pool_growths > before.lightmap_pool_growths
-    }
-
-    /// A lightmap drain grew the mask pool after `before`.
-    pub fn mask_pool_grew_since(self, before: Self) -> bool {
-        self.mask_pool_growths > before.mask_pool_growths
     }
 }
 

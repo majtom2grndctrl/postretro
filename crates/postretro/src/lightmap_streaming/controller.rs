@@ -22,6 +22,8 @@ use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 use crate::streaming::request::{ReadTier, StreamResource};
 use crate::streaming::target_set::TargetSet;
 
+#[path = "counters.rs"]
+mod counters;
 #[path = "drain.rs"]
 mod drain;
 #[path = "miss_causes.rs"]
@@ -30,13 +32,34 @@ mod miss_causes;
 mod preload;
 #[path = "reads.rs"]
 mod reads;
+#[path = "refusal_lift.rs"]
+mod refusal_lift;
+#[path = "reset_slices.rs"]
+mod reset_slices;
+#[path = "retarget.rs"]
+mod retarget;
+#[path = "settle.rs"]
+mod settle;
+#[path = "slot.rs"]
+mod slot;
 
+pub(crate) use counters::{LightmapResidencyBytes, LightmapResidencyCounters};
 use miss_causes::{FrameMarks, RequestPassVerdict};
 pub(crate) use preload::LightmapPreloadReads;
 use reads::PairCharge;
+pub(crate) use reset_slices::RESET_TARGETS_PER_DRAIN;
+use reset_slices::ResetSlices;
+pub(crate) use slot::BlockPhase;
+use slot::{BlockSlot, HeldRoom};
+#[cfg(test)]
+#[path = "bounded_walk_tests.rs"]
+mod bounded_walk_tests;
 #[cfg(test)]
 #[path = "decode_tests.rs"]
 mod decode_tests;
+#[cfg(test)]
+#[path = "hold_tests.rs"]
+mod hold_tests;
 #[cfg(test)]
 #[path = "miss_cause_tests.rs"]
 mod miss_cause_tests;
@@ -49,6 +72,9 @@ mod pool_growth_tests;
 #[cfg(test)]
 #[path = "preload_tests.rs"]
 mod preload_tests;
+#[cfg(test)]
+#[path = "refusal_out_tests.rs"]
+mod refusal_out_tests;
 #[cfg(test)]
 #[path = "reserved_room_tests.rs"]
 mod reserved_room_tests;
@@ -95,187 +121,12 @@ pub(crate) const MAX_BAND_IN_HAND_PAIR_BYTES: u64 = MAX_IN_HAND_PAIR_BYTES / 2;
 /// the first, then one retry after it leaves demand and returns (SH's
 /// failed-request policy), so corrupt data is not re-read every frame.
 const MAX_BLOCK_FAILURES: u8 = 2;
-
-/// Where a block is between demand and the renderer's pool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BlockPhase {
-    Absent,
-    /// Submitted to the issuer; one completion will arrive.
-    InFlight,
-    /// Both halves read, waiting for the shared drain budget.
-    Ready,
-    /// Handed to the renderer in the outstanding batch.
-    InDrain,
-    /// The renderer installed it; sampleable until evicted.
-    Installed,
-    /// A band pair the renderer had no room for. Not requested again
-    /// until each pool that refused it reports room for one more of its slots
-    /// than it had at refusal.
-    Refused,
-    /// The read, the decode, or the renderer's install failed. Not
-    /// retried until the block leaves demand and returns, and then only once.
-    Failed,
-}
-
-impl BlockPhase {
-    /// Whether the pair is resident or on its way: read, being read, or in
-    /// the renderer's hands. Only then is a held block raised to at least
-    /// visible.
-    fn holds_pair(self) -> bool {
-        matches!(
-            self,
-            Self::InFlight | Self::Ready | Self::InDrain | Self::Installed
-        )
-    }
-}
-
-/// The halves of a block the renderer holds pool room for: reported band
-/// headroom already leaves them out, so a pair in hand is not charged for them
-/// again. A block can hold room in one pool only, or for one plane of two.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct HeldRoom {
-    lightmap: bool,
-    planes: [bool; 2],
-}
-
-impl HeldRoom {
-    /// Records one pool item's room, and whether that changed anything.
-    fn set(&mut self, kind: PoolKind, item: u32, held: bool) -> bool {
-        let half = match kind {
-            PoolKind::Lightmap => &mut self.lightmap,
-            PoolKind::Mask => &mut self.planes[mask_item_plane(item)],
-        };
-        std::mem::replace(half, held) != held
-    }
-
-    /// What a pair in hand still takes from each pool's headroom: its slots
-    /// with no room held.
-    fn unheld_texels(self, facts: &BlockFacts) -> PerPool<u64> {
-        let held_mask: u64 = (0..2)
-            .filter(|&plane| self.planes[plane])
-            .map(|plane| facts.mask_plane_texels[plane])
-            .sum();
-        PerPool {
-            lightmap: if self.lightmap {
-                0
-            } else {
-                facts.texels.lightmap
-            },
-            mask: facts.texels.mask - held_mask,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct BlockSlot {
-    phase: BlockPhase,
-    target: Option<BlockTarget>,
-    /// The target the renderer last accepted.
-    sent: Option<LightmapTarget>,
-    /// Queued in `pending_delta`.
-    pending_delta: bool,
-    /// What the pair is charged against while it is in hand.
-    charge: PairCharge,
-    room_held: HeldRoom,
-    /// The in-flight read was requested optional and its block has not been
-    /// promoted since: a promotion clears it and counts one in-flight lift.
-    optional_in_flight: bool,
-    /// Failures this generation; the first warns.
-    failures: u8,
-    /// Each pool's band headroom when the pair was refused.
-    refused_headroom: PerPool<u64>,
-    /// The pools that refused it: only their room can bring it back.
-    refused_by: PerPool<bool>,
-    /// This frame's drain and outcome verdicts, for its miss cause.
-    marks: FrameMarks,
-}
-
-/// Cumulative since controller creation, except the `last_frame_*` gauges.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct LightmapResidencyCounters {
-    pub(crate) baked_recomputes: u64,
-    pub(crate) residency_lookups: u64,
-    /// `target_set` plus `target_remove` entries emitted (reset excluded).
-    pub(crate) target_deltas: u64,
-    pub(crate) drains: u64,
-    pub(crate) reads_requested: u64,
-    pub(crate) installs: u64,
-    pub(crate) refusals: u64,
-    /// Pairs the renderer handed back unplaced: counted transient misses.
-    pub(crate) deferrals: u64,
-    pub(crate) evictions: u64,
-    pub(crate) cancelled_reads: u64,
-    pub(crate) failed_reads: u64,
-    /// Pairs the renderer could not install (payload did not fill its
-    /// block): a contract violation, handled as a failed read.
-    pub(crate) failed_installs: u64,
-    /// Reads that completed after their block left demand; dropped.
-    pub(crate) departed_reads: u64,
-    /// Completions from another generation or content; dropped.
-    pub(crate) stale_completions: u64,
-    /// Completions for a block with no read in flight; dropped.
-    pub(crate) duplicate_completions: u64,
-    /// Reads requested optional whose block became mandatory or visible
-    /// while in flight, each counted once: their pending read or queued
-    /// decode is lifted in place. Promotions of pairs in hand count nothing
-    /// here.
-    pub(crate) lifted_in_flight: u64,
-    /// Batches the renderer failed and rolled back.
-    pub(crate) aborted_drains: u64,
-    /// Visible misses, in two buckets of block-frames drawn on any frame
-    /// that draws cells, counted after the frame's drain. A block may land in
-    /// both. Outside the baked set: drawn while not mandatory at lead L,
-    /// resident or not; this is the check on the baked set's dilation.
-    pub(crate) drawn_outside_baked_set: u64,
-    /// Drawn while not installed, whatever its class: the stream lagged, or
-    /// a non-portal frame drew a block it may not read.
-    pub(crate) drawn_not_resident: u64,
-    pub(crate) last_frame_drawn_outside_baked_set: u32,
-    pub(crate) last_frame_drawn_not_resident: u32,
-    /// `drawn_not_resident` by cause; each block-frame lands in one bucket.
-    pub(crate) miss_buckets: LightmapMissBuckets,
-    pub(crate) last_frame_miss_buckets: LightmapMissBuckets,
-}
-
-/// Gauges of what is resident and what the current camera cell's mandatory
-/// set (lead L plus the pins) needs, in upload bytes per section: id 22
-/// (irradiance plus direction) and id 42 (its present planes). Kept
-/// incrementally on install, eviction and retarget, never recomputed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct LightmapResidencyBytes {
-    pub(crate) resident_blocks: u32,
-    pub(crate) resident_lightmap_bytes: u64,
-    pub(crate) resident_shadowmask_bytes: u64,
-    pub(crate) mandatory_blocks: u32,
-    pub(crate) mandatory_lightmap_bytes: u64,
-    pub(crate) mandatory_shadowmask_bytes: u64,
-}
-
-impl LightmapResidencyBytes {
-    fn add_resident(&mut self, facts: &BlockFacts) {
-        self.resident_blocks += 1;
-        self.resident_lightmap_bytes += facts.lightmap_bytes;
-        self.resident_shadowmask_bytes += facts.shadowmask_bytes;
-    }
-
-    fn remove_resident(&mut self, facts: &BlockFacts) {
-        self.resident_blocks -= 1;
-        self.resident_lightmap_bytes -= facts.lightmap_bytes;
-        self.resident_shadowmask_bytes -= facts.shadowmask_bytes;
-    }
-
-    fn add_mandatory(&mut self, facts: &BlockFacts) {
-        self.mandatory_blocks += 1;
-        self.mandatory_lightmap_bytes += facts.lightmap_bytes;
-        self.mandatory_shadowmask_bytes += facts.shadowmask_bytes;
-    }
-
-    fn remove_mandatory(&mut self, facts: &BlockFacts) {
-        self.mandatory_blocks -= 1;
-        self.mandatory_lightmap_bytes -= facts.lightmap_bytes;
-        self.mandatory_shadowmask_bytes -= facts.shadowmask_bytes;
-    }
-}
+/// Frames a level hold should end within, counted from its request drain to
+/// the drain that ends it, one batch a frame: the hold covers a repack plan
+/// out on the worker, its copy slices, and a growth up to its swap. A longer
+/// hold is logged and counted, never cut short. This is the only hold
+/// ceiling: comments and reports refer to it rather than repeat its value.
+pub(crate) const HOLD_CEILING_FRAMES: u32 = 24;
 
 /// Session-local lightmap block policy. It owns demand, reads, and the
 /// shared-budget offer; the renderer owns placement and reports what
@@ -313,8 +164,24 @@ pub(crate) struct LightmapResidencyController {
     /// This frame is not a portal walk: it may read only the camera cell's
     /// baked set and the pins.
     camera_set_only: bool,
-    needs_target_reset: bool,
+    /// The targets a new generation's renderer has yet to hear, sent a slice
+    /// a drain.
+    reset: ResetSlices,
+    /// The outstanding batch's target changes, each block with what was sent
+    /// before it: a rolled-back batch puts these back and re-queues them,
+    /// rather than re-sending every target. A reset batch, which
+    /// `in_flight_reset` marks, records only its slice; a rollback puts that
+    /// back without queuing it, since the reset owed again resends it.
+    in_flight_sent: Vec<(u32, Option<LightmapTarget>)>,
+    in_flight_reset: bool,
     drain_outstanding: bool,
+    /// The latest outcome held the level's pools still: a repack plan is out
+    /// on the worker, a repack spreads its copies, or a growth waits for its
+    /// swap. Until an outcome ends it, a batch carries no target and no pair;
+    /// the delta nets in `pending_delta`.
+    held: bool,
+    /// Outcomes of the current hold, its request drain's included.
+    hold_frames: u32,
     permits_in_use: usize,
     in_hand_bytes: u64,
     /// The host row for `in_hand_bytes`: the decoded pair bytes held for
@@ -331,6 +198,8 @@ pub(crate) struct LightmapResidencyController {
     never_refused_texels: PerPool<u64>,
     pool: LightmapPoolReport,
     refused_blocks: usize,
+    /// Refused band blocks by the headroom that lifts them, per pool.
+    refusal_index: refusal_lift::RefusalIndex,
     counters: LightmapResidencyCounters,
     residency: LightmapResidencyBytes,
     /// The latest demand update drew cells whose blocks have not yet been
@@ -434,6 +303,7 @@ impl LightmapResidencyController {
                     target: None,
                     sent: None,
                     pending_delta: false,
+                    waiting: false,
                     charge: PairCharge::None,
                     room_held: HeldRoom::default(),
                     optional_in_flight: false,
@@ -453,8 +323,12 @@ impl LightmapResidencyController {
             requests_due: true,
             may_request: false,
             camera_set_only: false,
-            needs_target_reset: true,
+            reset: ResetSlices::new(block_count as usize),
+            in_flight_sent: Vec::new(),
+            in_flight_reset: false,
             drain_outstanding: false,
+            held: false,
+            hold_frames: 0,
             permits_in_use: 0,
             in_hand_bytes: 0,
             in_hand_row: postretro_memory::HostRow::new("lightmap streaming", "pairs in hand"),
@@ -464,6 +338,7 @@ impl LightmapResidencyController {
             never_refused_texels: PerPool::default(),
             pool: LightmapPoolReport::default(),
             refused_blocks: 0,
+            refusal_index: refusal_lift::RefusalIndex::default(),
             counters: LightmapResidencyCounters::default(),
             residency: LightmapResidencyBytes::default(),
             misses_due: false,
@@ -599,200 +474,5 @@ impl LightmapResidencyController {
             self.outcome_scratch.capacity(),
         ]);
         capacities
-    }
-
-    /// Applies one frame's visibility: recomputes baked demand only when the
-    /// camera cell or lead changed, updates visible demand on a portal walk,
-    /// and retargets every changed block. A non-portal frame keeps a drawn
-    /// block whose pair is resident or on its way, as visible or, when demand
-    /// names it so, mandatory, and reads only the camera cell's baked set.
-    /// The frame's drawn blocks are counted for visible misses by
-    /// [`Self::count_visible_misses`], after the frame's drain.
-    pub(crate) fn update(&mut self, frame: DemandFrame<'_>) {
-        self.lead = frame.lead;
-        self.camera_cell = Some(frame.camera_cell);
-        self.may_request = self.demand.update(&self.map, frame);
-        self.camera_set_only = !frame.is_portal_walk();
-        self.retarget_dirty();
-        self.misses_due = frame.draws_cells();
-        self.demand_updated = true;
-    }
-
-    /// The camera cell's baked set plus every drawn cell's blocks as visible,
-    /// whatever the visibility path. Capture's fixed view and every Settling
-    /// frame use it: both wait on the full view before presenting, so they are
-    /// exempt from the in-play rule that a non-portal frame reads only the
-    /// camera cell's baked set.
-    pub(crate) fn update_capture_view(&mut self, frame: DemandFrame<'_>) {
-        self.lead = frame.lead;
-        self.camera_cell = Some(frame.camera_cell);
-        self.demand.update_capture_view(&self.map, frame);
-        self.may_request = true;
-        self.camera_set_only = false;
-        self.retarget_dirty();
-        self.misses_due = frame.draws_cells();
-        self.demand_updated = true;
-    }
-
-    /// Demand from `camera_cell`'s baked set within lead L plus the pins, with
-    /// no drawn cells. Test-only: a level entry demands through Settling's
-    /// frames instead.
-    #[cfg(test)]
-    pub(crate) fn update_camera_set(
-        &mut self,
-        residency_set: &CellResidencySetSection,
-        camera_cell: u32,
-    ) {
-        self.camera_cell = Some(camera_cell);
-        self.demand
-            .update_camera_set(&self.map, self.lead, residency_set, camera_cell);
-        self.may_request = true;
-        self.camera_set_only = true;
-        self.retarget_dirty();
-        self.demand_updated = true;
-    }
-
-    /// Whether the camera cell's mandatory set (every block within lead L of
-    /// it, plus the pinned blocks) is installed, as of the latest demand
-    /// update. Visible and band blocks do not count. A mandatory block whose
-    /// pair failed stays unsettled: it cannot become resident this
-    /// generation. Test-only; the settle chokepoint asks
-    /// [`Self::unsettled_blocks`].
-    #[cfg(test)]
-    pub(crate) fn settled(&self) -> bool {
-        self.demand.demanded_blocks(&self.map).all(|block| {
-            let slot = &self.slots[block as usize];
-            slot.target
-                .is_none_or(|target| target.class != LightmapBlockClass::Mandatory)
-                || slot.phase == BlockPhase::Installed
-        })
-    }
-
-    /// The latest frame's drawn blocks are not counted as visible misses:
-    /// a settling frame presents nothing.
-    pub(crate) fn discard_frame_misses(&mut self) {
-        self.misses_due = false;
-    }
-
-    /// Settle-set blocks not installed, as of the latest demand update: every
-    /// mandatory block and every visible (drawn) one. Under
-    /// [`Self::update_capture_view`] demand, which Settling uses, that is
-    /// every block the view draws on any visibility path. `None` before the
-    /// first demand update. A failed pair stays unsettled; the settle timeout
-    /// bounds it.
-    pub(crate) fn unsettled_blocks(&self) -> Option<usize> {
-        self.demand_updated.then(|| {
-            self.slots
-                .iter()
-                .filter(|slot| {
-                    slot.target.is_some_and(|target| {
-                        matches!(
-                            target.class,
-                            LightmapBlockClass::Mandatory | LightmapBlockClass::Visible
-                        )
-                    }) && slot.phase != BlockPhase::Installed
-                })
-                .count()
-        })
-    }
-
-    /// The settle set's size: every mandatory and visible block, installed
-    /// or not, as of the latest demand update; `None` before the first. The
-    /// Settling log reports its peak.
-    pub(crate) fn settle_set_blocks(&self) -> Option<usize> {
-        self.demand_updated.then(|| {
-            self.slots
-                .iter()
-                .filter(|slot| {
-                    slot.target.is_some_and(|target| {
-                        matches!(
-                            target.class,
-                            LightmapBlockClass::Mandatory | LightmapBlockClass::Visible
-                        )
-                    })
-                })
-                .count()
-        })
-    }
-
-    /// How many blocks of `cells` lie outside the camera cell's baked set
-    /// and the pins, as of the latest demand update: blocks only a drawn-cell
-    /// demand holds. `None` before the first update. Cells past the map hold
-    /// no block. Settling reports it over the mirror-only cells.
-    pub(crate) fn blocks_outside_camera_set(
-        &self,
-        cells: impl IntoIterator<Item = u32>,
-    ) -> Option<usize> {
-        self.demand_updated.then(|| {
-            cells
-                .into_iter()
-                .flat_map(|cell| self.map.blocks_of_cell(cell))
-                .filter(|&block| !self.demand.in_camera_set(&self.map, block))
-                .count()
-        })
-    }
-
-    fn retarget_dirty(&mut self) {
-        for index in 0..self.demand.dirty_len() {
-            let block = self.demand.dirty_at(index);
-            let mut next = self.demand.target(&self.map, block);
-            if self.demand.is_held(block) && self.slots[block as usize].phase.holds_pair() {
-                next = Some(BlockTarget::held(next));
-            }
-            self.retarget(block, next);
-        }
-        self.demand.clear_dirty();
-    }
-
-    fn retarget(&mut self, block: u32, next: Option<BlockTarget>) {
-        let index = block as usize;
-        let previous = self.slots[index].target;
-        if previous == next {
-            return;
-        }
-        let mandatory = |target: Option<BlockTarget>| {
-            target.is_some_and(|t| t.class == LightmapBlockClass::Mandatory)
-        };
-        match (mandatory(previous), mandatory(next)) {
-            (false, true) => self.residency.add_mandatory(self.map.facts(block)),
-            (true, false) => self.residency.remove_mandatory(self.map.facts(block)),
-            _ => {}
-        }
-        self.slots[index].target = next;
-        if next.is_some_and(|target| target.class != LightmapBlockClass::Band) {
-            self.promote_in_hand(block);
-        }
-        self.targets
-            .set(block, next.map(|target| target.drain_class));
-        match (next, self.slots[index].phase) {
-            (None, BlockPhase::Refused) => {
-                self.refused_blocks -= 1;
-                self.slots[index].phase = BlockPhase::Absent;
-            }
-            (None, BlockPhase::Failed) if self.slots[index].failures < MAX_BLOCK_FAILURES => {
-                self.slots[index].phase = BlockPhase::Absent;
-            }
-            (None, BlockPhase::Ready) => {
-                // Left demand before its drain: release its buffers now.
-                self.ready.remove(&block);
-                self.release_in_hand(block);
-                self.slots[index].phase = BlockPhase::Absent;
-                self.counters.departed_reads += 1;
-            }
-            (Some(target), BlockPhase::Refused) if target.class != LightmapBlockClass::Band => {
-                self.refused_blocks -= 1;
-                self.slots[index].phase = BlockPhase::Absent;
-            }
-            // In flight: the issuer cancels it, or admission discards it.
-            // In a drain or installed: the renderer frees it at the drain
-            // that carries the removal.
-            _ => {}
-        }
-        if !self.slots[index].pending_delta {
-            self.slots[index].pending_delta = true;
-            self.pending_delta.push(block);
-        }
-        self.request_order_stale = true;
-        self.requests_due = true;
     }
 }

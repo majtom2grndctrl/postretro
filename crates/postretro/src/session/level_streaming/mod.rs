@@ -331,6 +331,7 @@ impl LevelStreaming {
                         lightmap.finish_drain(
                             &self.drain,
                             self.reads.as_ref().map(LevelReadIssuer::issuer),
+                            frame.settling,
                         )?;
                     }
                 }

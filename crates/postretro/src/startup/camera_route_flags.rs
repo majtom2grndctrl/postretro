@@ -11,6 +11,9 @@ pub(crate) const RECORD_CAMERA_ROUTE_FLAG: &str = "--record-camera-route";
 /// `vsync` or `no-vsync`: the swapchain's present mode from the first frame,
 /// for any session of a build with playback's feature, a route or not.
 pub(crate) const PRESENT_MODE_FLAG: &str = "--present-mode";
+/// `<lightmap>,<mask>` layers: each streamed lightmap pool's first generation
+/// for the session's levels, seeded small so a playback walk grows a pool.
+pub(crate) const LIGHTMAP_FIRST_GENERATION_FLAG: &str = "--lightmap-first-generation";
 
 /// The feature playback and recording build behind. It must match the
 /// feature gating `mod playback;` in `main.rs` and the feature the SDK's
@@ -20,8 +23,9 @@ pub(crate) const PRESENT_MODE_FLAG: &str = "--present-mode";
 pub(crate) const CAMERA_ROUTE_FEATURE: &str = "dev-tools";
 
 /// In a build without playback's feature, warns once for each of the
-/// playback, recording and present-mode flags the launch names; the run then
-/// behaves as if it were unset. A build with the feature warns nothing.
+/// playback, recording, present-mode and first-generation flags the launch
+/// names; the run then behaves as if it were unset. A build with the feature
+/// warns nothing.
 pub(crate) fn warn_camera_route_flags_without_feature(args: &[String], feature_enabled: bool) {
     if feature_enabled {
         return;
@@ -30,6 +34,7 @@ pub(crate) fn warn_camera_route_flags_without_feature(args: &[String], feature_e
         CAMERA_ROUTE_FLAG,
         RECORD_CAMERA_ROUTE_FLAG,
         PRESENT_MODE_FLAG,
+        LIGHTMAP_FIRST_GENERATION_FLAG,
     ] {
         if names_flag(args, flag) {
             log::warn!(
@@ -120,6 +125,18 @@ mod tests {
     }
 
     #[test]
+    fn lightmap_first_generation_flag_warns_once_without_the_feature_and_nothing_with_it() {
+        const WARNING: &str = "[Playback] --lightmap-first-generation needs the `dev-tools` feature, which this build lacks; ignored";
+        let capture = LogCapture::start();
+        let launch = args(&["--lightmap-first-generation=2,3", "map.prl"]);
+        warn_camera_route_flags_without_feature(&launch, true);
+        capture.assert_not_logged(log::Level::Warn, WARNING);
+        warn_camera_route_flags_without_feature(&launch, false);
+        capture.assert_logged_once(log::Level::Warn, WARNING);
+        capture.assert_not_logged(log::Level::Warn, PLAY_WARNING);
+    }
+
+    #[test]
     fn camera_route_feature_names_the_gate_playback_builds_behind() {
         let main = include_str!("../main.rs");
         let gate = format!("#[cfg(feature = \"{CAMERA_ROUTE_FEATURE}\")]\nmod playback;");
@@ -161,6 +178,8 @@ mod tests {
             "30",
             "--present-mode",
             "no-vsync",
+            "--lightmap-first-generation",
+            "2,3",
             "maps/x.prl",
         ]);
         assert_eq!(

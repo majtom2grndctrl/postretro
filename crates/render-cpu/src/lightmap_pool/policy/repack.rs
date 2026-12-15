@@ -18,6 +18,11 @@ use super::plan::{EvictionReason, PoolCopy};
 use super::reservation::RepackScope;
 use super::{LightmapPoolModel, placement_of};
 
+// This thread's downward passes [0] and the shelf allocator's work within
+// them [1], shelves and spans examined, for the tests that guard it.
+#[cfg(test)]
+thread_local!(pub(super) static DOWNWARD_WORK: std::cell::Cell<[u64; 2]> = const { std::cell::Cell::new([0; 2]) });
+
 /// An item a repack must seat.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RepackEntry {
@@ -47,88 +52,147 @@ impl LightmapPoolModel {
         pending: &[u32],
         scope: RepackScope,
     ) -> bool {
+        // A dropped request's worker leaves its scratch model as it stands.
+        if self.cancelled() {
+            return false;
+        }
+        #[cfg(test)]
+        let examined = postretro_level_format::lightmap_pool::work_counters::read();
         let limit = self.pools[kind].layers;
         let checkpoint = self.journal.len();
         let mut keep = std::mem::take(&mut self.scratch.repack_keep);
         let mut band = std::mem::take(&mut self.scratch.repack_band);
         let mut waiting = std::mem::take(&mut self.scratch.repack_waiting);
         let mut residents = std::mem::take(&mut self.scratch.repack_residents);
-        keep.clear();
-        band.clear();
-        self.collect_waiting(kind, &mut waiting);
-        residents.clear();
-        residents.extend_from_slice(&self.pools[kind].resident);
-        residents.sort_unstable();
-        for &item in &residents {
-            let layer = self.pools[kind].slot(item).expect("resident").layer;
-            if self.is_band(kind.block_of(item)) {
-                band.push((item, layer + 1));
+        // A dropped request's worker stops at its next check, an item at a
+        // time through every walk and sort below, and reads as no fit: the
+        // rollback stops at its own next check and the scratch model, part
+        // changed, is never landed. The frame thread has no cancel; it runs
+        // the same walks and sorts in the same order.
+        let fits = 'repack: {
+            keep.clear();
+            band.clear();
+            if !self.collect_waiting(kind, &mut waiting) {
+                break 'repack false;
+            }
+            residents.clear();
+            for &item in &self.pools[kind].resident {
+                if self.cancelled_before_step() {
+                    break 'repack false;
+                }
+                residents.push(item);
+            }
+            if !self.sort_checked(&mut residents, |item| item) {
+                break 'repack false;
+            }
+            for &item in &residents {
+                if self.cancelled_before_step() {
+                    break 'repack false;
+                }
+                let layer = self.pools[kind].slot(item).expect("resident").layer;
+                if self.is_band(kind.block_of(item)) {
+                    band.push((item, layer + 1));
+                } else {
+                    keep.push(RepackEntry {
+                        item,
+                        bound: layer + 1,
+                        room: false,
+                    });
+                }
+            }
+            let whole_demand: &[u32] = if scope == RepackScope::WholeDemand {
+                &waiting
             } else {
+                &[]
+            };
+            for &item in pending.iter().chain(whole_demand) {
+                if self.cancelled_before_step() {
+                    break 'repack false;
+                }
                 keep.push(RepackEntry {
                     item,
-                    bound: layer + 1,
-                    room: false,
+                    bound: limit,
+                    room: true,
                 });
             }
-        }
-        let in_room = |&item: &u32| RepackEntry {
-            item,
-            bound: limit,
-            room: true,
-        };
-        keep.extend(pending.iter().map(in_room));
-        if scope == RepackScope::WholeDemand {
-            keep.extend(waiting.iter().map(in_room));
-            waiting.clear();
-        }
-        keep.sort_unstable_by_key(|entry| {
-            let order = packing_order_key(entry.item, self.pools[kind].alloc_extent(entry.item));
-            (entry.bound, order)
-        });
-        self.sort_tallest_first(kind, &mut waiting);
-        band.sort_unstable_by_key(|&(item, _)| {
-            let lead = self.target(kind.block_of(item)).map_or(0, |t| t.lead);
-            (lead, item)
-        });
-
-        self.return_all_room(kind);
-        for &item in &residents {
-            self.release_item(kind, item, EvictionReason::Pressure);
-        }
-        let fits = keep.iter().all(|entry| {
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(entry.item);
-            let bound = Some(entry.bound as usize);
-            match pool.allocator.allocate_within(width, height, bound) {
-                Some(slot) if entry.room => {
-                    self.reserve(kind, entry.item, slot);
-                    true
-                }
-                Some(slot) => {
-                    self.place(kind, entry.item, slot);
-                    true
-                }
-                None => false,
+            if scope == RepackScope::WholeDemand {
+                waiting.clear();
             }
-        });
+            let keep_key = |entry: RepackEntry| {
+                let extent = self.pools[kind].alloc_extent(entry.item);
+                (entry.bound, packing_order_key(entry.item, extent))
+            };
+            let band_key = |(item, _): (u32, u32)| {
+                let lead = self.target(kind.block_of(item)).map_or(0, |t| t.lead);
+                (lead, item)
+            };
+            if !self.sort_checked(&mut keep, keep_key)
+                || !self.sort_tallest_first_checked(kind, &mut waiting)
+                || !self.sort_checked(&mut band, band_key)
+                || !self.return_all_room(kind)
+            {
+                break 'repack false;
+            }
+            for &item in &residents {
+                if self.cancelled() {
+                    break 'repack false;
+                }
+                self.release_item(kind, item, EvictionReason::Pressure);
+            }
+            keep.iter().all(|entry| {
+                // A dropped request's worker stops here, an item at a time.
+                if self.cancelled() {
+                    return false;
+                }
+                // The allocator checks the flag before each layer, shelf and
+                // span: a dropped request's item finds no room, so no fit,
+                // and the rollback stops at its first check.
+                let cancel = self.plan_state.cancel.as_deref();
+                let pool = &mut self.pools[kind];
+                let (width, height) = pool.alloc_extent(entry.item);
+                let bound = Some(entry.bound as usize);
+                match pool.allocator.allocate_within(width, height, bound, cancel) {
+                    Some(slot) if entry.room => {
+                        self.reserve(kind, entry.item, slot);
+                        true
+                    }
+                    Some(slot) => {
+                        self.place(kind, entry.item, slot);
+                        true
+                    }
+                    None => false,
+                }
+            })
+        };
         if fits {
             for &item in &waiting {
+                if self.cancelled() {
+                    break;
+                }
+                let cancel = self.plan_state.cancel.as_deref();
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(item);
                 let bound = Some(limit as usize);
-                if let Some(slot) = pool.allocator.allocate_within(width, height, bound) {
+                if let Some(slot) = pool.allocator.allocate_within(width, height, bound, cancel) {
                     self.reserve(kind, item, slot);
                 }
             }
             for &(item, bound) in &band {
+                if self.cancelled() {
+                    break;
+                }
+                let cancel = self.plan_state.cancel.as_deref();
                 let pool = &mut self.pools[kind];
                 let (width, height) = pool.alloc_extent(item);
                 let bound = Some(bound as usize);
-                if let Some(slot) = pool.allocator.allocate_within(width, height, bound) {
+                if let Some(slot) = pool.allocator.allocate_within(width, height, bound, cancel) {
                     self.place(kind, item, slot);
                 }
             }
             for &(item, _) in &band {
+                if self.cancelled() {
+                    break;
+                }
                 self.drop_unseated_band(kind, item);
             }
         } else {
@@ -138,6 +202,12 @@ impl LightmapPoolModel {
         self.scratch.repack_band = band;
         self.scratch.repack_waiting = waiting;
         self.scratch.repack_residents = residents;
+        #[cfg(test)]
+        DOWNWARD_WORK.with(|work| {
+            let [passes, allocator] = work.get();
+            let now = postretro_level_format::lightmap_pool::work_counters::read();
+            work.set([passes + 1, allocator + now - examined]);
+        });
         fits
     }
 
@@ -150,52 +220,87 @@ impl LightmapPoolModel {
     }
 
     /// Turn this drain's moves in `kind`'s pool (resident at the start,
-    /// resident elsewhere now) into the ordered copy list.
-    pub(super) fn schedule_repack_copies(&mut self, kind: PoolKind) {
+    /// resident elsewhere now) into the ordered copy list. On a worker, a
+    /// dropped request stops at its next check, a touched block, move or
+    /// copy at a time, and gets false, the copy list part-written: that
+    /// scratch model is never landed. The frame thread has no cancel and
+    /// always gets true.
+    pub(super) fn schedule_repack_copies(&mut self, kind: PoolKind) -> bool {
         let mut moves = std::mem::take(&mut self.scratch.moves);
         moves.clear();
-        for touched in &self.touched {
-            // A forgotten block resident again was re-placed from a ready
-            // pair, so its upload fills the new slot. Copying its old texels
-            // would be wasted work, and the copy could run upward.
-            if touched.forgotten {
-                continue;
-            }
-            for half in halves_of(kind) {
-                let (_, item) = super::journal::half_at(touched.block, half);
-                let (Some(start), Some(now)) = (touched.start[half], self.pools[kind].slot(item))
-                else {
+        let scheduled = 'schedule: {
+            for touched in &self.touched {
+                if self.cancelled_before_step() {
+                    break 'schedule false;
+                }
+                // A block the reference reset forgot and a pair re-placed:
+                // its upload fills the new slot, and copying its old texels
+                // could run upward.
+                if touched.forgotten() {
                     continue;
-                };
-                let (src, dst) = (placement_of(start), placement_of(now));
-                if src != dst {
-                    debug_assert!(dst.layer <= src.layer, "a downward repack moved a block up");
-                    moves.push(PoolCopy {
-                        src,
-                        dst,
-                        width: now.width,
-                        height: now.height,
-                    });
+                }
+                for half in halves_of(kind) {
+                    let (_, item) = super::journal::half_at(touched.block, half);
+                    let (Some(start), Some(now)) =
+                        (touched.start[half], self.pools[kind].slot(item))
+                    else {
+                        continue;
+                    };
+                    let (src, dst) = (placement_of(start), placement_of(now));
+                    if src != dst {
+                        debug_assert!(dst.layer <= src.layer, "a downward repack moved a block up");
+                        moves.push(PoolCopy {
+                            src,
+                            dst,
+                            width: now.width,
+                            height: now.height,
+                        });
+                    }
                 }
             }
-        }
-        moves.sort_unstable_by_key(|m| (m.dst.layer, m.src.layer, m.dst.y, m.dst.x));
-        let spare = self.pools[kind].spare_layer();
-        let staged = |at: BlockPlacement| BlockPlacement { layer: spare, ..at };
-        let copies = &mut self.plan.pools[kind].copies;
-        for group in moves.chunk_by(|a, b| a.dst.layer == b.dst.layer) {
-            let layer = group[0].dst.layer;
-            let within = || group.iter().filter(move |m| m.src.layer == layer);
-            copies.extend(within().map(|m| PoolCopy {
-                dst: staged(m.dst),
-                ..*m
-            }));
-            copies.extend(group.iter().filter(|m| m.src.layer != layer).copied());
-            copies.extend(within().map(|m| PoolCopy {
-                src: staged(m.dst),
-                ..*m
-            }));
-        }
+            // Unique per move: destinations are disjoint rects, so no two
+            // share a layer and origin. The worker's merge sort and the
+            // frame thread's in-place sort give the one order.
+            let key = |m: PoolCopy| (m.dst.layer, m.src.layer, m.dst.y, m.dst.x);
+            if !self.sort_checked(&mut moves, key) {
+                break 'schedule false;
+            }
+            // A spread growth's copies run in the live generation, before its
+            // layers copy over: they stage through the live spare.
+            let plan = &self.plan.pools[kind];
+            let spare = match plan.growth.or(plan.growth_request) {
+                Some(growth) if self.growth_spread.on => growth.from_layers,
+                _ => self.pools[kind].spare_layer(),
+            };
+            let staged = |at: BlockPlacement| BlockPlacement { layer: spare, ..at };
+            // Per destination layer: stage the moves within it, copy in the
+            // moves from above, then copy the staged moves back.
+            for group in moves.chunk_by(|a, b| a.dst.layer == b.dst.layer) {
+                let layer = group[0].dst.layer;
+                for pass in 0..3 {
+                    for m in group {
+                        if self.cancelled_before_step() {
+                            break 'schedule false;
+                        }
+                        let copy = match (pass, m.src.layer == layer) {
+                            (0, true) => PoolCopy {
+                                dst: staged(m.dst),
+                                ..*m
+                            },
+                            (1, false) => *m,
+                            (2, true) => PoolCopy {
+                                src: staged(m.dst),
+                                ..*m
+                            },
+                            _ => continue,
+                        };
+                        self.plan.pools[kind].copies.push(copy);
+                    }
+                }
+            }
+            true
+        };
         self.scratch.moves = moves;
+        scheduled
     }
 }

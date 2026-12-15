@@ -374,3 +374,36 @@ fn prep_without_audio_completes_when_the_parse_outruns_dispatch() {
         "no audio, no sounds"
     );
 }
+
+// `--lightmap-first-generation` reaches the streamed pool's first generation:
+// the plan the install builds the pool model and its textures from takes the
+// seeded layers in place of the level's own sizing. This level has no mask
+// pool, so the install never builds one for the mask figure.
+#[test]
+fn seeded_first_generation_reaches_the_streamed_pool_plan() {
+    use postretro_level_format::lightmap_pool::PerPool;
+    use postretro_render_cpu::lightmap_pool::StaticPool;
+
+    let level = crate::lightmap_streaming::prl_test_fixture::StreamedLightmapPrl::write();
+    let pool = test_pool();
+    let first_generation = |seeded: PerPool<Option<u32>>| {
+        let mut inputs = inputs_for(level.path(), &no_prm_root());
+        inputs.lightmap_first_generation = seeded;
+        let (_prep, outcome, _progress) = run_prep(&pool, inputs);
+        let prepared = outcome.expect("the streamed-lightmap fixture prepares");
+        let gpu = prepared
+            .gpu
+            .expect("a load that builds no set keeps its GPU products");
+        match gpu.lightmap_family.static_pool {
+            StaticPool::Streaming(plan) => plan.first_generation_layers.lightmap,
+            other => panic!("the fixture streams its pool, planned {other:?}"),
+        }
+    };
+    let own = first_generation(PerPool::default());
+    assert_ne!(own, 7, "the level's own sizing differs from the seed");
+    let seeded = PerPool {
+        lightmap: Some(7),
+        mask: Some(5),
+    };
+    assert_eq!(first_generation(seeded), 7);
+}

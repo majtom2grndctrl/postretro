@@ -103,6 +103,44 @@ fn present_mode_reaches_the_renderer_with_or_without_a_route() {
 }
 
 #[test]
+fn lightmap_first_generation_is_read_at_launch_and_a_bad_value_stops_it() {
+    use postretro_level_format::lightmap_pool::PerPool;
+
+    let seeded = Playback::from_args(
+        &launch(&["--lightmap-first-generation", "2,3", "map.prl"]),
+        Instant::now(),
+    )
+    .unwrap();
+    assert!(seeded.active.is_none(), "it needs no route");
+    assert_eq!(
+        seeded.lightmap_first_generation(),
+        PerPool {
+            lightmap: Some(2),
+            mask: Some(3),
+        }
+    );
+    let unset = Playback::from_args(&launch(&["map.prl"]), Instant::now()).unwrap();
+    assert_eq!(unset.lightmap_first_generation(), PerPool::default());
+
+    let error = Playback::from_args(
+        &launch(&["--lightmap-first-generation", "0,3", "map.prl"]),
+        Instant::now(),
+    )
+    .err()
+    .expect("a zero layer count stops the launch");
+    assert!(error.contains("--lightmap-first-generation"), "{error}");
+}
+
+#[test]
+fn prep_inputs_carry_the_launch_first_generation() {
+    // Every level the session loads plans its pools from the launch's seed.
+    let inputs = include_str!("../level_load/inputs.rs");
+    assert!(
+        inputs.contains("lightmap_first_generation: self.playback.lightmap_first_generation(),")
+    );
+}
+
+#[test]
 fn renderer_builds_its_surface_with_the_launch_present_mode() {
     // The choice goes to renderer creation, never to a toggle after it.
     let main = include_str!("../main.rs");

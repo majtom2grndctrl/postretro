@@ -10,8 +10,9 @@ license.workspace = true
 default = []
 dev-tools = []
 # Exposes the streamed pool model's own layer count for a targeted set, so the
-# level compiler's tests can check its bound against the runtime. Never enabled
-# by production dependencies.
+# level compiler's tests can check its bound against the runtime, and its
+# per-drain repack copy bound, so the renderer's tests can spread a small
+# repack. Never enabled by production dependencies.
 test-support = []
 
 [dependencies]
@@ -27,6 +28,9 @@ postretro-render-data.workspace = true
 postretro-visibility.workspace = true
 
 [dev-dependencies]
+# The shelf allocator's work counters, for the tests that bound a repack's
+# allocator work.
+postretro-level-format = { workspace = true, features = ["gltf-resolve", "work-counters"] }
 postretro-lighting.workspace = true
 proptest.workspace = true
 postretro-test-log-capture.workspace = true

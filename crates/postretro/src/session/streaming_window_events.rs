@@ -320,6 +320,9 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
     evictions: |d: &LightmapStreamingLiveDiagnostics| d.evictions,
     refusals: |d: &LightmapStreamingLiveDiagnostics| d.refusals,
     deferrals: |d: &LightmapStreamingLiveDiagnostics| d.deferrals,
+    holds: |d: &LightmapStreamingLiveDiagnostics| d.holds,
+    hold_deferrals: |d: &LightmapStreamingLiveDiagnostics| d.hold_deferrals,
+    holds_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.holds_past_ceiling,
     failed_installs: |d: &LightmapStreamingLiveDiagnostics| d.failed_installs,
     failed_reads: |d: &LightmapStreamingLiveDiagnostics| d.failed_reads,
     cancelled_reads: |d: &LightmapStreamingLiveDiagnostics| d.cancelled_reads,
@@ -344,6 +347,7 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
         d.miss_buckets.awaiting_renderer_drain
     },
     miss_deferred: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.deferred_by_pool,
+    miss_hold: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.waiting_on_hold,
     miss_refused: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.refused,
     miss_failed: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.failed,
 });
@@ -372,6 +376,9 @@ pub(crate) struct LightmapGauges {
     pub(crate) pools: Option<Vec<PoolGauges>>,
     pub(crate) install_last_ms: f64,
     pub(crate) install_max_ms: f64,
+    /// The longest ended level hold so far, in frames from its request drain
+    /// to the drain that ended it: a repack's last slice or a growth's swap.
+    pub(crate) longest_hold_frames: u32,
 }
 
 impl LightmapGauges {
@@ -391,6 +398,7 @@ impl LightmapGauges {
             pools: pool_gauges(pools),
             install_last_ms: now.last_drain_install_micros as f64 / 1000.0,
             install_max_ms: now.max_drain_install_micros as f64 / 1000.0,
+            longest_hold_frames: now.longest_hold_frames,
         }
     }
 }

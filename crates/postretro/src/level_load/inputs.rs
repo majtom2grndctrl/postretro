@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use postretro_level_format::lightmap_pool::PerPool;
 use postretro_level_loader::ShStreamingMode;
 use postretro_render_cpu::device_limits::DeviceLimits;
 
@@ -47,6 +48,10 @@ pub(crate) struct LevelPrepInputs {
     /// The load's renderer-set builder, begun at dispatch; prep tasks hand
     /// it each GPU-bound product. `None` runs prep only (no renderer).
     pub(crate) upload: Option<super::upload::UploadBuilder>,
+    /// Each streamed lightmap pool's first generation in place of the level's
+    /// own sizing: --lightmap-first-generation, in a dev-tools build.
+    /// None keeps the level's.
+    pub(crate) lightmap_first_generation: PerPool<Option<u32>>,
     /// Test-only failure injection and parse holds.
     #[cfg(test)]
     pub(crate) hooks: super::test_support::PrepTestHooks,
@@ -103,6 +108,10 @@ impl App {
                 )
             },
             upload: None,
+            #[cfg(feature = "dev-tools")]
+            lightmap_first_generation: self.playback.lightmap_first_generation(),
+            #[cfg(not(feature = "dev-tools"))]
+            lightmap_first_generation: PerPool::default(),
             #[cfg(test)]
             hooks: Default::default(),
         })

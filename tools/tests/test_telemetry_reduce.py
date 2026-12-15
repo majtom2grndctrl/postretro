@@ -231,10 +231,29 @@ class SampleSummaryTests(unittest.TestCase):
             "miss_budget": 2,
             "miss_renderer_drain": 0,
             "miss_deferred": 0,
+            "miss_hold": 0,
             "miss_refused": 0,
             "miss_failed": 0,
         })
         self.assertEqual(self.loads[(ENGINE_RUN, 3)]["windows"]["lightmap"]["windows"], 0)
+
+    def test_a_lightmap_window_from_before_the_hold_bucket_reads_it_0(self):
+        # A window written before the hold bucket carries no `miss_hold`.
+        lines = []
+        with SAMPLE.open(encoding="utf-8") as handle:
+            for line in handle:
+                event = json.loads(line)
+                if event["kind"] == "lightmap_streaming_window":
+                    for side in ("delta", "total"):
+                        del event["payload"][side]["miss_hold"]
+                    line = json.dumps(event)
+                lines.append(line)
+        summary = REDUCER.reduce_lines(lines)
+        self.assertEqual(summary["malformed"], 0)
+        loads = {(l["run"], l["generation"]): l for l in summary["loads"]}
+        lightmap = loads[(ENGINE_RUN, 1)]["windows"]["lightmap"]
+        self.assertEqual((lightmap["windows"], lightmap["miss_hold"]), (2, 0))
+        self.assertEqual(lightmap["miss_budget"], 2, "the other buckets fold as before")
 
     def test_cpu_p50_and_max_across_windows(self):
         for cpu in (self.runs[ENGINE_RUN]["cpu"], self.loads[(ENGINE_RUN, 1)]["windows"]["cpu"]):

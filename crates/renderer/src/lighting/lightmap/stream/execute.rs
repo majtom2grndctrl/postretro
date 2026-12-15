@@ -7,7 +7,6 @@ use postretro_level_loader::PreparedLightmapBlock;
 use postretro_render_cpu::lightmap_pool::{BLOCK_TABLE_ENTRY_BYTES, PerPool, PoolKind, RepackKind};
 
 use super::super::pool::block_region_writes;
-use super::textures::PoolTextures;
 use super::{DrainEffects, LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::StagedUploads;
 use crate::render::uploads::MarkSite;
@@ -21,17 +20,19 @@ pub(super) struct Executed {
     install_bytes: u64,
     table_writes: u64,
     copies: PerPool<u64>,
+    layers_copied: PerPool<u64>,
 }
 
 impl LightmapStreamState {
     /// Record the model's current plan in field order, for both pools: each
-    /// pool's growth and repack moves, then the pair uploads after the moves
-    /// (a new block may land where a moved one was), then the table writes,
-    /// all into one encoder, submitted once. A move lands in its pool's new
-    /// generation when that pool grew, and in its live one otherwise; a
-    /// retiring generation is never touched. Uploads and table writes are
-    /// staged copies recorded after the moves, never `Queue::write_*`, which
-    /// would land ahead of this submission's command buffer.
+    /// pool's repack moves in its live generation, then its growth slice's
+    /// live layers into the growing one, then the pair uploads after the
+    /// moves (a new block may land where a moved one was), then the table
+    /// writes, all into one encoder, submitted once. A retiring generation is
+    /// never touched. Uploads and table writes are staged copies recorded
+    /// after the moves, never `Queue::write_*`, which would land ahead of
+    /// this submission's command buffer. A slice that swaps makes the grown
+    /// generation live once the submission is in.
     ///
     /// On an error nothing was submitted; the caller aborts the drain.
     pub(super) fn execute(
@@ -41,9 +42,26 @@ impl LightmapStreamState {
         ready: &[PreparedLightmapBlock],
     ) -> Result<Executed, LightmapResidencyDrainError> {
         let plan = self.model.plan();
-        let pools_idle = PoolKind::ALL
-            .iter()
-            .all(|&kind| plan.pools[kind].growth.is_none() && plan.pools[kind].copies.is_empty());
+        for kind in PoolKind::ALL {
+            debug_assert!(
+                plan.pools[kind].growth.is_none(),
+                "the renderer's model spreads every growth"
+            );
+            // The generation is created on the upload thread after this
+            // drain submits; the device limit is checked before it does.
+            if let Some(growth) = plan.pools[kind].growth_request {
+                let required_layers = growth.to_layers + 1;
+                if required_layers > self.max_array_layers {
+                    return Err(LightmapResidencyDrainError::GpuCapacity {
+                        required_layers,
+                        max_layers: self.max_array_layers,
+                    });
+                }
+            }
+        }
+        let pools_idle = PoolKind::ALL.iter().all(|&kind| {
+            plan.pools[kind].copies.is_empty() && plan.pools[kind].growth_slice.is_none()
+        });
         if pools_idle && plan.uploads.is_empty() && plan.table_writes.is_empty() {
             return Ok(Executed::default());
         }
@@ -53,27 +71,6 @@ impl LightmapStreamState {
             ..Executed::default()
         };
 
-        let mut grown: PerPool<Option<PoolTextures>> = PerPool::default();
-        for kind in PoolKind::ALL {
-            if let Some(growth) = plan.pools[kind].growth {
-                let required_layers = growth.to_layers + 1;
-                if required_layers > self.max_array_layers {
-                    return Err(LightmapResidencyDrainError::GpuCapacity {
-                        required_layers,
-                        max_layers: self.max_array_layers,
-                    });
-                }
-                // Growth runs on a frame with no scope open: the new
-                // generation reads in the stream's family and lifetime.
-                let _claim = postretro_memory::scope_claim(self.table.claim());
-                grown[kind] = Some(PoolTextures::new(
-                    device,
-                    kind,
-                    self.format,
-                    required_layers,
-                ));
-            }
-        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("Streamed Lightmap Drain"),
         });
@@ -81,29 +78,29 @@ impl LightmapStreamState {
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
             let Some(generation) = &self.pools[kind] else {
-                debug_assert!(pool.growth.is_none() && pool.copies.is_empty());
+                debug_assert!(pool.copies.is_empty() && pool.growth_slice.is_none());
                 continue;
             };
-            if let (Some(growth), Some(next)) = (pool.growth, &grown[kind]) {
+            let live_layers = pool
+                .growth_slice
+                .map(|slice| slice.growth)
+                .or(pool.growth_request)
+                .map_or(self.model.live_layers(kind), |growth| growth.from_layers);
+            debug_assert_eq!(generation.live.array_layers(), live_layers + 1);
+            for &copy in &pool.copies {
                 generation
                     .live
-                    .copy_layers_into(&mut encoder, next, growth.from_layers);
+                    .record_block_copy(&mut encoder, self.format, copy);
             }
-            let target = grown[kind].as_ref().unwrap_or(&generation.live);
-            debug_assert_eq!(
-                target.array_layers(),
-                self.model.pool(kind).spare_layer() + 1
-            );
-            for &copy in &pool.copies {
-                target.record_block_copy(&mut encoder, self.format, copy);
+            if let Some(slice) = pool.growth_slice {
+                debug_assert!(plan.uploads.is_empty(), "a held drain uploads nothing");
+                self.growth
+                    .record_slice(kind, slice, &generation.live, &mut encoder);
             }
         }
 
-        let targets = PerPool::from_fn(|kind| {
-            grown[kind]
-                .as_ref()
-                .or(self.pools[kind].as_ref().map(|generation| &generation.live))
-        });
+        let targets =
+            PerPool::from_fn(|kind| self.pools[kind].as_ref().map(|generation| &generation.live));
         let reserve = plan
             .uploads
             .iter()
@@ -170,6 +167,13 @@ impl LightmapStreamState {
             }
         }
         executed.table_writes = plan.table_writes.len() as u64;
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next_execute) {
+            self.keep_upload_scratch(uploads.into_scratch());
+            return Err(LightmapResidencyDrainError::Upload(
+                "failure injected before submission".into(),
+            ));
+        }
 
         let recorded = uploads.record(&mut self.staging, device, &mut encoder);
         queue.close_frame_mark(&mut encoder, MarkSite::LightmapDrain, marked);
@@ -178,7 +182,11 @@ impl LightmapStreamState {
         self.keep_upload_scratch(scratch);
 
         for kind in PoolKind::ALL {
-            if let Some(next) = grown[kind].take() {
+            let Some(slice) = self.model.plan().pools[kind].growth_slice else {
+                continue;
+            };
+            executed.layers_copied[kind] = u64::from(slice.count);
+            if let Some(next) = self.growth.sliced(kind, slice, &mut self.counters) {
                 self.pools[kind]
                     .as_mut()
                     .expect("a pool that grew has a generation")
@@ -214,20 +222,23 @@ impl LightmapStreamState {
         }
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
-            if pool.repack.is_some() {
-                c.repacks[kind] += 1;
-                c.repack_copy_commands[kind] += executed.copies[kind];
-            }
+            // A repack counts once, in the drain that plans it; its copies
+            // count in whichever drain records them, a spread's slices
+            // included.
+            c.repacks[kind] += u64::from(pool.repack.is_some());
+            c.repack_copy_commands[kind] += executed.copies[kind];
             c.compactions[kind] +=
                 u64::from(matches!(pool.repack, Some(RepackKind::Compaction(_))));
             c.compaction_rollbacks[kind] += u64::from(pool.compaction_rolled_back);
+            c.growth_layers_copied[kind] += executed.layers_copied[kind];
+            // The model counts a generation in the drain that asks for it.
+            c.pool_texture_sets[kind] += u32::from(pool.growth_request.is_some());
             if executed.grew[kind] {
                 let generation = self.pools[kind]
                     .as_ref()
                     .expect("a pool that grew has a generation");
                 c.growths[kind] += 1;
-                c.pool_texture_sets[kind] += 1;
-                c.pool_layers[kind] = self.model.pool(kind).layers();
+                c.pool_layers[kind] = self.model.live_layers(kind);
                 c.active_pool_bytes[kind] = generation.live.bytes();
                 c.retiring_pool_bytes[kind] = generation.retiring_bytes();
             }
@@ -244,7 +255,9 @@ impl LightmapStreamState {
     }
 }
 
-fn payload_bytes(payload: &postretro_level_format::lightmap::LightmapBlockPayload) -> usize {
+pub(super) fn payload_bytes(
+    payload: &postretro_level_format::lightmap::LightmapBlockPayload,
+) -> usize {
     payload.irradiance.len()
         + payload.direction.len()
         + payload

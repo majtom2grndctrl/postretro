@@ -488,8 +488,11 @@ class Ids:
 DRAIN_FIELDS = dict(
     lightmap_admitted_items=0, lightmap_admitted_bytes=0, sh_admitted_items=0,
     sh_admitted_bytes=0, cold=False, cold_lightmap=False, cold_sh=False, pool_grew=False,
-    lightmap_pool_grew=False, mask_pool_grew=False, lightmap_late_block_frames=0,
-    sh_late_cluster_frames=0)
+    lightmap_pool_grew=False, mask_pool_grew=False,
+    lightmap_pool_repack="none", lightmap_pool_compaction_failed=False,
+    lightmap_pool_repack_copies=0, lightmap_pool_growth_layers_copied=0, mask_pool_repack="none",
+    mask_pool_compaction_failed=False, mask_pool_repack_copies=0,
+    mask_pool_growth_layers_copied=0, lightmap_late_block_frames=0, sh_late_cluster_frames=0)
 
 
 def row(frame, phase="route", interval_us=16_000, changes=(), gap=False, **drain):

@@ -17,8 +17,9 @@ pub const POOL_POLICY_IDENTITY: &str = concat!(
     "first generation floored at 96 MiB of each pool's layers and capped at all-resident × 5/4"
 );
 
-/// How a growth is sized. `PerDrain` is the sizing demand sizing replaced,
-/// kept so tests can show the deferrals it caused.
+/// How a growth is sized. `PerDrain` sizes a growth to the drain's own
+/// pairs, the rule `Demand` sizing replaced, kept so tests can show the
+/// deferrals it caused.
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum GrowthSizing {
@@ -40,10 +41,18 @@ impl LightmapPoolModel {
     /// what the level needs all-resident and by the device limit, and never
     /// below `needed`: a fragmented pool can need more than the all-resident
     /// layers. `needed` never passes the device limit.
+    ///
+    /// A model whose chains run on the planning worker grows on the frame
+    /// thread only after a jam (a retiring generation, or the device limit,
+    /// cleared with demand unchanged): it takes the size the last chain that
+    /// deferred the pairs returned, never below `needed`, and packs nothing.
     pub(super) fn growth_reserve_layers(&mut self, kind: PoolKind, needed: u32) -> u32 {
         #[cfg(test)]
         if self.growth_sizing == GrowthSizing::PerDrain {
             return needed;
+        }
+        if self.plan_state.off_thread {
+            return self.plan_state.chain_size[kind].map_or(needed, |size| size.max(needed));
         }
         let pool = &self.pools[kind];
         let ceiling = pool.all_resident_layers.min(pool.max_layers);
@@ -55,18 +64,29 @@ impl LightmapPoolModel {
 
     /// Layers a from-scratch shelf pack of every mandatory and visible
     /// target's items in `kind`'s pool fills, in the shared packing order.
+    /// On the planning worker the filter checks the cancel flag before each
+    /// item read, and the pack before each index sorted and item placed; a
+    /// dropped request's count is 0, and nothing reads it.
     pub(super) fn targeted_demand_layers(&mut self, kind: PoolKind) -> u32 {
         let mut demand = std::mem::take(&mut self.scratch.demand);
         demand.clear();
         let pool = &self.pools[kind];
-        demand.extend(
-            pool.items()
-                .iter()
-                .filter(|&&item| self.is_never_refused(kind.block_of(item)))
-                .map(|&item| pool.alloc_extent(item)),
-        );
-        let layers = super::super::place_all_resident(&demand, pool.alignment(), pool.edge())
-            .map_or(0, |pool| pool.layer_count);
+        super::demand_pass::count_demand_work(1, pool.items().len());
+        let mut cancelled = false;
+        for &item in pool.items() {
+            if self.cancelled_before_step() {
+                cancelled = true;
+                break;
+            }
+            if self.is_never_refused(kind.block_of(item)) {
+                demand.push(pool.alloc_extent(item));
+            }
+        }
+        let layers = if cancelled {
+            0
+        } else {
+            self.pack_layers(kind, &demand).unwrap_or(0)
+        };
         self.scratch.demand = demand;
         layers
     }

@@ -216,7 +216,9 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
             )
             .unwrap();
         drain.admit().unwrap();
-        lightmap.finish_drain(&drain, Some(reads.issuer())).unwrap();
+        lightmap
+            .finish_drain(&drain, Some(reads.issuer()), false)
+            .unwrap();
         lightmap.take_drain_batch_for_renderer().unwrap();
         lightmap
             .apply_outcome(LightmapDrainOutcome {
@@ -957,7 +959,7 @@ fn a_rollback_recurring_on_every_drain_declines_the_lightmap_with_one_error() {
 }
 
 // A drain the renderer rolled back returns its pairs to the controller, which
-// reads them again under a target reset; a drain-contract violation is fatal.
+// reads them again and resends its target deltas; a contract violation is fatal.
 #[test]
 fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fatal() {
     let source = TestBlockSource::new(corridor_blocks(64, true));
@@ -1008,14 +1010,14 @@ fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fa
     level
         .prepare_drains(&mut sh, Some(&set), frame(&visible, 6, &cpu))
         .unwrap();
-    let reset = level
+    let next = level
         .lightmap()
         .unwrap()
         .parked_batch()
         .expect("the controller is not wedged");
     assert!(
-        reset.target_reset.is_some(),
-        "the renderer rolled the deltas back"
+        next.target_reset.is_none(),
+        "the renderer rolled the deltas back: they go again, with no reset"
     );
     let mut installed = Vec::new();
     wait_until("the pairs read again", || {

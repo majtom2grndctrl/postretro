@@ -83,8 +83,26 @@ pub struct NotAPlannedUpload;
 /// What one drain asks of one pool. Nothing here reaches the other pool.
 #[derive(Debug, Default)]
 pub struct PoolPlan {
+    /// A growth in this drain: create the generation, copy every live layer
+    /// into it and make it live. Only a model whose growth does not spread
+    /// plans one.
     pub growth: Option<PoolGrowth>,
-    /// The repack that produced `copies`, if any.
+    /// A spread growth asked for: once this drain submits, the caller has the
+    /// generation created and every layer at or past `from_layers` zeroed,
+    /// and offers it back ([`LightmapPoolModel::generation_arrived`]).
+    ///
+    /// [`LightmapPoolModel::generation_arrived`]: super::LightmapPoolModel::generation_arrived
+    pub growth_request: Option<PoolGrowth>,
+    /// This drain's slice of a spread growth's live layers, recorded after
+    /// the drain's repack copies.
+    pub growth_slice: Option<super::GrowthSlice>,
+    /// A from-empty reset dropped the generation asked for, before its swap:
+    /// the caller drops it off the frame thread once this drain submits.
+    pub growth_dropped: bool,
+    /// The repack this drain planned, if any. Its copies are `copies`, or,
+    /// past [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN), their
+    /// first slice, the rest recorded a slice a drain by later drains whose
+    /// `repack` is `None`.
     pub repack: Option<RepackKind>,
     /// A compaction packed the demand but found no copy order through the
     /// spare: no copies, the layout stands, and the drain falls back to the
@@ -107,6 +125,9 @@ pub struct PoolPlan {
 impl PoolPlan {
     fn clear(&mut self) {
         self.growth = None;
+        self.growth_request = None;
+        self.growth_slice = None;
+        self.growth_dropped = false;
         self.repack = None;
         self.compaction_rolled_back = false;
         self.copies.clear();
@@ -130,9 +151,12 @@ impl PoolPlan {
 ///
 /// 1. each pool's `growth`: allocate the new generation and copy the live
 ///    layers.
-/// 2. each pool's `copies`: the repack's moves, in order (never within one
-///    layer). A compaction's order depends on running exactly as listed: a
-///    later copy may overwrite an earlier one's source.
+/// 2. each pool's `copies`: the repack's moves, or this drain's slice of a
+///    spread repack's, in order (never within one layer). A repack's order
+///    depends on running exactly as listed: a later copy may overwrite an
+///    earlier one's source. Then each pool's `growth_slice`: live layers
+///    into its growing generation, which goes live after the submission
+///    when the slice swaps.
 /// 3. `uploads`: each pair's texels, recorded in the same encoder after the
 ///    copies, since a new block may land where a moved one used to be.
 /// 4. `table_writes`: only changed entries, one per block whatever moved. A
@@ -141,7 +165,8 @@ impl PoolPlan {
 ///
 /// The outcome lists map onto `LightmapDrainOutcome`: `installed`, `refused`,
 /// `deferred` (payloads owned back), `evicted`, and each pool's `room_reserved`
-/// and `room_returned`.
+/// and `room_returned`. After the submission the caller sends each
+/// `growth_request` and drops each `growth_dropped` generation.
 #[derive(Debug, Default)]
 pub struct DrainPlan {
     pub pools: PerPool<PoolPlan>,
@@ -153,9 +178,11 @@ pub struct DrainPlan {
     /// Band pairs with no room clear of reserved room, turned away whole, and
     /// pairs no longer targeted.
     pub refused: Vec<LightmapRefusal>,
-    /// Mandatory or visible pairs that needed growth of a pool whose generation
-    /// was still retiring, or a layer past the device limit: a counted miss,
-    /// deferred whole. Transient while retiring, and only once demand or pool
+    /// Pairs deferred whole, a counted miss: any pair while a repack spreads
+    /// across drains, from the drain that plans it to the one that records its
+    /// last slice; otherwise mandatory or visible pairs that needed growth of
+    /// a pool whose generation was still retiring, or a layer past the device
+    /// limit. Transient while retiring, and only once demand or pool
     /// fragmentation outgrew the last growth's reserve (a second growth in one
     /// drain lands exactly at need, and the all-resident clamp can remove
     /// headroom); at the device limit it lasts while that pair stays wanted and
@@ -168,11 +195,12 @@ pub struct DrainPlan {
 }
 
 impl DrainPlan {
-    /// Whether this drain asks the GPU layer for a new pool texture.
+    /// Whether this drain asks the GPU layer for a new pool texture, now or
+    /// on its upload thread.
     pub fn allocates_texture(&self) -> bool {
-        PoolKind::ALL
-            .iter()
-            .any(|&kind| self.pools[kind].growth.is_some())
+        PoolKind::ALL.iter().any(|&kind| {
+            self.pools[kind].growth.is_some() || self.pools[kind].growth_request.is_some()
+        })
     }
 
     /// Whether `kind` ran a repack this drain.
@@ -183,12 +211,13 @@ impl DrainPlan {
         }
     }
 
-    /// Whether `kind` grew this drain.
+    /// Whether `kind`'s grown generation went live this drain: a growth in
+    /// one drain, or a spread growth's swap.
     pub fn grew(&self) -> PerPool<bool> {
-        PerPool {
-            lightmap: self.pools.lightmap.growth.is_some(),
-            mask: self.pools.mask.growth.is_some(),
-        }
+        PerPool::from_fn(|kind| {
+            let pool = &self.pools[kind];
+            pool.growth.is_some() || pool.growth_slice.is_some_and(|slice| slice.swap)
+        })
     }
 
     pub(super) fn clear(&mut self) {

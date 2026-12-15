@@ -75,6 +75,7 @@ where
     // including in headless simulation.
     {
         let mut registry = registry.borrow_mut();
+        super::npc_equipment::apply_requests(&mut registry, descriptors);
         crate::impact_effects::tick_deferred_effects(&mut registry, tick_dt);
     }
 

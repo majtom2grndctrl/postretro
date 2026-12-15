@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{EntityId, EntityRegistry, RegistryError};
 
+mod requests;
 mod switching;
+pub use requests::{NpcEquipmentRequest, NpcEquipmentRequestKind};
 pub use switching::{
     NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation, NpcWieldSource,
 };
@@ -67,6 +69,7 @@ pub(super) struct NpcEquipmentTable {
     entries: HashMap<EntityId, NpcCarriedEquipment>,
     warned_keys: HashSet<(EntityId, String, String, bool)>,
     mount_changes: Vec<EntityId>,
+    requests: Vec<NpcEquipmentRequest>,
 }
 impl NpcEquipmentTable {
     pub(super) fn remove(&mut self, id: EntityId) {
@@ -77,6 +80,7 @@ impl NpcEquipmentTable {
         self.entries.clear();
         self.warned_keys.clear();
         self.mount_changes.clear();
+        self.requests.clear();
     }
 }
 

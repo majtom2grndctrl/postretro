@@ -48,6 +48,7 @@ pub use postretro_stage_timing::TimingGate;
 mod descriptor_health;
 pub mod frame_timing;
 mod mesh_bindings;
+mod npc_equipment;
 pub mod player_life;
 mod respawn;
 mod tick_start;

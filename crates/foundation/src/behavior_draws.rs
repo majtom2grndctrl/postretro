@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::data_descriptors::BehaviorGraphEnvelope;
 
+mod equipment;
+pub use equipment::equipment_draw_index;
+
 /// SplitMix64's golden-ratio increment.
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -42,10 +45,12 @@ pub enum BehaviorDrawStream {
     /// pose-mate's included. Its own stream, never the roll's: guards must
     /// not be able to predict a release from the roll they read.
     HoldRelease = 1,
+    /// One spawn selection, independent of activity/hold entry counters.
+    Equipment = 2,
 }
 
 /// How many [`BehaviorDrawStream`]s one seed carries.
-pub const BEHAVIOR_DRAW_STREAMS: usize = 2;
+pub const BEHAVIOR_DRAW_STREAMS: usize = 3;
 
 /// A brain's draw state: its per-instance seed and one draw counter per
 /// stream. Host-only simulation state; it never crosses the wire, and clients
@@ -58,8 +63,21 @@ pub struct BehaviorDraws {
     #[serde(default)]
     pub seed: u64,
     /// Draws taken so far, indexed by [`BehaviorDrawStream`].
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_counters")]
     pub counters: [u64; BEHAVIOR_DRAW_STREAMS],
+}
+
+// A newly added stream starts at zero when loading older host brain state.
+fn deserialize_counters<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[u64; BEHAVIOR_DRAW_STREAMS], D::Error> {
+    let stored = Vec::<u64>::deserialize(deserializer)?;
+    if stored.len() > BEHAVIOR_DRAW_STREAMS {
+        return Err(serde::de::Error::custom("too many behavior draw streams"));
+    }
+    let mut counters = [0; BEHAVIOR_DRAW_STREAMS];
+    counters[..stored.len()].copy_from_slice(&stored);
+    Ok(counters)
 }
 
 impl BehaviorDraws {

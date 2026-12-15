@@ -1,0 +1,31 @@
+
+full slice drains (256 copies, no uploads): 313 drains
+  total         median   1526.4 us  p99   2456.3  max   3025.5
+  pre           median      1.5 us  p99      3.7  max      4.8
+  model         median    171.2 us  p99    630.3  max    768.1
+  copies        median     81.8 us  p99    342.2  max    984.7
+  uploads       median      0.3 us  p99      0.6  max     17.7
+  table         median     14.4 us  p99     29.1  max     45.0
+  record        median     20.6 us  p99     44.3  max   1472.1
+  finish        median   1118.7 us  p99   1471.0  max   1529.5
+  submit        median     66.3 us  p99    169.7  max    191.4
+  regions       median      512  max      512
+  table_writes  median      256  max      494
+  upload_pairs  median        0  max        0
+  pool_copies   median      256  max      256
+  per copy (median): total 5.96 us, model 0.67, copies 0.32 (0.16 per region), table 0.06, record 0.08, finish 4.37, submit 0.26
+
+install-only drains: 1726 drains
+  total         median    254.3 us  p99    819.2  max   6493.6
+  pre           median      2.7 us  p99      5.4  max     20.7
+  model         median     29.5 us  p99    338.1  max   1711.6
+  copies        median      2.0 us  p99      3.4  max     19.3
+  uploads       median     26.6 us  p99    159.5  max   1765.0
+  table         median      1.3 us  p99      3.9  max     72.2
+  record        median     18.9 us  p99    113.2  max   5915.7
+  finish        median    105.1 us  p99    243.6  max    421.9
+  submit        median     59.1 us  p99    149.9  max    402.8
+  regions       median        0  max        0
+  table_writes  median       15  max       62
+  upload_pairs  median       15  max       32
+  pool_copies   median        0  max        0

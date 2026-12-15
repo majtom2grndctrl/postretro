@@ -1,0 +1,14 @@
+== ceil-far-point 8744 rows d60f2babf complete
+ worst lightmap_drain 3.60 ms; worst lm+sh 3.62 ms at f8618; lm>3ms: 1; lm+sh>4ms: 0
+  f8618 3.60 ms cold install copies 0 admitted 0/0B uncharged 699696 held False
+ slice drains n 149 median 1.50 p99 2.45 max 2.94; full 256-copy n 129 median 1.52 p99 2.45 max 2.94
+ holds 21 longest 10 frames; repacks compaction 10 downward 10; late block-frames 213; growth rows [145]
+ interval median 4.58 p99 16.43 max 33.1
+== ceil-smoothed 12335 rows d60f2babf complete
+ worst lightmap_drain 6.44 ms; worst lm+sh 6.45 ms at f7285; lm>3ms: 3; lm+sh>4ms: 1
+  f6266 3.30 ms slice copies 256 admitted 0/0B uncharged 0 held True
+  f7285 6.44 ms cold install copies 0 admitted 13/235488B uncharged 1528960 held False
+  f9670 3.27 ms slice copies 256 admitted 0/0B uncharged 0 held True
+ slice drains n 212 median 1.52 p99 2.87 max 3.30; full 256-copy n 184 median 1.54 p99 3.27 max 3.30
+ holds 29 longest 10 frames; repacks compaction 10 downward 18; late block-frames 12; growth rows [182]
+ interval median 4.71 p99 16.48 max 30.8

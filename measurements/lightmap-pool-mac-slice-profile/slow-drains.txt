@@ -1,0 +1,10 @@
+== prof-far-point: drains over 2.5 ms (lm_prof, ns)
+total=3597106 pre=4050 model=37774 copies=1225 uploads=212353 table=4319 record=2846464 finish=245840 submit=242977 regions=0 table_writes=32 upload_pairs=32 pool_copies=0
+total=6493612 pre=3868 model=28381 copies=1264 uploads=257336 table=1759 record=5915690 finish=202856 submit=80332 regions=0 table_writes=32 upload_pairs=32 pool_copies=0
+total=2706970 pre=2740 model=303102 copies=973704 uploads=470 table=14468 record=13033 finish=1284697 submit=112265 regions=512 table_writes=256 upload_pairs=0 pool_copies=256
+total=3025492 pre=1224 model=158151 copies=96427 uploads=217 table=12147 record=1472079 finish=1167051 submit=116634 regions=512 table_writes=256 upload_pairs=0 pool_copies=256
+== prof-smoothed: drains over 2.5 ms (lm_prof, ns)
+total=3539717 pre=3883 model=48059 copies=1274 uploads=562045 table=5045 record=2499034 finish=211562 submit=207060 regions=0 table_writes=32 upload_pairs=32 pool_copies=0
+total=6286775 pre=3908 model=29039 copies=1563 uploads=382862 table=2055 record=5606539 finish=184925 submit=73810 regions=0 table_writes=32 upload_pairs=32 pool_copies=0
+total=2867024 pre=1206 model=157692 copies=106106 uploads=187 table=11616 record=1404534 finish=1108260 submit=75839 regions=512 table_writes=256 upload_pairs=0 pool_copies=256
+total=6471632 pre=2991 model=82400 copies=1969 uploads=223609 table=1388 record=5721718 finish=126411 submit=308588 regions=0 table_writes=19 upload_pairs=19 pool_copies=0

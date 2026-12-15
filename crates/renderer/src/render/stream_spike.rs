@@ -2,13 +2,16 @@
 // so a playback run shows whether wgpu's own locks hold the frame thread.
 // See: context/plans/in-progress/streaming-frame-bounds--sh-pool/plan.md (Task 1)
 //
-// `POSTRETRO_SH_STREAM_SPIKE=<mib>,<copies>,<gap_frames>[,pool]`. The thread builds one batch
+// `POSTRETRO_SH_STREAM_SPIKE=<mib>,<copies>,<gap_frames>[,pool|cpu]`. The thread builds one batch
 // of `<mib>` MiB in `<copies>` writes, half buffer copies and half texture copies, through the
 // production `StagedUploads` and `StagingPool` (acquire, copy into staging, record, finish).
 // The frame thread submits it at its next SH drain through `UploadQueue::submit`, waits
 // `<gap_frames>` frames, then asks for the next. `pool` aims the texture half at the level's
 // streamed SH total atlas, which compose writes and the frame samples, instead of a scratch
-// texture, so the build and the frame contend for one resource.
+// texture, so the build and the frame contend for one resource. `cpu` keeps the build's CPU
+// work (the `StagedUploads` writes and one copy of the batch's bytes into a stand-in for the
+// staging buffer) and makes no wgpu call: if the frame-thread shift remains, it is CPU or
+// memory-bandwidth contention, not wgpu's locks.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -32,6 +35,7 @@ struct Config {
     copies: u32,
     gap_frames: u32,
     pool_target: bool,
+    cpu_only: bool,
 }
 
 impl Config {
@@ -41,13 +45,16 @@ impl Config {
         let mib: u64 = parts.next()?.parse().ok()?;
         let copies: u32 = parts.next()?.parse().ok()?;
         let gap_frames: u32 = parts.next()?.parse().ok()?;
-        let pool_target = parts.next() == Some("pool");
+        let mode = parts.next();
+        let pool_target = mode == Some("pool");
+        let cpu_only = mode == Some("cpu");
         let copies = copies.max(2) & !1;
         let config = Self {
             bytes: mib * 1024 * 1024,
             copies,
             gap_frames,
             pool_target,
+            cpu_only,
         };
         // Each texture write is one 32-texel-wide Rgba16Float region of whole rows.
         if config.chunk() % u64::from(ROW_BYTES) != 0 {
@@ -105,8 +112,8 @@ impl Busy {
 }
 
 struct Built {
-    commands: wgpu::CommandBuffer,
-    staging: GpuBuffer,
+    /// `None` in `cpu` mode, which records nothing.
+    gpu: Option<(wgpu::CommandBuffer, GpuBuffer)>,
 }
 
 struct Spike {
@@ -155,13 +162,15 @@ pub(crate) fn drain(device: &GpuDevice, queue: &UploadQueue, total_atlas: Option
         };
         match spike.built.try_recv() {
             Ok(built) => {
-                queue.submit(std::iter::once(built.commands));
                 spike.submitted += 1;
                 spike.out = false;
                 spike.gap_left = spike.config.gap_frames;
-                // The thread recycles it before its next acquire: `recycle` maps it again
-                // once this submission completes.
-                let _ = spike.go.send(Some(built.staging));
+                if let Some((commands, staging)) = built.gpu {
+                    queue.submit(std::iter::once(commands));
+                    // The thread recycles it before its next acquire: `recycle` maps it again
+                    // once this submission completes.
+                    let _ = spike.go.send(Some(staging));
+                }
                 return;
             }
             Err(TryRecvError::Disconnected) => {
@@ -210,6 +219,8 @@ fn start(device: &GpuDevice, config: Config, total_atlas: Option<wgpu::Texture>)
         config.gap_frames,
         if config.pool_target {
             "SH total atlas"
+        } else if config.cpu_only {
+            "none (cpu only, no wgpu calls)"
         } else {
             "scratch"
         },
@@ -273,6 +284,8 @@ fn run(
     let data = vec![0x3cu8; chunk as usize];
     let mut pool = StagingPool::default();
     let mut scratch = Vec::new();
+    // `cpu` mode's stand-in for the mapped staging buffer.
+    let mut staging_stand_in: Vec<u8> = Vec::new();
     while let Ok(message) = go.recv() {
         if let Some(staging) = message {
             pool.recycle(staging);
@@ -304,17 +317,26 @@ fn run(
                 )
                 .expect("spike texture write fits its texture");
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Stream Spike Batch"),
-        });
-        let staging = uploads
-            .record_reusing(&mut pool, &device, &mut encoder)
-            .expect("a nonempty spike batch records a staging buffer");
-        let commands = encoder.finish();
-        scratch = uploads.into_scratch();
+        let gpu = if config.cpu_only {
+            scratch = uploads.into_scratch();
+            staging_stand_in.clear();
+            staging_stand_in.extend_from_slice(&scratch);
+            std::hint::black_box(&staging_stand_in);
+            None
+        } else {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Stream Spike Batch"),
+            });
+            let staging = uploads
+                .record_reusing(&mut pool, &device, &mut encoder)
+                .expect("a nonempty spike batch records a staging buffer");
+            let commands = encoder.finish();
+            scratch = uploads.into_scratch();
+            Some((commands, staging))
+        };
         let spent = busy.stop();
         log::debug!(target: "sh_stream_spike", "build {} ms", spent as f64 / 1e6);
-        if built.send(Built { commands, staging }).is_err() {
+        if built.send(Built { gpu }).is_err() {
             break;
         }
     }

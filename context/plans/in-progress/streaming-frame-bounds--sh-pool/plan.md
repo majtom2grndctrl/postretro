@@ -8,6 +8,7 @@ Every source symbol that Decisions and Path cite was re-read at c7811675b. Betwe
 
 ## Owner rulings
 - **Approval (2026-12-15).** Plan approved as proposed. Builds run in the main checkout on its warm `target/`; the parked E26 branch moves aside and resumes in its own worktree. The executor runs the Mac measurements on this machine; the GTX 1660 Super runs go through the Windows agent. Task 1 runs its Mac half now; the build then pauses until the owner brings the Windows machine back online.
+- **Task 1 follow-up (2026-12-15).** The 1660's small outside-drain shift during builds does not decide the fallback yet. Rerun the spike on the adjacent game project's showcase map (a renderer load the stress warrens under-represent), Mac and 1660, with a `cpu` mode that does the build's CPU work and no wgpu call, plus that mode on the stress warren on the 1660. The showcase map also joins the stress warren as a measurement map for Tasks 3, 7 and 14. The repo names it only as the adjacent game project's showcase map and holds no path into that project. A burst case (a quiet stretch, then a sudden teleport) is chosen at Task 3.
 
 ## Corrections
 - "`apply_targets` calls `clear_session` … (`lifecycle.rs`)" → both are renderer-side, in `crates/renderer/src/render/sh_streaming/lifecycle.rs` (`apply_targets` :152, `clear_session` :244), not the controller's `sh_streaming/lifecycle.rs`. A generation that differs from the current one counts as new, the first included (`plan_target_transition` :176). No plan change.

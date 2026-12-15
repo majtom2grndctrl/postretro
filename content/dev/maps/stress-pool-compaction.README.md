@@ -59,8 +59,8 @@ POSTRETRO_CPU_TIMING=1 cargo run -p xtask -- run --features dev-tools -- \
 `--lightmap-first-generation 2,2` starts the pool at 2 layers. The first
 route frames grow it once, to 4 layers, sized from the demand targeted then,
 and it keeps that size for the level. At 4 layers, holding 1,100 to 1,450
-blocks, the pool compacts: 9 times on the far-point route and 13 times on
-the smoothed route.
+blocks, the pool compacts about ten times on each route. Where a hold lands
+shifts the sequence, so the count varies a little from run to run.
 
 ```bash
 POSTRETRO_CPU_TIMING=1 cargo run -p xtask -- run --features dev-tools -- \

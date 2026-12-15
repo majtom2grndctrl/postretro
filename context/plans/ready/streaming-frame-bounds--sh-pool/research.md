@@ -170,7 +170,7 @@ The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 an
 | P27 | Row-heavy cohort | 64, then 256 clusters naming sparse rows and few or no probe words | Per-drain cleared rows and staged bytes under the limit; the cohort spans drains |
 | P28 | Optional install, carried room | An optional install fits only in a carried departure's room | Evicts that departure within the departures' share of the limit and is placed; never refused or suppressed for it; if the share is spent or the room held, waits with the controller (P47) |
 | P29 | Victim walk at the limit | Mandatory install on a fragmented pool, or one only growth can place | Evictions per drain stop at the limit; continues next drain as a miss; the room freed stays held for it; grows only once the victim list is spent |
-| P30 | Limit edges | Evictions waiting; one cluster larger than the limit; growth sizing | Outside sizing at least one eviction per drain, departure or victim; a cluster over the limit leaves alone; per-drain work under the limit plus one cluster's; while the stream thread sizes nothing evicts; an install parked behind a retirement evicts no victim |
+| P30 | Limit edges | Evictions waiting; one cluster larger than the limit; growth sizing | Outside sizing each drain makes progress on at least one eviction, departure or victim; per-drain work under the limit plus one record's; while the stream thread sizes nothing evicts; an install parked behind a retirement evicts no victim |
 | P32 | Promotion inside a bridged gap | A word promoted while an eviction batch is out, unnamed by it but inside one of its bridged spans | Promoted value survives; mirror matches the GPU |
 | P33 | Batch out when growth starts | An eviction batch writing a family is out when that family starts to grow | Its writes reach the new generation; after the swap no cleared row holds its old pair |
 | P34 | Growth slices | Pools of N and 4N; a node whose slots straddle a layer; a node or row over the per-drain bound | Per-drain copied slots and row bytes under a fixed bound, swap drain included; the frame thread records none; a record copies whole in one slice, an oversized one alone; no slice ends inside a record |
@@ -179,7 +179,7 @@ The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 an
 | P37 | Reset mid-clear | A second generation reset before the first clear finishes | The first clear's remaining batches dropped; the newest generation's first install follows its own clear |
 | P38 | Growth sizing | A growth requested on a pool of N and 4N | Sized on the stream thread against the held pool; no drain walks the mandatory set or places its union; size equals today's |
 | P39 | Waiting mandatory install across drains | A mandatory install stops at the limit and waits; the next drain the controller has no new mandatory payload ready | The waiting cluster keeps `mandatory_work_ready` true: that drain names the mandatory set and the victim list, the walk resumes, and the install is placed once the room is made |
-| P40 | Oversized victim | No departures waiting; a mandatory install whose next victim releases more than the limit | Evicted alone in one drain; the walk never stalls on it; per-drain work under the limit plus one cluster's |
+| P40 | Oversized victim | No departures waiting; a mandatory install whose next victim releases more than the limit | The victim leaves across drains; the walk never stalls on it; per-drain work under the limit plus one record's |
 | P41 | Departure of this drain as a victim | A departure requested in the same drain as an optional install, and as a mandatory install, that fit only in its room | Each install takes it ahead of any target in that drain; the optional install is not refused or suppressed |
 | P42 | Shared cohort | 64, then 256 clusters whose words and rows another resident still holds | Per-drain patches walked under the limit; the cohort spans drains |
 | P43 | Departures and victims interleaved | One drain evicts departures and, in victim rounds, interleaved clusters | Each changed word staged once per mirror across the drain's requests |
@@ -215,7 +215,7 @@ The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 an
 | P77 | First slice into a dense layer | A slice copies records into a layer of the new dense generation | That layer's zeroing landed before the generation arrived; no slice copies into an uninitialized layer, so no drain submits wgpu's whole-layer clear |
 | P78 | Per-update state walk | Cluster counts N and 4N; a cohort spanning drains; a wait across a growth's spread | The controller's per-update state walk costs work per update bounded by what changed since the last |
 | P79 | Install phases | A cluster is placed in drain D; its batch lands in slices over later drains | D submits none of its writes; the cluster is installed in the drain that submits the last of its batch; until then no compose plan names its nodes, rows or words and no probe samples them |
-| P80 | Refusal at placement | A malformed payload, a device limit, the whole-map cap, a pool shortfall | Each is returned by the drain that would have placed the cluster; nothing reaches the stream; mirrors and references as before; no placed install fails |
+| P80 | Refusal before placement completes | A malformed payload, a device limit, the whole-map cap, a pool shortfall, found in the first drain of a placement or a later one | Returned before placement completes; nothing reaches the stream; mirrors and references as before; no placed install fails |
 | P81 | Placed cluster leaves the targets | A cluster is de-targeted while its batch is out; then unload, a level change or a generation reset with one out | It lands, is installed and departs by eviction under the limit, references counted once; only the session's end drops a placed install |
 | P82 | Shared storage behind an unlanded install | Cluster B shares a node, word or row first written by cluster A, whose batch is out | B is installed no earlier than A, and sampleable no earlier than the compose that covers the shared storage |
 | P83 | Promotion lands | A cluster's compose epochs pass in drain D | Its promotion is requested in D or later and it is sampleable in the drain that submits that batch, no earlier than one drain after the compose pass that covered its install |
@@ -223,9 +223,10 @@ The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 an
 | P85 | In-hand cap | Placed and unlanded bytes at the cap with ready clusters, mandatory and optional; the stream empty and a cluster over the cap; the stream below the cap | At the cap no SH item is offered: clusters wait with the controller, uncharged, none refused, suppressed or dropped, offered in today's order when room returns; the oversized cluster is offered alone; below the cap admission matches today's |
 | P86 | Stream memory | Builds held back by handshake at N and 4N cluster bytes; then released | A placed cluster holds its permit and ready-byte charge until its last slice lands; payload and staging bytes in the stream stay under a bound fixed in the test, read from the memory ledger, and return to the starting figure once every batch has landed and its staging is recycled |
 | P87 | Build failure | A build fails, or the stream thread is gone | A fatal drain error in the next drain; nothing lands after it |
-| P88 | Promotion limit | 8, then 32 clusters whose compose epochs pass together | Promoted probe words per drain under a fixed bound; the first promotion never stopped; the rest promote in later drains, in the compose bucket meanwhile |
+| P88 | Placement and promotion limits | 8, then 32 clusters; one cluster of four times the bound; a sizing hold or a session end with a placement open | Placed nodes, patches and row headers and promoted words per drain under a fixed bound plus one record; the large cluster places and promotes across drains; one placement open at a time, read by nothing; the hold pauses it, its cluster leaving the targets undoes it, and session end drops it whole; part-promoted counts in compose until its last word lands |
 | P89 | Mover-driven writes | A mover rewrites a tile reference with a batch out, and with none | The texel is written in that frame's own upload on the frame thread; P12 holds the order |
 | P91 | Settling | Settling drains with a cohort, large installs and promotions; then the first drain of a frame that draws a world | No per-drain limit and no landing bound while settling; order and the in-hand cap hold; limits and bound apply from that first drain |
+| P92 | Eviction inside a cluster | A cluster of four times the eviction limit, as a departure and as a victim; re-targeted part-way | Leaves across drains, confirmed in the last; re-targeted, it finishes leaving and is read and placed again, references once; a part-evicted victim's freed room counts toward the asking install |
 | P90 | Phase fields | A fixture playback record | Each row's SH phases and the stream thread's build time are read by the reducer; a reducer unittest checks them |
 
 ## 6. Commitments touched
@@ -279,6 +280,8 @@ The far-point run was made twice and agrees: p99 4.97 and 5.07 ms, worst 72.2 an
 35. **Cancel a placed install whose cluster leaves the targets.** Saves its build. Not taken: a later install may already count on storage the cancelled one was to write first.
 36. **Split or cap cluster size in the compiler.** Not needed for frames once no frame-thread step grows with bytes. A large cluster's landing time is measured against the wait ceiling.
 
+37. **Let one cluster pass its limit alone**, the earlier "limit plus one cluster's". Not taken: release bookkeeping measured about 0.09 ms per 1,000 words (§1.1), so one cluster of 20,000 words passes SH's 1 ms share by itself, and hallway clusters reach 17–19 MiB. Capping records per cluster in the compiler would change the format and bind authors; a wait for the owner would leave the builder nothing to do. Placement, promotion and eviction resume inside a cluster instead.
+
 ## 8. Thread placement
 
 Rule: nothing whose cost grows with the level, the pool, a cohort or a byte count runs on the frame thread. What stays there is counted in records under a per-drain limit, or is a submit.
@@ -287,7 +290,7 @@ Rule: nothing whose cost grows with the level, the pool, a cohort or a byte coun
 |---|---|---|---|
 | Target apply, hand-off validation | Frame | Frame | Per changed target; the controller's walks are bounded by P51 |
 | Admission, the in-hand cap | Frame (controller) | Frame (controller) | Per offered item |
-| Refusal checks, placement: references, slot and row allocation, journal | Frame | Frame, metered by the admission budget | Counted in nodes, probe patches and row headers; reads those records, no tile body |
+| Refusal checks, placement: references, slot and row allocation, journal | Frame | Frame, under the placement limit, resumable inside a cluster | Counted in nodes, probe patches and row headers; reads those records, no tile body |
 | Sparse-row parse, tile pack, byte vector | Frame | Stream thread | Passes over every payload byte |
 | Staging acquisition, creation and reuse | Frame | Stream thread | Creation grows with the buffer: about 1.4 ms a MiB on Metal (§9) |
 | Copy into staging | Frame | Stream thread | Passes over every staged byte |
@@ -297,7 +300,7 @@ Rule: nothing whose cost grows with the level, the pool, a cohort or a byte coun
 | Promotion: word compare and mirror | Frame | Frame, under the promotion limit | Counted in probe words |
 | Eviction, promotion and install confirmation to the controller | Frame | Frame | Eviction at its request; install and promotion when their batches land |
 | Promotion and eviction span packing | Frame, per cluster | Stream thread, from values the request carries | Grows with changed words and the gap bridged |
-| Eviction walks: patches, references, rows, ranges | Frame, unbounded | Frame, under the eviction limit | Counted in words, rows and patches |
+| Eviction walks: patches, references, rows, ranges | Frame, unbounded | Frame, under the eviction limit, resumable inside a cluster | Counted in words, rows and patches |
 | Victim walk and its `place` calls | Frame, until placed | Frame, under the eviction limit and P21 | Counted per victim and per demanded node |
 | Session clear, first generation | Frame, first drain | Upload thread, at load: the pool is created clean | Grows with the level |
 | Replacement clear | Frame, one drain | Requests under the per-drain limits; built on the stream thread | Grows with the level |
@@ -322,3 +325,24 @@ Branch `streaming-frame-bounds--lightmap-pool` (6bbcdeaf2), `plan.md`, and its M
 - **`finish`:** 1,119 µs of a 1,526 µs median 256-copy slice drain on the Mac (73%, 4.4 µs a copy); 850 of 1,284 µs on the 1660.
 - **Staging warm-up** (27d1192f2, four 4 MiB buffers at level install): the Mac's worst `lightmap_drain` went from 3.60 / 6.44 ms to 2.47 / 2.33 ms, far-point / smoothed.
 - **Plumbing this brief uses:** the upload thread's in-play lane (`UploadThread::submit_in_play`), the growth lane that creates, zeroes and drops a generation (`lightmap/stream/growth.rs`, `GrowthLane`), and the worst-frame report (`tools/playback_trace_reduce.py`, `stages` mode). `lm_prof` phase timers live on `streaming-frame-bounds--lightmap-pool--slice-profile`.
+
+## 10. Owner questions settled by the brief's purpose
+
+Test applied: PostRetro is a modder-friendly, agent-enabled retro FPS engine, and this brief exists so streaming never causes a visible stutter on a level an author builds.
+
+| Question | Answer |
+|---|---|
+| Does offload still wait on measurement ("optimize, measure, then offload")? | No. A stutter the engine can predict is designed out; measurement sizes limits only. |
+| May an install take room whose zeroing has not landed? | Yes. One order makes it safe, and a wait there is lateness with no purpose. |
+| Do batches land during a sizing hold? | Yes. Holding them freezes promotion, which the owner already refused to freeze (option 21). |
+| Does "the worker makes no wgpu call" survive? | As two gates: requests are plain data, and the stream thread never submits. The renderer still owns every wgpu call. |
+| Is Settling exempt for SH as for lightmap? | Yes. No world frame is drawn, so nothing can stutter. |
+| Are large installs still a non-goal? | No. They are the measured worst frames on an authored level. |
+| Stream thread, or the upload thread's in-play lane? | Its own thread. The lane waits out a second level's build, which is when a seam streams most. |
+| May one large cluster pass a per-drain limit alone? | No. An author's cluster size must not set the worst frame; all three limits resume inside a cluster (option 37). |
+| Is SH's 1 ms share right? | No answer needed before the build: it is a measured ceiling, and a frame over it stops for the owner. |
+
+Two stay with the owner, and the brief builds under the recommendation in each.
+
+- **Install landing slices held to R2.** Recommended: whole records per slice, pointers last. The purpose test does not answer a patent question; the rule is the stricter reading, but whether landing an install over several frames opens new surface is for the owner and counsel.
+- **Lateness against today's build.** Every cluster lands at least a drain later than today, so the playtest clause "none where today's build draws lit" can fail by design. Recommended: keep the clause and judge it in the playtest. Whether a two-frame dark flash on a reveal reads as a defect is perceptual, and only the playtest answers it.

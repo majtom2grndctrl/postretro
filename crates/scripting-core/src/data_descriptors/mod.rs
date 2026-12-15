@@ -106,6 +106,7 @@ mod js {
 
 mod lua {
     pub mod audio_profile;
+    mod behavior;
     pub mod entity;
     pub mod input_block;
     pub mod loading_manifest;

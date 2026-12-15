@@ -15,8 +15,8 @@ use crate::render::uploads::MarkSite;
 // and counts. 0 pre, 1 model, 2 copies, 3 uploads, 4 table, 5 staging record,
 // 6 finish, 7 submit, 8 post, 9 regions, 10 table writes, 11 uploads, 12 copies.
 thread_local! {
-    pub(super) static PROF: std::cell::RefCell<[u64; 13]> =
-        const { std::cell::RefCell::new([0; 13]) };
+    pub(super) static PROF: std::cell::RefCell<[u64; 24]> =
+        const { std::cell::RefCell::new([0; 24]) };
 }
 pub(super) fn prof_add(i: usize, v: u64) {
     PROF.with(|p| p.borrow_mut()[i] += v);
@@ -204,7 +204,14 @@ impl LightmapStreamState {
             ));
         }
 
+        let _ = crate::render::uploads::staged_uploads::stage_prof_take();
         let recorded = uploads.record(&mut self.staging, device, &mut encoder);
+        for (i, v) in crate::render::uploads::staged_uploads::stage_prof_take()
+            .into_iter()
+            .enumerate()
+        {
+            prof_add(13 + i, v);
+        }
         prof_lap(5, &mut lap);
         queue.close_frame_mark(&mut encoder, MarkSite::LightmapDrain, marked);
         let commands = encoder.finish();

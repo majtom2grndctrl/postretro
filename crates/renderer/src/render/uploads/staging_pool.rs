@@ -129,6 +129,12 @@ impl StagingPool {
             .free
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        // PROFILE-EXPERIMENT (measurement branch only).
+        super::staged_uploads::stage_prof_add(9, free.buffers.len() as u64);
+        super::staged_uploads::stage_prof_add(
+            10,
+            free.buffers.iter().map(|b| b.size()).max().unwrap_or(0),
+        );
         loop {
             let index = free
                 .buffers
@@ -156,6 +162,8 @@ impl StagingPool {
             return buffer;
         }
         drop(free);
+        super::staged_uploads::stage_prof_add(5, 1); // PROFILE-EXPERIMENT
+        super::staged_uploads::stage_prof_add(6, requested_class);
         self.state.created.fetch_add(1, Ordering::Relaxed);
         self.state.live.fetch_add(1, Ordering::Relaxed);
         let descriptor = wgpu::BufferDescriptor {

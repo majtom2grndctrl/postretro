@@ -418,8 +418,9 @@ impl LightmapStreamState {
         if p[9] + p[10] + p[11] > 0 {
             log::info!(
                 target: "lm_prof",
-                "lm_prof total={} pre={} model={} copies={} uploads={} table={} record={} finish={} submit={} regions={} table_writes={} upload_pairs={} pool_copies={}",
-                total, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[9], p[10], p[11], p[12]
+                "lm_prof total={} pre={} model={} copies={} uploads={} table={} record={} finish={} submit={} regions={} table_writes={} upload_pairs={} pool_copies={} st_acquire={} st_map={} st_memcpy={} st_unmap={} st_cmds={} st_created={} st_created_bytes={} st_bytes={} st_copies={} st_free={} st_free_max={}",
+                total, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[9], p[10], p[11], p[12],
+                p[13], p[14], p[15], p[16], p[17], p[18], p[19], p[20], p[21], p[22], p[23]
             );
         }
         Ok((self.outcome(batch), effects))

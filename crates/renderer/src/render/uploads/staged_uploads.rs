@@ -18,6 +18,32 @@ use super::UploadError;
 use super::staging_pool::StagingPool;
 use crate::render::{GpuBuffer, GpuDevice};
 
+// PROFILE-EXPERIMENT (measurement branch only): the staging record split.
+// ns: 0 acquire, 1 map, 2 memcpy, 3 unmap, 4 copy commands; counts: 5 buffers
+// created, 6 created bytes, 7 staged bytes, 8 copy commands, 9 free buffers
+// the pool held at acquire, 10 largest free buffer then.
+thread_local! {
+    pub(crate) static STAGE_PROF: std::cell::RefCell<[u64; 11]> =
+        const { std::cell::RefCell::new([0; 11]) };
+}
+pub(crate) fn stage_prof_add(i: usize, v: u64) {
+    STAGE_PROF.with(|p| p.borrow_mut()[i] += v);
+}
+pub(crate) fn stage_prof_take() -> [u64; 11] {
+    STAGE_PROF.with(|p| std::mem::take(&mut *p.borrow_mut()))
+}
+struct StageLapOnDrop(std::time::Instant);
+impl Drop for StageLapOnDrop {
+    fn drop(&mut self) {
+        stage_lap(4, &mut self.0);
+    }
+}
+fn stage_lap(i: usize, t: &mut std::time::Instant) {
+    let now = std::time::Instant::now();
+    stage_prof_add(i, (now - *t).as_nanos() as u64);
+    *t = now;
+}
+
 #[inline]
 fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
     #[cfg(test)]
@@ -321,7 +347,11 @@ impl StagedUploads {
         self.bytes
             .resize(self.bytes.len().next_multiple_of(BUFFER_ALIGNMENT), 0);
         let len = self.bytes.len() as u64;
+        let mut lap = std::time::Instant::now();
+        stage_prof_add(7, len);
+        stage_prof_add(8, self.copies.len() as u64);
         let staging = pool.acquire(device, len);
+        stage_lap(0, &mut lap);
         let mut mapped = gpu_call(|| {
             staging
                 .get_mapped_range_mut(..len)
@@ -329,9 +359,13 @@ impl StagedUploads {
                     "the staging pool hands out mapped buffers of at least `len` bytes; fails only after device loss (no recovery contract)",
                 )
         });
+        stage_lap(1, &mut lap);
         mapped.copy_from_slice(&self.bytes);
+        stage_lap(2, &mut lap);
         gpu_call(|| drop(mapped));
         gpu_call(|| staging.unmap());
+        stage_lap(3, &mut lap);
+        let _copies_lap = StageLapOnDrop(lap);
         for copy in &self.copies {
             match copy {
                 StagedCopy::Buffer {

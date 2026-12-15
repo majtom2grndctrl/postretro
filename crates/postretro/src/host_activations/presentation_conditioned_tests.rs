@@ -118,6 +118,7 @@ fn conditioned_wait_spawned_light_starts_at_capture_without_another_fixed_tick()
     spawn_context.replace_level_data(
         [("late_lit_npc".into(), descriptor)].into_iter().collect(),
         None,
+        &[],
     );
     let spawner = {
         let mut registry = ctx.registry.borrow_mut();

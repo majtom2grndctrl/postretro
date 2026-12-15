@@ -56,6 +56,7 @@ fn burst_rifle() -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -92,6 +93,7 @@ fn gunner() -> EntityTypeDescriptor {
         }),
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

@@ -992,6 +992,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1016,6 +1017,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1053,6 +1055,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1123,6 +1126,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1179,6 +1183,7 @@ mod tests {
                 ..Default::default()
             }),
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -2391,6 +2396,7 @@ mod tests {
             mesh: Some(mesh_descriptor.clone()),
             health: None,
             behavior: None,
+            equipment: None,
         };
 
         let old = vec![make_descriptor("robot")];

@@ -367,6 +367,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         }),
         health: None,
         behavior: Some(enemy_behavior_graph()),
+        equipment: None,
     }
 }
 
@@ -520,6 +521,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         }),
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -1257,6 +1259,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
             .into_iter()
             .collect(),
         Some(agent_params()),
+        &[],
     );
     let script_ctx = ScriptCtx::new();
     script_ctx

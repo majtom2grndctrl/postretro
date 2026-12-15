@@ -81,7 +81,7 @@ pub(crate) fn resolve_spawners_for_level(
         let _ = registry.set_component(id, spawner);
     }
 
-    spawn_context.replace_level_data(resolved_descriptors, agent_params);
+    spawn_context.replace_level_data(resolved_descriptors, agent_params, descriptors);
     diagnostics
 }
 

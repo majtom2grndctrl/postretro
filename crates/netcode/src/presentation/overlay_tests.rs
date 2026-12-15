@@ -98,6 +98,7 @@ fn descriptor() -> EntityTypeDescriptor {
             zone_multipliers: Default::default(),
             ..Default::default()
         }),
+        equipment: None,
     }
 }
 

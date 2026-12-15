@@ -312,6 +312,7 @@ mod tests {
             mesh: None,
             health: Some(health),
             behavior: None,
+            equipment: None,
         }
     }
 

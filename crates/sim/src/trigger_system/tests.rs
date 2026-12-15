@@ -1261,6 +1261,7 @@ fn spawn_from_spawner_trigger_event_materializes_runtime_enemies() {
             step_height: 0.4,
             max_slope_deg: 45.0,
         }),
+        &[],
     );
 
     let script_ctx = ScriptCtx::new();

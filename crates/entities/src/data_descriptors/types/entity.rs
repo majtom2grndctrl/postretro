@@ -430,6 +430,7 @@ pub struct EntityTypeDescriptor {
     pub mesh: Option<MeshDescriptor>,
     pub health: Option<HealthDescriptor>,
     pub behavior: Option<BehaviorGraphDescriptor>,
+    pub equipment: Option<Vec<super::equipment::EquipmentEntryDescriptor>>,
 }
 
 impl EntityTypeDescriptor {
@@ -442,7 +443,16 @@ impl EntityTypeDescriptor {
     /// warning. The weapons its attacks name may also share a mount socket only
     /// with one model ([`super::mounts::validate_shared_attack_sockets`]).
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
-        if let Some(behavior) = self.behavior.as_ref() {
+        if let Some(entries) = self.equipment.as_deref() {
+            super::equipment::validate_equipment_entries(
+                self.canonical_name.as_deref().unwrap_or("<unnamed>"),
+                entries,
+                self.health.as_ref(),
+            )?;
+        }
+        if self.equipment.is_none()
+            && let Some(behavior) = self.behavior.as_ref()
+        {
             let wieldable: Vec<_> = behavior
                 .attack_weapons()
                 .into_iter()
@@ -468,7 +478,14 @@ impl EntityTypeDescriptor {
         };
         repeating_releases_loop(&behavior.envelope, &mesh.animations)?;
         let owner = super::mounts::mesh_owner_label(self.canonical_name.as_deref());
-        super::mounts::validate_shared_attack_sockets(&owner, mesh, &behavior.attack_weapons())
+        if self.equipment.is_none() {
+            super::mounts::validate_shared_attack_sockets(
+                &owner,
+                mesh,
+                &behavior.attack_weapons(),
+            )?;
+        }
+        Ok(())
     }
 
     /// Whether this descriptor declares a component in the provenance vocabulary.

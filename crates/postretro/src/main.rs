@@ -7848,6 +7848,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -9378,6 +9379,7 @@ mod tests {
                 mesh: None,
                 health: None,
                 behavior: None,
+                equipment: None,
             },
         ]);
         let emission = postretro_sim::emission::WeaponEmission {
@@ -12519,6 +12521,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             None,
+            &[],
         );
         crate::spawner::spawn_from_spawner_targets(&mut registry, &[spawner], &context);
 
@@ -12691,6 +12694,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }];
 
         let mut registry = EntityRegistry::new();

@@ -188,6 +188,7 @@ fn compose_wieldable_inventory_slots<'a>(
             true,
             DescriptorSpawnPath::DefaultWeapon,
             None,
+            &super::npc_equipment::resolved_weapon_names(descriptors),
         ) else {
             log::warn!(
                 "[Loader] {}: entity registry exhausted; dropping inventory loadout `{canonical_name}`",
@@ -406,6 +407,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -471,6 +473,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 

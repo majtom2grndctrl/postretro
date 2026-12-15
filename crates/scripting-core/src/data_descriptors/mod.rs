@@ -91,6 +91,7 @@ mod vm_adapters;
 mod js {
     pub mod audio_profile;
     pub mod entity;
+    mod equipment;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -110,6 +111,7 @@ mod lua {
     pub mod audio_profile;
     mod behavior;
     pub mod entity;
+    mod equipment;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;

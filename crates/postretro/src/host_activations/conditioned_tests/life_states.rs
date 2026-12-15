@@ -43,6 +43,7 @@ fn entity(canonical: &str) -> EntityTypeDescriptor {
         behavior: None,
         movement: None,
         life_states: None,
+        equipment: None,
     }
 }
 

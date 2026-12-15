@@ -444,7 +444,7 @@ impl Scripting {
             ..Default::default()
         });
         let spawn_context = SpawnContext::default();
-        spawn_context.replace_level_data([(ARCHETYPE.to_string(), descriptor)].into(), None);
+        spawn_context.replace_level_data([(ARCHETYPE.to_string(), descriptor)].into(), None, &[]);
 
         let scheduler = ReactionScheduler::default();
         scheduler.set_role(crate::scripting_systems::reaction_scheduler::SchedulerRole::Host);

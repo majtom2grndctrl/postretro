@@ -58,7 +58,9 @@ pub(crate) use super::wieldable_inventory::compose_wieldable_inventory_from_slot
 
 mod materialize;
 pub(super) use materialize::keep_corpse_on_spawn;
-pub(crate) use materialize::{attach_descriptor_components, descriptor_mesh_component};
+pub(crate) use materialize::{
+    DescriptorSpawnInputs, attach_descriptor_components, descriptor_mesh_component,
+};
 
 /// Capsule fallback for a descriptor-spawned agent when the map has no navmesh
 /// (`agent_params == None`). The agent still materializes — it simply cannot
@@ -568,6 +570,7 @@ pub(super) fn spawn_descriptor_instance(
     attach_weapon: bool,
     spawn_path: DescriptorSpawnPath,
     agent_params: Option<NavAgentParams>,
+    known_weapons: &BTreeSet<String>,
 ) -> Option<EntityId> {
     let origin_shift = spawn_origin_shift(descriptor, agent_params);
     let transform = Transform {
@@ -593,9 +596,14 @@ pub(super) fn spawn_descriptor_instance(
         id,
         descriptor,
         entity,
-        attach_weapon,
-        spawn_path,
-        agent_params,
+        DescriptorSpawnInputs {
+            attach_weapon,
+            spawn_path,
+            agent_params,
+            known_weapons,
+            draw_salt: None,
+            spawner: None,
+        },
     );
     Some(id)
 }
@@ -682,6 +690,7 @@ pub fn apply_data_archetype_dispatch(
             descriptor.touchable.is_some(),
             DescriptorSpawnPath::MapPlacement,
             agent_params,
+            &super::npc_equipment::resolved_weapon_names(descriptors),
         ) else {
             log::warn!(
                 "[Loader] {origin}: entity registry exhausted; dropping descriptor-spawned `{cls}`",
@@ -786,6 +795,7 @@ pub fn spawn_from_player_starts_with_carried_loadout(
             true,
             DescriptorSpawnPath::PlayerSpawn,
             agent_params,
+            &super::npc_equipment::resolved_weapon_names(descriptors),
         ) else {
             log::warn!(
                 "[Loader] {origin}: entity registry exhausted; dropping player spawn `{entity_class}`",
@@ -891,6 +901,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1119,6 +1130,7 @@ mod tests {
                 ..Default::default()
             }),
             behavior: None,
+            equipment: None,
         }];
         let placements = vec![placement("target_dummy", &[])];
         let handled = apply_data_archetype_dispatch(
@@ -1569,6 +1581,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }];
         let placements = vec![placement(
             "campfire",
@@ -1618,6 +1631,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }];
         let placements = vec![placement("campfire", &[("velocity", "9.0 9.0 9.0")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1664,6 +1678,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }];
         let placements = vec![placement("campfire", &[("initial_rate", "20.5")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1707,6 +1722,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }];
         let placements = vec![placement("burstfire", &[("initial_burst", "24")])];
         apply_data_archetype_dispatch(&placements, &descriptors, &HashSet::new(), &mut reg, None);
@@ -1752,6 +1768,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }];
         let placements = vec![placement(
             "smolder",
@@ -1807,6 +1824,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }];
 
         let placements = vec![placement("billboard_emitter", &[])];
@@ -1879,6 +1897,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }];
         let placements = vec![placement("ghost", &[]), placement("ghost", &[])];
         let handled = apply_data_archetype_dispatch(
@@ -1995,6 +2014,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -2048,6 +2068,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -2086,6 +2107,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -2220,6 +2242,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 

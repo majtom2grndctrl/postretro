@@ -366,6 +366,7 @@ fn descriptor(radius: NumberOrIr, hold_ms: NumberOrIr) -> EntityTypeDescriptor {
             state_ids: Default::default(),
             table_revision: 0,
         }),
+        equipment: None,
     }
 }
 

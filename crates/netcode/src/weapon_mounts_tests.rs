@@ -107,6 +107,7 @@ fn bare(name: &str) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

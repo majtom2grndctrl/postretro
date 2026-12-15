@@ -3,6 +3,7 @@
 
 use super::super::*;
 use super::behavior::{normalize_behavior_selectors, validate_behavior_raw_fields_lua};
+use super::equipment::equipment_from_lua;
 use super::mesh_mounts::{mounts_from_lua, reject_unknown_mesh_keys, string_map_from_lua};
 use postretro_entities::data_descriptors::mesh_owner_label;
 
@@ -54,6 +55,7 @@ pub fn entity_descriptor_from_lua(
     let mut mesh = None;
     let mut health = None;
     let mut behavior = None;
+    let mut equipment = None;
 
     if table.contains_key("components").map_err(lua_err)? {
         let raw: LuaValue = table.get("components").map_err(lua_err)?;
@@ -180,6 +182,22 @@ pub fn entity_descriptor_from_lua(
                 }
             }
             if components_table
+                .contains_key("equipment")
+                .map_err(lua_err)?
+            {
+                let raw: LuaValue = components_table.get("equipment").map_err(lua_err)?;
+                if !matches!(raw, LuaValue::Nil) {
+                    let owner = canonical_name.as_deref().unwrap_or("<unnamed>");
+                    if behavior.is_none() {
+                        log::warn!(
+                            "[scripting] archetype `{owner}`: components.equipment without behavior is ignored"
+                        );
+                    } else {
+                        equipment = Some(equipment_from_lua(raw, owner, health.as_ref())?);
+                    }
+                }
+            }
+            if components_table
                 .contains_key("lifeStates")
                 .map_err(lua_err)?
             {
@@ -241,6 +259,7 @@ pub fn entity_descriptor_from_lua(
         mesh,
         health,
         behavior,
+        equipment,
     };
     descriptor.validate_across_components()?;
     Ok(descriptor)

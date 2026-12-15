@@ -342,6 +342,7 @@ fn descriptor(name: &str, placement: WeaponPlacementDescriptor) -> EntityTypeDes
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

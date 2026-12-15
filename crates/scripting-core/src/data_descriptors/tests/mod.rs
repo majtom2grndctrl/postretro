@@ -7,6 +7,7 @@ mod ai;
 mod audio_profile;
 mod behavior;
 mod entity;
+mod equipment;
 mod fluids;
 mod frontend;
 mod g2_fields;

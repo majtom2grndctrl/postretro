@@ -88,6 +88,7 @@ pub fn spawn_net_slot_pawn_with_carried_loadout(
         true,
         DescriptorSpawnPath::NetworkSlot,
         agent_params,
+        &super::npc_equipment::resolved_weapon_names(descriptors),
     ) else {
         log::warn!(
             "[Net] {origin}: entity registry exhausted; dropping net-slot pawn `{entity_class}`",
@@ -376,6 +377,7 @@ fn materialize_net_local_wieldable_at_slot(
         true,
         DescriptorSpawnPath::DefaultWeapon,
         None,
+        &super::npc_equipment::resolved_weapon_names(descriptors),
     ) else {
         return false;
     };
@@ -907,6 +909,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1455,6 +1458,7 @@ mod tests {
             ghost: false,
             touchable: None,
             mesh: None,
+            equipment: None,
             ..enemy_mesh_descriptor("meshless_enemy", false)
         }];
         let mut reg = EntityRegistry::new();
@@ -1539,6 +1543,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1560,6 +1565,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1613,6 +1619,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 

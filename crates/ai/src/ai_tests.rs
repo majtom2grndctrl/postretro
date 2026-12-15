@@ -11240,6 +11240,7 @@ fn projectile_weapon_descriptor(
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

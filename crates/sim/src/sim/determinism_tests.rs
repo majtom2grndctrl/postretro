@@ -2788,6 +2788,7 @@ fn spawner_path_first_rate_pass_uses_derived_clip_calibration_before_index_resol
             .into_iter()
             .collect(),
         None,
+        &[],
     );
     let mut registry = EntityRegistry::new();
     let spawner = registry.spawn(Transform::default());

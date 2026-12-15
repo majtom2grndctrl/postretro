@@ -31,6 +31,15 @@ use super::{
     descriptor_light_component,
 };
 
+pub(crate) struct DescriptorSpawnInputs<'a> {
+    pub attach_weapon: bool,
+    pub spawn_path: DescriptorSpawnPath,
+    pub agent_params: Option<NavAgentParams>,
+    pub known_weapons: &'a BTreeSet<String>,
+    pub draw_salt: Option<BehaviorDrawSalt>,
+    pub spawner: Option<EntityId>,
+}
+
 /// Attach descriptor components to an already-spawned entity. `initial_*` KVP
 /// overrides are applied to `emitter` and `light` before attachment;
 /// `movement` receives descriptor values verbatim. Weapon attachment is opt-in
@@ -45,10 +54,30 @@ pub(crate) fn attach_descriptor_components(
     id: EntityId,
     descriptor: &EntityTypeDescriptor,
     entity: &MapEntity,
-    attach_weapon: bool,
-    spawn_path: DescriptorSpawnPath,
-    agent_params: Option<NavAgentParams>,
+    inputs: DescriptorSpawnInputs<'_>,
 ) {
+    let DescriptorSpawnInputs {
+        attach_weapon,
+        spawn_path,
+        agent_params,
+        known_weapons,
+        draw_salt,
+        spawner,
+    } = inputs;
+    let draw_salt = draw_salt.unwrap_or_else(|| placement_draw_salt(id, entity));
+    let identity = descriptor
+        .canonical_name
+        .as_deref()
+        .unwrap_or(&entity.classname);
+    super::super::npc_equipment::equip_at_spawn(
+        registry,
+        id,
+        descriptor,
+        entity,
+        known_weapons,
+        postretro_foundation::behavior_draw_seed(identity, draw_salt),
+        spawner,
+    );
     let mut owned_components = BTreeSet::new();
     let mut map_overrides = BTreeSet::new();
 
@@ -118,6 +147,13 @@ pub(crate) fn attach_descriptor_components(
             )
         {
             layers.descriptor = descriptor.canonical_name.clone();
+            if let Some(equipment) = registry.npc_equipment(id) {
+                for layer in &mut layers.layers {
+                    if let Some(capacity) = equipment.items().layer_capacities.get(&layer.name) {
+                        layer.capacity = super::super::npc_equipment::layer_capacity(*capacity);
+                    }
+                }
+            }
             if let Some(source) = registry.defense_parameters().cloned() {
                 source.evaluate(registry, id, &mut layers);
             }
@@ -166,7 +202,7 @@ pub(crate) fn attach_descriptor_components(
                     .canonical_name
                     .as_deref()
                     .unwrap_or(&entity.classname),
-                placement_draw_salt(id, entity),
+                draw_salt,
             );
             let _ = registry.set_component(id, brain);
         }

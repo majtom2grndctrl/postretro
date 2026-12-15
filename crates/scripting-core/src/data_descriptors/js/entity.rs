@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use super::equipment::equipment_from_js;
 use super::mesh_mounts::{mounts_from_js, reject_unknown_mesh_keys, string_map_from_js};
 use postretro_entities::data_descriptors::mesh_owner_label;
 use rquickjs::object::Filter;
@@ -46,6 +47,7 @@ pub fn entity_descriptor_from_js<'js>(
     let mut mesh = None;
     let mut health = None;
     let mut behavior = None;
+    let mut equipment = None;
 
     if obj.contains_key("components").map_err(js_err)? {
         let components_val: JsValue = obj.get("components").map_err(js_err)?;
@@ -141,6 +143,19 @@ pub fn entity_descriptor_from_js<'js>(
                     behavior = Some(descriptor.validate()?);
                 }
             }
+            if components_obj.contains_key("equipment").map_err(js_err)? {
+                let raw: JsValue = components_obj.get("equipment").map_err(js_err)?;
+                if !raw.is_null() && !raw.is_undefined() {
+                    let owner = canonical_name.as_deref().unwrap_or("<unnamed>");
+                    if behavior.is_none() {
+                        log::warn!(
+                            "[scripting] archetype `{owner}`: components.equipment without behavior is ignored"
+                        );
+                    } else {
+                        equipment = Some(equipment_from_js(ctx, raw, owner, health.as_ref())?);
+                    }
+                }
+            }
             if components_obj.contains_key("lifeStates").map_err(js_err)? {
                 let raw: JsValue = components_obj.get("lifeStates").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
@@ -200,6 +215,7 @@ pub fn entity_descriptor_from_js<'js>(
         mesh,
         health,
         behavior,
+        equipment,
     };
     descriptor.validate_across_components()?;
     Ok(descriptor)

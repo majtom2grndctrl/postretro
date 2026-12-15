@@ -3526,6 +3526,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         };
         let overridden = tuning_payload_for_pawn(
             &registry,
@@ -8156,6 +8157,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 

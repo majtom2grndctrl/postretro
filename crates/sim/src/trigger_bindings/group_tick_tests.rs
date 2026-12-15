@@ -781,6 +781,7 @@ fn trigger_tick_npc_group_after_a_spawn_on_the_same_edge_reaches_the_spawned_npc
             step_height: 0.4,
             max_slope_deg: 45.0,
         }),
+        &[],
     );
     level.install_with_spawn_context(
         r#"({
@@ -900,6 +901,7 @@ fn cultist_spawn_context() -> SpawnContext {
         .into_iter()
         .collect(),
         None,
+        &[],
     );
     spawn_context
 }

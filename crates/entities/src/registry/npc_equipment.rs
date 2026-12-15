@@ -3,7 +3,7 @@
 // no resolved or drawn equipment-set identity is retained.
 // See: context/lib/entity_model.md §2 (Equipment sets), §7c.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{EntityId, EntityRegistry, RegistryError};
 
@@ -54,6 +54,7 @@ impl NpcCarriedEquipment {
 #[derive(Default)]
 pub(super) struct NpcEquipmentTable {
     entries: HashMap<EntityId, NpcCarriedEquipment>,
+    warned_keys: HashSet<(EntityId, String, String, bool)>,
 }
 impl NpcEquipmentTable {
     pub(super) fn remove(&mut self, id: EntityId) {
@@ -61,10 +62,28 @@ impl NpcEquipmentTable {
     }
     pub(super) fn clear_level(&mut self) {
         self.entries.clear();
+        self.warned_keys.clear();
     }
 }
 
 impl EntityRegistry {
+    /// Selection warnings are scoped to the authored key owner. All copies
+    /// from one spawner therefore warn once per level rather than per spawn.
+    pub fn mark_npc_equipment_key_warning(
+        &mut self,
+        subject: EntityId,
+        archetype: &str,
+        key: &str,
+        declared: bool,
+    ) -> bool {
+        self.npc_equipment.warned_keys.insert((
+            subject,
+            archetype.to_owned(),
+            key.to_owned(),
+            declared,
+        ))
+    }
+
     pub fn npc_equipment(&self, id: EntityId) -> Option<&NpcCarriedEquipment> {
         self.npc_equipment.entries.get(&id)
     }

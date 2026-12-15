@@ -1945,6 +1945,7 @@ mod tests {
             mesh,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 

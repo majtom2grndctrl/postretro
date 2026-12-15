@@ -206,3 +206,144 @@ fn npc_availability_staged_checks_use_the_retained_projectile_not_raw_incoming()
         assert!(super::check_attack_availability(deferred).is_err());
     }
 }
+
+fn equipment_manifest(two: bool, builtin: bool, opening_shot: bool, health: u32) -> Value {
+    let mut manifest = manifest(true, false, health);
+    let rifle = manifest["entities"][0].clone();
+    let mut pistol = rifle.clone();
+    pistol["canonicalName"] = json!("pistol");
+    manifest["entities"]
+        .as_array_mut()
+        .unwrap()
+        .push(pistol.clone());
+    let components = &mut manifest["entities"][1]["components"];
+    let weapons = if two {
+        vec![rifle, pistol]
+    } else {
+        vec![rifle]
+    };
+    components["equipment"] = json!([{"set":{"kind":"equipment","name":"kit","weapons":weapons}}]);
+    components["mesh"] = if builtin {
+        json!({"model":"guard.gltf","mounts":[{"item":"rifle","muzzleSocket":"arm"},{"item":"pistol","attachments":{"hand_r":"pistol.gltf"}}]})
+    } else {
+        json!({"model":"guard.gltf","mounts":[{"item":"rifle","attachments":{"hand_r":"rifle.gltf"}},{"item":"pistol","attachments":{"hand_r":"pistol.gltf"}}]})
+    };
+    if opening_shot {
+        let shot = components["behavior"]["transitions"]["rest"][0]["to"].clone();
+        components["behavior"]["activities"]["openingShot"] =
+            json!({"animation":"fire","motion":"hold","action":{"attack":shot}});
+        components["behavior"]["initial"] = json!("openingShot");
+    }
+    manifest
+}
+
+#[test]
+fn npc_equipment_mod_init_checks_all_hands_before_store_reconciliation_in_both_vms() {
+    for lua in [false, true] {
+        let fixture = Fixture::new();
+        fixture.write(lua, equipment_manifest(true, false, false, 100), 100);
+        let ctx = ScriptCtx::new();
+        let primitives = PrimitiveRegistry::new();
+        let mut runtime = ScriptRuntime::new(&primitives, &config(), &ctx).unwrap();
+        let slots = ctx.slot_table.borrow().len();
+        let reason = runtime.run_mod_init(&fixture.0).unwrap_err().to_string();
+        for name in ["guard", "kit", "rest", "pistol"] {
+            assert!(reason.contains(name), "{reason}");
+        }
+        assert_eq!(ctx.slot_table.borrow().len(), slots);
+        assert!(ctx.slot_table.borrow().get("reload100.score").is_none());
+        assert!(runtime.mod_manifest().is_none());
+    }
+}
+
+#[test]
+fn npc_equipment_staged_checks_retained_rig_and_rejects_before_live_health_changes() {
+    use postretro_entities::components::{brain::attach_brain_graph, health::HealthComponent};
+    use postretro_entities::{
+        DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath, Transform,
+    };
+    use std::collections::BTreeSet;
+    for lua in [false, true] {
+        let fixture = Fixture::new();
+        fixture.write(lua, equipment_manifest(false, false, true, 100), 100);
+        let ctx = ScriptCtx::new();
+        let primitives = PrimitiveRegistry::new();
+        let mut runtime = ScriptRuntime::new(&primitives, &config(), &ctx).unwrap();
+        runtime.run_mod_init(&fixture.0).unwrap();
+        let before = runtime.mod_manifest().unwrap().entities.clone();
+        ctx.data_registry
+            .borrow_mut()
+            .replace_entity_types(before.clone());
+        // Registry installation assigns canonical mode numbers.
+        let before = ctx.data_registry.borrow().entities.clone();
+        let actor = {
+            let mut registry = ctx.registry.borrow_mut();
+            let actor = registry.spawn(Transform::default());
+            registry
+                .set_component(
+                    actor,
+                    HealthComponent::from_descriptor(before[1].health.as_ref().unwrap()),
+                )
+                .unwrap();
+            attach_brain_graph(&mut registry, actor, before[1].behavior.as_ref().unwrap()).unwrap();
+            registry
+                .set_component(
+                    actor,
+                    DescriptorProvenance {
+                        canonical_name: "guard".into(),
+                        owned_components: BTreeSet::from([DescriptorComponentKind::Health]),
+                        map_overrides: BTreeSet::new(),
+                        spawn_path: DescriptorSpawnPath::MapPlacement,
+                    },
+                )
+                .unwrap();
+            actor
+        };
+        let health_before = ctx
+            .registry
+            .borrow()
+            .get_component::<HealthComponent>(actor)
+            .unwrap()
+            .clone();
+        let generation = ctx.data_registry.borrow().entity_types_generation();
+        let slots = ctx.slot_table.borrow().len();
+        // The raw incoming rig makes the rifle built-in and passes under its
+        // pistol hand. The active level retains the old held-rifle mount.
+        fixture.write(lua, equipment_manifest(true, true, true, 250), 250);
+        let result = build_staged_manifest(&fixture.0, 1, &StagedManifestBuildConfig::default());
+        let StagedManifestBuildStatus::Built(incoming) = &result.status else {
+            panic!("{result:?}");
+        };
+        super::check_attack_availability(&incoming.entities).unwrap();
+        runtime.staged_manifest_lane = Some(StagedManifestBuildLane::new_for_test_latest(1));
+        let outcome = runtime.commit_staged_manifest_result(
+            &result,
+            &ctx,
+            &SequencedPrimitiveRegistry::new(),
+        );
+        let StagedManifestCommitOutcome::Rejected { reason, .. } = outcome else {
+            panic!("{outcome:?}");
+        };
+        for name in ["guard", "kit", "openingShot", "pistol"] {
+            assert!(reason.contains(name), "{reason}");
+        }
+        assert!(
+            ctx.data_registry.borrow().entities == before,
+            "rejected commit changed descriptors"
+        );
+        assert_eq!(
+            ctx.data_registry.borrow().entity_types_generation(),
+            generation
+        );
+        assert_eq!(
+            ctx.registry
+                .borrow()
+                .get_component::<HealthComponent>(actor)
+                .unwrap(),
+            &health_before
+        );
+        assert_eq!(ctx.slot_table.borrow().len(), slots);
+        assert!(ctx.slot_table.borrow().get("reload250.score").is_none());
+        assert!(runtime.deferred_mesh_descriptors.is_none());
+    }
+}

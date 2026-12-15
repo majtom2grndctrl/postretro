@@ -1164,6 +1164,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 &session.hit_zone_store,
                 spawned_meshes,
             );
+            postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
+                &mut script_ctx.registry.borrow_mut(),
+                descriptors,
+                &session.mesh_clip_tables,
+                &session.hit_zone_store,
+            );
             // Runtime descriptor spawns can carry dynamic lights.
             // Enroll them after the fixed tick; the renderer still
             // receives only the bridge's CPU-packed update.

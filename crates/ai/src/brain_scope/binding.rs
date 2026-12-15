@@ -34,8 +34,12 @@ impl BindingScope for BrainScope {
                 ),
                 ir_type: IrType::Bool,
             }),
-            BrainInputRef::Carries(_) | BrainInputRef::Wields(_) => Some(ResolvedInput {
-                handle: BrainInputHandle::EquipmentUnavailable,
+            BrainInputRef::Carries(weapon) => Some(ResolvedInput {
+                handle: BrainInputHandle::Equipment(self.equipment.bind(weapon, false)),
+                ir_type: IrType::Bool,
+            }),
+            BrainInputRef::Wields(weapon) => Some(ResolvedInput {
+                handle: BrainInputHandle::Equipment(self.equipment.bind(weapon, true)),
                 ir_type: IrType::Bool,
             }),
             BrainInputRef::Status(status) => Some(ResolvedInput {
@@ -65,7 +69,7 @@ impl BindingScope for BrainScope {
                 IrValue::Bool(self.attack_turn_values.borrow()[*index])
             }
             BrainInputHandle::Status(index) => IrValue::Bool(self.status_values.borrow()[*index]),
-            BrainInputHandle::EquipmentUnavailable => IrValue::Bool(false),
+            BrainInputHandle::Equipment(index) => IrValue::Bool(self.equipment.read(*index)),
         }
     }
 

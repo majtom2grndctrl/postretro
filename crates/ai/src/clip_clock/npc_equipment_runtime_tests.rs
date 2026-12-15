@@ -1,0 +1,497 @@
+// Full AI ticks on the existing clip rig, canonical equipment and real private
+// WeaponComponents, sharing the clip-clock fixture and authoritative lifecycle sweep.
+use super::*;
+use crate::ai_host::{AiRun, AiSchedule};
+use postretro_entities::components::wieldable_state::WieldableState;
+use postretro_entities::data_descriptors::{MeshDescriptor, MountDescriptor};
+use postretro_entities::{NpcEquipmentItems, NpcEquipmentSpawn, NpcEquipmentSwitchPhase};
+
+const FIRST: &str = "equipment.rifle";
+const NEXT: &str = "equipment.pistol";
+const BUILTIN: &str = "equipment.cannon";
+
+fn switch_graph(event: Option<&str>, automatic: bool) -> BehaviorGraphDescriptor {
+    let action = event.map_or_else(
+        || ActionVerb::wield(NEXT),
+        |event| ActionVerb::wield_at(NEXT, event),
+    );
+    clip_graph(
+        "idle",
+        vec![
+            ("idle", act("idle", None)),
+            ("draw", act("draw", Some(action))),
+        ],
+        if automatic {
+            vec![(
+                "idle",
+                vec![edge(
+                    "draw",
+                    IrNode::Const {
+                        value: IrValue::Bool(true),
+                    },
+                )],
+            )]
+        } else {
+            vec![]
+        },
+        vec![],
+    )
+}
+
+fn switch_scene(
+    graph: &BehaviorGraphDescriptor,
+    events: &[(&'static str, f32)],
+    lower: u32,
+    raise: u32,
+    builtin: bool,
+) -> (Scene, EntityId) {
+    let mut scene = Scene::new(vec![one_shot("draw", 1.0, events)]);
+    let mut weapons: Vec<_> = [FIRST, NEXT]
+        .into_iter()
+        .chain(builtin.then_some(BUILTIN))
+        .map(|name| projectile_weapon_descriptor(name, 20.0, 1.0, 100.0))
+        .collect();
+    for descriptor in &mut weapons {
+        let weapon = descriptor.weapon.as_mut().unwrap();
+        weapon.lower_ms = lower;
+        weapon.raise_ms = raise;
+        weapon.resource = Some(serde_json::from_value(serde_json::json!({"kind":"cell","capacity":100,"costPerShot":10,"regenPerSecond":60,"regenDelayMs":0})).unwrap());
+    }
+    let carried: Vec<String> = weapons
+        .iter()
+        .map(|weapon| weapon.canonical_name.clone().unwrap())
+        .collect();
+    let mut owner = projectile_weapon_descriptor(CLASS, 20.0, 1.0, 100.0);
+    owner.weapon = None;
+    owner.behavior = Some(graph.clone());
+    owner.equipment = Some(vec![
+        serde_json::from_value(serde_json::json!({"set":{"name":"kit","weapons":carried}}))
+            .unwrap(),
+    ]);
+    owner.mesh = Some(MeshDescriptor {
+        model: RIG_MODEL.into(),
+        attachments: Default::default(),
+        shadow_only: false,
+        shadow_bias_scale: 1.0,
+        animations: Default::default(),
+        default_state: None,
+        locomotion: None,
+        mounts: builtin.then(|| {
+            vec![MountDescriptor {
+                item: BUILTIN.into(),
+                attachments: None,
+                holstered: None,
+                muzzle_socket: Some("tip".into()),
+            }]
+        }),
+    });
+    weapons.push(owner);
+    scene.descriptors = weapons;
+    let enemy = scene.spawn(0, graph, "idle");
+    scene
+        .reg
+        .install_npc_equipment(
+            enemy,
+            NpcEquipmentItems {
+                carried_weapons: carried,
+                wielded_weapon: Some(FIRST.into()),
+                ..Default::default()
+            },
+            NpcEquipmentSpawn {
+                draw_seed: 1,
+                key: None,
+                spawner: None,
+            },
+        )
+        .unwrap();
+    (scene, enemy)
+}
+
+fn hand(scene: &Scene, enemy: EntityId) -> &str {
+    scene
+        .reg
+        .npc_equipment(enemy)
+        .unwrap()
+        .items()
+        .wielded_weapon
+        .as_deref()
+        .unwrap()
+}
+fn phase(scene: &Scene, enemy: EntityId) -> Option<NpcEquipmentSwitchPhase> {
+    scene
+        .reg
+        .npc_equipment(enemy)
+        .unwrap()
+        .switch()
+        .map(|switch| switch.phase)
+}
+fn seed_resources(scene: &mut Scene, enemy: EntityId, charge: f32, recovery: f32) {
+    for name in [FIRST, NEXT] {
+        let weapon = scene
+            .runtime
+            .weapons
+            .weapon_mut(enemy, name)
+            .expect("carried weapon installed even without any attack naming it");
+        weapon.cell.as_mut().unwrap().charge = charge;
+        weapon.cooldown_remaining_ms = recovery;
+    }
+}
+fn charge(scene: &Scene, enemy: EntityId, name: &str) -> f32 {
+    scene
+        .runtime
+        .weapons
+        .weapon(enemy, name)
+        .unwrap()
+        .cell
+        .unwrap()
+        .charge
+}
+fn recovery(scene: &Scene, enemy: EntityId, name: &str) -> f32 {
+    scene
+        .runtime
+        .weapons
+        .weapon(enemy, name)
+        .unwrap()
+        .cooldown_remaining_ms
+}
+fn tick_run(scene: &mut Scene, run: AiRun) -> AiTickResult {
+    let schedule = |_| run;
+    run_ai_tick_with_navigation_and_impact(
+        &mut scene.reg,
+        &mut scene.runtime,
+        DT,
+        AiTickInputs {
+            mover_nav: crate::nav::MoverNav::none(),
+            nav_graph: None,
+            collision_world: Some(&CollisionWorld::new()),
+            descriptors: &scene.descriptors,
+            descriptor_generation: 0,
+            factions: &FactionRegistry::default(),
+            faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+            clips: Some(&scene.clips),
+            schedule: AiSchedule::scheduled(&schedule),
+            cpu: None,
+        },
+        |_| {},
+    )
+}
+
+#[test]
+fn npc_equipment_runtime_clip_changes_hand_at_event_and_raises_after_swap() {
+    for (event, swap_tick) in [(0.0, 0), (0.1, 6)] {
+        let graph = switch_graph(Some("drawn"), true);
+        let (mut scene, enemy) = switch_scene(&graph, &[("drawn", event)], 50, 50, false);
+        for tick in 0..=swap_tick + 4 {
+            assert!(scene.tick().projectile_spawns.is_empty());
+            assert_eq!(
+                hand(&scene, enemy),
+                if tick < swap_tick { FIRST } else { NEXT },
+                "event={event}, tick={tick}"
+            );
+            assert_eq!(
+                phase(&scene, enemy),
+                if tick < swap_tick {
+                    Some(NpcEquipmentSwitchPhase::Lowering)
+                } else if tick < swap_tick + 3 {
+                    Some(NpcEquipmentSwitchPhase::Raising)
+                } else {
+                    None
+                },
+                "event={event}, tick={tick}"
+            );
+            let brain = scene.brain(enemy);
+            assert!(!brain.attack_turns.holds_any());
+            assert!(
+                brain.attack_turns.request.is_none(),
+                "a switch requests no turn/token"
+            );
+            if tick >= swap_tick {
+                assert!(
+                    scene
+                        .reg
+                        .npc_equipment(enemy)
+                        .unwrap()
+                        .switch_target()
+                        .is_none()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn npc_equipment_runtime_missing_swap_graph_and_timer_requests_count_start_tick_once() {
+    for (lower, raise) in [(0, 0), (50, 100), (100, 50)] {
+        let graph = switch_graph(None, true);
+        let (mut graph_scene, graph_actor) = switch_scene(&graph, &[], lower, raise, false);
+        let (mut timer_scene, timer_actor) = switch_scene(&graph, &[], lower, raise, false);
+        assert!(
+            timer_scene
+                .reg
+                .begin_npc_equipment_switch(timer_actor, NEXT, None)
+        );
+        for tick in 0..15 {
+            graph_scene.tick();
+            timer_scene.tick();
+            assert_eq!(
+                hand(&graph_scene, graph_actor),
+                hand(&timer_scene, timer_actor),
+                "{lower}/{raise} tick {tick}"
+            );
+            assert_eq!(
+                phase(&graph_scene, graph_actor),
+                phase(&timer_scene, timer_actor),
+                "{lower}/{raise} tick {tick}"
+            );
+            if lower == 0 && raise == 0 && tick <= 1 {
+                assert_eq!(hand(&graph_scene, graph_actor), NEXT);
+                assert_eq!(
+                    phase(&graph_scene, graph_actor),
+                    if tick == 0 {
+                        Some(NpcEquipmentSwitchPhase::Raising)
+                    } else {
+                        None
+                    }
+                );
+            }
+        }
+        assert_eq!(hand(&graph_scene, graph_actor), NEXT);
+        assert_eq!(phase(&graph_scene, graph_actor), None);
+    }
+}
+
+#[test]
+fn npc_equipment_runtime_reenter_same_owner_after_lower_expiry_uses_timer_not_old_event() {
+    let graph = switch_graph(Some("drawn"), true);
+    let (mut scene, enemy) = switch_scene(&graph, &[("drawn", 0.8)], 50, 50, false);
+    for _ in 0..6 {
+        scene.tick();
+    }
+    assert_eq!(
+        hand(&scene, enemy),
+        FIRST,
+        "the owned event keeps the expired lower waiting"
+    );
+    assert!(
+        scene
+            .reg
+            .npc_equipment(enemy)
+            .unwrap()
+            .switch()
+            .unwrap()
+            .source
+            .is_some()
+    );
+    scene.enter(enemy, "idle");
+    scene.enter(enemy, "draw");
+    assert_eq!(scene.state(enemy), "draw");
+    scene.tick();
+    assert_eq!(
+        hand(&scene, enemy),
+        NEXT,
+        "entry depth invalidates even an identical final owner path"
+    );
+    assert!(
+        scene
+            .reg
+            .npc_equipment(enemy)
+            .unwrap()
+            .switch()
+            .unwrap()
+            .source
+            .is_none()
+    );
+    for _ in 0..55 {
+        scene.tick();
+    }
+    assert_eq!(hand(&scene, enemy), NEXT);
+    assert_eq!(
+        phase(&scene, enemy),
+        None,
+        "neither reentry nor old event restarts the completed switch"
+    );
+}
+
+#[test]
+fn npc_equipment_runtime_builtin_fires_while_other_hand_is_lowering() {
+    let mut graph = switch_graph(Some("drawn"), true);
+    graph
+        .envelope
+        .activities
+        .insert("cannon".into(), act("idle", Some(untimed("cannon"))));
+    graph
+        .envelope
+        .transitions
+        .insert("draw".into(), vec![edge("cannon", after_ms(50.0))]);
+    graph.attacks.insert(
+        "cannon".into(),
+        serde_json::from_value(serde_json::json!({"weapon":BUILTIN})).unwrap(),
+    );
+    let (mut scene, enemy) = switch_scene(&graph, &[("drawn", 0.8)], 1000, 100, true);
+    let mut fired = None;
+    for tick in 0..10 {
+        if !scene.tick().projectile_spawns.is_empty() {
+            fired = Some(tick);
+            break;
+        }
+    }
+    assert!(
+        fired.is_some(),
+        "a built-in remains fireable during another weapon's switch"
+    );
+    assert_eq!(scene.state(enemy), "cannon");
+    assert_eq!(hand(&scene, enemy), FIRST);
+    assert_eq!(
+        phase(&scene, enemy),
+        Some(NpcEquipmentSwitchPhase::Lowering)
+    );
+    assert_eq!(
+        scene.runtime.weapons.weapon(enemy, FIRST).unwrap().state,
+        WieldableState::Lowering
+    );
+    assert_eq!(charge(&scene, enemy, BUILTIN), 90.0);
+}
+
+#[test]
+fn npc_equipment_runtime_skipped_tier_advances_switch_and_passive_without_recovery_catchup() {
+    let graph = switch_graph(None, false);
+    let (mut scene, enemy) = switch_scene(&graph, &[], 50, 50, false);
+    scene.tick();
+    seed_resources(&mut scene, enemy, 5.0, 1000.0);
+    assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
+    for _ in 0..3 {
+        tick_run(&mut scene, AiRun::Skip);
+    }
+    assert_eq!(hand(&scene, enemy), NEXT);
+    assert_eq!(phase(&scene, enemy), Some(NpcEquipmentSwitchPhase::Raising));
+    assert!((recovery(&scene, enemy, FIRST) - 950.0).abs() < 0.01);
+    assert_eq!(
+        recovery(&scene, enemy, NEXT),
+        1000.0,
+        "holstered recovery froze before the hand swap"
+    );
+    for _ in 0..3 {
+        tick_run(&mut scene, AiRun::Skip);
+    }
+    assert_eq!(phase(&scene, enemy), None);
+    assert!((charge(&scene, enemy, FIRST) - 11.0).abs() < 0.01);
+    assert!((charge(&scene, enemy, NEXT) - 11.0).abs() < 0.01);
+    assert!((recovery(&scene, enemy, NEXT) - 950.0).abs() < 0.01);
+    let before = recovery(&scene, enemy, NEXT);
+    tick_run(&mut scene, AiRun::RunDormant { decide: true });
+    assert!(
+        (recovery(&scene, enemy, NEXT) - (before - DT * 1000.0)).abs() < 0.01,
+        "next run decrements recovery once, without skipped-tick catchup"
+    );
+    assert!(
+        (recovery(&scene, enemy, FIRST) - 950.0).abs() < 0.01,
+        "now-holstered recovery stays frozen"
+    );
+}
+
+fn life_states() -> postretro_entities::LifeStatesDescriptor {
+    use postretro_entities::{NpcBody, NpcLifeStateProfile};
+    postretro_entities::LifeStatesDescriptor {
+        initial: "living".into(),
+        states: BTreeMap::new(),
+        rejoin: BTreeMap::new(),
+        npc_states: std::sync::Arc::new(BTreeMap::from([
+            ("living".into(), NpcLifeStateProfile::default()),
+            (
+                "down".into(),
+                NpcLifeStateProfile {
+                    body: NpcBody::Down,
+                    ..Default::default()
+                },
+            ),
+            (
+                "corpse".into(),
+                NpcLifeStateProfile {
+                    body: NpcBody::Corpse,
+                    ..Default::default()
+                },
+            ),
+        ])),
+        state_ids: std::sync::Arc::new(BTreeMap::from([
+            ("living".into(), 0),
+            ("down".into(), 1),
+            ("corpse".into(), 2),
+        ])),
+        table_revision: 1,
+    }
+}
+
+#[test]
+fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_after_real_sweep() {
+    let graph = switch_graph(None, false);
+    let (mut scene, enemy) = switch_scene(&graph, &[], 50, 50, false);
+    scene
+        .reg
+        .bind_npc_life_states(enemy, Some(&life_states()), None);
+    scene.tick();
+    seed_resources(&mut scene, enemy, 5.0, 1000.0);
+    let mut health = scene
+        .reg
+        .get_component::<HealthComponent>(enemy)
+        .unwrap()
+        .clone();
+    health.current = 0.0;
+    scene.reg.set_component(enemy, health).unwrap();
+    assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
+    let holder = pick_up(&mut scene, enemy);
+    for _ in 0..3 {
+        scene.tick();
+    }
+    assert_eq!(
+        hand(&scene, enemy),
+        NEXT,
+        "the lower completes while held and living at zero HP"
+    );
+    assert!(scene.reg.enter_npc_life_state(enemy, "down"));
+    for _ in 0..3 {
+        scene.tick();
+    }
+    assert_eq!(
+        phase(&scene, enemy),
+        None,
+        "the raise completes while down and held"
+    );
+    assert!(charge(&scene, enemy, FIRST) > 5.0 && charge(&scene, enemy, FIRST) < 100.0);
+    assert!(charge(&scene, enemy, NEXT) > 5.0 && charge(&scene, enemy, NEXT) < 100.0);
+    assert!(recovery(&scene, enemy, NEXT) < 1000.0 && recovery(&scene, enemy, NEXT) > 0.0);
+    drop_from(&mut scene, enemy, holder);
+    resolve_dropped(&mut scene, enemy);
+    assert!(scene.reg.enter_npc_life_state(enemy, "living"));
+    scene.tick();
+    assert!(
+        charge(&scene, enemy, NEXT) < 100.0,
+        "revival from down does not refresh weapons"
+    );
+    let old_epoch = scene.reg.npc_equipment(enemy).unwrap().life_revision();
+    assert!(scene.reg.enter_npc_life_state(enemy, "corpse"));
+    crate::scripting_systems::health::sweep_deaths_for_test(&mut scene.reg);
+    assert!(scene.reg.npc_death_has_settled(enemy));
+    assert!(scene.reg.enter_npc_life_state(enemy, "living"));
+    assert!(!scene.reg.npc_death_has_settled(enemy));
+    assert_ne!(
+        scene.reg.npc_equipment(enemy).unwrap().life_revision(),
+        old_epoch
+    );
+    let mut health = scene
+        .reg
+        .get_component::<HealthComponent>(enemy)
+        .unwrap()
+        .clone();
+    health.current = 50.0;
+    scene.reg.set_component(enemy, health).unwrap();
+    scene.tick();
+    assert_eq!(hand(&scene, enemy), NEXT, "corpse raise preserves the hand");
+    for name in [FIRST, NEXT] {
+        assert_eq!(
+            charge(&scene, enemy, name),
+            100.0,
+            "settle and raise between AI calls refreshes resources"
+        );
+        assert_eq!(recovery(&scene, enemy, name), 0.0);
+    }
+}

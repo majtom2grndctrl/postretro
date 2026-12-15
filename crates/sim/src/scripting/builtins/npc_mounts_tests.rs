@@ -724,6 +724,39 @@ fn npc_equipment_mounts_recompose_binds_changes_preserves_body_and_skips_repeate
         &tables,
         &store
     ));
+    registry
+        .set_component(
+            id,
+            postretro_entities::provenance::DescriptorProvenance {
+                canonical_name: descriptor.canonical_name.clone().unwrap(),
+                owned_components: Default::default(),
+                map_overrides: Default::default(),
+                spawn_path: postretro_entities::provenance::DescriptorSpawnPath::MapPlacement,
+            },
+        )
+        .unwrap();
+    drain_equipment_changes(
+        &mut registry,
+        std::slice::from_ref(&descriptor),
+        &tables,
+        &store,
+    );
+    assert!(registry.take_npc_equipment_mount_changes().is_empty());
+    items.wielded_weapon = Some("rifle".into());
+    registry.replace_npc_equipment_items(id, items);
+    drain_equipment_changes(
+        &mut registry,
+        std::slice::from_ref(&descriptor),
+        &tables,
+        &store,
+    );
+    let mesh = registry.get_component::<MeshComponent>(id).unwrap();
+    assert!(
+        mesh.attachments
+            .iter()
+            .any(|attachment| attachment.socket == "hand_r" && attachment.model == BAKE)
+    );
+    assert_eq!(mesh.origin_offset, before);
 }
 
 #[test]

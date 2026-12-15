@@ -4,50 +4,100 @@
 use super::*;
 
 impl AiWeaponControllers {
-    /// Install/refresh only at the same lifecycle boundary as bound brain data.
-    /// A valid replacement preserves live resources and owed recovery while
-    /// cancelling old execution; missing/dead actors release all private data.
+    /// Reconcile all carried instances, including weapons no attack names.
+    /// Quiescence stops decisions, while settled death alone retires resources.
     pub(crate) fn sync(
         &mut self,
-        registry: &EntityRegistry,
+        registry: &mut EntityRegistry,
         programs: &BrainPrograms,
-        mut is_quiescent: impl FnMut(EntityId) -> bool,
+        descriptors: &[postretro_entities::EntityTypeDescriptor],
+        generation: u64,
     ) {
-        self.actors
-            .retain(|actor, _| programs.get(*actor).is_some() && !is_quiescent(*actor));
-        for (actor, value) in registry.iter_with_kind(ComponentKind::Brain) {
-            let ComponentValue::Brain(brain) = value else {
-                continue;
-            };
-            if is_quiescent(actor) {
+        if self.descriptor_generation != Some(generation) {
+            self.descriptors.clear();
+            let mut seen = HashSet::new();
+            for descriptor in descriptors {
+                let Some(name) = descriptor.canonical_name.as_ref() else {
+                    continue;
+                };
+                if seen.insert(name.as_str())
+                    && let Some(weapon) = descriptor.weapon.as_ref()
+                {
+                    self.descriptors
+                        .insert(name.clone(), Arc::new(weapon.clone()));
+                }
+            }
+            self.descriptor_generation = Some(generation);
+        }
+        self.actors.retain(|actor, _| {
+            programs.get(*actor).is_some() && !registry.npc_death_has_settled(*actor)
+        });
+        self.live_order.clear();
+        self.live_order.extend(
+            registry
+                .iter_with_kind(ComponentKind::Brain)
+                .map(|(id, _)| id),
+        );
+        for &actor in &self.live_order {
+            if registry.npc_death_has_settled(actor) {
+                if registry
+                    .npc_equipment(actor)
+                    .is_some_and(|equipment| equipment.switching())
+                {
+                    registry.cancel_npc_equipment_switch(actor);
+                }
                 continue;
             }
             let Some(program) = programs.get(actor) else {
                 continue;
             };
-            let actor_weapons = self.actors.entry(actor).or_default();
             let (graph, generation) = program.installation();
+            let equipment = registry.npc_equipment(actor);
+            let revision = equipment.map(|equipment| equipment.revision());
+            let life_revision = equipment.map_or(0, |equipment| equipment.life_revision());
+            let actor_weapons = self.actors.entry(actor).or_default();
+            if actor_weapons.life_revision != life_revision {
+                actor_weapons.weapons.clear();
+                actor_weapons.active = None;
+                actor_weapons.graph = None;
+            }
             if actor_weapons
                 .graph
                 .as_ref()
                 .is_some_and(|installed| Arc::ptr_eq(installed, graph))
                 && actor_weapons.descriptor_generation == Some(generation)
+                && actor_weapons.equipment_revision == revision
             {
                 continue;
             }
-            actor_weapons.weapons.retain(|canonical, _| {
-                brain.graph.attacks.keys().any(|attack| {
-                    program
-                        .resolved_projectile_attack(attack)
-                        .is_some_and(|resolved| resolved.canonical_weapon_name() == canonical)
-                })
+            let carried = |name: &str| {
+                equipment.map_or_else(
+                    || {
+                        graph
+                            .attacks
+                            .values()
+                            .any(|attack| attack.weapon.as_deref() == Some(name))
+                    },
+                    |equipment| equipment.carries(name),
+                )
+            };
+            actor_weapons.weapons.retain(|canonical, weapon| {
+                carried(canonical)
+                    && equipment.map_or(0, |equipment| {
+                        equipment.weapon_incarnation(canonical).unwrap_or(0)
+                    }) == weapon.incarnation
             });
-            for attack in brain.graph.attacks.keys() {
-                let Some(resolved) = program.resolved_projectile_attack(attack) else {
+            actor_weapons.builtins.clear();
+            for (canonical, descriptor) in &self.descriptors {
+                if !carried(canonical) {
                     continue;
-                };
-                let canonical = resolved.canonical_weapon_name();
-                let descriptor = resolved.descriptor();
+                }
+                if program.is_builtin_weapon(canonical) {
+                    actor_weapons.builtins.insert(canonical.clone());
+                }
+                let incarnation = equipment.map_or(0, |equipment| {
+                    equipment.weapon_incarnation(canonical).unwrap_or(0)
+                });
                 match actor_weapons.weapons.get_mut(canonical) {
                     Some(weapon) if !Arc::ptr_eq(&weapon.descriptor, descriptor) => {
                         weapon.component.refresh_from_descriptor(descriptor);
@@ -57,7 +107,7 @@ impl AiWeaponControllers {
                     Some(_) => {}
                     None => {
                         actor_weapons.weapons.insert(
-                            canonical.to_string(),
+                            canonical.clone(),
                             AiWeapon {
                                 descriptor: Arc::clone(descriptor),
                                 component: WeaponComponent::from_descriptor_with_canonical(
@@ -67,9 +117,34 @@ impl AiWeaponControllers {
                                 attack_name: None,
                                 clip_moment: false,
                                 first_shot_due: false,
+                                incarnation,
                             },
                         );
                     }
+                }
+            }
+            actor_weapons.hand = equipment
+                .and_then(|equipment| equipment.items().wielded_weapon.clone())
+                .or_else(|| {
+                    equipment
+                        .is_none()
+                        .then(|| {
+                            graph
+                                .attack_weapons()
+                                .into_iter()
+                                .find(|name| !program.is_builtin_weapon(name))
+                                .map(str::to_owned)
+                        })
+                        .flatten()
+                });
+            for weapon in actor_weapons.weapons.values_mut() {
+                if weapon
+                    .attack_name
+                    .as_deref()
+                    .is_some_and(|name| !program.attack_available(name))
+                {
+                    weapon.component.cancel_activation();
+                    weapon.attack_name = None;
                 }
             }
             if actor_weapons.active.as_ref().is_some_and(|canonical| {
@@ -82,17 +157,37 @@ impl AiWeaponControllers {
             }
             actor_weapons.graph = Some(Arc::clone(graph));
             actor_weapons.descriptor_generation = Some(generation);
+            actor_weapons.equipment_revision = revision;
+            actor_weapons.life_revision = life_revision;
         }
     }
 
-    /// Private components are absent from the registry's resource sweep.
-    /// Advance them through the same passive helper exactly once per AI tick.
-    pub(crate) fn begin_tick(&mut self, dt_ms: f32) {
+    /// Every fixed tick, independent of decide tier, down and held state.
+    pub(crate) fn begin_tick(
+        &mut self,
+        registry: &mut EntityRegistry,
+        dt_ms: f32,
+        mut quiescent: impl FnMut(&EntityRegistry, EntityId) -> bool,
+    ) {
         self.tick = self.tick.wrapping_add(1);
-        for actor in self.actors.values_mut() {
-            for weapon in actor.weapons.values_mut() {
-                advance_authoritative_weapon_resource(&mut weapon.component, dt_ms);
+        for index in 0..self.live_order.len() {
+            let id = self.live_order[index];
+            if !self.actors.contains_key(&id) {
+                continue;
             }
+            self.replay_operations(registry, id);
+            let actor = self.actors.get_mut(&id).unwrap();
+            for (name, weapon) in &mut actor.weapons {
+                advance_authoritative_weapon_resource(&mut weapon.component, dt_ms);
+                if actor.hand.as_ref() == Some(name) || actor.builtins.contains(name) {
+                    weapon.component.cooldown_remaining_ms =
+                        (weapon.component.cooldown_remaining_ms - dt_ms.max(0.0)).max(0.0);
+                }
+            }
+            if registry.is_inventory_owned(id) || quiescent(registry, id) {
+                registry.clear_npc_wield_source(id);
+            }
+            self.advance_switch(registry, id, dt_ms, false);
         }
     }
 

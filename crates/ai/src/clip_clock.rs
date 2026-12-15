@@ -20,6 +20,9 @@ use super::{LocomotionIntent, launch, travel_variants};
 use crate::agent_steering;
 use crate::scripting_systems::hit_zones::{HitZoneStore, instance_phase};
 
+mod wield;
+pub(crate) use wield::{WieldEvent, wield_event};
+
 /// Slack, far below one tick, on every comparison of clip time against a
 /// moment or a clip's end. Clip time sums `dt × rate` in floating point, so a
 /// moment on a tick boundary must still land on that tick rather than the
@@ -717,6 +720,7 @@ pub(super) fn warn_unclipped_moments(
     tick_dt: f32,
     warned: &mut std::collections::HashSet<String>,
 ) {
+    wield::warn_unclipped_wields(graph, registry, clips, entity, warned);
     let mut timed = Vec::new();
     collect_timed_activities(&graph.envelope, &mut timed);
     let mut repeating = Vec::new();

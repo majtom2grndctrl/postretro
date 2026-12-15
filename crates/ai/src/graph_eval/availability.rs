@@ -7,8 +7,7 @@ use postretro_foundation::{ActionVerb, BehaviorActivityDescriptor, BehaviorLayer
 pub(super) fn action_available(bound: &BrainEntityPrograms, action: &ActionVerb) -> bool {
     match action {
         ActionVerb::Attack { name, .. } => bound.attack_available(name),
-        // Schema admission precedes the canonical switch predicate integration.
-        ActionVerb::Wield { .. } => false,
+        ActionVerb::Wield { name, .. } => bound.can_enter_wield(name),
     }
 }
 
@@ -18,14 +17,13 @@ pub(super) fn activity_available(
     bound: &BrainEntityPrograms,
     activity: &BehaviorActivityDescriptor,
 ) -> bool {
-    activity
-        .action
-        .as_ref()
-        .is_none_or(|action| action_available(bound, action))
-        && activity
-            .attack_turn
-            .as_deref()
-            .is_none_or(|name| bound.attack_available(name))
+    activity.action.as_ref().is_none_or(|action| match action {
+        ActionVerb::Wield { name, .. } => bound.keeps_wield_activity(name),
+        action => action_available(bound, action),
+    }) && activity
+        .attack_turn
+        .as_deref()
+        .is_none_or(|name| bound.attack_available(name))
 }
 
 pub(super) fn initial_descent_available(
@@ -33,7 +31,15 @@ pub(super) fn initial_descent_available(
     mut activity: &BehaviorActivityDescriptor,
 ) -> bool {
     loop {
-        if !activity_available(bound, activity) {
+        if activity
+            .action
+            .as_ref()
+            .is_some_and(|action| !action_available(bound, action))
+            || activity
+                .attack_turn
+                .as_deref()
+                .is_some_and(|name| !bound.attack_available(name))
+        {
             return false;
         }
         let Some(child) = activity.layers.values().find_map(|layer| match layer {

@@ -25,6 +25,7 @@ use postretro_foundation::{
 };
 
 mod binding;
+mod equipment;
 
 /// The engine-computed facts for one enemy's guard evaluation this tick.
 ///
@@ -109,8 +110,8 @@ pub(crate) enum BrainInputHandle {
     AttackTurn(usize),
     /// Index into the interned `@status.*` reads of the brain's own statuses.
     Status(usize),
-    /// Equipment guards stay closed until canonical switch snapshots are wired.
-    EquipmentUnavailable,
+    /// Index into bind-time named equipment guard snapshots.
+    Equipment(usize),
 }
 
 /// Values whose meaning changes with the activity level currently being
@@ -211,6 +212,7 @@ pub(crate) struct BrainScope {
     /// The enemy's selector choices this pass: recorded on a decide tick,
     /// recalled on the ticks between.
     selectors: SelectorTrack,
+    equipment: equipment::EquipmentReads,
 }
 
 /// A selector layer of one activity: its `move` rows or its `offense` rows.
@@ -380,6 +382,7 @@ impl BrainScope {
             status_names: RefCell::new(Vec::new()),
             status_values: RefCell::new(Vec::new()),
             selectors: SelectorTrack::default(),
+            equipment: Default::default(),
         }
     }
 

@@ -136,6 +136,29 @@ pub fn compose_carried_attachments(
         .collect()
 }
 
+/// Drain change-only host requests after fixed ticks, beside spawned/dropped
+/// mesh binding. The returned empty allocation is reused by later changes.
+pub fn drain_equipment_changes(
+    registry: &mut postretro_entities::EntityRegistry,
+    descriptors: &[EntityTypeDescriptor],
+    tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+    store: &HitZoneStore,
+) {
+    let mut changes = registry.take_npc_equipment_mount_changes();
+    for id in changes.drain(..) {
+        let descriptor = registry
+            .get_component::<postretro_entities::provenance::DescriptorProvenance>(id)
+            .ok()
+            .and_then(|source| {
+                super::data_archetype::find_descriptor(descriptors, &source.canonical_name)
+            });
+        if let Some(descriptor) = descriptor {
+            recompose_attachments(registry, id, descriptor, tables, store);
+        }
+    }
+    registry.restore_npc_equipment_mount_changes(changes);
+}
+
 /// Recompose from canonical host state only when equipment changes. Existing
 /// bindings survive on unchanged socket/model pairs; no resources upload here.
 pub fn recompose_attachments(

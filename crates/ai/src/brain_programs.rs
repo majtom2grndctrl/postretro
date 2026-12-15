@@ -22,6 +22,7 @@ use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draw
 use super::brain_scope::BrainScope;
 use super::candidate_scope::CandidateScope;
 
+pub(crate) mod equipment;
 mod projectile_attacks;
 pub(crate) use projectile_attacks::ResolvedProjectileAttack;
 use projectile_attacks::resolve_projectile_attacks;
@@ -49,6 +50,7 @@ pub(crate) enum BoundLayer {
 
 pub(crate) struct BrainEntityPrograms {
     graph: Arc<BehaviorGraphDescriptor>,
+    equipment: equipment::EquipmentSnapshot,
     descriptor_generation: u64,
     envelopes: Vec<BoundEnvelope>,
     candidate_filter: Option<BoundProgram<CandidateScope>>,
@@ -146,7 +148,10 @@ impl BrainPrograms {
         evaluate: impl FnOnce(&BrainEntityPrograms, &mut BrainScope) -> R,
     ) -> Option<R> {
         let (entries, scope) = (&self.entries, &mut self.scope);
-        entries.get(&entity).map(|entry| evaluate(entry, scope))
+        entries.get(&entity).map(|entry| {
+            scope.seed_equipment(entry.equipment());
+            evaluate(entry, scope)
+        })
     }
 
     /// Override what one attack draws, standing in for authored `draws`.
@@ -254,6 +259,7 @@ impl BrainPrograms {
                     ),
                 );
                 if let Some(entry) = self.entries.get_mut(&entity) {
+                    entry.configure_equipment(registry, entity, descriptors);
                     entry.tactical_range_m = tactical_range_m(
                         registry,
                         entity,
@@ -273,6 +279,7 @@ impl BrainPrograms {
             };
             let generation_changed = entry.descriptor_generation != descriptor_generation;
             if generation_changed {
+                entry.configure_equipment(registry, entity, descriptors);
                 entry.tactical_range_m = tactical_range_m(
                     registry,
                     entity,
@@ -297,6 +304,7 @@ impl BrainPrograms {
                 );
             }
         }
+        self.refresh_equipment_state(registry);
         self.entries.retain(|entity, _| self.live.contains(entity));
         self.pending_reseats
             .retain(|entity| self.live.contains(entity));
@@ -322,7 +330,9 @@ pub(super) fn bind_graph(
         .and_then(|filter| bind_candidate_filter(scope, candidate_scope, filter, warned));
     let resolved_projectile_attacks = resolve_projectile_attacks(&graph, descriptors, warned);
     let attack_draws = resolve_graph_draws(&graph, live, attack_budgets, warned);
+    let equipment = equipment::EquipmentSnapshot::bind(&graph, descriptors, None);
     BrainEntityPrograms {
+        equipment,
         graph,
         descriptor_generation,
         envelopes,

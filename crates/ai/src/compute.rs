@@ -773,6 +773,7 @@ pub(super) fn evaluate(
             prior_acquired_target,
             graph_reseated,
             state_changed,
+            entry_depth,
             attack: attack_outcome,
             path_attack,
             weapon_aim,

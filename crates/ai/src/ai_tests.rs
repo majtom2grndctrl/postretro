@@ -12102,6 +12102,13 @@ fn persistent_enemy_weapon_replacement_cancels_waits_and_death_releases_storage(
             .projectile_spawns
             .is_empty()
     );
+    assert!(
+        runtime.weapons.weapon(enemy, "enemy.rifle").is_some(),
+        "zero HP before the death sweep retains resources"
+    );
+    crate::scripting_systems::health::sweep_deaths_for_test(&mut registry);
+    assert!(registry.npc_death_has_settled(enemy));
+    tick_persistent_enemy_weapon(&mut registry, &mut runtime, &descriptors, 2);
     assert!(runtime.weapons.weapon(enemy, "enemy.rifle").is_none());
 }
 

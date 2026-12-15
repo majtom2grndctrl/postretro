@@ -7,6 +7,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{EntityId, EntityRegistry, RegistryError};
 
+mod switching;
+pub use switching::{
+    NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation, NpcWieldSource,
+};
+
 /// The items and capacity overrides an instance currently carries.
 /// Weapon order is authored order. Replication derives canonical lists on change.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -34,6 +39,12 @@ pub struct NpcCarriedEquipment {
     items: NpcEquipmentItems,
     spawn: NpcEquipmentSpawn,
     revision: u64,
+    switch: Option<NpcEquipmentSwitch>,
+    operations: Vec<NpcWeaponOperation>,
+    script_applied_tick: Option<u64>,
+    life_revision: u64,
+    incarnations: HashMap<String, u64>,
+    next_incarnation: u64,
 }
 
 impl NpcCarriedEquipment {
@@ -55,14 +66,17 @@ impl NpcCarriedEquipment {
 pub(super) struct NpcEquipmentTable {
     entries: HashMap<EntityId, NpcCarriedEquipment>,
     warned_keys: HashSet<(EntityId, String, String, bool)>,
+    mount_changes: Vec<EntityId>,
 }
 impl NpcEquipmentTable {
     pub(super) fn remove(&mut self, id: EntityId) {
         self.entries.remove(&id);
+        self.mount_changes.retain(|&changed| changed != id);
     }
     pub(super) fn clear_level(&mut self) {
         self.entries.clear();
         self.warned_keys.clear();
+        self.mount_changes.clear();
     }
 }
 
@@ -102,12 +116,25 @@ impl EntityRegistry {
             .entries
             .get(&id)
             .map_or(1, |old| old.revision.wrapping_add(1));
+        let incarnations = items
+            .carried_weapons
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.clone(), index as u64 + 1))
+            .collect();
+        let next_incarnation = items.carried_weapons.len() as u64;
         self.npc_equipment.entries.insert(
             id,
             NpcCarriedEquipment {
                 items,
                 spawn,
                 revision,
+                switch: None,
+                operations: Vec::new(),
+                script_applied_tick: None,
+                life_revision: 0,
+                incarnations,
+                next_incarnation,
             },
         );
         Ok(())
@@ -122,8 +149,25 @@ impl EntityRegistry {
         if equipment.items == items {
             return false;
         }
+        let mounts_changed = equipment.items.carried_weapons != items.carried_weapons
+            || equipment.items.wielded_weapon != items.wielded_weapon
+            || equipment.items.worn_gear != items.worn_gear;
+        equipment
+            .incarnations
+            .retain(|name, _| items.carried_weapons.contains(name));
+        for name in &items.carried_weapons {
+            if !equipment.incarnations.contains_key(name) {
+                equipment.next_incarnation = equipment.next_incarnation.wrapping_add(1);
+                equipment
+                    .incarnations
+                    .insert(name.clone(), equipment.next_incarnation);
+            }
+        }
         equipment.items = items;
         equipment.revision = equipment.revision.wrapping_add(1);
+        if mounts_changed {
+            self.mark_npc_equipment_mount_change(id);
+        }
         true
     }
 }

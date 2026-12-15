@@ -89,9 +89,10 @@ fn held_world_participation_suspends_mixed_actor_and_retains_private_execution()
     let retained = runtime.weapons.weapon(item, "enemy.rifle").unwrap();
     assert_eq!(retained.magazine, private.magazine);
     assert_eq!(retained.state, private.state);
-    assert_eq!(
-        retained.cooldown_remaining_ms,
-        private.cooldown_remaining_ms
+    assert!(
+        (retained.cooldown_remaining_ms - (private.cooldown_remaining_ms - 200.0).max(0.0)).abs()
+            <= 0.001,
+        "the wielded weapon's owed recovery advances during the 12 held ticks"
     );
     assert!(std::sync::Arc::ptr_eq(
         retained.activation_programs.primary.as_ref().unwrap(),

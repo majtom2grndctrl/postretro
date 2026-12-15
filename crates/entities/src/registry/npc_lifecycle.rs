@@ -226,6 +226,7 @@ impl EntityRegistry {
     }
 
     fn clear_npc_death_latch(&mut self, id: EntityId) {
+        self.reset_npc_equipment_weapons(id);
         if let Ok(super::ComponentValue::Health(health)) =
             self.get_component_value_mut(id, ComponentKind::Health)
         {

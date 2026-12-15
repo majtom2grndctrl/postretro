@@ -9,6 +9,12 @@ mod fixtures;
 #[path = "npc_availability_tests.rs"]
 mod npc_availability;
 
+#[path = "clip_clock/wield_tests.rs"]
+mod wield;
+
+#[path = "clip_clock/npc_equipment_runtime_tests.rs"]
+mod npc_equipment_runtime;
+
 #[path = "clip_timed_shipped_tests.rs"]
 mod shipped;
 

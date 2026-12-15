@@ -3,12 +3,12 @@
 //!
 //! Target selection remains in compute. Resource/timing transitions use sim's
 //! shared executor only after apply rechecks the actor and selected target.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::Vec3;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
+use postretro_entities::{ComponentKind, EntityId, EntityRegistry};
 use postretro_foundation::{
     ActivationInput, ActivationLane, ActivationPhase, ActivationRelease, ActivationToken, ShotId,
     WeaponActivationDescriptor, WeaponDescriptor,
@@ -25,6 +25,7 @@ use crate::weapon::execution::{
 use crate::weapon::{FireButtonState, ProjectileLaunch, freeze_weapon_shot};
 
 mod lifecycle;
+mod switching;
 
 /// Where a shot starts and which way it flies. Compute's is the eye's; the
 /// launch may replace it with the fired weapon's muzzle aim.
@@ -98,6 +99,7 @@ struct AiWeapon {
     /// cannot launch then leaves the attack unstarted, however many charge
     /// ticks came first.
     first_shot_due: bool,
+    incarnation: u64,
 }
 
 #[derive(Default)]
@@ -106,6 +108,10 @@ struct ActorWeapons {
     active: Option<String>,
     graph: Option<Arc<postretro_foundation::BehaviorGraphDescriptor>>,
     descriptor_generation: Option<u64>,
+    equipment_revision: Option<u64>,
+    life_revision: u64,
+    builtins: HashSet<String>,
+    hand: Option<String>,
 }
 
 impl ActorWeapons {
@@ -122,6 +128,9 @@ impl ActorWeapons {
 pub(crate) struct AiWeaponControllers {
     actors: HashMap<EntityId, ActorWeapons>,
     tick: u32,
+    live_order: Vec<EntityId>,
+    descriptors: HashMap<String, Arc<WeaponDescriptor>>,
+    descriptor_generation: Option<u64>,
 }
 
 impl AiWeaponControllers {
@@ -149,7 +158,9 @@ impl AiWeaponControllers {
         if aim.is_none() {
             actor_weapons.cancel_all();
         }
-        let mut request = request.filter(|_| aim.is_some());
+        let mut request = request.filter(|request| {
+            aim.is_some() && actor_weapons.ready(registry, actor, &request.canonical_weapon)
+        });
         // A request for another weapon cancels the burst in flight, so a first
         // shot due on the start tick is decided before that cancel, on a dry
         // run of the start (the shot's own scaled radius included): one that
@@ -177,10 +188,11 @@ impl AiWeaponControllers {
                     // overwrites it.
                     weapon.component.applied_mode = requested.mode;
                     let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
+                    weapon.component.tick_bloom(dt_ms.max(0.0));
                     let advanced = advance_weapon_activation(
                         &mut weapon.component,
                         start_command(self.tick, actor),
-                        dt_ms,
+                        0.0,
                         false,
                         true,
                     );
@@ -218,6 +230,15 @@ impl AiWeaponControllers {
             previous.attack_name = None;
         }
         for (canonical, weapon) in &mut actor_weapons.weapons {
+            let ready = registry.npc_equipment(actor).is_none_or(|equipment| {
+                equipment.carries(canonical)
+                    && (actor_weapons.builtins.contains(canonical)
+                        || (!equipment.switching()
+                            && equipment.items().wielded_weapon.as_ref() == Some(canonical)))
+            });
+            if !ready {
+                continue;
+            }
             let starts = request
                 .as_ref()
                 .filter(|request| &request.canonical_weapon == canonical)
@@ -251,6 +272,7 @@ impl AiWeaponControllers {
                 });
             }
             let checkpoint = WeaponActivationCheckpoint::capture(&weapon.component);
+            weapon.component.tick_bloom(dt_ms.max(0.0));
             let command = activation_command(
                 self.tick,
                 actor,
@@ -261,7 +283,7 @@ impl AiWeaponControllers {
             let advanced = advance_weapon_activation(
                 &mut weapon.component,
                 command,
-                dt_ms,
+                0.0,
                 false,
                 aim.is_some(),
             );

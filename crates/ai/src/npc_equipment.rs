@@ -1,0 +1,108 @@
+// Resolve graph-owned switch starts and clip endings after the complete
+// decision/clip pass, before attack turns or firing can observe the hand.
+// See: context/lib/entity_model.md §7c.
+use crate::scripting_systems::hit_zones::HitZoneStore;
+use crate::{
+    EnemyOutcome,
+    ai_host::AiHost,
+    clip_clock::{self, ClipSource, WieldEvent},
+    weapon_controller::AiWeaponControllers,
+};
+use postretro_entities::components::brain::{BrainComponent, Interruption};
+use postretro_entities::{EntityRegistry, NpcWieldSource};
+use postretro_foundation::ActionVerb;
+
+pub(crate) fn wield_action(brain: &BrainComponent) -> Option<(usize, &str, Option<&str>)> {
+    for depth in (0..brain.active_depth()).rev() {
+        if let Some(action) = brain
+            .activity_at_depth(depth)
+            .and_then(|(_, activity)| activity.action.as_ref())
+        {
+            return match action {
+                ActionVerb::Wield { name, at } => Some((depth, name, at.as_deref())),
+                ActionVerb::Attack { .. } => None,
+            };
+        }
+    }
+    None
+}
+
+pub(crate) fn apply_switches<H: AiHost + ?Sized>(
+    registry: &mut EntityRegistry,
+    outcomes: &mut [EnemyOutcome],
+    weapons: &mut AiWeaponControllers,
+    tick_dt: f32,
+    clips: Option<&HitZoneStore>,
+    host: &H,
+) {
+    for outcome in outcomes {
+        let id = outcome.id;
+        if registry.is_inventory_owned(id) || host.is_quiescent(registry, id) {
+            continue;
+        }
+        // Leaving and re-entering the same named activity is a new entry too.
+        let invalidated = registry
+            .npc_equipment(id)
+            .and_then(|equipment| equipment.switch())
+            .and_then(|switch| switch.source.as_ref())
+            .is_some_and(|source| {
+                outcome.graph_reseated
+                    || outcome
+                        .entry_depth
+                        .is_some_and(|entry| entry <= source.depth)
+                    || outcome.flinched
+                    || outcome.brain.clip_clock.interruption != Interruption::None
+            });
+        if invalidated {
+            registry.clear_npc_wield_source(id);
+        }
+        let mut new_event = None;
+        if let Some((depth, name, at)) = wield_action(&outcome.brain)
+            && outcome.entry_depth.is_some_and(|entry| entry <= depth)
+        {
+            let event = at.unwrap_or("swap");
+            let timing = clip_clock::wield_event(
+                &outcome.brain,
+                &ClipSource {
+                    registry,
+                    clips,
+                    id,
+                },
+                depth,
+                event,
+            );
+            if weapons.request_graph_switch(
+                registry,
+                id,
+                name,
+                NpcWieldSource {
+                    depth,
+                    event: event.to_owned(),
+                    explicit: at.is_some(),
+                },
+                tick_dt.max(0.0) * 1000.0,
+            ) {
+                new_event = Some(timing);
+            }
+        }
+        let timing = new_event.or_else(|| {
+            let source = registry.npc_equipment(id)?.switch()?.source.as_ref()?;
+            Some(clip_clock::wield_event(
+                &outcome.brain,
+                &ClipSource {
+                    registry,
+                    clips,
+                    id,
+                },
+                source.depth,
+                &source.event,
+            ))
+        });
+        weapons.settle_switch(
+            registry,
+            id,
+            invalidated || timing == Some(WieldEvent::Unavailable),
+            timing == Some(WieldEvent::Reached),
+        );
+    }
+}

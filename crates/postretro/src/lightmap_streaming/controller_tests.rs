@@ -552,7 +552,7 @@ fn shared_drain_admits_sh_and_lightmap_mandatory_work_without_starving_either() 
         drain.admit().unwrap();
         let sh_admitted: Vec<u32> = drain.admitted_keys(StreamResource::Sh).collect();
         sh.retain(|item| !sh_admitted.contains(&item.rank.key()));
-        let batch = rig.controller.finish_drain(&drain).unwrap().unwrap();
+        let batch = rig.controller.finish_drain(&drain, false).unwrap().unwrap();
         for prepared in &batch.ready {
             let payload = &prepared.payload;
             assert_eq!(

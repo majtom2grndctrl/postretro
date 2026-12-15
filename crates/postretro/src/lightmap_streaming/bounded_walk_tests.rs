@@ -193,6 +193,27 @@ fn a_reset_sends_its_targets_a_slice_a_batch_at_both_sizes() {
     }
 }
 
+// A level entry's reset goes out whole on a settling drain, at both sizes:
+// Settling presents no frame, and the renderer reserves room for every
+// target in one tallest-first pass. In slices it packs worse, and the level
+// repacks early on its first cell change.
+#[test]
+fn a_settling_reset_sends_every_target_in_one_batch_at_both_sizes() {
+    for n in RESET_SIZES {
+        let mut rig = line(n);
+        let all: Vec<u32> = (0..n).collect();
+        let batch = rig.settling_portal(0, &all).unwrap();
+        let sent: Vec<u32> = batch
+            .target_reset
+            .expect("the generation's first batch")
+            .iter()
+            .map(|target| target.block)
+            .collect();
+        assert_eq!(sent, all, "{n}: every target in the reset");
+        assert_eq!(rig.controller.reset.unsent(), 0, "{n}: nothing left unsent");
+    }
+}
+
 /// The model's applied targets equal what the controller sent.
 fn assert_applied_equals_sent(rig: &Rig, model: &LightmapPoolModel, when: &str) {
     for block in 0..rig.controller.slots.len() as u32 {

@@ -11,7 +11,8 @@
 //! its delta queued like any other; an unsent block's target changes ride
 //! its slice.
 
-/// Reset targets one batch sends at most.
+/// Reset targets one play batch sends at most. A settling batch sends the
+/// rest whole: Settling presents no frame, and a whole reset packs as one.
 pub(crate) const RESET_TARGETS_PER_DRAIN: usize = 256;
 
 const ABSENT: u32 = u32::MAX;

@@ -124,6 +124,9 @@ pub(crate) struct LightmapStreamingSession {
     /// The latest batch, waiting for the renderer's lightmap drain. While it
     /// waits, the controller builds no further batch.
     awaiting_renderer: Option<LightmapDrainBatch>,
+    /// This drain settles: set by [`Self::begin_drain`], read by
+    /// [`Self::finish_drain`], which sends a reset whole while it holds.
+    settling: bool,
     /// The level file's per-section read counters; `None` for a test source.
     read_counters: Option<Arc<PrlReadCounters>>,
     /// Renderer drains that failed and were rolled back; the first warns.
@@ -206,6 +209,7 @@ impl LightmapStreamingSession {
             completions,
             route: Some(route),
             awaiting_renderer: None,
+            settling: false,
             read_counters: None,
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
@@ -389,6 +393,7 @@ impl LightmapStreamingSession {
         settling: bool,
         drain: &mut SharedDrain,
     ) -> Result<()> {
+        self.settling = settling;
         if settling {
             self.controller.update_capture_view(frame);
             // Nothing is presented while settling, so nothing counts as missed.
@@ -425,7 +430,7 @@ impl LightmapStreamingSession {
         drain: &SharedDrain,
         issuer: Option<&ReadIssuer>,
     ) -> Result<()> {
-        if let Some(batch) = self.controller.finish_drain(drain)? {
+        if let Some(batch) = self.controller.finish_drain(drain, self.settling)? {
             debug_assert!(
                 self.awaiting_renderer.is_none(),
                 "the controller holds batches while an outcome is outstanding"

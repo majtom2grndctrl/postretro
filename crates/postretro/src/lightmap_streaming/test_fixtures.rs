@@ -453,7 +453,7 @@ impl Rig {
         drain.begin();
         controller.offer_ready(drain).unwrap();
         drain.admit().unwrap();
-        let batch = controller.finish_drain(drain).unwrap();
+        let batch = controller.finish_drain(drain, settling).unwrap();
         controller
             .take_requests(&mut |request| {
                 requests.push(request);
@@ -465,6 +465,14 @@ impl Rig {
 
     pub(crate) fn portal(&mut self, camera_cell: u32, drawn: &[u32]) -> Option<LightmapDrainBatch> {
         self.frame(camera_cell, PORTAL, &VisibleCells::Culled(drawn.to_vec()))
+    }
+
+    pub(crate) fn settling_portal(
+        &mut self,
+        camera_cell: u32,
+        drawn: &[u32],
+    ) -> Option<LightmapDrainBatch> {
+        self.settling_frame(camera_cell, PORTAL, &VisibleCells::Culled(drawn.to_vec()))
     }
 
     /// Delivers every captured request's read.

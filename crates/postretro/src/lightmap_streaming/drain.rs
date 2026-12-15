@@ -66,14 +66,24 @@ impl LightmapResidencyController {
     /// on the generation's first drain or the sorted deltas since the last
     /// batch, and the admitted pairs. `None` while the
     /// previous batch's outcome is outstanding; its deltas wait.
+    ///
+    /// A settling drain sends what is left of a reset whole. Settling
+    /// presents no frame, and the renderer reserves room for a whole reset
+    /// in one tallest-first pass; a level entry sent in slices packs worse
+    /// and repacks early. A play drain sends the next slice.
     pub(crate) fn finish_drain(
         &mut self,
         drain: &SharedDrain,
+        settling: bool,
     ) -> Result<Option<LightmapDrainBatch>, LightmapResidencyError> {
         if self.drain_outstanding {
             return Ok(None);
         }
-        self.build_batch(drain.admitted_keys(StreamResource::LightmapBlock))
+        let slice = match settling {
+            true => usize::MAX,
+            false => RESET_TARGETS_PER_DRAIN,
+        };
+        self.build_batch_sliced(drain.admitted_keys(StreamResource::LightmapBlock), slice)
             .map(Some)
     }
 

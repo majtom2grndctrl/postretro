@@ -1,0 +1,31 @@
+install-only drains: 1709
+  created=0: 1703 drains
+    record      median     20.0 us  max    366.4
+    st_acquire  median      0.4 us  max      6.7
+    st_map      median      0.7 us  max     11.4
+    st_memcpy   median     10.8 us  max    347.5
+    st_unmap    median      0.7 us  max     19.2
+    st_cmds     median      6.1 us  max     66.9
+    st_bytes         median     256224  max    3620608
+    st_created_bytes median          0  max          0
+    st_free          median          3  max          4
+    st_free_max      median    4194304  max    4194304
+  created=1: 6 drains
+    record      median   4486.9 us  max   6264.2
+    st_acquire  median   4286.5 us  max   6033.5
+    st_map      median      0.9 us  max      1.9
+    st_memcpy   median    176.1 us  max    278.8
+    st_unmap    median      1.1 us  max      2.6
+    st_cmds     median     15.2 us  max     17.9
+    st_bytes         median    1886640  max    2403584
+    st_created_bytes median    3145728  max    4194304
+    st_free          median          0  max          2
+    st_free_max      median    1048576  max    2097152
+
+install drains with record over 1 ms:
+  total    7061 record    6264 acquire    6033 map      1 memcpy    212 unmap      1 cmds     15 pairs 32 bytes 2403584 created 1 (4194304) free 1 max_free 2097152
+  total    7130 record    6098 acquire    5795 map      2 memcpy    279 unmap      3 cmds     18 pairs 32 bytes 2403584 created 1 (4194304) free 1 max_free 2097152
+  total    6489 record    5902 acquire    5659 map      1 memcpy    228 unmap      1 cmds     11 pairs 19 bytes 2237024 created 1 (4194304) free 2 max_free 2097152
+  total    3605 record    3072 acquire    2914 map      1 memcpy    140 unmap      1 cmds     16 pairs 32 bytes 1372928 created 1 (2097152) free 0 max_free 0
+  total    5844 record    2941 acquire    2812 map      1 memcpy    110 unmap      1 cmds     15 pairs 32 bytes 1536256 created 1 (2097152) free 0 max_free 0
+  total    5586 record    2903 acquire    2754 map      1 memcpy    132 unmap      1 cmds     14 pairs 32 bytes 1536256 created 1 (2097152) free 0 max_free 0

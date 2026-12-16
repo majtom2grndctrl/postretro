@@ -68,6 +68,16 @@
 "angles" "0 0 0"
 }
 {
+"classname" "player_spawn"
+"origin" "96 320 24"
+"angles" "0 0 0"
+}
+{
+"classname" "player_spawn"
+"origin" "96 448 24"
+"angles" "0 0 0"
+}
+{
 "classname" "equipment_surface_grunt"
 "origin" "576 256 16"
 "angles" "0 180 0"

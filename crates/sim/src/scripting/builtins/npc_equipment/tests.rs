@@ -234,7 +234,7 @@ fn npc_equipment_spawn_weighted_choices_replay_by_placement_not_spawn_order() {
         .values()
         .filter(|items| items.as_slice() == ["rifle"])
         .count();
-    assert!((680..=820).contains(&rifle), "3:1 sample {rifle}");
+    assert!((700..=800).contains(&rifle), "3:1 sample {rifle}");
     assert!(first.values().all(|weapons| weapons.len() == 1));
 }
 

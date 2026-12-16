@@ -18,7 +18,9 @@ folder's textures. Characters on one rig share one bake. A bake never replaces
 or edits the viewmodel, its buffer or its textures.
 
 The examples below fit a rifle to exo_red. The weapon's exported glTF
-serves as the raw source.
+serves as the raw source. These paths describe assets you author in your own
+project; the SDK supplies tools, not these models. Run `bin/postretro` commands
+from the SDK root, with paths adjusted to your project.
 
 ## 1. Bake grip and scale only, to a scratch folder
 
@@ -132,12 +134,14 @@ non-uniform scale instead of solving against that invalid frame.
 ## 6. Declare the mount on the character
 
 A character, player or NPC, names its bakes in `components.mesh.mounts`, one
-entry per weapon it may wield (an NPC's entries cover the weapons its attacks
-name; see [NPCs carry weapons the same way](#npcs-carry-weapons-the-same-way)). `item` is the weapon's `defineEntity` value, as in
+entry per weapon or gear item it may carry
+(see [NPCs carry weapons the same way](#npcs-carry-weapons-the-same-way)). `item` is the weapon's `defineEntity` value, as in
 `inventory.loadout`; `attachments` maps sockets to bakes, like
 `mesh.attachments`. A weapon built into the character's body takes
 `{ item, muzzleSocket: "<body socket>" }` instead: it names no `attachments` and
-mounts nothing. An entry names exactly one of the two.
+mounts nothing. A weapon can also supply a `holstered` map alongside or instead
+of `attachments`; `muzzleSocket` excludes both maps. Gear uses a `defineGear`
+handle as `item` and requires `attachments`.
 
 ```typescript
 import { defineEntity } from "postretro";
@@ -202,33 +206,68 @@ outside your project holds bakes only.
 
 ## NPCs carry weapons the same way
 
-An NPC lists its weapons in `components.mesh.mounts`, the table a player uses,
-with the same entry shape. The differences are what mounts and when:
+An NPC's equipment chooses what it carries; its `components.mesh.mounts`
+chooses how those items fit this rig. A set shared by two rigs uses each rig's
+own bakes. See [NPC equipment sets](scripting-reference.md#npc-equipment-sets)
+for set selection, guards and switching.
 
-- An NPC mounts the entry of **every weapon its attacks name**, all at once. A
-  weapon its attacks never name has an entry that does nothing and warns of
-  nothing.
-- An entry's sockets win over `mesh.attachments` on a socket both name.
-- Two attack weapons may share a socket only if they name the **same model**
-  there. Different models on one socket fail the load, naming the character
-  and the socket. Entries on different sockets are always fine.
-- A weapon with attack modes is one weapon: its modes share its one entry,
-  whichever mode an attack fires.
-- An NPC with a `mounts` table that lacks an entry for an attack weapon mounts
-  nothing for that weapon. An NPC with no table mounts no weapon.
+The drawn list composes in this order, later winning each shared socket:
+
+1. Base `mesh.attachments`.
+2. Carried weapons other than the one in hand, using their `holstered` maps.
+3. The wielded weapon's `attachments`.
+4. Worn gear's `attachments`.
+
+An item neither carried nor worn draws nothing. A holstered weapon without a
+`holstered` map draws nothing; a weapon with only `holstered` draws nothing in
+hand and fires from the eye. Two weapons can use different models on `hand_r`:
+only the wielded one draws there. Two weapons in one set cannot put different
+holstered models on the same socket, and two worn gear items in one set cannot
+put different models on one socket. Those conflicts fail load. Different sockets
+or the same model on a shared socket load.
+
+Gear wins even over a weapon. Covering one of its set's hand or holster sockets
+warns at load; the weapon still fires from its own posed muzzle, resolved from
+its mount table rather than the drawn list. Correct such overlaps in your bakes.
+A gear entry cannot name `muzzleSocket` or `holstered` alone; `holstered` beside
+its `attachments` warns and is ignored.
+
+This equipment module builds on projectile weapons authored in `./weapons`:
 
 ```typescript
-export const limitator = defineEntity({
-  canonicalName: "limitator",
+import { defineEntity, defineEquipment, defineGear } from "postretro";
+import { rifle, pistol } from "./weapons";
+
+export const visor = defineGear();
+export const trooperKit = defineEquipment({ weapons: [rifle, pistol], gear: [visor] });
+export const trooper = defineEntity({
+  canonicalName: "trooper",
   components: {
     mesh: {
-      model: "models/limitator/model.gltf",
-      mounts: [{ item: squadRifle, attachments: { hand_r: "models/ar_4/limitator.gltf" } }],
+      model: "models/trooper/model.gltf",
+      mounts: [
+        { item: rifle, attachments: { hand_r: "models/rifle/trooper.gltf" },
+          holstered: { spine_upper: "models/rifle/trooper_back.gltf" } },
+        { item: pistol, attachments: { hand_r: "models/pistol/trooper.gltf" } },
+        { item: visor, attachments: { head: "models/visor/trooper.gltf" } },
+      ],
     },
-    // behavior: its attacks name squadRifle, each with the mode it fires
+    equipment: [{ set: trooperKit }],
+    behavior: {
+      initial: "idle", moveSpeed: 3,
+      activities: { idle: { motion: "hold" } }, transitions: {},
+    },
   },
 });
 ```
+
+This starts with the rifle in hand and the visor worn. A wield step to the
+pistol moves the rifle to `spine_upper`; the pistol has no holstered prop.
+A weapon's attack modes share its one mount entry. Built-in weapons never use
+the hand or holsters: they remain ready while carried, even during a switch.
+Without equipment sets an NPC carries its attack weapons, with at most one
+non-built-in weapon; naming more fails load. Player pawns ignore `holstered`
+and draw only their active weapon's `attachments`.
 
 ## Where an NPC's shot starts
 
@@ -257,19 +296,20 @@ shot's start is a host decision.
   socket instead of a bake:
 
   ```typescript
-  mounts: [{ item: armCannon, muzzleSocket: "cannon_tip" }],
+  import { armCannon } from "./weapons";
+
+  const mounts = [{ item: armCannon, muzzleSocket: "cannon_tip" }];
   ```
 
   Its shots leave that posed socket, a skin joint you tag in the model like any
-  other socket, and the entry mounts nothing. The engine's source repository has
-  an example, `cannon_brute`, in `content/dev/scripts/arm-cannon.ts`; it is not
-  part of the SDK bundle.
+  other socket, and the entry mounts nothing. Carrying this weapon makes it
+  available on that rig without wielding it. `wields(armCannon)` reads true,
+  and a wield request for it starts nothing.
 - **Several `muzzle` sockets.** If one entry mounts several bakes and more than
   one carries a `muzzle`, the shot leaves the first in socket-name order and the
   load warns.
 
-An entry takes exactly one of `attachments` and `muzzleSocket`; both or neither
-fails the load.
+`muzzleSocket` cannot appear beside `attachments` or `holstered`.
 
 A pawn ignores `muzzleSocket`: players fire from their first-person placement
 plus `muzzleOffset`, whatever their entry says, and the entry mounts nothing.
@@ -292,12 +332,15 @@ line of sight (`brain.targetVisible`) is the eye's verdict and is separate:
 
 ## When data is missing
 
-Each warning prints once per level load, naming the character and the weapon.
+Each warning prints once per level load, naming the character and item (and set
+where relevant).
 The NPC still works; the missing piece draws or launches as described.
 
 | Problem | What happens |
 |---|---|
-| A `mounts` table with no entry for an attack weapon | Mounts nothing for it; its shots leave from the eye. |
+| A `mounts` table with no entry for a set weapon (or attack weapon without sets) | Warns; mounts nothing for it; its shots leave from the eye. |
+| A set's gear item without an entry | Warns; draws nothing for it. |
+| An entry no set lists, on an NPC with equipment sets | Warns; never mounts. |
 | An entry socket the character's model lacks | Nothing draws there; warns; that weapon's shots leave from the eye, unless another socket of the entry carries a `muzzle`. |
 | An entry model the level did not load | Nothing draws there; warns; that weapon's shots leave from the eye, unless another socket of the entry carries a `muzzle`. |
 | No loaded bake carries a `muzzle` socket | Warns; the weapon's shots leave from the eye. |

@@ -115,6 +115,7 @@ struct FullSession {
     touch: TouchSystem,
     tick: u32,
     descriptor_generation: u64,
+    ai_tick_ns: Option<Vec<u128>>,
     runs: Vec<(EntityId, AiRun)>,
     shots: Vec<(EntityId, String)>,
 }
@@ -204,6 +205,7 @@ impl FullSession {
             touch: TouchSystem::default(),
             tick: 0,
             descriptor_generation: 0,
+            ai_tick_ns: None,
             runs: Vec::new(),
             shots: Vec::new(),
         }
@@ -259,6 +261,7 @@ impl FullSession {
         let runtime = &mut self.runtime;
         let runs = &mut self.runs;
         let shots = &mut self.shots;
+        let ai_tick_ns = &mut self.ai_tick_ns;
         let player = postretro_sim::trigger_system::PlayerId::Local(self.pawn);
         simulate_tick_scheduled(
             registry.clone(),
@@ -275,7 +278,14 @@ impl FullSession {
                     reg.iter_with_kind(ComponentKind::Brain)
                         .map(|(id, _)| (id, inputs.schedule.run(id))),
                 );
+                let start = ai_tick_ns.as_ref().map(|_| std::time::Instant::now());
                 let result = postretro_ai::run_ai_tick_with_host(reg, runtime, dt, inputs, host);
+                if let Some(start) = start {
+                    ai_tick_ns
+                        .as_mut()
+                        .unwrap()
+                        .push(start.elapsed().as_nanos());
+                }
                 shots.extend(result.projectile_spawns.iter().map(|spawn| {
                     let p = reg
                         .get_component::<ProjectileComponent>(spawn.projectile)
@@ -613,3 +623,6 @@ fn npc_equipment_builtin_only_snapshot_has_empty_hand_and_client_draws_no_hand_m
 #[cfg(debug_assertions)]
 #[path = "npc_equipment_reload_tests.rs"]
 mod reload;
+
+#[path = "npc_equipment_capacity_tests.rs"]
+mod capacity;

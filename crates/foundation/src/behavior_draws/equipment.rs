@@ -68,7 +68,7 @@ mod tests {
         let reverse: BTreeMap<_, _> = (0..1_000).rev().map(|id| (id, choose(id))).collect();
         assert_eq!(forward, reverse);
         let first = forward.values().filter(|&&index| index == 0).count();
-        assert!((680..=820).contains(&first), "3:1 draw count: {first}");
+        assert!((700..=800).contains(&first), "3:1 draw count: {first}");
     }
     #[test]
     fn equipment_draw_handles_large_and_tiny_finite_weights_without_overflow() {

@@ -209,6 +209,7 @@ levels.
 | `components.emitter` | `ComponentValue` (optional) | Emitter component attached at spawn. Use `smokeEmitter`, `sparkEmitter`, or `emitter()`. |
 | `components.light` | `{ color: [r, g, b], range: number, intensity: number, is_dynamic: boolean }` (optional) | Light component attached at spawn. Descriptor-spawned lights are always treated as dynamic regardless of `is_dynamic`. |
 | `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
+| `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
@@ -386,9 +387,10 @@ defineEntity({
 
 ### Character weapon mounts
 
-A character holds its weapons through `components.mesh.mounts`: one entry per
-weapon, naming the props it mounts for that weapon. A player mounts the entry of
-its active weapon. An NPC mounts the entry of every weapon its attacks name. Each
+A character holds weapons and wears gear through `components.mesh.mounts`: one
+entry per item, naming the props fitted to this rig. A player draws its active
+weapon's `attachments` only and silently ignores `holstered`. An NPC draws its
+wielded weapon, its carried holsters and its worn gear. Each
 prop is a bake fitted to this character's rig; see
 [`docs/weapon-mounts.md`](weapon-mounts.md) for making one and for how NPCs
 carry and fire them (`weapon-mounts.md#npcs-carry-weapons-the-same-way`).
@@ -396,6 +398,7 @@ Weapons carry no third-person model of their own, only a first-person
 `viewmodel`.
 
 ```typescript
+import { defineEntity } from "postretro";
 import { referencePistolEntity as pistol } from "./reference-pistol";
 import { referenceRifleEntity as rifle } from "./reference-rifle";
 
@@ -416,15 +419,20 @@ defineEntity({
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `item` | weapon `defineEntity` value | The weapon this entry is for, as in `inventory.loadout`. Each weapon appears at most once. |
-| `attachments` | `{ [socket]: string }` | Socket name → content-relative model path, mounted while a player wields the weapon, or always on an NPC whose attacks name it. Must be non-empty. Paths use forward slashes and stay inside the content root. |
+| `item` | weapon `defineEntity` value or `Gear` handle | The weapon or worn prop this entry is for. Each item appears at most once. |
+| `attachments` | `{ [socket]: string }` | Socket name → content-relative model path, drawn while the weapon is wielded or the gear worn. Must be non-empty when supplied. Paths use forward slashes and stay inside the content root. |
+| `holstered` | `{ [socket]: string }` | Non-empty socket → model map drawn for a carried NPC weapon while it is not wielded. Optional; no map means no holstered prop. Players ignore it. |
 | `muzzleSocket` | string | A socket on the character's own body model that an NPC's shots with this weapon leave from, for a weapon built into the body. The entry mounts nothing, and a player ignores it. Must be non-empty. |
 
-An entry names exactly one of `attachments` and `muzzleSocket`.
+A weapon entry names `attachments`, `holstered`, both maps, or `muzzleSocket`
+alone. A gear entry requires `attachments`; a gear `holstered` beside it warns
+and is ignored, while `holstered` alone or `muzzleSocket` fails load.
 
 For a player, the mounted props are `mesh.attachments`, then the active
-weapon's entry; the entry wins on a socket both name. (An NPC mounts every
-attack weapon's entry at once; see `docs/weapon-mounts.md`.) A weapon switch swaps one entry's sockets for
+weapon's entry; the entry wins on a socket both name. For an NPC the order is
+base attachments → holstered weapons → wielded weapon → worn gear, with later
+items winning per socket. Only carried weapons and worn gear mount; see
+[NPC equipment sets](#npc-equipment-sets). A weapon switch swaps one entry's sockets for
 the other's in one step. When the weapon leaves, its sockets return to
 `mesh.attachments`, or empty. An entry may name any sockets the model has, not
 only `hand_r`.
@@ -447,11 +455,15 @@ empty, turns missing data into warnings. None repeats within one level load:
 - If the character's own model fails to load, wielding a weapon that has an
   entry warns once per character and weapon, naming the character, weapon and
   model. Nothing from the entry mounts.
-- An entry whose weapon name matches no weapon warns once per character and
-  name, and mounts nothing.
-- An NPC with a table that lacks an entry for a weapon its attacks name warns
-  at level load, once per character and weapon, whether or not it spawns. It
-  mounts nothing for that weapon and its shots leave from the eye.
+- An entry naming neither a weapon nor gear learned from a declared set warns
+  once per character and name, and mounts nothing.
+- An NPC with a table that lacks an entry for a declared set's weapon or gear
+  warns at level load, once per character and item. Without sets this covers
+  attack weapons. A missing weapon entry fires from the eye.
+- Under `equipment`, a table entry no set lists warns once and never mounts.
+- Gear covering one of its set's weapon sockets warns once per set, gear,
+  weapon and socket, including holstered sockets. Gear draws there; the shot
+  still leaves the weapon's posed muzzle from its mount table.
 - An NPC's mounted bakes with no `muzzle` socket warn once per character and
   weapon, and its shots leave from the eye. If several bakes carry a `muzzle`
   socket, it warns once, naming the one used (the first in socket-name order).
@@ -462,15 +474,16 @@ These fail the mod's load:
 
 - An unknown key inside `mesh`, such as a misspelled `weaponMount`. The error
   names the key and the character.
-- The same weapon in two entries.
-- Two weapons an NPC's attacks name that put different models on one socket. The
-  error names the character and the socket; the same model on a shared socket, or
-  different sockets, load.
-- An empty `attachments` map.
-- An entry naming both `attachments` and `muzzleSocket`, or neither, or an empty
+- The same item in two entries, or a gear name equal to a weapon's canonical name.
+- Two weapons in one set whose `holstered` maps put different models on one
+  socket, or two gear items in one set whose maps do so. Different models in
+  one hand load: only one weapon is wielded. Shared sockets with the same model,
+  different sockets, or items in different sets load.
+- An empty supplied `attachments` or `holstered` map.
+- `muzzleSocket` beside either map, no map or socket at all, or an empty
   `muzzleSocket`.
 - A model path that is absolute, uses backslashes or climbs out with `..`.
-- An `item` value that is not a weapon's `defineEntity` value.
+- An `item` value that is neither a weapon's `defineEntity` value nor a gear handle.
 - `thirdPersonModel` on a weapon descriptor, which is no longer a field.
 
 Every listed model loads with the level, so a switch never waits on a load. A
@@ -479,11 +492,252 @@ like any other `mesh` edit. A local player's `shadowOnly` covers its mounts too,
 so you see the weapon in your body's shadow. A player's shots still start from the
 first-person placement and `muzzleOffset`, whatever its entry says (a pawn ignores
 `muzzleSocket`); an NPC's shots on the host leave its mounted muzzle. Hit tests
-ignore mounts. In co-op each machine resolves the mount from the replicated active
-weapon and its own copy of the descriptors. A connected player's own body does
+ignore mounts. In co-op each machine resolves mounts from replicated item
+identities and its own descriptors. A connected player's own body does
 too, so its shadow shows a new weapon once the host confirms the switch.
 
 The same keys work in Luau tables.
+
+---
+
+## NPC equipment sets
+
+`defineEquipment` bundles carried weapons, worn gear and defense-layer capacity
+overrides. An NPC lists its allowed sets in `components.equipment`; instances
+choose at spawn or through `npcs(...).equip(set)`. Sets are shareable across
+rigs: `defineGear` names a worn prop, and each rig's `mesh.mounts` supplies its
+model. Gear itself grants no armor or stats; the set's `layers` supply armor.
+Neither sets nor gear need `defineMod` registration. Register defense layers
+as usual under `defenseLayers`. The chosen set name is not runtime state:
+guards read the items currently carried and wielded.
+
+This example uses weapon handles and a registered layer from your project's
+modules; all model paths are illustrative authored assets:
+
+```typescript
+import {
+  brain, carries, defineAttack, defineEntity, defineEquipment, defineGear,
+  defineReaction, npcs, wields,
+} from "postretro";
+import { rifle, pistol } from "./weapons"; // projectile weapon defineEntity values
+import { armor } from "./defenses";       // registered DefenseLayer handle
+
+export const visor = defineGear();
+export const rifleKit = defineEquipment({ weapons: [rifle] });
+export const patrolKit = defineEquipment({
+  weapons: [rifle, pistol],
+  wield: pistol,
+  gear: [visor],
+  layers: [{ layer: armor, capacity: 40 }],
+});
+export const unarmedKit = defineEquipment({ weapons: [] });
+
+const rifleShot = defineAttack({ weapon: rifle });
+const pistolShot = defineAttack({ weapon: pistol });
+
+export const grunt = defineEntity({
+  canonicalName: "grunt",
+  components: {
+    mesh: {
+      model: "models/grunt/model.gltf",
+      mounts: [
+        { item: rifle, attachments: { hand_r: "models/rifle/grunt.gltf" },
+          holstered: { spine_upper: "models/rifle/grunt_back.gltf" } },
+        { item: pistol, attachments: { hand_r: "models/pistol/grunt.gltf" },
+          holstered: { hip: "models/pistol/grunt_hip.gltf" } },
+        { item: visor, attachments: { head: "models/visor/grunt.gltf" } },
+      ],
+    },
+    health: { max: 100, layers: [{ layer: armor, capacity: 0 }] },
+    equipment: [
+      { set: rifleKit, weight: 3 },
+      { set: patrolKit },                    // weight defaults to 1
+      { set: unarmedKit, weight: 0 },         // key or equip only
+    ],
+    behavior: {
+      initial: "idle",
+      moveSpeed: 3,
+      activities: {
+        idle: { motion: "hold" },
+        drawRifle: { motion: "hold", action: { wield: rifle } },
+        shootRifle: { motion: "hold", action: { attack: rifleShot } },
+        shootPistol: { motion: "hold", action: { attack: pistolShot } },
+      },
+      transitions: {
+        "*": [{ to: "idle", when: brain.hasTarget.not() }],
+        idle: [
+          { to: "drawRifle", when: carries(rifle).and(wields(rifle).not())
+              .and(brain.hasTarget).and(brain.targetDistance.gt(12)) },
+          { to: "shootRifle", when: brain.hasTarget },
+          { to: "shootPistol", when: brain.hasTarget },
+        ],
+        drawRifle: [{ to: "shootRifle", when: wields(rifle) }],
+        shootRifle: [{ to: "idle", when: brain.timeInActivityMs.ge(1000) }],
+        shootPistol: [{ to: "idle", when: brain.timeInActivityMs.ge(1000) }],
+      },
+    },
+  },
+});
+
+export const rearm = defineReaction("squad.rearm", [
+  npcs({ tag: "squad" }).equip(patrolKit),
+  npcs({ tag: "squad" }).wield(rifle),
+]);
+```
+
+TypeScript direct bindings derive `visor`, `rifleKit` and `patrolKit` as names.
+Explicit names also work, such as `defineGear("visor")` or
+`defineEquipment("rifleKit", { weapons: [rifle] })`. Luau always passes the
+name first:
+
+```lua
+local P = require("postretro")
+local weapons = require("./weapons")
+local armor = require("./defenses").armor
+local visor = P.defineGear("visor")
+local patrolKit = P.defineEquipment("patrolKit", {
+  weapons = { weapons.rifle, weapons.pistol }, wield = weapons.pistol,
+  gear = { visor }, layers = { { layer = armor, capacity = 40 } },
+})
+local rearm = P.defineReaction("squad.rearm", {
+  P.npcs({ tag = "squad" }):equip(patrolKit),
+  P.npcs({ tag = "squad" }):wield(weapons.rifle),
+})
+```
+
+### Choosing equipment
+
+`weapons`, `gear` and `layers` default to empty lists. `wield` must name a listed
+weapon; otherwise the first listed weapon not built into the rig starts in hand.
+A `wield` naming a built-in weapon uses that same fallback. No wieldable weapon
+means an empty hand. An NPC with just one wieldable weapon always wields it.
+
+The map's `equipment` key selects a listed set by name, including a weight-0
+set. On `entity_spawner` it selects that set for every copy. Without a key each
+instance draws at spawn by weight from its behavior seed on the host. An unknown
+name warns and draws; an unknown spawner name warns once per level load.
+Renaming a TypeScript binding renames the set, so update map keys too.
+
+An archetype without `equipment` carries every weapon its attacks name, but may
+name at most one weapon not built into its rig. More fails load. A map equipment
+key on such an archetype warns and leaves those weapons in place. Player pawns
+continue to use `inventory.loadout`.
+
+### Capacities and validation
+
+A set overrides only a layer already declared by `health.layers`, and only when
+its base capacity is a literal. Capacity is a finite non-negative number. A base
+capacity of `0` keeps a layer present but skipped by hits until a set raises it.
+Omitting an override uses the base capacity. Stack order, recharge, resistances,
+health maximum, model and behavior stay owned by the archetype. Use expressions
+over per-entity state when you need derived capacities instead.
+
+Load rejects an empty equipment list, duplicate sets, negative or non-finite
+weights, all-zero weights, duplicate weapons/gear/layer overrides, unknown keys,
+or a `wield` not listed by its set. One set name must have the same body everywhere
+in the mod. `equipment` without `behavior` warns and is dropped. A set weapon
+whose name resolves to no weapon warns and is omitted; spawn wield selection
+falls back to the first remaining wieldable weapon. Graph checks still reject a
+set that leaves the behavior stuck.
+
+### Availability and explicit switching
+
+`carries(weapon)` reads current carried identity, whether in hand or holstered.
+`wields(weapon)` reads true only when fully raised, or carried and built into
+this rig. Both take weapon handles, never strings or gear. A guard naming a
+weapon no set lists fails load; without sets it must name an attack weapon.
+
+A weapon attack is available only while its weapon is wielded and fully raised,
+or carried and built in, and fires projectiles in the attack's selected/default
+mode. A row to an unavailable attack is skipped before animation, turn or token
+requests, including offense selectors and a compound target's initial descent.
+The next row runs on that decide. An active attack that becomes unavailable
+leaves on the next decide through its first enabled row, else the graph's
+initial activity, and frees its turn. Contact attacks remain available.
+Load and hot reload check each set and possible wielded weapon: every reached
+stance rest needs a way out, and every initial descent must be available.
+
+An attack never switches automatically. Use an activity's own
+`action: { wield: rifle }`, optionally with `at: "eventName"`, or a group
+`wield` step. A graph `wield` requires `equipment` and a weapon some set lists;
+it is forbidden in offense selectors or beside a position-goal motion.
+A row to a `wield` that would start nothing is skipped. An active wield activity
+leaves on the next decide if its weapon is neither in hand nor the switch target.
+
+Switching uses the outgoing weapon's `lowerMs`, swaps the hand, then uses the
+incoming weapon's `raiseMs`. The swap follows `swap` (or `at`) in the clip of
+the activity whose entry started or retargeted that switch, while still in that
+activity and neither down nor held. Otherwise the lower's timer ends it. Leaving
+the activity cannot strand the weapon lowered. A missing explicit event warns;
+a missing default `swap` silently uses the timer. Group switches use timers only.
+Timers advance every game tick, even in dormant AI tiers; clip events wait for
+the next clip advance. With both durations zero and no clip event, the hand swaps
+on the start tick and becomes ready on the next tick.
+
+Switch start cancels the outgoing burst. No wieldable weapon attack is available
+until raising ends; built-in and contact attacks can still fire. Switching takes
+no attack turn. Requests follow player switching rules: the weapon in hand and
+the current target start nothing; another target mid-lower keeps that lower's
+remaining time, while another request mid-raise lowers the incoming weapon anew.
+Holstered weapons keep ammo/heat/cell state and passive cooling/refill, with
+recovery frozen.
+
+### Runtime equip and lifecycle
+
+`npcs(...).equip(set)` replaces carried weapons, worn gear and capacity overrides.
+It keeps the current weapon in hand if the set carries it, else uses the set's
+spawn wield choice, without a switch. A running switch cancels. Kept weapons
+keep their live state and bursts; dropped weapons lose their state and cancel
+their attacks; new weapons arrive fresh. A changed layer capacity arrives full;
+an unchanged capacity keeps its value. Cancelling a switch preserves any owed
+recovery, including its deploy clamp.
+
+Equip and wield steps run on the host and in single player. They apply at the
+next tick's start in reaction order, before
+hits, AI and switch timer advance. Thus the example equips `patrolKit` and then
+requests the rifle: a pistol in hand switches, while a rifle stays in hand.
+A later step sees earlier switches before any
+timer advances, even at zero durations. Any applied equip/wield step suppresses
+that NPC's graph `wield` for the tick. A hit or due burst shot on the reaction's
+own tick still uses the old equipment.
+
+Each subject lacking the set, or not carrying a requested weapon, warns and is
+skipped while others proceed. Settled deaths and despawned subjects skip silently;
+restart/unload discards queued work. Down and held NPCs can receive both steps.
+Their switch timers and wielded recovery continue, and revive/release preserves
+weapon state. Living NPCs at zero health awaiting a delayed down behave the same.
+Death settles at zero health without life states, or in a corpse life state;
+down never settles. Settling cancels the switch and preserves the hand then
+shown, carried weapons and gear. Raising a corpse with `setLifeState` restores
+those items with fresh weapon state and no resumed switch. Restart instead
+chooses spawn equipment again.
+
+### Equipment and hot reload
+
+Ordinary set edits affect the next spawn or equip, preserving live carried
+items, hand, gear and capacity overrides. Base layer edits still apply: kept
+values clamp against worn override capacities. Mount-table edits wait for the
+next level load. Running lower/raise timers keep their captured duration; future
+phases use the reloaded timing. A queued equip resolves its set name against the
+committed descriptors at apply, warning/skipping if no longer listed.
+
+Adding `equipment` equips live instances by their original placement/spawner key
+or draw. Removing it restores attack weapons and base layer capacities, dropping
+gear/overrides and clamping values. Both cancel a switch. Removal rejects if the
+implicit loadout would have two wieldable weapons or the graph retains `wield`.
+Without sets, changing attack weapons repoints the live loadout immediately.
+
+Removing a descriptor with `mesh`, `viewmodel` or a base weapon `projectile` is
+deferred until the next level load; its weapon remains available. Removing a
+descriptor without those fields takes effect immediately: its name stays carried
+and replicated, but its attacks are unavailable and wield requests start nothing.
+A switch toward it cancels, keeping the current hand; a missing weapon already
+in hand stays there until a later equip/wield. A switch away from it skips lowering
+and raises the new weapon on its own timing. A mode's removed projectile takes
+effect immediately and cancels its burst; other fireable modes remain usable.
+Removing a mode an attack names rejects reload. Graph checks reject any reload
+that leaves an initial descent unavailable or a reached rest with no way out,
+judging the descriptors that remain after visual deferral.
 
 ---
 
@@ -2613,8 +2867,10 @@ mutually exclusive and descriptor validation rejects the combination. The
 weapon is resolved when the behavior program is built. It must fire
 projectiles in the attack's mode: a projectile `WeaponDescriptor`, or a mode
 with its own `projectile`. An unknown weapon, or one that fires no projectile
-in that mode, does not fire, and the engine reports the invalid attack
-configuration.
+in that mode, makes the attack unavailable: its rows are skipped and the next
+row runs without a turn or whiff. The engine warns about the unsupported attack.
+Carried equipment and the current hand also gate availability; see
+[Availability and explicit switching](#availability-and-explicit-switching).
 
 On a weapon that lists attack modes, `mode` names the one the attack fires, a
 handle the weapon lists: `defineAttack({ weapon: squadRifle, mode: rifleBurst,
@@ -4080,6 +4336,7 @@ players();                    // every player
 ```
 
 - `npcs()` reaches brain-driven characters that are not players, friendly or hostile alike. `update(fields)` applies a partial update to each NPC's state; its one field is `aggro: boolean`, and spawned NPCs arrive with it set. `damage(amount)` damages each NPC.
+- `npcs().equip(set)` replaces equipment with a declared set; `npcs().wield(weapon)` explicitly switches to a carried weapon. Both queue for the next tick's start, in reaction order. See [Runtime equip and lifecycle](#runtime-equip-and-lifecycle).
 - `players()` reaches every player bound to a seat. A player whose connection is in a disconnect hold is skipped until they reclaim their seat. In single player it reaches you.
 - A group has no members and no length. `npcs().length` and `npcs().map(…)` are type errors in TypeScript; `#g`, `g[1]` and `g.length` raise in Luau.
 - Each verb returns one descriptor. Use it as a reaction body, or put it — unspread — in a `sequence`, before or after a `wait`. It resolves when its step runs, so `[wait(800), npcs().damage(5)]` damages the NPCs alive when the wait ends. A group with no matches does nothing.

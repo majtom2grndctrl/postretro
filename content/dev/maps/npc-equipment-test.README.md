@@ -20,3 +20,9 @@ Disarm then rearm gives a repeatable gear/capacity change. The switches can be r
 A plasma carrier farther than 12 m from its target enters `drawRifle`: the `reloading` clip swaps the hand at its `swap` event at 1,000 ms, then the incoming weapon raises. The script switch uses the weapon timers instead. The hand rifle and slung rifle deliberately reuse the same existing bake; the plasma and visor use the attachment-marker placeholder. These are fixture props, not finished art.
 
 A successful bake or data test does not establish the rendered or conditioned co-op acceptance rows; those remain owner checks in the E10 plan.
+
+The room has three separated player spawns for a host and two clients. The
+[owner proof runbook](../../../context/plans/in-progress/E10--npc-equipment-sets/manual-runbook.md)
+records the exact build/launch commands, repeatable graph-draw sequence and
+client-only 75 ms per direction impairment for 150 ms RTT. M01–M03 remain
+outstanding until the owner records the rendered results.

@@ -133,6 +133,9 @@ impl ReloadSession {
     fn new(spec: Spec) -> Self {
         let root = TempRoot::new();
         root.write(spec);
+        Self::from_root(root)
+    }
+    fn from_root(root: TempRoot) -> Self {
         let ctx = ScriptCtx::new();
         let mut runtime = ScriptRuntime::new(
             &PrimitiveRegistry::new(),
@@ -190,6 +193,9 @@ impl ReloadSession {
     }
     fn reload(&mut self, spec: Spec) {
         self.root.write(spec);
+        self.commit_written_source();
+    }
+    fn commit_written_source(&mut self) {
         *self.ctx.registry.borrow_mut() = std::mem::take(&mut self.sim.net.host);
         let before = self.ctx.data_registry.borrow().entity_types_generation();
         let generation = self
@@ -518,3 +524,6 @@ fn npc_equipment_staged_prequeued_equip_removed_set_warns_and_keeps_post_reload_
     assert_eq!(s.metadata(id, &raw), None);
     assert_eq!(s.sim.net.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));
 }
+
+#[path = "npc_equipment_reload_combat_tests.rs"]
+mod combat;

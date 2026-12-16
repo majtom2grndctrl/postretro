@@ -643,3 +643,25 @@ fn npc_equipment_staged_removed_projectile_descriptor_keeps_the_rest_exit_after_
         assert!(ctx.slot_table.borrow().get("reload250.score").is_some());
     }
 }
+
+#[test]
+fn npc_equipment_staged_immediate_descriptor_deletion_rejects_the_only_rest_exit_atomically() {
+    for lua in [false, true] {
+        let original = equipment_manifest(false, false, false, 100);
+        assert!(
+            original["entities"][0]["components"]["weapon"]
+                .get("projectile")
+                .is_none()
+        );
+        let mut incoming = original.clone();
+        incoming["entities"].as_array_mut().unwrap().remove(0);
+        assert_equipment_reload_rejected(
+            lua,
+            original,
+            incoming,
+            250,
+            &["guard", "kit", "rest", "<none>"],
+            false,
+        );
+    }
+}

@@ -250,12 +250,11 @@ impl StreamingPromotionPass {
         self.sparse.validate_rows(rows, capacity)
     }
 
-    pub(super) fn clear_row_pair(
+    pub(super) fn row_pair_target(
         &self,
-        uploads: &mut StagedUploads,
         row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.sparse.clear_row_pair(uploads, row)
+    ) -> Result<&crate::render::GpuBuffer, ShResidencyDrainError> {
+        self.sparse.row_pair_target(row)
     }
 
     pub(super) fn clear_all_row_pairs(

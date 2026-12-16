@@ -13,6 +13,11 @@
 //! submission. Raw queue writes execute ahead of submitted copies, so a raw
 //! write must never follow a pending staged write to the same resource; the
 //! upload chokepoint asserts this and the source drift gate owns raw escapes.
+//!
+//! A streamed batch is also cut into slices that land a bounded amount per
+//! drain (`stream_thread`). Its writer marks records, the units no slice
+//! splits, and stages the writes that name other writes' data (row pairs,
+//! words) apart, so they land in the batch's last slice, after what they name.
 
 use super::UploadError;
 use super::staging_pool::StagingPool;
@@ -30,28 +35,6 @@ fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
     }
 }
 
-/// The steps of a staged batch's submit, for a caller that splits its CPU
-/// time by step (the SH drain's phase meter).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SubmitStep {
-    Acquire,
-    CopyIntoStaging,
-    RecordCopies,
-    Finish,
-    Submit,
-    Release,
-}
-
-/// Told as each submit step begins. `()` ignores every step.
-pub(crate) trait SubmitSteps {
-    fn step(&mut self, step: SubmitStep);
-}
-
-impl SubmitSteps for () {
-    #[inline]
-    fn step(&mut self, _: SubmitStep) {}
-}
-
 const TEXTURE_ROW_ALIGNMENT: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
 const BUFFER_ALIGNMENT: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
 
@@ -59,7 +42,10 @@ const BUFFER_ALIGNMENT: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
 // buffer or texture reference, tracked or not. It lives only until the batch
 // records into a submit. A frame batch submits before the frame closes its
 // memory epoch, so a target dropped meanwhile still leaves the ledger only
-// after the work that copies into it completes.
+// after the work that copies into it completes. A streamed batch records on
+// the stream thread and lands drains later: its job holds the tracked
+// handles of its targets until it is built, and a target's owner lands every
+// slice still out before it drops one (an SH growth's flush).
 enum StagedCopy {
     Buffer {
         target: wgpu::Buffer,
@@ -78,12 +64,51 @@ enum StagedCopy {
     },
 }
 
+/// The most a streamed batch lands in one slice: staged bytes and copy
+/// commands. A record larger than either is a slice of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SliceBound {
+    pub(crate) bytes: u64,
+    pub(crate) copies: u32,
+}
+
+/// The end of one record: copies and bytes staged up to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RecordMark {
+    copies_end: usize,
+    bytes_end: usize,
+    /// A write that names other writes' data: it lands in the last slice.
+    naming: bool,
+}
+
+/// One slice of a sealed batch: its copies, and the staged bytes they read.
+/// `bytes.start` is aligned down to the texture row alignment, so every
+/// copy's source offset keeps its alignment once rebased.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SlicePlan {
+    pub(crate) copies: std::ops::Range<usize>,
+    pub(crate) bytes: std::ops::Range<usize>,
+    /// The records it lands, by index in the batch: no slice ends inside one.
+    pub(crate) records: std::ops::Range<usize>,
+}
+
 /// Recorded residency writes awaiting one staging allocation and submission.
 #[derive(Default)]
 pub(crate) struct StagedUploads {
     bytes: Vec<u8>,
     copies: Vec<StagedCopy>,
     merge_contiguous: bool,
+    /// Closed records; a batch never marked is one record per copy.
+    records: Vec<RecordMark>,
+    /// The first copy of the open record: a write merges only into a copy of
+    /// its own record.
+    open_record: usize,
+    /// The writes that name other writes' data, staged apart and appended as
+    /// the batch's last records when it is sealed.
+    naming: Option<Box<StagedUploads>>,
+    /// Where a writer that groups its units into records closes one: the
+    /// landing bound, so a slice of whole records fits it.
+    record_cap: Option<SliceBound>,
     #[cfg(test)]
     record_windows: u64,
     #[cfg(test)]
@@ -102,11 +127,267 @@ impl StagedUploads {
             bytes: scratch,
             copies: Vec::new(),
             merge_contiguous: true,
+            records: Vec::new(),
+            open_record: 0,
+            naming: None,
+            record_cap: None,
             #[cfg(test)]
             record_windows: 0,
             #[cfg(test)]
             record_allocs: 0,
         }
+    }
+
+    /// Close the open record: no slice of this batch lands part of it. An
+    /// empty record closes nothing.
+    pub(crate) fn end_record(&mut self) {
+        if self.copies.len() > self.open_record {
+            self.records.push(RecordMark {
+                copies_end: self.copies.len(),
+                bytes_end: self.bytes.len(),
+                naming: false,
+            });
+            self.open_record = self.copies.len();
+        }
+    }
+
+    /// Group this batch's units into records of at most `cap`.
+    pub(crate) fn set_record_cap(&mut self, cap: SliceBound) {
+        self.record_cap = Some(cap);
+    }
+
+    pub(crate) fn record_cap(&self) -> Option<SliceBound> {
+        self.record_cap
+    }
+
+    /// Whether a unit of `bytes` and `copies` would carry the open, nonempty
+    /// record past the record cap.
+    pub(crate) fn would_pass_record_cap(&self, bytes: u64, copies: u32) -> bool {
+        let Some(cap) = self.record_cap else {
+            return false;
+        };
+        let open_bytes =
+            (self.bytes.len() - self.records.last().map_or(0, |mark| mark.bytes_end)) as u64;
+        let open_copies = (self.copies.len() - self.open_record) as u64;
+        open_copies > 0
+            && (open_bytes + bytes > cap.bytes
+                || open_copies + u64::from(copies) > u64::from(cap.copies))
+    }
+
+    /// The writes that name other writes' data in this batch: compose words,
+    /// sparse row pairs, a mover cell's base. They are appended last when the
+    /// batch is sealed, so they land in its last slice, after what they name.
+    pub(crate) fn naming(&mut self) -> &mut StagedUploads {
+        let merge = self.merge_contiguous;
+        self.naming.get_or_insert_with(|| {
+            Box::new(StagedUploads {
+                merge_contiguous: merge,
+                ..StagedUploads::default()
+            })
+        })
+    }
+
+    /// Seal the batch and cut it into slices of at most `bound`, on record
+    /// boundaries. Records fill slices in order; a record larger than the
+    /// bound is a slice of its own; the naming writes, one group, ride the
+    /// last slice, alone when they do not fit beside its records. An empty
+    /// batch has no slice.
+    pub(crate) fn plan_slices(&mut self, bound: SliceBound) -> Vec<SlicePlan> {
+        self.seal();
+        let mut slices = Vec::new();
+        let mut open: Option<SlicePlan> = None;
+        let mut open_bytes = 0u64;
+        let mut open_copies = 0u64;
+        let mut start = (0usize, 0usize);
+        let naming_from = self
+            .records
+            .iter()
+            .position(|record| record.naming)
+            .unwrap_or(self.records.len());
+        let size = |from: (usize, usize), to: &RecordMark| {
+            (
+                (to.bytes_end - from.1) as u64,
+                (to.copies_end - from.0) as u64,
+            )
+        };
+        let close = |slice: SlicePlan, slices: &mut Vec<SlicePlan>| {
+            slices.push(SlicePlan {
+                bytes: align_down(slice.bytes.start, TEXTURE_ROW_ALIGNMENT)..slice.bytes.end,
+                ..slice
+            });
+        };
+        let push = |index: usize,
+                    from: (usize, usize),
+                    record: &RecordMark,
+                    open: &mut Option<SlicePlan>,
+                    open_bytes: &mut u64,
+                    open_copies: &mut u64,
+                    slices: &mut Vec<SlicePlan>,
+                    bytes: u64,
+                    copies: u64| {
+            if let Some(slice) = open.as_mut() {
+                if *open_bytes + bytes <= bound.bytes
+                    && *open_copies + copies <= u64::from(bound.copies)
+                {
+                    slice.copies.end = record.copies_end;
+                    slice.bytes.end = record.bytes_end;
+                    slice.records.end = index + 1;
+                    *open_bytes += bytes;
+                    *open_copies += copies;
+                    return;
+                }
+                close(open.take().expect("checked open"), slices);
+            }
+            *open = Some(SlicePlan {
+                copies: from.0..record.copies_end,
+                bytes: from.1..record.bytes_end,
+                records: index..index + 1,
+            });
+            *open_bytes = bytes;
+            *open_copies = copies;
+        };
+        for (index, record) in self.records[..naming_from].iter().enumerate() {
+            let (bytes, copies) = size(start, record);
+            push(
+                index,
+                start,
+                record,
+                &mut open,
+                &mut open_bytes,
+                &mut open_copies,
+                &mut slices,
+                bytes,
+                copies,
+            );
+            start = (record.copies_end, record.bytes_end);
+        }
+        if let Some(last) = self.records[naming_from..].last() {
+            // One group: every naming record lands in the same last slice.
+            let group = RecordMark {
+                copies_end: last.copies_end,
+                bytes_end: last.bytes_end,
+                naming: true,
+            };
+            let (bytes, copies) = size(start, &group);
+            push(
+                self.records.len() - 1,
+                start,
+                &group,
+                &mut open,
+                &mut open_bytes,
+                &mut open_copies,
+                &mut slices,
+                bytes,
+                copies,
+            );
+            if let Some(slice) = open.as_mut() {
+                // The group's records all belong to the slice it joined.
+                slice.records.start = slice.records.start.min(naming_from);
+            }
+        }
+        if let Some(slice) = open {
+            close(slice, &mut slices);
+        }
+        slices
+    }
+
+    /// Close the open record and append the naming writes as the batch's
+    /// last records, their bytes starting on the texture row alignment so
+    /// each rebased source offset keeps its own.
+    fn seal(&mut self) {
+        self.end_record();
+        if let Some(mut naming) = self.naming.take() {
+            naming.end_record();
+            if !naming.copies.is_empty() {
+                let base = self.bytes.len().next_multiple_of(TEXTURE_ROW_ALIGNMENT);
+                self.bytes.resize(base, 0);
+                let copy_base = self.copies.len();
+                for copy in naming.copies.drain(..) {
+                    self.copies.push(match copy {
+                        StagedCopy::Buffer {
+                            target,
+                            source_offset,
+                            target_offset,
+                            size,
+                        } => StagedCopy::Buffer {
+                            target,
+                            source_offset: source_offset + base as u64,
+                            target_offset,
+                            size,
+                        },
+                        StagedCopy::Texture {
+                            target,
+                            mip_level,
+                            source_offset,
+                            bytes_per_row,
+                            rows_per_image,
+                            origin,
+                            extent,
+                        } => StagedCopy::Texture {
+                            target,
+                            mip_level,
+                            source_offset: source_offset + base as u64,
+                            bytes_per_row,
+                            rows_per_image,
+                            origin,
+                            extent,
+                        },
+                    });
+                }
+                self.bytes.extend_from_slice(&naming.bytes);
+                for record in &naming.records {
+                    self.records.push(RecordMark {
+                        copies_end: record.copies_end + copy_base,
+                        bytes_end: record.bytes_end + base,
+                        naming: true,
+                    });
+                }
+                self.open_record = self.copies.len();
+            }
+        }
+        self.bytes
+            .resize(self.bytes.len().next_multiple_of(BUFFER_ALIGNMENT), 0);
+        if let Some(last) = self.records.last_mut() {
+            last.bytes_end = self.bytes.len();
+        }
+    }
+
+    /// Record `slice` of a sealed batch into `encoder` through one staging
+    /// buffer holding just its bytes. The caller submits the encoder and
+    /// recycles the buffer after that submission.
+    pub(crate) fn record_slice(
+        &self,
+        slice: &SlicePlan,
+        pool: &mut StagingPool,
+        device: &GpuDevice,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> GpuBuffer {
+        let bytes = &self.bytes[slice.bytes.clone()];
+        let len = bytes.len() as u64;
+        let staging = pool.acquire(device, len);
+        let mut mapped = gpu_call(|| {
+            staging.get_mapped_range_mut(..len).expect(
+                "the staging pool hands out mapped buffers of at least `len` bytes; fails only after device loss (no recovery contract)",
+            )
+        });
+        mapped.copy_from_slice(bytes);
+        gpu_call(|| drop(mapped));
+        gpu_call(|| staging.unmap());
+        let rebase = slice.bytes.start as u64;
+        for copy in &self.copies[slice.copies.clone()] {
+            record_copy(encoder, &staging, copy, rebase);
+        }
+        #[cfg(test)]
+        super::work_counters::recorded(slice.copies.len() as u64);
+        staging
+    }
+
+    /// Bytes and copies of a planned slice.
+    pub(crate) fn slice_size(&self, slice: &SlicePlan) -> (u64, u32) {
+        (
+            slice.bytes.len() as u64,
+            u32::try_from(slice.copies.len()).unwrap_or(u32::MAX),
+        )
     }
 
     /// Stage `data` for `target[offset..]`. Offset and length follow the
@@ -159,6 +440,7 @@ impl StagedUploads {
             .ok_or(UploadError::Bounds)?;
         let source_offset = self.bytes.len() as u64;
         if self.merge_contiguous
+            && self.copies.len() > self.open_record
             && let Some(StagedCopy::Buffer {
                 target: last_target,
                 source_offset: last_source,
@@ -180,6 +462,8 @@ impl StagedUploads {
         }
         append(&mut self.bytes);
         debug_assert_eq!(self.bytes.len() as u64, source_offset + size);
+        #[cfg(test)]
+        super::work_counters::staged(size);
         Ok(())
     }
 
@@ -222,8 +506,13 @@ impl StagedUploads {
             .ok()
             .and_then(|rows| rows.checked_mul(extent.depth_or_array_layers as usize))
             .ok_or(UploadError::Bounds)?;
+        let before = self.bytes.len();
         let (source_offset, padded_row) =
             stage_texture_rows(&mut self.bytes, data, bytes_per_row as usize, rows)?;
+        #[cfg(test)]
+        super::work_counters::staged((self.bytes.len() - before) as u64);
+        #[cfg(not(test))]
+        let _ = before;
         self.copies.push(StagedCopy::Texture {
             target: target.clone(),
             mip_level,
@@ -236,33 +525,22 @@ impl StagedUploads {
         Ok(())
     }
 
-    /// Copy every staged write through one recycled staging buffer and one
-    /// command buffer, then hand back the scratch vector, telling `steps` as
-    /// each step begins. An empty batch allocates and submits nothing.
-    pub(crate) fn submit(
+    /// Record, finish and submit every staged write at once, then recycle
+    /// its staging: tests with no stream.
+    #[cfg(test)]
+    pub(crate) fn submit_now(
         mut self,
         pool: &mut StagingPool,
         device: &GpuDevice,
         queue: &super::UploadQueue,
-        steps: &mut impl SubmitSteps,
     ) -> Vec<u8> {
-        if self.copies.is_empty() {
-            return self.bytes;
-        }
-        steps.step(SubmitStep::RecordCopies);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Streamed SH Upload Copies"),
+            label: Some("Test Upload Copies"),
         });
-        let marked = queue.open_frame_mark(&mut encoder, super::MarkSite::ShUploads);
-        let staging = self.record_reusing_with(pool, device, &mut encoder, steps);
-        queue.close_frame_mark(&mut encoder, super::MarkSite::ShUploads, marked);
-        steps.step(SubmitStep::Finish);
-        let commands = encoder.finish();
-        steps.step(SubmitStep::Submit);
-        queue.submit(std::iter::once(commands));
-        steps.step(SubmitStep::Release);
+        let staging = self.record_reusing(pool, device, &mut encoder);
+        queue.submit(std::iter::once(encoder.finish()));
         RecordedUploads {
-            scratch: self.bytes,
+            scratch: std::mem::take(&mut self.bytes),
             staging,
         }
         .finish(pool)
@@ -292,7 +570,7 @@ impl StagedUploads {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.copies.is_empty()
+        self.copies.is_empty() && self.naming.as_ref().is_none_or(|naming| naming.is_empty())
     }
     pub(crate) fn byte_len(&self) -> usize {
         self.bytes.len()
@@ -315,20 +593,10 @@ impl StagedUploads {
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Option<GpuBuffer> {
-        self.record_reusing_with(pool, device, encoder, &mut ())
-    }
-
-    fn record_reusing_with(
-        &mut self,
-        pool: &mut StagingPool,
-        device: &GpuDevice,
-        encoder: &mut wgpu::CommandEncoder,
-        steps: &mut impl SubmitSteps,
-    ) -> Option<GpuBuffer> {
         #[cfg(test)]
         {
             let (result, allocs) = super::allocation_tests::measure_storage(|| {
-                self.record_reusing_inner(pool, device, encoder, steps)
+                self.record_reusing_inner(pool, device, encoder)
             });
             self.record_windows += 1;
             self.record_allocs += allocs as u64;
@@ -336,7 +604,7 @@ impl StagedUploads {
         }
         #[cfg(not(test))]
         {
-            self.record_reusing_inner(pool, device, encoder, steps)
+            self.record_reusing_inner(pool, device, encoder)
         }
     }
 
@@ -356,17 +624,18 @@ impl StagedUploads {
         pool: &mut StagingPool,
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
-        steps: &mut impl SubmitSteps,
     ) -> Option<GpuBuffer> {
+        if self.naming.is_some() {
+            // Its naming writes go last, as its slices would land them.
+            self.seal();
+        }
         if self.copies.is_empty() {
             return None;
         }
         self.bytes
             .resize(self.bytes.len().next_multiple_of(BUFFER_ALIGNMENT), 0);
         let len = self.bytes.len() as u64;
-        steps.step(SubmitStep::Acquire);
         let staging = pool.acquire(device, len);
-        steps.step(SubmitStep::CopyIntoStaging);
         let mut mapped = gpu_call(|| {
             staging
                 .get_mapped_range_mut(..len)
@@ -377,54 +646,15 @@ impl StagedUploads {
         mapped.copy_from_slice(&self.bytes);
         gpu_call(|| drop(mapped));
         gpu_call(|| staging.unmap());
-        steps.step(SubmitStep::RecordCopies);
         for copy in &self.copies {
-            match copy {
-                StagedCopy::Buffer {
-                    target,
-                    source_offset,
-                    target_offset,
-                    size,
-                } => gpu_call(|| {
-                    encoder.copy_buffer_to_buffer(
-                        &staging,
-                        *source_offset,
-                        target,
-                        *target_offset,
-                        *size,
-                    )
-                }),
-                StagedCopy::Texture {
-                    target,
-                    mip_level,
-                    source_offset,
-                    bytes_per_row,
-                    rows_per_image,
-                    origin,
-                    extent,
-                } => gpu_call(|| {
-                    encoder.copy_buffer_to_texture(
-                        wgpu::TexelCopyBufferInfo {
-                            buffer: &staging,
-                            layout: wgpu::TexelCopyBufferLayout {
-                                offset: *source_offset,
-                                bytes_per_row: Some(*bytes_per_row),
-                                rows_per_image: Some(*rows_per_image),
-                            },
-                        },
-                        wgpu::TexelCopyTextureInfo {
-                            texture: target,
-                            mip_level: *mip_level,
-                            origin: *origin,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        *extent,
-                    )
-                }),
-            }
+            record_copy(encoder, &staging, copy, 0);
         }
+        #[cfg(test)]
+        super::work_counters::recorded(self.copies.len() as u64);
         self.bytes.clear();
         self.copies.clear();
+        self.records.clear();
+        self.open_record = 0;
         Some(staging)
     }
 }
@@ -445,6 +675,62 @@ impl RecordedUploads {
             pool.recycle(staging);
         }
         self.scratch
+    }
+}
+
+fn align_down(value: usize, alignment: usize) -> usize {
+    value - value % alignment
+}
+
+/// Record one staged copy from `staging`, its source offset less `rebase`.
+fn record_copy(
+    encoder: &mut wgpu::CommandEncoder,
+    staging: &wgpu::Buffer,
+    copy: &StagedCopy,
+    rebase: u64,
+) {
+    match copy {
+        StagedCopy::Buffer {
+            target,
+            source_offset,
+            target_offset,
+            size,
+        } => gpu_call(|| {
+            encoder.copy_buffer_to_buffer(
+                staging,
+                *source_offset - rebase,
+                target,
+                *target_offset,
+                *size,
+            )
+        }),
+        StagedCopy::Texture {
+            target,
+            mip_level,
+            source_offset,
+            bytes_per_row,
+            rows_per_image,
+            origin,
+            extent,
+        } => gpu_call(|| {
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: staging,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: *source_offset - rebase,
+                        bytes_per_row: Some(*bytes_per_row),
+                        rows_per_image: Some(*rows_per_image),
+                    },
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: target,
+                    mip_level: *mip_level,
+                    origin: *origin,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                *extent,
+            )
+        }),
     }
 }
 

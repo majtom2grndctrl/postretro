@@ -77,10 +77,16 @@ pub(crate) use crate::render::uploads::StagingPool;
 #[cfg(test)]
 pub(in crate::render::sh_streaming) use crate::render::uploads::staged_uploads::append_f16_words;
 use indirect::{RetiredIndirectSparseResources, StreamingIndirectCompose};
-use isolated_tiles::{pack_isolated_upload_span, plan_isolated_uploads};
-pub(in crate::render::sh_streaming) use upload::{
-    WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, pack_word_changes,
+use isolated_tiles::{
+    IsolatedUploadPlan, IsolatedUploadSpan, pack_isolated_upload_span, plan_isolated_records,
 };
+#[cfg(test)]
+pub(in crate::render::sh_streaming) use upload::pack_word_request;
+pub(in crate::render::sh_streaming) use upload::{
+    WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, capture_moment_texels,
+};
+mod stream_job;
+pub(in crate::render::sh_streaming) use stream_job::ShStreamJob;
 
 const BIND_DELTA_SUBBLOCKS: u32 = 20;
 const BIND_AFFINITY_OFFSETS: u32 = 21;
@@ -177,9 +183,11 @@ pub(super) struct StreamingGpuPools {
     probe_occlusion_enabled: bool,
     sparse_capacities: SparseCapacities,
     pub(super) growth: PoolGrowthCounters,
-    /// Recycled mapped staging for every residency upload batch.
-    staging: StagingPool,
-    /// Reused CPU vector each batch packs its writes into.
+    /// Recycled mapped staging for every residency upload batch, created
+    /// under the level's claim; it moves to the stream thread when the
+    /// level's lane opens.
+    staging: Option<StagingPool>,
+    /// Reused CPU vector a batch the frame thread packs writes into.
     upload_scratch: Vec<u8>,
     /// The retained upload scratch's reservation, as the device ledger's
     /// host row.
@@ -442,6 +450,17 @@ pub(in crate::render::sh_streaming) fn coalesce_buffer_writes(
         merged.push(write);
     }
     Ok(merged)
+}
+
+/// Whether a sparse row of `bytes` and `copies` starts a new record: the
+/// open one would pass the batch's record cap. A batch with no cap never
+/// starts one.
+pub(in crate::render::sh_streaming) fn would_close_record(
+    uploads: &StagedUploads,
+    bytes: u64,
+    copies: u32,
+) -> bool {
+    uploads.would_pass_record_cap(bytes, copies)
 }
 
 pub(in crate::render::sh_streaming) fn stage_buffer_writes(

@@ -4,8 +4,6 @@
 
 use std::time::Instant;
 
-use crate::render::uploads::{SubmitStep, SubmitSteps};
-
 /// Where an SH drain's frame-thread CPU goes. The phases are exclusive: the
 /// meter charges every moment of an open drain to exactly one of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,18 +26,22 @@ pub enum ShDrainPhase {
     /// An install's payload parsed into owned rows, then its tiles, rows and
     /// words packed into its batch.
     PayloadPack,
-    /// A batch's staging buffer taken from the pool, or created.
+    /// A batch's staging buffer taken from the pool, or created. Since the
+    /// write stream, the stream thread's: no SH drain charges it.
     StagingAcquire,
-    /// A batch's bytes copied into the mapped staging buffer.
+    /// A batch's bytes copied into the mapped staging buffer (stream thread).
     StagingCopy,
-    /// A batch's copy commands recorded into its encoder.
+    /// A batch's copy commands recorded into its encoder (stream thread).
     CopyRecording,
+    /// (Stream thread.)
     EncoderFinish,
-    /// The queue submit, with the per-frame upload batch the queue flushes
-    /// ahead of the drain's first submit.
+    /// Landing: built slices submitted in order, with the per-frame upload
+    /// batch the queue flushes ahead of the drain's first submit, and any
+    /// wait a synchronous landing or a growth's flush makes on the stream
+    /// thread.
     Submit,
-    /// Staging handed back to the pool, the scratch kept, and each ready
-    /// payload dropped.
+    /// Each ready payload dropped. (Staging goes back to its pool on the
+    /// stream thread.)
     Release,
     /// A pool growth: sizing, creation, copies and their submit.
     PoolGrowth,
@@ -110,6 +112,12 @@ pub struct ShDrainCounters {
     pub installed_clusters: u64,
     /// Their decoded payload bytes, the unit admission charges.
     pub installed_bytes: u64,
+    /// Batches whose last slice landed: built on the stream thread.
+    pub stream_batches: u64,
+    /// Those batches' build time on the stream thread, nanoseconds: their
+    /// staging acquisition, copy into staging, copy recording and encoder
+    /// finish, none of it the frame thread's.
+    pub stream_build_ns: u64,
     pub phase_ns: [u64; ShDrainPhase::COUNT],
 }
 
@@ -128,6 +136,8 @@ impl ShDrainCounters {
                 .installed_clusters
                 .saturating_sub(before.installed_clusters),
             installed_bytes: self.installed_bytes.saturating_sub(before.installed_bytes),
+            stream_batches: self.stream_batches.saturating_sub(before.stream_batches),
+            stream_build_ns: self.stream_build_ns.saturating_sub(before.stream_build_ns),
             phase_ns: std::array::from_fn(|phase| {
                 self.phase_ns[phase].saturating_sub(before.phase_ns[phase])
             }),
@@ -225,9 +235,16 @@ impl ShDrainMeter {
         self.counters.released_rows += 1;
     }
 
-    pub(in crate::render) fn count_batch(&mut self, staged_bytes: u64, copy_commands: u64) {
-        self.counters.staged_bytes = self.counters.staged_bytes.saturating_add(staged_bytes);
-        self.counters.copy_commands = self.counters.copy_commands.saturating_add(copy_commands);
+    /// A batch whose last slice the drain submitted: its staged bytes and
+    /// copies count where they land, its build time is the stream thread's.
+    pub(in crate::render) fn count_landed(
+        &mut self,
+        batch: crate::render::uploads::stream_landing::LandedBatch,
+    ) {
+        self.counters.staged_bytes += batch.bytes;
+        self.counters.copy_commands += batch.copies;
+        self.counters.stream_batches += 1;
+        self.counters.stream_build_ns += batch.build_nanos;
     }
 
     pub(in crate::render) fn count_install(&mut self, payload_bytes: u64) {
@@ -238,20 +255,6 @@ impl ShDrainMeter {
     #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
     pub(in crate::render) fn counters(&self) -> ShDrainCounters {
         self.counters
-    }
-}
-
-/// A staged batch's submit, step by step, charged to the staging phases.
-impl SubmitSteps for ShDrainMeter {
-    fn step(&mut self, step: SubmitStep) {
-        self.enter(match step {
-            SubmitStep::Acquire => ShDrainPhase::StagingAcquire,
-            SubmitStep::CopyIntoStaging => ShDrainPhase::StagingCopy,
-            SubmitStep::RecordCopies => ShDrainPhase::CopyRecording,
-            SubmitStep::Finish => ShDrainPhase::EncoderFinish,
-            SubmitStep::Submit => ShDrainPhase::Submit,
-            SubmitStep::Release => ShDrainPhase::Release,
-        });
     }
 }
 
@@ -282,7 +285,12 @@ mod tests {
         meter.enter(ShDrainPhase::Targets);
         std::thread::sleep(std::time::Duration::from_millis(2));
         meter.count_eviction();
-        meter.count_batch(4_096, 3);
+        meter.count_landed(crate::render::uploads::stream_landing::LandedBatch {
+            ticket: 0,
+            bytes: 4_096,
+            copies: 3,
+            build_nanos: 7,
+        });
         meter.close();
         let counters = meter.counters();
         assert_eq!(counters.phase_ns, [0; ShDrainPhase::COUNT]);
@@ -291,32 +299,32 @@ mod tests {
             (1, 4_096)
         );
         assert_eq!(counters.copy_commands, 3);
+        assert_eq!((counters.stream_batches, counters.stream_build_ns), (1, 7));
     }
 
     // A pinned phase takes the time of the steps nested inside it, as a
-    // session clear's own submit or the mover flush's does; once unpinned,
-    // a nested submit's steps charge the staging phases and the caller's
-    // phase resumes.
+    // session clear's or the mover flush's does; once unpinned, a nested
+    // step charges its own phase and the caller's phase resumes.
     #[test]
     fn a_pin_charges_nested_steps_to_the_pinned_phase_and_resumes_after() {
         let mut meter = ShDrainMeter::default();
         meter.open(true);
         let resume = meter.pin(ShDrainPhase::Targets);
-        meter.step(SubmitStep::Acquire);
+        meter.enter(ShDrainPhase::Submit);
         std::thread::sleep(std::time::Duration::from_millis(1));
-        meter.step(SubmitStep::Finish);
+        meter.enter(ShDrainPhase::Release);
         meter.unpin(resume);
-        assert_eq!(meter.counters().phase(ShDrainPhase::StagingAcquire), 0);
-        assert_eq!(meter.counters().phase(ShDrainPhase::EncoderFinish), 0);
+        assert_eq!(meter.counters().phase(ShDrainPhase::Submit), 0);
+        assert_eq!(meter.counters().phase(ShDrainPhase::Release), 0);
         assert!(meter.counters().phase(ShDrainPhase::Targets) >= 1_000_000);
 
         meter.enter(ShDrainPhase::PayloadPack);
         let resume = meter.enter(ShDrainPhase::PayloadPack);
-        meter.step(SubmitStep::Acquire);
+        meter.enter(ShDrainPhase::Submit);
         std::thread::sleep(std::time::Duration::from_millis(1));
         meter.enter(resume);
         meter.close();
-        assert!(meter.counters().phase(ShDrainPhase::StagingAcquire) >= 1_000_000);
+        assert!(meter.counters().phase(ShDrainPhase::Submit) >= 1_000_000);
         let before = meter.counters();
         meter.enter(ShDrainPhase::Promotion);
         meter.close();

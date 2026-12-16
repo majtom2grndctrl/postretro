@@ -106,6 +106,9 @@ pub enum ShResidencyDrainError {
         family: &'static str,
     },
     InvalidTargetResetLifecycle,
+    /// A streamed batch's build failed on the stream thread, or that thread
+    /// is gone. Fatal: nothing lands after it.
+    StreamFailed(String),
 }
 
 impl fmt::Display for ShResidencyDrainError {
@@ -178,6 +181,7 @@ impl fmt::Display for ShResidencyDrainError {
                 f,
                 "SH drain must carry exactly one target reset when a generation begins"
             ),
+            Self::StreamFailed(reason) => write!(f, "SH write stream failed: {reason}"),
         }
     }
 }

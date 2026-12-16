@@ -81,12 +81,22 @@ impl StreamingGpuPools {
             .validate_sparse_rows_for_capacity(section_id, rows, capacity)
     }
 
-    pub(in crate::render::sh_streaming) fn clear_indirect_sparse_row(
+    /// The row-pair buffer a clear of `(section_id, row)` writes, once the
+    /// row is checked against it: what an eviction's request names.
+    pub(in crate::render::sh_streaming) fn row_pair_target(
         &self,
-        uploads: &mut StagedUploads,
+        section_id: u32,
         row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.indirect_compose.clear_row_pair(uploads, row)
+    ) -> Result<&crate::render::GpuBuffer, ShResidencyDrainError> {
+        if section_id == 27 {
+            return self.indirect_compose.row_pair_target(row);
+        }
+        self.direct_compose
+            .as_ref()
+            .ok_or(ShResidencyDrainError::GpuCapacity {
+                reason: "streamed direct sparse clear requested without a direct compose pool",
+            })?
+            .sparse_row_pair_target(section_id, row)
     }
 
     pub(in crate::render::sh_streaming) fn clear_all_indirect_sparse_rows(
@@ -94,20 +104,6 @@ impl StreamingGpuPools {
         queue: &crate::render::uploads::UploadQueue,
     ) {
         self.indirect_compose.clear_all_row_pairs(queue);
-    }
-
-    pub(in crate::render::sh_streaming) fn clear_direct_sparse_row(
-        &self,
-        uploads: &mut StagedUploads,
-        section_id: u32,
-        row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.direct_compose
-            .as_ref()
-            .ok_or(ShResidencyDrainError::GpuCapacity {
-                reason: "streamed direct sparse clear requested without a direct compose pool",
-            })?
-            .clear_sparse_row_pair(uploads, section_id, row)
     }
 
     pub(in crate::render::sh_streaming) fn clear_all_direct_sparse_rows(

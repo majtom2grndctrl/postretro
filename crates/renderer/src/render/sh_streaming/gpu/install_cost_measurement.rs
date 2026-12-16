@@ -100,8 +100,7 @@ impl Rig {
     }
 
     fn created(&self, queue: &UploadQueue) -> u64 {
-        let pools = self.fixture.state.gpu.as_ref().expect("GPU pools");
-        staging_buffers_created(&[&pools.staging], queue)
+        self.fixture.state.sh_staging_created() + staging_buffers_created(&[], queue)
     }
 
     fn growth_events(&self) -> u64 {

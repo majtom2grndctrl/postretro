@@ -920,7 +920,7 @@ fn a_streamed_bounce_cell_composes_the_resident_bytes_only_while_resident() {
     scene
         .sh
         .mover_channel
-        .release_cell(&mut batch, 0)
+        .release_cell_into(&mut batch, 0)
         .expect("the cell releases");
     submit(&ctx, &uploads, batch);
     assert_eq!(
@@ -944,7 +944,7 @@ fn a_streamed_bounce_cell_composes_the_resident_bytes_only_while_resident() {
 
 fn submit(ctx: &GpuCtx, uploads: &UploadQueue, batch: StagedUploads) {
     let mut pool = StagingPool::default();
-    batch.submit(&mut pool, &ctx.device, uploads, &mut ());
+    batch.submit_now(&mut pool, &ctx.device, uploads);
     uploads.submit([]);
 }
 
@@ -963,7 +963,7 @@ fn arrive(ctx: &GpuCtx, scene: &mut Scene, tile_bytes: &[u8]) {
     let writes = scene
         .sh
         .mover_channel
-        .stage_cluster(&ctx.device, &uploads, &rows, &[0])
+        .stage_cluster_and_grow(&ctx.device, &uploads, &rows, &[0])
         .expect("the row places");
     assert!(!writes.grew, "a whole-map pool holds the cell");
     let mut batch = StagedUploads::from_scratch(Vec::new(), 0);
@@ -1057,7 +1057,7 @@ fn the_whole_load_composes_never_bind_a_pooled_table_that_grows() {
     };
     let uploads = UploadQueue::new(device, ctx.queue.clone(), true);
     let writes = pooled
-        .stage_cluster(device, &uploads, &rows, &[0])
+        .stage_cluster_and_grow(device, &uploads, &rows, &[0])
         .expect("the row places");
     assert!(writes.grew, "the empty pool grows for the cell");
     let grown = pooled.bounce_buffer().clone();

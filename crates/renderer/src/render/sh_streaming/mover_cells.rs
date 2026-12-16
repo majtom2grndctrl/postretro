@@ -105,11 +105,20 @@ impl ShResidencyState {
                 _ => {}
             }
         }
-        let writes = gpu
+        let mut writes = gpu
             .sh
             .mover_channel
-            .stage_cluster(gpu.device, gpu.queue, &rows, &first_cells)
+            .stage_cluster(&rows, &first_cells)
             .map_err(|error| refuse(&error))?;
+        if gpu.sh.mover_channel.needs_growth() {
+            // The growth copies the live table on the queue: every write to it
+            // still out lands first (interim; id 57 sized whole at load ends it).
+            if let Err(error) = self.flush_stream(gpu.queue) {
+                gpu.sh.mover_channel.undo_cluster(&writes);
+                return Err(error);
+            }
+            writes.grew = gpu.sh.mover_channel.grow_pools(gpu.device, gpu.queue);
+        }
         if writes.grew
             && let Some(pools) = self.gpu.as_mut()
             // The grown table is live and holds every earlier word; the
@@ -132,18 +141,24 @@ impl ShResidencyState {
     /// flush never frees a range a resident cluster's payload occupies.
     pub(super) fn flush_mover_releases(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut super::requests::WordRequest,
         channel: &mut MoverChannelResources,
     ) -> Result<(), ShResidencyDrainError> {
         let resume = self.meter.enter(ShDrainPhase::EvictionPacking);
         self.drop_rereferenced_mover_releases();
+        let mut released = Vec::new();
         for cell in std::mem::take(&mut self.released_mover_cells) {
-            channel.release_cell(uploads, cell).map_err(|_| {
+            channel.release_cell(&mut released, cell).map_err(|_| {
                 ShResidencyDrainError::GpuCapacity {
                     reason: "mover channel cell release is out of bounds",
                 }
             })?;
         }
+        request.mover_releases.extend(
+            released
+                .into_iter()
+                .map(|(table, offset)| (super::requests::MoverTable::from_index(table), offset)),
+        );
         self.mover_pool_bytes = channel.pool_bytes();
         self.meter.enter(resume);
         Ok(())

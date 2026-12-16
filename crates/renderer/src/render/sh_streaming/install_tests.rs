@@ -711,7 +711,7 @@ fn eviction_releases_rows_incrementally_to_what_a_full_rebuild_produces() {
     // rebuilt unions.
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             1,
         )
@@ -769,7 +769,7 @@ fn eviction_releases_rows_incrementally_to_what_a_full_rebuild_produces() {
 
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             0,
         )
@@ -886,7 +886,7 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
         &|state| {
             state
                 .evict(
-                    &mut StagedUploads::default(),
+                    &mut super::requests::WordRequest::default(),
                     &ProbeDepthTileReferences::default(),
                     1,
                 )
@@ -895,7 +895,7 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
         &|state| {
             state
                 .evict(
-                    &mut StagedUploads::default(),
+                    &mut super::requests::WordRequest::default(),
                     &ProbeDepthTileReferences::default(),
                     0,
                 )
@@ -945,7 +945,7 @@ fn direct_base_without_direct_deltas_leaves_direct_passes_idle() {
     state.install(None, &map.prepared(&state, 1)).unwrap();
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             1,
         )

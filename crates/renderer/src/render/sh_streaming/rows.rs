@@ -1,6 +1,7 @@
 //! Dirty-row unions, deferred promotion, and eviction invalidation.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use super::requests::WordRequest;
 use super::*;
 
 impl ShResidencyState {
@@ -39,7 +40,7 @@ impl ShResidencyState {
 
     pub(super) fn promote_completed(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
         let ready = promotion_sweep_candidates(&self.pending_promotion);
@@ -67,7 +68,7 @@ impl ShResidencyState {
                 if !updates.is_empty() {
                     self.probe_readback.sample_words_changed();
                 }
-                self.record_word_changes(uploads, references, &updates, false)?;
+                self.record_word_changes(request, references, &updates, false)?;
                 self.pending_promotion.remove(&cluster_id);
                 self.sampleable.insert(cluster_id);
             }
@@ -97,7 +98,7 @@ impl ShResidencyState {
     /// free: a cluster sharing everything it names frees nothing.
     pub(super) fn evict(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
         cluster_id: u32,
     ) -> Result<bool, ShResidencyDrainError> {
@@ -172,11 +173,8 @@ impl ShResidencyState {
             // has no CSR pair to clear.
             if let Some(gpu) = self.gpu.as_ref() {
                 self.meter.enter(ShDrainPhase::EvictionPacking);
-                if section_id == INDIRECT_DELTA_ID {
-                    gpu.clear_indirect_sparse_row(uploads, row)?;
-                } else {
-                    gpu.clear_direct_sparse_row(uploads, section_id, row)?;
-                }
+                gpu.row_pair_target(section_id, row)?;
+                request.row_clears.push((section_id, row));
                 self.meter.enter(ShDrainPhase::EvictionBookkeeping);
             }
             if let Some(pool) = self.sparse_pools.get_mut(&section_id) {
@@ -204,11 +202,12 @@ impl ShResidencyState {
         self.sampleable.remove(&cluster_id);
         self.release_unbacked_compose_waits();
         self.meter.enter(ShDrainPhase::EvictionPacking);
-        // The zeros reach the batch's one pack (`stage_word_changes`), staged
-        // before any later ready item in the same drain can reuse a freed
-        // range. The texture moments retain their baked values, but their
-        // indirection word is invalid so sampling uses the miss policy.
-        let recorded = self.record_word_changes(uploads, references, &sample_updates, true);
+        // The zeros reach the request's one capture (`stage_word_changes`),
+        // sent before any later ready item in the same drain can reuse a
+        // freed range, so they land first. The texture moments retain their
+        // baked values, but their indirection word is invalid so sampling
+        // uses the miss policy.
+        let recorded = self.record_word_changes(request, references, &sample_updates, true);
         self.meter.enter(resume);
         recorded?;
         Ok(freed)

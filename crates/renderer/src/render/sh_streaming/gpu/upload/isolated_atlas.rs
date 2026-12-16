@@ -99,15 +99,73 @@ impl StreamingGpuPools {
         Ok(())
     }
 
+    /// Upload the runs a chunk writes first from its id-50 isolated atlas
+    /// blocks, one per destination atlas (`atlases`: destination, format,
+    /// block). Records hold whole nodes, every atlas's tiles of a node in one
+    /// record, cut at the batch's record cap.
     pub(in crate::render::sh_streaming) fn upload_isolated_tiles(
+        &self,
+        uploads: &mut StagedUploads,
+        atlases: &[(&wgpu::Texture, wgpu::TextureFormat, &[u8])],
+        local_to_live_slot: &[SlotRun],
+    ) -> Result<(), ShResidencyDrainError> {
+        for &(_, format, block) in atlases {
+            self.validate_isolated_tiles(format, block, local_to_live_slot)?;
+        }
+        // An upper bound on a tile's staged bytes: each of its block rows
+        // padded alone to the copy pitch.
+        let tile_bytes: u64 = atlases
+            .iter()
+            .map(|&(_, format, _)| u64::from(tile_block_rows(format)) * 256)
+            .sum();
+        let (cap_tiles, cap_spans) = match uploads.record_cap() {
+            Some(cap) => (
+                u32::try_from(cap.bytes / tile_bytes.max(1))
+                    .unwrap_or(u32::MAX)
+                    .max(1),
+                (cap.copies / (atlases.len() as u32).max(1)).max(1),
+            ),
+            None => (u32::MAX, u32::MAX),
+        };
+        let (plan, record_starts) = plan_isolated_records(
+            local_to_live_slot,
+            self.shape.tiles_per_row,
+            cap_tiles,
+            cap_spans,
+        );
+        let mut bounds = Vec::with_capacity(record_starts.len() + 2);
+        bounds.push(0);
+        bounds.extend_from_slice(&record_starts);
+        bounds.push(plan.spans.len());
+        let mut scratch = Vec::new();
+        for record in bounds.windows(2) {
+            for &(destination, expected_format, block) in atlases {
+                self.upload_isolated_spans(
+                    uploads,
+                    destination,
+                    expected_format,
+                    block,
+                    &plan,
+                    &plan.spans[record[0]..record[1]],
+                    &mut scratch,
+                )?;
+            }
+            uploads.end_record();
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upload_isolated_spans(
         &self,
         uploads: &mut StagedUploads,
         destination: &wgpu::Texture,
         expected_format: wgpu::TextureFormat,
         block: &[u8],
-        local_to_live_slot: &[SlotRun],
+        plan: &IsolatedUploadPlan,
+        spans: &[IsolatedUploadSpan],
+        scratch: &mut Vec<u8>,
     ) -> Result<(), ShResidencyDrainError> {
-        self.validate_isolated_tiles(expected_format, block, local_to_live_slot)?;
         let format = read_u32(block, 0)?;
         let width = read_u32(block, 8)?;
         let height = read_u32(block, 12)?;
@@ -116,9 +174,7 @@ impl StreamingGpuPools {
         debug_assert_eq!(width % PHYSICAL_TILE_DIMENSION, 0);
         debug_assert_eq!(height % PHYSICAL_TILE_DIMENSION, 0);
         let payload = &block[20..];
-        let plan = plan_isolated_uploads(local_to_live_slot, self.shape.tiles_per_row);
-        let mut scratch = Vec::new();
-        for &span in &plan.spans {
+        for &span in spans {
             let target_layer = span.live_slot / self.shape.tiles_per_layer;
             let target_in_layer = span.live_slot % self.shape.tiles_per_layer;
             let target_x = (target_in_layer % self.shape.tiles_per_row) * PHYSICAL_TILE_DIMENSION;
@@ -128,9 +184,9 @@ impl StreamingGpuPools {
                 expected_format,
                 width,
                 height,
-                &plan,
+                plan,
                 span,
-                &mut scratch,
+                scratch,
             )?;
             uploads.write_texture(
                 destination,
@@ -139,7 +195,7 @@ impl StreamingGpuPools {
                     y: target_y,
                     z: target_layer,
                 },
-                &scratch,
+                scratch,
                 bytes_per_row,
                 if expected_format == wgpu::TextureFormat::Bc6hRgbUfloat {
                     2
@@ -154,5 +210,14 @@ impl StreamingGpuPools {
             )?;
         }
         Ok(())
+    }
+}
+
+/// Block rows in one tile of a streamed SH atlas format.
+fn tile_block_rows(format: wgpu::TextureFormat) -> u32 {
+    if format == wgpu::TextureFormat::Bc6hRgbUfloat {
+        2
+    } else {
+        8
     }
 }

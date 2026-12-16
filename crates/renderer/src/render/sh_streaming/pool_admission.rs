@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use super::gpu::{DenseGrowthInputs, SparseGrowth};
 use super::pool_demand::PoolDemand;
+use super::requests::WordRequest;
 use super::*;
 
 /// One drain's capacity policy, as the controller named it. The renderer knows
@@ -91,8 +92,9 @@ impl ShResidencyState {
 
     /// Walk the victims until `demand` places. Returns whether it does.
     ///
-    /// Every zero this stages is submitted here, before the caller can stage a
-    /// retry that reuses the freed ranges: the queue-order rule of `drain`.
+    /// Every zero this asks for is one request, sent here before the caller
+    /// sends a retry that reuses the freed ranges: the stream lands them in
+    /// that order.
     fn evict_until_placed(
         &mut self,
         gpu: &mut InstallGpu<'_>,
@@ -100,25 +102,27 @@ impl ShResidencyState {
         admission: &mut PoolAdmission,
         outcome: &mut ShDrainOutcome,
     ) -> Result<bool, ShResidencyDrainError> {
-        let mut uploads = self.begin_uploads(0);
+        let mut request = WordRequest::default();
         let references = gpu.sh.depth_tiles.references();
-        let walked = self.walk_victims(&mut uploads, references, demand, admission, outcome);
-        // The round's victims share one pack; departures were packed apart,
-        // ahead of every install this drain.
-        let staged = self.stage_word_changes(&mut uploads, references);
+        let walked = self.walk_victims(&mut request, references, demand, admission, outcome);
+        // The round's victims share one capture; departures were captured
+        // apart, ahead of every install this drain.
+        let staged = self.stage_word_changes(&mut request, references);
         let walked = walked
             .and_then(|placed| staged.map(|()| placed))
             .and_then(|placed| {
-                self.flush_mover_releases(&mut uploads, &mut gpu.sh.mover_channel)
+                self.flush_mover_releases(&mut request, &mut gpu.sh.mover_channel)
                     .map(|()| placed)
             });
-        self.submit_uploads(uploads, gpu.device, gpu.queue);
-        walked
+        let sent = self.send_words(gpu.device, gpu.queue, &gpu.sh.mover_channel, request);
+        let placed = walked?;
+        sent?;
+        Ok(placed)
     }
 
     fn walk_victims(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
         demand: &PoolDemand,
         admission: &mut PoolAdmission,
@@ -134,7 +138,7 @@ impl ShResidencyState {
             }
             // A victim sharing everything it names frees nothing, yet it goes
             // all the same: it is what keeps the next victim's storage live.
-            let freed = self.evict(uploads, references, victim)?;
+            let freed = self.evict(request, references, victim)?;
             outcome.evicted.push(victim);
             if freed {
                 placed = self.holds(&self.place(demand)?);
@@ -182,6 +186,10 @@ impl ShResidencyState {
     ) -> Result<(), ShResidencyDrainError> {
         let needed = self.place(demand)?;
         let wanted = self.place(&self.mandatory_demand(mandatory)?)?;
+        // Growth copies the live generation on the queue: every write to it
+        // still out lands first, the drain waiting on the stream thread.
+        // Interim: growth that lands in slices ends this wait.
+        self.flush_stream(gpu.queue)?;
         let probe_occlusion_enabled = self.probe_occlusion_enabled();
         let Some(pools) = self.gpu.as_mut() else {
             return Ok(());

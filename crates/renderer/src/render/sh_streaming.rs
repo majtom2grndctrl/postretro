@@ -49,6 +49,7 @@ mod install;
 mod install_journal;
 #[cfg(test)]
 mod install_tests;
+mod landing;
 mod lifecycle;
 mod mover_cells;
 mod patches;
@@ -62,12 +63,15 @@ mod pool_size;
 mod probe_diagnostics;
 #[cfg(feature = "dev-tools")]
 mod probe_readback;
+mod requests;
 mod row_bitset;
 mod row_refs;
 mod rows;
 mod sample_region_index;
 mod sample_regions;
 mod setup;
+#[cfg(test)]
+mod stream_gate_tests;
 pub(in crate::render) use setup::gate_direct_compose;
 #[cfg(test)]
 pub(in crate::render) use setup::{residency_plan_summary, whole_map_bound_for_test};
@@ -240,6 +244,11 @@ struct InstalledCluster {
     sparse_rows: Vec<(u32, u32)>,
     required_indirect_epoch: u64,
     required_direct_epoch: u64,
+    /// Which placement this is: a landing commits only its own.
+    serial: u64,
+    /// Its writes have landed and it is in compose; until then nothing
+    /// promotes it.
+    landed: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -286,9 +295,14 @@ pub(super) struct ShResidencyState {
     /// Probes whose tile reference was rewritten since the last drain; that
     /// drain repacks each one still sampleable (`depth_tile_texels`).
     pending_depth_tile_texels: BTreeSet<u32>,
-    /// Words and texels the open batch's promotions and evictions changed,
-    /// staged once before it submits (`word_changes.rs`).
+    /// Words and texels the open request's promotions and evictions changed,
+    /// captured once before it is sent (`word_changes.rs`).
     word_changes: DrainWordChanges,
+    /// The level's write stream: requests out, landing in order
+    /// (`landing.rs`).
+    stream: landing::ShStream,
+    /// The last placement's serial.
+    install_serial: u64,
     dirty_rows: BTreeSet<(u32, u32)>,
     indirect_dirty_rows: BTreeSet<u32>,
     indirect_resident_rows: RowBitSet,
@@ -362,13 +376,11 @@ impl ShResidencyState {
         self.grid_dimensions
     }
 
-    /// Staging buffers this level's SH residency uploads have created;
-    /// `None` before the GPU pools exist.
+    /// Staging buffers this level's SH write stream has created, on the
+    /// stream thread; `None` before its lane opens.
     #[cfg(feature = "dev-tools")]
     pub(in crate::render) fn staging_buffers_created(&self) -> Option<u64> {
-        self.gpu
-            .as_ref()
-            .map(StreamingGpuPools::staging_buffers_created)
+        self.stream_staging_created()
     }
 
     /// This level's cumulative SH drain facts and phase times.
@@ -474,6 +486,7 @@ impl Renderer {
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
+        let stream_thread = &full.sh_stream_thread;
         let Some((state, level)) = full.level.as_mut().and_then(|level| {
             let super::LevelResourceSet {
                 sh_streaming,
@@ -497,8 +510,22 @@ impl Renderer {
                 ..ShDrainOutcome::default()
             });
         };
+        state.attach_stream(stream_thread);
         state.meter.open(timed);
         state.drain(device, queue, level.0, level.1, batch)
+    }
+
+    /// Land every SH batch before the drain that asks for it returns:
+    /// capture's synchronous path. Play lands bounded and never waits.
+    pub(super) fn land_sh_synchronously(&mut self) {
+        if let Some(state) = self
+            .full
+            .as_mut()
+            .and_then(|full| full.level.as_mut())
+            .and_then(|level| level.sh_streaming.as_mut())
+        {
+            state.set_landing_policy(super::uploads::stream_landing::LandingPolicy::Synchronous);
+        }
     }
 
     pub fn sh_residency_snapshot(&self) -> Option<ShResidencySnapshot> {

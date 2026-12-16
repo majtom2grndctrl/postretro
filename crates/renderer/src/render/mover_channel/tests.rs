@@ -905,7 +905,7 @@ mod arrival {
         };
         let first: Vec<u32> = rows.iter().map(|(cell, _)| *cell).collect();
         let arrival = channel
-            .stage_cluster(&ctx.device, &uploads, &cluster, &first)
+            .stage_cluster_and_grow(&ctx.device, &uploads, &cluster, &first)
             .map(|_| ())
             .map_err(|error| error.to_string());
         [whole, arrival]
@@ -1030,16 +1030,16 @@ mod arrival {
 
         let mut channel = streamed_channel(&ctx, &section, None);
         let error = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bad), &[0])
+            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bad), &[0])
             .unwrap_err();
         assert!(error.to_string().contains("non-finite"), "{error}");
 
         let writes = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&finite), &[0])
+            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&finite), &[0])
             .expect("the first copy places the cell");
         channel.commit_cluster(&writes);
         let error = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bad), &[])
+            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bad), &[])
             .unwrap_err();
         assert!(
             error.to_string().contains("non-finite"),
@@ -1063,20 +1063,20 @@ mod arrival {
         let mut channel = streamed_channel(&ctx, &section, None);
 
         let fresh = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
             .expect("the cell places");
         assert_eq!(channel.pool_bytes().1, payload);
         channel.undo_cluster(&fresh);
         assert_eq!(channel.pool_bytes().1, 0, "a fresh placement is undone");
 
         let first = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
             .expect("the cell places");
         channel.commit_cluster(&first);
         // Its last cluster left (release pending); another references it
         // again, then fails a later install step.
         let again = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
             .expect("the resident range is found");
         channel.undo_cluster(&again);
         assert_eq!(
@@ -1087,7 +1087,7 @@ mod arrival {
 
         let mut batch = crate::render::uploads::StagedUploads::from_scratch(Vec::new(), 0);
         channel
-            .release_cell(&mut batch, 0)
+            .release_cell_into(&mut batch, 0)
             .expect("the pending release flushes");
         assert_eq!(channel.pool_bytes().1, 0, "the release frees it");
     }
@@ -1117,7 +1117,7 @@ mod arrival {
         };
         let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let writes = channel
-            .stage_cluster(&ctx.device, &uploads, &rows, &[])
+            .stage_cluster_and_grow(&ctx.device, &uploads, &rows, &[])
             .expect("the held direct payload writes with no bounce bytes");
         channel.commit_cluster(&writes);
         assert!(!channel.wants_terms(&[]), "the cell is written");

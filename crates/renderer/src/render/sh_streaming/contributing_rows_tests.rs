@@ -106,7 +106,7 @@ impl Harness {
     fn evict(&mut self, cluster_id: u32) {
         self.state
             .evict(
-                &mut StagedUploads::default(),
+                &mut super::requests::WordRequest::default(),
                 &ProbeDepthTileReferences::default(),
                 cluster_id,
             )

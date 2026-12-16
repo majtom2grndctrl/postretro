@@ -32,53 +32,55 @@ impl ShResidencyState {
         self.pending_depth_tile_texels.insert(probe);
     }
 
-    /// Flush the queued texels now, on their own upload batch submitted
-    /// ahead of the frame's commands: the mover live tiles move references
-    /// after this frame's drain, and the frame must sample them.
+    /// Flush the queued texels now, after the mover live tiles moved
+    /// references past this frame's drain: the frame must sample them.
     pub(in crate::render) fn flush_depth_tile_texels_now(
         &mut self,
-        device: &GpuDevice,
+        _device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
-        if self.pending_depth_tile_texels.is_empty() {
-            return Ok(());
-        }
-        let mut uploads = self.begin_uploads(0);
-        let flushed = self.flush_depth_tile_texels(&mut uploads, references);
-        self.submit_uploads(uploads, device, queue);
-        flushed
+        self.flush_depth_tile_texels(Some(queue), references)
     }
 
-    /// Repack every queued probe that is still sampleable into `uploads`, the
-    /// drain's promotion and eviction batch. R and `E[d²]` come from the
-    /// retained id-34 base metadata (the id-50 decode in
-    /// `level-format` refuses a patch whose moments disagree with id 34, so
-    /// promotion wrote the same bits), B/A from
-    /// the sampled word, G from `references`. The queue empties only once
-    /// every texel is staged: a failure keeps it whole for the next flush,
-    /// and restaging a texel that did land writes the same bits.
+    /// Repack every queued probe that is still sampleable into the frame
+    /// thread's own upload: a tile-reference rewrite follows mover state in
+    /// the frame it changes, so it is frame work, not a stream request. R and
+    /// `E[d²]` come from the retained id-34 base metadata (the id-50 decode
+    /// in `level-format` refuses a patch whose moments disagree with id 34,
+    /// so promotion wrote the same bits), B/A from the sampled word, G from
+    /// `references`, B/A from the mirror's word, the newest: a valid one
+    /// names composed, live storage, and an invalid one is not written. A
+    /// probe a request out also writes is written again when it lands
+    /// (`rewrite_texel_after_stream`), so the reference that request captured
+    /// does not outlast this one. The queue empties only
+    /// once every texel is staged: a failure keeps it whole for the next
+    /// flush, and restaging a texel that did land writes the same bits.
     pub(super) fn flush_depth_tile_texels(
         &mut self,
-        uploads: &mut StagedUploads,
+        queue: Option<&crate::render::uploads::UploadQueue>,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
         if self.pending_depth_tile_texels.is_empty() {
             return Ok(());
         }
+        // Mover-driven frame work, not streaming (tests count streaming).
+        #[cfg(test)]
+        let _frame_work = crate::render::uploads::work_counters::suspend();
         let resume = self.meter.enter(ShDrainPhase::MoverDepthTiles);
-        let flushed = self.flush_queued_depth_tile_texels(uploads, references);
+        let flushed = self.flush_queued_depth_tile_texels(queue, references);
         self.meter.enter(resume);
         flushed
     }
 
     fn flush_queued_depth_tile_texels(
         &mut self,
-        uploads: &mut StagedUploads,
+        queue: Option<&crate::render::uploads::UploadQueue>,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
         let mut updates = Vec::with_capacity(self.pending_depth_tile_texels.len());
-        for &dense in &self.pending_depth_tile_texels {
+        let queued: Vec<u32> = self.pending_depth_tile_texels.iter().copied().collect();
+        for dense in queued {
             let index = dense as usize;
             let word = *self
                 .sampled_words
@@ -87,6 +89,7 @@ impl ShResidencyState {
             if word & PROBE_INDIRECTION_VALID_BIT == 0 {
                 continue;
             }
+            self.rewrite_texel_after_stream(dense);
             let probe = self
                 .base_metadata
                 .probes
@@ -97,8 +100,10 @@ impl ShResidencyState {
         if let Some(gpu) = self.gpu.as_ref()
             && !updates.is_empty()
         {
-            gpu.upload_moments(
-                uploads,
+            gpu.write_frame_moments(
+                queue.ok_or(ShResidencyDrainError::GpuCapacity {
+                    reason: "streamed tile-reference texels flushed without a queue",
+                })?,
                 &self.sampled_words,
                 &updates,
                 self.grid_dimensions(),

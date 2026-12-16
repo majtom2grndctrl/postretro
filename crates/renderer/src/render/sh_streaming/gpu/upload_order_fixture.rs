@@ -336,17 +336,19 @@ impl UploadOrderSh {
     ) {
         let ready = self.prepared(cluster);
         self.state.targets.remove(&cluster);
-        let mut uploads = self.state.begin_uploads(0);
+        let mut request = crate::render::sh_streaming::requests::WordRequest::default();
         self.state
-            .evict(&mut uploads, self.sh.depth_tiles.references(), cluster)
+            .evict(&mut request, self.sh.depth_tiles.references(), cluster)
             .unwrap();
         self.state
-            .stage_word_changes(&mut uploads, self.sh.depth_tiles.references())
+            .stage_word_changes(&mut request, self.sh.depth_tiles.references())
             .unwrap();
         self.state
-            .flush_mover_releases(&mut uploads, &mut self.sh.mover_channel)
+            .flush_mover_releases(&mut request, &mut self.sh.mover_channel)
             .unwrap();
-        self.state.submit_uploads(uploads, device, queue);
+        self.state
+            .send_words(device, queue, &self.sh.mover_channel, request)
+            .unwrap();
         self.state.targets.insert(cluster);
         let mut gpu = super::super::InstallGpu {
             device,
@@ -361,6 +363,17 @@ impl UploadOrderSh {
     }
 
     pub(crate) fn compose(&mut self, device: &GpuDevice, queue: &UploadQueue) {
+        self.compose_frame(device, queue, true);
+    }
+
+    /// One frame's compose, `expect_rows` asserting it composed something
+    /// (a stream history's frame may find every dirty row's data still out).
+    pub(in crate::render::sh_streaming) fn compose_frame(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+        expect_rows: bool,
+    ) {
         use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
         use crate::render::direct_sh_compose::DirectShDebugOverride;
         use crate::render::{ShSampleRegion, ShSampleRegionSets};
@@ -442,18 +455,22 @@ impl UploadOrderSh {
                     None,
                 )
                 .expect("real streamed promotion and animated compose dispatch");
-            assert!(self.state.snapshot().static_direct_compose.rows_composed > 0);
-            assert!(self.state.snapshot().animated_direct_compose.rows_composed > 0);
+            assert!(!expect_rows || self.state.snapshot().static_direct_compose.rows_composed > 0);
+            assert!(
+                !expect_rows || self.state.snapshot().animated_direct_compose.rows_composed > 0
+            );
         }
-        assert!(self.state.snapshot().indirect_compose.rows_composed > 0);
+        assert!(!expect_rows || self.state.snapshot().indirect_compose.rows_composed > 0);
         assert!(
-            queue.counts().writes > before.writes,
+            !expect_rows || queue.counts().writes > before.writes,
             "streamed compose grid stages its actual writer"
         );
         assert_eq!(queue.counts().direct_writes, before.direct_writes);
         queue.submit([encoder.finish()]);
         queue.assert_empty("streamed compose frame exit");
-        assert_eq!(queue.counts().batches, before.batches + 1);
+        if expect_rows {
+            assert_eq!(queue.counts().batches, before.batches + 1);
+        }
     }
 
     pub(crate) fn growth_events(&self) -> u64 {
@@ -477,6 +494,8 @@ mod pool_admission_tests;
 mod pool_rows_tests;
 #[path = "shared_storage_tests.rs"]
 mod shared_storage_tests;
+#[path = "stream_tests.rs"]
+mod stream_tests;
 #[path = "word_changes_tests.rs"]
 mod word_changes_tests;
 

@@ -1,0 +1,425 @@
+// The frame side of a stream lane: batches land in request order, a bounded amount per drain.
+// See: context/lib/rendering_pipeline.md §1 (Per-frame uploads), §4 (Streaming frame bounds)
+//
+// Each request is a ticket with a note the consumer reads once it has
+// landed: once its last slice is submitted. Nothing overtakes: a ticket whose
+// next slice is not built yet holds every later one. Slices submit through
+// `UploadQueue`, the renderer's one submit chokepoint, so they keep their
+// order against the frame's own writes.
+
+use std::collections::VecDeque;
+
+use super::{MarkSite, SliceBound, UploadQueue};
+use crate::render::stream_thread::{BuiltSlice, LaneMessage, StreamJob, StreamLane};
+
+/// When a drain lands what the stream thread built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LandingPolicy {
+    /// Production: each drain submits built slices in order up to the
+    /// bound, at least one when one is built, and never waits.
+    Bounded,
+    /// Tests: every batch lands whole the given number of drains after its
+    /// request, the drain waiting for its build.
+    #[cfg_attr(not(test), allow(dead_code))]
+    FixedCount(u32),
+    /// Capture's synchronous path, and the renderer's unit tests by default:
+    /// every batch lands before the call that asked for it returns.
+    Synchronous,
+}
+
+impl LandingPolicy {
+    /// What a level's stream lands under unless a caller sets another:
+    /// bounded in every build but the renderer's own unit tests. No cargo
+    /// feature changes it, so a release `dev-tools` playback lands bounded.
+    pub(crate) const BUILD_DEFAULT: Self = if cfg!(test) {
+        Self::Synchronous
+    } else {
+        Self::Bounded
+    };
+}
+
+/// A build failed or the stream thread is gone. Fatal: nothing lands after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StreamFailed(pub(crate) String);
+
+/// One landed batch's facts: what it staged and how long it took to build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct LandedBatch {
+    pub(crate) ticket: u64,
+    pub(crate) bytes: u64,
+    pub(crate) copies: u64,
+    pub(crate) build_nanos: u64,
+}
+
+/// One submitted slice, for tests reading landing order and bounds.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SliceLog {
+    pub(crate) ticket: u64,
+    pub(crate) index: u32,
+    pub(crate) last: bool,
+    /// The landing call (drain) that submitted it, counted from one.
+    pub(crate) drain: u64,
+    pub(crate) bytes: u64,
+    pub(crate) copies: u32,
+    pub(crate) records: std::ops::Range<usize>,
+}
+
+struct Pending<N> {
+    /// `None` for a request with nothing to build: it lands in its turn.
+    ticket: Option<u64>,
+    /// The landing call count when it was asked.
+    requested: u64,
+    note: N,
+    slices: VecDeque<BuiltSlice>,
+    received_last: bool,
+    bytes: u64,
+    copies: u64,
+}
+
+impl<N> Pending<N> {
+    fn complete(&self) -> bool {
+        self.ticket.is_none() || self.received_last
+    }
+}
+
+/// A consumer's in-order landing queue over its lane. With no lane (a state
+/// with no GPU pools) requests carry notes alone and land by policy.
+pub(crate) struct StreamLanding<N> {
+    lane: Option<StreamLane>,
+    bound: SliceBound,
+    site: MarkSite,
+    pending: VecDeque<Pending<N>>,
+    /// Landing calls so far: one per drain.
+    drains: u64,
+    failed: Option<String>,
+    landed_batches: Vec<LandedBatch>,
+    returned_scratch: Vec<Vec<u8>>,
+    #[cfg(test)]
+    pub(crate) log: Vec<SliceLog>,
+}
+
+impl<N> StreamLanding<N> {
+    pub(crate) fn new(lane: Option<StreamLane>, bound: SliceBound, site: MarkSite) -> Self {
+        Self {
+            lane,
+            bound,
+            site,
+            pending: VecDeque::new(),
+            drains: 0,
+            failed: None,
+            landed_batches: Vec::new(),
+            returned_scratch: Vec::new(),
+            #[cfg(test)]
+            log: Vec::new(),
+        }
+    }
+
+    pub(crate) fn has_lane(&self) -> bool {
+        self.lane.is_some()
+    }
+
+    /// The lane's staging pool counts (acquired, created, live).
+    #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
+    pub(crate) fn staging_counts(&self) -> Option<(u64, u64, u64)> {
+        self.lane.as_ref().map(StreamLane::staging_counts)
+    }
+
+    /// Ask for `job` (none: nothing to build) and keep `note` until it lands.
+    pub(crate) fn request(
+        &mut self,
+        job: Option<Box<dyn StreamJob>>,
+        note: N,
+    ) -> Result<(), StreamFailed> {
+        self.check()?;
+        let ticket = match (job, self.lane.as_mut()) {
+            (Some(job), Some(lane)) => match lane.send(job) {
+                Ok(ticket) => Some(ticket),
+                Err(_) => return Err(self.fail("the stream thread is gone".to_owned())),
+            },
+            (Some(job), None) => {
+                drop(job);
+                return Err(self.fail("a streamed batch was asked with no lane".to_owned()));
+            }
+            (None, _) => None,
+        };
+        self.pending.push_back(Pending {
+            ticket,
+            requested: self.drains,
+            note,
+            slices: VecDeque::new(),
+            received_last: false,
+            bytes: 0,
+            copies: 0,
+        });
+        Ok(())
+    }
+
+    /// Requests not yet landed.
+    #[cfg(test)]
+    pub(crate) fn out(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// The ticket the lane's next job takes (tests).
+    #[cfg(test)]
+    pub(crate) fn next_ticket(&self) -> Option<u64> {
+        self.lane.as_ref().map(StreamLane::next_ticket)
+    }
+
+    /// One drain's landing under `policy`; `unbounded` (a Settling drain)
+    /// lifts the bound. Returns the notes of the batches that landed, in
+    /// order.
+    pub(crate) fn land(
+        &mut self,
+        queue: Option<&UploadQueue>,
+        policy: LandingPolicy,
+        unbounded: bool,
+    ) -> Result<Vec<N>, StreamFailed> {
+        self.drains += 1;
+        self.pump()?;
+        match policy {
+            LandingPolicy::Synchronous => self.land_all(queue),
+            LandingPolicy::FixedCount(count) => {
+                let due = self
+                    .pending
+                    .iter()
+                    .take_while(|pending| self.drains - pending.requested >= u64::from(count))
+                    .count();
+                for index in 0..due {
+                    self.wait_complete(index)?;
+                }
+                self.take_and_submit(queue, due, None)
+            }
+            LandingPolicy::Bounded => {
+                let bound = (!unbounded).then_some(self.bound);
+                self.take_and_submit(queue, self.pending.len(), bound)
+            }
+        }
+    }
+
+    /// Land every request out, waiting on the stream thread for each build:
+    /// capture's synchronous path, and an SH growth's flush.
+    pub(crate) fn land_all(&mut self, queue: Option<&UploadQueue>) -> Result<Vec<N>, StreamFailed> {
+        self.pump()?;
+        for index in 0..self.pending.len() {
+            self.wait_complete(index)?;
+        }
+        self.take_and_submit(queue, self.pending.len(), None)
+    }
+
+    /// Drop every request out: none of it lands. The thread drops their
+    /// builds and slices; returns their notes.
+    pub(crate) fn reset(&mut self) -> Vec<N> {
+        let mut slices = Vec::new();
+        let notes = self
+            .pending
+            .drain(..)
+            .map(|pending| {
+                slices.extend(pending.slices);
+                pending.note
+            })
+            .collect();
+        if let Some(lane) = self.lane.as_ref() {
+            lane.cancel_below(lane.next_ticket());
+            if !slices.is_empty() {
+                lane.discard(slices);
+            }
+        }
+        notes
+    }
+
+    /// Batches landed since the last take.
+    pub(crate) fn take_landed_batches(&mut self) -> Vec<LandedBatch> {
+        std::mem::take(&mut self.landed_batches)
+    }
+
+    /// Byte vectors the consumer packed on this thread, back once built.
+    pub(crate) fn take_returned_scratch(&mut self) -> Option<Vec<u8>> {
+        self.returned_scratch
+            .drain(..)
+            .max_by_key(|scratch| scratch.capacity())
+    }
+
+    fn fail(&mut self, reason: String) -> StreamFailed {
+        self.failed.get_or_insert(reason.clone());
+        StreamFailed(reason)
+    }
+
+    fn check(&self) -> Result<(), StreamFailed> {
+        match &self.failed {
+            Some(reason) => Err(StreamFailed(reason.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Take every message that has arrived.
+    fn pump(&mut self) -> Result<(), StreamFailed> {
+        self.check()?;
+        loop {
+            let Some(lane) = self.lane.as_mut() else {
+                return Ok(());
+            };
+            match lane.try_recv() {
+                Ok(Some(message)) => self.route(message),
+                Ok(None) => break,
+                Err(_) => return Err(self.fail("the stream thread is gone".to_owned())),
+            }
+        }
+        self.check()
+    }
+
+    /// Wait until the request at `index` has every slice.
+    fn wait_complete(&mut self, index: usize) -> Result<(), StreamFailed> {
+        while !self.pending[index].complete() {
+            self.check()?;
+            let Some(lane) = self.lane.as_mut() else {
+                return Err(self.fail("a streamed batch is out with no lane".to_owned()));
+            };
+            match lane.recv() {
+                Ok(message) => self.route(message),
+                Err(_) => return Err(self.fail("the stream thread is gone".to_owned())),
+            }
+        }
+        self.check()
+    }
+
+    fn route(&mut self, message: LaneMessage) {
+        let ticket = match &message {
+            LaneMessage::Slice(slice) => slice.ticket,
+            LaneMessage::Failed { ticket, .. } => *ticket,
+        };
+        let pending = self
+            .pending
+            .iter_mut()
+            .find(|pending| pending.ticket == Some(ticket));
+        match (message, pending) {
+            (LaneMessage::Slice(slice), Some(pending)) => {
+                pending.received_last |= slice.last;
+                pending.slices.push_back(slice);
+            }
+            (LaneMessage::Failed { reason, .. }, Some(_)) => {
+                self.failed.get_or_insert(reason);
+            }
+            // A dropped request's work, built before the thread saw the reset.
+            (LaneMessage::Slice(slice), None) => {
+                if let Some(lane) = self.lane.as_ref() {
+                    lane.discard(slice);
+                }
+            }
+            (LaneMessage::Failed { .. }, None) => {}
+        }
+    }
+
+    /// Take slices in order from the first `limit` requests, under `bound`
+    /// when given (at least one built slice), submit them as one, and return
+    /// the notes of the requests whose last slice went.
+    fn take_and_submit(
+        &mut self,
+        queue: Option<&UploadQueue>,
+        limit: usize,
+        bound: Option<SliceBound>,
+    ) -> Result<Vec<N>, StreamFailed> {
+        self.check()?;
+        let mut taken: Vec<BuiltSlice> = Vec::new();
+        let mut landed = Vec::new();
+        let (mut bytes, mut copies, mut real) = (0u64, 0u64, 0usize);
+        'requests: while landed.len() < limit {
+            let Some(front) = self.pending.front_mut() else {
+                break;
+            };
+            if front.ticket.is_some() {
+                while let Some(slice) = front.slices.front() {
+                    if let Some(bound) = bound
+                        && slice.commands.is_some()
+                        && real > 0
+                        && (bytes + slice.bytes > bound.bytes
+                            || copies + u64::from(slice.copies) > u64::from(bound.copies))
+                    {
+                        break 'requests;
+                    }
+                    let slice = front.slices.pop_front().expect("checked front");
+                    if slice.commands.is_some() {
+                        real += 1;
+                        bytes += slice.bytes;
+                        copies += u64::from(slice.copies);
+                    }
+                    front.bytes += slice.bytes;
+                    front.copies += u64::from(slice.copies);
+                    let last = slice.last;
+                    if last {
+                        self.landed_batches.push(LandedBatch {
+                            ticket: slice.ticket,
+                            bytes: front.bytes,
+                            copies: front.copies,
+                            build_nanos: slice.build_nanos,
+                        });
+                    }
+                    taken.push(slice);
+                    if last {
+                        break;
+                    }
+                }
+                if !front.received_last || !front.slices.is_empty() {
+                    // Its next slice is not built yet: it holds every later one.
+                    break;
+                }
+            }
+            let front = self.pending.pop_front().expect("checked front");
+            landed.push(front.note);
+        }
+        self.submit_slices(queue, taken);
+        Ok(landed)
+    }
+
+    fn submit_slices(&mut self, queue: Option<&UploadQueue>, taken: Vec<BuiltSlice>) {
+        if taken.is_empty() {
+            return;
+        }
+        let mut commands = Vec::with_capacity(taken.len());
+        let mut staging = Vec::with_capacity(taken.len());
+        for mut slice in taken {
+            #[cfg(test)]
+            self.log.push(SliceLog {
+                ticket: slice.ticket,
+                index: slice.index,
+                last: slice.last,
+                drain: self.drains,
+                bytes: slice.bytes,
+                copies: slice.copies,
+                records: slice.records.clone(),
+            });
+            commands.extend(slice.commands.take());
+            staging.extend(slice.staging.take());
+            if let Some(scratch) = slice.scratch.take() {
+                self.returned_scratch.push(scratch);
+            }
+        }
+        if !commands.is_empty() {
+            queue
+                .expect("a built slice lands through the queue")
+                .submit_marked(self.site, commands);
+        }
+        if let Some(lane) = self.lane.as_ref() {
+            for staging in staging {
+                lane.recycle(staging);
+            }
+        }
+    }
+}
+
+impl<N> Drop for StreamLanding<N> {
+    fn drop(&mut self) {
+        // Slices out drop on the stream thread, as the lane's close does.
+        let slices: Vec<BuiltSlice> = self
+            .pending
+            .drain(..)
+            .flat_map(|pending| pending.slices)
+            .collect();
+        if let Some(lane) = self.lane.as_ref()
+            && !slices.is_empty()
+        {
+            lane.discard(slices);
+        }
+    }
+}

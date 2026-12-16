@@ -39,6 +39,23 @@ enum Undo {
 #[derive(Debug, Default)]
 pub(super) struct InstallJournal {
     undo: Vec<Undo>,
+    /// Every dirty mark the install made, new or not: its landing marks
+    /// them again (`land_install`).
+    dirty: Vec<(RowSet, u32)>,
+    dirty_keys: Vec<(u32, u32)>,
+}
+
+/// An install's dirty marks: row-set rows, and `(section, row)` keys.
+pub(super) type DirtyMarks = (Vec<(RowSet, u32)>, Vec<(u32, u32)>);
+
+impl InstallJournal {
+    /// The install's dirty marks, for its landing.
+    pub(super) fn take_dirty_marks(&mut self) -> DirtyMarks {
+        (
+            std::mem::take(&mut self.dirty),
+            std::mem::take(&mut self.dirty_keys),
+        )
+    }
 }
 
 impl ShResidencyState {
@@ -107,6 +124,7 @@ impl ShResidencyState {
         section_id: u32,
         row: u32,
     ) {
+        journal.dirty_keys.push((section_id, row));
         if self.dirty_rows.insert((section_id, row)) {
             journal.undo.push(Undo::DirtyRow((section_id, row)));
         }
@@ -118,6 +136,12 @@ impl ShResidencyState {
         set: RowSet,
         row: u32,
     ) {
+        if matches!(
+            set,
+            RowSet::IndirectDirty | RowSet::DirectPromotionDirty | RowSet::DirectAnimatedDirty
+        ) {
+            journal.dirty.push((set, row));
+        }
         if self.row_set_insert(set, row) {
             journal.undo.push(Undo::RowInserted { set, row });
         }

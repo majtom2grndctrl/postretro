@@ -127,7 +127,7 @@ impl Cohort {
         let mut outcome = ShDrainOutcome::default();
         self.state
             .promote_and_evict(
-                &mut StagedUploads::default(),
+                &mut super::requests::WordRequest::default(),
                 &ProbeDepthTileReferences::default(),
                 departures.to_vec(),
                 &mut outcome,
@@ -139,13 +139,13 @@ impl Cohort {
     /// One capacity round: its victims share one batch, as
     /// `evict_until_placed` packs them.
     fn victim_round(&mut self, victims: &[u32]) {
-        let mut uploads = StagedUploads::default();
+        let mut request = super::requests::WordRequest::default();
         let references = ProbeDepthTileReferences::default();
         for &victim in victims {
-            self.state.evict(&mut uploads, &references, victim).unwrap();
+            self.state.evict(&mut request, &references, victim).unwrap();
         }
         self.state
-            .stage_word_changes(&mut uploads, &references)
+            .stage_word_changes(&mut request, &references)
             .unwrap();
     }
 

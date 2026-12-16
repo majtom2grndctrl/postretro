@@ -1,7 +1,8 @@
 //! A batch's changed probe words and moment texels, staged once.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
-use super::gpu::{WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, pack_word_changes};
+use super::gpu::{WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, capture_moment_texels};
+use super::requests::{WordRequest, merge_word_runs};
 use super::*;
 
 /// How a batch's word spans bridge unchanged words: `promotion` and
@@ -39,8 +40,8 @@ pub(super) const BATCH_SPANS: WordSpanRule = WordSpanRule {
     across: 0,
 };
 
-/// Words and texels one batch's promotions and evictions changed, packed once
-/// when the batch's last writer is done (`stage_word_changes`).
+/// Words and texels one request's promotions and evictions changed, captured
+/// once when the request's last writer is done (`stage_word_changes`).
 #[derive(Default)]
 pub(super) struct DrainWordChanges {
     compose_runs: Vec<WordRun>,
@@ -120,14 +121,14 @@ impl WordStagingProbe {
 }
 
 impl ShResidencyState {
-    /// Record one cluster's changes for its batch's pack: `samples` changed
-    /// each probe's sampled word and moment texel, and its compose word too
-    /// when `evicted`. A CPU-only state stages nothing, so records nothing.
-    /// `uploads` and `references` serve the test-only per-cluster reference,
-    /// which stages each cluster as it records.
+    /// Record one cluster's changes for its request's capture: `samples`
+    /// changed each probe's sampled word and moment texel, and its compose
+    /// word too when `evicted`. A CPU-only state stages nothing, so records
+    /// nothing. `request` and `references` serve the test-only per-cluster
+    /// reference, which captures each cluster as it records.
     pub(super) fn record_word_changes(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
         samples: &[(u32, u16, u16)],
         evicted: bool,
@@ -167,21 +168,22 @@ impl ShResidencyState {
                 .changed
                 .extend(changes.scratch.iter().copied());
             if changes.probe.per_cluster_reference {
-                return self.stage_word_changes(uploads, references);
+                return self.stage_word_changes(request, references);
             }
         }
         #[cfg(not(test))]
-        let _ = (uploads, references);
+        let _ = (request, references);
         Ok(())
     }
 
-    /// Pack every recorded change into `uploads` once, from the mirrors as they
-    /// stand, and clear the record. Each batch that promotes or evicts calls
-    /// this before its submit, ahead of any later write in it that reads the
-    /// words it changed.
+    /// Capture every recorded change into `request` once, from the mirrors
+    /// and the tile-reference table as they stand, and clear the record: the
+    /// merged word spans with their values, and each texel's value. The
+    /// stream thread packs and stages them. Each request that promotes or
+    /// evicts calls this before it is sent.
     pub(super) fn stage_word_changes(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
         if self.word_changes.is_empty() {
@@ -192,40 +194,59 @@ impl ShResidencyState {
         } else {
             ShDrainPhase::Promotion
         });
-        let rule = self.word_changes.rule();
-        let changes = &mut self.word_changes;
-        let packed = pack_word_changes(
-            &self.compose_words,
-            &self.sampled_words,
-            &mut changes.compose_runs,
-            &mut changes.sampled_runs,
-            &changes.samples,
-            rule.across,
-            self.grid_dimensions,
-            references,
-        );
-        changes.clear();
-        let staged = packed.and_then(|packed| {
-            #[cfg(test)]
-            {
-                changes.probe.staged_bytes += packed.staged_bytes();
-                changes.probe.copies += packed.copy_count();
-                changes.probe.moment_copies += packed.moment_copy_count();
-                if let Some(image) = changes.probe.image.as_mut() {
-                    packed.apply_to(
-                        &mut image.compose,
-                        &mut image.sampled,
-                        &mut image.moments,
-                        self.grid_dimensions,
-                    );
-                }
-            }
-            match self.gpu.as_ref() {
-                Some(gpu) => gpu.upload_word_changes(uploads, packed),
-                None => Ok(()),
-            }
-        });
+        let captured = self.capture_word_changes(references);
+        self.word_changes.clear();
+        #[cfg(test)]
+        let captured = captured.and_then(|piece| self.probe_word_capture(&piece).map(|()| piece));
+        let appended = captured.map(|piece| request.append(piece));
         self.meter.enter(resume);
-        staged
+        appended
+    }
+
+    fn capture_word_changes(
+        &mut self,
+        references: &ProbeDepthTileReferences,
+    ) -> Result<WordRequest, ShResidencyDrainError> {
+        let rule = self.word_changes.rule();
+        let grid = self.grid_dimensions;
+        let changes = &mut self.word_changes;
+        let mut compose_runs = std::mem::take(&mut changes.compose_runs);
+        let mut sampled_runs = std::mem::take(&mut changes.sampled_runs);
+        merge_word_runs(&mut compose_runs, rule.across);
+        merge_word_runs(&mut sampled_runs, rule.across);
+        let mut piece = WordRequest::default();
+        let captured = piece
+            .compose
+            .capture(&self.compose_words, &compose_runs)
+            .and_then(|()| piece.sampled.capture(&self.sampled_words, &sampled_runs))
+            .and_then(|()| {
+                capture_moment_texels(&self.sampled_words, &changes.samples, grid, references)
+            });
+        // Keep the run vectors' storage for the next request.
+        compose_runs.clear();
+        sampled_runs.clear();
+        changes.compose_runs = compose_runs;
+        changes.sampled_runs = sampled_runs;
+        piece.moments = captured?;
+        Ok(piece)
+    }
+
+    /// Count what a captured piece stages, and land it on the CPU image.
+    #[cfg(test)]
+    fn probe_word_capture(&mut self, piece: &WordRequest) -> Result<(), ShResidencyDrainError> {
+        let packed = super::gpu::pack_word_request(piece, self.grid_dimensions)?;
+        let probe = &mut self.word_changes.probe;
+        probe.staged_bytes += packed.staged_bytes();
+        probe.copies += packed.copy_count();
+        probe.moment_copies += packed.moment_copy_count();
+        if let Some(image) = probe.image.as_mut() {
+            packed.apply_to(
+                &mut image.compose,
+                &mut image.sampled,
+                &mut image.moments,
+                self.grid_dimensions,
+            );
+        }
+        Ok(())
     }
 }

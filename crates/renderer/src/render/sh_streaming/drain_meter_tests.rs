@@ -46,10 +46,10 @@ fn drain_meter_counts_installs_and_evictions_and_times_nothing_untimed() {
     assert!(words > 0 && rows > 0, "the cluster names words and rows");
 
     state.targets.remove(&0);
-    let mut uploads = state.begin_uploads(0);
+    let mut request = super::requests::WordRequest::default();
     state
         .promote_and_evict(
-            &mut uploads,
+            &mut request,
             &ProbeDepthTileReferences::default(),
             vec![0],
             &mut outcome,
@@ -119,20 +119,27 @@ fn a_timed_drain_with_installs_and_evictions_fills_facts_and_phases() {
         (1, payload)
     );
     assert!(frame.staged_bytes > 0 && frame.copy_commands > 0);
+    // Landed this drain (the unit tests' synchronous landing), built on the
+    // stream thread.
+    assert!(frame.stream_batches > 0 && frame.stream_build_ns > 0);
     for phase in [
         ShDrainPhase::Targets,
         ShDrainPhase::EvictionBookkeeping,
         ShDrainPhase::EvictionPacking,
         ShDrainPhase::InstallPlacement,
         ShDrainPhase::PayloadPack,
+        ShDrainPhase::Submit,
+    ] {
+        assert!(frame.phase(phase) > 0, "{phase:?} ran in this drain");
+    }
+    // The stream thread's work is no frame-thread phase.
+    for phase in [
         ShDrainPhase::StagingAcquire,
         ShDrainPhase::StagingCopy,
         ShDrainPhase::CopyRecording,
         ShDrainPhase::EncoderFinish,
-        ShDrainPhase::Submit,
-        ShDrainPhase::Release,
     ] {
-        assert!(frame.phase(phase) > 0, "{phase:?} ran in this drain");
+        assert_eq!(frame.phase(phase), 0, "{phase:?} is the stream thread's");
     }
     assert_eq!(frame.phase(ShDrainPhase::PoolGrowth), 0, "no pool grew");
     assert!(phase_sum(&frame) <= wall, "phases are exclusive");

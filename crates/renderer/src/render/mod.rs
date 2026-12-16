@@ -86,6 +86,7 @@ mod shadow_tier;
 mod shadowmask;
 mod smoke;
 mod splash_pass;
+pub(crate) mod stream_thread;
 pub(crate) mod texture_bytes;
 mod ui;
 mod upload_thread;

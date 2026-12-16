@@ -161,10 +161,10 @@ It then holds one row per held or flown frame. Each row has:
 - `lightmap_plan_in_flight`: whether a lightmap rearrangement was still being worked out in the background at the end of that frame. The pools hold still meanwhile.
 - `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many lightmap drains it took from being asked for; 0 on every other frame. A drain is one pass in which the engine updates the lightmap pools, held frames included. It counts drains, not frames, so a frame with no lightmap drain adds nothing.
 - for the probe lighting's install (its drain), in the row's `drain`:
-  - `sh_installed_clusters` and `sh_installed_bytes`: the probe clusters the frame installed, and their bytes. A cluster the frame admitted can still go uninstalled: it was no longer wanted, had to wait, or didn't fit. Finding a cluster room and installing it are one step, so there is no separate count of clusters given room.
+  - `sh_installed_clusters` and `sh_installed_bytes`: the probe clusters the frame installed, and their bytes. A cluster the frame admitted can still go uninstalled: it was no longer wanted, had to wait, or didn't fit. A cluster counts here in the frame it is given room; its data reaches the GPU a frame or more later, in the background, and it is lit only after that.
   - `sh_evicted_clusters`: probe clusters the frame removed, whether they had left the camera's reach or made room for one the camera needed.
   - `sh_released_words` and `sh_released_rows`: the probe entries and light rows those removals freed. Storage another installed cluster still uses stays, and isn't counted.
-  - `sh_staged_bytes` and `sh_copy_commands`: the bytes the frame's probe-lighting uploads copied into upload buffers, and the copy commands they recorded. They include the movers' lighting depth-tile updates made at the same point, as the row's `cold_sh` flag does.
+  - `sh_staged_bytes` and `sh_copy_commands`: the bytes of probe-lighting uploads the frame handed to the GPU, and their copy commands. A background thread prepares them, so they count in the frame they reach the GPU, not the frame that asked for them. The movers' lighting depth-tile updates go with the frame's other small uploads and are not counted.
   - `sh_phases_ns`: with `POSTRETRO_CPU_TIMING=1`, the drain's CPU time per phase, in nanoseconds; `null` with CPU timing off, on a frame whose drain didn't run, and on a level whose probe lighting doesn't stream. A phase the drain never reached reads 0. The phases take turns, so they add up to a little less than the frame's `render_sh_drain` time.
 
     | Phase | Time spent |
@@ -175,12 +175,12 @@ It then holds one row per held or flown frame. Each row has:
     | `eviction_packing` | writing that cleared storage into the upload; when the same drain also makes clusters visible, their entries are written here too |
     | `install_placement` | finding room for a cluster and recording where it went, removing clusters to make room included |
     | `payload_pack` | reading a cluster's data and writing it into the upload |
-    | `staging_acquire` | taking an upload buffer from the pool, or creating one |
-    | `staging_copy` | copying the upload into that buffer |
-    | `copy_recording` | recording the upload's copy commands |
-    | `encoder_finish` | finishing the upload's command buffer |
-    | `submit` | handing it to the GPU, with any other uploads waiting for the frame |
-    | `release` | returning upload buffers to the pool and freeing each cluster's data |
+    | `staging_acquire` | 0: a background thread now takes the upload buffers |
+    | `staging_copy` | 0: the background thread copies the upload |
+    | `copy_recording` | 0: the background thread records the copy commands |
+    | `encoder_finish` | 0: the background thread finishes the command buffers |
+    | `submit` | handing the uploads the background thread has ready to the GPU, in order, with any other uploads waiting for the frame; when a probe-lighting pool must grow, also waiting for every upload still being prepared |
+    | `release` | freeing each cluster's data |
     | `pool_growth` | growing a probe-lighting pool |
     | `mover_depth_tiles` | updating the movers' lighting depth tiles |
     | `other` | everything else in the drain |

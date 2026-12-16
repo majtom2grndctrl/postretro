@@ -455,6 +455,8 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         pending_promotion: BTreeSet::new(),
         pending_depth_tile_texels: BTreeSet::new(),
         word_changes: DrainWordChanges::default(),
+        stream: super::landing::ShStream::default(),
+        install_serial: 0,
         dirty_rows: BTreeSet::new(),
         indirect_dirty_rows: BTreeSet::new(),
         indirect_resident_rows: RowBitSet::with_row_capacity(ROW_SPACE),
@@ -709,6 +711,8 @@ fn all_family_writes_wait_for_both_next_compose_epochs_before_sampleability() {
         sparse_rows: Vec::new(),
         required_indirect_epoch,
         required_direct_epoch,
+        serial: 1,
+        landed: true,
     };
 
     // The installation drain starts at 41/71. A later drain can sample only

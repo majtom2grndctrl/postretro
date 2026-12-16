@@ -7,7 +7,7 @@ use postretro_render_cpu::sh_compose::{ComposeGridParams, DYNAMIC_COMPOSE_GRID_D
 
 use super::super::gpu::{
     BufferWrite, StagedUploads, coalesce_buffer_writes, stage_buffer_writes,
-    validate_storage_buffer_size,
+    validate_storage_buffer_size, would_close_record,
 };
 use super::super::payload::sparse_offsets_fit_allocation;
 use super::super::{
@@ -106,6 +106,12 @@ impl StreamingSparseBuffers {
             if row.lights.is_empty() {
                 continue;
             }
+            // A record holds whole rows: tiles, lights and entry offsets.
+            let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4
+                + (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
+            if would_close_record(uploads, row_bytes, 3) {
+                self.stage_row_metadata(uploads, &mut lights, &mut offsets)?;
+            }
             // Tile payloads stage straight into the batch, ahead of every
             // entry table and CSR pair below.
             uploads.write_buffer_f16(
@@ -131,13 +137,25 @@ impl StreamingSparseBuffers {
                 bytes: u32_bytes(&[row.entry_start, row.entry_end]),
             });
         }
-        let lights = coalesce_buffer_writes(lights)?;
-        let offsets = coalesce_buffer_writes(offsets)?;
+        self.stage_row_metadata(uploads, &mut lights, &mut offsets)?;
         let pairs = coalesce_buffer_writes(pairs)?;
-        stage_buffer_writes(uploads, &self.lights, &lights)?;
-        stage_buffer_writes(uploads, &self.compaction_metadata, &offsets)?;
-        // Copy order publishes pairs only after their entry/tile data.
-        stage_buffer_writes(uploads, &self.row_pairs, &pairs)
+        // The pairs name the rows: they land last, after the entry/tile data.
+        stage_buffer_writes(uploads.naming(), &self.row_pairs, &pairs)
+    }
+
+    /// Stage the open record's rows' lights and entry offsets and close it.
+    fn stage_row_metadata(
+        &self,
+        uploads: &mut StagedUploads,
+        lights: &mut Vec<BufferWrite>,
+        offsets: &mut Vec<BufferWrite>,
+    ) -> Result<(), ShResidencyDrainError> {
+        let staged_lights = coalesce_buffer_writes(std::mem::take(lights))?;
+        let staged_offsets = coalesce_buffer_writes(std::mem::take(offsets))?;
+        stage_buffer_writes(uploads, &self.lights, &staged_lights)?;
+        stage_buffer_writes(uploads, &self.compaction_metadata, &staged_offsets)?;
+        uploads.end_record();
+        Ok(())
     }
 
     pub(super) fn validate_rows(
@@ -164,20 +182,15 @@ impl StreamingSparseBuffers {
         Ok(())
     }
 
-    pub(super) fn clear_row_pair(
-        &self,
-        uploads: &mut StagedUploads,
-        row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
+    /// The row-pair buffer a clear of `row` writes, once the row is checked.
+    pub(super) fn row_pair_target(&self, row: u32) -> Result<&GpuBuffer, ShResidencyDrainError> {
         if row >= self.row_count {
             return Err(ShResidencyDrainError::MalformedChunk {
                 cluster_id: 0,
                 reason: "streamed direct sparse row clear exceeds metadata",
             });
         }
-        uploads
-            .write_buffer(&self.row_pairs, u64::from(row) * 8, &[0; 8])
-            .map_err(Into::into)
+        Ok(&self.row_pairs)
     }
 
     pub(super) fn clear_all_row_pairs(

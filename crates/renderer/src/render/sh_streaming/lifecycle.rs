@@ -1,6 +1,7 @@
 //! Target-generation transitions and the atomic drain boundary.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
+use super::requests::WordRequest;
 use super::*;
 use crate::render::GpuDevice;
 
@@ -13,26 +14,36 @@ impl ShResidencyState {
         selection_weights: &wgpu::Buffer,
         batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
+        // Every byte of SH streaming work this drain does on the frame thread
+        // counts here (tests); the stream thread counts its own.
+        #[cfg(test)]
+        let _streaming = crate::render::uploads::work_counters::scope();
         self.meter.enter(ShDrainPhase::Targets);
         // Validate the complete public handoff before target transitions,
         // retirement, promotion, eviction, or installation can mutate state.
         self.validate_batch_contract(&batch)?;
-        // The load's one tile-reference table: every texel this drain writes
-        // packs G from it (`pack_moment_upload_spans`).
+        // The load's one tile-reference table: every texel this drain asks
+        // for captures G from it (`capture_moment_texels`).
         let references = sh.depth_tiles.references();
         self.apply_targets(device, queue, &batch, references, &mut sh.mover_channel)?;
         self.meter.enter(ShDrainPhase::Other);
         self.release_retired_generations();
-        // Promotion, eviction and queued tile-reference texels share one
-        // upload batch, submitted before any install can reuse a released
-        // range.
-        let mut uploads = self.begin_uploads(0);
+        // What the stream thread built since the last drain lands first, in
+        // request order: a Settling drain draws no world, so it lands all.
+        self.land_stream(queue, batch.settling)?;
+        // Promotion and eviction make one request, sent before any install
+        // can reuse a released range, so its zeroing lands first.
+        let mut request = WordRequest::default();
         let mut outcome = ShDrainOutcome::default();
         let released = self
-            .promote_and_evict(&mut uploads, references, batch.evictions, &mut outcome)
-            .and_then(|()| self.flush_mover_releases(&mut uploads, &mut sh.mover_channel));
-        self.submit_uploads(uploads, device, queue);
+            .promote_and_evict(&mut request, references, batch.evictions, &mut outcome)
+            .and_then(|()| self.flush_mover_releases(&mut request, &mut sh.mover_channel));
+        let sent = self.send_words(device, queue, &sh.mover_channel, request);
         released?;
+        sent?;
+        // After promotion and eviction, so each queued texel carries the word
+        // this drain leaves it with; G is the table's either way.
+        self.flush_depth_tile_texels(Some(queue), references)?;
         let mut gpu = InstallGpu {
             device,
             queue,
@@ -54,13 +65,13 @@ impl ShResidencyState {
 
     pub(super) fn promote_and_evict(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
         evictions: Vec<u32>,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
         self.meter.enter(ShDrainPhase::Promotion);
-        let released = self.promote_completed(uploads, references).and_then(|()| {
+        let released = self.promote_completed(request, references).and_then(|()| {
             self.meter.enter(ShDrainPhase::EvictionBookkeeping);
             // Clusters are independent, so requests release in any order.
             // Sorting keeps the confirmed list ascending. A cluster re-targeted
@@ -70,17 +81,14 @@ impl ShResidencyState {
                 if self.targets.contains(&cluster_id) || !self.installed.contains_key(&cluster_id) {
                     continue;
                 }
-                self.evict(uploads, references, cluster_id)?;
+                self.evict(request, references, cluster_id)?;
                 outcome.evicted.push(cluster_id);
             }
             Ok(())
         });
-        // Every word promotion and the departures changed, packed once.
-        let staged = self.stage_word_changes(uploads, references);
-        released.and(staged)?;
-        // After promotion and eviction, so each queued texel carries the word
-        // this drain leaves it with; G is the table's either way.
-        self.flush_depth_tile_texels(uploads, references)
+        // Every word promotion and the departures changed, captured once.
+        let staged = self.stage_word_changes(request, references);
+        released.and(staged)
     }
 
     /// Install every admissible ready cluster, timing the whole per-drain
@@ -177,6 +185,9 @@ impl ShResidencyState {
     ) -> Result<(), ShResidencyDrainError> {
         let (new_generation, next_targets) = self.plan_target_transition(batch)?;
         if new_generation {
+            // Nothing of the old session lands in the new one, and this
+            // drain waits on none of it.
+            self.reset_stream();
             self.clear_session(device, queue, references)?;
             if self.gpu.is_some() {
                 mover_channel.clear_pools(queue);
@@ -280,6 +291,7 @@ impl ShResidencyState {
     ) -> Result<(), ShResidencyDrainError> {
         self.clear_session_mirrors();
         let grid = self.grid_dimensions();
+        let bound = self.landing_bound();
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.clear_all_indirect_sparse_rows(queue);
             gpu.clear_all_direct_sparse_rows(queue)?;
@@ -291,7 +303,7 @@ impl ShResidencyState {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             gpu.upload_compose_words(queue, &self.compose_words);
-            let mut uploads = gpu.begin_uploads(0);
+            let mut uploads = gpu.begin_uploads(0, bound);
             let staged = gpu.upload_sample_words_and_moments(
                 &mut uploads,
                 &self.sampled_words,
@@ -299,8 +311,9 @@ impl ShResidencyState {
                 grid,
                 references,
             );
-            gpu.submit_uploads(uploads, device, queue, &mut self.meter);
+            // Each write is its own record: the clear names nothing it writes.
             staged?;
+            self.send_packed(device, queue, uploads, super::landing::LandingNote::Clear)?;
         }
         Ok(())
     }

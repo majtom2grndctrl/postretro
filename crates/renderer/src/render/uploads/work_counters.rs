@@ -1,0 +1,93 @@
+//! Test-only per-thread counts of streaming upload work: bytes staged,
+//! staging buffers created, copies recorded and encoders finished, counted
+//! only inside a streaming scope. The SH drain opens one on the frame thread
+//! and the stream thread opens one around each build, so a test proves which
+//! thread did the byte work (`streaming-frame-bounds--sh-pool` AC 4).
+//! See: context/lib/testing_guide.md §Resource bounds
+
+use std::cell::Cell;
+
+/// One thread's counted streaming work.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct StreamWork {
+    pub(crate) staged_bytes: u64,
+    pub(crate) buffers_created: u64,
+    pub(crate) copies_recorded: u64,
+    pub(crate) encoders_finished: u64,
+}
+
+thread_local! {
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+    static SUSPENDED: Cell<u32> = const { Cell::new(0) };
+    static WORK: Cell<StreamWork> = const { Cell::new(StreamWork {
+        staged_bytes: 0,
+        buffers_created: 0,
+        copies_recorded: 0,
+        encoders_finished: 0,
+    }) };
+}
+
+/// Counts this thread's work until dropped. Scopes nest.
+pub(crate) struct Scope(());
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        DEPTH.with(|depth| depth.set(depth.get() - 1));
+    }
+}
+
+/// Open a streaming scope on this thread.
+pub(crate) fn scope() -> Scope {
+    DEPTH.with(|depth| depth.set(depth.get() + 1));
+    Scope(())
+}
+
+/// Stops counting until dropped: frame work inside a streaming scope (the
+/// per-frame batch the queue flushes, the mover-driven texels).
+pub(crate) struct Suspended(());
+
+impl Drop for Suspended {
+    fn drop(&mut self) {
+        SUSPENDED.with(|suspended| suspended.set(suspended.get() - 1));
+    }
+}
+
+pub(crate) fn suspend() -> Suspended {
+    SUSPENDED.with(|suspended| suspended.set(suspended.get() + 1));
+    Suspended(())
+}
+
+fn counting() -> bool {
+    DEPTH.with(Cell::get) > 0 && SUSPENDED.with(Cell::get) == 0
+}
+
+fn add(update: impl FnOnce(&mut StreamWork)) {
+    if counting() {
+        WORK.with(|work| {
+            let mut value = work.get();
+            update(&mut value);
+            work.set(value);
+        });
+    }
+}
+
+pub(crate) fn staged(bytes: u64) {
+    add(|work| work.staged_bytes += bytes);
+}
+
+pub(crate) fn created() {
+    add(|work| work.buffers_created += 1);
+}
+
+pub(crate) fn recorded(copies: u64) {
+    add(|work| work.copies_recorded += copies);
+}
+
+pub(crate) fn finished() {
+    add(|work| work.encoders_finished += 1);
+}
+
+/// This thread's counts, zeroed.
+pub(crate) fn take() -> StreamWork {
+    WORK.with(|work| work.replace(StreamWork::default()))
+}

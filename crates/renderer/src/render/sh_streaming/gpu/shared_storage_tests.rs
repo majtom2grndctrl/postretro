@@ -156,26 +156,30 @@ fn eviction_with_a_live_reference_stages_nothing_and_the_last_reference_clears()
     assert_eq!(f.state.sampleable, BTreeSet::from([0, 1]));
     let before = gpu_compose_words(&f, &device, &queue);
 
-    let mut uploads = f.state.begin_uploads(0);
+    let mut request = crate::render::sh_streaming::requests::WordRequest::default();
     f.state
-        .evict(&mut uploads, &ProbeDepthTileReferences::default(), 0)
+        .evict(&mut request, &ProbeDepthTileReferences::default(), 0)
         .unwrap();
     f.state
-        .stage_word_changes(&mut uploads, &ProbeDepthTileReferences::default())
+        .stage_word_changes(&mut request, &ProbeDepthTileReferences::default())
         .unwrap();
-    assert_eq!(uploads.copy_count(), 0, "a live reference clears nothing");
-    f.state.submit_uploads(uploads, &device, &queue);
+    assert!(request.is_empty(), "a live reference clears nothing");
+    f.state
+        .send_words(&device, &queue, &f.sh.mover_channel, request)
+        .unwrap();
     assert_eq!(gpu_compose_words(&f, &device, &queue), before);
 
-    let mut uploads = f.state.begin_uploads(0);
+    let mut request = crate::render::sh_streaming::requests::WordRequest::default();
     f.state
-        .evict(&mut uploads, &ProbeDepthTileReferences::default(), 1)
+        .evict(&mut request, &ProbeDepthTileReferences::default(), 1)
         .unwrap();
     f.state
-        .stage_word_changes(&mut uploads, &ProbeDepthTileReferences::default())
+        .stage_word_changes(&mut request, &ProbeDepthTileReferences::default())
         .unwrap();
-    assert!(uploads.copy_count() > 0, "the last reference clears");
-    f.state.submit_uploads(uploads, &device, &queue);
+    assert!(!request.is_empty(), "the last reference clears");
+    f.state
+        .send_words(&device, &queue, &f.sh.mover_channel, request)
+        .unwrap();
     let words = gpu_compose_words(&f, &device, &queue);
     assert!(words.iter().all(|&word| word == 0));
     assert!(

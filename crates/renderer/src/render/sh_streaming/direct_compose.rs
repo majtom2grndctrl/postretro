@@ -407,14 +407,13 @@ impl StreamingDirectCompose {
     /// Remove a reachable id-41/id-45 row before allocator reuse or a
     /// generation reset. Payload memory can be reused only after this pair is
     /// zeroed, so a stale CSR entry cannot address new data.
-    pub(super) fn clear_sparse_row_pair(
+    pub(super) fn sparse_row_pair_target(
         &self,
-        uploads: &mut StagedUploads,
         section_id: u32,
         row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
+    ) -> Result<&crate::render::GpuBuffer, ShResidencyDrainError> {
         match section_id {
-            41 => self.promotion.clear_row_pair(uploads, row),
+            41 => self.promotion.row_pair_target(row),
             45 => self
                 .animated
                 .as_ref()
@@ -422,7 +421,7 @@ impl StreamingDirectCompose {
                     cluster_id: 0,
                     reason: "id-45 row clear requested without an animated direct compose pass",
                 })?
-                .clear_row_pair(uploads, row),
+                .row_pair_target(row),
             _ => Err(unsupported_sparse_section(section_id)),
         }
     }

@@ -2,27 +2,28 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
 use super::*;
+use crate::render::sh_streaming::requests::{MomentTexel, WordRequest, WordSpans};
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 
 /// One copy region of the depth-moment volume: `rows` texel rows of equal
 /// width stacked in y, tightly packed.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct MomentUploadSpan {
-    pub(super) origin: wgpu::Origin3d,
-    pub(super) rows: u32,
-    pub(super) bytes: Vec<u8>,
+pub(in crate::render::sh_streaming) struct MomentUploadSpan {
+    pub(in crate::render::sh_streaming) origin: wgpu::Origin3d,
+    pub(in crate::render::sh_streaming) rows: u32,
+    pub(in crate::render::sh_streaming) bytes: Vec<u8>,
 }
 
 impl MomentUploadSpan {
-    pub(super) fn row_bytes(&self) -> usize {
+    pub(in crate::render::sh_streaming) fn row_bytes(&self) -> usize {
         self.bytes.len() / self.rows as usize
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct WordUploadSpan {
-    pub(super) dense_start: u32,
-    pub(super) bytes: Vec<u8>,
+pub(in crate::render::sh_streaming) struct WordUploadSpan {
+    pub(in crate::render::sh_streaming) dense_start: u32,
+    pub(in crate::render::sh_streaming) bytes: Vec<u8>,
 }
 
 /// Longest run of unchanged words a span re-uploads to join its neighbors.
@@ -95,9 +96,9 @@ pub(super) fn pack_word_upload_spans(
 /// One batch's compose words, sampled words and moment texels, packed from
 /// the mirrors as they stand when packed.
 pub(in crate::render::sh_streaming) struct PackedWordChanges {
-    pub(super) compose: Vec<WordUploadSpan>,
-    pub(super) sampled: Vec<WordUploadSpan>,
-    pub(super) moments: Vec<MomentUploadSpan>,
+    pub(in crate::render::sh_streaming) compose: Vec<WordUploadSpan>,
+    pub(in crate::render::sh_streaming) sampled: Vec<WordUploadSpan>,
+    pub(in crate::render::sh_streaming) moments: Vec<MomentUploadSpan>,
 }
 
 #[cfg(test)]
@@ -149,60 +150,90 @@ impl PackedWordChanges {
     }
 }
 
-/// Pack a batch's changed words once per mirror: each mirror's runs join
-/// where at most `across_gap` words separate them, and `samples` (dense,
-/// `E[d]`, `E[d²]`, last one per probe winning) become moment texels.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::render::sh_streaming) fn pack_word_changes(
-    compose_words: &[u32],
-    sampled_words: &[u32],
-    compose_runs: &mut [WordRun],
-    sampled_runs: &mut [WordRun],
-    samples: &[(u32, u16, u16)],
-    across_gap: u32,
+/// Pack one request's captured words and texels into copy spans: each
+/// mirror's spans as captured, and the texels last-per-probe, stacked.
+pub(in crate::render::sh_streaming) fn pack_word_request(
+    request: &WordRequest,
     grid: [u32; 3],
-    references: &ProbeDepthTileReferences,
 ) -> Result<PackedWordChanges, ShResidencyDrainError> {
-    let moments = pack_moment_upload_spans(sampled_words, samples, grid, references)?;
-    let fits =
-        |runs: &[WordRun], words: &[u32]| runs.iter().all(|&(_, end)| end as usize <= words.len());
-    if !fits(compose_runs, compose_words) || !fits(sampled_runs, sampled_words) {
-        return Err(ShResidencyDrainError::SlotOverflow);
-    }
+    let spans = |words: &WordSpans| {
+        words
+            .iter()
+            .map(|(start, values)| WordUploadSpan {
+                dense_start: start,
+                bytes: u32_bytes(values),
+            })
+            .collect()
+    };
     Ok(PackedWordChanges {
-        compose: word_spans_from_runs(compose_words, compose_runs, across_gap),
-        sampled: word_spans_from_runs(sampled_words, sampled_runs, across_gap),
-        moments,
+        compose: spans(&request.compose),
+        sampled: spans(&request.sampled),
+        moments: stack_moment_texels(&request.moments, grid)?,
     })
 }
 
 /// Every streamed moment texel packs here: R the update's id-34 `E[d]`, G
 /// from the load's tile references (a tiled probe's reference, otherwise the
-/// update's `E[d²]`), B/A the probe's word in `words`. Looking G up at pack
-/// time means a reference rewritten before the batch packs reaches every
-/// texel the batch writes, whatever order its writers ran in.
+/// update's `E[d²]`), B/A the probe's word in `words`. Looking G up as the
+/// batch is asked means a reference rewritten before then reaches every
+/// texel it writes, whatever order its writers ran in.
 pub(super) fn pack_moment_upload_spans(
     words: &[u32],
     updates: &[(u32, u16, u16)],
     grid: [u32; 3],
     references: &ProbeDepthTileReferences,
 ) -> Result<Vec<MomentUploadSpan>, ShResidencyDrainError> {
-    let xy = grid[0]
+    let texels = capture_moment_texels(words, updates, grid, references)?;
+    stack_moment_texels(&texels, grid)
+}
+
+/// Each update's texel, in update order, from `words` and `references` as
+/// they stand: what a request carries.
+pub(in crate::render::sh_streaming) fn capture_moment_texels(
+    words: &[u32],
+    updates: &[(u32, u16, u16)],
+    grid: [u32; 3],
+    references: &ProbeDepthTileReferences,
+) -> Result<Vec<MomentTexel>, ShResidencyDrainError> {
+    let total = grid_probes(grid)?;
+    updates
+        .iter()
+        .map(|&(dense, mean, mean_sq)| {
+            if dense >= total {
+                return Err(ShResidencyDrainError::SlotOverflow);
+            }
+            let word = *words
+                .get(dense as usize)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            let second = references.second_channel(dense, mean_sq);
+            Ok((dense, [mean, second, word as u16, (word >> 16) as u16]))
+        })
+        .collect()
+}
+
+fn grid_probes(grid: [u32; 3]) -> Result<u32, ShResidencyDrainError> {
+    grid[0]
         .checked_mul(grid[1])
         .filter(|&value| value != 0)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    let total = xy
-        .checked_mul(grid[2])
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    // The last update wins exactly as it did with ordered per-probe queue
-    // writes. A stable sort keeps duplicates in update order.
-    for &(dense, _, _) in updates {
-        if dense >= total || dense as usize >= words.len() {
-            return Err(ShResidencyDrainError::SlotOverflow);
-        }
+        .and_then(|xy| xy.checked_mul(grid[2]))
+        .ok_or(ShResidencyDrainError::SlotOverflow)
+}
+
+/// Copy regions for `texels`: the last per probe wins, as ordered per-probe
+/// writes would leave it; one row per run of consecutive probes along x;
+/// equal rows on consecutive y stack into one region.
+pub(in crate::render::sh_streaming) fn stack_moment_texels(
+    texels: &[MomentTexel],
+    grid: [u32; 3],
+) -> Result<Vec<MomentUploadSpan>, ShResidencyDrainError> {
+    let total = grid_probes(grid)?;
+    let xy = grid[0] * grid[1];
+    if texels.iter().any(|&(dense, _)| dense >= total) {
+        return Err(ShResidencyDrainError::SlotOverflow);
     }
-    let mut latest = updates.to_vec();
-    latest.sort_by_key(|&(dense, _, _)| dense);
+    // A stable sort keeps duplicates in request order.
+    let mut latest = texels.to_vec();
+    latest.sort_by_key(|&(dense, _)| dense);
     latest.dedup_by(|later, earlier| {
         if later.0 == earlier.0 {
             *earlier = *later;
@@ -214,11 +245,10 @@ pub(super) fn pack_moment_upload_spans(
     // Texel rows first: one per run of consecutive probes along x.
     let mut row_spans: Vec<MomentUploadSpan> = Vec::new();
     let mut previous_dense: Option<u32> = None;
-    for (dense, mean, mean_sq) in latest {
+    for (dense, texel) in latest {
         let x = dense % grid[0];
         let y = (dense / grid[0]) % grid[1];
         let z = dense / xy;
-        let word = words[dense as usize];
         let contiguous =
             previous_dense.is_some_and(|previous| previous.checked_add(1) == Some(dense)) && x != 0;
         if !contiguous {
@@ -229,8 +259,7 @@ pub(super) fn pack_moment_upload_spans(
             });
         }
         let span = row_spans.last_mut().expect("the first probe starts a span");
-        let second = references.second_channel(dense, mean_sq);
-        for value in [mean, second, word as u16, (word >> 16) as u16] {
+        for value in texel {
             span.bytes.extend_from_slice(&value.to_le_bytes());
         }
         previous_dense = Some(dense);

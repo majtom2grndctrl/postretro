@@ -68,6 +68,9 @@ pub struct ShDrainBatch {
     /// the order they should go. Only the renderer knows what each one frees,
     /// so it walks as far as its real shortfall takes it.
     pub victims: Vec<u32>,
+    /// The drain is a Settling drain: it draws no world frame, so the
+    /// renderer lands its streamed writes with no per-drain bound.
+    pub settling: bool,
 }
 
 impl ShDrainBatch {

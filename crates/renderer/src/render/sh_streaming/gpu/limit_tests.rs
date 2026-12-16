@@ -678,7 +678,7 @@ fn sh_growth_keeps_dense_commit_when_sparse_refuses_and_classifies_later_cluster
             },
         )
         .unwrap();
-    f.state.submit_uploads(uploads, &device, &queue);
+    f.state.submit_test_uploads(&device, &queue, uploads);
     let before_dense = f.state.dense_slots.clone();
     // Model fragmentation's retained address high-water, without allocating
     // a large payload. Required need, not live payload bytes, drives growth.

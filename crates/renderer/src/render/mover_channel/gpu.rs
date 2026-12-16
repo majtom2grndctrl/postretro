@@ -639,11 +639,10 @@ impl MoverChannelResources {
     /// checked as the whole load checks a held one, every record gated or
     /// not, and each placed bounce cell for finite tiles, so a malformed row
     /// refuses the cluster before any upload. A pool that cannot hold its
-    /// cells grows here.
+    /// cells then needs [`Self::grow_pools`], once every write to its table
+    /// still in flight has landed.
     pub(in crate::render) fn stage_cluster(
         &mut self,
-        device: &GpuDevice,
-        queue: &UploadQueue,
         rows: &ClusterTermRows<'_>,
         first_cells: &[u32],
     ) -> Result<ClusterChannelWrites, MoverChannelError> {
@@ -653,12 +652,63 @@ impl MoverChannelResources {
             self.undo_cluster(&out);
             return Err(error);
         }
+        Ok(out)
+    }
+
+    /// [`Self::stage_cluster`], then growth at once: tests with no stream.
+    #[cfg(test)]
+    pub(in crate::render) fn stage_cluster_and_grow(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+        rows: &ClusterTermRows<'_>,
+        first_cells: &[u32],
+    ) -> Result<ClusterChannelWrites, MoverChannelError> {
+        let mut out = self.stage_cluster(rows, first_cells)?;
+        out.grew = self.grow_pools(device, queue);
+        Ok(out)
+    }
+
+    /// [`Self::release_cell`] with its base words staged into `uploads`:
+    /// tests with no stream.
+    #[cfg(test)]
+    pub(in crate::render) fn release_cell_into(
+        &mut self,
+        uploads: &mut StagedUploads,
+        cell: u32,
+    ) -> Result<(), UploadError> {
+        let mut released = Vec::new();
+        self.release_cell(&mut released, cell)?;
+        let buffers = self.table_buffers();
+        for (table, offset) in released {
+            uploads.write_buffer(&buffers[table], offset, &NO_BASE.to_le_bytes())?;
+        }
+        Ok(())
+    }
+
+    /// Whether a table's placed ranges outgrew it.
+    pub(in crate::render) fn needs_growth(&self) -> bool {
+        [&self.direct, &self.bounce].into_iter().any(|table| {
+            table
+                .pool
+                .as_ref()
+                .is_some_and(|pool| pool.needed_words() > pool.capacity_words())
+        })
+    }
+
+    /// Grow every table whose placed ranges outgrew it: a new table, the
+    /// old one's words copied in on the queue. The caller lands every write
+    /// still out first, so the copy carries them. Returns whether one grew.
+    pub(in crate::render) fn grow_pools(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+    ) -> bool {
         let mut grew = false;
         for table in [&mut self.direct, &mut self.bounce] {
             grew |= table.grow_pool(device, queue);
         }
-        out.grew = grew;
-        Ok(out)
+        grew
     }
 
     fn place_cluster(
@@ -819,8 +869,9 @@ impl MoverChannelResources {
         }
     }
 
-    /// Stage `writes` into a cluster's upload batch: each payload, then a
-    /// pooled cell's base word, so no base points at unwritten words.
+    /// Stage `writes` into a cluster's upload batch: each payload a record
+    /// of its own, then a pooled cell's base word among the batch's naming
+    /// writes, so no base points at unwritten words.
     pub(in crate::render) fn stage_writes(
         &self,
         uploads: &mut StagedUploads,
@@ -833,7 +884,9 @@ impl MoverChannelResources {
                 u64::from(write.base) * 4,
                 bytemuck::cast_slice(&write.words),
             )?;
+            uploads.end_record();
         }
+        let uploads = uploads.naming();
         for write in writes.writes.iter().filter(|write| write.pooled) {
             let offset = match write.table {
                 TableKind::Direct => self.layout.base_byte_offset(write.plan),
@@ -866,11 +919,12 @@ impl MoverChannelResources {
     }
 
     /// The last resident cluster carrying listed cell `cell` left: free its
-    /// pooled payloads and mark them not resident, in `uploads`, which is
-    /// submitted before any later install can reuse the range.
+    /// pooled payloads, and name in `released` each table's base word (by
+    /// table index, direct 0, and byte offset) that must read [`NO_BASE`],
+    /// in a request that lands before any later install can reuse the range.
     pub(in crate::render) fn release_cell(
         &mut self,
-        uploads: &mut StagedUploads,
+        released: &mut Vec<(usize, u64)>,
         cell: u32,
     ) -> Result<(), UploadError> {
         for kind in [TableKind::Direct, TableKind::Bounce] {
@@ -897,10 +951,21 @@ impl MoverChannelResources {
                 .and_then(|pool| pool.release(plan))
                 .is_some()
             {
-                uploads.write_buffer(&table.buffer, offset, &NO_BASE.to_le_bytes())?;
+                if offset
+                    .checked_add(4)
+                    .is_none_or(|end| end > table.buffer.size())
+                {
+                    return Err(UploadError::Bounds);
+                }
+                released.push((kind as usize, offset));
             }
         }
         Ok(())
+    }
+
+    /// Each table's buffer, direct first: what a release's base word names.
+    pub(in crate::render) fn table_buffers(&self) -> [crate::render::GpuBuffer; 2] {
+        [self.direct.buffer.clone(), self.bounce.buffer.clone()]
     }
 
     /// A new residency session starts with no cell resident.

@@ -1,0 +1,141 @@
+//! SH streaming's write requests: plain data, captured in the drain that asks.
+//! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Streaming frame bounds)
+//!
+//! A request names its targets and carries the values to write: the words
+//! and moment texels as the mirrors and the tile-reference table hold them at
+//! the request. The stream thread packs and stages it later; by then the
+//! mirrors have moved on, but they move in request order, so what the GPU
+//! holds once a request lands is what the mirrors held when it was asked.
+//! Nothing here names a GPU type (grep gate in `stream_tests.rs`).
+
+use super::ShResidencyDrainError;
+
+/// Mover-channel table a cell release writes, by its index in the channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MoverTable {
+    Direct,
+    Bounce,
+}
+
+impl MoverTable {
+    pub(super) fn from_index(index: usize) -> Self {
+        if index == 0 {
+            Self::Direct
+        } else {
+            Self::Bounce
+        }
+    }
+}
+
+/// Word spans of one indirection buffer: each a start index into the dense
+/// grid and its length, with every word's value in `words`, in span order.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct WordSpans {
+    pub(super) spans: Vec<(u32, u32)>,
+    pub(super) words: Vec<u32>,
+}
+
+impl WordSpans {
+    /// Each span with its values.
+    pub(super) fn iter(&self) -> impl Iterator<Item = (u32, &[u32])> {
+        let mut at = 0usize;
+        self.spans.iter().map(move |&(start, len)| {
+            let words = &self.words[at..at + len as usize];
+            at += len as usize;
+            (start, words)
+        })
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.spans.is_empty()
+    }
+
+    /// Append the mirror's words over each merged run.
+    pub(super) fn capture(
+        &mut self,
+        mirror: &[u32],
+        runs: &[(u32, u32)],
+    ) -> Result<(), ShResidencyDrainError> {
+        for &(start, end) in runs {
+            let words = mirror
+                .get(start as usize..end as usize)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            self.spans.push((start, end - start));
+            self.words.extend_from_slice(words);
+        }
+        Ok(())
+    }
+}
+
+/// One probe's moment texel as the sampler reads it: `E[d]`, the second
+/// channel (its tile reference or `E[d²]`), and its sampled word in B/A.
+pub(super) type MomentTexel = (u32, [u16; 4]);
+
+/// One promotion and eviction pass's writes, or one victim round's: the
+/// zeroed and published words, the moment texels, the cleared row pairs and
+/// the released mover cells. Packed into copies on the stream thread.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct WordRequest {
+    /// `(sparse family, row)`: each pair zeroed. Checked against the row
+    /// table at request.
+    pub(super) row_clears: Vec<(u32, u32)>,
+    pub(super) compose: WordSpans,
+    pub(super) sampled: WordSpans,
+    /// In request order: the last texel per probe wins.
+    pub(super) moments: Vec<MomentTexel>,
+    /// A released cell's base word, by table and byte offset.
+    pub(super) mover_releases: Vec<(MoverTable, u64)>,
+}
+
+impl WordRequest {
+    pub(super) fn is_empty(&self) -> bool {
+        self.row_clears.is_empty()
+            && self.compose.is_empty()
+            && self.sampled.is_empty()
+            && self.moments.is_empty()
+            && self.mover_releases.is_empty()
+    }
+
+    /// Append a captured piece's words and texels after this request's own,
+    /// keeping their order.
+    pub(super) fn append(&mut self, piece: WordRequest) {
+        let WordRequest {
+            row_clears,
+            compose,
+            sampled,
+            moments,
+            mover_releases,
+        } = piece;
+        self.row_clears.extend(row_clears);
+        self.compose.spans.extend(compose.spans);
+        self.compose.words.extend(compose.words);
+        self.sampled.spans.extend(sampled.spans);
+        self.sampled.words.extend(sampled.words);
+        self.moments.extend(moments);
+        self.mover_releases.extend(mover_releases);
+    }
+
+    /// Every probe whose moment texel this request writes.
+    pub(super) fn texel_probes(&self) -> Vec<u32> {
+        let mut probes: Vec<u32> = self.moments.iter().map(|&(dense, _)| dense).collect();
+        probes.sort_unstable();
+        probes.dedup();
+        probes
+    }
+}
+
+/// Merge `runs` (any order, overlaps allowed) where at most `max_gap` words
+/// separate them, in place: what one copy per merged run writes.
+pub(super) fn merge_word_runs(runs: &mut Vec<(u32, u32)>, max_gap: u32) {
+    runs.sort_unstable();
+    let mut merged: Vec<(u32, u32)> = Vec::with_capacity(runs.len());
+    for &(start, end) in runs.iter() {
+        match merged.last_mut() {
+            Some((_, last_end)) if start.saturating_sub(*last_end) <= max_gap => {
+                *last_end = (*last_end).max(end);
+            }
+            _ => merged.push((start, end)),
+        }
+    }
+    *runs = merged;
+}

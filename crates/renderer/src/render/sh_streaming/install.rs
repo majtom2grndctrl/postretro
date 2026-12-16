@@ -1,6 +1,7 @@
 //! Atomic cluster installation and dense payload validation.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use super::landing::{InstallLanding, LandingNote};
 use super::*;
 use crate::render::GpuDevice;
 
@@ -61,6 +62,7 @@ impl ShResidencyState {
         // generation/target checked lifecycle members so residency accounting
         // stays exact.
         if prepared.chunk.blocks.is_empty() {
+            let serial = self.next_install_serial();
             self.installed.insert(
                 cluster_id,
                 InstalledCluster {
@@ -69,6 +71,9 @@ impl ShResidencyState {
                     sparse_rows: Vec::new(),
                     required_indirect_epoch: self.indirect_compose_epoch,
                     required_direct_epoch: self.direct_compose_epoch,
+                    serial,
+                    // It writes nothing, so nothing of it is out.
+                    landed: true,
                 },
             );
             self.pending_promotion.insert(cluster_id);
@@ -88,7 +93,7 @@ impl ShResidencyState {
                 return Err(error);
             }
         };
-        if let Some(gpu) = gpu {
+        let landing = if let Some(gpu) = gpu {
             // Mover channel cells this cluster places or completes, checked
             // before any upload: a malformed id-57 row refuses the cluster.
             let channel_writes =
@@ -126,12 +131,25 @@ impl ShResidencyState {
                 return Err(error);
             }
             upload_copy_regions = uploads.copy_count();
-            self.submit_uploads(uploads, gpu.device, gpu.queue);
             self.meter.enter(ShDrainPhase::InstallPlacement);
+            let landing = self.place_install(cluster_id, staged, &mut journal);
             gpu.sh.mover_channel.commit_cluster(&channel_writes);
             self.observe_mover_pool(&gpu.sh.mover_channel);
+            // Its writes join the stream behind every request before them;
+            // it is committed in the drain the last of them lands.
+            self.send_packed(
+                gpu.device,
+                gpu.queue,
+                uploads,
+                LandingNote::Install(landing),
+            )?;
+            None
+        } else {
+            Some(self.place_install(cluster_id, staged, &mut journal))
+        };
+        if let Some(landing) = landing {
+            self.send_note(None, LandingNote::Install(landing))?;
         }
-        self.commit_install(cluster_id, staged);
         if let Some(started) = trace_started {
             log::trace!(
                 "[Renderer] streamed SH install: cluster={cluster_id} upload_copy_regions={upload_copy_regions} install_cpu_micros={}",
@@ -141,8 +159,29 @@ impl ShResidencyState {
         Ok(())
     }
 
-    /// The visibility commit: the provisional mirrors are now the live ones.
-    pub(super) fn commit_install(&mut self, cluster_id: u32, staged: StagedInstall) {
+    /// Placement's commit: the provisional mirrors are now the live ones, and
+    /// the cluster is installed but not yet in compose. Returns what its
+    /// landing commits (`land_install`).
+    pub(super) fn place_install(
+        &mut self,
+        cluster_id: u32,
+        staged: StagedInstall,
+        journal: &mut InstallJournal,
+    ) -> InstallLanding {
+        let serial = self.next_install_serial();
+        let (dirty, dirty_keys) = journal.take_dirty_marks();
+        let landing = InstallLanding {
+            cluster_id,
+            serial,
+            wrote_dense: !staged.patches.first_written.is_empty(),
+            sparse_sections: staged
+                .sparse_plan
+                .iter()
+                .map(|row| row.section_id)
+                .collect(),
+            dirty,
+            dirty_keys,
+        };
         self.installed.insert(
             cluster_id,
             InstalledCluster {
@@ -151,9 +190,25 @@ impl ShResidencyState {
                 sparse_rows: staged.sparse_rows,
                 required_indirect_epoch: staged.required_indirect_epoch,
                 required_direct_epoch: staged.required_direct_epoch,
+                serial,
+                landed: false,
             },
         );
-        self.pending_promotion.insert(cluster_id);
+        landing
+    }
+
+    /// Place and land at once: a state with no stream (tests that commit
+    /// a staged install by hand).
+    #[cfg(test)]
+    pub(super) fn commit_install(&mut self, cluster_id: u32, staged: StagedInstall) {
+        let landing = self.place_install(cluster_id, staged, &mut InstallJournal::default());
+        self.send_note(None, LandingNote::Install(landing))
+            .expect("a note-only landing cannot fail");
+    }
+
+    pub(super) fn next_install_serial(&mut self) -> u64 {
+        self.install_serial += 1;
+        self.install_serial
     }
 
     /// The fallible half of an install: reference and allocate storage,
@@ -332,16 +387,16 @@ impl ShResidencyState {
             return Ok(());
         };
         let cluster_id = prepared.chunk.cluster_id;
+        // Every atlas's tiles of a node land in one record.
+        let mut atlases = Vec::with_capacity(2);
         if has_dense_payload {
             let indirect = isolated_atlas(&prepared.chunk, INDIRECT_BASE_ID)
                 .ok_or(malformed(cluster_id, "chunk has no id-34 isolated atlas"))?;
-            gpu.upload_isolated_tiles(
-                uploads,
-                &gpu.base,
+            atlases.push((
+                &*gpu.base,
                 gpu.base_format,
                 prepared.chunk.block_bytes(indirect),
-                &staged.local_slots,
-            )?;
+            ));
         }
         if let Some(direct) = isolated_atlas(&prepared.chunk, DIRECT_BASE_ID) {
             let destination = gpu.direct_base.as_ref().ok_or(malformed(
@@ -351,13 +406,10 @@ impl ShResidencyState {
             let format = gpu
                 .direct_format
                 .ok_or(malformed(cluster_id, "streamed direct pool lacks a format"))?;
-            gpu.upload_isolated_tiles(
-                uploads,
-                destination,
-                format,
-                prepared.chunk.block_bytes(direct),
-                &staged.local_slots,
-            )?;
+            atlases.push((&**destination, format, prepared.chunk.block_bytes(direct)));
+        }
+        if !atlases.is_empty() {
+            gpu.upload_isolated_tiles(uploads, &atlases, &staged.local_slots)?;
         }
         let mut indirect_rows = Vec::new();
         let mut direct_rows = Vec::new();
@@ -449,28 +501,14 @@ impl ShResidencyState {
         Ok(true)
     }
 
-    /// Start an upload batch with room for about `reserve` bytes.
+    /// Start a batch the frame thread packs, with room for about `reserve`
+    /// bytes, its records cut at the landing bound.
     pub(super) fn begin_uploads(&mut self, reserve: usize) -> StagedUploads {
+        let bound = self.landing_bound();
         self.gpu.as_mut().map_or_else(
             || StagedUploads::from_scratch(Vec::new(), 0),
-            |pools| pools.begin_uploads(reserve),
+            |pools| pools.begin_uploads(reserve, bound),
         )
-    }
-
-    /// Submit one upload batch. CPU-only states record nothing to submit.
-    pub(super) fn submit_uploads(
-        &mut self,
-        uploads: StagedUploads,
-        device: &GpuDevice,
-        queue: &crate::render::uploads::UploadQueue,
-    ) {
-        debug_assert!(
-            self.gpu.is_none() || self.word_changes.is_empty(),
-            "a batch submitted with word changes it never staged"
-        );
-        if let Some(pools) = self.gpu.as_mut() {
-            pools.submit_uploads(uploads, device, queue, &mut self.meter);
-        }
     }
 
     pub(super) fn probe_occlusion_enabled(&self) -> bool {

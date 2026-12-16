@@ -35,7 +35,7 @@ fn install(state: &mut ShResidencyState, map: &SyntheticMap, cluster_id: u32) {
 fn evict(state: &mut ShResidencyState, cluster_id: u32) {
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             cluster_id,
         )
@@ -56,7 +56,7 @@ fn drain(
     let mut outcome = ShDrainOutcome::default();
     state
         .promote_and_evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             batch.evictions,
             &mut outcome,
@@ -89,7 +89,7 @@ fn compose(state: &mut ShResidencyState) {
 fn promote(state: &mut ShResidencyState) {
     state
         .promote_completed(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
         )
         .unwrap();

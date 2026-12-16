@@ -181,6 +181,12 @@ impl StreamingIndirectCompose {
             let entry_start = plan.entries.start;
             let tile_f16_start = plan.tiles.start;
             self.validate_sparse_row(entry_start, tile_f16_start, row)?;
+            // A record holds whole rows: tiles, lights and entry offsets.
+            let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4
+                + (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
+            if would_close_record(uploads, row_bytes, 3) {
+                self.stage_row_metadata(uploads, &mut lights, &mut offsets)?;
+            }
             if !row.lights.is_empty() {
                 lights.push(BufferWrite {
                     offset: u64::from(entry_start) * 4,
@@ -221,13 +227,25 @@ impl StreamingIndirectCompose {
                 bytes: u32_bytes(&[entry_start, entry_end]),
             });
         }
-        let lights = coalesce_buffer_writes(lights)?;
-        let offsets = coalesce_buffer_writes(offsets)?;
+        self.stage_row_metadata(uploads, &mut lights, &mut offsets)?;
         let pairs = coalesce_buffer_writes(pairs)?;
-        stage_buffer_writes(uploads, &self.affinity_lights, &lights)?;
-        stage_buffer_writes(uploads, &self.compaction_metadata, &offsets)?;
-        // Copy order publishes each row pair only after its sparse data.
-        stage_buffer_writes(uploads, &self.affinity_offsets, &pairs)
+        // The pairs name the rows: they land last, after the sparse data.
+        stage_buffer_writes(uploads.naming(), &self.affinity_offsets, &pairs)
+    }
+
+    /// Stage the open record's rows' lights and entry offsets and close it.
+    fn stage_row_metadata(
+        &self,
+        uploads: &mut StagedUploads,
+        lights: &mut Vec<BufferWrite>,
+        offsets: &mut Vec<BufferWrite>,
+    ) -> Result<(), ShResidencyDrainError> {
+        let staged_lights = coalesce_buffer_writes(std::mem::take(lights))?;
+        let staged_offsets = coalesce_buffer_writes(std::mem::take(offsets))?;
+        stage_buffer_writes(uploads, &self.affinity_lights, &staged_lights)?;
+        stage_buffer_writes(uploads, &self.compaction_metadata, &staged_offsets)?;
+        uploads.end_record();
+        Ok(())
     }
 
     pub(in crate::render::sh_streaming::gpu) fn dispatch<'a>(
@@ -275,11 +293,11 @@ impl StreamingIndirectCompose {
         Ok(upload.dispatches.len())
     }
 
-    pub(in crate::render::sh_streaming::gpu) fn clear_row_pair(
+    /// The row-pair buffer a clear of `row` writes, once the row is checked.
+    pub(in crate::render::sh_streaming::gpu) fn row_pair_target(
         &self,
-        uploads: &mut StagedUploads,
         row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
+    ) -> Result<&GpuBuffer, ShResidencyDrainError> {
         let offset = u64::from(row)
             .checked_mul(8)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
@@ -289,9 +307,7 @@ impl StreamingIndirectCompose {
         {
             return Err(ShResidencyDrainError::SlotOverflow);
         }
-        uploads
-            .write_buffer(&self.affinity_offsets, offset, &u32_bytes(&[0, 0]))
-            .map_err(Into::into)
+        Ok(&self.affinity_offsets)
     }
 
     pub(in crate::render::sh_streaming::gpu) fn clear_all_row_pairs(

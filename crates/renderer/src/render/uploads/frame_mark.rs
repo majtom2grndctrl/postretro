@@ -138,8 +138,8 @@ mod tests {
                 "label: Some(\"Streamed Lightmap Drain\")",
             ),
             (
-                include_str!("staged_uploads.rs"),
-                "label: Some(\"Streamed SH Upload Copies\")",
+                include_str!("../sh_streaming/landing.rs"),
+                "SH_SLICE_LABEL: &str = \"Streamed SH Upload Copies\"",
             ),
             (
                 include_str!("../renderer_render_frame.rs"),

@@ -478,7 +478,7 @@ fn growth_with_generation_retiring_keeps_contents_until_done() {
             },
         )
         .unwrap();
-    f.state.submit_uploads(uploads, &device, &queue);
+    f.state.submit_test_uploads(&device, &queue, uploads);
 
     let outcome = admit(&mut f, &device, &queue, &[0, 1], &[], &[1]);
     assert_eq!(outcome.accepted, [1]);

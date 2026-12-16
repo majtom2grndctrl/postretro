@@ -202,6 +202,8 @@ impl StagingPool {
 
     fn create(&self, device: &GpuDevice, class: u64) -> GpuBuffer {
         self.state.created.fetch_add(1, Ordering::Relaxed);
+        #[cfg(test)]
+        super::work_counters::created();
         self.state.live.fetch_add(1, Ordering::Relaxed);
         let descriptor = wgpu::BufferDescriptor {
             label: Some("Renderer Upload Staging"),
@@ -286,11 +288,33 @@ impl StagingPool {
         (free.buffers.len(), free.buffers.capacity(), free.bytes)
     }
 
+    /// A reader of this pool's counts that another thread may hold: the
+    /// SH stream thread owns the pool, the drain reads whether it created.
+    pub(crate) fn counts_reader(&self) -> StagingCounts {
+        StagingCounts(Arc::clone(&self.state))
+    }
+
     pub(crate) fn counts(&self) -> (u64, u64, u64) {
         (
             self.state.acquired.load(Ordering::Relaxed),
             self.state.created.load(Ordering::Relaxed),
             self.state.live.load(Ordering::Relaxed),
+        )
+    }
+}
+
+/// [`StagingPool::counts`] from anywhere: acquired, created and live.
+#[derive(Clone)]
+#[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
+pub(crate) struct StagingCounts(Arc<PoolState>);
+
+impl StagingCounts {
+    #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
+    pub(crate) fn counts(&self) -> (u64, u64, u64) {
+        (
+            self.0.acquired.load(Ordering::Relaxed),
+            self.0.created.load(Ordering::Relaxed),
+            self.0.live.load(Ordering::Relaxed),
         )
     }
 }

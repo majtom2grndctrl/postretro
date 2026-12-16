@@ -114,6 +114,7 @@ struct FullSession {
     world: CollisionWorld,
     touch: TouchSystem,
     tick: u32,
+    descriptor_generation: u64,
     runs: Vec<(EntityId, AiRun)>,
     shots: Vec<(EntityId, String)>,
 }
@@ -202,6 +203,7 @@ impl FullSession {
             ),
             touch: TouchSystem::default(),
             tick: 0,
+            descriptor_generation: 0,
             runs: Vec::new(),
             shots: Vec::new(),
         }
@@ -301,7 +303,7 @@ impl FullSession {
             &mut self.touch,
             &mut Default::default(),
             &self.net.descriptors,
-            0,
+            self.descriptor_generation,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
             None,

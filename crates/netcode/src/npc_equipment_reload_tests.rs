@@ -150,6 +150,7 @@ impl ReloadSession {
             .replace_entity_types(descriptors.clone());
         let mut sim = FullSession::new();
         sim.net.descriptors = ctx.data_registry.borrow().entities.clone();
+        sim.descriptor_generation = ctx.data_registry.borrow().entity_types_generation();
         Self {
             sim,
             ctx,
@@ -221,6 +222,7 @@ impl ReloadSession {
         );
         assert!(self.ctx.data_registry.borrow().entity_types_generation() > before);
         self.sim.net.descriptors = self.ctx.data_registry.borrow().entities.clone();
+        self.sim.descriptor_generation = self.ctx.data_registry.borrow().entity_types_generation();
         postretro_sim::sim::defense_parameters::DefenseParameters::install(&self.ctx);
         self.sim.net.host = std::mem::take(&mut *self.ctx.registry.borrow_mut());
         self.bind();

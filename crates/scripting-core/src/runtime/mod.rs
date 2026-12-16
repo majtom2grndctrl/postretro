@@ -12,9 +12,12 @@ mod loading_screen;
 mod mod_init;
 mod mod_init_exec;
 mod saves_manifest;
+mod staged_commit;
 #[cfg(debug_assertions)]
 mod staged_preflight;
 mod types;
+#[cfg(debug_assertions)]
+mod visual_deferral;
 
 pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
 pub use loading_screen::ModLoading;

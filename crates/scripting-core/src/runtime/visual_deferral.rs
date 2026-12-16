@@ -1,0 +1,141 @@
+// Presentation descriptor retention across staged reloads.
+// See: context/lib/scripting.md (Hot reload).
+
+/// Mesh and weapon-presentation descriptors are installed with the level: their
+/// models are pre-uploaded, spawner caches retain resolved descriptors, and live
+/// components carry transient animation and attachment bindings. Staged hot reload
+/// cannot update those consumers atomically, so preserve presentation paths until
+/// reload while still applying ordinary weapon tuning changes immediately.
+#[cfg(debug_assertions)]
+pub(super) fn defer_visual_asset_descriptor_refreshes(
+    old_descriptors: &[crate::data_descriptors::EntityTypeDescriptor],
+    next_descriptors: &mut Vec<crate::data_descriptors::EntityTypeDescriptor>,
+) -> bool {
+    let mut deferred = false;
+    for next in next_descriptors.iter_mut() {
+        let Some(name) = next.canonical_name.as_deref() else {
+            continue;
+        };
+        let old_descriptor = old_descriptors
+            .iter()
+            .find(|old| old.canonical_name.as_deref() == Some(name));
+        let old_mesh = old_descriptor.and_then(|old| old.mesh.clone());
+        if next.mesh == old_mesh {
+            // Keep checking the weapon presentation fields below.
+        } else {
+            deferred = true;
+
+            log::warn!(
+                "[Scripting] staged descriptor refresh deferred components.mesh for `{name}`; active mesh bindings and model uploads remain in use until the next level load"
+            );
+            next.mesh = old_mesh;
+        }
+
+        let old_weapon = old_descriptor.and_then(|old| old.weapon.as_ref());
+        let old_projectile_assets = projectile_presentation_asset_paths(old_weapon);
+        let next_projectile_assets = projectile_presentation_asset_paths(next.weapon.as_ref());
+        if next_projectile_assets != old_projectile_assets {
+            deferred = true;
+            log::warn!(
+                "[Scripting] staged descriptor refresh deferred components.weapon projectile presentation assets for `{name}`; active renderer uploads remain in use until the next level load"
+            );
+
+            if let Some(old_weapon) = old_weapon {
+                if let Some(next_weapon) = next.weapon.as_mut() {
+                    match (
+                        old_weapon.projectile.as_ref(),
+                        next_weapon.projectile.as_mut(),
+                    ) {
+                        (Some(old_projectile), Some(next_projectile))
+                            if old_weapon.resolution == next_weapon.resolution =>
+                        {
+                            next_projectile.visual = old_projectile.visual.clone();
+                        }
+                        _ => {
+                            next_weapon.resolution = old_weapon.resolution;
+                            next_weapon.projectile = old_weapon.projectile.clone();
+                        }
+                    }
+                } else {
+                    next.weapon = Some(old_weapon.clone());
+                }
+            } else if let Some(next_weapon) = next.weapon.as_mut() {
+                next_weapon.resolution = crate::data_descriptors::ResolutionMode::Hitscan;
+                next_weapon.projectile = None;
+            }
+        }
+        let presentation_paths = |weapon: Option<&crate::data_descriptors::WeaponDescriptor>| {
+            weapon.and_then(|weapon| weapon.viewmodel.clone())
+        };
+        let old_presentation = presentation_paths(old_weapon);
+        let next_presentation = presentation_paths(next.weapon.as_ref());
+        if next_presentation == old_presentation {
+            continue;
+        }
+
+        deferred = true;
+        log::warn!(
+            "[Scripting] staged descriptor refresh deferred components.weapon presentation models for `{name}`; active model uploads and socket bindings remain in use until the next level load"
+        );
+        if let Some(next_weapon) = next.weapon.as_mut() {
+            next_weapon.viewmodel = old_weapon.and_then(|old_weapon| old_weapon.viewmodel.clone());
+        } else if let Some(old_weapon) = old_weapon {
+            // Removing a weapon with live presentation models would leave its
+            // holder attachment stale. Keep the full descriptor until reload.
+            next.weapon = Some(old_weapon.clone());
+        }
+    }
+
+    // Descriptor-backed network presentation and runtime spawners do not all
+    // carry enough provenance to prove whether a removed descriptor has a live
+    // holder. Treat the installed descriptor/resource snapshot as the lifetime
+    // boundary: a completely removed presentation-bearing descriptor remains
+    // addressable for this level even when no holder is currently observed.
+    // Pure tuning descriptors have no such dependency and delete immediately.
+    for old in old_descriptors {
+        let Some(name) = old.canonical_name.as_deref() else {
+            continue;
+        };
+        if next_descriptors
+            .iter()
+            .any(|next| next.canonical_name.as_deref() == Some(name))
+        {
+            continue;
+        }
+        let weapon_presentation_installed = old
+            .weapon
+            .as_ref()
+            .is_some_and(|weapon| weapon.viewmodel.is_some() || weapon.projectile.is_some());
+        if old.mesh.is_none() && !weapon_presentation_installed {
+            continue;
+        }
+
+        deferred = true;
+        log::warn!(
+            "[Scripting] staged descriptor deletion deferred for presentation-bearing `{name}`; active model uploads and bindings remain addressable until the next level load"
+        );
+        next_descriptors.push(old.clone());
+    }
+    deferred
+}
+
+#[cfg(debug_assertions)]
+fn projectile_presentation_asset_paths(
+    weapon: Option<&crate::data_descriptors::WeaponDescriptor>,
+) -> Option<(String, Option<String>)> {
+    let projectile = weapon.and_then(|weapon| weapon.projectile.as_ref())?;
+    let body = match &projectile.visual.body {
+        crate::data_descriptors::ProjectileBodyVisual::Sprite { sprite, .. } => {
+            format!("sprite:{sprite}")
+        }
+        crate::data_descriptors::ProjectileBodyVisual::Model { model } => {
+            format!("model:{model}")
+        }
+    };
+    let trail = projectile
+        .visual
+        .trail
+        .as_ref()
+        .map(|trail| trail.sprite.clone());
+    Some((body, trail))
+}

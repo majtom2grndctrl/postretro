@@ -34,6 +34,7 @@ use postretro_render_cpu::sh_residency::{SparseComposeLayout, SparseComposeLayou
 mod atlas_shape;
 mod bindings;
 mod capacity;
+mod compose_dispatch;
 #[cfg(test)]
 #[path = "gpu/fluid_lattice_tests.rs"]
 mod fluid_lattice_tests;

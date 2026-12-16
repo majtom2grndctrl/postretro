@@ -30,3 +30,8 @@ Synthetic burst route (route-burst.txt, stages-burst-<1-3>.txt)
   Showcase bake id51 matches the route. 6000 poses, 4 cuts. Exit 0 for all three replays (59 s, 57 s, 58 s). Engine built at 6541dff13.
   Discord not running; CPU load 8% before the first run. Game profile unchanged by the replays.
   Each run evicts and installs 323 SH clusters on the route. Worst render_sh_drain frame: 268, 253 and 213 ms.
+
+Burst route at Task 4 (stages-burst-t4-<1-3>.txt)
+  Engine built at 0d4f7f1bb (release, dev-tools); reducer from the same commit. Same showcase PRL and route-burst.txt as the 6541dff13 runs.
+  Exit 0 for all three replays (59 s, 58 s, 58 s). Discord not running; CPU load 8% before the first run. Game profile unchanged by the replays.
+  146-cluster eviction frame, render_sh_drain: 141, 143 and 140 ms (baseline 268, 253 and 213 ms).

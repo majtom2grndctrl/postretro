@@ -105,6 +105,7 @@ impl ShResidencyState {
             sampleable: BTreeSet::new(),
             pending_promotion: BTreeSet::new(),
             pending_depth_tile_texels: BTreeSet::new(),
+            word_changes: DrainWordChanges::default(),
             dirty_rows: BTreeSet::new(),
             indirect_dirty_rows: BTreeSet::new(),
             indirect_resident_rows: RowBitSet::with_row_capacity(row_capacity),

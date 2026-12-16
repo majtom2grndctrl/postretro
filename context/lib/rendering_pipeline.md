@@ -495,7 +495,11 @@ update affinity-row refcounts and resident-row unions once per touched row, neve
 probe and never by rebuilding a union. Each install, and each drain's promotion and
 eviction work, reaches the GPU as one upload batch: every write packs into one recycled
 mapped staging buffer and one command buffer of copies, because each queue write call
-allocates its own driver staging.
+allocates its own driver staging. A batch packs each changed compose word, sampled word
+and moment texel once, whatever clusters changed it: a drain's promotion and departures
+share one batch, and each capacity-victim round has its own. A promoted cluster's spans
+bridge up to 256 of its own unchanged words, as it did alone; eviction spans bridge none,
+so no eviction stages a word another of the drain's batches changes.
 
 Streaming diagnostics are always-on counters covering reads, coalescing, discarded and
 cancelled work, read latency, decoded bytes, install CPU time (with pool-growth time and

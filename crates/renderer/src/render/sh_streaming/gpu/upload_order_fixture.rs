@@ -341,6 +341,9 @@ impl UploadOrderSh {
             .evict(&mut uploads, self.sh.depth_tiles.references(), cluster)
             .unwrap();
         self.state
+            .stage_word_changes(&mut uploads, self.sh.depth_tiles.references())
+            .unwrap();
+        self.state
             .flush_mover_releases(&mut uploads, &mut self.sh.mover_channel)
             .unwrap();
         self.state.submit_uploads(uploads, device, queue);
@@ -474,6 +477,8 @@ mod pool_admission_tests;
 mod pool_rows_tests;
 #[path = "shared_storage_tests.rs"]
 mod shared_storage_tests;
+#[path = "word_changes_tests.rs"]
+mod word_changes_tests;
 
 #[cfg(test)]
 #[path = "mover_channel_tests.rs"]

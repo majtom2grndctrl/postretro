@@ -78,6 +78,9 @@ pub(crate) use crate::render::uploads::StagingPool;
 pub(in crate::render::sh_streaming) use crate::render::uploads::staged_uploads::append_f16_words;
 use indirect::{RetiredIndirectSparseResources, StreamingIndirectCompose};
 use isolated_tiles::{pack_isolated_upload_span, plan_isolated_uploads};
+pub(in crate::render::sh_streaming) use upload::{
+    WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, pack_word_changes,
+};
 
 const BIND_DELTA_SUBBLOCKS: u32 = 20;
 const BIND_AFFINITY_OFFSETS: u32 = 21;

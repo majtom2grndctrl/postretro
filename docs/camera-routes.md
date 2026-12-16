@@ -172,7 +172,7 @@ It then holds one row per held or flown frame. Each row has:
     | `targets` | checking the drain's request and updating which clusters are wanted; on a fresh start, clearing every cluster, its uploads included |
     | `promotion` | making installed clusters visible once their lighting is ready |
     | `eviction_bookkeeping` | freeing a removed cluster's storage |
-    | `eviction_packing` | writing that cleared storage into the upload |
+    | `eviction_packing` | writing that cleared storage into the upload; when the same drain also makes clusters visible, their entries are written here too |
     | `install_placement` | finding room for a cluster and recording where it went, removing clusters to make room included |
     | `payload_pack` | reading a cluster's data and writing it into the upload |
     | `staging_acquire` | taking an upload buffer from the pool, or creating one |

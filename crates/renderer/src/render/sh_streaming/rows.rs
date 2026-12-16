@@ -67,15 +67,7 @@ impl ShResidencyState {
                 if !updates.is_empty() {
                     self.probe_readback.sample_words_changed();
                 }
-                if let Some(gpu) = self.gpu.as_ref() {
-                    gpu.upload_sample_words_and_moments(
-                        uploads,
-                        &self.sampled_words,
-                        &updates,
-                        self.grid_dimensions(),
-                        references,
-                    )?;
-                }
+                self.record_word_changes(uploads, references, &updates, false)?;
                 self.pending_promotion.remove(&cluster_id);
                 self.sampleable.insert(cluster_id);
             }
@@ -212,25 +204,13 @@ impl ShResidencyState {
         self.sampleable.remove(&cluster_id);
         self.release_unbacked_compose_waits();
         self.meter.enter(ShDrainPhase::EvictionPacking);
-        if let Some(gpu) = self.gpu.as_ref() {
-            // Publish zeros before freed ranges can be reused by a later ready
-            // item in the same drain. The texture moments retain their baked
-            // values, but their indirection word is invalid so sampling uses
-            // the miss policy.
-            gpu.upload_changed_compose_words(
-                uploads,
-                &self.compose_words,
-                sample_updates.iter().map(|&(dense, _, _)| dense),
-            )?;
-            gpu.upload_sample_words_and_moments(
-                uploads,
-                &self.sampled_words,
-                &sample_updates,
-                self.grid_dimensions(),
-                references,
-            )?;
-        }
+        // The zeros reach the batch's one pack (`stage_word_changes`), staged
+        // before any later ready item in the same drain can reuse a freed
+        // range. The texture moments retain their baked values, but their
+        // indirection word is invalid so sampling uses the miss policy.
+        let recorded = self.record_word_changes(uploads, references, &sample_updates, true);
         self.meter.enter(resume);
+        recorded?;
         Ok(freed)
     }
 

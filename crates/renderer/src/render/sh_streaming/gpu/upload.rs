@@ -12,6 +12,10 @@ mod span_packing;
 mod span_packing_tests;
 mod sparse_rows;
 
+pub(in crate::render::sh_streaming) use span_packing::{
+    WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, pack_word_changes,
+};
+
 /// Largest upload scratch vector kept between batches. Budgeted drains stage
 /// well under this; an oversized cluster's scratch is released after use.
 const MAX_RETAINED_UPLOAD_SCRATCH_BYTES: usize = 16 * 1024 * 1024;

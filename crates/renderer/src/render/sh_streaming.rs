@@ -78,6 +78,9 @@ mod storage_refs_tests;
 mod stored_nodes;
 #[cfg(test)]
 mod tests;
+mod word_changes;
+#[cfg(test)]
+mod word_changes_tests;
 
 use allocator::SparsePool;
 pub(in crate::render) use allocator::{FirstFitRanges, PoolRange};
@@ -108,6 +111,7 @@ use row_refs::{RowRefTable, RowSet, decrement_row_ref, increment_row_ref, row_co
 use sample_region_index::SampleRegionIndex;
 use storage_refs::StorageRefs;
 use stored_nodes::{StoredNode, StoredNodeLayout, rewrite_slot};
+use word_changes::DrainWordChanges;
 
 const PROBE_PATCH_BLOCK: u32 = 0;
 const ISOLATED_ATLAS_BLOCK: u32 = 1;
@@ -282,6 +286,9 @@ pub(super) struct ShResidencyState {
     /// Probes whose tile reference was rewritten since the last drain; that
     /// drain repacks each one still sampleable (`depth_tile_texels`).
     pending_depth_tile_texels: BTreeSet<u32>,
+    /// Words and texels the open batch's promotions and evictions changed,
+    /// staged once before it submits (`word_changes.rs`).
+    word_changes: DrainWordChanges,
     dirty_rows: BTreeSet<(u32, u32)>,
     indirect_dirty_rows: BTreeSet<u32>,
     indirect_resident_rows: RowBitSet,

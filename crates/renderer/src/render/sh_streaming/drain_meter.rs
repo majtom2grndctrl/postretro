@@ -14,12 +14,13 @@ pub enum ShDrainPhase {
     /// session clear with its own uploads.
     Targets,
     /// Publishing installs whose compose ran: their words and moment texels,
-    /// packed into the drain's first batch.
+    /// packed into the drain's first batch when no eviction shares it.
     Promotion,
     /// An eviction's release of words, rows, nodes and references.
     EvictionBookkeeping,
     /// An eviction's packing into its batch: cleared row pairs, zeroed words
-    /// and moment texels, released mover-channel cells.
+    /// and moment texels, released mover-channel cells. A batch's words and
+    /// texels pack once, promoted ones included when an eviction shares it.
     EvictionPacking,
     /// An install's addresses, references, checks and commit, victims walked
     /// and capacity checked for it included.

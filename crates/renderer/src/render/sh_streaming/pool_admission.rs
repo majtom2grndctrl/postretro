@@ -102,8 +102,12 @@ impl ShResidencyState {
     ) -> Result<bool, ShResidencyDrainError> {
         let mut uploads = self.begin_uploads(0);
         let references = gpu.sh.depth_tiles.references();
-        let walked = self
-            .walk_victims(&mut uploads, references, demand, admission, outcome)
+        let walked = self.walk_victims(&mut uploads, references, demand, admission, outcome);
+        // The round's victims share one pack; departures were packed apart,
+        // ahead of every install this drain.
+        let staged = self.stage_word_changes(&mut uploads, references);
+        let walked = walked
+            .and_then(|placed| staged.map(|()| placed))
             .and_then(|placed| {
                 self.flush_mover_releases(&mut uploads, &mut gpu.sh.mover_channel)
                     .map(|()| placed)

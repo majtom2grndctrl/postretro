@@ -105,9 +105,11 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         ("render/splash_pass.rs", "BootSplashPass", "install_logo" | "encode") => {
             Some("boot splash")
         }
-        ("render/sh_streaming/gpu/upload.rs", "StreamingGpuPools", "upload_compose_words") => {
-            Some("drain-internal")
-        }
+        (
+            "render/sh_streaming/gpu/upload/probe_words.rs",
+            "StreamingGpuPools",
+            "upload_compose_words",
+        ) => Some("drain-internal"),
         (
             "render/sh_streaming/gpu/indirect/runtime.rs",
             "StreamingIndirectCompose",

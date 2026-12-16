@@ -160,6 +160,9 @@ fn eviction_with_a_live_reference_stages_nothing_and_the_last_reference_clears()
     f.state
         .evict(&mut uploads, &ProbeDepthTileReferences::default(), 0)
         .unwrap();
+    f.state
+        .stage_word_changes(&mut uploads, &ProbeDepthTileReferences::default())
+        .unwrap();
     assert_eq!(uploads.copy_count(), 0, "a live reference clears nothing");
     f.state.submit_uploads(uploads, &device, &queue);
     assert_eq!(gpu_compose_words(&f, &device, &queue), before);
@@ -167,6 +170,9 @@ fn eviction_with_a_live_reference_stages_nothing_and_the_last_reference_clears()
     let mut uploads = f.state.begin_uploads(0);
     f.state
         .evict(&mut uploads, &ProbeDepthTileReferences::default(), 1)
+        .unwrap();
+    f.state
+        .stage_word_changes(&mut uploads, &ProbeDepthTileReferences::default())
         .unwrap();
     assert!(uploads.copy_count() > 0, "the last reference clears");
     f.state.submit_uploads(uploads, &device, &queue);

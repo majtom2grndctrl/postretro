@@ -60,19 +60,24 @@ impl ShResidencyState {
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
         self.meter.enter(ShDrainPhase::Promotion);
-        self.promote_completed(uploads, references)?;
-        self.meter.enter(ShDrainPhase::EvictionBookkeeping);
-        // Clusters are independent, so requests release in any order. Sorting
-        // keeps the confirmed list ascending. A cluster re-targeted since the
-        // request stays; the app learns that from its absence here.
-        let requested: BTreeSet<u32> = evictions.into_iter().collect();
-        for cluster_id in requested {
-            if self.targets.contains(&cluster_id) || !self.installed.contains_key(&cluster_id) {
-                continue;
+        let released = self.promote_completed(uploads, references).and_then(|()| {
+            self.meter.enter(ShDrainPhase::EvictionBookkeeping);
+            // Clusters are independent, so requests release in any order.
+            // Sorting keeps the confirmed list ascending. A cluster re-targeted
+            // since the request stays; the app learns that from its absence.
+            let requested: BTreeSet<u32> = evictions.into_iter().collect();
+            for cluster_id in requested {
+                if self.targets.contains(&cluster_id) || !self.installed.contains_key(&cluster_id) {
+                    continue;
+                }
+                self.evict(uploads, references, cluster_id)?;
+                outcome.evicted.push(cluster_id);
             }
-            self.evict(uploads, references, cluster_id)?;
-            outcome.evicted.push(cluster_id);
-        }
+            Ok(())
+        });
+        // Every word promotion and the departures changed, packed once.
+        let staged = self.stage_word_changes(uploads, references);
+        released.and(staged)?;
         // After promotion and eviction, so each queued texel carries the word
         // this drain leaves it with; G is the table's either way.
         self.flush_depth_tile_texels(uploads, references)

@@ -464,6 +464,10 @@ impl ShResidencyState {
         device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
     ) {
+        debug_assert!(
+            self.gpu.is_none() || self.word_changes.is_empty(),
+            "a batch submitted with word changes it never staged"
+        );
         if let Some(pools) = self.gpu.as_mut() {
             pools.submit_uploads(uploads, device, queue, &mut self.meter);
         }

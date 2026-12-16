@@ -422,8 +422,14 @@ fn a_rewrite_and_its_clusters_promotion_in_one_drain_keep_the_rewrite_in_either_
                 .flush_depth_tile_texels(&mut uploads, references)
                 .unwrap();
             f.state.promote_completed(&mut uploads, references).unwrap();
+            f.state
+                .stage_word_changes(&mut uploads, references)
+                .unwrap();
         } else {
             f.state.promote_completed(&mut uploads, references).unwrap();
+            f.state
+                .stage_word_changes(&mut uploads, references)
+                .unwrap();
             f.state
                 .flush_depth_tile_texels(&mut uploads, references)
                 .unwrap();

@@ -67,28 +67,37 @@ Luau mirrors it: `Postretro.friendlyFire`, `Postretro.setFriendlyFire`, `Postret
 ## Acceptance
 ### Automated
 **The gate**
-- [ ] A rocket blast holding a drone (player → drones `{ damage: 0 }`) and a hostile: the hostile is damaged and pushed; the drone's health, velocity, awareness meter, damage recency, retaliation record and impact dispatch are unchanged. With `{ damage: 0, knockback: 1 }` the drone is pushed and not damaged.
+- [ ] A rocket blast holding a drone (player → drones `{ damage: 0 }`) and a hostile: the hostile is damaged and pushed; the drone's health, velocity, awareness meter, damage recency, retaliation record, impact dispatch and defense-layer recharge stamp are unchanged (research.md pin P8). With `{ damage: 0, knockback: 1 }` the drone is pushed and not damaged, once by the direct hit and once by the blast (pin P7).
 - [ ] A row `{ damage: 0.5 }` halves damage and knockback, and the hit registers; zone and type multipliers still compose.
-- [ ] Status ticks from a protected applier deal nothing, before and after the applier leaves.
-- [ ] A co-op player disconnects with a rocket in flight: it deals nothing to their former teammates and full damage to hostiles. A row changed while a projectile flies applies when it lands.
+- [ ] `{ damage: 1, dispatch: false }` damages the drone. Its awareness meter, damage recency, retaliation record, contributor ledger and impact dispatch are unchanged. Under `{ damage: 1, dispatch: [mend] }`, a bullet damages the drone without registering, and a mend hit registers.
+- [ ] A monster whose sentiment toward the drones is hostile, but whose row toward them is `{ damage: 0 }`, lands a contact strike on a drone. The drone's health, awareness meter, damage recency and impact dispatch are unchanged.
+- [ ] A teammate's rocket whose blast holds only protected bodies runs no impact-policy drain, and its verdict reports no accepted hit (pin P6).
+- [ ] A burn applied while its pair was hostile, then protected by `setFriendlyFire(…, { damage: 0 })`: its later ticks deal nothing and run no impact policy, before and after the applier leaves.
+- [ ] A co-op player disconnects with a rocket in flight: it deals nothing to their former teammates and full damage to hostiles. A row changed while a projectile flies applies when it lands (pin P3).
+- [ ] Under player → player `{ damage: 0.5 }`, a rocket that lands after its player disconnected applies a burn to a teammate. The burn's ticks deal half (pin P5).
 - [ ] Mover crush, script damage and trap shots damage a protected drone and a player.
 - [ ] Your own rocket damages and lifts you under `selfDamage` while player → player is `{ damage: 0 }`.
 **Shots**
-- [ ] A hitscan and a projectile through a protected drone hit the hostile behind it, on the host, in a loopback client's prediction and in the host's validation of its declaration; the drone draws no impact.
+- [ ] A hitscan and a projectile through a protected drone hit the hostile behind it, on the host and in a loopback client's prediction, and the drone draws no impact. The host refuses a declaration naming the drone, with no damage or policy, and accepts one naming the hostile.
+- [ ] The host changes a row while a loopback client still holds the old table (pin P4). A declaration naming a body the host's live table now passes is refused, with no damage or policy. A declaration naming a target behind a body that now stops lands.
 - [ ] With `shots: "stop"`, or with a row that lets knockback or dispatch through, the drone stops both shots.
 - [ ] With `dispatch: [mend]`, a bullet passes the drone while a mend hit stops on it.
 **Defaults and migration**
-- [ ] Two default-faction monsters: one's projectile hits the other, dealing no damage and starting no retaliation. With a declared same-faction row of 1, the dev crossfire content and its tests behave as before.
+- [ ] Two default-faction monsters: one's projectile passes the other, drawing no impact, dealing no damage and starting no retaliation, and hits the player behind it. With a declared same-faction row of 1, the dev crossfire content and its tests behave as before.
 - [ ] Co-op: a teammate's hitscan, pellets, projectile and splash deal nothing by default; with a player → player row of 1 they deal full.
 - [ ] Cross-faction allied-by-sentiment content still damages across the pair.
 - [ ] With `friendlyFireDefaults.sameFaction` `{ damage: 0, shots: "stop" }`, a default-faction monster's shot stops on a peer and deals nothing; a listed pair keeps its own row. With `crossFaction` `{ damage: 0.5 }`, unlisted cross-faction hits deal half.
 **Factions and live state**
 - [ ] An NPC in `@postretro.player`, and one in a faction with sentiment +1 toward it, is never offered a player as a candidate, acquires hostile monsters, and is acquired by them; an impact sentiment adjustment from a player hit changes the pair.
-- [ ] `setFriendlyFire` on tick T: a hit landing on T uses the new row. A loopback client sees it; a run save and load restores it; a new run resets it; two writes on one tick keep the later.
-- [ ] Authored tables or default rows that differ refuse a join; peers differing only in live rows connect.
-- [ ] The scripting-surface example, run as a `content/dev` script: the knife heals a drone and damages a hostile, one hit each per swing, clamped at max health; it does not revive a settled body. A `grantLayer` from a policy clamps to the target's per-instance layer capacity from its equipment set.
+- [ ] `setFriendlyFire` on tick T: a hit landing on T uses the new row (pin P1, owner item). A loopback client sees it; a run save and load restores it; a new run resets it; two writes on one tick keep the later.
+- [ ] Authored tables or default rows that differ hold a joining slot below participating. Peers differing only in encoding (`{ damage: 0.5 }` against `{ damage: 0.5, knockback: 0.5 }`, or an omitted default row against the engine's written out) participate, and so do peers differing only in live rows.
+- [ ] `setSentiment`, `adjustSentiment` and `setFriendlyFire` with `playerFaction` and `defaultEnemyFaction` change their pairs. After the scripting-surface betrayal steps drain, a drone acquires a player as a candidate and its shot damages them.
+- [ ] A `setFriendlyFire` back to a pair's authored values leaves no overlay row for that pair: the snapshot record and the run save carry none. A content refresh that changes an authored row to equal a live row drops that overlay row and keeps diverged ones (pin P9).
+- [ ] A `setFriendlyFire` run by a connected client's reaction changes nothing on that client until the host's record arrives. A client joining after a write receives it in its first baseline. A client whose session ends returns to its authored table (pin P10).
+- [ ] An NPC in `@postretro.player` is still an NPC: `npcs()` resolves it, and its death fires no `playerDied`.
+- [ ] The scripting-surface example, run as a `content/dev` script with a mend-typed hitscan weapon. A hit on a drone heals it by the weapon's damage (`impact.raw`) and clamps at max health. A hit on a hostile damages it, and `impact.damageScale` reads 0 and 1 for the two. A hit on a settled stateless drone does not revive it. A `grantLayer` from a policy clamps to the target's per-instance layer capacity from its equipment set.
 **Load refusals**
-- [ ] Refused at load, naming the row: an unknown faction or damage type, an unknown key in a row or in the default rows, a negative or non-finite scale, an unknown `shots` value, an authored faction under `@postretro.`, a duplicate directed row, a non-finite tolerance. A sentiment row without tolerance loads. A policy granting ammo to its target is still refused when it binds.
+- [ ] Refused at load, naming the row: an unknown faction or damage type, an unknown key in a row or in the default rows, a row or default row without `damage`, a `dispatch` that is neither a boolean nor a list of damage types, a negative or non-finite scale, an unknown `shots` value, an authored faction under `@postretro.`, a duplicate directed row, a non-finite tolerance. A sentiment row without tolerance loads. A policy granting ammo to its target is still refused when it binds.
 ### Manual
 - [ ] Loopback co-op horde fight with a drone companion at 150 ms: shots pass the drone, no impact plays on it, and the betrayal reaction turns it on both players.
 

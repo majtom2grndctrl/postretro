@@ -48,3 +48,19 @@ Live sentiment is `FactionSentimentState`: host-only writes, a sparse snapshot r
 
 ## Client prediction
 Client resolution (`resolve_client_shot`, crates/sim/src/weapon/client_resolution.rs) is geometric and checks no faction. The predicted hit marker (`PredictedShotRecord.hitmarker_visible`) is bookkeeping only; nothing draws it yet. Impact bursts play locally at every contact and are never taken back.
+
+## Pins
+Orderings the Decisions imply but do not write. Acceptance rows cite them by id.
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| P1 | A reaction on tick T calls `setFriendlyFire`; hits land on T, on a later tick of the same frame, and on the first tick of the next frame | The write queues to the frame-end drain, as the sentiment verbs do (`scripting.md` §12 system reactions; `SetSentiment` arm in `main.rs`) | Hits through the end of that frame read the old row; the first tick after the drain reads the new one. (Holds if the owner answers F1 (a).) |
+| P2 | Two `setFriendlyFire` writes to one pair drain in one frame | Drain applies steps in authored order; a `fire` target's steps after the firing body | The later write stands on the host, in the snapshot record and in the run save |
+| P3 | A projectile launches on T; a reaction on T writes its pair's row; it lands after the drain | Faction stamped at launch; row read at landing | It takes the new row. A launch before a respawn or disconnect keeps the launch-time faction |
+| P4 | The host changes a row; a client predicts with the previous snapshot's table and declares | Host reads its live table when the record applies; validation checks no entity occlusion (`networking.md` §Combat authority, Corpses that pass shots) | A record naming a body the live table passes is refused, with no damage or policy. A record naming a target behind a body that now stops lands. The client's local burst stands |
+| P5 | A rocket lands after its player disconnected and applies a burn | The applying hit has no attacker entity (`splash.rs` `attacker`); the burn's applier keys by source id | The burn instance carries the rocket's stamped faction; each tick takes that pair's row at landing |
+| P6 | A blast's receivers are 0 bodies, only protected bodies, or one hostile plus protected bodies | Candidate collection before damage; one post-blast policy drain if any receiver registered | 0 or only protected: no drain, `hit_accepted` false. One hostile: one drain; protected receivers change nothing |
+| P7 | A rocket stops on a drone under `{ damage: 0, knockback: 1 }` | Direct push, then blast (`splash_march.rs`); each is one hit | Each passes the gate; both pushes land, as direct and radial pushes compose |
+| P8 | A hit the row reduces to nothing reaches a shielded body | Gate before knockback and the chokepoint | The layer's last-hit stamp is unchanged. Dispatch-only hit: per owner answer F8 |
+| P9 | A content refresh changes an authored row while the overlay holds that pair | Rebase before replication resets (`networking.md` §Admission and content parity) | An overlay row equal, after canonicalizing defaults, to the refreshed row leaves the sparse set; a diverged one stays |
+| P10 | A connected client runs a reaction with `setFriendlyFire`; later its session ends | Host-only write; client converges on the host record; session end restores the boot world (`scripting.md` §5) | No local change before the host record; after the session ends, the client reads its authored table |

@@ -446,6 +446,9 @@ pub(super) fn bind_command_at(
             })
         }
         "updateNpcState" => super::npc_commands::bind_npc_state(target_from_context, args),
+        "equipNpc" | "wieldNpc" => {
+            super::npc_commands::bind_npc_equipment(primitive, target_from_context, args)
+        }
         "fireTrap" | "startTrap" | "stopTrap" => {
             let Some(target @ BoundTarget::Entity(_)) = target_from_context else {
                 log::warn!("[Trigger] `{primitive}` requires a trap member target; not binding");

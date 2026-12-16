@@ -1047,6 +1047,7 @@ pub fn client_receive_and_apply(
     prediction: &mut ClientPrediction,
     descriptors: &[EntityTypeDescriptor],
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
     agent_params: Option<NavAgentParams>,
     collision: &impl MovementCollisionSource,
     environment_volumes: &EnvironmentVolumes,
@@ -1079,6 +1080,9 @@ pub fn client_receive_and_apply(
                 "[Net] deferring descriptor-backed snapshot {} until level descriptors load",
                 snapshot.sequence
             );
+            continue;
+        }
+        if !client::attachments::snapshot_has_valid_npc_equipment_classes(&snapshot) {
             continue;
         }
         // Rebase the clock on a newest snapshot before any of its records
@@ -1212,6 +1216,7 @@ pub fn client_receive_and_apply(
                 host_tuning,
                 rebuild_movement_tuning,
                 life_state_tables,
+                mesh_clip_tables,
             );
         // M15 Phase 3 Task 5: reconcile the local predicted pawn against the
         // authoritative record this snapshot delivered — merge the movement subset,
@@ -8393,6 +8398,7 @@ mod tests {
             1,
             None,
             &crate::scripting_systems::hit_zones::HitZoneStore::new(),
+            &Default::default(),
         ));
         let mesh = client_registry
             .get_component::<MeshComponent>(remote.entity_id)

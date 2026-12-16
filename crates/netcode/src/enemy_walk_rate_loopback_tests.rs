@@ -376,6 +376,7 @@ impl EnemyReplicationHarness {
                 snapshot.server_tick,
                 Some(agent_params()),
                 &hit_zones,
+                &Default::default(),
             );
             acks.extend(outcome.ack);
         }

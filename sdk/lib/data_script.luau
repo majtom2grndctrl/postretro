@@ -127,6 +127,8 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 --- Brain-driven characters that are not players. Opaque: no members, no
 --- length; indexing anything but a verb raises.
 export type NpcGroup = {
+  equip: (self: NpcGroup, set: Equipment) -> GroupCommand,
+  wield: (self: NpcGroup, weapon: WeaponEntityDescriptor) -> GroupCommand,
   update: (self: NpcGroup, fields: NpcStateUpdateArgs) -> GroupCommand,
   damage: (self: NpcGroup, amount: number, options: DamageOptions?) -> GroupCommand,
   on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,

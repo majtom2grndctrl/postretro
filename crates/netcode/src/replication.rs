@@ -49,6 +49,8 @@ pub struct ReplicableSet {
     bound_identities: HashMap<EntityId, WirePresentationBinding>,
     last_valid_payloads: RefCell<HashMap<(EntityId, ComponentKind), ComponentPayload>>,
     projectile_presentations: HashMap<EntityId, postretro_net::wire::WireProjectilePresentation>,
+    /// Sorted identity mirrors rebuild only on a canonical revision change.
+    npc_equipment: RefCell<HashMap<EntityId, (u64, Option<postretro_net::wire::WireNpcEquipment>)>>,
 }
 
 impl ReplicableSet {
@@ -66,6 +68,7 @@ impl ReplicableSet {
     /// Stop replicating an entity (e.g. it despawned in game logic). Idempotent.
     pub(crate) fn unregister(&mut self, id: EntityId) {
         self.registered.remove(&id);
+        self.npc_equipment.get_mut().remove(&id);
         self.projectile_presentations.remove(&id);
         self.bound_identities.remove(&id);
         self.last_valid_payloads

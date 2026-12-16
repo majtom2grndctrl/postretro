@@ -77,7 +77,7 @@ mod assist_facts_tests;
 mod assist_retention;
 #[cfg(test)]
 mod assist_retention_tests;
-mod attachments;
+pub(crate) mod attachments;
 mod bindings;
 mod emergence;
 mod enemy_presentation;
@@ -466,6 +466,8 @@ pub struct ClientReplication {
     /// is presentation state only: it detects shared-visible equip changes without
     /// deriving a weapon from owner-private data or mutating gameplay components.
     active_weapon_archetypes: HashMap<NetworkId, Option<String>>,
+    /// Authoritative identities, including explicit absence for legacy NPCs.
+    npc_equipment: HashMap<NetworkId, Option<postretro_net::wire::WireNpcEquipment>>,
     /// Replicated class retained for each remote presentation entity, as the
     /// snapshot tagged it (`descriptor:` / `pawn:` / `projectile:`). Overlay
     /// anchoring uses the local descriptor's authored hitbox when a model socket
@@ -659,6 +661,8 @@ pub(crate) struct RemoteEntityMaterialize {
     /// Distinguishes an attachment update to `None` (base attachments only) from a
     /// normal mesh-materialization request with no weapon state change.
     pub(crate) weapon_attachment_changed: bool,
+    pub(crate) npc_equipment: Option<postretro_net::wire::WireNpcEquipment>,
+    pub(crate) npc_equipment_changed: bool,
 }
 
 /// An applied local-player active-weapon update. The local pawn's body is not a
@@ -839,6 +843,7 @@ impl ClientReplication {
         self.reverse_map.clear();
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
+        self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
         self.pending_repairs.clear();
@@ -903,6 +908,7 @@ impl ClientReplication {
         self.reverse_map.clear();
         self.baselines.clear();
         self.active_weapon_archetypes.clear();
+        self.npc_equipment.clear();
         self.remote_entity_classes.clear();
         self.projectile_presentations.clear();
         self.pending_repairs.clear();
@@ -1206,6 +1212,9 @@ impl ClientReplication {
         resolver: &mut dyn PresentationBindingResolver,
         local_script_time: f64,
     ) -> ApplyOutcome {
+        if !attachments::snapshot_has_valid_npc_equipment_classes(snapshot) {
+            return ApplyOutcome::default();
+        }
         let mut outcome = self.apply_snapshot_records(
             registry,
             snapshot,
@@ -1480,7 +1489,7 @@ impl ClientReplication {
                     last_processed_client_tick,
                     entity_class,
                     active_weapon_archetype,
-                    npc_equipment: _,
+                    npc_equipment,
                     projectile_presentation,
                     presentation_binding,
                     rays_pass,
@@ -1547,6 +1556,12 @@ impl ClientReplication {
                             components,
                             &mut outcome,
                         );
+                        self.maybe_surface_npc_equipment(
+                            NetworkId(*network_id),
+                            entity_class.as_deref(),
+                            npc_equipment.clone(),
+                            &mut outcome,
+                        );
                         self.maybe_arm_local_pawn(
                             registry,
                             NetworkId(*network_id),
@@ -1579,7 +1594,7 @@ impl ClientReplication {
                     last_processed_client_tick,
                     entity_class,
                     active_weapon_archetype,
-                    npc_equipment: _,
+                    npc_equipment,
                     projectile_presentation,
                     presentation_binding,
                     rays_pass,
@@ -1660,6 +1675,12 @@ impl ClientReplication {
                         entity_class.as_deref(),
                         active_weapon_archetype.clone(),
                         components,
+                        &mut outcome,
+                    );
+                    self.maybe_surface_npc_equipment(
+                        nid,
+                        entity_class.as_deref(),
+                        npc_equipment.clone(),
                         &mut outcome,
                     );
                     self.maybe_arm_local_pawn(
@@ -1967,6 +1988,8 @@ impl ClientReplication {
                         initial_animation_state: first_mesh_animation_state(components),
                         active_weapon_archetype: None,
                         weapon_attachment_changed: false,
+                        npc_equipment: None,
+                        npc_equipment_changed: false,
                     });
                 }
                 true
@@ -2257,6 +2280,7 @@ impl ClientReplication {
             .heading_yaws
             .remove(&network_id);
         self.active_weapon_archetypes.remove(&network_id);
+        self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
         if let Some(mover_id) = self.bindings.mover_network_ids.remove(&network_id) {
@@ -2279,6 +2303,7 @@ impl ClientReplication {
                 self.bindings.forget_presentation_identity(network_id);
                 self.remote_presentation_complete.remove(&network_id);
                 self.active_weapon_archetypes.remove(&network_id);
+                self.npc_equipment.remove(&network_id);
             }
         }
         if let Some(previous_network) = self.reverse_map.insert(entity_id, network_id)
@@ -2289,6 +2314,7 @@ impl ClientReplication {
             self.bindings.forget_presentation_identity(previous_network);
             self.remote_presentation_complete.remove(&previous_network);
             self.active_weapon_archetypes.remove(&previous_network);
+            self.npc_equipment.remove(&previous_network);
             self.remote_entity_classes.remove(&previous_network);
             self.drop_projectile_presentation(previous_network);
         }
@@ -2301,6 +2327,7 @@ impl ClientReplication {
         let entity_id = self.map.remove(&network_id)?;
         self.reverse_map.remove(&entity_id);
         self.active_weapon_archetypes.remove(&network_id);
+        self.npc_equipment.remove(&network_id);
         self.remote_entity_classes.remove(&network_id);
         self.drop_projectile_presentation(network_id);
         Some(entity_id)
@@ -7525,6 +7552,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             }],
             "first spawn surfaces one remote-entity materialize request"
         );
@@ -7562,6 +7591,8 @@ mod tests {
                 initial_animation_state: Some("attack".to_string()),
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             }],
             "the spawn request carries the baseline's initial mesh animation state"
         );
@@ -7653,6 +7684,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: Some("reference_pistol".to_string()),
                 weapon_attachment_changed: true,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             }],
             "the initial shared weapon identity rides the descriptor-aware remote outcome"
         );
@@ -7682,6 +7715,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: None,
                 weapon_attachment_changed: true,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             }],
             "a change to None explicitly clears the remote hand attachment"
         );
@@ -8130,6 +8165,8 @@ mod tests {
                 initial_animation_state: Some("attack".to_string()),
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             }],
             "mapped descriptor remotes with incomplete presentation retry materialization"
         );

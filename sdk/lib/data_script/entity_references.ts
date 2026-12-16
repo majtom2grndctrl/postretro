@@ -8,6 +8,7 @@ import { loweredValue } from "../util/expression_refs";
 // them through; an authored string never lands here, so it still rejects.
 const loweredLoadouts = new WeakSet<object>();
 const loweredMountEntries = new WeakSet<object>();
+const loweredWieldActions = new WeakSet<object>();
 
 /** Identity builder for entity type descriptors returned from `ModManifest.entities`. `descriptor` is the full archetype object: optional `canonicalName`, optional `components.inventory.loadout`, and optional component presets. Pure: no engine side effects. */
 /**
@@ -142,21 +143,50 @@ export function lowerDefenseLayerReferences(descriptor: import("postretro").Enti
 }
 
 
-/** Check new own-action weapon references without copying away raw fields. */
+/** Lower only Wield paths, retaining every own raw field before the bridge. */
 export function validateWieldReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
   const seen = new WeakSet<object>();
-  const visit = (value: unknown, path: string, depth: number): void => {
-    if (value === null || typeof value !== "object" || depth >= 64 || seen.has(value)) return;
+  const visit = (value: unknown, path: string, depth: number): unknown => {
+    if (value === null || typeof value !== "object" || depth >= 64 || seen.has(value)) return value;
     seen.add(value);
-    const node = value as Record<string, unknown>;
-    const action = node.action;
-    if (action !== null && typeof action === "object" && Object.prototype.hasOwnProperty.call(action, "wield")) {
-      for (const key of Reflect.ownKeys(action)) {
-        if (key !== "wield" && key !== "at") throw new TypeError(`${path}.action: unknown key ${String(key)}`);
+    const fields = Object.getOwnPropertyDescriptors(value);
+    let changed = false;
+    for (const key of Object.getOwnPropertyNames(value)) {
+      const raw = (value as Record<string, unknown>)[key];
+      let lowered = raw;
+      if (key === "action" && raw !== null && typeof raw === "object"
+          && Object.prototype.hasOwnProperty.call(raw, "wield")) {
+        for (const field of Reflect.ownKeys(raw)) {
+          if (field !== "wield" && field !== "at") throw new TypeError(`${path}.action: unknown key ${String(field)}`);
+        }
+        const action = raw as { wield: unknown; at?: unknown };
+        const name = loweredWieldActions.has(raw)
+          ? action.wield as string
+          : weaponName(action.wield, `${path}.action.wield`);
+        if (action.at !== undefined && action.at !== null && typeof action.at !== "string") {
+          throw new TypeError(`${path}.action.at must be a clip event name string`);
+        }
+        const actionFields = Object.getOwnPropertyDescriptors(raw);
+        actionFields.wield = { value: name, enumerable: true };
+        if (Object.prototype.hasOwnProperty.call(raw, "at")) actionFields.at = { value: action.at, enumerable: true };
+        lowered = Object.defineProperties({}, actionFields);
+        loweredWieldActions.add(lowered as object);
+      } else {
+        lowered = visit(raw, `${path}.${key}`, depth + 1);
       }
-      weaponName((action as { wield: unknown }).wield, `${path}.action.wield`);
+      if (lowered !== raw) {
+        fields[key] = { value: lowered, enumerable: true };
+        changed = true;
+      }
     }
-    for (const key of Object.getOwnPropertyNames(value)) visit(node[key], `${path}.${key}`, depth + 1);
+    return changed ? Object.defineProperties(Array.isArray(value) ? [] : {}, fields) : value;
   };
-  visit(descriptor.components?.behavior, "components.behavior", 0);
+  const components = descriptor.components;
+  if (components === null || components === undefined) return;
+  const behavior = visit(components.behavior, "components.behavior", 0);
+  if (behavior !== components.behavior) {
+    const fields = Object.getOwnPropertyDescriptors(components);
+    fields.behavior = { value: behavior, enumerable: true };
+    (descriptor as { components: unknown }).components = Object.defineProperties({}, fields);
+  }
 }

@@ -1949,3 +1949,7 @@ mod tests {
 #[cfg(test)]
 #[path = "life_state_manifest_tests.rs"]
 mod life_state_manifest_tests;
+
+#[cfg(test)]
+#[path = "equipment_surface_tests.rs"]
+mod equipment_surface_tests;

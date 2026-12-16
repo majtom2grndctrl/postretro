@@ -42,6 +42,8 @@ const CONSEQUENTIAL_PRIMITIVES: &[&str] = &[
     "addSlot",
     "setAnimationState",
     "updateNpcState",
+    "equipNpc",
+    "wieldNpc",
     "spawnFromSpawner",
     "fireTrap",
     "startTrap",

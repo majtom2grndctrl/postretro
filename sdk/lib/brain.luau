@@ -183,18 +183,26 @@ function BrainSdk.attackTurnFree(attack: Attack): RuntimeGuardNode
   return input("@attackTurnFree." .. attackHandleName("attackTurnFree", attack))
 end
 
-local function weaponName(weapon,fact)
-  if type(weapon) ~= "table" or rawget(weapon,"kind") ~= nil or type(rawget(weapon,"components")) ~= "table"
-    or type(rawget(weapon.components,"weapon")) ~= "table" or type(rawget(weapon,"canonicalName")) ~= "string" or weapon.canonicalName == "" then
-    error(fact .. ": pass the weapon's defineEntity value, never a string",3)
+local function weaponName(weapon, fact)
+  if type(weapon) ~= "table" or rawget(weapon, "kind") ~= nil
+    or type(rawget(weapon, "components")) ~= "table"
+    or type(rawget(weapon.components, "weapon")) ~= "table"
+    or type(rawget(weapon, "canonicalName")) ~= "string" or weapon.canonicalName == ""
+  then
+    error(fact .. ": pass the weapon's defineEntity value, never a string", 3)
+  end
+  for key in pairs(weapon.components.weapon) do
+    if type(key) == "number" then error(fact .. ": weapon block must be an object", 3) end
   end
   return weapon.canonicalName
 end
+
 function BrainSdk.carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode
-  return input("@carries." .. weaponName(weapon,"carries"))
+  return input("@carries." .. weaponName(weapon, "carries"))
 end
+
 function BrainSdk.wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode
-  return input("@wields." .. weaponName(weapon,"wields"))
+  return input("@wields." .. weaponName(weapon, "wields"))
 end
 
 return BrainSdk

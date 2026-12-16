@@ -4645,6 +4645,7 @@ impl App {
                         prediction,
                         &net_descriptors,
                         hit_zone_store,
+                        mesh_clip_tables,
                         host_agent_params,
                         &combined_collision,
                         environment_volumes,

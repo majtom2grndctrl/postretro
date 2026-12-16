@@ -376,3 +376,86 @@ fn npc_equipment_queue_group_skips_only_settled_dead_and_warns_only_for_missing_
 
 #[path = "impact_mount_tests.rs"]
 mod impact_mount;
+
+#[test]
+fn npc_equipment_named_group_equip_then_wield_reaches_actual_apply_in_order() {
+    use postretro_entities::{
+        DataRegistry, GroupKind, NamedReaction, PrimitiveDescriptor, ReactionDescriptor, ScriptCtx,
+    };
+    use postretro_scripting_core::reaction_dispatch::fire_named_event_with_sequences;
+    use postretro_scripting_core::reaction_registry::{
+        ReactionPrimitiveRegistry, SystemReactionRegistry,
+    };
+    use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
+    let (registry, descriptors, id) = fixture();
+    let ctx = ScriptCtx::new();
+    *ctx.registry.borrow_mut() = registry;
+    let mut reactions = ReactionPrimitiveRegistry::new();
+    crate::scripting::reactions::registry::register_npc_state_reaction_primitives(&mut reactions);
+    let mut data = DataRegistry::new();
+    data.populate_level(
+        [
+            ("equipNpc", json!({"set":"both"})),
+            ("wieldNpc", json!({"weapon":"plasma"})),
+        ]
+        .into_iter()
+        .map(|(primitive, args)| NamedReaction {
+            name: "rearm".into(),
+            descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
+                primitive: primitive.into(),
+                kind: Some(GroupKind::Npc),
+                tag: None,
+                target: None,
+                on_complete: None,
+                args,
+            }),
+        })
+        .collect(),
+        Vec::new(),
+        &[],
+    );
+    fire_named_event_with_sequences(
+        "rearm",
+        &data,
+        &SequencedPrimitiveRegistry::new(),
+        &reactions,
+        &SystemReactionRegistry::new(),
+        &ctx,
+        None,
+    );
+    let later = spawn(&mut ctx.registry.borrow_mut(), &descriptors, "rifle");
+    assert_eq!(
+        ctx.registry
+            .borrow()
+            .npc_equipment(id)
+            .unwrap()
+            .items()
+            .carried_weapons,
+        ["rifle"]
+    );
+    apply_requests(&mut ctx.registry.borrow_mut(), &descriptors);
+    let registry = ctx.registry.borrow();
+    assert_eq!(
+        registry.npc_equipment(id).unwrap().switch_target(),
+        Some("plasma")
+    );
+    assert_eq!(
+        registry.npc_equipment(id).unwrap().items().worn_gear,
+        ["visor"]
+    );
+    assert_eq!(
+        registry
+            .npc_equipment(later)
+            .unwrap()
+            .items()
+            .carried_weapons,
+        ["rifle"]
+    );
+    assert!(
+        registry
+            .npc_equipment(later)
+            .unwrap()
+            .switch_target()
+            .is_none()
+    );
+}

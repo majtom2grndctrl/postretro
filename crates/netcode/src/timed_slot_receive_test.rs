@@ -92,6 +92,7 @@ impl Receiver {
             &mut self.prediction,
             descriptors,
             &HitZoneStore::default(),
+            &Default::default(),
             None,
             &CollisionWorld::new(),
             &EnvironmentVolumes::default(),

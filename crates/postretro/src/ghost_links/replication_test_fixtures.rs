@@ -1136,6 +1136,7 @@ impl Loopback {
             &mut self.prediction,
             &ctx.data_registry.borrow().entities,
             &self.hit_zones,
+            &Default::default(),
             None,
             &self.client_collision,
             &self.volumes,

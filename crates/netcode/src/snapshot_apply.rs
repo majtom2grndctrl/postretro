@@ -27,6 +27,7 @@ pub(super) fn materialize_snapshot_presentation(
     host_tuning: Option<&postretro_combat_model::TuningPayload>,
     rebuild_movement_tuning: bool,
     life_state_tables: &crate::life_state_tables::LifeStateTables,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
 ) -> bool {
     let mut changed = false;
     // The materialization call-site glue lives in `remote_materialize` (the
@@ -68,6 +69,7 @@ pub(super) fn materialize_snapshot_presentation(
         server_tick,
         agent_params,
         hit_zone_store,
+        mesh_clip_tables,
     );
     changed
 }
@@ -80,6 +82,7 @@ pub(super) fn materialize_remote_entities(
     server_tick: u32,
     agent_params: Option<NavAgentParams>,
     hit_zone_store: &HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
 ) -> bool {
     let mut changed = false;
     for remote in remotes {
@@ -196,15 +199,40 @@ pub(super) fn materialize_remote_entities(
                 state,
             );
         }
-        let attachment_changed = remote.weapon_attachment_changed
-            && weapon_mounts::update_weapon_mount_attachments(
-                registry,
-                remote.entity_id,
-                entity_class,
-                descriptors,
-                remote.active_weapon_archetype.as_deref(),
-                hit_zone_store,
-            );
+        let attachment_changed = if descriptor_entity
+            && descriptor.is_some_and(|descriptor| descriptor.behavior.is_some())
+        {
+            (materialized || remote.npc_equipment_changed)
+                && descriptor.is_some_and(|descriptor| {
+                    let items = remote.npc_equipment.as_ref().map(|equipment| {
+                        postretro_entities::NpcEquipmentItems {
+                            carried_weapons: equipment.carried_weapons.clone(),
+                            wielded_weapon: (!equipment.wielded_weapon.is_empty())
+                                .then(|| equipment.wielded_weapon.clone()),
+                            worn_gear: equipment.worn_gear.clone(),
+                            layer_capacities: Default::default(),
+                        }
+                    });
+                    crate::scripting::builtins::npc_mounts::recompose_attachments_from_items(
+                        registry,
+                        remote.entity_id,
+                        descriptor,
+                        items.as_ref(),
+                        mesh_clip_tables,
+                        hit_zone_store,
+                    )
+                })
+        } else {
+            remote.weapon_attachment_changed
+                && weapon_mounts::update_weapon_mount_attachments(
+                    registry,
+                    remote.entity_id,
+                    entity_class,
+                    descriptors,
+                    remote.active_weapon_archetype.as_deref(),
+                    hit_zone_store,
+                )
+        };
         changed |= materialized || attachment_changed;
     }
     changed
@@ -413,6 +441,7 @@ mod tests {
                 1,
                 None,
                 &store,
+                &Default::default(),
             ));
             snapshot.sequence += 1;
             let retry = replication.apply_snapshot(&mut registry, &snapshot);
@@ -425,6 +454,7 @@ mod tests {
                 1,
                 None,
                 &store,
+                &Default::default(),
             ));
             for kind in [
                 ComponentKind::Light,

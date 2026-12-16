@@ -20,6 +20,28 @@ function identity(value: unknown, kind: string, path: string): string {
 export function gearName(value: unknown, path: string): string { return identity(value, "gear", path); }
 export function equipmentName(value: unknown, path: string): string { return identity(value, "equipment", path); }
 
+// Defense-layer accessors are SDK conveniences, not equipment payload data.
+function lowerLayerOverrides(value: unknown, path: string): unknown {
+  if (!Array.isArray(value)) return value;
+  const fields = Object.getOwnPropertyDescriptors(value);
+  value.forEach((entry: unknown, index: number) => {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return;
+    const override = entry as { layer?: unknown };
+    const layer = override.layer;
+    const name = identity(layer, "defenseLayer", `${path}[${index}].layer`);
+    for (const key of Reflect.ownKeys(layer as object)) {
+      if (key === "kind" || key === "name") continue;
+      const descriptor = Object.getOwnPropertyDescriptor(layer, key);
+      if ((key === "current" || key === "capacity") && !descriptor?.enumerable) continue;
+      throw new TypeError(`${path}[${index}].layer: unknown key ${String(key)}`);
+    }
+    const entryFields = Object.getOwnPropertyDescriptors(entry);
+    entryFields.layer = { value: { kind: "defenseLayer", name }, enumerable: true };
+    fields[String(index)] = { value: Object.defineProperties({}, entryFields), enumerable: true };
+  });
+  return Object.defineProperties([], fields);
+}
+
 export function defineGear(): import("postretro").Gear;
 export function defineGear(name: string): import("postretro").Gear;
 export function defineGear(name?: string): import("postretro").Gear {
@@ -40,6 +62,9 @@ export function defineEquipment(name: string | import("postretro").EquipmentOpti
   // Preserve raw supplied fields, including non-enumerable known keys and bad
   // VM values, for the strict native adapter; no spread or JSON bridge here.
   const fields = Object.getOwnPropertyDescriptors(options);
+  if (Object.prototype.hasOwnProperty.call(options, "layers")) {
+    fields.layers = { value: lowerLayerOverrides(options.layers, `equipment ${name}.layers`), enumerable: true };
+  }
   fields.kind = { value: "equipment", enumerable: true };
   fields.name = { value: name, enumerable: true };
   return Object.freeze(Object.defineProperties({}, fields)) as import("postretro").Equipment;

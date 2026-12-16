@@ -541,6 +541,7 @@ impl Peer {
             snapshot.server_tick,
             None,
             &HitZoneStore::new(),
+            &Default::default(),
         );
     }
 

@@ -182,6 +182,7 @@ impl ReplicatedStateFrame for CrossingFrame {
             &mut receiver.prediction,
             &[],
             &HitZoneStore::default(),
+            &Default::default(),
             None,
             &CollisionWorld::new(),
             &EnvironmentVolumes::default(),

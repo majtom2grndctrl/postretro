@@ -47,6 +47,7 @@ pub fn produce_owned_snapshots_with_host_aim(
     let mut snapshots = Vec::new();
     for id in set.iter() {
         if !registry.exists(id) {
+            set.npc_equipment.borrow_mut().remove(&id);
             // A registered-but-vanished entity: skip. The net tracker sees it absent
             // from this tick and despawns it (the registration cleanup is the game
             // logic's job; the predicate just does not produce a payload).
@@ -113,6 +114,7 @@ pub fn produce_owned_snapshots_with_host_aim(
         // class path. A non-descriptor entity stays `None`.
         let entity_class = descriptor_entity_class(registry, id, &components);
         let active_weapon_archetype = active_weapon_archetype(registry, id, &components);
+        let npc_equipment = capture_npc_equipment(registry, set, id, entity_class.as_deref());
         snapshots.push(EntitySnapshot {
             network_id,
             components,
@@ -120,7 +122,7 @@ pub fn produce_owned_snapshots_with_host_aim(
             last_processed_client_tick,
             entity_class,
             active_weapon_archetype,
-            npc_equipment: None,
+            npc_equipment,
             projectile_presentation: set.projectile_presentations.get(&id).copied(),
             presentation_binding: binding,
             rays_pass: registry.rays_pass(id),
@@ -252,4 +254,43 @@ fn active_weapon_archetype(
         .ok()
         .map(|provenance| provenance.canonical_name.clone())
         .filter(|archetype| !archetype.is_empty())
+}
+
+/// Capture current carried state, never the authored set or its selection provenance.
+fn capture_npc_equipment(
+    registry: &EntityRegistry,
+    set: &ReplicableSet,
+    id: EntityId,
+    class: Option<&str>,
+) -> Option<postretro_net::wire::WireNpcEquipment> {
+    if !class.is_some_and(|class| class.starts_with("descriptor:")) {
+        set.npc_equipment.borrow_mut().remove(&id);
+        return None;
+    }
+    let Some(equipment) = registry.npc_equipment(id) else {
+        set.npc_equipment.borrow_mut().remove(&id);
+        return None;
+    };
+    let mut cache = set.npc_equipment.borrow_mut();
+    if let Some((revision, items)) = cache.get(&id)
+        && *revision == equipment.revision()
+    {
+        return items.clone();
+    }
+    let items = equipment.has_declared_equipment().then(|| {
+        let items = equipment.items();
+        let mut carried_weapons = items.carried_weapons.clone();
+        let mut worn_gear = items.worn_gear.clone();
+        carried_weapons.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+        carried_weapons.dedup();
+        worn_gear.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+        worn_gear.dedup();
+        postretro_net::wire::WireNpcEquipment {
+            wielded_weapon: items.wielded_weapon.clone().unwrap_or_default(),
+            carried_weapons,
+            worn_gear,
+        }
+    });
+    cache.insert(id, (equipment.revision(), items.clone()));
+    items
 }

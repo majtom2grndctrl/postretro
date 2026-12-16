@@ -16,7 +16,7 @@ pub(super) fn register_meshdescriptor(registry: &mut PrimitiveRegistry) {
         .field(
             "mounts?",
             "Vec<MountDescriptor>",
-            "Optional per-weapon table fitted to this model's rig, one entry per weapon: `{ item, attachments }` (props mounted on sockets) or `{ item, muzzleSocket }` (exactly one). A player mounts its active weapon's entry; its sockets replace `attachments` on the same sockets, and return to `attachments` when the weapon leaves. An NPC mounts the entry of every weapon its attacks name, entries winning over `attachments`; two attack weapons may share a socket only with one model, or the load fails. Mounts draw on every peer, composed from the descriptors. On the host an NPC's shots start at the fired weapon's mounted bake `muzzle` socket, or at the entry's `muzzleSocket`, and the gun's near path from that point gates the shot; a player's fire origin ignores mounts, and hit tests ignore them. A weapon built into the body uses `{ item, muzzleSocket }`. Declaring the table makes a missing entry (a loadout weapon, or an attack weapon) warn at load; omit it for a character with no mounted weapon. Each weapon appears at most once. A hot-reload edit applies at the next level load.",
+            "Optional rig-specific weapon/gear table. Base attachments compose with holstered carried weapons, the wielded hand, then worn gear. A player draws only its active hand map and ignores holstered. Each item appears once; a missing listed item warns when a table is declared. Muzzle origin remains weapon-table based even where gear wins a socket. Edits defer to the next level load.",
         )
         .field("shadowBiasScale?", "number", "Per-model skinned pool-shadow receiver-bias multiplier. Defaults to 1.0; must be finite and in 0.0..=4.0. Set 0.0 to disable the receiver offset for this model.")
         .field("shadowOnly?", "bool", "When true, hides this mesh from the main view: it renders only into shadow-depth passes and, at Reflection quality very high and ultra, the water mirror. Optional; defaults to false. For player descriptors this applies only to the owning local view; peer viewers render the avatar forward.")
@@ -39,13 +39,12 @@ pub(super) fn register_meshdescriptor(registry: &mut PrimitiveRegistry) {
 }
 
 pub(super) fn register_mountdescriptor(registry: &mut PrimitiveRegistry) {
-    registry
-        .register_type("MountDescriptor")
-        .doc("One entry of `MeshDescriptor.mounts`: either the props a character mounts for one weapon, each baked for this character's rig (`postretro solve-weapon-mount`), or the body socket a built-in weapon's NPC shots leave from. Unknown keys are rejected.")
-        .field("item", "WeaponEntityDescriptor", "The weapon this entry mounts for: the value `defineEntity` returned for a descriptor declaring a weapon block, as in `components.inventory.loadout`. The SDK lowers it to the weapon's canonical name.")
-        .field("attachments?", "MeshAttachments", "Socket-name → content-relative prop-model map, mounted while a player wields this weapon, or always on an NPC whose attacks name it. Must be non-empty; each model path uses forward slashes and stays inside the content root. Exactly one of `attachments` and `muzzleSocket` is required; naming both or neither rejects load.")
-        .field("muzzleSocket?", "String", "A socket on the character's own body model that this weapon's shots leave from, for a weapon built into the body. The entry mounts nothing. Must be a non-empty socket name. Exactly one of `attachments` and `muzzleSocket` is required; naming both or neither rejects load.")
-        .finish();
+    registry.register_type("MountDescriptor")
+        .doc("One rig-specific weapon or gear mount. Each supplied attachments/holstered map is nonempty and contains portable content-relative model paths. NPCs draw the wielded hand, carried holsters, then worn gear (gear wins). Players draw active attachments only and ignore holstered. A built-in muzzleSocket excludes both maps. Gear requires attachments; its holstered map warns and is ignored. Shot origin reads the weapon table even if gear hides the gun. Unknown keys reject.")
+        .alias(
+            "{ item: WeaponEntityDescriptor | Gear } & ({ attachments: Record<string, string>; holstered?: Record<string, string>; muzzleSocket?: never } | { holstered: Record<string, string>; attachments?: Record<string, string>; muzzleSocket?: never } | { muzzleSocket: string; attachments?: never; holstered?: never })",
+            "{ item: WeaponEntityDescriptor | Gear } & ({ attachments: { [string]: string }, holstered: { [string]: string }?, muzzleSocket: nil? } | { holstered: { [string]: string }, attachments: { [string]: string }?, muzzleSocket: nil? } | { muzzleSocket: string, attachments: nil?, holstered: nil? })",
+        ).finish();
 }
 
 pub(super) fn register_locomotiondescriptor(registry: &mut PrimitiveRegistry) {

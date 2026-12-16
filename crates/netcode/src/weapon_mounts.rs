@@ -288,3 +288,7 @@ mod reload_tests;
 #[cfg(test)]
 #[path = "weapon_mounts_fire_tests.rs"]
 mod fire_tests;
+
+#[cfg(test)]
+#[path = "npc_equipment_tests.rs"]
+mod npc_equipment_tests;

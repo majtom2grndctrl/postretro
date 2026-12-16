@@ -262,6 +262,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",
+    "defineGear",
+    "defineEquipment",
     "defineDamageType",
     "defineStatus",
     "defineAttackToken",
@@ -388,6 +390,8 @@ const BRAIN_LUAU_FIELDS: &[&str] = &[
     "state",
     "attackTurnHeld",
     "attackTurnFree",
+    "carries",
+    "wields",
 ];
 
 /// Audio SDK fields exported through `require("postretro/audio")`.
@@ -504,6 +508,8 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",
+    "defineGear",
+    "defineEquipment",
     "defineDamageType",
     "defineStatus",
     "defineAttackToken",
@@ -526,6 +532,8 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "state",
     "attackTurnHeld",
     "attackTurnFree",
+    "carries",
+    "wields",
     "emitter",
     "smokeEmitter",
     "sparkEmitter",

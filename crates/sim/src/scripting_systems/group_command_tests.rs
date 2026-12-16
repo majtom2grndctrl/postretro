@@ -987,3 +987,103 @@ fn member_and_group_steps_run_in_authored_order_and_an_exit_cancel_runs_neither(
         fx.log()
     );
 }
+
+#[test]
+fn npc_equipment_named_and_wait_steps_capture_live_subjects_in_issue_order() {
+    use postretro_entities::NpcEquipmentRequestKind;
+    let mut fx = Fixture::new();
+    let first = fx.spawn_npc(&["squad"]);
+    let prop = fx.spawn_with_health(&["squad"]);
+    fx.install(vec![
+        group_primitive(
+            "equip",
+            GroupKind::Npc,
+            Some("squad"),
+            "equipNpc",
+            serde_json::json!({"set":"kit"}),
+        ),
+        NamedReaction {
+            name: "later".into(),
+            descriptor: ReactionDescriptor::Sequence(vec![
+                wait_step(true),
+                group_step(
+                    GroupKind::Npc,
+                    Some("squad"),
+                    "wieldNpc",
+                    serde_json::json!({"weapon":"rifle"}),
+                ),
+            ]),
+        },
+    ]);
+    fx.fire("equip");
+    fx.fire("later");
+    let later = fx.spawn_npc(&["squad"]);
+    let mut queued = fx.ctx.registry.borrow_mut().take_npc_equipment_requests();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].subjects, [first]);
+    assert_eq!(
+        queued[0].kind,
+        NpcEquipmentRequestKind::Equip { set: "kit".into() }
+    );
+    assert!(!queued[0].subjects.contains(&prop));
+    queued.clear();
+    fx.ctx
+        .registry
+        .borrow_mut()
+        .restore_npc_equipment_requests(queued);
+    fx.land();
+    let queued = fx.ctx.registry.borrow_mut().take_npc_equipment_requests();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].subjects, [first, later]);
+    assert_eq!(
+        queued[0].kind,
+        NpcEquipmentRequestKind::Wield {
+            weapon: "rifle".into()
+        }
+    );
+}
+
+#[test]
+fn npc_equipment_group_and_raw_tag_steps_are_host_only() {
+    let mut fx = Fixture::new();
+    fx.spawn_npc(&["squad"]);
+    fx.install(vec![
+        group_primitive(
+            "equip",
+            GroupKind::Npc,
+            Some("squad"),
+            "equipNpc",
+            serde_json::json!({"set":"kit"}),
+        ),
+        raw_tag_primitive(
+            "wield",
+            "squad",
+            "wieldNpc",
+            serde_json::json!({"weapon":"rifle"}),
+        ),
+        NamedReaction {
+            name: "later".into(),
+            descriptor: ReactionDescriptor::Sequence(vec![
+                wait_step(true),
+                group_step(
+                    GroupKind::Npc,
+                    Some("squad"),
+                    "wieldNpc",
+                    serde_json::json!({"weapon":"rifle"}),
+                ),
+            ]),
+        },
+    ]);
+    fx.set_client();
+    for name in ["equip", "wield", "later"] {
+        fx.fire(name);
+    }
+    fx.land();
+    assert!(
+        fx.ctx
+            .registry
+            .borrow_mut()
+            .take_npc_equipment_requests()
+            .is_empty()
+    );
+}

@@ -1425,6 +1425,38 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn npc_equipment_sdk_binding_sugar_names_direct_sets_and_gear_only() {
+        let dir = unique_tempdir("equipment-binding-sugar");
+        let entry = dir.join("entry.ts");
+        fs::write(
+            &entry,
+            r#"
+          export const visor = defineGear();
+          export const empty = defineEquipment();
+          const kit = defineEquipment({ weapons: [] });
+          const explicit = defineEquipment("named", {});
+          const namedGear = defineGear("namedVisor");
+          const held = {}; const unsugared = defineEquipment(held);
+          const nested = { kit: defineEquipment({}) };
+        "#,
+        )
+        .unwrap();
+        let js = bundle_entry(&fs::canonicalize(&entry).unwrap()).unwrap();
+        for (call, name) in [
+            ("defineGear", "visor"),
+            ("defineGear", "namedVisor"),
+            ("defineEquipment", "empty"),
+            ("defineEquipment", "kit"),
+            ("defineEquipment", "named"),
+        ] {
+            assert!(js.contains(&format!("{call}(\"{name}\"")), "{js}");
+        }
+        assert!(!js.contains("defineEquipment(\"unsugared\""), "{js}");
+        assert!(!js.contains("defineEquipment(\"nested\""), "{js}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
     // `defineAttackToken` names a token by its binding when called with no
     // argument or an object-literal budget; a string first argument is the
     // explicit form and a held budget object stays unnamed.

@@ -109,6 +109,10 @@ pub(crate) enum BoundTriggerCommand {
         target: BoundTarget,
         aggro: Option<bool>,
     },
+    NpcEquipment {
+        target: BoundTarget,
+        request: postretro_entities::NpcEquipmentRequestKind,
+    },
     Spawn {
         target: BoundTarget,
     },
@@ -206,6 +210,7 @@ pub(crate) enum BoundTriggerCommandKind {
     AddOwnerSlot,
     AnimationState,
     UpdateNpcState,
+    NpcEquipment,
     Spawn,
     Trap,
     AttackPool,
@@ -271,6 +276,9 @@ impl BoundTriggerCommand {
         spawn_context: &SpawnContext,
         fire_context: &TriggerFireContext,
     ) {
+        if matches!(self, Self::NpcEquipment { .. }) && !group_commands_apply_here(script_ctx) {
+            return;
+        }
         if let Some(group) = self.group_target()
             && !group_commands_apply_here(script_ctx)
         {
@@ -534,6 +542,14 @@ impl BoundTriggerCommand {
             Self::UpdateNpcState { target, aggro } => {
                 npc_commands::apply_npc_state(registry, target, *aggro);
             }
+            Self::NpcEquipment { target, request } => {
+                let targets = target.resolve(registry, fire_context);
+                crate::scripting::reactions::npc_equipment::queue_request(
+                    registry,
+                    targets.as_slice(),
+                    request.clone(),
+                );
+            }
             Self::Spawn { target } => match target {
                 BoundTarget::Tag(tag) => spawn_from_spawner_tag(registry, tag, spawn_context),
                 // A spawner member step: this spawner only, generation-checked
@@ -607,6 +623,7 @@ impl BoundTriggerCommand {
             | Self::AddOwnerSlot { target, .. }
             | Self::AnimationState { target, .. }
             | Self::UpdateNpcState { target, .. }
+            | Self::NpcEquipment { target, .. }
             | Self::Spawn { target }
             | Self::Trap { target, .. }
             | Self::AttackPool { target, .. } => target,
@@ -639,6 +656,7 @@ impl BoundTriggerCommand {
             Self::AddOwnerSlot { .. } => BoundTriggerCommandKind::AddOwnerSlot,
             Self::AnimationState { .. } => BoundTriggerCommandKind::AnimationState,
             Self::UpdateNpcState { .. } => BoundTriggerCommandKind::UpdateNpcState,
+            Self::NpcEquipment { .. } => BoundTriggerCommandKind::NpcEquipment,
             Self::Spawn { .. } => BoundTriggerCommandKind::Spawn,
             Self::Trap { .. } => BoundTriggerCommandKind::Trap,
             Self::AttackPool { .. } => BoundTriggerCommandKind::AttackPool,

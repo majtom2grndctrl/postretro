@@ -2006,3 +2006,97 @@ fn trigger_bound_ghost_link_steps_validate_at_bind_and_queue_for_the_next_tick()
             .armed
     );
 }
+
+#[test]
+fn npc_equipment_bindings_reject_bad_args_and_capture_at_execution_without_item_writes() {
+    use postretro_entities::NpcEquipmentRequestKind;
+    let slots = SlotTable::new();
+    for (primitive, args) in [
+        ("equipNpc", serde_json::json!({"set":"kit"})),
+        ("wieldNpc", serde_json::json!({"weapon":"rifle"})),
+    ] {
+        assert!(bind_command(primitive, None, &args, &slots, None).is_none());
+        assert!(
+            bind_command(
+                primitive,
+                Some(BoundTarget::Activators),
+                &args,
+                &slots,
+                None
+            )
+            .is_none()
+        );
+        let mut unknown = args.clone();
+        unknown["typo"] = serde_json::json!(true);
+        assert!(
+            bind_command(
+                primitive,
+                Some(BoundTarget::Tag("squad".into())),
+                &unknown,
+                &slots,
+                None
+            )
+            .is_none()
+        );
+    }
+    let equip = bind_command(
+        "equipNpc",
+        Some(BoundTarget::Tag("squad".into())),
+        &serde_json::json!({"set":"kit"}),
+        &slots,
+        None,
+    )
+    .unwrap();
+    let wield = bind_command(
+        "wieldNpc",
+        Some(BoundTarget::Tag("squad".into())),
+        &serde_json::json!({"weapon":"rifle"}),
+        &slots,
+        None,
+    )
+    .unwrap();
+    let mut registry = EntityRegistry::new();
+    let first = spawn_brain(&mut registry, "squad");
+    equip.execute(
+        &mut registry,
+        &mut SlotTable::new(),
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    );
+    let later = spawn_brain(&mut registry, "squad");
+    wield.execute(
+        &mut registry,
+        &mut SlotTable::new(),
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    );
+    let queued = registry.take_npc_equipment_requests();
+    assert_eq!(queued.len(), 2);
+    assert_eq!(queued[0].subjects, [first]);
+    assert_eq!(queued[1].subjects, [first, later]);
+    assert_eq!(
+        queued[0].kind,
+        NpcEquipmentRequestKind::Equip { set: "kit".into() }
+    );
+    assert_eq!(
+        queued[1].kind,
+        NpcEquipmentRequestKind::Wield {
+            weapon: "rifle".into()
+        }
+    );
+    assert!(registry.npc_equipment(first).is_none());
+    let ctx = ScriptCtx::new();
+    ctx.owner_slot_writes_enabled.set(false);
+    let mut scope = DispatchScope::script(ctx.clone(), TRIGGER_EVENT_INPUTS);
+    equip.execute_with_script_ctx(
+        &mut registry,
+        &ctx,
+        &mut scope,
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    );
+    assert!(registry.take_npc_equipment_requests().is_empty());
+}

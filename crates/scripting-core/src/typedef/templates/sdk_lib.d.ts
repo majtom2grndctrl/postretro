@@ -762,6 +762,10 @@
   export type NpcStateUpdateArgs = { aggro?: boolean };
   /** Brain-driven characters that are not players, whatever their faction sentiment. Opaque: no members, no length. Commands run on the host and in single player only. */
   export interface NpcGroup {
+    /** Queue a declared set for the next authoritative tick. */
+    equip(set: Equipment): GroupCommand;
+    /** Queue an explicit carried-weapon switch. */
+    wield(weapon: WeaponEntityDescriptor): GroupCommand;
     /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
     on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
     /** Apply a typed partial to each NPC's state. */
@@ -1675,3 +1679,26 @@
   /** A UI navigation intent wire name. Template-literal type over the closed
    * `NavIntentName` set, so only `"nav.up"` … `"nav.tabPrev"` type-check. */
   export type NavIntent = `nav.${NavIntentName}`;
+
+  /** Rig-independent worn prop identity; each rig supplies its own mount. */
+  export type Gear = { readonly kind: "gear"; readonly name: string };
+  /** A capacity selection for a literal layer already declared by the archetype. */
+  export type EquipmentLayerOverride = { readonly layer: DefenseLayer; readonly capacity: number };
+  export type EquipmentOptions = {
+    readonly weapons?: readonly WeaponEntityDescriptor[];
+    readonly wield?: WeaponEntityDescriptor;
+    readonly gear?: readonly Gear[];
+    readonly layers?: readonly EquipmentLayerOverride[];
+  };
+  /** Inlined authoring bundle, never retained as per-instance runtime state. */
+  export type Equipment = { readonly kind: "equipment"; readonly name: string } & EquipmentOptions;
+  export type EquipmentEntry = { readonly set: Equipment; readonly weight?: number };
+  /** Direct TypeScript bindings derive names; explicit names work in both VMs. */
+  export function defineGear(): Gear;
+  export function defineGear(name: string): Gear;
+  export function defineEquipment(options?: EquipmentOptions): Equipment;
+  export function defineEquipment(name: string, options?: EquipmentOptions): Equipment;
+  /** Current carried identity, wielded or holstered. */
+  export function carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode;
+  /** Fully raised hand identity, or a carried built-in. */
+  export function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode;

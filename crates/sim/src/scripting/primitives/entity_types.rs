@@ -32,6 +32,7 @@ pub(super) fn register_entitytypecomponents(registry: &mut PrimitiveRegistry) {
         .field("health?", "Option<HealthDescriptor>", "Hit points plus an optional hitscan hitbox. A descriptor carrying this is directly map-placeable by canonicalName.")
         .field("faction?", "Option<String>", "Optional named faction declared in `ModManifest.factions`. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state.")
         .field("tolerance?", "Option<f32>", "Optional finite retaliation tolerance for this brain-bearing archetype. Candidate guards read only the resolved `candidate.tolerance` relationship fact, never engine-owned state storage.")
+        .field("equipment?", "Vec<EquipmentEntry>", "Named equipment choices for brain-bearing NPCs. Weights default to one, zero is explicit-only, and a missing placement key draws once from the behavior seed. Without behavior this block warns and drops. Sets need no separate mod registration.")
         .field("behavior?", "Option<BehaviorGraphDescriptor>", "Authored hierarchical enemy behavior statechart: recursive envelopes hold named activities and source-keyed guarded rows; composites own orthogonal layers. It materializes a brain plus a navigation agent at spawn.")
         .finish();
 }

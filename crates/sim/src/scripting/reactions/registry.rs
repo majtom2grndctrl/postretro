@@ -11,6 +11,7 @@ pub fn register_emitter_reaction_primitives(registry: &mut ReactionPrimitiveRegi
 
 pub fn register_npc_state_reaction_primitives(registry: &mut ReactionPrimitiveRegistry) {
     crate::scripting::reactions::npc_state::register_npc_state_reaction_primitives(registry);
+    crate::scripting::reactions::npc_equipment::register_npc_equipment_reactions(registry);
 }
 
 pub fn register_grant_reactions(registry: &mut ReactionPrimitiveRegistry) {

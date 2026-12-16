@@ -1154,6 +1154,8 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 --- sentiment. Opaque: no members, no length; `#group`, `group[1]` and any
 --- name but a verb raise. Commands run on the host and in single player only.
 export type NpcGroup = {
+  equip: (self: NpcGroup, set: Equipment) -> GroupCommand,
+  wield: (self: NpcGroup, weapon: WeaponEntityDescriptor) -> GroupCommand,
   --- Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`.
   on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,
   --- Apply a typed partial to each NPC's state.
@@ -2465,3 +2467,18 @@ declare function attackTurnFree(attack: Attack): RuntimeGuardNode
 -- so this is a flat string union over the same closed set.
 -- See: context/research/ui-layer.md §16.
 export type NavIntent = "nav.up" | "nav.down" | "nav.left" | "nav.right" | "nav.next" | "nav.prev" | "nav.confirm" | "nav.cancel" | "nav.menu" | "nav.options" | "nav.tabNext" | "nav.tabPrev"
+
+--- Rig-independent worn prop identity; each rig supplies its own mount.
+export type Gear = { kind: "gear", name: string }
+export type EquipmentLayerOverride = { layer: DefenseLayer, capacity: number }
+export type EquipmentOptions = {
+  weapons: {WeaponEntityDescriptor}?, wield: WeaponEntityDescriptor?,
+  gear: {Gear}?, layers: {EquipmentLayerOverride}?,
+}
+export type Equipment = { kind: "equipment", name: string } & EquipmentOptions
+export type EquipmentEntry = { set: Equipment, weight: number? }
+--- Luau passes binding identities explicitly, as for defineDefenseLayer.
+declare function defineGear(name: string): Gear
+declare function defineEquipment(name: string, options: EquipmentOptions?): Equipment
+declare function carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode
+declare function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode

@@ -20,6 +20,8 @@ struct Spec {
     rifle_only: bool,
     pistol_registered: bool,
     pistol_visual: bool,
+    armor: bool,
+    armor_expression: bool,
 }
 impl Default for Spec {
     fn default() -> Self {
@@ -29,6 +31,8 @@ impl Default for Spec {
             rifle_only: false,
             pistol_registered: true,
             pistol_visual: true,
+            armor: false,
+            armor_expression: false,
         }
     }
 }
@@ -59,10 +63,27 @@ impl TempRoot {
         } else {
             ""
         };
-        let kit = if spec.rifle_only {
-            "{weapons:[rifle]}"
+        let mut kit = if spec.rifle_only {
+            "{weapons:[rifle]}".to_string()
         } else {
-            "{weapons:[rifle,pistol],wield:pistol,gear:[visor]}"
+            "{weapons:[rifle,pistol],wield:pistol,gear:[visor]}".to_string()
+        };
+        if spec.armor && !spec.armor_expression {
+            kit.pop();
+            kit.push_str(",layers:[{layer:armor,capacity:100}]}");
+        }
+        let health = if spec.armor {
+            let capacity = if spec.armor_expression {
+                "read(tune.cap)"
+            } else {
+                "20"
+            };
+            let rate = if spec.armor_expression { 60 } else { 0 };
+            format!(
+                "{{max:100,layers:[{{layer:armor,capacity:{capacity},rechargeDelayMs:0,rechargeRate:{rate}}}]}}"
+            )
+        } else {
+            "{max:100}".into()
         };
         let pistol_registration = if spec.pistol_registered {
             "pistol,"
@@ -71,13 +92,15 @@ impl TempRoot {
         };
         let source = format!(
             r#"
+            const armor=defineDefenseLayer('armor');
+            const tune=defineStore('tune',{{cap:{{type:'number',default:5}}}});
             const rifle=defineEntity({{canonicalName:'rifle',components:{{weapon:{rifle_weapon}}}}});
             const pistol=defineEntity({{canonicalName:'pistol',components:{{weapon:{pistol_weapon}}}}});
             const visor=defineGear('visor');
             const kit=defineEquipment('kit',{kit});
             const shot=defineAttack('shot',{{weapon:{attack}}});
             const grunt=defineEntity({{canonicalName:'grunt',components:{{
-                health:{{max:100}}, {equipment}
+                health:{health}, {equipment}
                 mesh:{{model:'{EXO_RIG}',animations:{{idle:{{clip:'idle',loop:true}}}},defaultState:'idle',mounts:[
                     {{item:rifle,attachments:{{hand_r:'{RIFLE_EXO}'}},holstered:{{back:'{SLING}'}}}},
                     {{item:pistol,attachments:{{hand_r:'{PISTOL_EXO}'}}}},
@@ -87,7 +110,7 @@ impl TempRoot {
                     idle:{{animation:'idle',motion:'hold'}},shoot:{{animation:'idle',motion:'hold',action:{{attack:shot}}}}
                 }},transitions:{{idle:[{{to:'shoot'}}]}}}}
             }}}});
-            globalThis.__postretroModManifest=defineMod({{name:'Equipment reload',id:'equipment_reload',version:'1',entities:[rifle,{pistol_registration}grunt]}});
+            globalThis.__postretroModManifest=defineMod({{name:'Equipment reload',id:'equipment_reload',version:'1',defenseLayers:[armor],stores:[tune],entities:[rifle,{pistol_registration}grunt]}});
         "#,
             attack = spec.attack
         );
@@ -198,6 +221,7 @@ impl ReloadSession {
         );
         assert!(self.ctx.data_registry.borrow().entity_types_generation() > before);
         self.sim.net.descriptors = self.ctx.data_registry.borrow().entities.clone();
+        postretro_sim::sim::defense_parameters::DefenseParameters::install(&self.ctx);
         self.sim.net.host = std::mem::take(&mut *self.ctx.registry.borrow_mut());
         self.bind();
     }
@@ -408,4 +432,87 @@ fn npc_equipment_staged_removed_visual_and_nonvisual_weapons_keep_current_names_
             pairs(&[("back", SLING), ("hand_r", PISTOL_EXO), ("head", BACKPACK)])
         );
     }
+}
+
+// A set edit does not remove a worn override when the new base becomes an expression.
+#[test]
+fn npc_equipment_staged_worn_capacity_survives_expression_base_reload_and_tick() {
+    use postretro_entities::components::defense_layers::DefenseLayersComponent;
+    let mut s = ReloadSession::new(Spec {
+        armor: true,
+        ..Default::default()
+    });
+    let id = s.spawn(Some("kit"));
+    let mut layers = s
+        .sim
+        .net
+        .host
+        .get_component::<DefenseLayersComponent>(id)
+        .unwrap()
+        .clone();
+    assert!((layers.layers[0].capacity - 100.0).abs() < 1e-4);
+    layers.layers[0].value = 60.0;
+    s.sim.net.host.set_component(id, layers).unwrap();
+    s.reload(Spec {
+        armor: true,
+        armor_expression: true,
+        ..Default::default()
+    });
+    let source = s.sim.net.host.defense_parameters().unwrap().clone();
+    let mut layers = s
+        .sim
+        .net
+        .host
+        .get_component::<DefenseLayersComponent>(id)
+        .unwrap()
+        .clone();
+    assert!((layers.layers[0].capacity - 100.0).abs() < 1e-4);
+    assert!((layers.layers[0].value - 60.0).abs() < 1e-4);
+    source.evaluate_capacity(&s.sim.net.host, id, &mut layers, 0);
+    assert!((layers.layers[0].capacity - 100.0).abs() < 1e-4);
+    s.sim.step(false, false, None);
+    let layers = s
+        .sim
+        .net
+        .host
+        .get_component::<DefenseLayersComponent>(id)
+        .unwrap();
+    assert!((layers.layers[0].capacity - 100.0).abs() < 1e-4);
+    assert!(
+        (layers.layers[0].value - 61.0).abs() < 1e-4,
+        "new base recharge applies to worn layers"
+    );
+    let next = s.spawn(Some("kit"));
+    let layers = s
+        .sim
+        .net
+        .host
+        .get_component::<DefenseLayersComponent>(next)
+        .unwrap();
+    assert!((layers.layers[0].capacity - 5.0).abs() < 1e-4);
+}
+
+#[test]
+fn npc_equipment_staged_prequeued_equip_removed_set_warns_and_keeps_post_reload_items() {
+    let mut s = ReloadSession::new(Spec::default());
+    let id = s.spawn(Some("kit"));
+    s.equip(id);
+    s.reload(Spec {
+        equipment: false,
+        ..Default::default()
+    });
+    let before = s.sim.net.host.npc_equipment(id).unwrap().items().clone();
+    assert_eq!(before.carried_weapons, ["rifle"]);
+    assert!(before.worn_gear.is_empty());
+    let capture = postretro_test_log_capture::LogCapture::start();
+    s.sim.step(false, false, None);
+    capture.assert_logged_once(
+        log::Level::Warn,
+        "does not declare equipment set `kit`; skipping",
+    );
+    assert_eq!(s.sim.net.host.npc_equipment(id).unwrap().items(), &before);
+    assert!(!s.sim.net.host.npc_equipment(id).unwrap().switching());
+    let raw = s.receive();
+    assert_eq!(s.metadata(id, &raw), None);
+    assert_eq!(s.sim.net.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));
 }

@@ -388,12 +388,18 @@ impl DefenseParameters {
             else {
                 continue;
             };
-            self.evaluate_into(
-                &bound_layer.capacity,
-                LAYER_CAPACITY_RANGE,
-                &mut layer.capacity,
-                shared_tick,
-            );
+            // Set edits do not unequip a live instance. Its worn literal
+            // override also survives a newly expression-authored base.
+            if registry.npc_equipment(entity).is_none_or(|equipment| {
+                !equipment.items().layer_capacities.contains_key(&layer.name)
+            }) {
+                self.evaluate_into(
+                    &bound_layer.capacity,
+                    LAYER_CAPACITY_RANGE,
+                    &mut layer.capacity,
+                    shared_tick,
+                );
+            }
             self.evaluate_into(
                 &bound_layer.delay,
                 LAYER_DELAY_MS_RANGE,
@@ -458,7 +464,11 @@ impl DefenseParameterSource for DefenseParameters {
         let Some(bound_layer) = bound.layers.iter().find(|bound| bound.name == layer.name) else {
             return;
         };
-        if matches!(bound_layer.capacity, BoundValue::Literal) {
+        if matches!(bound_layer.capacity, BoundValue::Literal)
+            || registry.npc_equipment(entity).is_some_and(|equipment| {
+                equipment.items().layer_capacities.contains_key(&layer.name)
+            })
+        {
             return;
         }
         self.scope.seed(registry, entity);

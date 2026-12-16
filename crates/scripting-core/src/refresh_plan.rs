@@ -2215,29 +2215,31 @@ mod tests {
 
     #[test]
     fn npc_equipment_reload_keeps_worn_override_before_clamp_and_ignores_set_edits() {
-        let (mut registry, old, id) = npc_reload_fixture(true);
-        let before = registry.npc_equipment(id).unwrap().clone();
-        let mut new = old.clone();
-        new.equipment.as_mut().unwrap()[0].set.layers[0].capacity = 80.0;
-        new.equipment.as_mut().unwrap()[0].set.gear.clear();
-        new.health.as_mut().unwrap().layers[0].capacity =
-            postretro_foundation::NumberOrIr::Literal(5.0);
-        let plan = plan_descriptor_refresh(&[old], &[new], &registry);
-        assert_eq!(
-            registry.npc_equipment(id).unwrap(),
-            &before,
-            "planning is read-only"
-        );
-        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
-        assert_eq!(registry.npc_equipment(id).unwrap(), &before);
-        let layers = registry
-            .get_component::<DefenseLayersComponent>(id)
-            .unwrap();
-        assert_eq!(
-            (layers.layers[0].capacity, layers.layers[0].value),
-            (40.0, 30.0)
-        );
-        assert_eq!(layers.last_hit_tick, Some(7));
+        for base_capacity in [0.0, 5.0] {
+            let (mut registry, old, id) = npc_reload_fixture(true);
+            let before = registry.npc_equipment(id).unwrap().clone();
+            let mut new = old.clone();
+            new.equipment.as_mut().unwrap()[0].set.layers[0].capacity = 80.0;
+            new.equipment.as_mut().unwrap()[0].set.gear.clear();
+            new.health.as_mut().unwrap().layers[0].capacity =
+                postretro_foundation::NumberOrIr::Literal(base_capacity);
+            let plan = plan_descriptor_refresh(&[old], &[new], &registry);
+            assert_eq!(
+                registry.npc_equipment(id).unwrap(),
+                &before,
+                "planning is read-only"
+            );
+            apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+            assert_eq!(registry.npc_equipment(id).unwrap(), &before);
+            let layers = registry
+                .get_component::<DefenseLayersComponent>(id)
+                .unwrap();
+            assert_eq!(
+                (layers.layers[0].capacity, layers.layers[0].value),
+                (40.0, 30.0)
+            );
+            assert_eq!(layers.last_hit_tick, Some(7));
+        }
     }
 
     #[test]

@@ -4,6 +4,11 @@ use super::*;
 use std::sync::Arc;
 
 fn tick_reload(scene: &mut Scene, generation: u64) -> AiTickResult {
+    tick_reload_run(scene, generation, None)
+}
+
+fn tick_reload_run(scene: &mut Scene, generation: u64, run: Option<AiRun>) -> AiTickResult {
+    let schedule = |_| run.expect("scheduled run");
     run_ai_tick_with_navigation_and_impact(
         &mut scene.reg,
         &mut scene.runtime,
@@ -17,7 +22,11 @@ fn tick_reload(scene: &mut Scene, generation: u64) -> AiTickResult {
             factions: &FactionRegistry::default(),
             faction_sentiment: &RefCell::new(FactionSentimentState::default()),
             clips: Some(&scene.clips),
-            schedule: Default::default(),
+            schedule: if run.is_some() {
+                AiSchedule::scheduled(&schedule)
+            } else {
+                Default::default()
+            },
             cpu: None,
         },
         |_| {},
@@ -159,6 +168,22 @@ fn npc_equipment_reload_live_alias_repoints_weapon_and_mode_without_reseating_na
             .any(|shot| shot.descriptor_class.contains(FIRST));
     }
     assert!(original_shot);
+    assert_eq!(scene.brain(enemy).activity_attack_count(0), Some(1));
+    // A legitimate new entry, before the edit, reopens the one-strike latch.
+    // Keep the target on the same bearing, beyond FIRST's range but inside
+    // NEXT/long's range, so the pre-edit control cannot spend this entry.
+    let origin = scene
+        .reg
+        .get_component::<Transform>(enemy)
+        .unwrap()
+        .position;
+    let mut target = *scene.reg.get_component::<Transform>(scene.pawn).unwrap();
+    target.position = origin + (target.position - origin).normalize() * 30.0;
+    scene.reg.set_component(scene.pawn, target).unwrap();
+    scene.enter(enemy, "shoot");
+    assert_eq!(scene.brain(enemy).activity_attack_count(0), Some(0));
+    assert!(tick_reload(&mut scene, 0).projectile_spawns.is_empty());
+    assert_eq!(scene.brain(enemy).activity_attack_count(0), Some(0));
     assert!(scene.brain(enemy).attack_turns.holds_any());
     let live = scene
         .descriptors
@@ -279,5 +304,179 @@ fn npc_equipment_reload_captured_raise_and_recovery_survive_new_future_durations
         phase(&scene, enemy),
         Some(NpcEquipmentSwitchPhase::Lowering),
         "future lower uses the new 1000ms duration"
+    );
+}
+
+#[test]
+fn npc_equipment_reload_captured_lower_survives_but_next_raise_uses_new_duration() {
+    let graph = switch_graph(None, false);
+    let (mut scene, enemy) = switch_scene(&graph, &[], 50, 50, false);
+    tick_reload(&mut scene, 0);
+    assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
+    tick_reload(&mut scene, 0);
+    assert_eq!(
+        phase(&scene, enemy),
+        Some(NpcEquipmentSwitchPhase::Lowering)
+    );
+    for descriptor in &mut scene.descriptors {
+        if let Some(weapon) = descriptor.weapon.as_mut() {
+            weapon.lower_ms = 1000;
+            weapon.raise_ms = 1000;
+        }
+    }
+    tick_reload(&mut scene, 1);
+    assert_eq!(hand(&scene, enemy), FIRST);
+    assert_eq!(
+        phase(&scene, enemy),
+        Some(NpcEquipmentSwitchPhase::Lowering)
+    );
+    tick_reload(&mut scene, 1);
+    assert_eq!(
+        hand(&scene, enemy),
+        NEXT,
+        "captured 50ms lower still ends on its third tick"
+    );
+    assert_eq!(phase(&scene, enemy), Some(NpcEquipmentSwitchPhase::Raising));
+    assert_eq!(
+        scene
+            .runtime
+            .weapons
+            .weapon(enemy, NEXT)
+            .unwrap()
+            .state_remaining_ms,
+        1000,
+        "the raise starts after reload and captures the new duration"
+    );
+    for _ in 0..3 {
+        tick_reload(&mut scene, 1);
+    }
+    assert_eq!(
+        phase(&scene, enemy),
+        Some(NpcEquipmentSwitchPhase::Raising),
+        "the new raise cannot finish in the old 50ms span"
+    );
+}
+
+#[test]
+fn npc_equipment_reload_mode_projectile_removal_cancels_inflight_burst_before_next_decide() {
+    let attack =
+        serde_json::from_value(serde_json::json!({"weapon":FIRST,"mode":"burst"})).unwrap();
+    let mut graph = clip_graph(
+        "idle",
+        vec![
+            ("idle", act("idle", None)),
+            ("shoot", act("draw", Some(untimed("shot")))),
+        ],
+        vec![],
+        vec![("shot", attack)],
+    );
+    graph
+        .envelope
+        .activities
+        .get_mut("shoot")
+        .unwrap()
+        .attack_turn = Some("shot".into());
+    graph.attacks.insert(
+        "other".into(),
+        serde_json::from_value(serde_json::json!({"weapon":FIRST,"mode":"other"})).unwrap(),
+    );
+    let (mut scene, enemy) = switch_scene(&graph, &[], 50, 50, false);
+    let carried_before = scene.reg.npc_equipment(enemy).unwrap().items().clone();
+    let descriptor = scene
+        .descriptors
+        .iter_mut()
+        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(FIRST))
+        .unwrap()
+        .weapon
+        .as_mut()
+        .unwrap();
+    let projectile = descriptor.projectile.take().unwrap();
+    descriptor.resolution = postretro_foundation::ResolutionMode::Hitscan;
+    descriptor.modes = serde_json::from_value(serde_json::json!([{
+        "name":"burst", "projectile":projectile.clone(),
+        "primary":{"trigger":"press","recoveryMs":100,
+            "steps":[{"kind":"shot"},{"kind":"wait","durationMs":50},{"kind":"shot"}]}
+    }, {"name":"other", "projectile":projectile}]))
+    .unwrap();
+    scene.enter(enemy, "shoot");
+    let mut first_shots = 0;
+    for _ in 0..4 {
+        first_shots += tick_reload(&mut scene, 0).projectile_spawns.len();
+        if first_shots > 0 {
+            break;
+        }
+    }
+    assert_eq!(
+        first_shots, 1,
+        "the modal projectile attack actually starts"
+    );
+    assert!(
+        scene
+            .runtime
+            .weapons
+            .weapon(enemy, FIRST)
+            .unwrap()
+            .state
+            .activation_cursor()
+            .is_some(),
+        "the second burst shot remains in flight at reload"
+    );
+    assert!(scene.brain(enemy).attack_turns.holds_any());
+    scene
+        .descriptors
+        .iter_mut()
+        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(FIRST))
+        .unwrap()
+        .weapon
+        .as_mut()
+        .unwrap()
+        .modes[0]
+        .projectile = None;
+    assert!(
+        tick_reload_run(&mut scene, 1, Some(AiRun::RunDormant { decide: false }))
+            .projectile_spawns
+            .is_empty()
+    );
+    assert_eq!(
+        scene.state(enemy),
+        "shoot",
+        "non-decide tick retains graph seating"
+    );
+    assert!(
+        scene
+            .runtime
+            .weapons
+            .weapon(enemy, FIRST)
+            .unwrap()
+            .state
+            .activation_cursor()
+            .is_none(),
+        "no unavailable activation survives to apply"
+    );
+    for _ in 0..4 {
+        assert!(
+            tick_reload_run(&mut scene, 1, Some(AiRun::RunDormant { decide: false }))
+                .projectile_spawns
+                .is_empty(),
+            "the old burst's second shot never applies"
+        );
+    }
+    assert!(
+        tick_reload_run(&mut scene, 1, Some(AiRun::RunDormant { decide: true }))
+            .projectile_spawns
+            .is_empty()
+    );
+    assert_eq!(scene.state(enemy), "idle");
+    assert!(!scene.brain(enemy).attack_turns.holds_any());
+    assert!(scene.brain(enemy).attack_turns.request.is_none());
+    assert_eq!(
+        scene.reg.npc_equipment(enemy).unwrap().items(),
+        &carried_before
+    );
+    let program = scene.runtime.programs.get(enemy).unwrap();
+    assert!(!program.attack_available("shot"));
+    assert!(
+        program.attack_available("other"),
+        "the same carried weapon's other projectile mode stays available"
     );
 }

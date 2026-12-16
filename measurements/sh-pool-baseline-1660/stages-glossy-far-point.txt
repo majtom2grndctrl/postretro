@@ -1,0 +1,101 @@
+Camera-route playback stages: <records>/rec-glossy-far-point.json
+  record: complete, frame-locked, 113325 rows, 113265 unmarked route rows, CPU timing enabled
+  Row k's interval runs from frame k-1's start to frame k's: it is frame k-1's time. A row's CPU split and drain facts are its own frame's.
+  Window-close rows (frame a multiple of 120) carry the playback window's log lines, telemetry and memory snapshot in their interval, unmarked: 944 of the unmarked route rows.
+
+Intervals over unmarked route rows (ms)
+  rows                       n       median  p99     max
+  -------------------------  ------  ------  ------  ------
+  all                        113265  6.435   12.958  45.193
+  without window-close rows  112321  6.421   12.742  45.193
+
+Worst unmarked route frame per CPU stage
+  stage               ran     frame   stage ms  interval row  interval ms  close  frame's drains
+  ------------------  ------  ------  --------  ------------  -----------  -----  --------------------------------------------------------------------------------------------------------
+  total               113265  5577    45.063    5578          45.193              lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 3 (18287 words, 1752 rows), staged 4.9 MiB x1620
+  work                113265  5577    44.688    5578          45.193              lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 3 (18287 words, 1752 rows), staged 4.9 MiB x1620
+  wait                113265  68910   14.342    68911         18.259              lm 0/0 B, sh 0/0 B
+  wait_acquire        113265  68910   14.062    68911         18.259              lm 0/0 B, sh 0/0 B
+  wait_present        113265  354     1.479     355           7.736               lm 0/0 B, sh 0/0 B
+  unattributed        113265  68290   2.064     68291         8.918               lm 0/0 B, sh 0/0 B
+  housekeeping        113265  59908   0.343     59909         7.032               lm 0/0 B, sh 0/0 B
+  input               113265  61482   0.332     61483         6.509               lm 0/0 B, sh 0/0 B
+  snapshot_apply      113265  33268   0.336     33269         5.996               lm 0/0 B, sh 0/0 B
+  fixed_step          113265  87011   2.101     87012         7.208               lm 0/0 B, sh 0/0 B
+  presentation        113265  108727  0.346     108728        9.301               lm 0/0 B, sh 1/4.2 MiB; sh installed 1/4.2 MiB, staged 1.2 MiB x158
+  audio               113265  14724   0.169     14725         8.560               lm 0/0 B, sh 0/0 B
+  script_drain        113265  67357   0.362     67358         5.087               lm 0/0 B, sh 0/0 B
+  frame_end_removal   113265  110035  0.355     110036        5.839               lm 0/0 B, sh 0/0 B
+  host_send           113265  1652    0.128     1653          5.366               lm 0/0 B, sh 0/0 B
+  eye                 113265  5939    0.325     5940          6.276               lm 2/3.0 MiB, sh 0/0 B
+  visibility          113265  15083   0.385     15084         7.344               lm 0/0 B, sh 0/0 B
+  render_prep         113265  53601   9.117     53602         13.156              lm 6/7.6 MiB, sh 0/0 B; lm uncharged 7.9 MiB
+  render              113265  5577    44.109    5578          45.193              lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 3 (18287 words, 1752 rows), staged 4.9 MiB x1620
+  frame_tail          113265  25029   0.838     25030         7.519               lm 0/0 B, sh 0/0 B
+  lightmap_residency  113265  5701    0.424     5702          13.439              lm 2/5.1 MiB, sh 1/2.4 MiB
+  lightmap_drain      113265  53601   8.693     53602         13.156              lm 6/7.6 MiB, sh 0/0 B; lm uncharged 7.9 MiB
+  render_sh_drain     113265  5577    40.117    5578          45.193              lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 3 (18287 words, 1752 rows), staged 4.9 MiB x1620
+
+render_sh_drain worst frames by SH drain phase
+  phase ms              frame 5577
+  --------------------  ----------
+  targets               0.004
+  promotion             0.000
+  eviction_bookkeeping  2.743
+  eviction_packing      1.467
+  install_placement     27.297
+  payload_pack          4.490
+  staging_acquire       0.001
+  staging_copy          0.746
+  copy_recording        0.382
+  encoder_finish        1.441
+  submit                1.062
+  release               0.474
+  pool_growth           0.000
+  mover_depth_tiles     0.001
+  other                 0.005
+  unattributed          0.002
+  render_sh_drain       40.117
+
+Worst frames by both streaming drains summed
+  sum                                   frame   sum ms  lightmap ms  sh ms   interval ms  frame's drains
+  ------------------------------------  ------  ------  -----------  ------  -----------  --------------------------------------------------------------------------------------------------------
+  CPU lightmap_drain + render_sh_drain  5577    40.127  0.010        40.117  45.193       lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 3 (18287 words, 1752 rows), staged 4.9 MiB x1620
+  GPU lightmap drain + SH upload        102896  33.839  -            33.839  44.574       lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 6 (51213 words, 4653 rows), staged 9.9 MiB x3689
+
+SH drain phases over unmarked route drains
+  113265 timed SH drains; 899 installed 4787.5 MiB.
+  phase                 ran     median ms  max ms  ms per installed MiB
+  --------------------  ------  ---------  ------  --------------------
+  targets               113265  0.002      0.332   0.001
+  promotion             113265  0.000      2.623   0.035
+  eviction_bookkeeping  113265  0.001      9.859   0.044
+  eviction_packing      113265  0.000      5.910   0.025
+  install_placement     1045    3.211      27.801  0.793
+  payload_pack          1045    1.825      13.871  0.490
+  staging_acquire       2004    0.001      2.162   0.001
+  staging_copy          2004    0.090      2.089   0.120
+  copy_recording        2004    0.061      0.763   0.023
+  encoder_finish        2004    0.271      3.007   0.106
+  submit                2004    0.371      1.442   0.095
+  release               113265  0.000      2.619   0.057
+  pool_growth           0       -          -       0.000
+  mover_depth_tiles     113265  0.001      1.264   0.039
+  other                 113265  0.002      0.260   0.001
+  unattributed          113265  0.000      0.305   -
+  install drains: 899, dominated by install_placement (43% of their phase time)
+  eviction drains (evicted, installed nothing): 447, dominated by eviction_bookkeeping (47% of their phase time)
+
+10 worst intervals, each charged to the frame before
+  row     interval ms  close  charged frame  total ms  work ms  lightmap_drain ms  lightmap_residency ms  render_sh_drain ms  largest stage ms  charged frame's drains
+  ------  -----------  -----  -------------  --------  -------  -----------------  ---------------------  ------------------  ----------------  ---------------------------------------------------------------------------------------------------------
+  5578    45.193              5577           45.063    44.688   0.010              0.012                  40.117              render 44.109     lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 3 (18287 words, 1752 rows), staged 4.9 MiB x1620
+  108845  44.673              108844         44.528    44.121   0.011              0.011                  39.286              render 43.386     lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 4 (14746 words, 1338 rows), staged 4.7 MiB x2041
+  581     44.667              580            44.556    44.170   0.012              0.006                  39.890              render 43.668     lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 3 (29943 words, 2712 rows), staged 10.3 MiB x1805
+  102897  44.574              102896         44.258    43.821   0.011              0.006                  38.150              render 42.706     lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 6 (51213 words, 4653 rows), staged 9.9 MiB x3689
+  83322   42.991              83321          42.881    42.519   0.011              0.006                  37.647              render 41.690     lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 6 (51213 words, 4653 rows), staged 9.8 MiB x3655
+  59835   41.371              59834          41.239    40.872   0.010              0.006                  36.002              render 39.971     lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 6 (51213 words, 4653 rows), staged 9.9 MiB x3544
+  87517   40.944              87516          40.643    40.263   0.010              0.006                  35.933              render 39.323     lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 6 (51213 words, 4653 rows), staged 9.8 MiB x3810
+  54610   40.355              54609          40.242    39.894   0.010              0.006                  34.981              render 39.016     lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 6 (51213 words, 4653 rows), staged 9.9 MiB x3669
+  112270  40.305              112269         40.188    39.864   0.009              0.010                  35.252              render 38.825     lm 0/0 B, sh 2/7.3 MiB; sh installed 2/7.3 MiB, evicted 3 (18287 words, 1752 rows), staged 4.9 MiB x2119
+  69855   40.295              69854          40.162    39.815   0.010              0.006                  34.761              render 38.924     lm 0/0 B, sh 1/8.0 MiB; sh installed 1/8.0 MiB, evicted 6 (51213 words, 4653 rows), staged 9.9 MiB x3588

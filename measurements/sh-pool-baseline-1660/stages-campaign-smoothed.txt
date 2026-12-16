@@ -1,0 +1,101 @@
+Camera-route playback stages: <records>/rec-campaign-smoothed.json
+  record: complete, frame-locked, 144812 rows, 144752 unmarked route rows, CPU timing enabled
+  Row k's interval runs from frame k-1's start to frame k's: it is frame k-1's time. A row's CPU split and drain facts are its own frame's.
+  Window-close rows (frame a multiple of 120) carry the playback window's log lines, telemetry and memory snapshot in their interval, unmarked: 1206 of the unmarked route rows.
+
+Intervals over unmarked route rows (ms)
+  rows                       n       median  p99    max
+  -------------------------  ------  ------  -----  ------
+  all                        144752  4.967   7.732  50.497
+  without window-close rows  143546  4.954   7.611  50.497
+
+Worst unmarked route frame per CPU stage
+  stage               ran     frame   stage ms  interval row  interval ms  close  frame's drains
+  ------------------  ------  ------  --------  ------------  -----------  -----  -------------------------------------------------------------------
+  total               144752  80476   50.353    80477         50.497              lm 0/0 B, sh 0/0 B
+  work                144752  80476   45.532    80477         50.497              lm 0/0 B, sh 0/0 B
+  wait                144752  133157  27.182    133158        31.256              lm 0/0 B, sh 0/0 B
+  wait_acquire        144752  133157  25.831    133158        31.256              lm 0/0 B, sh 0/0 B
+  wait_present        144752  136778  19.750    136779        29.282              lm 0/0 B, sh 0/0 B
+  unattributed        144752  136854  4.925     136855        9.902               lm 0/0 B, sh 0/0 B
+  housekeeping        144752  107107  0.212     107108        5.397               lm 0/0 B, sh 0/0 B
+  input               144752  11113   0.246     11114         5.480               lm 0/0 B, sh 0/0 B
+  snapshot_apply      144752  134294  0.378     134295        5.363               lm 0/0 B, sh 0/0 B
+  fixed_step          144752  136857  15.152    136858        19.428              lm 0/0 B, sh 0/0 B
+  presentation        144752  136853  5.203     136854        10.400              lm 0/0 B, sh 0/0 B
+  audio               144752  136137  9.629     136138        14.164              lm 0/0 B, sh 0/0 B
+  script_drain        144752  136142  1.611     136143        9.891               lm 0/0 B, sh 0/0 B
+  frame_end_removal   144752  136908  0.788     136909        9.197               lm 0/0 B, sh 0/0 B
+  host_send           144752  135097  0.115     135098        4.465               lm 0/0 B, sh 0/0 B
+  eye                 144752  72498   0.208     72499         4.484               lm 0/0 B, sh 0/0 B
+  visibility          144752  136775  10.305    136776        18.965              lm 0/0 B, sh 0/0 B
+  render_prep         144752  136913  7.993     136914        10.473              lm 5/307.5 KiB, sh 0/0 B
+  render              144752  80476   29.522    80477         50.497              lm 0/0 B, sh 0/0 B
+  frame_tail          144752  80476   14.328    80477         50.497              lm 0/0 B, sh 0/0 B
+  lightmap_residency  144752  1020    1.218     1021          6.596               lm 0/0 B, sh 0/0 B
+  lightmap_drain      144752  136913  7.329     136914        10.473              lm 5/307.5 KiB, sh 0/0 B
+  render_sh_drain     144752  225     5.970     226           10.406              lm 0/0 B, sh 1/4.7 MiB; sh installed 1/4.7 MiB, staged 3.4 MiB x296
+
+render_sh_drain worst frames by SH drain phase
+  phase ms              frame 225
+  --------------------  ---------
+  targets               0.002
+  promotion             0.151
+  eviction_bookkeeping  0.001
+  eviction_packing      0.000
+  install_placement     2.085
+  payload_pack          2.314
+  staging_acquire       0.001
+  staging_copy          0.504
+  copy_recording        0.067
+  encoder_finish        0.317
+  submit                0.296
+  release               0.223
+  pool_growth           0.000
+  mover_depth_tiles     0.003
+  other                 0.004
+  unattributed          0.001
+  render_sh_drain       5.970
+
+Worst frames by both streaming drains summed
+  sum                                   frame   sum ms  lightmap ms  sh ms  interval ms  frame's drains
+  ------------------------------------  ------  ------  -----------  -----  -----------  --------------------------------------------------------------------------
+  CPU lightmap_drain + render_sh_drain  136913  7.339   7.329        0.010  10.473       lm 5/307.5 KiB, sh 0/0 B
+  GPU lightmap drain + SH upload        222     2.410   0.139        2.271  9.223        lm 7/5.9 MiB, sh 4/1.4 MiB; sh installed 4/1.4 MiB, staged 1006.4 KiB x246
+
+SH drain phases over unmarked route drains
+  144752 timed SH drains; 4 installed 7.3 MiB.
+  phase                 ran     median ms  max ms  ms per installed MiB
+  --------------------  ------  ---------  ------  --------------------
+  targets               144752  0.002      0.136   0.002
+  promotion             144752  0.000      1.017   0.021
+  eviction_bookkeeping  144752  0.001      0.160   0.001
+  eviction_packing      144752  0.000      0.065   0.000
+  install_placement     4       0.640      2.462   0.717
+  payload_pack          4       0.436      2.314   0.456
+  staging_acquire       5       0.001      0.001   0.000
+  staging_copy          5       0.125      0.504   0.105
+  copy_recording        5       0.045      0.067   0.018
+  encoder_finish        5       0.242      0.317   0.091
+  submit                5       0.110      0.296   0.079
+  release               144752  0.000      0.223   0.054
+  pool_growth           0       -          -       0.000
+  mover_depth_tiles     144752  0.001      0.103   0.001
+  other                 144752  0.002      0.848   0.001
+  unattributed          144752  0.000      0.067   -
+  install drains: 4, dominated by install_placement (46% of their phase time)
+  eviction drains (evicted, installed nothing): none
+
+10 worst intervals, each charged to the frame before
+  row     interval ms  close  charged frame  total ms  work ms  lightmap_drain ms  lightmap_residency ms  render_sh_drain ms  largest stage ms  charged frame's drains
+  ------  -----------  -----  -------------  --------  -------  -----------------  ---------------------  ------------------  ----------------  ----------------------
+  80477   50.497              80476          50.353    45.532   0.009              0.006                  0.010               render 29.522     lm 0/0 B, sh 0/0 B
+  133158  31.256              133157         31.108    3.925    0.009              0.006                  0.011               render 2.850      lm 0/0 B, sh 0/0 B
+  136917  31.111              136916         30.944    29.508   2.167              0.005                  0.009               render 19.831     lm 0/0 B, sh 0/0 B
+  136779  29.282              136778         28.839    9.034    0.010              0.006                  0.010               render 7.907      lm 0/0 B, sh 0/0 B
+  80806   26.757              80805          26.639    26.353   0.009              0.006                  0.009               render 25.482     lm 0/0 B, sh 0/0 B
+  135440  26.397              135439         26.261    25.868   0.011              0.007                  0.011               render 21.845     lm 0/0 B, sh 0/0 B
+  80720   24.960              80719          24.787    23.657   0.009              0.006                  0.010               render 14.169     lm 0/0 B, sh 0/0 B
+  80470   22.992              80469          22.779    8.862    0.010              0.006                  0.010               render 7.530      lm 0/0 B, sh 0/0 B
+  80556   22.339              80555          22.214    14.687   0.009              0.006                  0.010               render 13.798     lm 0/0 B, sh 0/0 B
+  80777   20.519              80776          20.343    3.323    0.010              0.005                  0.010               render 2.426      lm 0/0 B, sh 0/0 B

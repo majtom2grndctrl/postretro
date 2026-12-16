@@ -939,7 +939,7 @@ fn npc_budget_retains_placed_and_spawned_exemptions_after_staged_descriptor_relo
     let refreshed = commit(json!({
         "alive": {}, "before": {}, "dead": { "body": "corpse", "shots": "stop" },
     }));
-    context.refresh_npc_life_states(&[refreshed]);
+    context.refresh_npc_descriptors(&[refreshed]);
     let mut r = ctx.registry.borrow_mut();
     assert!(drain_states(&mut r).is_empty());
     for &id in &retained {

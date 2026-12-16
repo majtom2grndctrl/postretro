@@ -109,17 +109,24 @@ impl SpawnContext {
         };
     }
 
-    /// Rebind the host-only state tables while the level's already-preloaded
-    /// presentation, spawn ordinals and queued mesh work stay in use.
-    pub fn refresh_npc_life_states(&self, descriptors: &[EntityTypeDescriptor]) {
+    /// Refresh future spawns from the committed active snapshot. Its visual
+    /// fields already reflect level-resource deferral. Counts, warning scopes
+    /// and pending binding work remain owned by this level's context.
+    pub fn refresh_npc_descriptors(&self, descriptors: &[EntityTypeDescriptor]) {
         let mut state = self.state.borrow_mut();
         state.weapon_names =
             Arc::new(crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors));
         for (name, cached) in &mut state.resolved_enemy_descriptors {
-            cached.life_states = descriptors
+            if let Some(active) = descriptors
                 .iter()
                 .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
-                .and_then(|descriptor| descriptor.life_states.clone());
+            {
+                *cached = active.clone();
+            } else {
+                // Retain the level-resolved spawn entry as before; only its
+                // no-longer-registered lifecycle table stops applying.
+                cached.life_states = None;
+            }
         }
     }
 
@@ -889,13 +896,13 @@ mod tests {
             table_revision: 0,
         };
         descriptor.life_states = Some(state("alive", 0));
-        context.refresh_npc_life_states(std::slice::from_ref(&descriptor));
+        context.refresh_npc_descriptors(std::slice::from_ref(&descriptor));
         spawn_from_spawner_member(&mut registry, spawner, &context);
         let first = spawned(&registry)[0];
         assert_eq!(registry.npc_life_state_id(first), Some(0));
 
         descriptor.life_states = Some(state("ready", 3));
-        context.refresh_npc_life_states(&[descriptor]);
+        context.refresh_npc_descriptors(&[descriptor]);
         spawn_from_spawner_member(&mut registry, spawner, &context);
         let second = spawned(&registry)[1];
         assert_eq!(registry.npc_life_state_id(second), Some(3));
@@ -1429,3 +1436,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "spawner/refresh_tests.rs"]
+mod refresh_tests;

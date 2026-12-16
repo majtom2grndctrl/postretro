@@ -16,12 +16,21 @@ pub(super) fn plan_defense_layers_refresh(
     let live = registry
         .get_component::<DefenseLayersComponent>(entity)
         .ok();
-    let refreshed = new_descriptor
-        .health
-        .as_ref()
-        .and_then(|health| DefenseLayersComponent::refreshed(live, health));
+    let refreshed = new_descriptor.health.as_ref().and_then(|health| {
+        DefenseLayersComponent::refreshed(
+            live,
+            &equipment::effective_health(entity, health, registry, plan),
+        )
+    });
     match refreshed {
         Some(mut refreshed) => {
+            equipment::fill_added_capacities(
+                entity,
+                registry,
+                plan,
+                new_descriptor,
+                &mut refreshed,
+            );
             refreshed.descriptor = Some(provenance.canonical_name.clone());
             plan.actions.push(DescriptorRefreshAction::Replace {
                 entity,

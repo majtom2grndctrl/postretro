@@ -52,6 +52,25 @@ impl AiWeaponControllers {
                 continue;
             };
             let (graph, generation) = program.installation();
+            // A genuinely removed incoming descriptor cannot finish either
+            // phase. Keep canonical names and the hand at the point of reload.
+            let incoming_missing = registry
+                .npc_equipment(actor)
+                .and_then(|equipment| {
+                    let switch = equipment.switch()?;
+                    match switch.phase {
+                        postretro_entities::NpcEquipmentSwitchPhase::Lowering => {
+                            switch.target.as_deref()
+                        }
+                        postretro_entities::NpcEquipmentSwitchPhase::Raising => {
+                            equipment.items().wielded_weapon.as_deref()
+                        }
+                    }
+                })
+                .is_some_and(|name| !self.descriptors.contains_key(name));
+            if incoming_missing {
+                registry.cancel_npc_equipment_switch(actor);
+            }
             let equipment = registry.npc_equipment(actor);
             let revision = equipment.map(|equipment| equipment.revision());
             let life_revision = equipment.map_or(0, |equipment| equipment.life_revision());
@@ -72,17 +91,13 @@ impl AiWeaponControllers {
             }
             let carried = |name: &str| {
                 equipment.map_or_else(
-                    || {
-                        graph
-                            .attacks
-                            .values()
-                            .any(|attack| attack.weapon.as_deref() == Some(name))
-                    },
+                    || program.carries_weapon(name),
                     |equipment| equipment.carries(name),
                 )
             };
             actor_weapons.weapons.retain(|canonical, weapon| {
                 carried(canonical)
+                    && self.descriptors.contains_key(canonical)
                     && equipment.map_or(0, |equipment| {
                         equipment.weapon_incarnation(canonical).unwrap_or(0)
                     }) == weapon.incarnation
@@ -128,13 +143,7 @@ impl AiWeaponControllers {
                 .or_else(|| {
                     equipment
                         .is_none()
-                        .then(|| {
-                            graph
-                                .attack_weapons()
-                                .into_iter()
-                                .find(|name| !program.is_builtin_weapon(name))
-                                .map(str::to_owned)
-                        })
+                        .then(|| program.implicit_hand().map(str::to_owned))
                         .flatten()
                 });
             for weapon in actor_weapons.weapons.values_mut() {

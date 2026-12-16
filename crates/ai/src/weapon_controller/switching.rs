@@ -109,11 +109,14 @@ impl AiWeaponControllers {
             .hand
             .as_ref()
             .and_then(|name| actor.weapons.get_mut(name));
+        let outgoing_missing = weapon.is_none();
         let expired = weapon.is_none_or(|weapon| {
             crate::sim::advance_wieldable_switch(&mut weapon.component, dt_ms.max(0.0) / 1000.0)
         });
         match phase {
-            NpcEquipmentSwitchPhase::Lowering if event || (expired && timer_only) => {
+            NpcEquipmentSwitchPhase::Lowering
+                if outgoing_missing || event || (expired && timer_only) =>
+            {
                 self.swap_hand(registry, id)
             }
             NpcEquipmentSwitchPhase::Raising

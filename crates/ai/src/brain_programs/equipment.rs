@@ -47,10 +47,14 @@ impl EquipmentSnapshot {
             .filter(|mount| mount.muzzle_socket.is_some() && mount.attachments.is_none())
             .map(|mount| mount.item.clone())
             .collect();
+        let live = rig.and_then(|rig| rig.behavior.as_ref());
         let implicit: Vec<String> = graph
-            .attack_weapons()
+            .attacks
+            .keys()
+            .filter_map(|name| super::projectile_attacks::effective_attack(graph, live, name))
+            .filter_map(|attack| attack.weapon.clone())
+            .collect::<BTreeSet<_>>()
             .into_iter()
-            .map(str::to_string)
             .collect();
         let implicit_hand = implicit
             .iter()
@@ -144,6 +148,12 @@ impl EquipmentSnapshot {
 }
 
 impl super::BrainEntityPrograms {
+    pub(crate) fn carries_weapon(&self, name: &str) -> bool {
+        self.equipment.carries(name)
+    }
+    pub(crate) fn implicit_hand(&self) -> Option<&str> {
+        self.equipment.implicit_hand.as_deref()
+    }
     pub(crate) fn switching(&self) -> bool {
         self.equipment.switching
     }

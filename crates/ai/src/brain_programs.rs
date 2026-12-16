@@ -291,8 +291,12 @@ impl BrainPrograms {
                 entry.awareness = live_behavior(registry, entity, descriptors)
                     .unwrap_or(&brain.graph)
                     .awareness();
-                entry.resolved_projectile_attacks =
-                    resolve_projectile_attacks(&brain.graph, descriptors, warned);
+                entry.resolved_projectile_attacks = resolve_projectile_attacks(
+                    &brain.graph,
+                    live_behavior(registry, entity, descriptors),
+                    descriptors,
+                    warned,
+                );
                 entry.descriptor_generation = descriptor_generation;
             }
             if generation_changed || budgets_changed {
@@ -328,7 +332,7 @@ pub(super) fn bind_graph(
         .candidate_filter
         .as_ref()
         .and_then(|filter| bind_candidate_filter(scope, candidate_scope, filter, warned));
-    let resolved_projectile_attacks = resolve_projectile_attacks(&graph, descriptors, warned);
+    let resolved_projectile_attacks = resolve_projectile_attacks(&graph, live, descriptors, warned);
     let attack_draws = resolve_graph_draws(&graph, live, attack_budgets, warned);
     let equipment = equipment::EquipmentSnapshot::bind(&graph, descriptors, None);
     BrainEntityPrograms {

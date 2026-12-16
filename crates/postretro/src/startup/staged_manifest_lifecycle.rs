@@ -156,7 +156,15 @@ impl App {
                 session
                     .scripting
                     .spawn_context
-                    .refresh_npc_life_states(&data.entities);
+                    .refresh_npc_descriptors(&data.entities);
+                // Reload exceptions change the canonical hand even in a frame
+                // with no fixed tick. Rebind their CPU mounts before presentation.
+                postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
+                    &mut session.scripting.script_ctx.registry.borrow_mut(),
+                    &data.entities,
+                    &session.mesh_clip_tables,
+                    &session.hit_zone_store,
+                );
             }
         }
         if let Some(session) = self.session.as_ref() {

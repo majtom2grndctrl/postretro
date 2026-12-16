@@ -73,6 +73,7 @@ impl ResolvedProjectileAttack {
 
 pub(super) fn resolve_projectile_attacks(
     graph: &BehaviorGraphDescriptor,
+    live: Option<&BehaviorGraphDescriptor>,
     descriptors: &[EntityTypeDescriptor],
     warned: &mut HashSet<String>,
 ) -> HashMap<String, ResolvedProjectileAttack> {
@@ -84,6 +85,9 @@ pub(super) fn resolve_projectile_attacks(
         .attacks
         .iter()
         .filter_map(|(attack_name, attack)| {
+            // Contact/weapon kind belongs to the retained graph structure.
+            attack.weapon.as_ref()?;
+            let attack = effective_attack(graph, live, attack_name).unwrap_or(attack);
             let weapon_name = attack.weapon.as_deref()?;
             let resolved = crate::scripting::builtins::data_archetype::find_descriptor(
                 descriptors,
@@ -121,13 +125,25 @@ pub(super) fn resolve_projectile_attacks(
         .collect()
 }
 
+/// Reload changes weapon identity and mode by stable alias, without replacing
+/// the retained graph's seating, rows or other attack tuning.
+pub(super) fn effective_attack<'a>(
+    graph: &'a BehaviorGraphDescriptor,
+    live: Option<&'a BehaviorGraphDescriptor>,
+    name: &str,
+) -> Option<&'a postretro_foundation::AttackParams> {
+    live.and_then(|live| live.attacks.get(name))
+        .or_else(|| graph.attacks.get(name))
+}
+
 impl super::BrainEntityPrograms {
     /// Availability reads bind-time resolution, never weapon descriptors on a tick.
     pub(crate) fn attack_available(&self, name: &str) -> bool {
         self.graph.attacks.get(name).is_some_and(|attack| {
-            attack.weapon.as_deref().is_none_or(|weapon| {
-                self.resolved_projectile_attack(name).is_some() && self.wields_weapon(weapon)
-            })
+            attack.weapon.is_none()
+                || self
+                    .resolved_projectile_attack(name)
+                    .is_some_and(|resolved| self.wields_weapon(resolved.canonical_weapon_name()))
         })
     }
 }

@@ -607,3 +607,7 @@ fn npc_equipment_builtin_only_snapshot_has_empty_hand_and_client_draws_no_hand_m
     assert_eq!(raw.records[0].npc_equipment.carried_weapons, ["cannon"]);
     assert_eq!(s.net.mounts(id), pairs(&[("head", BACKPACK)]));
 }
+
+#[cfg(debug_assertions)]
+#[path = "npc_equipment_reload_tests.rs"]
+mod reload;

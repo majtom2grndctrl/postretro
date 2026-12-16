@@ -1,6 +1,7 @@
 // Hot-reload refresh planner for live descriptor-authored components.
 
 mod combat;
+mod equipment;
 mod movement;
 mod presentation;
 
@@ -81,6 +82,15 @@ impl DescriptorRefreshPlan {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum DescriptorRefreshAction {
+    /// Reload-only equipment toggle/implicit attack-repoint exception. Original
+    /// spawn provenance remains in the registry, without selected set identity.
+    NpcEquipment {
+        entity: EntityId,
+        items: crate::registry::NpcEquipmentItems,
+        declared: bool,
+        archetype: String,
+        warning: Option<String>,
+    },
     Replace {
         entity: EntityId,
         component: ComponentValue,
@@ -167,6 +177,13 @@ pub fn plan_descriptor_refresh(
                     // refresh and leave the live entity untouched.
                     continue;
                 }
+                equipment::plan_equipment(
+                    entity,
+                    new_descriptor,
+                    new_descriptors,
+                    registry,
+                    &mut plan,
+                );
                 plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
             }
             None => {
@@ -187,6 +204,27 @@ pub fn apply_descriptor_refresh_plan(
     let mut summary = DescriptorRefreshApplySummary::default();
     for action in &plan.actions {
         match action {
+            DescriptorRefreshAction::NpcEquipment {
+                entity,
+                items,
+                declared,
+                archetype,
+                warning,
+            } => {
+                if !registry.exists(*entity) {
+                    summary.dropped_missing_targets += 1;
+                    continue;
+                }
+                equipment::apply_equipment(
+                    registry,
+                    *entity,
+                    items,
+                    *declared,
+                    archetype,
+                    warning.as_deref(),
+                );
+                summary.applied_actions += 1;
+            }
             DescriptorRefreshAction::KeepOld { .. } => {
                 summary.kept_old_actions += 1;
             }
@@ -2115,5 +2153,202 @@ mod tests {
                 ..
             })
         ));
+    }
+    fn npc_reload_fixture(declared: bool) -> (EntityRegistry, EntityTypeDescriptor, EntityId) {
+        use crate::components::brain::BrainComponent;
+        use crate::registry::{NpcEquipmentItems, NpcEquipmentSpawn};
+        let mut d = health_descriptor("guard", 100.0);
+        d.health = Some(serde_json::from_value(serde_json::json!({"max":100,"layers":[{"layer":{"kind":"defenseLayer","name":"armor"},"capacity":0}]})).unwrap());
+        d.behavior = Some(serde_json::from_value(serde_json::json!({"initial":"idle","moveSpeed":1,"activities":{"idle":{"motion":"hold"}},"transitions":{},"attacks":{"shot":{"weapon":"rifle","maxRange":50,"cooldownMs":100}}})).unwrap());
+        if declared {
+            d.equipment = Some(serde_json::from_value(serde_json::json!([{"set":{"name":"kit","weapons":["rifle"],"gear":["visor"],"layers":[{"layer":"armor","capacity":40}]}}])).unwrap());
+        }
+        let mut registry = EntityRegistry::new();
+        let id = registry.spawn(Transform::default());
+        registry
+            .set_component(
+                id,
+                HealthComponent::from_descriptor(d.health.as_ref().unwrap()),
+            )
+            .unwrap();
+        registry
+            .set_component(id, BrainComponent::from_graph(d.behavior.as_ref().unwrap()))
+            .unwrap();
+        registry
+            .set_component(id, provenance("guard", &[DescriptorComponentKind::Health]))
+            .unwrap();
+        let mut layers =
+            DefenseLayersComponent::from_descriptor(d.health.as_ref().unwrap()).unwrap();
+        if declared {
+            layers.layers[0].capacity = 40.0;
+            layers.layers[0].value = 30.0;
+        }
+        layers.last_hit_tick = Some(7);
+        registry.set_component(id, layers).unwrap();
+        registry
+            .install_npc_equipment(
+                id,
+                NpcEquipmentItems {
+                    carried_weapons: vec!["rifle".into()],
+                    wielded_weapon: Some("rifle".into()),
+                    worn_gear: if declared {
+                        vec!["visor".into()]
+                    } else {
+                        vec![]
+                    },
+                    layer_capacities: if declared {
+                        std::collections::BTreeMap::from([("armor".into(), 40.0)])
+                    } else {
+                        Default::default()
+                    },
+                },
+                NpcEquipmentSpawn {
+                    draw_seed: 123,
+                    key: Some("kit".into()),
+                    spawner: None,
+                },
+            )
+            .unwrap();
+        registry.set_npc_equipment_declared(id, declared);
+        (registry, d, id)
+    }
+
+    #[test]
+    fn npc_equipment_reload_keeps_worn_override_before_clamp_and_ignores_set_edits() {
+        let (mut registry, old, id) = npc_reload_fixture(true);
+        let before = registry.npc_equipment(id).unwrap().clone();
+        let mut new = old.clone();
+        new.equipment.as_mut().unwrap()[0].set.layers[0].capacity = 80.0;
+        new.equipment.as_mut().unwrap()[0].set.gear.clear();
+        new.health.as_mut().unwrap().layers[0].capacity =
+            postretro_foundation::NumberOrIr::Literal(5.0);
+        let plan = plan_descriptor_refresh(&[old], &[new], &registry);
+        assert_eq!(
+            registry.npc_equipment(id).unwrap(),
+            &before,
+            "planning is read-only"
+        );
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        assert_eq!(registry.npc_equipment(id).unwrap(), &before);
+        let layers = registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap();
+        assert_eq!(
+            (layers.layers[0].capacity, layers.layers[0].value),
+            (40.0, 30.0)
+        );
+        assert_eq!(layers.last_hit_tick, Some(7));
+    }
+
+    #[test]
+    fn npc_equipment_reload_removal_restores_base_clamps_drops_gear_and_cancels_switch() {
+        let (mut registry, old, id) = npc_reload_fixture(true);
+        let mut items = registry.npc_equipment(id).unwrap().items().clone();
+        items.carried_weapons.push("pistol".into());
+        registry.replace_npc_equipment_items(id, items);
+        registry.begin_npc_equipment_switch(id, "pistol", None);
+        let mut new = old.clone();
+        new.equipment = None;
+        let plan = plan_descriptor_refresh(&[old], &[new], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert!(!state.has_declared_equipment());
+        assert!(!state.switching());
+        assert_eq!(state.items().carried_weapons, ["rifle"]);
+        assert!(state.items().worn_gear.is_empty());
+        assert!(state.items().layer_capacities.is_empty());
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_eq!((layer.capacity, layer.value), (0.0, 0.0));
+    }
+
+    #[test]
+    fn npc_equipment_reload_addition_uses_original_zero_weight_key_and_fills_changed_capacity() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let source = registry.npc_equipment(id).unwrap().spawn().clone();
+        let mut new = old.clone();
+        new.equipment=Some(serde_json::from_value(serde_json::json!([{"set":{"name":"default","weapons":["rifle"]}}, {"set":{"name":"kit","weapons":["pistol"],"gear":["visor"],"layers":[{"layer":"armor","capacity":70}]},"weight":0}])).unwrap());
+        let weapons = [
+            weapon_descriptor("rifle", 1.0),
+            weapon_descriptor("pistol", 1.0),
+        ];
+        let before = [old, weapons[0].clone(), weapons[1].clone()];
+        let after = [new, weapons[0].clone(), weapons[1].clone()];
+        let plan = plan_descriptor_refresh(&before, &after, &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert!(state.has_declared_equipment());
+        assert_eq!(state.spawn(), &source);
+        assert_eq!(state.items().wielded_weapon.as_deref(), Some("pistol"));
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_eq!((layer.capacity, layer.value), (70.0, 70.0));
+        assert!(
+            !registry
+                .has_component_kind(id, ComponentKind::Inventory)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn npc_equipment_reload_implicit_repoint_is_immediate_and_apply_rejection_is_atomic() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let before = registry.npc_equipment(id).unwrap().clone();
+        let mut new = old.clone();
+        new.behavior
+            .as_mut()
+            .unwrap()
+            .attacks
+            .get_mut("shot")
+            .unwrap()
+            .weapon = Some("pistol".into());
+        let mut plan = plan_descriptor_refresh(&[old], &[new], &registry);
+        plan.actions.push(DescriptorRefreshAction::Remove {
+            entity: id,
+            kind: ComponentKind::Light,
+        });
+        assert!(apply_descriptor_refresh_plan(&plan, &mut registry).is_err());
+        assert_eq!(registry.npc_equipment(id).unwrap(), &before);
+        plan.actions.pop();
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert_eq!(state.items().carried_weapons, ["pistol"]);
+        assert_eq!(state.items().wielded_weapon.as_deref(), Some("pistol"));
+        assert!(!state.switching());
+        assert_eq!(state.spawn(), before.spawn());
+    }
+    #[test]
+    fn npc_equipment_reload_new_expression_layer_retains_deferred_fill_when_equipment_is_added() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let mut new = old.clone();
+        new.equipment = Some(
+            serde_json::from_value(serde_json::json!([{"set":{"name":"kit","weapons":["rifle"]}}]))
+                .unwrap(),
+        );
+        let mut shield = new.health.as_ref().unwrap().layers[0].clone();
+        shield.layer =
+            serde_json::from_value(serde_json::json!({"kind":"defenseLayer","name":"shield"}))
+                .unwrap();
+        shield.capacity =
+            postretro_foundation::NumberOrIr::Ir(postretro_foundation::IrNode::Const {
+                value: postretro_foundation::IrValue::Number(25.0),
+            });
+        new.health.as_mut().unwrap().layers.push(shield);
+        let weapon = weapon_descriptor("rifle", 1.0);
+        let plan = plan_descriptor_refresh(&[old, weapon.clone()], &[new, weapon], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let shield = registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layer("shield")
+            .unwrap();
+        assert_eq!(
+            shield.refill,
+            crate::components::defense_layers::LayerRefill::Fill
+        );
     }
 }

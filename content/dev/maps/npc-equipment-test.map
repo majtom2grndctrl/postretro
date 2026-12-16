@@ -1,7 +1,8 @@
 // Game: Postretro
 // Format: Standard
 // E10 NPC equipment: two keyed copies, with use switches near the player spawn.
-// West-wall lower-Y switch rearms squad_b; higher-Y switch wields its rifle.
+// West-wall switches from lower to higher Y: rearm, draw rifle, disarm squad_b.
+// Disarm then rearm makes gear/capacity changes repeatable; equip preserves a carried hand.
 {
 "classname" "worldspawn"
 "wad" ""
@@ -87,6 +88,8 @@
 "name" "Rearm squad B"
 "on_fire" "equipment.rearm"
 "use_reach" "32"
+"fire_mode" "multiple"
+"rearm_ms" "250"
 {
 ( 16 304 32 ) ( 16 336 64 ) ( 16 336 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 ( 0 336 32 ) ( 0 304 64 ) ( 0 304 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
@@ -101,6 +104,8 @@
 "name" "Draw squad B rifle"
 "on_fire" "equipment.sling"
 "use_reach" "32"
+"fire_mode" "multiple"
+"rearm_ms" "250"
 {
 ( 16 432 32 ) ( 16 464 64 ) ( 16 464 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
 ( 0 464 32 ) ( 0 432 64 ) ( 0 432 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
@@ -111,12 +116,32 @@
 }
 }
 {
+"classname" "switch"
+"name" "Disarm squad B"
+"on_fire" "equipment.disarm"
+"use_reach" "32"
+"fire_mode" "multiple"
+"rearm_ms" "250"
+{
+( 16 560 32 ) ( 16 592 64 ) ( 16 592 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 592 32 ) ( 0 560 64 ) ( 0 560 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 16 592 32 ) ( 0 592 64 ) ( 0 592 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 560 32 ) ( 16 560 64 ) ( 16 560 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 592 64 ) ( 16 560 64 ) ( 0 560 64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 560 32 ) ( 16 592 32 ) ( 0 592 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+}
+{
 "classname" "light"
 "origin" "192 192 240"
 "light" "500"
+"_color" "255 255 255"
+"_falloff_range" "768"
 }
 {
 "classname" "light"
 "origin" "576 576 240"
 "light" "500"
+"_color" "255 255 255"
+"_falloff_range" "768"
 }

@@ -75,5 +75,5 @@ return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", vers
     assert_eq!(sets[1].set.gear, ["visor"]);
     assert_eq!(sets[1].set.layers[0].layer, "armor");
     assert_eq!(sets[1].set.layers[0].capacity, 40.0);
-    assert_eq!(js.reactions.len(), 2);
+    assert_eq!(js.reactions.len(), 3);
 }

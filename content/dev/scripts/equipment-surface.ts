@@ -141,6 +141,7 @@ export const equipmentSurfaceGrunt = defineEntity({
 });
 
 export const equipmentSurfaceReactions = [
+  defineReaction("equipment.disarm", npcs({ tag: "squad_b" }).equip(disarmedKit)),
   defineReaction("equipment.rearm", npcs({ tag: "squad_b" }).equip(plasmaKit)),
   defineReaction("equipment.sling", npcs({ tag: "squad_b" }).wield(equipmentSurfaceRifle)),
 ];

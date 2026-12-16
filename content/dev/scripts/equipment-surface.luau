@@ -146,6 +146,7 @@ M.equipmentSurfaceGrunt = P.defineEntity({
 })
 
 M.equipmentSurfaceReactions = {
+  P.defineReaction("equipment.disarm", P.npcs({ tag = "squad_b" }):equip(M.disarmedKit)),
   P.defineReaction("equipment.rearm", P.npcs({ tag = "squad_b" }):equip(M.plasmaKit)),
   P.defineReaction("equipment.sling", P.npcs({ tag = "squad_b" }):wield(M.equipmentSurfaceRifle)),
 }

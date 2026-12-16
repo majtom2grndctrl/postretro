@@ -944,7 +944,7 @@ fn a_streamed_bounce_cell_composes_the_resident_bytes_only_while_resident() {
 
 fn submit(ctx: &GpuCtx, uploads: &UploadQueue, batch: StagedUploads) {
     let mut pool = StagingPool::default();
-    batch.submit(&mut pool, &ctx.device, uploads);
+    batch.submit(&mut pool, &ctx.device, uploads, &mut ());
     uploads.submit([]);
 }
 

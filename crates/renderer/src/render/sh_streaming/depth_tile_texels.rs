@@ -66,6 +66,17 @@ impl ShResidencyState {
         if self.pending_depth_tile_texels.is_empty() {
             return Ok(());
         }
+        let resume = self.meter.enter(ShDrainPhase::MoverDepthTiles);
+        let flushed = self.flush_queued_depth_tile_texels(uploads, references);
+        self.meter.enter(resume);
+        flushed
+    }
+
+    fn flush_queued_depth_tile_texels(
+        &mut self,
+        uploads: &mut StagedUploads,
+        references: &ProbeDepthTileReferences,
+    ) -> Result<(), ShResidencyDrainError> {
         let mut updates = Vec::with_capacity(self.pending_depth_tile_texels.len());
         for &dense in &self.pending_depth_tile_texels {
             let index = dense as usize;

@@ -102,6 +102,7 @@ impl ShResidencyState {
                         return Err(error);
                     }
                 };
+            self.meter.enter(ShDrainPhase::PayloadPack);
             // Nearly every decoded byte is uploaded; reserve for it once.
             let mut uploads =
                 self.begin_uploads(prepared.chunk.bytes.len() + prepared.chunk.bytes.len() / 8);
@@ -126,6 +127,7 @@ impl ShResidencyState {
             }
             upload_copy_regions = uploads.copy_count();
             self.submit_uploads(uploads, gpu.device, gpu.queue);
+            self.meter.enter(ShDrainPhase::InstallPlacement);
             gpu.sh.mover_channel.commit_cluster(&channel_writes);
             self.observe_mover_pool(&gpu.sh.mover_channel);
         }
@@ -165,7 +167,11 @@ impl ShResidencyState {
         has_dense_payload: bool,
     ) -> Result<StagedInstall, ShResidencyDrainError> {
         let cluster_id = prepared.chunk.cluster_id;
-        let sparse_rows = self.collect_sparse_rows(cluster_id, &prepared.chunk)?;
+        // Parsing copies each row's tiles into owned vectors: payload bytes.
+        let resume = self.meter.enter(ShDrainPhase::PayloadPack);
+        let sparse_rows = self.collect_sparse_rows(cluster_id, &prepared.chunk);
+        self.meter.enter(resume);
+        let sparse_rows = sparse_rows?;
         let referenced_sparse_rows: Vec<(u32, u32)> = sparse_rows
             .iter()
             .map(|(section_id, row)| (*section_id, row.row))
@@ -459,7 +465,7 @@ impl ShResidencyState {
         queue: &crate::render::uploads::UploadQueue,
     ) {
         if let Some(pools) = self.gpu.as_mut() {
-            pools.submit_uploads(uploads, device, queue);
+            pools.submit_uploads(uploads, device, queue, &mut self.meter);
         }
     }
 

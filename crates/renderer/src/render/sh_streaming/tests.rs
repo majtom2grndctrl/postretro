@@ -499,6 +499,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         indirect_compose_epoch: 0,
         direct_compose_epoch: 0,
         install_cpu: InstallCpuCounters::default(),
+        meter: ShDrainMeter::default(),
         pool_bound: Default::default(),
         whole_dense_slots: 0,
         whole_map_refusal_warned: false,

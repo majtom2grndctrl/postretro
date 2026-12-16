@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 from .common import ReduceError, table
+from .stages_sh import (render_phase_summary, render_sh_worst_phases, render_summed,
+                        sh_facts_text)
 from .stages_summary import POOLS, WINDOW_ROWS, summarize_stages
 
 # The charged frame's columns the worst-rows table shows; the JSON carries its
@@ -114,6 +116,9 @@ def facts_text(facts):
     hold = hold_text(facts.get("hold"))
     if hold:
         parts.append(hold)
+    sh = sh_facts_text(facts["sh"], size_text) if "sh" in facts else None
+    if sh:
+        parts.append(sh)
     cold = [resource for resource, flag in facts["cold"].items() if flag]
     if cold:
         parts.append("cold " + "+".join(cold))
@@ -210,7 +215,17 @@ def render_stages_text(s):
                        "without them:")
             out += table(["stage", "frame", "stage ms", "interval row", "interval ms",
                           "frame's drains"], moved, indent="    ")
+        out.append("")
+        sh_stage = next((stage for stage in s["stages"] if stage["stage"] == "render_sh_drain"),
+                        None)
+        out += render_sh_worst_phases(sh_stage, ns_ms, table)
     out.append("")
+
+    out += render_summed(s["summed_worst"], ns_ms, us_ms, interval_cell, facts_text, table)
+    out.append("")
+    if not s["stages_unavailable"]:
+        out += render_phase_summary(s["sh_phases"], ns_ms, table)
+        out.append("")
 
     out.append(f"{len(s['worst_rows'])} worst intervals, each charged to the frame before")
     out += worst_rows_table(s["worst_rows"])

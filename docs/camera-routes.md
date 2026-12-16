@@ -160,6 +160,30 @@ It then holds one row per held or flown frame. Each row has:
 - `lightmap_uncharged_bytes`: bytes of lightmap blocks that waited out a hold and were sent to the pools that frame without counting against the drain cap. They count when they are sent, whether or not they all fit.
 - `lightmap_plan_in_flight`: whether a lightmap rearrangement was still being worked out in the background at the end of that frame. The pools hold still meanwhile.
 - `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many lightmap drains it took from being asked for; 0 on every other frame. A drain is one pass in which the engine updates the lightmap pools, held frames included. It counts drains, not frames, so a frame with no lightmap drain adds nothing.
+- for the probe lighting's install (its drain), in the row's `drain`:
+  - `sh_installed_clusters` and `sh_installed_bytes`: the probe clusters the frame installed, and their bytes. A cluster the frame admitted can still go uninstalled: it was no longer wanted, had to wait, or didn't fit. Finding a cluster room and installing it are one step, so there is no separate count of clusters given room.
+  - `sh_evicted_clusters`: probe clusters the frame removed, whether they had left the camera's reach or made room for one the camera needed.
+  - `sh_released_words` and `sh_released_rows`: the probe entries and light rows those removals freed. Storage another installed cluster still uses stays, and isn't counted.
+  - `sh_staged_bytes` and `sh_copy_commands`: the bytes the frame's probe-lighting uploads copied into upload buffers, and the copy commands they recorded. They include the movers' lighting depth-tile updates made at the same point, as the row's `cold_sh` flag does.
+  - `sh_phases_ns`: with `POSTRETRO_CPU_TIMING=1`, the drain's CPU time per phase, in nanoseconds; `null` with CPU timing off, on a frame whose drain didn't run, and on a level whose probe lighting doesn't stream. A phase the drain never reached reads 0. The phases take turns, so they add up to a little less than the frame's `render_sh_drain` time.
+
+    | Phase | Time spent |
+    |---|---|
+    | `targets` | checking the drain's request and updating which clusters are wanted; on a fresh start, clearing every cluster, its uploads included |
+    | `promotion` | making installed clusters visible once their lighting is ready |
+    | `eviction_bookkeeping` | freeing a removed cluster's storage |
+    | `eviction_packing` | writing that cleared storage into the upload |
+    | `install_placement` | finding room for a cluster and recording where it went, removing clusters to make room included |
+    | `payload_pack` | reading a cluster's data and writing it into the upload |
+    | `staging_acquire` | taking an upload buffer from the pool, or creating one |
+    | `staging_copy` | copying the upload into that buffer |
+    | `copy_recording` | recording the upload's copy commands |
+    | `encoder_finish` | finishing the upload's command buffer |
+    | `submit` | handing it to the GPU, with any other uploads waiting for the frame |
+    | `release` | returning upload buffers to the pool and freeing each cluster's data |
+    | `pool_growth` | growing a probe-lighting pool |
+    | `mover_depth_tiles` | updating the movers' lighting depth tiles |
+    | `other` | everything else in the drain |
 - how many lightmap blocks and probe clusters the frame drew before they were ready
 
 Some rows are marked, and they stay in the report:
@@ -186,18 +210,21 @@ python3 tools/playback_trace_reduce.py stages --record far-point.playback.json
 
 It prints:
 - the run's median, 99th-percentile and worst frame time
-- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies (a later frame of a spread rearrangement reads `slice` with its copies), whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied and cleared, and whether an install created an upload buffer. For the lightmap it also shows whether the pools were holding, whether a rearrangement was still being worked out, how many block changes waited for a hold to end, and the bytes of blocks that waited out a hold and installed outside the drain cap.
+- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies (a later frame of a spread rearrangement reads `slice` with its copies), whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied and cleared, and whether an install created an upload buffer. For the lightmap it also shows whether the pools were holding, whether a rearrangement was still being worked out, how many block changes waited for a hold to end, and the bytes of blocks that waited out a hold and installed outside the drain cap. For the probe lighting it shows the clusters installed with their bytes, the clusters removed with the entries and rows they freed, and the bytes and copy commands uploaded.
+- for `render_sh_drain`'s slowest frame, and its slowest without window-close rows when that is another frame: the frame's time in each probe-lighting phase, and `unattributed`, the drain's time outside every phase.
+- the frames where the lightmap and probe-lighting drains took longest together: by CPU time, `lightmap_drain` plus `render_sh_drain`; and with `POSTRETRO_GPU_TIMING=1`, by the two drains' GPU time. A drain that didn't run on a frame adds nothing to its sum.
+- the probe-lighting phases over the run: each phase's median and worst over the drains that ran it, its time per MiB over the drains that installed, and which phase took the most time on drains that installed and on drains that only removed clusters.
 - the ten slowest frame times, each beside the frame that took it, with that frame's main CPU stages and the same install facts
 
 Every figure covers flown rows only. Hold, no-draw, change-marked and gap-marked rows are left out.
 
 A row's frame time belongs to the frame before it, while the row's CPU times and install facts belong to its own frame. The reducer pairs them for you: a slow stage on frame 41 is shown with row 42's frame time, and a slow frame time on row 42 is shown with frame 41's stages and installs.
 
-The engine writes its 120-row telemetry window and memory snapshot at the end of a frame, so every row whose frame is a multiple of 120 carries that work in its frame time. Those rows are marked `close`. The run's frame-time figures, each stage's slowest frame and the slowest frame times are also given with those rows left out.
+The engine writes its 120-row telemetry window and memory snapshot at the end of a frame, so every row whose frame is a multiple of 120 carries that work in its frame time. Those rows are marked `close`. The run's frame-time figures, each stage's slowest frame, the drains' slowest frames together and the slowest frame times are also given with those rows left out.
 
 The bundle's engine runs slower than a shipped game, so read its times for which frames stand out, not for how long they take (see *Timing figures need a measurement build*).
 
-A stage that didn't run on any flown frame says so rather than reading zero. With CPU timing off, the stage list reads unavailable. A report from before the repack, growth and hold fields existed shows them as `?`. Add `--json` for everything the reducer computed.
+A stage that didn't run on any flown frame says so rather than reading zero. With CPU timing off, the stage list reads unavailable. A report from before the repack, growth, hold and probe-lighting fields existed shows them as `?`. Add `--json` for everything the reducer computed.
 
 ### GPU time on a Mac
 

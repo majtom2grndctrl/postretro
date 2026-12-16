@@ -147,6 +147,7 @@ impl ShResidencyState {
             indirect_compose_epoch: 0,
             direct_compose_epoch: 0,
             install_cpu: InstallCpuCounters::default(),
+            meter: ShDrainMeter::default(),
             pool_bound,
             whole_dense_slots,
             whole_map_refusal_warned: false,

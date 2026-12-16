@@ -246,8 +246,18 @@ mark, no gap.
   compaction that found no copy order; growth, and the layers copied and
   zeroed; cold staging; and the lightmap hold: held, plan in flight, the
   drains a landed plan took, the post-hold delta and the uncharged bytes the
-  first batch after a hold carried. A drain field the record lacks reads
-  `?` in text and `null` in JSON, never zero.
+  first batch after a hold carried; and the SH drain's evicted, installed,
+  released, staged and copied counts with its phase times. A drain field the
+  record lacks reads `?` in text and `null` in JSON, never zero.
+* SH phases: `render_sh_drain`'s worst frame, and its worst without
+  window-close rows, by phase, with `unattributed` the drain's time outside
+  every phase. Over the run, each phase's median and worst over the drains
+  that ran it, its time per installed MiB over install drains, and the phase
+  that dominates install drains and eviction drains (evicted, installed
+  nothing).
+* Summed worst frames: by `lightmap_drain` + `render_sh_drain` CPU time, and
+  by `gpu.lightmap_drain_us` + `gpu.sh_upload_us` when rows carry GPU times;
+  a drain that did not run adds nothing to its frame's sum.
 * Absent is not zero. With CPU timing off the stages read unavailable with the
   header's reason; a column that ran on no unmarked route frame says so.
 * The ten worst intervals, each with its charged frame's CPU split and drain

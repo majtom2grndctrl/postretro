@@ -135,6 +135,7 @@ impl ShResidencyState {
         uploads: &mut StagedUploads,
         channel: &mut MoverChannelResources,
     ) -> Result<(), ShResidencyDrainError> {
+        let resume = self.meter.enter(ShDrainPhase::EvictionPacking);
         self.drop_rereferenced_mover_releases();
         for cell in std::mem::take(&mut self.released_mover_cells) {
             channel.release_cell(uploads, cell).map_err(|_| {
@@ -144,6 +145,7 @@ impl ShResidencyState {
             })?;
         }
         self.mover_pool_bytes = channel.pool_bytes();
+        self.meter.enter(resume);
         Ok(())
     }
 

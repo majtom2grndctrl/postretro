@@ -40,6 +40,9 @@ mod dense;
 mod depth_tile_texels;
 mod diagnostics;
 mod direct_compose;
+mod drain_meter;
+#[cfg(test)]
+mod drain_meter_tests;
 mod frame;
 mod gpu;
 mod install;
@@ -82,6 +85,8 @@ use compose_plan::{ComposeFramePlan, RowMembership, StreamedComposePlanner};
 use diagnostics::{InstallCpuCounters, PoolGrowthCounters};
 pub use diagnostics::{ShMissBuckets, ShStreamingLiveDiagnostics};
 use direct_compose::DirectSparseRowUpload;
+use drain_meter::ShDrainMeter;
+pub use drain_meter::{ShDrainCounters, ShDrainPhase};
 pub(crate) use gpu::StagedUploads;
 use gpu::StreamingGpuPools;
 #[cfg(test)]
@@ -326,6 +331,8 @@ pub(super) struct ShResidencyState {
     indirect_compose_epoch: u64,
     direct_compose_epoch: u64,
     install_cpu: InstallCpuCounters,
+    /// Each drain's phase split and counted facts (`drain_meter.rs`).
+    meter: ShDrainMeter,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,
@@ -355,6 +362,12 @@ impl ShResidencyState {
         self.gpu
             .as_ref()
             .map(StreamingGpuPools::staging_buffers_created)
+    }
+
+    /// This level's cumulative SH drain facts and phase times.
+    #[cfg(feature = "dev-tools")]
+    pub(in crate::render) fn drain_counters(&self) -> ShDrainCounters {
+        self.meter.counters()
     }
 
     /// The manifest base lattice, origin and cell size: what this level's
@@ -421,14 +434,29 @@ impl Renderer {
         &mut self,
         batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
-        let outcome = self.drain_streamed_sh(batch)?;
-        self.write_mover_depth_tiles()?;
+        let timed = self.cpu_frame.gate().is_enabled();
+        let outcome = self.drain_streamed_sh(batch, timed)?;
+        // The mover flush is frame work, apart from the streaming phases.
+        if let Some(meter) = self.sh_drain_meter() {
+            meter.pin(ShDrainPhase::MoverDepthTiles);
+        }
+        let written = self.write_mover_depth_tiles();
+        if let Some(meter) = self.sh_drain_meter() {
+            meter.close();
+        }
+        written?;
         Ok(outcome)
+    }
+
+    fn sh_drain_meter(&mut self) -> Option<&mut ShDrainMeter> {
+        let level = self.full.as_mut()?.level.as_mut()?;
+        level.sh_streaming.as_mut().map(|state| &mut state.meter)
     }
 
     fn drain_streamed_sh(
         &mut self,
         batch: ShDrainBatch,
+        timed: bool,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let Self {
             device,
@@ -462,6 +490,7 @@ impl Renderer {
                 ..ShDrainOutcome::default()
             });
         };
+        state.meter.open(timed);
         state.drain(device, queue, level.0, level.1, batch)
     }
 

@@ -61,7 +61,10 @@ impl ShResidencyState {
             return Err(ShResidencyDrainError::GpuRetirementPressure { family });
         }
         if !self.evict_until_placed(gpu, &demand, admission, outcome)? {
-            self.grow_to_mandatory_demand(gpu, &demand, &admission.mandatory)?;
+            let resume = self.meter.pin(ShDrainPhase::PoolGrowth);
+            let grown = self.grow_to_mandatory_demand(gpu, &demand, &admission.mandatory);
+            self.meter.unpin(resume);
+            grown?;
         }
         match self.install(Some(gpu), prepared) {
             Err(ShResidencyDrainError::PoolShortfall) => Err(ShResidencyDrainError::GpuCapacity {

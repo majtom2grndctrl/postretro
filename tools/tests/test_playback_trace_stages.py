@@ -38,7 +38,20 @@ DRAIN = dict(
     mask_pool_growth_layers_copied=0, mask_pool_growth_layers_zeroed=0,
     lightmap_held=False, lightmap_post_hold_delta=0, lightmap_uncharged_bytes=0,
     lightmap_plan_in_flight=False, lightmap_plan_frames=0,
-    lightmap_late_block_frames=0, sh_late_cluster_frames=0)
+    lightmap_late_block_frames=0, sh_late_cluster_frames=0,
+    sh_evicted_clusters=0, sh_released_words=0, sh_released_rows=0, sh_staged_bytes=0,
+    sh_copy_commands=0, sh_installed_clusters=0, sh_installed_bytes=0, sh_phases_ns=None)
+
+# The SH drain's phases, in the engine's order (`ShDrainPhase::ALL`).
+SH_PHASES = ("targets", "promotion", "eviction_bookkeeping", "eviction_packing",
+             "install_placement", "payload_pack", "staging_acquire", "staging_copy",
+             "copy_recording", "encoder_finish", "submit", "release", "pool_growth",
+             "mover_depth_tiles", "other")
+
+
+def sh_phases(**ns):
+    """A timed drain's phase map: every phase, zero unless named."""
+    return {label: ns.get(label, 0) for label in SH_PHASES}
 
 STAGES = ("total", "work", "lightmap_residency", "lightmap_drain", "render_sh_drain")
 
@@ -365,6 +378,169 @@ class AbsentStageTests(unittest.TestCase):
         facts = stage(S.summarize_stages(record(rows)), "lightmap_drain")[
             "worst"]["drain"]
         self.assertIn("lightmap pool ?; mask pool ?", SR.facts_text(facts))
+
+
+class ShDrainTests(unittest.TestCase):
+    """The SH drain's facts and phases on its worst frames, the summed worst
+    frames of both streaming drains, and the phase summary over the run."""
+
+    INSTALL_BYTES = 15_464_856
+
+    def rows(self):
+        rows = [row(k) for k in range(0, 10)]
+        for r in rows[2:]:
+            with_cpu(r, render_sh_drain=150_000)
+            r["drain"]["sh_phases_ns"] = sh_phases(targets=20_000, promotion=10_000,
+                                                   other=100_000)
+        # Frame 3 installs one large cluster: the worst SH drain.
+        with_cpu(rows[3], render_sh_drain=9_000_000, lightmap_drain=1_000_000)
+        rows[3]["drain"].update(
+            sh_admitted_items=1, sh_admitted_bytes=self.INSTALL_BYTES, sh_installed_clusters=1,
+            sh_installed_bytes=self.INSTALL_BYTES, sh_staged_bytes=16_000_000,
+            sh_copy_commands=1_900,
+            sh_phases_ns=sh_phases(targets=10_000, install_placement=800_000,
+                                   payload_pack=3_000_000, staging_acquire=50_000,
+                                   staging_copy=2_000_000, copy_recording=400_000,
+                                   encoder_finish=1_000_000, submit=500_000,
+                                   release=1_000_000, other=40_000))
+        # Frame 5 admits nothing and evicts a cohort.
+        with_cpu(rows[5], render_sh_drain=4_000_000)
+        rows[5]["drain"].update(
+            sh_evicted_clusters=3, sh_released_words=12_000, sh_released_rows=40,
+            sh_staged_bytes=2_097_152, sh_copy_commands=412,
+            sh_phases_ns=sh_phases(eviction_bookkeeping=2_500_000, eviction_packing=1_000_000,
+                                   submit=300_000, other=100_000))
+        # Frame 6 is neither drain's worst alone, but the worst summed.
+        with_cpu(rows[6], lightmap_drain=8_000_000, render_sh_drain=2_500_000)
+        # Frame 7 does the worst lightmap drain.
+        with_cpu(rows[7], lightmap_drain=9_000_000)
+        rows[4]["gpu"] = {"frame_us": 9_000.0, "lightmap_drain_us": 300.0,
+                          "sh_upload_us": 900.0}
+        rows[6]["gpu"] = {"frame_us": 9_000.0, "lightmap_drain_us": 1_000.0,
+                          "sh_upload_us": None}
+        return rows
+
+    def setUp(self):
+        self.summary = S.summarize_stages(record(self.rows()))
+
+    def test_the_worst_sh_drain_frame_carries_its_facts_and_phases(self):
+        worst = stage(self.summary, "render_sh_drain")["worst"]
+        self.assertEqual(worst["frame"], 3)
+        sh = worst["drain"]["sh"]
+        self.assertEqual((sh["installed_clusters"], sh["installed_bytes"]),
+                         (1, self.INSTALL_BYTES))
+        self.assertEqual((sh["staged_bytes"], sh["copy_commands"]), (16_000_000, 1_900))
+        self.assertEqual(sh["phases_ns"]["payload_pack"], 3_000_000)
+        # render_sh_drain less every phase: the time outside the meter.
+        self.assertEqual(sh["unattributed_ns"], 9_000_000 - 8_800_000)
+        text = SR.facts_text(worst["drain"])
+        self.assertIn("sh installed 1/14.7 MiB, staged 15.3 MiB x1900", text)
+        rendered = SR.render_stages_text(self.summary)
+        self.assertIn("render_sh_drain worst frames by SH drain phase", rendered)
+        self.assertIn("payload_pack", rendered)
+
+    def test_an_eviction_frames_facts_read_its_words_and_rows(self):
+        facts = S.drain_facts(self.rows()[5])
+        self.assertEqual(facts["sh"]["evicted_clusters"], 3)
+        self.assertIn("sh evicted 3 (12000 words, 40 rows), staged 2.0 MiB x412",
+                      SR.facts_text(facts))
+        self.assertEqual(SR.facts_text(S.drain_facts(self.rows()[2])), "lm 0/0 B, sh 0/0 B",
+                         "a drain that did nothing says nothing more of SH")
+
+    def test_the_summed_worst_frames_add_both_drains_cpu_and_gpu(self):
+        summed = self.summary["summed_worst"]
+        cpu = summed["cpu_ns"]["worst"]
+        self.assertEqual((cpu["frame"], cpu["sum"]), (6, 10_500_000))
+        self.assertEqual((cpu["lightmap"], cpu["sh"]), (8_000_000, 2_500_000))
+        self.assertEqual(cpu["interval_row"], 7)
+        self.assertEqual(stage(self.summary, "lightmap_drain")["worst"]["frame"], 7)
+        gpu = summed["gpu_us"]["worst"]
+        self.assertEqual((gpu["frame"], gpu["sum"]), (4, 1_200.0))
+        self.assertEqual((gpu["lightmap"], gpu["sh"]), (300.0, 900.0))
+        # A span absent on its frame adds nothing and reads absent.
+        rows = self.rows()
+        rows[4]["gpu"] = None
+        gpu = S.summarize_stages(record(rows))["summed_worst"]["gpu_us"]["worst"]
+        self.assertEqual((gpu["frame"], gpu["sum"], gpu["sh"]), (6, 1_000.0, None))
+        rendered = SR.render_stages_text(self.summary)
+        self.assertIn("Worst frames by both streaming drains summed", rendered)
+        self.assertIn("CPU lightmap_drain + render_sh_drain", rendered)
+
+    def test_the_phase_summary_reads_medians_worsts_cost_per_mib_and_dominant_phases(self):
+        phases = self.summary["sh_phases"]
+        self.assertEqual(phases["drains"], 8)
+        self.assertEqual(phases["install_drains"], 1)
+        by = {p["phase"]: p for p in phases["phases"]}
+        self.assertEqual([p["phase"] for p in phases["phases"]], list(SH_PHASES))
+        self.assertEqual(by["targets"]["ran"], 7, "the eviction drain entered no targets")
+        self.assertEqual(by["targets"]["max_ns"], 20_000)
+        self.assertEqual(by["targets"]["median_ns"], 20_000)
+        self.assertEqual(by["pool_growth"]["ran"], 0)
+        self.assertIsNone(by["pool_growth"]["median_ns"])
+        mib = self.INSTALL_BYTES / (1 << 20)
+        self.assertAlmostEqual(by["payload_pack"]["ns_per_installed_mib"], 3_000_000 / mib)
+        dominant = phases["dominant"]
+        self.assertEqual(dominant["install_drains"]["phase"], "payload_pack")
+        self.assertAlmostEqual(dominant["install_drains"]["share"], 3_000_000 / 8_800_000)
+        self.assertEqual(dominant["eviction_drains"]["drains"], 1)
+        self.assertEqual(dominant["eviction_drains"]["phase"], "eviction_bookkeeping")
+        # Frame 6's 2.5 ms drain carries 0.13 ms of phases.
+        self.assertEqual(phases["unattributed"]["max_ns"], 2_370_000)
+        rendered = SR.render_stages_text(self.summary)
+        self.assertIn("SH drain phases over unmarked route drains", rendered)
+        self.assertIn("install drains: 1, dominated by payload_pack (34% of their phase time)",
+                      rendered)
+        self.assertIn("eviction drains (evicted, installed nothing): 1, dominated by "
+                      "eviction_bookkeeping", rendered)
+
+    def test_cpu_timing_off_leaves_gpu_sums_and_reads_the_rest_unavailable(self):
+        rows = self.rows()
+        for r in rows:
+            r["cpu_ns"] = None
+            r["drain"]["sh_phases_ns"] = None
+        summary = S.summarize_stages(record(rows, cpu_timing="disabled"))
+        self.assertIsNone(summary["sh_phases"])
+        self.assertIsNone(summary["summed_worst"]["cpu_ns"])
+        self.assertEqual(summary["summed_worst"]["cpu_unavailable"], "CPU timing was off")
+        self.assertEqual(summary["summed_worst"]["gpu_us"]["worst"]["frame"], 4)
+        self.assertEqual(S.drain_facts(rows[5])["sh"]["evicted_clusters"], 3,
+                         "facts count untimed")
+        self.assertIn("CPU timing was off", SR.render_stages_text(summary))
+
+    def test_no_gpu_row_reads_the_gpu_sum_unavailable(self):
+        rows = self.rows()
+        for r in rows:
+            r["gpu"] = None
+        summed = S.summarize_stages(record(rows))["summed_worst"]
+        self.assertIsNone(summed["gpu_us"])
+        self.assertIn("no unmarked route row carries a GPU span", summed["gpu_unavailable"])
+
+    def test_a_record_from_before_the_sh_fields_reads_them_unrecorded(self):
+        rows = self.rows()
+        for r in rows:
+            for key in [k for k in r["drain"] if k.startswith("sh_")
+                        and k not in ("sh_admitted_items", "sh_admitted_bytes",
+                                      "sh_late_cluster_frames")]:
+                del r["drain"][key]
+        summary = S.summarize_stages(record(rows))
+        worst = stage(summary, "render_sh_drain")["worst"]
+        self.assertIsNone(worst["drain"]["sh"]["installed_bytes"])
+        self.assertIsNone(worst["drain"]["sh"]["unattributed_ns"])
+        self.assertIn("sh drain ?", SR.facts_text(worst["drain"]))
+        self.assertIsNone(summary["sh_phases"])
+        rendered = SR.render_stages_text(summary)
+        self.assertIn("no phase times", rendered)
+        self.assertIn("unavailable: no unmarked route row carries SH phase times", rendered)
+
+    def test_a_malformed_sh_field_exits_2(self):
+        bad = record(self.rows())
+        bad["rows"][3]["drain"]["sh_phases_ns"]["submit"] = 1.5
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.playback.json"
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            code, _, err = run_cli("stages", "--record", str(path))
+        self.assertEqual(code, 2)
+        self.assertIn("record row 3: `drain.sh_phases_ns.submit` is not an integer", err)
 
 
 class CliTests(unittest.TestCase):

@@ -1,6 +1,7 @@
 //! Streamed SH pool uploads and compose dispatch.
 //! See: context/lib/rendering_pipeline.md §4; context/lib/resource_management.md §8.
 
+use super::super::{ShDrainMeter, ShDrainPhase};
 use super::*;
 use crate::render::GpuDevice;
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
@@ -163,19 +164,28 @@ impl StreamingGpuPools {
 
     /// Submit one recorded upload batch through the pools' staging buffers and
     /// keep its scratch vector for the next batch, unless it grew past the
-    /// retention cap.
+    /// retention cap. `meter` counts the batch and times its steps, then
+    /// resumes the caller's phase.
     pub(in crate::render::sh_streaming) fn submit_uploads(
         &mut self,
         uploads: StagedUploads,
         device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
+        meter: &mut ShDrainMeter,
     ) {
-        let scratch = uploads.submit(&mut self.staging, device, queue);
+        if !uploads.is_empty() {
+            // What `submit` acquires: the staged bytes, word aligned.
+            let staged = uploads.byte_len().next_multiple_of(4) as u64;
+            meter.count_batch(staged, uploads.copy_count() as u64);
+        }
+        let resume = meter.enter(ShDrainPhase::Release);
+        let scratch = uploads.submit(&mut self.staging, device, queue, meter);
         if scratch.capacity() <= MAX_RETAINED_UPLOAD_SCRATCH_BYTES {
             self.upload_scratch = scratch;
         }
         self.upload_scratch_row
             .set_reserved(self.upload_scratch.capacity() as u64);
+        meter.enter(resume);
     }
 
     /// Upload only the runs a chunk writes first from an id-50 isolated atlas

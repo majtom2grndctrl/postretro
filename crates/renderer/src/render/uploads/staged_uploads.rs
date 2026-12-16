@@ -30,6 +30,28 @@ fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
     }
 }
 
+/// The steps of a staged batch's submit, for a caller that splits its CPU
+/// time by step (the SH drain's phase meter).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SubmitStep {
+    Acquire,
+    CopyIntoStaging,
+    RecordCopies,
+    Finish,
+    Submit,
+    Release,
+}
+
+/// Told as each submit step begins. `()` ignores every step.
+pub(crate) trait SubmitSteps {
+    fn step(&mut self, step: SubmitStep);
+}
+
+impl SubmitSteps for () {
+    #[inline]
+    fn step(&mut self, _: SubmitStep) {}
+}
+
 const TEXTURE_ROW_ALIGNMENT: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
 const BUFFER_ALIGNMENT: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
 
@@ -215,25 +237,35 @@ impl StagedUploads {
     }
 
     /// Copy every staged write through one recycled staging buffer and one
-    /// command buffer, then hand back the scratch vector. An empty batch
-    /// allocates and submits nothing.
+    /// command buffer, then hand back the scratch vector, telling `steps` as
+    /// each step begins. An empty batch allocates and submits nothing.
     pub(crate) fn submit(
-        self,
+        mut self,
         pool: &mut StagingPool,
         device: &GpuDevice,
         queue: &super::UploadQueue,
+        steps: &mut impl SubmitSteps,
     ) -> Vec<u8> {
         if self.copies.is_empty() {
             return self.bytes;
         }
+        steps.step(SubmitStep::RecordCopies);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("Streamed SH Upload Copies"),
         });
         let marked = queue.open_frame_mark(&mut encoder, super::MarkSite::ShUploads);
-        let recorded = self.record(pool, device, &mut encoder);
+        let staging = self.record_reusing_with(pool, device, &mut encoder, steps);
         queue.close_frame_mark(&mut encoder, super::MarkSite::ShUploads, marked);
-        queue.submit(std::iter::once(encoder.finish()));
-        recorded.finish(pool)
+        steps.step(SubmitStep::Finish);
+        let commands = encoder.finish();
+        steps.step(SubmitStep::Submit);
+        queue.submit(std::iter::once(commands));
+        steps.step(SubmitStep::Release);
+        RecordedUploads {
+            scratch: self.bytes,
+            staging,
+        }
+        .finish(pool)
     }
 
     /// Record every staged write into `encoder` after whatever it already
@@ -283,10 +315,20 @@ impl StagedUploads {
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Option<GpuBuffer> {
+        self.record_reusing_with(pool, device, encoder, &mut ())
+    }
+
+    fn record_reusing_with(
+        &mut self,
+        pool: &mut StagingPool,
+        device: &GpuDevice,
+        encoder: &mut wgpu::CommandEncoder,
+        steps: &mut impl SubmitSteps,
+    ) -> Option<GpuBuffer> {
         #[cfg(test)]
         {
             let (result, allocs) = super::allocation_tests::measure_storage(|| {
-                self.record_reusing_inner(pool, device, encoder)
+                self.record_reusing_inner(pool, device, encoder, steps)
             });
             self.record_windows += 1;
             self.record_allocs += allocs as u64;
@@ -294,7 +336,7 @@ impl StagedUploads {
         }
         #[cfg(not(test))]
         {
-            self.record_reusing_inner(pool, device, encoder)
+            self.record_reusing_inner(pool, device, encoder, steps)
         }
     }
 
@@ -314,6 +356,7 @@ impl StagedUploads {
         pool: &mut StagingPool,
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
+        steps: &mut impl SubmitSteps,
     ) -> Option<GpuBuffer> {
         if self.copies.is_empty() {
             return None;
@@ -321,7 +364,9 @@ impl StagedUploads {
         self.bytes
             .resize(self.bytes.len().next_multiple_of(BUFFER_ALIGNMENT), 0);
         let len = self.bytes.len() as u64;
+        steps.step(SubmitStep::Acquire);
         let staging = pool.acquire(device, len);
+        steps.step(SubmitStep::CopyIntoStaging);
         let mut mapped = gpu_call(|| {
             staging
                 .get_mapped_range_mut(..len)
@@ -332,6 +377,7 @@ impl StagedUploads {
         mapped.copy_from_slice(&self.bytes);
         gpu_call(|| drop(mapped));
         gpu_call(|| staging.unmap());
+        steps.step(SubmitStep::RecordCopies);
         for copy in &self.copies {
             match copy {
                 StagedCopy::Buffer {

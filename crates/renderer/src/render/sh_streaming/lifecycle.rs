@@ -13,6 +13,7 @@ impl ShResidencyState {
         selection_weights: &wgpu::Buffer,
         batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
+        self.meter.enter(ShDrainPhase::Targets);
         // Validate the complete public handoff before target transitions,
         // retirement, promotion, eviction, or installation can mutate state.
         self.validate_batch_contract(&batch)?;
@@ -20,6 +21,7 @@ impl ShResidencyState {
         // packs G from it (`pack_moment_upload_spans`).
         let references = sh.depth_tiles.references();
         self.apply_targets(device, queue, &batch, references, &mut sh.mover_channel)?;
+        self.meter.enter(ShDrainPhase::Other);
         self.release_retired_generations();
         // Promotion, eviction and queued tile-reference texels share one
         // upload batch, submitted before any install can reuse a released
@@ -39,6 +41,7 @@ impl ShResidencyState {
         };
         let admission = PoolAdmission::new(batch.mandatory, batch.victims);
         self.install_ready(Some(&mut gpu), batch.ready, admission, &mut outcome)?;
+        self.meter.enter(ShDrainPhase::Other);
         // After eviction, growth and every install: a growth's retiring
         // generation is still held here, so the footprint peak keeps it.
         self.observe_pool_high_water();
@@ -56,7 +59,9 @@ impl ShResidencyState {
         evictions: Vec<u32>,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
+        self.meter.enter(ShDrainPhase::Promotion);
         self.promote_completed(uploads, references)?;
+        self.meter.enter(ShDrainPhase::EvictionBookkeeping);
         // Clusters are independent, so requests release in any order. Sorting
         // keeps the confirmed list ascending. A cluster re-targeted since the
         // request stays; the app learns that from its absence here.
@@ -91,6 +96,7 @@ impl ShResidencyState {
         let growth_events_before = self.pool_growth_events();
         let result = (|| {
             for prepared in ready {
+                self.meter.enter(ShDrainPhase::InstallPlacement);
                 let cluster_id = prepared.chunk.cluster_id;
                 if prepared.generation != self.generation
                     || prepared.content_tag != self.content_tag
@@ -98,12 +104,15 @@ impl ShResidencyState {
                     || self.installed.contains_key(&cluster_id)
                 {
                     outcome.dropped.push(cluster_id);
+                    self.meter.enter(ShDrainPhase::Release);
+                    drop(prepared);
                     continue;
                 }
                 match self.install_admitted(gpu.as_deref_mut(), &prepared, &mut admission, outcome)
                 {
                     Ok(()) => {
                         outcome.accepted.push(cluster_id);
+                        self.meter.count_install(prepared.chunk.bytes.len() as u64);
                         // Victims for a later install may leave before the
                         // drain ends; the peak is after each one lands.
                         self.observe_pool_high_water();
@@ -115,6 +124,7 @@ impl ShResidencyState {
                     // lighting.
                     Err(error) if error.is_retryable_retirement_pressure() => {
                         outcome.deferred.push(prepared);
+                        continue;
                     }
                     Err(ShResidencyDrainError::GpuDeviceLimit { .. }) => {
                         outcome.refused.push(cluster_id);
@@ -128,6 +138,9 @@ impl ShResidencyState {
                     }
                     Err(error) => return Err(error),
                 }
+                // The payload's bytes free here, on the frame thread.
+                self.meter.enter(ShDrainPhase::Release);
+                drop(prepared);
             }
             Ok(())
         })();
@@ -247,6 +260,19 @@ impl ShResidencyState {
         queue: &crate::render::uploads::UploadQueue,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
+        // A clear is the target transition's: its own uploads count there.
+        let resume = self.meter.pin(ShDrainPhase::Targets);
+        let cleared = self.clear_session_body(device, queue, references);
+        self.meter.unpin(resume);
+        cleared
+    }
+
+    fn clear_session_body(
+        &mut self,
+        device: &GpuDevice,
+        queue: &crate::render::uploads::UploadQueue,
+        references: &ProbeDepthTileReferences,
+    ) -> Result<(), ShResidencyDrainError> {
         self.clear_session_mirrors();
         let grid = self.grid_dimensions();
         if let Some(gpu) = self.gpu.as_mut() {
@@ -268,7 +294,7 @@ impl ShResidencyState {
                 grid,
                 references,
             );
-            gpu.submit_uploads(uploads, device, queue);
+            gpu.submit_uploads(uploads, device, queue, &mut self.meter);
             staged?;
         }
         Ok(())

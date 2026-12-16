@@ -110,9 +110,12 @@ impl ShResidencyState {
         cluster_id: u32,
     ) -> Result<bool, ShResidencyDrainError> {
         self.validate_cluster_id(cluster_id)?;
+        let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
         let Some(installed) = self.installed.remove(&cluster_id) else {
+            self.meter.enter(resume);
             return Ok(false);
         };
+        self.meter.count_eviction();
         let mut freed = false;
         let mut sample_updates = Vec::with_capacity(installed.patches.len());
         let mut dense_rows = Vec::with_capacity(installed.patches.len());
@@ -120,6 +123,7 @@ impl ShResidencyState {
             if !self.storage_refs.release_word(patch.dense)? {
                 continue;
             }
+            self.meter.count_released_word();
             invalidate_dense_words(
                 &mut self.compose_words,
                 &mut self.sampled_words,
@@ -171,14 +175,17 @@ impl ShResidencyState {
                 }
                 continue;
             }
+            self.meter.count_released_row();
             // A CPU-only state installed its rows without GPU pools, so it
             // has no CSR pair to clear.
             if let Some(gpu) = self.gpu.as_ref() {
+                self.meter.enter(ShDrainPhase::EvictionPacking);
                 if section_id == INDIRECT_DELTA_ID {
                     gpu.clear_indirect_sparse_row(uploads, row)?;
                 } else {
                     gpu.clear_direct_sparse_row(uploads, section_id, row)?;
                 }
+                self.meter.enter(ShDrainPhase::EvictionBookkeeping);
             }
             if let Some(pool) = self.sparse_pools.get_mut(&section_id) {
                 freed |= pool.evict(row)?.is_some();
@@ -204,6 +211,7 @@ impl ShResidencyState {
         self.pending_promotion.remove(&cluster_id);
         self.sampleable.remove(&cluster_id);
         self.release_unbacked_compose_waits();
+        self.meter.enter(ShDrainPhase::EvictionPacking);
         if let Some(gpu) = self.gpu.as_ref() {
             // Publish zeros before freed ranges can be reused by a later ready
             // item in the same drain. The texture moments retain their baked
@@ -222,6 +230,7 @@ impl ShResidencyState {
                 references,
             )?;
         }
+        self.meter.enter(resume);
         Ok(freed)
     }
 

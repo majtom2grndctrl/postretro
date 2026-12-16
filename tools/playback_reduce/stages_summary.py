@@ -3,6 +3,7 @@ a playback record alone."""
 
 from .common import ReduceError, is_int, is_number, nearest_rank
 from .record import validate_record
+from .stages_sh import phase_summary, sh_facts, summed_worst_frames, validate_sh
 
 RECORD_SCHEMA = "postretro.camera_route_playback.v2"
 SUMMARY_SCHEMA = "postretro.playback_stages.v1"
@@ -67,6 +68,9 @@ def drain_facts(row):
             "post_hold_delta": drain.get("lightmap_post_hold_delta"),
             "uncharged_bytes": drain.get("lightmap_uncharged_bytes"),
         },
+        # The SH drain: what it evicted, released, staged and installed, and
+        # its CPU time per phase with the time outside them.
+        "sh": sh_facts(row),
     }
 
 
@@ -167,6 +171,7 @@ def validate_cpu(rows):
             value = drain.get(key)
             if value is not None and not is_int(value):
                 raise ReduceError(f"{where}: `drain.{key}` is not an integer")
+        validate_sh(row, where, ReduceError)
         cpu = row.get("cpu_ns")
         if cpu is None:
             continue
@@ -191,7 +196,8 @@ def summarize_stages(record, path=None):
     kept = [row for row in route if not is_window_close(row["frame"])]
 
     timing = header.get("cpu_timing") or {}
-    if timing.get("state") != "enabled":
+    cpu_on = timing.get("state") == "enabled"
+    if not cpu_on:
         why = timing.get("reason") or f"CPU timing reads `{timing.get('state')}`"
         stages, unavailable = [], f"CPU timing was off ({why})"
     elif not any(row.get("cpu_ns") for row in route):
@@ -214,4 +220,12 @@ def summarize_stages(record, path=None):
         "stages_unavailable": unavailable,
         "worst_rows": worst_rows(route, by_frame),
         "worst_rows_without_window_close": worst_rows(kept, by_frame),
+        "summed_worst": summed_worst_frames(route, kept_frames(route), cpu_on, by_frame,
+                                            interval_of, drain_facts),
+        "sh_phases": phase_summary(route) if cpu_on else None,
     }
+
+
+def kept_frames(route):
+    """Route frames whose own interval row closes no playback window."""
+    return [row for row in route if not is_window_close(row["frame"] + 1)]

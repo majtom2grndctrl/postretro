@@ -260,62 +260,45 @@ Every brief below needs a headless fixture and a scripted run (`testing_guide.md
 
 ## 5. Candidate briefs
 
-Ordered. Each depends on combat policy (player faction nameable, friendly-fire table) unless noted. "Overlaps" names roadmap or draft items to reconcile when the brief is drafted.
+Ordered. Each depends on `ready/E16--combat-allegiance/` (nameable player faction, friendly-fire table) unless noted. Items merge where they share one surface and one set of decisions; they stay apart where one carries its own one-way door or waits on another prerequisite. "Overlaps" names roadmap or draft items to reconcile at draft time.
 
-1. **Leader binding and follow** — *thin first slice.*
-   Outcome: a placed or spawned NPC allied to players follows a leader in a spacing band and fights while it follows; the dev mod gains one companion on a campaign map, proven by a scripted run through an arena and a lift.
-   Depends on: combat policy.
-   Overlaps: Epic 10 "Runtime-movable home anchor" (kept distinct; shares the re-aimed position goal), playtest defects "Target on a mover" and "Home on a mover" (the mover-deck goal fix lands here or first).
-   Why first: it adds the one new relation and the one rule change (follow keeps its target) everything else reads, with a real consumer and no new script surface beyond a placement key.
+1. **Companion foundation** — *thin first slice.*
+   Outcome: an NPC allied to players follows a leader in a spacing band and fights while it follows. Scripts direct it by changing what its graph reads: `npcs().update` gains `leader`, `goal`, `target` and per-entity `state` writes, and `npcs().on(arrivesAt(...))` reports completion. A follower that loses its leader relocates unseen. The dev mod gains one companion on a campaign map, proven by a scripted run through an arena and a lift.
+   Adds: the leader relation, and one rule change: follow keeps its target, so a position-goal activity may act.
+   Overlaps or supersedes: Epic 10 "Runtime-movable home anchor" (an `anchor` key closes it); Epic 10 "Patrol routes" script assignment; the E18 group handle's future `target` and `hostility` keys; playtest defects "Target on a mover" and "Home on a mover" (the mover-deck goal fix lands here or first).
 
-2. **NPC orders as state** — script direction.
-   Outcome: `npcs().update` gains `leader`, `goal`, `target` and per-entity `state` writes, and `npcs().on(arrivesAt(...))` reports completion, so a script directs an NPC by changing what its graph reads.
+2. **Puzzle partner**
+   Outcome: a map author places `partner_spot` entities, checked against the navmesh at compile. An NPC sent to one fires its arrive, use and leave reactions, so a partner holds a switch or opens a door. Opted-in NPCs count in a per-tag partner occupancy beside the player one and may take teleporters, so plates and count puzzles include a partner by the author's choice.
    Depends on: 1.
-   Overlaps or supersedes: the E18 group handle's future `target` and `hostility` keys; Epic 10 "Runtime-movable home anchor" (an `anchor` key here would close it); Epic 10 "Patrol routes" script assignment.
+   Overlaps or supersedes: Epic 17 "Enemy door operation" (same `use` action and operable-door nav cost); Epic 18 co-op activation policy (player-keyed occupancy stays untouched).
 
-3. **Catch-up and party carry**
-   Outcome: a follower that loses its leader relocates unseen, and an opted-in party member crosses a level change and a checkpoint with its equipment and state, arriving beside its leader.
-   Depends on: 1.
-   Overlaps: Epic 25 hub non-goal "Non-player entities crossing"; `ready/E25--seamless-seam` NPC hold (needs an exemption); the saves brief's ledger sections; Epic 10 "Long-range routing" (catch-up reduces its urgency for followers).
+3. **Combat partner**
+   Outcome: a partner holds fire when an ally is in its lane, prefers what threatens or was hit by its leader, reloads, and may fire hitscan. Allies share awareness of a candidate one of them acquired, and NPC events for acquisition, loss, leader down, order and goal let a mod author callouts that reach every co-op peer.
+   Depends on: 1; Epic 16 `melee` for melee partners.
+   Overlaps: equipment-sets non-goals (NPC reload, hitscan ally fire); `enemy-aggro-model.md` threat prioritization and alert propagation (one mechanism serves packs and parties); `drafts/E10--coop-enemy-telegraph-sounds/` (callout delivery).
 
-4. **Partner combat floor**
-   Outcome: a partner holds fire when an ally is in its lane, prefers what threatens or was hit by its leader, reloads, and may fire hitscan; the friendly-fire table decides whether a zero-scaled ally stops a player's shot.
-   Depends on: 1; melee brief for melee partners.
-   Overlaps: equipment-sets non-goals (NPC reload, hitscan ally fire); `enemy-aggro-model.md` threat prioritization; combat policy (shot pass-through is a table question).
-
-5. **Partner spots and NPC use**
-   Outcome: a map author places `partner_spot` entities, checked against the navmesh at compile; an NPC sent to one fires its arrive, use and leave reactions, so a partner holds a switch or opens a door.
-   Depends on: 2.
-   Overlaps or supersedes: Epic 17 "Enemy door operation" (same `use` action and operable-door nav cost; draft as one brief).
-
-6. **Partner down, revive and support**
+4. **Partner down, revive and support**
    Outcome: a player revives a downed partner, a partner revives a downed player, a script raises one, and a partner heals or resupplies its leader through the grant chokepoints.
-   Depends on: 1, 4; `drafts/E10--npc-response-to-downed-targets/` (life-state reads).
+   Depends on: 1, 3; `drafts/E10--npc-response-to-downed-targets/` (life-state reads).
    Overlaps: Epic 18 player revive (assist widens to NPC sides); Epic 18 "Defense-layer reads in interaction-pair expressions".
+   Kept apart from 3: it widens the revive interaction, a different subsystem with its own prerequisite.
 
-7. **Party ownership and co-op presentation**
-   Outcome: an NPC may carry an owner seat; group commands filter by owner; an owner's leave and rejoin hold and restore its companion; each client's HUD marks and shows health for its party.
-   Depends on: 1, 2.
-   Overlaps: Epic 16 "teammate shield bars" (same replication decision); `drafts/coop--bound-presentation-despawn/`.
+5. **Party carry**
+   Outcome: an opted-in party member crosses a level change and a checkpoint with its equipment and state, arriving beside its leader.
+   Depends on: 1.
+   Overlaps: Epic 25 hub non-goal "Non-player entities crossing"; `ready/E25--seamless-seam` NPC hold (needs an exemption); the saves brief's ledger sections.
+   Kept apart from 1: its decisions belong to map transitions and saves.
 
-8. **Mod-declared player commands**
+6. **Party ownership and co-op presentation**
+   Outcome: an NPC may carry an owner seat; group commands filter by owner; an owner's leave and rejoin hold and restore its companion; each client's HUD marks and shows health for its party. Records the stand-in bot decision: a mod fills an empty seat's role with an NPC built from 1–5 and a player-like equipment set, never an AI-driven pawn; what a bot cannot do is listed.
+   Depends on: 1.
+   Overlaps: Epic 16 "teammate shield bars" (same replication decision); `drafts/coop--bound-presentation-despawn/`; equipment-sets non-goal "whether a co-op bot is an NPC or an AI-driven player pawn" (answers it).
+
+Independent of companions:
+
+7. **Mod-declared player commands**
    Outcome: a mod declares commands that bind, rebind and list like engine ones; a press fires a host player event carrying the presser's aim point and aimed entity, so a mod builds its own order keys.
-   Depends on: 2 for the companion consumer; independent as an input feature.
+   Depends on: nothing here; 1 for the companion consumer.
    Overlaps: `drafts/input-contextual-priority/` (availability and shared keys); `player_options.md` §6 controls panel.
 
-9. **Partner occupancy and touch**
-   Outcome: opted-in NPCs count in a per-tag partner occupancy beside the player one and may take teleporters, so pressure plates and count puzzles can include a partner by an author's choice.
-   Depends on: 5.
-   Overlaps: Epic 18 co-op activation policy (player-keyed occupancy stays untouched).
-
-10. **Party awareness and barks**
-    Outcome: allies share awareness of a candidate one of them acquired, and NPC events for acquisition, loss, leader down, order and goal let a mod author callouts that reach every co-op peer.
-    Depends on: 1.
-    Overlaps: `enemy-aggro-model.md` alert propagation (one mechanism for packs and parties); `drafts/E10--coop-enemy-telegraph-sounds/` (delivery route).
-
-11. **Stand-in bot**
-    Outcome: a mod fills an empty co-op seat's role with an NPC built from briefs 1–9 and a player-like equipment set; the brief records the NPC-versus-pawn decision and what a bot cannot do.
-    Depends on: 1–7, 9; equipment sets.
-    Overlaps: equipment-sets non-goal "whether a co-op bot is an NPC or an AI-driven player pawn" (answers it).
-
-**Sequencing note.** 1 → 2 is the spine. 3, 4 and 5 are independent of each other after it and can be ordered by which partner role the owner wants first: combat (4, 6), puzzle (5, 9), or campaign continuity (3). 8 and 10 have consumers outside companions and can move earlier on their own merits. 11 is a capstone and mostly content.
+**Sequencing.** 1 is the spine. 2 and 3 follow in whichever order matches the first partner role wanted: puzzle or combat. 4 follows 3; 5 and 6 follow 1 on demand. 7 can land any time on its own merits.

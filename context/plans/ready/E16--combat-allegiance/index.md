@@ -24,7 +24,7 @@ Owner-requested foundation for an anticipated need: NPCs scripted as enemies or 
 - **Allegiance authoring lives in `postretro/combat`** (owner). `defineFaction`, `sentiment`, `friendlyFire`, `playerFaction`, `defaultEnemyFaction`, `setSentiment`, `adjustSentiment` and `setFriendlyFire` export from it, a subsystem module beside `postretro/audio` (`scripting.md` §7, SDK Type Definitions). The moved names leave `postretro`, `postretro/ui` and Luau's bare globals with no alias (owner); dev content, docs and the template migrate in the same change. Damage types and impact policies stay in `postretro`.
 - **Non-goals.**
   - Melee and lunge: Epic 16 `melee` builds on the check. It also retires NPC contact attacks into melee weapons and adds authored knockback direction (owner).
-  - NPC fire-gate avoidance of an ally in its lane: a companion brief (`context/research/companion-ai.md` §5, partner combat floor). With shots passing, a protected ally no longer soaks fire; an NPC still shoots through one.
+  - NPC fire-gate avoidance of an ally in its lane: a companion brief (`context/research/companion-ai.md` §5, Combat partner). With shots passing, a protected ally no longer soaks fire; an NPC still shoots through one.
   - Changing how sentiment drives targeting: a player-faction NPC targets through existing sentiment rows once the faction has a name.
   - Target-side `grantLayer` and target ammo grants: no consumer yet; a support-companion or shield brief adds them (owner).
   - Per-weapon rows: a weapon reaches friends through `dispatch` damage types.

@@ -325,3 +325,6 @@ fn npc_equipment_missing_client_entries_and_models_warn_once_and_skip() {
         1
     );
 }
+
+#[path = "npc_equipment_lifecycle_tests.rs"]
+mod lifecycle;

@@ -19,3 +19,9 @@ Load notes
   The owner paused after campaign-smoothed and used the computer before the two showcase runs.
   No measured run was active during the pause.
   Discord was open during the showcase runs.
+
+Teleport burst route (route-teleport.txt, stages-teleport-<1-3>.txt)
+  3718 poses, 3 cuts. Exit 0 for all three replays (26 s, 25 s, 25 s). Engine built at 6541dff13.
+  Run right after the owner recorded the route. Discord not running.
+  Run 1 has two long render stalls (601 ms at frame 580, 312 ms at frame 908); runs 2 and 3 peak under 14 ms. Cause not investigated.
+  All three runs install every SH cluster during the initial hold (about 95 clusters) and evict none. No SH install or eviction work happens on the route itself.

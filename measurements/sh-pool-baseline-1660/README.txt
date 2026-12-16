@@ -25,3 +25,8 @@ Teleport burst route (route-teleport.txt, stages-teleport-<1-3>.txt)
   Run right after the owner recorded the route. Discord not running.
   Run 1 has two long render stalls (601 ms at frame 580, 312 ms at frame 908); runs 2 and 3 peak under 14 ms. Cause not investigated.
   All three runs install every SH cluster during the initial hold (about 95 clusters) and evict none. No SH install or eviction work happens on the route itself.
+
+Synthetic burst route (route-burst.txt, stages-burst-<1-3>.txt)
+  Showcase bake id51 matches the route. 6000 poses, 4 cuts. Exit 0 for all three replays (59 s, 57 s, 58 s). Engine built at 6541dff13.
+  Discord not running; CPU load 8% before the first run. Game profile unchanged by the replays.
+  Each run evicts and installs 323 SH clusters on the route. Worst render_sh_drain frame: 268, 253 and 213 ms.

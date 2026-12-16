@@ -8,24 +8,26 @@ Brief · resumable · Epic 16 · reads: `context/lib/entity_model.md` §Componen
 Owner-requested foundation for an anticipated need: NPCs scripted as enemies or as combat and puzzle partners, and a melee that sweeps everything in reach. No hit consults allegiance. The damage chokepoint and the knockback step ahead of it never read faction, so player shots, projectiles and splash hurt allied NPCs and co-op teammates, and an NPC's shots hurt its own allies. An NPC cannot be a player's ally at all: the player faction has no name a sentiment row or script can use. `context/research/enemy-aggro-model.md` deferred a per-faction-pair damage policy until something could hit a bystander; a sweeping melee is that trigger. When this is done, an author declares per directed faction pair what one side's hits do to the other — damage, knockback, whether the hit registers, whether shots pass — and scripts change it at runtime. Players are a nameable faction, so a companion is an NPC in, or allied to, the player faction. A weapon can heal allies while it damages foes.
 
 ## Decisions
-- **Built-in factions get names.** The player faction is `@postretro.player` and the default enemy faction `@postretro.default-enemy`: the reserved keys run saves already use (`scripting.md` §5, Durable State Store). Every place that takes a faction name accepts them: `components.faction`, sentiment and friendly-fire rows, `setSentiment`, `adjustSentiment`, `setFriendlyFire`. A player pawn reads as the player faction everywhere, impact sentiment adjustments included. An NPC archetype may join the player faction; nothing keys player-ness on faction.
+- **Built-in factions get names.** The player faction is `@postretro.player` and the default enemy faction `@postretro.default-enemy`: the reserved keys run saves already use (`scripting.md` §5, Durable State Store). Every place that takes a faction name accepts them: `components.faction`, sentiment and friendly-fire rows, `setSentiment`, `adjustSentiment`, `setFriendlyFire`. Player pawns carry the player faction explicitly, so impact sentiment adjustments reach players. An NPC archetype may join the player faction; nothing keys player-ness on faction.
+- **No faction is unaligned** (owner). An entity that carries no faction — a breakable prop, any brainless damageable — is unaligned. A hit to or from it skips the table and lands in full, so props break as today.
 - **Friendly fire is a per-pair table, separate from sentiment** (owner). Sentiment decides whom an NPC targets; this table decides what a landed hit does. A directed row (attacker faction → victim faction) authors:
   - `damage` scale (required).
   - `knockback` scale; defaults to `damage`.
-  - `dispatch`: whether the hit registers — impact policies, awareness fill, damage recency, retaliation and credit. `true`, `false`, or a list of damage types (only hits of those types register). Defaults to `damage > 0`.
-  - `shots`: `pass` or `stop` (owner). Omitted: a hit the row reduces to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops (owner).
-- **Default rows** (owner). A pair without its own row takes the mod's `friendlyFireDefaults.sameFaction` or `.crossFaction` row, written with a row's keys. Omitted, the engine's are same faction `{ damage: 0 }` — nothing lands and shots pass — and cross faction `{ damage: 1 }`. Pass is the default because most authors expect it; Doom-style crossfire, where bodies block but nothing lands, is `sameFaction: { damage: 0, shots: "stop" }` (owner). The engine default breaks same-faction damage, co-op team damage and default-faction infighting. Content, docs and tests that rely on it declare rows in the same change; there is no compatibility default.
-- **Rows are content; the live table is state.** Authored rows and default rows join the faction digest (`networking.md` §Admission and content parity). `setFriendlyFire` writes a host-only sparse overlay, replicated, saved with the run and reset by a new run, exactly as live sentiment is. There is no decay and no reset verb: restoring a baseline is a set with the authored values.
-- **One gate, before knockback and the chokepoint.** Every hit whose producer names an attacker passes the gate once per victim: hitscan, pellets, projectiles, splash, NPC attacks and status ticks (the applier). The attacker's faction is stamped when the shot, projectile or status instance is created, and the row is read when the hit lands (owner). So a departed player's rocket still takes its row, and a row changed in flight applies. Hits with no attacker — mover crush, script damage, trap shots — bypass the gate. So does attacker == victim, which `selfDamage` already governs. A hit the row reduces to nothing is a non-event: no awareness, recency, retaliation, credit, dispatch or knockback.
-- **Shots pass identically on every machine.** The shot candidate filter applies `shots` the way a corpse's `shots: pass` does (`entity_model.md` §7c, Life states and corpses), on the host, in client prediction and in host validation of declared hits. Clients read the table from digest plus overlay. A passed body draws no impact. Splash and status ticks have no `shots`; each victim takes the row.
-- **Healing is a grant, never signed damage** (owner). Damage's readers — layer drain, type multipliers, retaliation, credit, the death latch — have no meaning for a negative amount; grants already add, clamp and refuse revival (`scripting.md` §10.8). Impact policies gain `target.grantHealth` and `target.grantLayer`, and a fact `impact.damageScale`, the row's damage scale on that hit (1 with no row). `impact.raw` stays the producer's amount before the row. This lifts §2's deliberate refusal of target-addressed grants for health and layers: `setHealth` is absolute and re-arms a settled body, and no target write refills a layer. Target ammo grants stay refused.
-- **`tolerance` becomes optional on sentiment rows** (owner). Absent: the pair never feeds retaliation, as an unlisted pair does today. A present tolerance must still be finite. This retires Epic 10's "Optional faction-row tolerance".
-- **Placement.** Engine owns the gate, its order and its client parity (mechanism); mods own every row (policy). Rows are load-time content; the overlay is runtime state.
+  - `dispatch`: whether the hit registers — impact policies, awareness fill, damage recency, retaliation and credit. `true`, `false`, or a list of damage types (only hits of those types register). Defaults to `damage > 0`. A registered hit that deals no damage never restarts the target's layer recharge (owner).
+  - `shots`: `pass` or `stop` (owner). Omitted: a hit the row reduces to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops (owner). A hit reduced to nothing is a non-event.
+- **Default rows** (owner). A pair without its own row takes the mod's `friendlyFireDefaults.sameFaction` or `.crossFaction` row, written with a row's keys. Omitted, the engine's are same faction `{ damage: 0 }` and cross faction `{ damage: 1 }`. Pass is the default because most authors expect it; Doom-style crossfire, where bodies block but nothing lands, is supported through `sameFaction` (owner). The engine default breaks same-faction damage, co-op team damage and default-faction infighting. Content, docs and tests that rely on it declare rows in the same change; there is no compatibility default.
+- **Rows are content; the live table is state.** Authored rows and default rows join the faction digest (`networking.md` §Admission and content parity). `setFriendlyFire` writes a host-only sparse overlay at the frame-end drain, replicated, saved with the run and reset by a new run, exactly as live sentiment is; the first hit to read a write lands on the next tick (owner). Saved and live rows hold `dispatch` damage types by name; a type the mod no longer declares drops the whole row with a warning, as an unknown faction does (owner). There is no decay and no reset verb: restoring a baseline is a set with the authored values.
+- **One check per victim per hit.** Every hit whose producer names an attacker is checked once per victim, before knockback and the damage chokepoint: hitscan, pellets, projectiles, splash, NPC attacks and status ticks (the applier). The attacker's faction is stamped when the shot, projectile or status instance is created, and the row is read when the hit lands (owner). Hits with no attacker — mover crush, script damage, trap shots — skip the check. So does attacker == victim, which `selfDamage` already governs.
+- **Shots pass identically on every machine.** The shot candidate filter applies `shots` on the host, in client prediction and in host validation of declared hits. Clients read the table from digest plus overlay. A passed body draws no impact. Splash and status ticks have no `shots`; each victim takes the row.
+- **Healing is a grant, never signed damage** (owner). Damage's readers — layer drain, type multipliers, retaliation, credit, the death latch — have no meaning for a negative amount. Impact policies gain `target.grantHealth`, so every heal adds through the one grant chokepoint pickups use (`scripting.md` §10.8), and a fact `impact.damageScale`: the row's damage scale on that hit, 1 with no row. `impact.raw` stays the hit's amount before the row. This lifts §2's deliberate refusal of target-addressed grants for health only (owner).
+- **`tolerance` becomes optional on sentiment rows** (owner). A row without one adds no tolerance of its own: the archetype's tolerance still applies, and with none the pair never feeds retaliation, as an unlisted pair today. A present tolerance must still be finite. This retires Epic 10's "Optional faction-row tolerance".
+- **Placement.** Engine owns the check, its order and its client parity (mechanism); mods own every row (policy).
 - **Non-goals.**
-  - Melee and lunge: Epic 16 `melee` builds on the gate.
+  - Melee and lunge: Epic 16 `melee` builds on the check. It also retires NPC contact attacks into melee weapons and adds authored knockback direction (owner).
   - NPC fire-gate avoidance of an ally in its lane: a companion brief (`context/research/companion-ai.md` §5, partner combat floor). With shots passing, a protected ally no longer soaks fire; an NPC still shoots through one.
-  - Changing how sentiment drives targeting.
-  - PvP, and per-weapon rows: a weapon reaches friends through `dispatch` damage types.
+  - Changing how sentiment drives targeting: a player-faction NPC targets through existing sentiment rows once the faction has a name.
+  - Target-side `grantLayer` and target ammo grants: no consumer yet; a support-companion or shield brief adds them (owner).
+  - Per-weapon rows: a weapon reaches friends through `dispatch` damage types.
 
 ### Scripting surface
 ```typescript
@@ -36,10 +38,11 @@ import {
 } from "postretro";
 
 export const drones = defineFaction("drones");
+export const raiders = defineFaction("raiders");
 export const mend = defineDamageType({ health: 1 });
 
 export const mending = defineImpactEvent("mending", {}, (impact) => [
-  // A protected ally hit by the mending knife heals by the knife's damage.
+  // A protected ally hit by a mend weapon heals by the hit's amount.
   when(impact.type(mend).and(impact.damageScale.eq(0)), [impact.target.grantHealth(impact.raw)]),
 ]);
 
@@ -51,14 +54,16 @@ const betrayal = [
 
 export default defineMod({
   name: "Example", id: "example", version: "1",
-  factions: [drones],
+  factions: [drones, raiders],
+  damageTypes: [mend],
+  events: [mending],
   friendlyFireDefaults: { sameFaction: { damage: 0, shots: "stop" } }, // Doom-style: bodies block, nothing lands
-  sentiment: [sentiment(drones.name, playerFaction, { sentiment: 1 })], // no tolerance: never retaliates
+  sentiment: [sentiment(drones.name, playerFaction, { sentiment: 1 })], // no tolerance of its own
   friendlyFire: [
     friendlyFire(drones.name, playerFaction, { damage: 0 }),                  // nothing lands; shots pass
-    friendlyFire(playerFaction, drones.name, { damage: 0, dispatch: [mend] }), // only the knife registers
+    friendlyFire(playerFaction, drones.name, { damage: 0, dispatch: [mend] }), // only mend hits register
     friendlyFire(playerFaction, playerFaction, { damage: 0, dispatch: [mend] }),
-    friendlyFire("raiders", "raiders", { damage: 1 }),                         // keep infighting
+    friendlyFire(raiders.name, raiders.name, { damage: 1 }),                   // keep infighting
   ],
 });
 ```
@@ -76,6 +81,7 @@ Luau mirrors it: `Postretro.friendlyFire`, `Postretro.setFriendlyFire`, `Postret
 - [ ] A co-op player disconnects with a rocket in flight: it deals nothing to their former teammates and full damage to hostiles. A row changed while a projectile flies applies when it lands (pin P3).
 - [ ] Under player → player `{ damage: 0.5 }`, a rocket that lands after its player disconnected applies a burn to a teammate. The burn's ticks deal half (pin P5).
 - [ ] Mover crush, script damage and trap shots damage a protected drone and a player.
+- [ ] Under every default, a player's shot, a teammate's rocket and a monster's projectile break a breakable prop that carries no faction, at full damage; a breakable's own hits are unaligned too.
 - [ ] Your own rocket damages and lifts you under `selfDamage` while player → player is `{ damage: 0 }`.
 **Shots**
 - [ ] A hitscan and a projectile through a protected drone hit the hostile behind it, on the host and in a loopback client's prediction, and the drone draws no impact. The host refuses a declaration naming the drone, with no damage or policy, and accepts one naming the hostile.
@@ -89,21 +95,25 @@ Luau mirrors it: `Postretro.friendlyFire`, `Postretro.setFriendlyFire`, `Postret
 - [ ] With `friendlyFireDefaults.sameFaction` `{ damage: 0, shots: "stop" }`, a default-faction monster's shot stops on a peer and deals nothing; a listed pair keeps its own row. With `crossFaction` `{ damage: 0.5 }`, unlisted cross-faction hits deal half.
 **Factions and live state**
 - [ ] An NPC in `@postretro.player`, and one in a faction with sentiment +1 toward it, is never offered a player as a candidate, acquires hostile monsters, and is acquired by them; an impact sentiment adjustment from a player hit changes the pair.
-- [ ] `setFriendlyFire` on tick T: a hit landing on T uses the new row (pin P1, owner item). A loopback client sees it; a run save and load restores it; a new run resets it; two writes on one tick keep the later.
+- [ ] `setFriendlyFire` from a reaction on tick T: a hit landing later in that frame keeps the old row; the first tick after the frame's drain uses the new one (pin P1). A loopback client sees it; a run save and load restores it; a new run resets it; two writes on one tick keep the later.
 - [ ] Authored tables or default rows that differ hold a joining slot below participating. Peers differing only in encoding (`{ damage: 0.5 }` against `{ damage: 0.5, knockback: 0.5 }`, or an omitted default row against the engine's written out) participate, and so do peers differing only in live rows.
 - [ ] `setSentiment`, `adjustSentiment` and `setFriendlyFire` with `playerFaction` and `defaultEnemyFaction` change their pairs. After the scripting-surface betrayal steps drain, a drone acquires a player as a candidate and its shot damages them.
 - [ ] A `setFriendlyFire` back to a pair's authored values leaves no overlay row for that pair: the snapshot record and the run save carry none. A content refresh that changes an authored row to equal a live row drops that overlay row and keeps diverged ones (pin P9).
 - [ ] A `setFriendlyFire` run by a connected client's reaction changes nothing on that client until the host's record arrives. A client joining after a write receives it in its first baseline. A client whose session ends returns to its authored table (pin P10).
 - [ ] An NPC in `@postretro.player` is still an NPC: `npcs()` resolves it, and its death fires no `playerDied`.
-- [ ] The scripting-surface example, run as a `content/dev` script with a mend-typed hitscan weapon. A hit on a drone heals it by the weapon's damage (`impact.raw`) and clamps at max health. A hit on a hostile damages it, and `impact.damageScale` reads 0 and 1 for the two. A hit on a settled stateless drone does not revive it. A `grantLayer` from a policy clamps to the target's per-instance layer capacity from its equipment set.
+- [ ] The scripting-surface example, run as a `content/dev` script with a mend-typed hitscan weapon. A hit on a drone heals it by the weapon's damage (`impact.raw`) and clamps at max health. A hit on a hostile damages it, and `impact.damageScale` reads 0 and 1 for the two. A hit on a settled stateless drone does not revive it. A stream of mend hits on a shielded drone leaves its layer recharge running (pin P8).
 **Load refusals**
-- [ ] Refused at load, naming the row: an unknown faction or damage type, an unknown key in a row or in the default rows, a row or default row without `damage`, a `dispatch` that is neither a boolean nor a list of damage types, a negative or non-finite scale, an unknown `shots` value, an authored faction under `@postretro.`, a duplicate directed row, a non-finite tolerance. A sentiment row without tolerance loads. A policy granting ammo to its target is still refused when it binds.
+- [ ] Refused at load, naming the row: an unknown faction or damage type, an unknown key in a row or in the default rows, a row or default row without `damage`, a `dispatch` that is neither a boolean nor a list of damage types, a negative or non-finite scale, an unknown `shots` value, an authored faction under `@postretro.`, a duplicate directed row, a non-finite tolerance. A sentiment row without tolerance loads.
+- [ ] A pair without tolerance, hit at `{ damage: 1 }`, never retaliates on an archetype without tolerance, and retaliates past an archetype's own tolerance.
+- [ ] A run saved with a live row whose `dispatch` names a damage type the mod later drops restores without that row, with one warning; the pair reads its authored row. A policy granting ammo to its target is still refused when it binds.
 ### Manual
 - [ ] Loopback co-op horde fight with a drone companion at 150 ms: shots pass the drone, no impact plays on it, and the betrayal reaction turns it on both players.
 
 ## Path
 - Gate: one entry point over (attacker faction, victim, damage type) returning scales, dispatch and shots; every producer in `research.md` §Producers calls it. Knockback precedes the chokepoint (`apply_weapon_impact_damage_with_source`), so the gate sits ahead of both, not inside `apply_damage_with_context`. NPC contact and status ticks do not share the weapon impact path today; route them through the one entry rather than copying it, since melee becomes its next caller.
-- Faction stamp: projectiles already carry their owner and shot identity; status instances key by applier. The stamp rides beside each.
+- Faction stamp: projectiles already carry their owner and shot identity; status instances key by applier. The stamp rides beside each. A status applied by a hit takes that hit's stamp, not its applier entity's, which may have left (pin P5).
+- Unaligned: player pawns leave the faction field unset today and read 0 through `get`; write the player faction at pawn spawn, and read an unset field (`get_opt`) as unaligned.
+- Pass-through precedent: the corpse filter (`shot_damage_eligible`) already runs on the host, in client prediction and in hit validation; the gate's `shots` joins it there.
 - A dispatch-only hit (scale 0, dispatch on) must reach the chokepoint, which today returns early on raw ≤ 0; pass the producer's amount as raw and scale it inside, as the type matrix does.
 - Overlay: mirror `FactionSentimentState`, its snapshot record and its run-save keys. Rival: one overlay holding both sentiment and friendly fire; rejected because the two change for different reasons and sentiment carries decay.
 - Pass-through rival: a host-resolved per-entity bit, as corpses replicate `rays_pass`. Rejected: passing depends on the attacker's faction and the hit's damage type, which one bit per entity cannot carry.
@@ -125,8 +135,8 @@ Luau mirrors it: `Postretro.friendlyFire`, `Postretro.setFriendlyFire`, `Postret
 | default rows | default rows on the faction registry | digest only | `friendlyFireDefaults: { sameFaction?, crossFaction? }` | same field and keys |
 | live write | system reaction step | overlay record | `setFriendlyFire(from, to, values)` | `Postretro.setFriendlyFire` |
 | policy fact | impact dispatch input | — | `impact.damageScale` | `impact.damageScale` |
-| target grants | grant chokepoint on the impact target | — | `impact.target.grantHealth`, `impact.target.grantLayer` | `target:grantHealth`, `target:grantLayer` |
+| target grant | grant chokepoint on the impact target | — | `impact.target.grantHealth` | `target:grantHealth` |
 | run-save key | persisted overlay | ledger document | — | — |
 
 ## Wire format
-The live overlay rides the snapshot as a sparse record beside the faction-sentiment record, mirroring its layout, endianness, length-prefix width and empty-list encoding. Per entry, in order: attacker faction index (u16), victim faction index (u16), damage scale (f32), knockback scale (f32), dispatch (tag: none, all, or a u16-counted list of damage-type indices), shots (u8: pass, stop, derived). Only rows that diverge from the authored baseline are sent; a content refresh rebases the overlay as sentiment's does. `WIRE_VERSION` advances.
+The live overlay rides the snapshot as a sparse record beside the faction-sentiment record, mirroring its layout, endianness, length-prefix width and empty-list encoding. Per entry, in order: attacker faction index (u16), victim faction index (u16), damage scale (f32), knockback scale (f32), dispatch (tag: none, all, or a u16-counted list of damage-type indices, valid because peers share the digest-gated type order; saves hold names), shots (u8: pass, stop, derived). Only rows that diverge from the authored baseline are sent; a content refresh rebases the overlay as sentiment's does. `WIRE_VERSION` advances.

@@ -81,11 +81,12 @@ Luau mirrors it: `Postretro.friendlyFire`, `Postretro.setFriendlyFire`, `Postret
 - [ ] A co-op player disconnects with a rocket in flight: it deals nothing to their former teammates and full damage to hostiles. A row changed while a projectile flies applies when it lands (pin P3).
 - [ ] Under player → player `{ damage: 0.5 }`, a rocket that lands after its player disconnected applies a burn to a teammate. The burn's ticks deal half (pin P5).
 - [ ] Mover crush, script damage and trap shots damage a protected drone and a player.
-- [ ] Under every default, a player's shot, a teammate's rocket and a monster's projectile break a breakable prop that carries no faction, at full damage; a breakable's own hits are unaligned too.
+- [ ] Under every default, a player's shot, a teammate's rocket and a monster's projectile break a breakable prop that carries no faction, at full damage; a hit whose attacker carries no faction (a test projectile owned by a breakable; no content producer names one today) lands in full on a drone and on a player.
 - [ ] Your own rocket damages and lifts you under `selfDamage` while player → player is `{ damage: 0 }`.
 **Shots**
 - [ ] A hitscan and a projectile through a protected drone hit the hostile behind it, on the host and in a loopback client's prediction, and the drone draws no impact. The host refuses a declaration naming the drone, with no damage or policy, and accepts one naming the hostile.
 - [ ] The host changes a row while a loopback client still holds the old table (pin P4). A declaration naming a body the host's live table now passes is refused, with no damage or policy. A declaration naming a target behind a body that now stops lands.
+- [ ] Co-op loopback under the default same-faction row: a client's hitscan and projectile through its teammate's pawn hit the hostile behind it in prediction, draw no impact on the teammate, and the host accepts the declaration naming the hostile. A client's shot at a breakable behind no body still stops on it.
 - [ ] With `shots: "stop"`, or with a row that lets knockback or dispatch through, the drone stops both shots.
 - [ ] With `dispatch: [mend]`, a bullet passes the drone while a mend hit stops on it.
 **Defaults and migration**
@@ -98,9 +99,13 @@ Luau mirrors it: `Postretro.friendlyFire`, `Postretro.setFriendlyFire`, `Postret
 - [ ] `setFriendlyFire` from a reaction on tick T: a hit landing later in that frame keeps the old row; the first tick after the frame's drain uses the new one (pin P1). A loopback client sees it; a run save and load restores it; a new run resets it; two writes on one tick keep the later.
 - [ ] Authored tables or default rows that differ hold a joining slot below participating. Peers differing only in encoding (`{ damage: 0.5 }` against `{ damage: 0.5, knockback: 0.5 }`, or an omitted default row against the engine's written out) participate, and so do peers differing only in live rows.
 - [ ] `setSentiment`, `adjustSentiment` and `setFriendlyFire` with `playerFaction` and `defaultEnemyFaction` change their pairs. After the scripting-surface betrayal steps drain, a drone acquires a player as a candidate and its shot damages them.
-- [ ] A `setFriendlyFire` back to a pair's authored values leaves no overlay row for that pair: the snapshot record and the run save carry none. A content refresh that changes an authored row to equal a live row drops that overlay row and keeps diverged ones (pin P9).
+- [ ] A `setFriendlyFire` back to a pair's authored values leaves no overlay row for that pair: the snapshot record and the run save carry none. A pair without its own row restored to its default row's values (the mod's, or the engine's when omitted) leaves none either. A content refresh that changes an authored row to equal a live row drops that overlay row and keeps diverged ones (pin P9).
 - [ ] A `setFriendlyFire` run by a connected client's reaction changes nothing on that client until the host's record arrives. A client joining after a write receives it in its first baseline. A client whose session ends returns to its authored table (pin P10).
+- [ ] A staged reload that drops a damage type a live row's `dispatch` names removes that live row with one warning; one that reorders the mod's damage types keeps the row on the same type, on the host and on a loopback client (pin P11).
+- [ ] A `setFriendlyFire` naming an undeclared faction, or a `dispatch` type the mod does not declare, warns and changes no row on the host or in the snapshot record.
 - [ ] An NPC in `@postretro.player` is still an NPC: `npcs()` resolves it, and its death fires no `playerDied`.
+- [ ] The host's own pawn, a joining client's net-slot pawn, each pawn after a level change, and a pawn after a scripted respawn carry `@postretro.player`. Under the default same-faction row, a teammate's rocket deals nothing to each, and an impact `adjustSentimentToward` on each changes its pair.
+- [ ] Co-op, with the scripting-surface example: one player's mend hit heals a wounded teammate by `impact.raw`, clamped at max health, and the teammate's client shows it on the next snapshot; a bullet from the same player passes the teammate and deals nothing.
 - [ ] The scripting-surface example, run as a `content/dev` script with a mend-typed hitscan weapon. A hit on a drone heals it by the weapon's damage (`impact.raw`) and clamps at max health. A hit on a hostile damages it, and `impact.damageScale` reads 0 and 1 for the two. A hit on a settled stateless drone does not revive it. A stream of mend hits on a shielded drone leaves its layer recharge running (pin P8).
 **Load refusals**
 - [ ] Refused at load, naming the row: an unknown faction or damage type, an unknown key in a row or in the default rows, a row or default row without `damage`, a `dispatch` that is neither a boolean nor a list of damage types, a negative or non-finite scale, an unknown `shots` value, an authored faction under `@postretro.`, a duplicate directed row, a non-finite tolerance. A sentiment row without tolerance loads.
@@ -122,7 +127,7 @@ Luau mirrors it: `Postretro.friendlyFire`, `Postretro.setFriendlyFire`, `Postret
 - Faction names: resolution goes through `FactionRegistry::index_for_name`; the reserved names map to indices 0 and 1 there.
 
 ## Open questions
-- Does each NPC's faction field reach clients today? If not, replicate it with this brief. — **delegated**
+- Does each NPC's and each remote pawn's faction reach clients today? If not, replicate it with this brief. — **delegated**
 - Overlay transport cap: reuse sentiment's pair limit or set its own. — **delegated**
 
 ## Boundary inventory

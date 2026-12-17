@@ -41,3 +41,9 @@ Burst route at Task 5 (stages-burst-t5-<1-3>.txt)
   Exit 0 for all three replays (60 s, 58 s, 58 s). Discord not running; CPU load 3% before the first run. Game profile unchanged by the replays.
   No StreamFailed, ERROR or panic lines. 5 WARN lines per log, the same count as the Task 4 runs.
   Worst render_sh_drain frame (146-cluster eviction): 133, 133 and 131 ms (Task 4: 141, 143, 140 ms). That frame stages nothing.
+
+Burst route at 39bb053cb, the Task 5 follow-up (stages-burst-t5b-<1-3>.txt)
+  Engine built at 39bb053cb (release, dev-tools); reducer from the same commit. Same showcase PRL and route-burst.txt as before.
+  Exit 0 for all three replays (63 s, 62 s, 62 s). No StreamFailed, ERROR or panic lines. 5 WARN lines per log. Game profile unchanged by the replays.
+  Runs were held until the owner closed a game; CPU load about 10% before the first run.
+  Worst render_sh_drain frame (146-cluster eviction): 85, 85 and 84 ms (Task 5: 133, 133 and 131 ms).

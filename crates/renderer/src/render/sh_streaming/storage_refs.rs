@@ -31,12 +31,13 @@ impl StorageRefs {
         self.sparse_rows.clear();
     }
 
-    pub(super) fn add_node(&mut self, node: u32) -> Result<(), ShResidencyDrainError> {
+    /// Returns whether this is the node's first reference.
+    pub(super) fn add_node(&mut self, node: u32) -> Result<bool, ShResidencyDrainError> {
         let count = self
             .nodes
             .get_mut(node as usize)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        add_ref(count).map(|_| ())
+        add_ref(count)
     }
 
     /// Returns whether that was the last reference.
@@ -113,7 +114,8 @@ impl StorageRefs {
     /// Add one reference to each of the `len` words from `start`, and
     /// append to `first` the half-open runs of those this reference is the
     /// first on, ascending: a word another cluster already holds splits a
-    /// run. Placement's counterpart of [`Self::release_word_run`].
+    /// run. Placement's counterpart of [`Self::release_word_run`], which
+    /// also undoes it.
     pub(super) fn add_word_run(
         &mut self,
         start: u32,
@@ -144,25 +146,6 @@ impl StorageRefs {
         }
         if let Some(from) = open {
             first.push((from, end));
-        }
-        Ok(())
-    }
-
-    /// Take back one reference from each of the `len` words from `start`:
-    /// an undone [`Self::add_word_run`].
-    pub(super) fn unref_word_run(
-        &mut self,
-        start: u32,
-        len: u32,
-    ) -> Result<(), ShResidencyDrainError> {
-        let counts = self
-            .words
-            .get_mut(start as usize..(start as usize).saturating_add(len as usize))
-            .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        for count in counts {
-            *count = count
-                .checked_sub(1)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?;
         }
         Ok(())
     }
@@ -285,7 +268,8 @@ mod tests {
     }
 
     // A run's first references come out as the runs no one held, the
-    // counts rise by one each, and an undo takes back exactly that.
+    // counts rise by one each, and releasing the run takes back exactly
+    // that.
     #[test]
     fn a_word_run_reports_the_runs_it_writes_first() {
         let mut refs = StorageRefs::with_counts(8, 0);
@@ -300,7 +284,10 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 2, 1, 2, 1]
         );
-        refs.unref_word_run(2, 5).unwrap();
+        // The undo's release: what it wrote first is what comes back free.
+        let mut released = Vec::new();
+        refs.release_word_run(2, 5, &mut released).unwrap();
+        assert_eq!(released, first);
         assert_eq!(
             (0..8)
                 .map(|dense| refs.word_refs(dense))
@@ -309,10 +296,6 @@ mod tests {
         );
         assert_eq!(
             refs.add_word_run(7, 2, &mut first),
-            Err(ShResidencyDrainError::SlotOverflow)
-        );
-        assert_eq!(
-            refs.unref_word_run(0, 1),
             Err(ShResidencyDrainError::SlotOverflow)
         );
     }

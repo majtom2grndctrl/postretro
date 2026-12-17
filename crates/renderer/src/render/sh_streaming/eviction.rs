@@ -3,6 +3,7 @@
 //! drain's limits.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Bounded SH pool)
 
+use super::allocator::SparseEvictScratch;
 use super::drain_limits::LimitedStep;
 use super::eviction_runs::EvictionScratch;
 use super::eviction_split::{EvictionStep, SplitLap};
@@ -225,6 +226,21 @@ impl ShResidencyState {
         if !walked_any {
             return Ok(false);
         }
+        self.free_released_words(references, scratch, lap)?;
+        Ok(true)
+    }
+
+    /// Zero and free `scratch.released`, the runs of probe words whose last
+    /// reference left, with their moment pairs in `scratch.released_moments`:
+    /// their zeros recorded for the open request's capture, both mirrors
+    /// zeroed, and their affinity rows released and marked dirty. Eviction
+    /// and an undone placement's releases (`InstallJournal`) share it.
+    pub(super) fn free_released_words(
+        &mut self,
+        references: &ProbeDepthTileReferences,
+        scratch: &mut EvictionScratch,
+        lap: &mut SplitLap,
+    ) -> Result<(), ShResidencyDrainError> {
         scratch.order_released();
         let released_words: u32 = scratch
             .released
@@ -239,10 +255,10 @@ impl ShResidencyState {
         // baked values, but their indirection word is invalid so sampling
         // uses the miss policy. The priors kept here are the words before
         // this zeroing.
-        self.meter.enter(ShDrainPhase::EvictionPacking);
+        let resume = self.meter.enter(ShDrainPhase::EvictionPacking);
         let recorded =
             self.record_evicted_runs(references, &scratch.released, &scratch.released_moments);
-        self.meter.enter(ShDrainPhase::EvictionBookkeeping);
+        self.meter.enter(resume);
         recorded?;
         lap.charge(&mut self.eviction_split, EvictionStep::Record);
 
@@ -285,7 +301,7 @@ impl ShResidencyState {
             }
         }
         lap.charge(&mut self.eviction_split, EvictionStep::RowRefs);
-        Ok(true)
+        Ok(())
     }
 
     /// The cluster's referenced nodes from the cursor, a record each; the
@@ -312,13 +328,23 @@ impl ShResidencyState {
                 freed = true;
             }
         }
-        super::allocator::release_ranges(&mut self.dense_slots, &mut scratch.node_ranges)?;
+        self.free_node_ranges(&mut scratch.node_ranges)?;
+        Ok(freed)
+    }
+
+    /// Return `ranges`, those of nodes whose last reference left and whose
+    /// slots are gone, to the dense allocator together.
+    pub(super) fn free_node_ranges(
+        &mut self,
+        ranges: &mut Vec<PoolRange>,
+    ) -> Result<(), ShResidencyDrainError> {
+        super::allocator::release_ranges(&mut self.dense_slots, ranges)?;
         #[cfg(feature = "dev-tools")]
-        for range in &scratch.node_ranges {
+        for range in ranges.iter() {
             self.probe_readback
                 .retire_slots(range.start..range.start + range.len);
         }
-        Ok(freed)
+        Ok(())
     }
 
     /// The cluster's sparse rows from the cursor, a record each: references,
@@ -343,48 +369,72 @@ impl ShResidencyState {
             }
             self.budget.work.evict_cleared_rows += 1;
             self.budget.work.evict_requested_writes += 1;
-            if section_id == MOVER_CHANNEL_ID {
-                // The last cluster carrying this channel cell left: its pooled
-                // payload frees in the same batch (`flush_mover_releases`),
-                // and the rows it fed are dirty with the cluster's own.
-                if self.gpu.is_some() {
-                    self.released_mover_cells.push(row);
-                }
-                continue;
-            }
-            self.meter.count_released_row();
-            self.eviction_split.count_row();
-            // A CPU-only state installed its rows without GPU pools, so it
-            // has no CSR pair to clear.
-            if let Some(gpu) = self.gpu.as_ref() {
-                gpu.row_pair_target(section_id, row)?;
-                request.row_clears.push((section_id, row));
-            }
-            scratch.sparse_rows.push((section_id, row));
-            self.dirty_rows.insert((section_id, row));
-            match section_id {
-                INDIRECT_DELTA_ID => {
-                    self.indirect_dirty_rows.insert(row);
-                    self.release_row_refs(RowRefTable::IndirectDelta, row, 1)?;
-                }
-                DIRECT_DELTA_ID => {
-                    self.direct_promotion_dirty_rows.insert(row);
-                    self.direct_animated_dirty_rows.insert(row);
-                    self.release_row_refs(RowRefTable::DirectPromotion, row, 1)?;
-                }
-                ANIMATED_DIRECT_DELTA_ID => {
-                    self.direct_animated_dirty_rows.insert(row);
-                    self.release_row_refs(RowRefTable::DirectAnimated, row, 1)?;
-                }
-                _ => {}
-            }
+            self.release_stored_sparse_row(request, section_id, row, &mut scratch.sparse_rows)?;
         }
-        scratch.sparse_rows.sort_unstable();
+        self.free_sparse_rows(&mut scratch.sparse_rows, &mut scratch.sparse)
+    }
+
+    /// The sparse row `(section_id, row)` lost its last reference: its pair
+    /// cleared in `request`, its compose rows released and dirty, and the row
+    /// pushed to `freed` for [`Self::free_sparse_rows`]. A mover-channel
+    /// cell's release is flushed with the request (`flush_mover_releases`).
+    pub(super) fn release_stored_sparse_row(
+        &mut self,
+        request: &mut WordRequest,
+        section_id: u32,
+        row: u32,
+        freed: &mut Vec<(u32, u32)>,
+    ) -> Result<(), ShResidencyDrainError> {
+        if section_id == MOVER_CHANNEL_ID {
+            // The last cluster carrying this channel cell left: its pooled
+            // payload frees in the same batch (`flush_mover_releases`),
+            // and the rows it fed are dirty with the cluster's own.
+            if self.gpu.is_some() {
+                self.released_mover_cells.push(row);
+            }
+            return Ok(());
+        }
+        self.meter.count_released_row();
+        self.eviction_split.count_row();
+        // A CPU-only state installed its rows without GPU pools, so it
+        // has no CSR pair to clear.
+        if let Some(gpu) = self.gpu.as_ref() {
+            gpu.row_pair_target(section_id, row)?;
+            request.row_clears.push((section_id, row));
+        }
+        freed.push((section_id, row));
+        self.dirty_rows.insert((section_id, row));
+        match section_id {
+            INDIRECT_DELTA_ID => {
+                self.indirect_dirty_rows.insert(row);
+                self.release_row_refs(RowRefTable::IndirectDelta, row, 1)?;
+            }
+            DIRECT_DELTA_ID => {
+                self.direct_promotion_dirty_rows.insert(row);
+                self.direct_animated_dirty_rows.insert(row);
+                self.release_row_refs(RowRefTable::DirectPromotion, row, 1)?;
+            }
+            ANIMATED_DIRECT_DELTA_ID => {
+                self.direct_animated_dirty_rows.insert(row);
+                self.release_row_refs(RowRefTable::DirectAnimated, row, 1)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Free `rows`' pool ranges, each family's together. Returns whether
+    /// any was live.
+    pub(super) fn free_sparse_rows(
+        &mut self,
+        rows: &mut [(u32, u32)],
+        scratch: &mut SparseEvictScratch,
+    ) -> Result<bool, ShResidencyDrainError> {
+        rows.sort_unstable();
         let mut freed = false;
-        for family in scratch.sparse_rows.chunk_by(|a, b| a.0 == b.0) {
+        for family in rows.chunk_by(|a, b| a.0 == b.0) {
             if let Some(pool) = self.sparse_pools.get_mut(&family[0].0) {
-                freed |=
-                    pool.evict_rows(family.iter().map(|&(_, row)| row), &mut scratch.sparse)?;
+                freed |= pool.evict_rows(family.iter().map(|&(_, row)| row), scratch)?;
             }
         }
         Ok(freed)
@@ -397,7 +447,7 @@ impl ShResidencyState {
     /// so this runs after each one. A family whose pending clusters all ask
     /// for the current epoch has nothing to change, so it scans no row; one
     /// that does starts from the last resident dirty row it found.
-    fn release_unbacked_compose_waits(&mut self, scratch: &mut EvictionScratch) {
+    pub(super) fn release_unbacked_compose_waits(&mut self, scratch: &mut EvictionScratch) {
         let differs = |pick: fn(&InstalledCluster) -> u64, epoch: u64| {
             self.pending_promotion.iter().any(|cluster_id| {
                 self.installed

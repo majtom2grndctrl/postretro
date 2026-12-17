@@ -551,6 +551,156 @@ fn an_abandoned_placement_undoes_what_the_reference_undoes() {
     twins.settle();
 }
 
+/// Drain `cluster` alone on both states, each under `limits`, until `held`
+/// holds on each with its placement still open.
+fn open_both_until(
+    twins: &mut Twins,
+    cluster: u32,
+    limits: &DrainLimits,
+    held: impl Fn(&ShResidencyState) -> bool,
+) {
+    for state in &mut twins.states {
+        state.limits = limits.clone();
+        for _ in 0..1_000 {
+            if held(state) {
+                break;
+            }
+            drain_state(state, &twins.map, &twins.references, &[cluster], &[]).unwrap();
+            assert_eq!(state.open_placement_cluster(), Some(cluster));
+        }
+        assert!(held(state), "the placement reaches the shared storage");
+    }
+}
+
+/// The word image of a state whose mirrors equal what the GPU holds: every
+/// later word pack lands on it too.
+fn track_word_image(state: &mut ShResidencyState) {
+    state.word_changes.probe.image = Some(super::word_changes::WordImage {
+        compose: state.compose_words.clone(),
+        sampled: state.sampled_words.clone(),
+        moments: vec![[0; 4]; state.sampled_words.len()],
+    });
+}
+
+// An open placement sharing a resident's node, probe words and sparse rows
+// in every family (a halo brick), abandoned after that resident departed:
+// the departure skipped freeing what the placement still referenced, so the
+// undo takes those references to zero and must free and zero what they
+// named, as the departure would have. Per run and per patch, the state and
+// the staged words then equal a run where the placement never opened, and
+// both clusters place again into the same rows and ranges.
+#[test]
+fn an_abandoned_placement_frees_what_a_departed_resident_shared_with_it() {
+    let base = SyntheticMap::new([32, 16, 4], [4, 4, 1]);
+    let halo_row = base.cluster_rows(1)[0];
+    let map = base.with_halo_brick(0, halo_row);
+    let probes = map.cluster_probes(0).len() as u64;
+    let mut twins = Twins::new(map, unlimited());
+    // Never: the same history with no placement opened.
+    let mut never = twins.map.state();
+    never.limits = unlimited();
+    let never_drain = |never: &mut ShResidencyState, twins: &Twins, ready: &[u32], gone: &[u32]| {
+        drain_state(never, &twins.map, &twins.references, ready, gone).unwrap()
+    };
+    twins.place(&[0, 1]);
+    twins.settle();
+    assert_eq!(never_drain(&mut never, &twins, &[0, 1], &[]).placed, [0, 1]);
+    compose(&mut never);
+    for _ in 0..4 {
+        never_drain(&mut never, &twins, &[], &[]);
+    }
+    // Cluster 0 leaves first, so its placement below reuses the ranges it
+    // freed: the pools stay at the high-water the never-run keeps.
+    twins.depart(&[0]);
+    never.targets.remove(&0);
+    assert_eq!(never_drain(&mut never, &twins, &[], &[0]).evicted, [0]);
+    never.targets.insert(0);
+    for state in twins.states.iter_mut().chain([&mut never]) {
+        track_word_image(state);
+    }
+    let shared = (INDIRECT_DELTA_ID, halo_row);
+    let resident = twins.map.cluster_probes(1);
+    let shared_probes: Vec<u32> = twins
+        .map
+        .cluster_probes(0)
+        .into_iter()
+        .filter(|probe| resident.contains(probe))
+        .collect();
+    assert!(!shared_probes.is_empty());
+    for state in &twins.states {
+        assert_eq!(state.storage_refs.sparse_row_refs(&shared), 1);
+    }
+
+    // Open past the shared indirect row, with rows of the later families
+    // still to take: one row a drain.
+    open_both_until(&mut twins, 0, &ceilings(probes / 4, 64, 1), |state| {
+        state.storage_refs.sparse_row_refs(&shared) == 2
+    });
+    for state in &mut twins.states {
+        state.targets.remove(&1);
+        let outcome = drain_state(state, &twins.map, &twins.references, &[0], &[1]).unwrap();
+        assert_eq!(outcome.evicted, [1]);
+        assert_eq!(state.open_placement_cluster(), Some(0));
+        assert_eq!(
+            state.storage_refs.sparse_row_refs(&shared),
+            1,
+            "the open placement holds the departed row"
+        );
+        for &probe in &shared_probes {
+            assert_eq!(state.storage_refs.word_refs(probe), 1);
+            assert_ne!(state.sampled_words[probe as usize], 0, "left sampleable");
+        }
+        let released = state.meter.counters().released_words;
+        state.targets.remove(&0);
+        drain_state(state, &twins.map, &twins.references, &[], &[]).unwrap();
+        assert_eq!(
+            state.meter.counters().released_words - released,
+            shared_probes.len() as u64,
+            "the undo released the departed resident's shared words"
+        );
+        assert!(state.open_placement.is_none());
+        assert!(state.storage_refs.is_empty());
+        assert!(
+            state.node_slots.is_empty(),
+            "no node outlives its references"
+        );
+        assert!(
+            state
+                .sparse_pools
+                .values()
+                .all(|pool| pool.logical_occupancy() == (0, 0))
+        );
+        assert!(state.compose_words.iter().all(|&word| word == 0));
+        assert!(state.sampled_words.iter().all(|&word| word == 0));
+    }
+    never.targets.remove(&1);
+    assert_eq!(never_drain(&mut never, &twins, &[], &[1]).evicted, [1]);
+    let [runs, reference] = &twins.states;
+    let expected = PlacementSnapshot::of(&never);
+    assert_eq!(PlacementSnapshot::of(runs), expected);
+    assert_eq!(PlacementSnapshot::of(reference), expected);
+    let image = |state: &ShResidencyState| state.word_changes.probe.image.clone().unwrap();
+    assert_eq!(
+        image(runs),
+        image(&never),
+        "the staged zeros land as the departure's"
+    );
+    assert_eq!(image(reference), image(&never));
+
+    // The freed node, words and rows place again.
+    for state in twins.states.iter_mut().chain([&mut never]) {
+        state.limits = unlimited();
+        state.targets.extend([0, 1]);
+    }
+    twins.place(&[1, 0]);
+    assert_eq!(never_drain(&mut never, &twins, &[1, 0], &[]).placed, [1, 0]);
+    let [runs, reference] = &twins.states;
+    let expected = PlacementSnapshot::of(&never);
+    assert_eq!(PlacementSnapshot::of(runs), expected);
+    assert_eq!(PlacementSnapshot::of(reference), expected);
+    twins.settle();
+}
+
 // Measurement, not a gate: frame-thread placement time per probe patch,
 // per run against the per-patch reference, over a map of all-L0 bricks
 // (runs of four probes, as real chunks run about 3.8) with every sparse

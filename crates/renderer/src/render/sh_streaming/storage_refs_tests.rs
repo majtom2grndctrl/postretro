@@ -446,7 +446,14 @@ fn a_fully_staged_install_rolls_back_as_a_failed_upload_does() {
     let mut journal = InstallJournal::default();
     state.stage_install(&mut journal, &prepared, true).unwrap();
     assert_ne!(mirror(&state), before);
-    state.roll_back(journal);
+    let freed = state
+        .roll_back(
+            journal,
+            &mut super::requests::WordRequest::default(),
+            &ProbeDepthTileReferences::default(),
+        )
+        .unwrap();
+    assert!(!freed, "nothing it shared has left");
     assert_eq!(mirror(&state), before);
 }
 

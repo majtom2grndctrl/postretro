@@ -16,12 +16,13 @@
 //! to it.
 
 use super::drain_limits::LimitedStep;
-use super::install::StagedInstall;
+use super::install::{InstallGpu, StagedInstall};
 use super::patches::ChunkPatches;
 use super::payload::{SparseHeaderReader, SparseRowHeader};
 use super::placement_split::PlacementStep;
 use super::placement_walk::{ClosureNode, PatchRun};
 use super::pool_demand::PoolDemand;
+use super::requests::WordRequest;
 use super::*;
 
 /// Where a placement stands.
@@ -462,14 +463,60 @@ impl ShResidencyState {
         }
     }
 
-    /// Undo an open placement whole: every reference and allocation it took.
-    pub(super) fn abandon_placement(&mut self, open: OpenPlacement) {
+    /// Undo an open placement whole: every reference and allocation it took
+    /// ([`Self::undo_journal`]).
+    pub(super) fn abandon_placement(
+        &mut self,
+        open: OpenPlacement,
+        gpu: Option<&mut InstallGpu<'_>>,
+    ) -> Result<(), ShResidencyDrainError> {
         self.meter.placement.step(PlacementStep::Undo);
         #[cfg(test)]
         {
             self.placement_churn.abandons += 1;
         }
-        self.roll_back(open.journal);
+        self.undo_journal(open.journal, gpu)
+    }
+
+    /// Undo `journal` (`roll_back`). Storage the undo freed, because the
+    /// residents it shared it with left while the placement was open, has
+    /// its zeros and row clears sent here as one request, so they land
+    /// before any later install that reuses it. A state without GPU pools
+    /// stages nothing: its zeros stay recorded for the next capture.
+    pub(super) fn undo_journal(
+        &mut self,
+        journal: InstallJournal,
+        gpu: Option<&mut InstallGpu<'_>>,
+    ) -> Result<(), ShResidencyDrainError> {
+        let mut request = WordRequest::default();
+        let Some(gpu) = gpu else {
+            let none = ProbeDepthTileReferences::default();
+            if self.roll_back(journal, &mut request, &none)? && self.gpu.is_some() {
+                // Its zeros and clears could not be sent ahead of a reuse.
+                return Err(ShResidencyDrainError::GpuCapacity {
+                    reason: "an undo freeing streamed storage requires device handles",
+                });
+            }
+            return Ok(());
+        };
+        let references = gpu.sh.depth_tiles.references();
+        if !self.roll_back(journal, &mut request, references)? {
+            return Ok(());
+        }
+        let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
+        let staged = self
+            .stage_word_changes(&mut request, references)
+            .and_then(|()| self.flush_mover_releases(&mut request, &mut gpu.sh.mover_channel));
+        self.meter.enter(resume);
+        let sent = self.send_words(
+            gpu.device,
+            gpu.queue,
+            &gpu.sh.mover_channel,
+            gpu.sh.depth_tiles.references(),
+            request,
+        );
+        staged?;
+        sent
     }
 
     /// The open placement's cluster, if one is open.

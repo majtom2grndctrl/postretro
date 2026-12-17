@@ -193,7 +193,7 @@ impl ShResidencyState {
         departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
-        self.release_unheld_placement(&ready, &admission);
+        self.release_unheld_placement(gpu.as_deref_mut(), &ready, &admission)?;
         if let Some(open) = self.open_placement_cluster()
             && let Some(at) = ready
                 .iter()
@@ -221,7 +221,7 @@ impl ShResidencyState {
                     if self.open_placement_cluster() == Some(cluster_id)
                         && let Some(open) = self.open_placement.take()
                     {
-                        self.abandon_placement(open);
+                        self.abandon_placement(open, gpu.as_deref_mut())?;
                     }
                     outcome.dropped.push(cluster_id);
                     self.meter.enter(ShDrainPhase::Release);
@@ -297,9 +297,14 @@ impl ShResidencyState {
     /// no hand-off this drain (it left the targets or the controller dropped
     /// it), or when it was making room as mandatory work and is mandatory no
     /// more: the room it made returns to the pool.
-    fn release_unheld_placement(&mut self, ready: &[PreparedShCluster], admission: &PoolAdmission) {
+    fn release_unheld_placement(
+        &mut self,
+        gpu: Option<&mut InstallGpu<'_>>,
+        ready: &[PreparedShCluster],
+        admission: &PoolAdmission,
+    ) -> Result<(), ShResidencyDrainError> {
         let Some(open) = self.open_placement.as_ref() else {
-            return;
+            return Ok(());
         };
         let cluster_id = open.cluster_id;
         let rides = ready
@@ -311,8 +316,9 @@ impl ShResidencyState {
         if (!rides || demoted)
             && let Some(open) = self.open_placement.take()
         {
-            self.abandon_placement(open);
+            self.abandon_placement(open, gpu)?;
         }
+        Ok(())
     }
 
     fn pool_growth_events(&self) -> u64 {

@@ -493,7 +493,10 @@ animated-lightmap visibility rule in §7.1 step 4.
 
 A placement journals every residency change and undoes it newest-first on failure, so its
 cost scales with the cluster being installed rather than the map; a run of probe words is one
-entry. Its compose effects (row
+entry. A placement open across drains can outlive a resident it shares a node, probe words or a
+sparse row with, and that departure frees nothing the placement still references. An undo that
+takes such a reference to zero frees the storage as the departure would have, and sends its
+zeros and row clears as one request before any later install can reuse it. Its compose effects (row
 references, resident and dirty rows) are recorded, not applied, and apply at its landing. Install and eviction
 update affinity-row refcounts and resident-row unions once per touched row, never per
 probe and never by rebuilding a union. Each install, and each drain's promotion and

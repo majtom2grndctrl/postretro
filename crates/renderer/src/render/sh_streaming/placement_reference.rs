@@ -383,7 +383,8 @@ impl ShResidencyState {
             .checked_add(local_slot)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
         let rewritten = rewrite_slot(word, slot)?;
-        if self.journal_reference_word(&mut open.journal, dense)? {
+        let moment = (mean_distance, mean_sq_distance);
+        if self.journal_reference_word(&mut open.journal, dense, moment)? {
             self.journal_compose_word(&mut open.journal, dense, rewritten)?;
             reference(open).first_written.push(dense);
         } else {

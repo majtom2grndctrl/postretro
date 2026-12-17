@@ -102,7 +102,7 @@ impl ShResidencyState {
         match self.place_whole(&mut open, prepared) {
             Ok(staged) => self.commit_placement(gpu, prepared, staged, open.journal),
             Err(error) => {
-                self.roll_back(open.journal);
+                self.undo_journal(open.journal, gpu)?;
                 Err(error)
             }
         }
@@ -158,7 +158,7 @@ impl ShResidencyState {
         let compose = match self.capture_install_compose(&staged) {
             Ok(compose) => compose,
             Err(error) => {
-                self.roll_back(journal);
+                self.undo_journal(journal, gpu)?;
                 return Err(error);
             }
         };
@@ -197,7 +197,7 @@ impl ShResidencyState {
         let (channel_writes, mover_cells) = match channel {
             Ok(channel) => channel,
             Err(error) => {
-                self.roll_back(journal);
+                self.undo_journal(journal, Some(&mut *gpu))?;
                 // A pool may have grown before the refusal: the snapshot
                 // reports what the table holds now.
                 self.observe_mover_pool(&gpu.sh.mover_channel);

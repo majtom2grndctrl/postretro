@@ -155,7 +155,7 @@ impl ShResidencyState {
                 Ok(Admit::Waiting)
             }
             Err(error) => {
-                self.abandon_placement(open);
+                self.abandon_placement(open, gpu)?;
                 Err(error)
             }
         }
@@ -197,7 +197,7 @@ impl ShResidencyState {
                 {
                     self.meter.placement.step(PlacementStep::Undo);
                     let journal = std::mem::take(&mut open.journal);
-                    self.roll_back(journal);
+                    self.undo_journal(journal, gpu.as_deref_mut())?;
                     open.restart_allocation();
                     #[cfg(test)]
                     {

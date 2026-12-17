@@ -129,7 +129,13 @@ impl ShResidencyState {
         rewrite_slot(flags, last_slot)?;
         let dense = run.dense + from;
         let word = |at: u32| flags | ((first_slot + (at - dense)) << PROBE_INDIRECTION_SLOT_SHIFT);
-        let firsts = self.journal_word_run(&mut open.journal, dense, take, word)?;
+        // The walk kept a moment pair per patch, in the chunk's order.
+        let moments_at = (run.patch + from) as usize;
+        let moments = open
+            .moments
+            .get(moments_at..moments_at + take as usize)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let firsts = self.journal_word_run(&mut open.journal, dense, take, moments, word)?;
         for &(start, end) in open.journal.last_firsts(firsts) {
             match open.patches.first_written.last_mut() {
                 Some((_, last_end)) if *last_end == start => *last_end = end,

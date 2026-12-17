@@ -1,6 +1,7 @@
 //! Sparse-row reference planning.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use super::payload::SparseRowHeader;
 use super::*;
 
 impl ShResidencyState {
@@ -61,7 +62,7 @@ impl ShResidencyState {
         journal: &mut InstallJournal,
         cluster_id: u32,
         section_id: u32,
-        payload: ParsedSparseRow,
+        header: SparseRowHeader,
     ) -> Result<Option<SparseInstallPlan>, ShResidencyDrainError> {
         if !self.sparse_pools.contains_key(&section_id) {
             return Err(malformed(
@@ -69,19 +70,19 @@ impl ShResidencyState {
                 "sparse source disappeared during install",
             ));
         }
-        if !self.journal_reference_sparse_row(journal, (section_id, payload.row))? {
+        if !self.journal_reference_sparse_row(journal, (section_id, header.row))? {
             return Ok(None);
         }
         let (entries, tiles) = self
             .journal_install_sparse_row(
                 journal,
                 section_id,
-                payload.row,
-                payload.entry_count,
-                payload.tile_f16_count,
+                header.row,
+                header.entry_count,
+                header.tile_f16_count,
             )
             .map_err(|_| malformed(cluster_id, "sparse row cannot allocate pool range"))?;
-        let row = payload.row;
+        let row = header.row;
         self.journal_dirty_row(journal, section_id, row);
         match section_id {
             INDIRECT_DELTA_ID => {
@@ -103,7 +104,7 @@ impl ShResidencyState {
         }
         Ok(Some(SparseInstallPlan {
             section_id,
-            payload,
+            header,
             entries,
             tiles,
         }))

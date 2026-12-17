@@ -10,12 +10,10 @@
 #[cfg(feature = "dev-tools")]
 use std::time::Instant;
 
-use super::StoredNode;
-
 /// One stretch of the drain's `install_placement` phase. A step runs from
 /// its mark to the next, and a mark sits around a whole loop or call, so
-/// the clock adds nothing per patch or node; a sparse row is two marks, its
-/// loop already reading the budget's clock per row.
+/// the clock adds nothing per patch, run or node; a sparse row is two marks,
+/// its loop already reading the budget's clock per row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum PlacementStep {
     /// A placement opened: the empty-cluster path, the isolated atlases
@@ -23,20 +21,20 @@ pub(super) enum PlacementStep {
     Begin,
     /// Sparse row headers read (`place_row_headers`).
     RowHeaders,
-    /// The patches walked for the nodes they name (`place_node_survey`).
-    NodeSurvey,
+    /// The patches walked once for their runs, nodes and closure bases
+    /// (`place_walk`).
+    Walk,
     /// The survey's demand built and checked against the pools, and the
     /// victim walk's own checks; the victims' evictions, captures and sends
     /// and any growth are their own phases.
     Fit,
     /// Each node referenced and allocated (`place_node_refs`).
     NodeRefs,
-    /// The patches walked for each node's closure base, then sorted.
-    ClosureWalk,
     /// The closure checked in prefix order (`place_closure_order`).
     ClosureOrder,
-    /// Each probe patch rewritten and referenced.
-    Patches,
+    /// Each run of probe words referenced and, where first, written
+    /// (`place_writes`).
+    Writes,
     /// The first-written probes' affinity rows counted, then each row's
     /// dirty sets and row references.
     PatchRows,
@@ -60,16 +58,15 @@ pub(super) enum PlacementStep {
 
 #[cfg(feature = "dev-tools")]
 impl PlacementStep {
-    const COUNT: usize = 15;
+    const COUNT: usize = 14;
     const ALL: [Self; Self::COUNT] = [
         Self::Begin,
         Self::RowHeaders,
-        Self::NodeSurvey,
+        Self::Walk,
         Self::Fit,
         Self::NodeRefs,
-        Self::ClosureWalk,
         Self::ClosureOrder,
-        Self::Patches,
+        Self::Writes,
         Self::PatchRows,
         Self::SparseAllocate,
         Self::SparseValidate,
@@ -83,12 +80,11 @@ impl PlacementStep {
         match self {
             Self::Begin => "begin",
             Self::RowHeaders => "row_headers",
-            Self::NodeSurvey => "node_survey",
+            Self::Walk => "walk",
             Self::Fit => "fit",
             Self::NodeRefs => "node_refs",
-            Self::ClosureWalk => "closure_walk",
             Self::ClosureOrder => "closure_order",
-            Self::Patches => "patches",
+            Self::Writes => "writes",
             Self::PatchRows => "patch_rows",
             Self::SparseAllocate => "sparse_allocate",
             Self::SparseValidate => "sparse_validate",
@@ -123,11 +119,12 @@ pub(super) struct PlacementSplit {
     placed: u64,
     #[cfg(feature = "dev-tools")]
     payload_bytes: u64,
-    /// Probe patches rewritten.
+    /// Probe patches written.
     #[cfg(feature = "dev-tools")]
     patches: u64,
-    /// Runs among them: consecutive dense indices with one node and one
-    /// closure base. A run crossing drains counts in the drain it began.
+    /// Runs among them: consecutive dense indices and node-local ranks of
+    /// one node and closure base (`PatchRun`). A run crossing drains counts
+    /// in the drain it began.
     #[cfg(feature = "dev-tools")]
     patch_runs: u64,
     /// Distinct affinity rows the first-written probes fall in.
@@ -141,9 +138,6 @@ pub(super) struct PlacementSplit {
     /// Nodes referenced.
     #[cfg(feature = "dev-tools")]
     nodes: u64,
-    /// The last patch counted, kept across drains: (dense, node, base).
-    #[cfg(feature = "dev-tools")]
-    last_patch: Option<(u32, StoredNode, u32)>,
 }
 
 impl PlacementSplit {
@@ -201,31 +195,16 @@ impl PlacementSplit {
         let _ = payload_bytes;
     }
 
-    /// A placement's patch walk begins at its first patch: no run carries
-    /// over from another walk.
-    pub(super) fn start_patch_runs(&mut self) {
+    /// `patches` probe patches written, the first of a run when
+    /// `starts_run`.
+    pub(super) fn count_patch_piece(&mut self, patches: u32, starts_run: bool) {
         #[cfg(feature = "dev-tools")]
         {
-            self.last_patch = None;
-        }
-    }
-
-    /// One patch rewritten: dense probe `dense` in `node` at closure base
-    /// `base`.
-    pub(super) fn count_patch(&mut self, dense: u32, node: StoredNode, base: u32) {
-        #[cfg(feature = "dev-tools")]
-        {
-            self.patches += 1;
-            let continues = self.last_patch.is_some_and(|(last, last_node, last_base)| {
-                last.checked_add(1) == Some(dense) && last_node == node && last_base == base
-            });
-            if !continues {
-                self.patch_runs += 1;
-            }
-            self.last_patch = Some((dense, node, base));
+            self.patches += u64::from(patches);
+            self.patch_runs += u64::from(starts_run);
         }
         #[cfg(not(feature = "dev-tools"))]
-        let _ = (dense, node, base);
+        let _ = (patches, starts_run);
     }
 
     pub(super) fn count_affinity_rows(&mut self, rows: usize) {
@@ -260,6 +239,15 @@ impl PlacementSplit {
         self.ns.iter().sum()
     }
 
+    /// Each step's time so far this drain, by label.
+    #[cfg(all(test, feature = "dev-tools"))]
+    pub(super) fn step_totals(&self) -> Vec<(&'static str, u64)> {
+        PlacementStep::ALL
+            .iter()
+            .map(|&step| (step.label(), self.ns[step as usize]))
+            .collect()
+    }
+
     /// Patches and patch runs so far this drain.
     #[cfg(all(test, feature = "dev-tools"))]
     pub(super) fn patch_totals(&self) -> (u64, u64) {
@@ -267,8 +255,8 @@ impl PlacementSplit {
     }
 
     /// A drain ended, `open` when a placement stays open: log its split if
-    /// it placed for long, then start over. The step, the clock and the
-    /// last patch carry over.
+    /// it placed for long, then start over. The step and the clock carry
+    /// over.
     pub(super) fn finish_drain(&mut self, open: bool) {
         #[cfg(feature = "dev-tools")]
         {
@@ -278,7 +266,6 @@ impl PlacementSplit {
             *self = Self {
                 at: self.at,
                 step: self.step,
-                last_patch: self.last_patch,
                 ..Self::default()
             };
         }
@@ -324,21 +311,13 @@ impl PlacementSplit {
 mod tests {
     use super::*;
 
-    fn node(x: u32) -> StoredNode {
-        StoredNode {
-            brick_origin: [x, 0, 0],
-            scale: 0,
-            level: 0,
-        }
-    }
-
     // Outside `install_placement` a mark charges nothing; inside, each
     // stretch goes to the step running it, a pause ends the last one, and
-    // a run breaks at a dense gap, a new node or a new base.
+    // patches and runs count by the piece.
     #[test]
     fn steps_charge_only_while_resumed_and_runs_break_on_any_change() {
         let mut split = PlacementSplit::default();
-        split.step(PlacementStep::Patches);
+        split.step(PlacementStep::Writes);
         std::thread::sleep(std::time::Duration::from_millis(1));
         assert_eq!(split.total_ns(), 0, "paused: nothing charged");
         split.resume(None);
@@ -346,29 +325,21 @@ mod tests {
         split.step(PlacementStep::PatchRows);
         split.pause(None);
         split.pause(None);
-        assert!(split.ns[PlacementStep::Patches as usize] >= 1_000_000);
+        assert!(split.ns[PlacementStep::Writes as usize] >= 1_000_000);
         assert_eq!(split.total_ns(), split.ns.iter().sum::<u64>());
 
-        split.start_patch_runs();
-        for (dense, n, base) in [
-            (4, 0, 0),
-            (5, 0, 0),
-            (6, 0, 0),
-            (8, 0, 0),
-            (9, 1, 0),
-            (10, 1, 2),
-        ] {
-            split.count_patch(dense, node(n), base);
+        for (patches, starts_run) in [(3, true), (1, true), (1, false), (1, true)] {
+            split.count_patch_piece(patches, starts_run);
         }
-        assert_eq!(split.patch_totals(), (6, 4));
+        assert_eq!(split.patch_totals(), (6, 3));
         split.count_placed(1_000);
         split.count_sparse_row(7);
         split.count_node();
         let line = split.line(true);
         assert!(
             line.starts_with(
-                "placed=1 open=1 payload_bytes=1000 patch_records=6 patch_runs=4 \
-             patches_per_run=1.5 affinity_rows=0 sparse_rows=1 entries=7 nodes=1"
+                "placed=1 open=1 payload_bytes=1000 patch_records=6 patch_runs=3 \
+             patches_per_run=2.0 affinity_rows=0 sparse_rows=1 entries=7 nodes=1"
             ),
             "{line}"
         );
@@ -382,9 +353,8 @@ mod tests {
         split.finish_drain(false);
         assert_eq!(split.total_ns(), 0);
         assert_eq!(split.patch_totals(), (0, 0));
-        // The last patch carries over: a run resuming across drains counts
-        // in the drain it began.
-        split.count_patch(11, node(1), 2);
-        assert_eq!(split.patch_totals(), (1, 0));
+        // A run resuming across drains counts in the drain it began.
+        split.count_patch_piece(2, false);
+        assert_eq!(split.patch_totals(), (2, 0));
     }
 }

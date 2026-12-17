@@ -865,7 +865,7 @@ fn sh_growth_retained_metadata_error_precedes_dense_device_limit() {
         shape.grown_for_slots(64, 64, 64, &limits),
         Err(ShResidencyDrainError::GpuDeviceLimit { .. })
     ));
-    f.state.dense_node[0].as_mut().unwrap().level ^= 1;
+    f.state.node_index.drop_layout_of(0);
     let before_dense = f.state.dense_slots.clone();
     let before_sparse = f.state.sparse_pools[&27].clone();
     let before_words = f.state.compose_words.clone();
@@ -921,7 +921,7 @@ fn sh_growth_slot_address_overflow_escapes_drain_refusal_classifier() {
         start: 1 << 27,
         len: 64,
     };
-    f.state.node_slots.insert(node, range);
+    f.state.set_node_slot(node, range);
     let before_dense = f.state.dense_slots.clone();
     let before_words = f.state.compose_words.clone();
     let queue = UploadQueue::new(&device, raw, true);
@@ -940,7 +940,7 @@ fn sh_growth_slot_address_overflow_escapes_drain_refusal_classifier() {
         ),
         Err(ShResidencyDrainError::SlotOverflow)
     ));
-    assert_eq!(f.state.node_slots[&node], range);
+    assert_eq!(f.state.node_slot(&node), Some(range));
     assert_eq!(f.state.dense_slots, before_dense);
     assert_eq!(f.state.compose_words, before_words);
     assert!(f.state.installed.is_empty());

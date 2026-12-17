@@ -2,17 +2,18 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Write stream)
 //!
 //! These types are intentionally CPU-only. They borrow no wgpu state. An
-//! install's placement reads row headers alone ([`SparseHeaderReader`], a row at a time):
-//! every count and offset its checks need, counted in rows and entries. The
-//! stream thread parses the bodies ([`parse_sparse_rows`]) when it builds the
-//! install's batch.
+//! install's placement reads row headers alone ([`SparseHeaderReader`], a row
+//! at a time, into a plain [`SparseRowHeader`]): every count its checks need,
+//! counted in rows and entries. The stream thread parses the bodies
+//! ([`parse_sparse_rows`]) when it builds the install's batch.
 
 use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_SPARSE_ROW_RECORD_SIZE;
 
 use super::*;
 
-/// One sparse row of a chunk. From [`SparseHeaderReader`], `lights` and
-/// `tile_f16` are empty and the counts alone describe them.
+/// One sparse row of a chunk with its body: the stream thread's build and
+/// the mover channel's borrowed terms. From [`parse_sparse_row_headers`],
+/// `lights` and `tile_f16` are empty.
 #[derive(Debug, Clone)]
 pub(super) struct ParsedSparseRow {
     pub(super) row: u32,
@@ -23,26 +24,36 @@ pub(super) struct ParsedSparseRow {
     pub(super) tile_f16: Vec<u16>,
 }
 
+/// One sparse row's header as placement reads it. The reader proved its
+/// entries canonical (each starts where the last ended), so their tile
+/// offsets start at the row's first tile, never fall and end inside its
+/// tiles: nothing holds them or checks them again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SparseRowHeader {
+    pub(super) row: u32,
+    pub(super) entry_count: u32,
+    pub(super) tile_f16_count: u32,
+}
+
 /// A sparse row this install writes first, with its renderer-local first-fit
 /// ranges. Placement holds its header only; the stream thread's build holds
 /// the parsed body.
 #[derive(Debug)]
 pub(super) struct SparseInstallPlan {
     pub(super) section_id: u32,
-    pub(super) payload: ParsedSparseRow,
+    pub(super) header: SparseRowHeader,
     pub(super) entries: PoolRange,
     pub(super) tiles: PoolRange,
 }
 
 impl SparseInstallPlan {
-    pub(super) fn direct_upload(&self) -> Result<DirectSparseRowUpload<'_>, ShResidencyDrainError> {
-        let entry_end = self
-            .entries
-            .start
-            .checked_add(self.entries.len)
-            .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        let offsets = self
-            .payload
+    /// The direct row's upload over its parsed `body` (the build).
+    pub(super) fn direct_upload<'a>(
+        &self,
+        body: &'a ParsedSparseRow,
+    ) -> Result<DirectSparseRowUpload<'a>, ShResidencyDrainError> {
+        let placed = self.direct_placement()?;
+        let offsets = body
             .entry_tile_f16_offsets
             .iter()
             .map(|offset| {
@@ -53,17 +64,31 @@ impl SparseInstallPlan {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(DirectSparseRowUpload {
-            row: self.payload.row,
-            entry_start: self.entries.start,
-            entry_end,
-            tile_f16_start: self.tiles.start,
+            row: placed.row,
+            entry_start: placed.entry_start,
+            entry_end: placed.entry_end,
+            tile_f16_start: placed.tile_f16_start,
             entry_tile_f16_offsets: offsets,
-            entry_count: self.payload.entry_count,
-            tile_f16_count: self.payload.tile_f16_count,
-            // Empty for a header: validation reads the counts. The build
-            // reads the parsed body; nothing clones a row to validate it.
-            lights: &self.payload.lights,
-            tile_f16: &self.payload.tile_f16,
+            entry_count: placed.entry_count,
+            tile_f16_count: placed.tile_f16_count,
+            lights: &body.lights,
+            tile_f16: &body.tile_f16,
+        })
+    }
+
+    /// The direct row's ranges and counts, which placement checks.
+    pub(super) fn direct_placement(&self) -> Result<DirectRowPlacement, ShResidencyDrainError> {
+        Ok(DirectRowPlacement {
+            row: self.header.row,
+            entry_start: self.entries.start,
+            entry_end: self
+                .entries
+                .start
+                .checked_add(self.entries.len)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+            tile_f16_start: self.tiles.start,
+            entry_count: self.header.entry_count,
+            tile_f16_count: self.header.tile_f16_count,
         })
     }
 }
@@ -161,13 +186,18 @@ impl SparseHeaderReader {
         })
     }
 
-    /// The next row's header with its entries' tile offsets; `None` after
+    /// Rows the block holds.
+    pub(super) fn row_count(&self) -> u32 {
+        self.row_count
+    }
+
+    /// The next row's header, its entries checked canonical; `None` after
     /// the last row, once the block's totals check.
     pub(super) fn next(
         &mut self,
         cluster_id: u32,
         bytes: &[u8],
-    ) -> Result<Option<ParsedSparseRow>, ShResidencyDrainError> {
+    ) -> Result<Option<SparseRowHeader>, ShResidencyDrainError> {
         if self.next_row == self.row_count {
             if self.expected_entry != self.entry_count {
                 return Err(malformed(
@@ -206,13 +236,10 @@ impl SparseHeaderReader {
             ));
         }
         self.expected_entry = end;
-        let mut parsed = ParsedSparseRow {
+        let mut parsed = SparseRowHeader {
             row,
             entry_count: count,
             tile_f16_count: 0,
-            lights: Vec::new(),
-            entry_tile_f16_offsets: Vec::with_capacity(count as usize),
-            tile_f16: Vec::new(),
         };
         for entry in first_entry..end {
             let offset = self.entry_base + entry as usize * 16;
@@ -227,7 +254,6 @@ impl SparseHeaderReader {
                 .expected_tile
                 .checked_add(tile_count)
                 .ok_or(ShResidencyDrainError::SlotOverflow)?;
-            parsed.entry_tile_f16_offsets.push(parsed.tile_f16_count);
             parsed.tile_f16_count = parsed
                 .tile_f16_count
                 .checked_add(tile_count)
@@ -381,6 +407,10 @@ fn parse_sparse_block(
     Ok(rows)
 }
 
+/// Whether entry offsets start at `allocation_start`, never fall and end
+/// inside `tile_f16_count` halves: what the header reader proves of every
+/// row it accepts (tests check the proof against the whole parse).
+#[cfg(test)]
 pub(super) fn sparse_offsets_fit_allocation(
     offsets: &[u32],
     allocation_start: u32,
@@ -453,7 +483,7 @@ mod tests {
     }
 
     /// Every row the reader yields, or its first refusal.
-    fn read_all(bytes: &[u8]) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError> {
+    fn read_all(bytes: &[u8]) -> Result<Vec<SparseRowHeader>, ShResidencyDrainError> {
         let mut reader = SparseHeaderReader::new(0, bytes)?;
         let mut rows = Vec::new();
         while let Some(row) = reader.next(0, bytes)? {
@@ -462,13 +492,20 @@ mod tests {
         Ok(rows)
     }
 
-    fn header(row: &ParsedSparseRow) -> (u32, u32, u32, Vec<u32>) {
-        (
-            row.row,
-            row.entry_count,
-            row.tile_f16_count,
-            row.entry_tile_f16_offsets.clone(),
-        )
+    /// A whole-parse row's header, its offsets checked canonical as the
+    /// reader proves them: from zero, by each entry's tiles.
+    fn header(row: &ParsedSparseRow) -> SparseRowHeader {
+        assert_eq!(row.entry_tile_f16_offsets.len(), row.entry_count as usize);
+        assert!(sparse_offsets_fit_allocation(
+            &row.entry_tile_f16_offsets,
+            0,
+            row.tile_f16_count
+        ));
+        SparseRowHeader {
+            row: row.row,
+            entry_count: row.entry_count,
+            tile_f16_count: row.tile_f16_count,
+        }
     }
 
     // The reader a row at a time accepts and refuses exactly what the whole
@@ -507,8 +544,7 @@ mod tests {
                 (Ok(whole), Ok(read)) => {
                     accepted += 1;
                     let whole: Vec<_> = whole.iter().map(header).collect();
-                    let read: Vec<_> = read.iter().map(header).collect();
-                    assert_eq!(whole, read);
+                    assert_eq!(&whole, read);
                 }
                 (Err(_), Err(_)) => {}
                 _ => panic!("{whole:?} against {read:?}"),

@@ -45,7 +45,7 @@ impl StreamingAnimatedPass {
 
     pub(in crate::render::sh_streaming::direct_compose) fn validate_sparse_rows(
         &self,
-        rows: &[DirectSparseRowUpload<'_>],
+        rows: &[super::super::DirectRowPlacement],
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         self.sparse.validate_rows(rows, capacity)

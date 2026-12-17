@@ -242,3 +242,62 @@ fn a_dense_row_without_its_pooled_cells_channel_row_refuses_the_cluster() {
     assert!(fixture.state.installed.is_empty(), "nothing installs");
     assert_eq!(fixture.sh.mover_channel.pool_bytes(), (0, 0));
 }
+
+/// Placement per run against the per-patch reference
+/// (`placement_reference.rs`) on the channel's cells: a drained cluster
+/// places, lands and composes the same gating at every t′, with the same
+/// placed writes and channel pool; and a dense row without its pooled
+/// cell's channel row is refused both ways with the same error, placing
+/// nothing.
+#[test]
+fn mover_cells_place_per_run_as_the_per_patch_reference_places_them() {
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("mover_cells_place_per_run_as_the_per_patch_reference_places_them")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let section = channel();
+    let placed = [false, true].map(|reference| {
+        let mut fixture =
+            UploadOrderSh::with_static_direct_compose_and_channel(&device, &raw, &section);
+        fixture.state.placement_reference = reference;
+        fixture.payload_fill = FILL;
+        fixture.drain(&device, &queue, 0);
+        let frames: Vec<_> = [1.0, 1.0, 0.0, 0.5]
+            .into_iter()
+            .map(|t| compose_at(&mut fixture, &device, &queue, &[state(t)]))
+            .collect();
+        (
+            frames,
+            fixture.state.placed_log.clone(),
+            fixture.state.storage_refs.clone(),
+            fixture.sh.mover_channel.pool_bytes(),
+        )
+    });
+    assert!(!placed[0].1.is_empty(), "the cluster placed");
+    assert_eq!(placed[0], placed[1]);
+
+    let mut streamed = channel();
+    streamed.direct_placement = MoverPayloadPlacement::Streamed;
+    streamed.visibility.clear();
+    streamed.own_tiles.clear();
+    let refused = [false, true].map(|reference| {
+        let mut fixture =
+            UploadOrderSh::with_static_direct_compose_and_channel(&device, &raw, &streamed);
+        fixture.state.placement_reference = reference;
+        fixture.payload_fill = FILL;
+        let error = fixture
+            .drain_many(&device, &queue, &[0])
+            .expect_err("a dense row without its channel row is refused");
+        (
+            error,
+            fixture.state.installed.is_empty(),
+            fixture.state.storage_refs.clone(),
+            fixture.state.compose_words.clone(),
+            fixture.sh.mover_channel.pool_bytes(),
+        )
+    });
+    assert!(refused[0].1, "nothing installs");
+    assert_eq!(refused[0], refused[1]);
+}

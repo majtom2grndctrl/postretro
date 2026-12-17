@@ -58,10 +58,10 @@ impl ShResidencyState {
             }
         }
         for node in installed.referenced_nodes {
-            if !self.storage_refs.release_node(&node)? {
+            if !self.storage_refs.release_node(node)? {
                 continue;
             }
-            if let Some(range) = self.node_slots.remove(&node) {
+            if let Some(range) = self.node_slots.remove(node) {
                 #[cfg(feature = "dev-tools")]
                 self.probe_readback
                     .retire_slots(range.start..range.start + range.len);

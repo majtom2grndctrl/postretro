@@ -12,7 +12,7 @@ use super::compose_plan::PassMembership;
 use super::*;
 
 /// Affinity-row sets an install or eviction can touch.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowSet {
     IndirectDirty,
     IndirectResident,
@@ -23,7 +23,7 @@ pub(super) enum RowSet {
 }
 
 /// Per-row contributor counts.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowRefTable {
     IndirectBase,
     IndirectDelta,
@@ -68,6 +68,7 @@ impl RowSet {
 /// `(row, count)` for every distinct row in `rows`, ascending. A cluster's
 /// probes share rows (up to 64 per 4×4×4 affinity cell), so row bookkeeping
 /// runs once per row rather than once per probe.
+#[cfg(test)]
 pub(super) fn row_counts(mut rows: Vec<u32>) -> Vec<(u32, u32)> {
     rows.sort_unstable();
     let mut counts: Vec<(u32, u32)> = Vec::new();

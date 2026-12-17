@@ -2,8 +2,8 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
 use super::*;
-use crate::render::sh_streaming::ParsedSparseRow;
-use crate::render::sh_streaming::direct_compose::DirectSparseRowUpload;
+use crate::render::sh_streaming::direct_compose::DirectRowPlacement;
+use crate::render::sh_streaming::payload::SparseRowHeader;
 
 impl StreamingGpuPools {
     pub(in crate::render::sh_streaming) fn sparse_entry_capacity(&self, section_id: u32) -> u32 {
@@ -41,7 +41,7 @@ impl StreamingGpuPools {
         &self,
         entry_start: u32,
         tile_f16_start: u32,
-        row: &ParsedSparseRow,
+        row: SparseRowHeader,
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         self.indirect_compose.validate_sparse_row_for_capacity(
@@ -66,7 +66,7 @@ impl StreamingGpuPools {
     pub(in crate::render::sh_streaming) fn validate_direct_sparse_rows_for_capacity(
         &self,
         section_id: u32,
-        rows: &[DirectSparseRowUpload<'_>],
+        rows: &[DirectRowPlacement],
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         self.direct_compose

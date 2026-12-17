@@ -174,7 +174,7 @@ impl ShResidencyState {
     ) -> Result<Option<super::install::StagedInstall>, ShResidencyDrainError> {
         loop {
             match self.advance_placement(open, prepared) {
-                Ok(PlaceAdvance::Staged(staged)) => return Ok(Some(staged)),
+                Ok(PlaceAdvance::Staged(staged)) => return Ok(Some(*staged)),
                 Ok(PlaceAdvance::Open) if open.phase == PlacePhase::Fit => {
                     if !self.fit_or_make_room(
                         open,

@@ -3,10 +3,14 @@
 //! carries the payload to the stream thread.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Write stream)
 
-use super::gpu::{WORD_SPAN_MAX_GAP, bridge_word_runs};
+use super::gpu::WORD_SPAN_MAX_GAP;
+#[cfg(test)]
+use super::gpu::bridge_word_runs;
 use super::install_journal::ComposeEffects;
 use super::landing::{InstallLanding, LandingNote};
-use super::requests::{InstallRequest, WordSpans, merge_word_runs};
+#[cfg(test)]
+use super::requests::merge_word_runs;
+use super::requests::{InstallRequest, WordSpans};
 use super::*;
 use crate::render::GpuDevice;
 
@@ -27,7 +31,8 @@ pub(super) struct StagedInstall {
     /// Tiles of the nodes this install wrote first.
     pub(super) local_slots: Vec<SlotRun>,
     pub(super) patches: ChunkPatches,
-    pub(super) referenced_nodes: Vec<StoredNode>,
+    /// Node ordinals, ascending.
+    pub(super) referenced_nodes: Vec<u32>,
     /// Every sparse row the chunk names; each one holds a reference.
     pub(super) sparse_rows: Vec<(u32, u32)>,
     /// The sparse rows this install wrote first.
@@ -41,7 +46,7 @@ pub(super) struct StagedInstall {
 impl StagedInstall {
     /// Dense index of every probe the chunk names.
     pub(super) fn dense_probes(&self) -> impl Iterator<Item = u32> + '_ {
-        self.patches.probes.iter().map(|probe| probe.dense)
+        self.patches.probes.dense()
     }
 
     /// Hold one more storage reference with the installed record.
@@ -157,8 +162,12 @@ impl ShResidencyState {
                 return Err(error);
             }
         };
+        #[cfg(test)]
+        self.log_placement(cluster_id, &staged, &compose);
         let Some(gpu) = gpu else {
             let landing = self.place_install(cluster_id, staged, &mut journal, prepared);
+            #[cfg(test)]
+            self.log_landing(&landing);
             return Ok(Placement {
                 landing,
                 writes: None,
@@ -198,6 +207,8 @@ impl ShResidencyState {
         let local_slots = std::mem::take(&mut staged.local_slots);
         let sparse = std::mem::take(&mut staged.sparse_plan);
         let landing = self.place_install(cluster_id, staged, &mut journal, prepared);
+        #[cfg(test)]
+        self.log_landing(&landing);
         gpu.sh.mover_channel.commit_cluster(&channel_writes);
         self.observe_mover_pool(&gpu.sh.mover_channel);
         Ok(Placement {
@@ -264,12 +275,45 @@ impl ShResidencyState {
 
     /// The compose words an install first writes, bridged as a frame-packed
     /// install bridged them, with their values from the mirror: what its
-    /// request publishes once its tiles and rows have landed.
+    /// request publishes once its tiles and rows have landed. Its words come
+    /// as runs, so bridging them is a pass over runs.
     fn capture_install_compose(
         &self,
         staged: &StagedInstall,
     ) -> Result<WordSpans, ShResidencyDrainError> {
-        let mut changed = staged.patches.first_written.clone();
+        #[cfg(test)]
+        if let Some(words) = &staged.patches.reference_words {
+            return self.capture_install_compose_per_word(words);
+        }
+        let mut runs = staged.patches.first_written.clone();
+        // Runs are disjoint, and ascending unless the chunk named its
+        // probes out of order.
+        if !runs.is_sorted() {
+            runs.sort_unstable();
+        }
+        let mut bridged: Vec<(u32, u32)> = Vec::with_capacity(runs.len());
+        for (start, end) in runs {
+            if end as usize > self.compose_words.len() {
+                return Err(ShResidencyDrainError::SlotOverflow);
+            }
+            match bridged.last_mut() {
+                Some((_, last_end)) if start - *last_end <= WORD_SPAN_MAX_GAP => *last_end = end,
+                _ => bridged.push((start, end)),
+            }
+        }
+        let mut compose = WordSpans::default();
+        compose.capture(&self.compose_words, &bridged)?;
+        Ok(compose)
+    }
+
+    /// [`Self::capture_install_compose`] a word at a time, as before runs:
+    /// the per-patch reference's commit.
+    #[cfg(test)]
+    fn capture_install_compose_per_word(
+        &self,
+        words: &[u32],
+    ) -> Result<WordSpans, ShResidencyDrainError> {
+        let mut changed = words.to_vec();
         let mut runs = Vec::new();
         bridge_word_runs(
             &mut changed,
@@ -297,7 +341,7 @@ impl ShResidencyState {
         let landing = InstallLanding {
             cluster_id,
             serial,
-            wrote_dense: !staged.patches.first_written.is_empty(),
+            wrote_dense: staged.patches.wrote_dense(),
             sparse_sections: staged.sparse_sections.clone(),
             effects: journal.take_compose_effects(),
             payload_bytes: prepared.chunk.bytes.len() as u64,
@@ -306,7 +350,7 @@ impl ShResidencyState {
         self.installed.insert(
             cluster_id,
             InstalledCluster {
-                probes: installed_probes::InstalledProbes::from_probes(staged.patches.probes),
+                probes: staged.patches.probes.into_installed(),
                 referenced_nodes: staged.referenced_nodes,
                 sparse_rows: staged.sparse_rows,
                 required_indirect_epoch: staged.required_indirect_epoch,
@@ -396,9 +440,10 @@ impl ShResidencyState {
     /// One sparse row an install writes first, checked against its family's
     /// pool as it will stand: the larger of the GPU pool and the planned
     /// high-water, so a capacity shortfall is left for the pool-room check.
+    /// Its counts and ranges only: the header reader proved its entries'
+    /// offsets, so nothing is allocated or rescanned per row.
     pub(super) fn validate_planned_row(
         &self,
-        _prepared: &PreparedShCluster,
         row: &SparseInstallPlan,
     ) -> Result<(), ShResidencyDrainError> {
         let Some(gpu) = self.gpu.as_ref() else {
@@ -421,13 +466,13 @@ impl ShResidencyState {
             gpu.validate_indirect_sparse_row_for_capacity(
                 row.entries.start,
                 row.tiles.start,
-                &row.payload,
+                row.header,
                 capacity,
             )
         } else {
             gpu.validate_direct_sparse_rows_for_capacity(
                 row.section_id,
-                &[row.direct_upload()?],
+                &[row.direct_placement()?],
                 capacity,
             )
         }

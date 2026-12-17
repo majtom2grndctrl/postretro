@@ -1,6 +1,6 @@
 //! Renderer-owned indirect compose carrier for streamed SH residency.
 
-use super::super::payload::sparse_offsets_fit_allocation;
+use super::super::payload::SparseRowHeader;
 use super::super::{ParsedSparseRow, SparseInstallPlan};
 use super::*;
 use crate::render::gpu_create::GpuCreate;

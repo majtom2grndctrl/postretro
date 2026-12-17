@@ -126,23 +126,27 @@ fn shared_node_survives_either_eviction_and_frees_with_the_last() {
         install(&mut state, &map, 0);
         install(&mut state, &map, 1);
         let node = shared_node(&map, &state);
-        let slots = state.node_slots[&node];
+        let slots = state.node_slot(&node).unwrap();
         let high_water = state.dense_slots.capacity;
-        assert_eq!(state.storage_refs.node_refs(&node), 2);
+        assert_eq!(state.node_refs(&node), 2);
 
         evict(&mut state, first);
-        assert_eq!(state.node_slots[&node], slots, "evicted {first} first");
-        assert_eq!(state.storage_refs.node_refs(&node), 1);
+        assert_eq!(
+            state.node_slot(&node).unwrap(),
+            slots,
+            "evicted {first} first"
+        );
+        assert_eq!(state.node_refs(&node), 1);
 
         evict(&mut state, second);
-        assert!(!state.node_slots.contains_key(&node));
+        assert!(state.node_slot(&node).is_none());
         assert_nothing_held(&state);
 
         // Freed slots are reusable: a full reinstall fits the old high water.
         install(&mut state, &map, second);
         install(&mut state, &map, first);
         assert_eq!(state.dense_slots.capacity, high_water);
-        assert_eq!(state.storage_refs.node_refs(&node), 2);
+        assert_eq!(state.node_refs(&node), 2);
     }
 }
 
@@ -216,7 +220,7 @@ fn two_clusters_one_drain_write_a_shared_node_once() {
     assert_eq!(staged_writes[1].1, 2 * row_families);
     // Two nodes plus three, one in common: the pool holds four.
     assert_eq!(state.node_slots.len(), 4);
-    assert_eq!(state.storage_refs.node_refs(&shared_node(&map, &state)), 2);
+    assert_eq!(state.node_refs(&shared_node(&map, &state)), 2);
 
     // The drain path lands on the same mirrors as the staged walk above.
     let mut drained = map.state();
@@ -239,19 +243,19 @@ fn a_second_cluster_writes_only_its_own_words_into_a_shared_node() {
     assert_eq!(state.compose_words[0], 0);
     install(&mut state, &map, 1);
 
-    assert_eq!(state.storage_refs.node_refs(&node), 2);
+    assert_eq!(state.node_refs(&node), 2);
     assert_ne!(state.compose_words[0], 0);
     assert_eq!(state.storage_refs.word_refs(0), 1);
     let tile_of = |state: &ShResidencyState, dense: u32| {
         state.compose_words[dense as usize] >> PROBE_INDIRECTION_SLOT_SHIFT
     };
-    let slots = state.node_slots[&node];
+    let slots = state.node_slot(&node).unwrap();
     assert!((slots.start..slots.start + slots.len).contains(&tile_of(&state, 0)));
 
     // Cluster 1's words leave with it; the node stays for cluster 0.
     evict(&mut state, 1);
     assert_eq!(state.compose_words[0], 0);
-    assert_eq!(state.node_slots[&node], slots);
+    assert_eq!(state.node_slot(&node).unwrap(), slots);
     assert_ne!(state.compose_words[map.cluster_probes(0)[0] as usize], 0);
 }
 
@@ -274,7 +278,7 @@ fn last_reference_clears_before_reuse_and_live_reference_clears_nothing() {
         .map(|section_id| state.sparse_pools[section_id].row_pairs[SHARED_ROW as usize])
         .collect();
     let node = shared_node(&map, &state);
-    let slots = state.node_slots[&node];
+    let slots = state.node_slot(&node).unwrap();
 
     // A live reference: the shared brick keeps every word, pair and slot,
     // and nothing asks compose to look at it again.
@@ -291,7 +295,7 @@ fn last_reference_clears_before_reuse_and_live_reference_clears_nothing() {
         assert!(!state.dirty_rows.contains(&(*section_id, SHARED_ROW)));
     }
     assert!(!state.indirect_dirty_rows.contains(&SHARED_ROW));
-    assert_eq!(state.node_slots[&node], slots);
+    assert_eq!(state.node_slot(&node).unwrap(), slots);
 
     // The last reference, with a cluster taking those slots in the same
     // drain: words and pair are gone before the install addresses them.
@@ -305,7 +309,7 @@ fn last_reference_clears_before_reuse_and_live_reference_clears_nothing() {
     assert_eq!(outcome.placed, [0]);
     // Cluster 0 re-wrote the shared brick into a slot it now holds alone, and
     // the sampled mirror stays a miss until that compose lands.
-    assert_eq!(state.storage_refs.node_refs(&node), 1);
+    assert_eq!(state.node_refs(&node), 1);
     for &dense in &shared {
         assert_ne!(state.compose_words[dense as usize], 0);
         assert_eq!(state.sampled_words[dense as usize], 0);
@@ -365,16 +369,16 @@ fn assert_failure_restores_every_count(
         .cluster_probes(1)
         .iter()
         .map(|&dense| state.dense_node[dense as usize].unwrap())
-        .find(|node| !state.node_slots.contains_key(node))
+        .find(|node| state.node_slot(node).is_none())
         .expect("cluster 1 writes a node of its own");
     let before = mirror(&state);
 
     assert_eq!(state.install(None, &prepared), Err(expected), "{label}");
 
     assert_eq!(mirror(&state), before, "{label}");
-    assert_eq!(state.storage_refs.node_refs(&node), 1, "{label}");
-    assert_eq!(state.storage_refs.node_refs(&first_written), 0, "{label}");
-    assert!(!state.node_slots.contains_key(&first_written), "{label}");
+    assert_eq!(state.node_refs(&node), 1, "{label}");
+    assert_eq!(state.node_refs(&first_written), 0, "{label}");
+    assert!(state.node_slot(&first_written).is_none(), "{label}");
 }
 
 #[test]
@@ -494,8 +498,8 @@ fn evict_and_install_one_drain_keep_one_live_copy() {
         assert_eq!(outcome.evicted, [leaving]);
         assert_eq!(outcome.placed, [arriving]);
 
-        assert_eq!(state.storage_refs.node_refs(&node), 1);
-        assert!(state.node_slots.contains_key(&node));
+        assert_eq!(state.node_refs(&node), 1);
+        assert!(state.node_slot(&node).is_some());
         for section_id in SECTIONS {
             assert_eq!(
                 state
@@ -511,7 +515,9 @@ fn evict_and_install_one_drain_keep_one_live_copy() {
         for dense in map.cluster_probes(arriving) {
             let word = state.sampled_words[dense as usize];
             assert_ne!(word, 0, "probe {dense} has a stale zero word");
-            let live = state.node_slots[&state.dense_node[dense as usize].unwrap()];
+            let live = state
+                .node_slot(&state.dense_node[dense as usize].unwrap())
+                .unwrap();
             let slot = word >> PROBE_INDIRECTION_SLOT_SHIFT;
             assert!((live.start..live.start + live.len).contains(&slot));
         }
@@ -555,7 +561,7 @@ fn evict_and_rerequest_counts_references_once() {
         ..batch(state)
     });
     assert_eq!(outcome.placed, [0]);
-    assert_eq!(state.storage_refs.node_refs(&node), 2);
+    assert_eq!(state.node_refs(&node), 2);
     for dense in shared_probes(&map) {
         assert_eq!(state.storage_refs.word_refs(dense), 2);
     }

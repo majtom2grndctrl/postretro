@@ -9,7 +9,6 @@ use super::super::gpu::{
     BufferWrite, StagedUploads, coalesce_buffer_writes, stage_buffer_writes,
     validate_storage_buffer_size, would_close_record,
 };
-use super::super::payload::sparse_offsets_fit_allocation;
 use super::super::{
     AtlasShape, ShResidencyDrainError, SparseComposeLayout, buffer_with_zeroes, checked_cell_count,
     u32_bytes,
@@ -30,6 +29,20 @@ pub(in super::super) struct DirectSparseRowUpload<'a> {
     pub(in super::super) lights: &'a [u32],
     pub(in super::super) entry_tile_f16_offsets: Vec<u32>,
     pub(in super::super) tile_f16: &'a [u16],
+}
+
+/// A row's allocation as placement checks it: its header's counts and the
+/// ranges the allocator gave it. Its entries' tile offsets are absent: the
+/// header reader proved them canonical (`SparseHeaderReader`), so they start
+/// at the row's first tile, never fall and end inside its tiles.
+#[derive(Debug, Clone, Copy)]
+pub(in super::super) struct DirectRowPlacement {
+    pub(in super::super) row: u32,
+    pub(in super::super) entry_start: u32,
+    pub(in super::super) entry_end: u32,
+    pub(in super::super) tile_f16_start: u32,
+    pub(in super::super) entry_count: u32,
+    pub(in super::super) tile_f16_count: u32,
 }
 
 /// The buffers a direct family's row writes target, taken when an install is
@@ -195,7 +208,7 @@ impl StreamingSparseBuffers {
 
     pub(super) fn validate_rows(
         &self,
-        rows: &[DirectSparseRowUpload<'_>],
+        rows: &[DirectRowPlacement],
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         let compaction_words = self
@@ -303,7 +316,7 @@ impl StreamingSparseBuffers {
 
     fn validate_row(
         &self,
-        row: &DirectSparseRowUpload<'_>,
+        row: &DirectRowPlacement,
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         if row.row >= self.row_count {
@@ -326,7 +339,6 @@ impl StreamingSparseBuffers {
         if row.entry_start == 0
             || row.entry_end <= row.entry_start
             || row.entry_end - row.entry_start != row.entry_count
-            || row.entry_count as usize != row.entry_tile_f16_offsets.len()
         {
             return Err(ShResidencyDrainError::MalformedChunk {
                 cluster_id: 0,
@@ -335,7 +347,7 @@ impl StreamingSparseBuffers {
         }
         // A queue write targets whole u32 words. Individual entry starts can
         // be odd, but allocator-owned row data must be even-length/aligned.
-        if !is_word_aligned_tile_row(row) {
+        if !is_word_aligned_tile_row(row.tile_f16_start) {
             return Err(ShResidencyDrainError::MalformedChunk {
                 cluster_id: 0,
                 reason: "streamed direct sparse row is not word aligned",
@@ -350,29 +362,17 @@ impl StreamingSparseBuffers {
                 reason: "streamed direct sparse row exceeds its GPU pool capacity",
             });
         }
-        if !sparse_offsets_fit_allocation(
-            &row.entry_tile_f16_offsets,
-            row.tile_f16_start,
-            row.tile_f16_count,
-        ) {
-            return Err(ShResidencyDrainError::MalformedChunk {
-                cluster_id: 0,
-                reason: "streamed direct sparse entry points outside its tile allocation",
-            });
-        }
         Ok(())
     }
 }
 
-fn is_zero_entry_row(row: &DirectSparseRowUpload<'_>) -> bool {
-    row.entry_start == 0
-        && row.entry_end == 0
-        && row.entry_tile_f16_offsets.is_empty()
-        && row.tile_f16_count == 0
+/// A header with no entry has no offsets either.
+fn is_zero_entry_row(row: &DirectRowPlacement) -> bool {
+    row.entry_start == 0 && row.entry_end == 0 && row.tile_f16_count == 0
 }
 
-fn is_word_aligned_tile_row(row: &DirectSparseRowUpload<'_>) -> bool {
-    row.tile_f16_start & 1 == 0
+fn is_word_aligned_tile_row(tile_f16_start: u32) -> bool {
+    tile_f16_start & 1 == 0
 }
 
 /// The grid records and sparse buffers of one direct compose family, sized
@@ -629,7 +629,7 @@ mod tests {
             tile_f16: &tile_f16,
         };
         assert_eq!(row.entry_tile_f16_offsets[0] & 1, 1);
-        assert!(is_word_aligned_tile_row(&row));
+        assert!(is_word_aligned_tile_row(row.tile_f16_start));
         let mut packed = Vec::new();
         super::super::super::gpu::append_f16_words(&mut packed, row.tile_f16);
         assert_eq!(packed, vec![1, 0, 2, 0, 3, 0, 4, 0]);
@@ -637,21 +637,16 @@ mod tests {
 
     #[test]
     fn zero_entry_row_has_no_reachable_payload() {
-        let lights = [];
-        let tile_f16 = [];
-        let row = DirectSparseRowUpload {
+        let row = DirectRowPlacement {
             row: 4,
             entry_start: 0,
             entry_end: 0,
             tile_f16_start: 0,
             entry_count: 0,
             tile_f16_count: 0,
-            lights: &lights,
-            entry_tile_f16_offsets: vec![],
-            tile_f16: &tile_f16,
         };
         assert!(is_zero_entry_row(&row));
-        assert!(is_word_aligned_tile_row(&row));
+        assert!(is_word_aligned_tile_row(row.tile_f16_start));
     }
 
     #[test]

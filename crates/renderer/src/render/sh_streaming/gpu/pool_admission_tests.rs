@@ -886,7 +886,7 @@ fn fragmentation_at_the_cap_evicts_then_refuses_by_name() {
         .drain_batch(&device, &queue, ShDrainBatch::default(), &[3])
         .unwrap();
     assert_eq!(outcome.placed, [3]);
-    let live: u32 = f.state.node_slots.values().map(|range| range.len).sum();
+    let live = f.state.node_slots.live_slots() as u32;
     assert_eq!(whole - live, 8, "the request's size is free in total");
 
     // Seven free at the old address and one at the tail: eight, not together.
@@ -938,7 +938,7 @@ fn read_finishing_for_an_evicted_victim_is_dropped() {
     settle_residents(&mut f, &device, &queue, &[0]);
     let outcome = admit(&mut f, &device, &queue, &[1], &[0], &[1]);
     assert_eq!(outcome.evicted, [0]);
-    let held: Vec<_> = f.state.node_slots.keys().copied().collect();
+    let held = f.state.live_nodes();
 
     // The read finishes after the victim left the targets.
     let outcome = f
@@ -955,7 +955,7 @@ fn read_finishing_for_an_evicted_victim_is_dropped() {
     assert_eq!(outcome.dropped, [0]);
     assert!(outcome.pool_refused.is_empty() && outcome.placed.is_empty());
     assert!(!f.state.installed.contains_key(&0));
-    assert_eq!(f.state.node_slots.keys().copied().collect::<Vec<_>>(), held);
+    assert_eq!(f.state.live_nodes(), held);
     eprintln!("[ShPoolProof] read for an evicted victim dropped, nothing retained; ran on GPU");
 }
 

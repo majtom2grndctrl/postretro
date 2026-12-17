@@ -113,7 +113,7 @@ pub(in crate::render::sh_streaming) fn write_install(
             .iter()
             .filter(|plan| plan.section_id == INDIRECT_DELTA_ID)
         {
-            indirect.push((plan, body(plan.section_id, plan.payload.row)?));
+            indirect.push((plan, body(plan.section_id, plan.header.row)?));
         }
         if !indirect.is_empty() {
             write_indirect_sparse_rows(uploads, &targets.indirect_rows, &indirect)?;
@@ -125,11 +125,7 @@ pub(in crate::render::sh_streaming) fn write_install(
                 .iter()
                 .filter(|plan| plan.section_id == section)
             {
-                let parsed = body(section, plan.payload.row)?;
-                let mut row = plan.direct_upload()?;
-                row.lights = &parsed.lights;
-                row.tile_f16 = &parsed.tile_f16;
-                rows.push(row);
+                rows.push(plan.direct_upload(body(section, plan.header.row)?)?);
             }
             if rows.is_empty() {
                 continue;
@@ -178,7 +174,7 @@ fn parse_written_rows(
     let wanted: std::collections::BTreeSet<(u32, u32)> = request
         .sparse
         .iter()
-        .map(|plan| (plan.section_id, plan.payload.row))
+        .map(|plan| (plan.section_id, plan.header.row))
         .collect();
     let mut bodies = BTreeMap::new();
     for block in chunk

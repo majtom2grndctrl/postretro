@@ -67,11 +67,13 @@ impl StreamingIndirectCompose {
 
     /// Validate planned addresses against the capacity growth must provide.
     /// Existing buffers must still back their declared current capacity.
+    /// The entries' tile offsets are not checked here: the header reader
+    /// proved them canonical (`SparseHeaderReader`).
     pub(in crate::render::sh_streaming::gpu) fn validate_sparse_row_for_capacity(
         &self,
         entry_start: u32,
         tile_f16_start: u32,
-        row: &ParsedSparseRow,
+        row: SparseRowHeader,
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         if u64::from(self.entry_capacity) * 4 > self.affinity_lights.size()
@@ -102,12 +104,6 @@ impl StreamingIndirectCompose {
                 reason: "streamed indirect sparse pool needs growth",
             });
         }
-        if row.entry_tile_f16_offsets.len() != row.entry_count as usize {
-            return Err(ShResidencyDrainError::MalformedChunk {
-                cluster_id: 0,
-                reason: "parsed sparse row does not match its header counts",
-            });
-        }
         if !tile_f16_start.is_multiple_of(2) {
             return Err(ShResidencyDrainError::GpuCapacity {
                 reason: "streamed sparse tile allocation is not word aligned",
@@ -127,12 +123,6 @@ impl StreamingIndirectCompose {
         if compaction_end > compaction_capacity {
             return Err(ShResidencyDrainError::GpuCapacity {
                 reason: "streamed indirect compaction metadata needs growth",
-            });
-        }
-        if !sparse_offsets_fit_allocation(&row.entry_tile_f16_offsets, 0, row.tile_f16_count) {
-            return Err(ShResidencyDrainError::MalformedChunk {
-                cluster_id: 0,
-                reason: "streamed sparse entry points outside its tile allocation",
             });
         }
         let pair_offset = u64::from(row.row)
@@ -426,8 +416,8 @@ pub(in crate::render::sh_streaming) fn write_indirect_sparse_rows(
     for &(plan, row) in rows {
         if row.lights.len() != row.entry_count as usize
             || row.tile_f16.len() != row.tile_f16_count as usize
-            || row.entry_count != plan.payload.entry_count
-            || row.tile_f16_count != plan.payload.tile_f16_count
+            || row.entry_count != plan.header.entry_count
+            || row.tile_f16_count != plan.header.tile_f16_count
         {
             return Err(ShResidencyDrainError::MalformedChunk {
                 cluster_id: 0,

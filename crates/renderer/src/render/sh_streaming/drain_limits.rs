@@ -62,7 +62,11 @@ pub(super) enum LimitedStep {
 ///     29,000 twice is 58,000, rounded up to 65,536.
 ///
 ///   The heavier record of each kind (a row allocated, a node referenced, a
-///   patch rewritten, 2–3× the cost) meets the clock sooner still.
+///   patch rewritten, 2–3× the cost) meets the clock sooner still. Since
+///   placement works in runs (Task 8a) a patch is two records, its walk and
+///   its run's write, each cheaper than a closure-walk record was, so a fast
+///   machine may meet the patch ceiling before the clock: the replay refits
+///   it.
 /// - Promotion copies a probe's word and captures its texel, as eviction
 ///   releases one: the eviction words' ceiling, 18,432 probe words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,8 +81,8 @@ pub(super) struct DrainCeilings {
     pub(super) evict_requested_writes: u64,
     /// Stored-node records a placement walked: referenced, then ordered.
     pub(super) place_nodes: u64,
-    /// Probe-patch records a placement walked: surveyed, walked for the
-    /// closure, then rewritten.
+    /// Probe-patch records a placement walked: decoded once in its walk,
+    /// then referenced and written as runs.
     pub(super) place_patches: u64,
     /// Sparse-row records a placement walked: header, then allocation.
     pub(super) place_rows: u64,
@@ -292,6 +296,35 @@ impl DrainBudget {
         !self.time_spent()
     }
 
+    /// How many cheap records `step` may take before it must ask again:
+    /// what [`Self::may_continue_cheap`] would allow record by record, up to
+    /// the next clock read and at most `room` (its ceiling's room, at least
+    /// one), so a step checks once per group. Zero once it must stop. The
+    /// caller records each record it took.
+    pub(super) fn cheap_group(&mut self, step: LimitedStep, room: u64) -> u64 {
+        let records = self.work.records[step as usize];
+        let into_group = records % CHEAP_RECORDS_PER_CLOCK_READ;
+        if records > 0 {
+            if self.ceiling_reached(step) {
+                return 0;
+            }
+            let stopped = if into_group == 0 {
+                self.time_spent()
+            } else {
+                self.spent
+            };
+            if stopped {
+                return 0;
+            }
+        }
+        (CHEAP_RECORDS_PER_CLOCK_READ - into_group).min(room.max(1))
+    }
+
+    /// `step` processed `count` more records.
+    pub(super) fn record_many(&mut self, step: LimitedStep, count: u64) {
+        self.work.records[step as usize] += count;
+    }
+
     /// `step` processed one more record.
     pub(super) fn record(&mut self, step: LimitedStep) {
         self.work.records[step as usize] += 1;
@@ -316,6 +349,17 @@ impl DrainBudget {
                     .saturating_sub(work.evict_requested_writes),
             )
             .max(1)
+    }
+
+    /// Probe patches a placement may take before its ceiling, at least
+    /// one: what one run piece, or one group of the walk, may take.
+    pub(super) fn place_patch_room(&self) -> u32 {
+        let room = self
+            .ceilings
+            .place_patches
+            .saturating_sub(self.work.place_patches)
+            .max(1);
+        u32::try_from(room).unwrap_or(u32::MAX)
     }
 
     /// Whether the clock reads past the budget. Once it has, it stays so.
@@ -405,6 +449,50 @@ mod tests {
         let mut unlimited = DrainBudget::unlimited();
         unlimited.record(LimitedStep::Eviction);
         assert!(unlimited.may_continue(LimitedStep::Eviction));
+    }
+
+    // A group takes what record-by-record checks would: up to the next clock
+    // read and the ceiling's room, the first record of a drain whatever the
+    // clock, nothing once the clock or a ceiling stops the step.
+    #[test]
+    fn a_cheap_group_ends_where_record_by_record_checks_would() {
+        let ceilings = DrainCeilings {
+            place_patches: 40,
+            ..DrainCeilings::UNLIMITED
+        };
+        let (limits, clock) = DrainLimits::on_test_clock(ceilings, Duration::from_nanos(50), 0);
+        let mut grouped = DrainBudget::play(&limits);
+        let mut taken = Vec::new();
+        loop {
+            let room = 40 - grouped.work.place_patches;
+            let group = grouped.cheap_group(LimitedStep::Placement, room);
+            if group == 0 {
+                break;
+            }
+            let group = group.min(5);
+            taken.push(group);
+            grouped.work.place_patches += group;
+            grouped.record_many(LimitedStep::Placement, group);
+        }
+        assert_eq!(grouped.work.place_patches, 40, "{taken:?}");
+        assert!(
+            taken
+                .iter()
+                .all(|&group| group <= CHEAP_RECORDS_PER_CLOCK_READ)
+        );
+        let mut spent = DrainBudget::play(&limits);
+        clock.set(1_000);
+        assert_eq!(
+            spent.cheap_group(LimitedStep::Placement, 100),
+            16,
+            "the first group"
+        );
+        spent.record_many(LimitedStep::Placement, 16);
+        assert_eq!(
+            spent.cheap_group(LimitedStep::Placement, 100),
+            0,
+            "the clock"
+        );
     }
 
     // A cheap step reads the clock once per 16 records, so it stops within

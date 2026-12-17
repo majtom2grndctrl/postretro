@@ -15,7 +15,7 @@ use super::*;
 pub(super) struct EvictionSnapshot {
     words: (Vec<u32>, Vec<u32>),
     storage_refs: StorageRefs,
-    node_slots: BTreeMap<StoredNode, PoolRange>,
+    node_slots: NodeSlots,
     dense_slots: FirstFitRanges,
     sparse_pools: BTreeMap<u32, SparsePool>,
     row_refs: [RowRefCounts; 5],
@@ -93,7 +93,7 @@ impl EvictionSnapshot {
 
 /// A probe table holding a reference on every seventh probe, so captured
 /// texels mix tile references and averaged `E[d²]`, and priors are kept.
-fn every_seventh_tiled(probes: u32) -> ProbeDepthTileReferences {
+pub(super) fn every_seventh_tiled(probes: u32) -> ProbeDepthTileReferences {
     let mut references = ProbeDepthTileReferences::from_section(None, 16);
     for probe in (0..probes).step_by(7) {
         references

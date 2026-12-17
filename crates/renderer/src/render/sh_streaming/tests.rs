@@ -441,10 +441,12 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         dense_node: Vec::new(),
         dense_node_local_slot: Vec::new(),
         node_layouts: NodeMap::default(),
+        node_index: Default::default(),
         dense_spans: DenseSpans::default(),
         cluster_storage: Vec::new(),
-        node_slots: BTreeMap::new(),
-        storage_refs: StorageRefs::with_probe_count(0),
+        node_slots: Default::default(),
+        walk_bases: Default::default(),
+        storage_refs: StorageRefs::with_counts(0, 0),
         dense_slots: FirstFitRanges::default(),
         sparse_pools: BTreeMap::new(),
         pool_high_water: ShPoolHighWater::default(),
@@ -518,6 +520,10 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         place_items: 0,
         #[cfg(test)]
         placement_churn: Default::default(),
+        #[cfg(test)]
+        placement_reference: false,
+        #[cfg(test)]
+        placed_log: Vec::new(),
         pool_bound: Default::default(),
         whole_dense_slots: 0,
         whole_map_refusal_warned: false,

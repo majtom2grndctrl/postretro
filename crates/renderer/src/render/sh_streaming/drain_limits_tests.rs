@@ -369,17 +369,18 @@ fn a_spent_clock_stops_placement_at_the_next_record_having_done_one() {
 }
 
 // AC 26 (P88), the ceilings' sizing: under the play ceilings and a clock
-// priced at the Mac's cheapest record (a row header, about 0.24 µs), a
-// cluster far richer in rows and nodes than a MiB's average (384 sparse
-// rows, 128 nodes, 8,192 probes) places in drains the clock ends, never a
-// ceiling, so no drain leaves its budget unspent while the placement is
-// open. Ceilings sized from a MiB's average mix stopped such a drain after
-// 128 rows, a few percent of its budget.
+// priced at the Mac's cheapest record (a row header, about 0.24 µs) per
+// read, a cluster far richer in rows and nodes than a MiB's average (768
+// sparse rows, 256 nodes, 16,384 probes) places in drains the clock ends,
+// never a ceiling, so no drain leaves its budget unspent while the
+// placement is open. Ceilings sized from a MiB's average mix stopped such a
+// drain after 128 rows, a few percent of its budget. (Cheap records read
+// the clock once per 16, so the cluster is twice the per-patch walk's.)
 #[test]
 fn play_ceilings_leave_the_clock_to_end_each_placement_drain() {
     const STEP_NS: u64 = 240;
     let budget = Duration::from_micros(600);
-    let map = SyntheticMap::new([32, 32, 8], [8, 8, 2]);
+    let map = SyntheticMap::new([32, 32, 16], [8, 8, 4]);
     assert_eq!(map.cluster_count(), 1);
     let mut model = Model::new(map);
     let (limits, clock) = DrainLimits::on_test_clock(DrainCeilings::PLAY, budget, STEP_NS);
@@ -404,7 +405,7 @@ fn play_ceilings_leave_the_clock_to_end_each_placement_drain() {
     }
     let rows: u64 = drains.iter().map(|(_, work)| work.place_rows).sum();
     let nodes: u64 = drains.iter().map(|(_, work)| work.place_nodes).sum();
-    assert_eq!((rows, nodes), (2 * 384, 2 * 128), "each walked twice, once");
+    assert_eq!((rows, nodes), (2 * 768, 2 * 256), "each walked twice, once");
     assert!(drains.len() >= 2, "the clock spreads it: {}", drains.len());
 }
 
@@ -542,10 +543,10 @@ fn a_placement_check_is_bounded_per_demanded_node_on_a_fragmented_pool() {
             state.dense_slots.release(*range).unwrap();
         }
         let before = state.dense_slots.clone();
-        let nodes: Vec<(StoredNode, u32)> = state
+        let nodes: Vec<(u32, u32)> = state
             .node_layouts
             .iter()
-            .map(|(node, layout)| (node, layout.tile_count.max(2)))
+            .map(|(node, layout)| (state.node_index.ordinal(&node), layout.tile_count.max(2)))
             .take(8)
             .collect();
         let demand = PoolDemand::from_parts(nodes, std::iter::empty());
@@ -589,7 +590,7 @@ fn an_open_placement_undone_after_releases_leaves_the_pools_whole() {
     model.state.targets.remove(&0);
     model.drain(&[], &[]);
     assert_eq!(model.state.open_placement_cluster(), None);
-    let live: u32 = model.state.node_slots.values().map(|range| range.len).sum();
+    let live = model.state.node_slots.live_slots() as u32;
     assert_eq!(model.state.dense_slots.live_units(), live);
     assert!(model.state.storage_refs.is_empty());
     model.limit(DrainCeilings::UNLIMITED);

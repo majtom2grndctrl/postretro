@@ -534,7 +534,7 @@ pub(super) fn corrupt_last_probe_patch(prepared: &mut PreparedShCluster) {
 /// Every residency mirror an install may touch, compared field by field.
 #[derive(Debug, PartialEq)]
 pub(super) struct ResidencyMirror {
-    node_slots: BTreeMap<StoredNode, PoolRange>,
+    node_slots: NodeSlots,
     storage_refs: StorageRefs,
     dense_slots: FirstFitRanges,
     compose_words: Vec<u32>,
@@ -561,7 +561,7 @@ pub(super) struct ResidencyMirror {
 struct InstalledMirror {
     cluster_id: u32,
     patched_dense: Vec<u32>,
-    referenced_nodes: Vec<StoredNode>,
+    referenced_nodes: Vec<u32>,
     sparse_rows: Vec<(u32, u32)>,
     required_indirect_epoch: u64,
     required_direct_epoch: u64,

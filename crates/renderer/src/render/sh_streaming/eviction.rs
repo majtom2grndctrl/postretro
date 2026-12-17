@@ -304,10 +304,10 @@ impl ShResidencyState {
             open.node += 1;
             self.budget.work.evict_walked += 1;
             self.budget.record(LimitedStep::Eviction);
-            if !self.storage_refs.release_node(&node)? {
+            if !self.storage_refs.release_node(node)? {
                 continue;
             }
-            if let Some(range) = self.node_slots.remove(&node) {
+            if let Some(range) = self.node_slots.remove(node) {
                 scratch.node_ranges.push(range);
                 freed = true;
             }

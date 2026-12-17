@@ -1,21 +1,26 @@
 //! An install's placement, resumable across drains: one placement open at a
-//! time, its records (row headers, nodes, probe patches, sparse rows) taken
+//! time, its records (row headers, probe patches, nodes, sparse rows) taken
 //! under the drain's placement limit, its journal kept until it completes.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool, Write stream)
 //!
 //! A placement reads the payload's headers, patches and offsets, never a tile
-//! body. It first surveys what the cluster names (row headers, then the
-//! nodes its patches name), checks the pools hold that demand, and makes room
-//! when they do not (`pool_admission.rs`). Then it references and allocates
-//! under its journal. Nothing reads a part-placed cluster: its request goes
-//! to the stream only when placement completes. While it is open no other
-//! install is placed, so the room it found, or is still making, goes to it.
+//! body. It first reads the row headers, then walks the probe patches once
+//! (`placement_walk.rs`): each record decoded and checked a single time into
+//! runs of consecutive probes, the nodes they name and each node's closure
+//! base. It checks the pools hold that demand, and makes room when they do
+//! not (`pool_admission.rs`). Then it references and allocates under its
+//! journal, a node, then a run of probe words, then a sparse row at a time
+//! (`placement_patches.rs`). Nothing reads a part-placed cluster: its request
+//! goes to the stream only when placement completes. While it is open no
+//! other install is placed, so the room it found, or is still making, goes
+//! to it.
 
 use super::drain_limits::LimitedStep;
 use super::install::StagedInstall;
-use super::patches::{ChunkNodes, ChunkPatches, probe_patch_bytes};
-use super::payload::SparseHeaderReader;
+use super::patches::ChunkPatches;
+use super::payload::{SparseHeaderReader, SparseRowHeader};
 use super::placement_split::PlacementStep;
+use super::placement_walk::{ClosureNode, PatchRun};
 use super::pool_demand::PoolDemand;
 use super::*;
 
@@ -24,18 +29,20 @@ use super::*;
 pub(super) enum PlacePhase {
     /// Sparse row headers read, a row at a time.
     RowHeaders,
-    /// The patches walked for the nodes they name.
-    NodeSurvey,
-    /// The pools checked against the survey's demand, room made if short.
+    /// The probe patches walked once: runs, nodes and closure bases.
+    Walk,
+    /// The pools checked against the walk's demand, room made if short.
     Fit,
     /// Each node referenced, its range allocated if nothing holds it.
     NodeRefs,
-    /// The patches walked for each node's closure-local base.
+    /// The per-patch reference's second patch walk, for closure bases
+    /// (`placement_reference.rs`).
+    #[cfg(test)]
     ClosureWalk,
     /// Nodes in global prefix order: the closure checked, live runs found.
     ClosureOrder,
-    /// Each probe's word rewritten and referenced.
-    Patches,
+    /// Each run of probe words referenced and, where first, written.
+    Writes,
     /// Each sparse row referenced and allocated if nothing holds it.
     SparseRows,
     /// Checks over the whole placement, then its commit.
@@ -57,28 +64,58 @@ pub(super) struct OpenPlacement {
     /// It walked as mandatory work: the room it made is held for it until it
     /// is placed, leaves the hand-off, or stops being mandatory.
     pub(super) walked_mandatory: bool,
-    // Survey.
+    // Row headers.
     pub(super) block: usize,
     pub(super) reader: Option<SparseHeaderReader>,
-    pub(super) seen_rows: BTreeSet<(u32, u32)>,
-    pub(super) rows: Vec<(u32, ParsedSparseRow)>,
+    pub(super) rows_seen: RowsSeen,
+    pub(super) rows: Vec<(u32, SparseRowHeader)>,
+    // The patch walk.
     pub(super) patch: usize,
-    pub(super) last_node: Option<StoredNode>,
-    pub(super) node_set: BTreeSet<StoredNode>,
-    pub(super) node_order: Vec<StoredNode>,
+    pub(super) runs: Vec<PatchRun>,
+    /// The run the walk was extending when a limit stopped it.
+    pub(super) walk_run: Option<PatchRun>,
+    /// Every patch's id-34 moment pair, in the chunk's order: the installed
+    /// probes' once the writes are done.
+    pub(super) moments: Vec<(u16, u16)>,
+    /// The walk's stamp on the state's `walk_bases`, once it has begun.
+    pub(super) walk_stamp: Option<u32>,
+    /// `(node, closure base)` of the walk's last patch.
+    pub(super) last_pair: Option<(u32, u32)>,
+    /// The node ordinals the patches name: in first-named order during the
+    /// walk, then ascending.
+    pub(super) node_order: Vec<u32>,
+    /// Those nodes in global prefix order.
+    pub(super) closure: Vec<ClosureNode>,
     pub(super) demand: Option<PoolDemand>,
     // Allocation.
     pub(super) node: usize,
-    pub(super) nodes: ChunkNodes,
-    pub(super) closure_bases: BTreeMap<StoredNode, u32>,
-    pub(super) closure_last: Option<(StoredNode, u32)>,
-    pub(super) closure_order: Vec<(u32, StoredNode, u32)>,
+    /// Beside `node_order`: this install wrote the node first.
+    pub(super) nodes_first: Vec<bool>,
     pub(super) expected_base: u32,
     pub(super) local_slots: Vec<SlotRun>,
+    pub(super) run: usize,
+    /// Probes of `runs[run]` already written.
+    pub(super) run_offset: u32,
     pub(super) patches: ChunkPatches,
-    pub(super) patch_slot: Option<(StoredNode, PoolRange)>,
     pub(super) row: usize,
     pub(super) sparse_plan: Vec<SparseInstallPlan>,
+    /// The per-patch reference's state when it places this cluster (tests).
+    #[cfg(test)]
+    pub(super) reference: Option<Box<super::placement_reference::ReferencePlacement>>,
+}
+
+/// How a block's rows are checked for repeats: a canonical block lists its
+/// rows ascending, so a repeat is a row not above the last one; a block out
+/// of that order is checked against every row it named.
+#[derive(Debug, Default)]
+pub(super) struct RowsSeen {
+    /// The current block's highest row while its rows ascend.
+    last: Option<u32>,
+    /// The current block's rows once they stopped ascending, or since a
+    /// block of the same family came before it.
+    named: Option<BTreeSet<u32>>,
+    /// Where the current block's rows begin in `rows`.
+    block_start: usize,
 }
 
 /// How often placements threw work away (tests).
@@ -93,8 +130,9 @@ pub(super) struct PlacementChurn {
 
 /// What advancing a placement came to in one drain.
 pub(super) enum PlaceAdvance {
-    /// Its records are all taken and its checks passed.
-    Staged(StagedInstall),
+    /// Its records are all taken and its checks passed. Boxed: one per
+    /// cluster placed, against an `Open` every drain.
+    Staged(Box<StagedInstall>),
     /// A limit stopped it, or its room is still being made: next drain.
     Open,
 }
@@ -104,12 +142,13 @@ impl PlacePhase {
     fn split_step(self) -> PlacementStep {
         match self {
             Self::RowHeaders => PlacementStep::RowHeaders,
-            Self::NodeSurvey => PlacementStep::NodeSurvey,
+            Self::Walk => PlacementStep::Walk,
+            #[cfg(test)]
+            Self::ClosureWalk => PlacementStep::Walk,
             Self::Fit => PlacementStep::Fit,
             Self::NodeRefs => PlacementStep::NodeRefs,
-            Self::ClosureWalk => PlacementStep::ClosureWalk,
             Self::ClosureOrder => PlacementStep::ClosureOrder,
-            Self::Patches => PlacementStep::Patches,
+            Self::Writes => PlacementStep::Writes,
             Self::SparseRows => PlacementStep::SparseAllocate,
             Self::Finish => PlacementStep::Finish,
         }
@@ -128,43 +167,72 @@ impl OpenPlacement {
             walked_mandatory: false,
             block: 0,
             reader: None,
-            seen_rows: BTreeSet::new(),
+            rows_seen: RowsSeen::default(),
             rows: Vec::new(),
             patch: 0,
-            last_node: None,
-            node_set: BTreeSet::new(),
+            runs: Vec::new(),
+            walk_run: None,
+            moments: Vec::new(),
+            walk_stamp: None,
+            last_pair: None,
             node_order: Vec::new(),
+            closure: Vec::new(),
             demand: None,
             node: 0,
-            nodes: ChunkNodes::default(),
-            closure_bases: BTreeMap::new(),
-            closure_last: None,
-            closure_order: Vec::new(),
+            nodes_first: Vec::new(),
             expected_base: 0,
             local_slots: Vec::new(),
+            run: 0,
+            run_offset: 0,
             patches: ChunkPatches::default(),
-            patch_slot: None,
             row: 0,
             sparse_plan: Vec::new(),
+            #[cfg(test)]
+            reference: None,
         }
     }
 
-    /// Back to the fit check with nothing allocated, the survey kept: what a
+    /// Back to the fit check with nothing allocated, the walk kept: what a
     /// shortfall found at the end leaves (its journal already rolled back).
     pub(super) fn restart_allocation(&mut self) {
         self.phase = PlacePhase::Fit;
         self.node = 0;
-        self.nodes = ChunkNodes::default();
-        self.closure_bases.clear();
-        self.closure_last = None;
-        self.closure_order.clear();
+        self.nodes_first.clear();
         self.expected_base = 0;
         self.local_slots.clear();
-        self.patches = ChunkPatches::default();
-        self.patch_slot = None;
-        self.patch = 0;
+        self.run = 0;
+        self.run_offset = 0;
+        // The walk's moment pairs went to the probes the writes gathered.
+        let probes = std::mem::take(&mut self.patches).probes;
+        if self.moments.is_empty() {
+            self.moments = probes.take_moments();
+        }
         self.row = 0;
         self.sparse_plan.clear();
+        #[cfg(test)]
+        if let Some(reference) = self.reference.as_mut() {
+            reference.restart_allocation();
+            self.patch = 0;
+        }
+    }
+
+    /// The phase after `phase` once its records are all taken.
+    fn next_phase(&self) -> PlacePhase {
+        #[cfg(test)]
+        if self.reference.is_some() {
+            return super::placement_reference::next_phase(self.phase);
+        }
+        match self.phase {
+            PlacePhase::RowHeaders => PlacePhase::Walk,
+            PlacePhase::Walk => PlacePhase::Fit,
+            PlacePhase::Fit => PlacePhase::NodeRefs,
+            PlacePhase::NodeRefs => PlacePhase::ClosureOrder,
+            #[cfg(test)]
+            PlacePhase::ClosureWalk => PlacePhase::ClosureOrder,
+            PlacePhase::ClosureOrder => PlacePhase::Writes,
+            PlacePhase::Writes => PlacePhase::SparseRows,
+            PlacePhase::SparseRows | PlacePhase::Finish => PlacePhase::Finish,
+        }
     }
 }
 
@@ -183,40 +251,36 @@ impl ShResidencyState {
                 "cluster {cluster_id}'s payload changed while its placement was open"
             )));
         }
+        #[cfg(test)]
+        if open.reference.is_none() && self.placement_reference {
+            open.reference = Some(Box::default());
+        }
         loop {
             self.meter.placement.step(open.phase.split_step());
             let done = match open.phase {
                 PlacePhase::RowHeaders => self.place_row_headers(open, prepared)?,
-                PlacePhase::NodeSurvey => self.place_node_survey(open, prepared)?,
+                PlacePhase::Walk => self.place_walk(open, prepared)?,
                 PlacePhase::Fit => return Ok(PlaceAdvance::Open),
                 PlacePhase::NodeRefs => self.place_node_refs(open)?,
-                PlacePhase::ClosureWalk => self.place_closure_walk(open, prepared)?,
+                #[cfg(test)]
+                PlacePhase::ClosureWalk => self.reference_closure_walk(open, prepared)?,
                 PlacePhase::ClosureOrder => self.place_closure_order(open, prepared)?,
-                PlacePhase::Patches => self.place_patches(open, prepared)?,
-                PlacePhase::SparseRows => self.place_sparse_rows(open, prepared)?,
+                PlacePhase::Writes => self.place_writes(open, prepared)?,
+                PlacePhase::SparseRows => self.place_sparse_rows(open)?,
                 PlacePhase::Finish => {
                     return self
                         .finish_placement_checks(open, prepared)
-                        .map(PlaceAdvance::Staged);
+                        .map(|staged| PlaceAdvance::Staged(Box::new(staged)));
                 }
             };
             if !done {
                 return Ok(PlaceAdvance::Open);
             }
-            open.phase = match open.phase {
-                PlacePhase::RowHeaders => PlacePhase::NodeSurvey,
-                PlacePhase::NodeSurvey => PlacePhase::Fit,
-                PlacePhase::Fit => PlacePhase::NodeRefs,
-                PlacePhase::NodeRefs => PlacePhase::ClosureWalk,
-                PlacePhase::ClosureWalk => PlacePhase::ClosureOrder,
-                PlacePhase::ClosureOrder => PlacePhase::Patches,
-                PlacePhase::Patches => PlacePhase::SparseRows,
-                PlacePhase::SparseRows | PlacePhase::Finish => PlacePhase::Finish,
-            };
+            open.phase = open.next_phase();
         }
     }
 
-    /// The survey's demand: what the fit check and the walk place.
+    /// The walk's demand: what the fit check and the victim walk place.
     pub(super) fn survey_demand(
         &self,
         open: &mut OpenPlacement,
@@ -227,14 +291,8 @@ impl ShResidencyState {
         let nodes = open
             .node_order
             .iter()
-            .map(|node| {
-                let layout = self.node_layouts.get(node).ok_or(malformed(
-                    open.cluster_id,
-                    "node lacks id-34 prefix metadata",
-                ))?;
-                Ok((*node, layout.tile_count))
-            })
-            .collect::<Result<Vec<_>, ShResidencyDrainError>>()?;
+            .map(|&node| (node, self.node_index.layout(node).tile_count))
+            .collect();
         Ok(PoolDemand::from_parts(
             nodes,
             open.rows.iter().map(|(section_id, row)| {
@@ -248,6 +306,10 @@ impl ShResidencyState {
         open: &mut OpenPlacement,
         prepared: &PreparedShCluster,
     ) -> Result<bool, ShResidencyDrainError> {
+        #[cfg(test)]
+        if open.reference.is_some() {
+            return self.reference_row_headers(open, prepared);
+        }
         let cluster_id = open.cluster_id;
         let blocks = &prepared.chunk.blocks;
         while open.block < blocks.len() {
@@ -260,27 +322,17 @@ impl ShResidencyState {
             let reader = match open.reader.as_mut() {
                 Some(reader) => reader,
                 None => {
-                    if !matches!(
-                        block.section_id,
-                        INDIRECT_DELTA_ID | DIRECT_DELTA_ID | ANIMATED_DIRECT_DELTA_ID
-                    ) {
-                        return Err(malformed(
-                            cluster_id,
-                            "chunk carries an unsupported sparse source",
-                        ));
-                    }
-                    if !self.sparse_pools.contains_key(&block.section_id) {
-                        return Err(malformed(
-                            cluster_id,
-                            "chunk carries an absent sparse source",
-                        ));
-                    }
-                    open.reader
-                        .insert(SparseHeaderReader::new(cluster_id, bytes)?)
+                    self.check_sparse_source(cluster_id, block.section_id)?;
+                    let reader = SparseHeaderReader::new(cluster_id, bytes)?;
+                    open.rows.reserve(reader.row_count() as usize);
+                    open.rows_seen.begin_block(&open.rows, block.section_id);
+                    open.reader.insert(reader)
                 }
             };
             loop {
-                if !self.budget.may_continue(LimitedStep::Placement) {
+                // A header is a cheap record: its entries are a few loads
+                // each, so the clock is read every few records.
+                if !self.budget.may_continue_cheap(LimitedStep::Placement) {
                     return Ok(false);
                 }
                 let Some(row) = reader.next(cluster_id, bytes)? else {
@@ -288,7 +340,7 @@ impl ShResidencyState {
                 };
                 self.budget.work.place_rows += 1;
                 self.budget.record(LimitedStep::Placement);
-                if !open.seen_rows.insert((block.section_id, row.row)) {
+                if !open.rows_seen.admit(&open.rows, row.row) {
                     return Err(malformed(cluster_id, "chunk repeats a sparse row"));
                 }
                 open.rows.push((block.section_id, row));
@@ -299,60 +351,42 @@ impl ShResidencyState {
         Ok(true)
     }
 
-    fn place_node_survey(
-        &mut self,
-        open: &mut OpenPlacement,
-        prepared: &PreparedShCluster,
-    ) -> Result<bool, ShResidencyDrainError> {
-        if open.has_dense_payload {
-            let cluster_id = open.cluster_id;
-            let bytes = probe_patch_bytes(cluster_id, &prepared.chunk)?;
-            let patches = bytes.len() / 16;
-            while open.patch < patches {
-                if !self.budget.may_continue_cheap(LimitedStep::Placement) {
-                    return Ok(false);
-                }
-                let offset = open.patch * 16;
-                let dense =
-                    u32_at(bytes, offset).ok_or(malformed(cluster_id, "truncated probe patch"))?;
-                let node = self
-                    .dense_node
-                    .get(dense as usize)
-                    .copied()
-                    .flatten()
-                    .ok_or(malformed(cluster_id, "patch names an invalid dense probe"))?;
-                // A node covers a brick of probes, so consecutive patches
-                // mostly repeat it.
-                if open.last_node != Some(node) {
-                    open.node_set.insert(node);
-                    open.last_node = Some(node);
-                }
-                open.patch += 1;
-                self.budget.work.place_patches += 1;
-                self.budget.record(LimitedStep::Placement);
-            }
+    /// A sparse block's family is one the level streams.
+    pub(super) fn check_sparse_source(
+        &self,
+        cluster_id: u32,
+        section_id: u32,
+    ) -> Result<(), ShResidencyDrainError> {
+        if !matches!(
+            section_id,
+            INDIRECT_DELTA_ID | DIRECT_DELTA_ID | ANIMATED_DIRECT_DELTA_ID
+        ) {
+            return Err(malformed(
+                cluster_id,
+                "chunk carries an unsupported sparse source",
+            ));
         }
-        open.node_order = std::mem::take(&mut open.node_set).into_iter().collect();
-        open.patch = 0;
-        Ok(true)
+        if !self.sparse_pools.contains_key(&section_id) {
+            return Err(malformed(
+                cluster_id,
+                "chunk carries an absent sparse source",
+            ));
+        }
+        Ok(())
     }
 
-    fn place_node_refs(&mut self, open: &mut OpenPlacement) -> Result<bool, ShResidencyDrainError> {
-        let cluster_id = open.cluster_id;
+    pub(super) fn place_node_refs(
+        &mut self,
+        open: &mut OpenPlacement,
+    ) -> Result<bool, ShResidencyDrainError> {
         while open.node < open.node_order.len() {
             if !self.budget.may_continue(LimitedStep::Placement) {
                 return Ok(false);
             }
             let node = open.node_order[open.node];
-            let tile_count = self
-                .node_layouts
-                .get(&node)
-                .ok_or(malformed(cluster_id, "node lacks id-34 prefix metadata"))?
-                .tile_count;
-            if self.journal_reference_node(&mut open.journal, node, tile_count)? {
-                open.nodes.first_written.insert(node);
-            }
-            open.nodes.referenced.push(node);
+            let tile_count = self.node_index.layout(node).tile_count;
+            let first = self.journal_reference_node(&mut open.journal, node, tile_count)?;
+            open.nodes_first.push(first);
             open.node += 1;
             self.meter.placement.count_node();
             self.budget.work.place_nodes += 1;
@@ -378,7 +412,7 @@ impl ShResidencyState {
             self.indirect_compose_epoch,
             self.direct_compose_epoch,
             self.direct_compose_required,
-            !open.patches.first_written.is_empty(),
+            open.patches.wrote_dense(),
             open.sparse_plan.iter().map(|row| row.section_id),
         )?;
         let (pending_indirect_epoch, pending_direct_epoch) = self.highest_pending_epochs();
@@ -391,7 +425,7 @@ impl ShResidencyState {
         Ok(StagedInstall {
             local_slots: std::mem::take(&mut open.local_slots),
             patches: std::mem::take(&mut open.patches),
-            referenced_nodes: std::mem::take(&mut open.nodes.referenced),
+            referenced_nodes: std::mem::take(&mut open.node_order),
             sparse_rows: open
                 .rows
                 .iter()
@@ -415,7 +449,7 @@ impl ShResidencyState {
     ) -> Result<StagedInstall, ShResidencyDrainError> {
         loop {
             match self.advance_placement(open, prepared)? {
-                PlaceAdvance::Staged(staged) => return Ok(staged),
+                PlaceAdvance::Staged(staged) => return Ok(*staged),
                 PlaceAdvance::Open if open.phase == PlacePhase::Fit => {
                     open.phase = PlacePhase::NodeRefs;
                 }
@@ -441,5 +475,44 @@ impl ShResidencyState {
     /// The open placement's cluster, if one is open.
     pub(super) fn open_placement_cluster(&self) -> Option<u32> {
         self.open_placement.as_ref().map(|open| open.cluster_id)
+    }
+}
+
+impl RowsSeen {
+    /// A block of `section_id` begins at the end of `rows`. If an earlier
+    /// block named the same family, its rows count as named already.
+    fn begin_block(&mut self, rows: &[(u32, SparseRowHeader)], section_id: u32) {
+        self.last = None;
+        self.block_start = rows.len();
+        let earlier: BTreeSet<u32> = rows
+            .iter()
+            .filter(|(section, _)| *section == section_id)
+            .map(|(_, row)| row.row)
+            .collect();
+        self.named = (!earlier.is_empty()).then_some(earlier);
+    }
+
+    /// Whether `row` is new to the current block's family; `rows` holds
+    /// every row read so far.
+    fn admit(&mut self, rows: &[(u32, SparseRowHeader)], row: u32) -> bool {
+        if let Some(named) = self.named.as_mut() {
+            return named.insert(row);
+        }
+        match self.last {
+            Some(last) if row <= last => {
+                // Out of order: from here the block checks every row.
+                let mut named: BTreeSet<u32> = rows[self.block_start..]
+                    .iter()
+                    .map(|(_, header)| header.row)
+                    .collect();
+                let new = named.insert(row);
+                self.named = Some(named);
+                new
+            }
+            _ => {
+                self.last = Some(row);
+                true
+            }
+        }
     }
 }

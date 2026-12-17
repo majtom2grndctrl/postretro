@@ -355,7 +355,7 @@ impl ShResidencyState {
                 .gpu
                 .as_ref()
                 .map_or(self.dense_slots.capacity, |gpu| gpu.shape.slots),
-            dense_live_slots: self.node_slots.values().map(|range| range.len).sum(),
+            dense_live_slots: u32::try_from(self.node_slots.live_slots()).unwrap_or(u32::MAX),
             indirect_sparse_entry_capacity: sparse_capacity(INDIRECT_DELTA_ID),
             direct_sparse_entry_capacity: sparse_capacity(DIRECT_DELTA_ID),
             animated_direct_sparse_entry_capacity: sparse_capacity(ANIMATED_DIRECT_DELTA_ID),

@@ -1,19 +1,22 @@
-//! A placement's writes: each probe patch rewritten and referenced, then
-//! each sparse row referenced and allocated, a record at a time under the
-//! drain's placement limit and under the open placement's journal.
+//! A placement's writes: each run of probe words referenced and, where this
+//! install is first, written, then each sparse row referenced and allocated,
+//! under the drain's placement limit and the open placement's journal.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool, Write stream)
 
 use super::drain_limits::LimitedStep;
-use super::patches::probe_patch_bytes;
+use super::eviction_runs::AffinityRowCounts;
 use super::placement::OpenPlacement;
 use super::placement_split::PlacementStep;
+use super::placement_walk::PatchRun;
 use super::*;
 
 impl ShResidencyState {
-    /// Rewrite and reference every probe the chunk names. Each word is fully
-    /// determined by id-34 metadata and its node's live slot, so a word
-    /// another cluster already wrote stays as it is.
-    pub(super) fn place_patches(
+    /// Reference every probe the chunk names, a run piece at a time. Each
+    /// word is fully determined by its node's flags and live slot, so a run's
+    /// words are one arithmetic sequence: the words another cluster already
+    /// wrote stay as they are, and the rest are written in one pass. Then the
+    /// first-written words' affinity rows are counted along their runs.
+    pub(super) fn place_writes(
         &mut self,
         open: &mut OpenPlacement,
         prepared: &PreparedShCluster,
@@ -21,141 +24,127 @@ impl ShResidencyState {
         if !open.has_dense_payload {
             return Ok(true);
         }
-        let cluster_id = open.cluster_id;
-        let bytes = probe_patch_bytes(cluster_id, &prepared.chunk)?;
-        let patches = bytes.len() / 16;
-        if open.patch == 0 {
-            self.meter.placement.start_patch_runs();
+        #[cfg(test)]
+        if open.reference.is_some() {
+            return self.reference_patches(open, prepared);
         }
-        while open.patch < patches {
+        #[cfg(not(test))]
+        let _ = prepared;
+        if open.run == 0 && open.run_offset == 0 {
+            open.patches.probes.reserve_runs(open.runs.len());
+        }
+        while open.run < open.runs.len() {
             if !self.budget.may_continue_cheap(LimitedStep::Placement) {
                 return Ok(false);
             }
-            let offset = open.patch * 16;
-            open.patch += 1;
-            self.budget.work.place_patches += 1;
+            let run = open.runs[open.run];
+            let from = open.run_offset;
+            let take = (run.len - from).min(self.budget.place_patch_room());
+            self.place_run_piece(open, run, from, take)?;
+            self.meter.placement.count_patch_piece(take, from == 0);
+            self.budget.work.place_patches += u64::from(take);
             self.budget.record(LimitedStep::Placement);
-            self.place_one_patch(open, cluster_id, bytes, offset)?;
+            open.run_offset += take;
+            if open.run_offset == run.len {
+                open.run += 1;
+                open.run_offset = 0;
+            }
         }
+        open.patches
+            .probes
+            .set_moments(std::mem::take(&mut open.moments));
         self.meter.placement.step(PlacementStep::PatchRows);
         // Row refs and dirty rows follow stored words, not references: a
-        // shared word changes nothing compose reads.
-        let dense_rows = open
+        // shared word changes nothing compose reads. The counts borrow
+        // eviction's, which every take leaves empty.
+        let mut counts = AffinityRowCounts::default();
+        std::mem::swap(&mut counts, &mut self.eviction_scratch.rows);
+        let counted = open
             .patches
             .first_written
             .iter()
-            .map(|&dense| self.affinity_row_for_dense(dense))
-            .collect::<Result<Vec<_>, _>>()?;
-        let rows = row_counts(dense_rows);
+            .try_for_each(|&(start, end)| counts.add_run(self.grid_dimensions, start, end));
+        let mut rows = Vec::new();
+        counts.take_sorted(&mut rows);
+        std::mem::swap(&mut counts, &mut self.eviction_scratch.rows);
+        counted?;
         self.meter.placement.count_affinity_rows(rows.len());
-        for (row, count) in rows {
-            self.journal_insert_row(&mut open.journal, RowSet::IndirectDirty, row);
-            self.journal_add_row_refs(&mut open.journal, RowRefTable::IndirectBase, row, count)?;
+        self.journal_patch_rows(&mut open.journal, &rows)
+    }
+
+    /// The first-written probes' rows, `(row, words)` ascending: each marked
+    /// dirty and referenced at the install's landing.
+    pub(super) fn journal_patch_rows(
+        &mut self,
+        journal: &mut InstallJournal,
+        rows: &[(u32, u32)],
+    ) -> Result<bool, ShResidencyDrainError> {
+        for &(row, count) in rows {
+            self.journal_insert_row(journal, RowSet::IndirectDirty, row);
+            self.journal_add_row_refs(journal, RowRefTable::IndirectBase, row, count)?;
             if self.direct_required {
                 // An id-35 base without id-41/id-45 is sampled directly: no
                 // direct pass will ever consume these dirty rows.
                 if self.direct_compose_required {
-                    self.journal_insert_row(&mut open.journal, RowSet::DirectPromotionDirty, row);
-                    self.journal_insert_row(&mut open.journal, RowSet::DirectAnimatedDirty, row);
+                    self.journal_insert_row(journal, RowSet::DirectPromotionDirty, row);
+                    self.journal_insert_row(journal, RowSet::DirectAnimatedDirty, row);
                 }
-                self.journal_add_row_refs(&mut open.journal, RowRefTable::DirectBase, row, count)?;
+                self.journal_add_row_refs(journal, RowRefTable::DirectBase, row, count)?;
             }
         }
         Ok(true)
     }
 
-    fn place_one_patch(
+    /// `take` probes of `run` from its `from`th: one reference pass over
+    /// their words, the words this install writes first written in one pass
+    /// with one journal entry, and the probes gathered as a run.
+    fn place_run_piece(
         &mut self,
         open: &mut OpenPlacement,
-        cluster_id: u32,
-        bytes: &[u8],
-        offset: usize,
+        run: PatchRun,
+        from: u32,
+        take: u32,
     ) -> Result<(), ShResidencyDrainError> {
-        let dense = u32_at(bytes, offset).ok_or(malformed(cluster_id, "truncated probe patch"))?;
-        let word =
-            u32_at(bytes, offset + 4).ok_or(malformed(cluster_id, "truncated probe word"))?;
-        let mean_distance = bytes
-            .get(offset + 8..offset + 10)
-            .map(|value| u16::from_le_bytes(value.try_into().expect("two-byte slice")))
-            .ok_or(malformed(cluster_id, "truncated probe mean distance"))?;
-        let mean_sq_distance = bytes
-            .get(offset + 10..offset + 12)
-            .map(|value| u16::from_le_bytes(value.try_into().expect("two-byte slice")))
-            .ok_or(malformed(
-                cluster_id,
-                "truncated probe mean-square distance",
-            ))?;
-        let Some(node) = self.dense_node.get(dense as usize).copied().flatten() else {
-            return Err(malformed(cluster_id, "patch names an invalid dense probe"));
-        };
-        if word & PROBE_INDIRECTION_VALID_BIT == 0
-            || word & PROBE_INDIRECTION_LEVEL_MASK != u32::from(node.level)
-            || (word & PROBE_INDIRECTION_SCALE_MASK) >> PROBE_INDIRECTION_SCALE_SHIFT
-                != u32::from(node.scale)
-        {
-            return Err(malformed(
-                cluster_id,
-                "probe patch flags disagree with retained id-34 node metadata",
-            ));
-        }
-        // Consecutive patches mostly share a node, so reuse the last node's
-        // live range instead of searching the node map once per probe.
-        let slot = match open.patch_slot {
-            Some((cached, slot)) if cached == node => slot,
-            _ => {
-                let slot = self
-                    .node_slots
-                    .get(&node)
-                    .copied()
-                    .ok_or(malformed(cluster_id, "stored node slot was not allocated"))?;
-                open.patch_slot = Some((node, slot));
-                slot
-            }
-        };
-        let local_slot = self
-            .dense_node_local_slot
-            .get(dense as usize)
-            .copied()
-            .flatten()
-            .ok_or(malformed(
-                cluster_id,
-                "dense probe lacks a node-local stored rank",
-            ))?;
-        let wire_rank = word >> PROBE_INDIRECTION_SLOT_SHIFT;
-        if wire_rank < local_slot {
-            return Err(malformed(
-                cluster_id,
-                "probe patch rank precedes its node-local stored rank",
-            ));
-        }
-        if local_slot >= slot.len {
+        let cluster_id = open.cluster_id;
+        let slot = self
+            .node_slots
+            .get(run.node)
+            .ok_or(malformed(cluster_id, "stored node slot was not allocated"))?;
+        let local = run.local + from;
+        if local.checked_add(take).is_none_or(|end| end > slot.len) {
             return Err(malformed(
                 cluster_id,
                 "node-local stored rank exceeds live slot range",
             ));
         }
-        self.meter
-            .placement
-            .count_patch(dense, node, wire_rank - local_slot);
-        let slot = slot
+        let first_slot = slot
             .start
-            .checked_add(local_slot)
+            .checked_add(local)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        let rewritten = rewrite_slot(word, slot)?;
-        if self.journal_reference_word(&mut open.journal, dense)? {
-            self.journal_compose_word(&mut open.journal, dense, rewritten)?;
-            open.patches.first_written.push(dense);
-        } else {
+        let last_slot = first_slot
+            .checked_add(take - 1)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let flags = self.node_index.flags(run.node);
+        // The last word's rewrite bounds every word's.
+        rewrite_slot(flags, last_slot)?;
+        let dense = run.dense + from;
+        let word = |at: u32| flags | ((first_slot + (at - dense)) << PROBE_INDIRECTION_SLOT_SHIFT);
+        let firsts = self.journal_word_run(&mut open.journal, dense, take, word)?;
+        for &(start, end) in open.journal.last_firsts(firsts) {
+            match open.patches.first_written.last_mut() {
+                Some((_, last_end)) if *last_end == start => *last_end = end,
+                _ => open.patches.first_written.push((start, end)),
+            }
+        }
+        #[cfg(debug_assertions)]
+        for at in dense..dense + take {
             debug_assert_eq!(
-                self.compose_words[dense as usize], rewritten,
+                self.compose_words[at as usize],
+                word(at),
                 "a shared probe word follows its node's live slot"
             );
         }
-        open.patches.probes.push(InstalledProbe {
-            dense,
-            mean_distance,
-            mean_sq_distance,
-        });
+        open.patches.probes.push_run(dense, take);
         Ok(())
     }
 
@@ -164,9 +153,11 @@ impl ShResidencyState {
     pub(super) fn place_sparse_rows(
         &mut self,
         open: &mut OpenPlacement,
-        prepared: &PreparedShCluster,
     ) -> Result<bool, ShResidencyDrainError> {
         let cluster_id = open.cluster_id;
+        if open.row == 0 {
+            open.sparse_plan.reserve(open.rows.len());
+        }
         while open.row < open.rows.len() {
             // Two marks a row: the budget reads the clock per row already,
             // and the rows a drain takes are few (`DrainCeilings`).
@@ -176,16 +167,16 @@ impl ShResidencyState {
             }
             self.budget.work.place_rows += 1;
             self.budget.record(LimitedStep::Placement);
-            let (section_id, payload) = open.rows[open.row].clone();
+            let (section_id, header) = open.rows[open.row];
             open.row += 1;
-            self.meter.placement.count_sparse_row(payload.entry_count);
+            self.meter.placement.count_sparse_row(header.entry_count);
             let Some(plan) =
-                self.allocate_sparse_row(&mut open.journal, cluster_id, section_id, payload)?
+                self.allocate_sparse_row(&mut open.journal, cluster_id, section_id, header)?
             else {
                 continue;
             };
             self.meter.placement.step(PlacementStep::SparseValidate);
-            self.validate_planned_row(prepared, &plan)?;
+            self.validate_planned_row(&plan)?;
             open.sparse_plan.push(plan);
         }
         Ok(true)

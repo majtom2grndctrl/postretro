@@ -75,6 +75,7 @@ impl ShResidencyState {
             sparse_compose,
             whole_dense_slots,
         } = plan;
+        let node_index = NodeIndex::new(&dense_node, &node_layouts, base.grid_dimensions);
         let sparse_pools = sparse_pool_rows
             .into_iter()
             .map(|(section_id, rows)| (section_id, SparsePool::new(rows)))
@@ -91,13 +92,17 @@ impl ShResidencyState {
             targets: BTreeSet::new(),
             compose_words: vec![0; base.probes.len()],
             sampled_words: vec![0; base.probes.len()],
+            #[cfg(any(test, feature = "test-seams"))]
             dense_node,
             dense_node_local_slot,
+            #[cfg(any(test, feature = "test-seams"))]
             node_layouts,
+            node_slots: NodeSlots::with_nodes(node_index.len()),
+            walk_bases: WalkBases::with_nodes(node_index.len()),
+            storage_refs: StorageRefs::with_counts(base.probes.len(), node_index.len()),
+            node_index,
             dense_spans,
             cluster_storage,
-            node_slots: BTreeMap::new(),
-            storage_refs: StorageRefs::with_probe_count(base.probes.len()),
             dense_slots: FirstFitRanges::default(),
             sparse_pools,
             pool_high_water: ShPoolHighWater::default(),
@@ -166,6 +171,10 @@ impl ShResidencyState {
             place_items: 0,
             #[cfg(test)]
             placement_churn: Default::default(),
+            #[cfg(test)]
+            placement_reference: false,
+            #[cfg(test)]
+            placed_log: Vec::new(),
             pool_bound,
             whole_dense_slots,
             whole_map_refusal_warned: false,

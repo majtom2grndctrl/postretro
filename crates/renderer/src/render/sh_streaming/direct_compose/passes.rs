@@ -13,8 +13,8 @@ use super::layout::{
     sampler_entry, storage_entry, storage_texture_entry, texture_entry, uniform_entry,
 };
 use super::sparse::{
-    DirectSparseRowUpload, DirectSparseTargets, RetiredDirectSparseResources,
-    StreamingSparseBuffers, build_grid_and_sparse, checked_ledger_sum,
+    DirectRowPlacement, DirectSparseTargets, RetiredDirectSparseResources, StreamingSparseBuffers,
+    build_grid_and_sparse, checked_ledger_sum,
 };
 use super::{AnimatedViews, PromotionOutputs};
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
@@ -239,7 +239,7 @@ impl StreamingPromotionPass {
 
     pub(super) fn validate_sparse_rows(
         &self,
-        rows: &[DirectSparseRowUpload<'_>],
+        rows: &[DirectRowPlacement],
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         self.sparse.validate_rows(rows, capacity)

@@ -216,3 +216,76 @@ fn a_cohort_needing_victims_places_with_each_record_walked_once() {
         );
     }
 }
+
+// Placement per run against the per-patch reference (`placement_reference.rs`)
+// on real pools: the same full-pool cohort, its arriving clusters sharing
+// bricks with the victims they evict, placed unlimited both ways, leaves the
+// same placed writes (slots, sparse ranges checked against the GPU pools,
+// compose words), allocators, references and mirrors after every drain.
+#[test]
+fn a_cohort_needing_victims_places_per_run_as_the_reference_places_it() {
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("SH cohort placement per run against the reference")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let arriving: Vec<u32> = (48..64).collect();
+    let residents: Vec<u32> = (0..48).collect();
+    let mut twins = [false, true].map(|reference| {
+        let (map, victims) = sheet();
+        let mut f = fixture(&device, &raw, &queue, map, 48 * 4, &residents);
+        f.state.placement_reference = reference;
+        f.state.placed_log.clear();
+        f.state.limits = DrainLimits {
+            ceilings: DrainCeilings::UNLIMITED,
+            time: None,
+            clock: Default::default(),
+        };
+        (f, victims)
+    });
+    let snapshot = |f: &UploadOrderSh| {
+        (
+            crate::render::sh_streaming::eviction_tests::EvictionSnapshot::of(&f.state),
+            f.state.placed_log.clone(),
+        )
+    };
+    let mut unplaced = arriving.clone();
+    let (mut drains, mut evicted) = (0, 0);
+    while !unplaced.is_empty() {
+        drains += 1;
+        assert!(drains < 100, "the cohort places");
+        let outcomes = twins.each_mut().map(|(f, victims)| {
+            let mut mandatory = unplaced.clone();
+            mandatory.sort_unstable();
+            let outcome = f
+                .drain_batch(
+                    &device,
+                    &queue,
+                    ShDrainBatch {
+                        mandatory,
+                        victims: victims.clone(),
+                        ..ShDrainBatch::default()
+                    },
+                    &unplaced,
+                )
+                .unwrap();
+            for cluster in &outcome.evicted {
+                f.state.targets.remove(cluster);
+            }
+            victims.retain(|victim| !outcome.evicted.contains(victim));
+            f.compose_frame(&device, &queue, false);
+            (outcome.placed, outcome.evicted)
+        });
+        assert_eq!(outcomes[0], outcomes[1], "drain {drains}");
+        assert_eq!(
+            snapshot(&twins[0].0),
+            snapshot(&twins[1].0),
+            "drain {drains}"
+        );
+        evicted += outcomes[0].1.len();
+        unplaced.retain(|cluster| !outcomes[0].0.contains(cluster));
+    }
+    assert!(evicted > 0, "the cohort needed room");
+    assert_eq!(twins[0].0.state.placed_log.len(), arriving.len());
+}

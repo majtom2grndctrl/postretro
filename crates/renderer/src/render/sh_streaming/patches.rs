@@ -13,21 +13,30 @@ pub(super) struct SlotRun {
     pub(super) len: u32,
 }
 
-/// The nodes a chunk's probe patches name, in `StoredNode` order.
-#[derive(Debug, Default)]
-pub(super) struct ChunkNodes {
-    pub(super) referenced: Vec<StoredNode>,
-    /// The nodes nothing held until this install, whose tiles it uploads.
-    pub(super) first_written: BTreeSet<StoredNode>,
-}
-
 /// A chunk's probes after rewriting their addresses.
 #[derive(Debug, Default)]
 pub(super) struct ChunkPatches {
-    /// Every probe the chunk names; each one holds a word reference.
-    pub(super) probes: Vec<InstalledProbe>,
-    /// The dense indices whose words this install wrote first.
-    pub(super) first_written: Vec<u32>,
+    /// Every probe the chunk names, gathered a run at a time; each one holds
+    /// a word reference.
+    pub(super) probes: super::installed_probes::ProbeRuns,
+    /// The half-open runs of dense indices whose words this install wrote
+    /// first, in the chunk's order.
+    pub(super) first_written: Vec<(u32, u32)>,
+    /// The per-patch reference's first-written words, one at a time
+    /// (`placement_reference.rs`).
+    #[cfg(test)]
+    pub(super) reference_words: Option<Vec<u32>>,
+}
+
+impl ChunkPatches {
+    /// This install wrote some probe word first.
+    pub(super) fn wrote_dense(&self) -> bool {
+        #[cfg(test)]
+        if let Some(words) = &self.reference_words {
+            return !words.is_empty();
+        }
+        !self.first_written.is_empty()
+    }
 }
 
 /// A chunk's probe-patch block, length-checked.

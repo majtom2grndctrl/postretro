@@ -64,14 +64,19 @@ mod installed_probes;
 mod landing;
 mod lifecycle;
 mod mover_cells;
+mod node_index;
 mod out_texels;
 mod patches;
 mod payload;
 mod pipelines;
 mod placement;
-mod placement_closure;
 mod placement_patches;
+#[cfg(test)]
+mod placement_reference;
+#[cfg(test)]
+mod placement_run_tests;
 mod placement_split;
+mod placement_walk;
 mod pool_admission;
 mod pool_demand;
 mod pool_rows;
@@ -109,7 +114,7 @@ pub(in crate::render) use allocator::{FirstFitRanges, PoolRange};
 use compose_plan::{ComposeFramePlan, RowMembership, StreamedComposePlanner};
 use diagnostics::{InstallCpuCounters, PoolGrowthCounters};
 pub use diagnostics::{ShMissBuckets, ShStreamingLiveDiagnostics};
-use direct_compose::DirectSparseRowUpload;
+use direct_compose::{DirectRowPlacement, DirectSparseRowUpload};
 use drain_meter::ShDrainMeter;
 pub use drain_meter::{ShDrainCounters, ShDrainPhase};
 #[cfg(test)]
@@ -121,6 +126,7 @@ use gpu::{AtlasShape, buffer_with_zeroes, checked_cell_count, u32_bytes};
 use install::InstallGpu;
 use install_journal::InstallJournal;
 use mover_cells::MOVER_CHANNEL_ID;
+use node_index::{NodeIndex, NodeSlots, WalkBases};
 use patches::{ChunkPatches, SlotRun};
 use payload::{ParsedSparseRow, SparseInstallPlan, parse_sparse_rows};
 pub(crate) use pipelines::StreamingShPipelines;
@@ -131,7 +137,9 @@ use pool_size::plan_initial_pool;
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
 use row_bitset::{RowBitSet, RowQueue};
 use row_ref_counts::RowRefCounts;
-use row_refs::{RowRefTable, RowSet, row_counts};
+#[cfg(test)]
+use row_refs::row_counts;
+use row_refs::{RowRefTable, RowSet};
 use sample_region_index::SampleRegionIndex;
 use storage_refs::StorageRefs;
 use stored_nodes::{StoredNode, StoredNodeLayout, rewrite_slot};
@@ -258,9 +266,10 @@ impl From<crate::render::uploads::UploadError> for ShResidencyDrainError {
 #[derive(Debug)]
 struct InstalledCluster {
     probes: installed_probes::InstalledProbes,
-    /// Each of these holds one `StorageRefs` reference, as does every patch's
-    /// word and every sparse row below.
-    referenced_nodes: Vec<StoredNode>,
+    /// Node ordinals (`node_index.rs`), ascending. Each of these holds one
+    /// `StorageRefs` reference, as does every patch's word and every sparse
+    /// row below.
+    referenced_nodes: Vec<u32>,
     sparse_rows: Vec<(u32, u32)>,
     required_indirect_epoch: u64,
     required_direct_epoch: u64,
@@ -289,9 +298,16 @@ pub(super) struct ShResidencyState {
     grid_dimensions: [u32; 3],
     generation: u64,
     targets: BTreeSet<u32>,
+    /// The plan's node tables, which `node_index` numbers; kept for the
+    /// plan summary and the tests that name nodes.
+    #[cfg(any(test, feature = "test-seams"))]
     dense_node: Vec<Option<StoredNode>>,
     dense_node_local_slot: Vec<Option<u32>>,
+    #[cfg(any(test, feature = "test-seams"))]
     node_layouts: NodeMap<StoredNodeLayout>,
+    /// The level's nodes numbered, and each probe's node by number: what
+    /// placement and eviction index instead of `dense_node` and the maps.
+    node_index: NodeIndex,
     /// Read only by dev-tools probe classification and the plan summary.
     #[cfg_attr(
         not(any(test, feature = "dev-tools", feature = "test-seams")),
@@ -300,7 +316,10 @@ pub(super) struct ShResidencyState {
     dense_spans: DenseSpans,
     /// What each cluster names, so growth can price targets not yet read.
     cluster_storage: Vec<ClusterStorage>,
-    node_slots: BTreeMap<StoredNode, PoolRange>,
+    /// Each node's live dense range, by ordinal.
+    node_slots: NodeSlots,
+    /// The open placement's closure base per node (`placement_walk.rs`).
+    walk_bases: WalkBases,
     storage_refs: StorageRefs,
     dense_slots: FirstFitRanges,
     sparse_pools: BTreeMap<u32, SparsePool>,
@@ -405,6 +424,13 @@ pub(super) struct ShResidencyState {
     /// check, and placements undone whole.
     #[cfg(test)]
     placement_churn: placement::PlacementChurn,
+    /// Place per patch, as before runs: the equivalence tests' reference
+    /// (`placement_reference.rs`).
+    #[cfg(test)]
+    placement_reference: bool,
+    /// Every completed placement's writes and landing (tests).
+    #[cfg(test)]
+    placed_log: Vec<placement_run_tests::PlacedLog>,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,
@@ -454,11 +480,7 @@ impl ShResidencyState {
         let Some(gpu) = self.gpu.as_ref() else {
             return 0;
         };
-        let dense_slots = self
-            .node_slots
-            .values()
-            .try_fold(0u64, |total, range| total.checked_add(u64::from(range.len)))
-            .expect("validated streamed dense ranges must fit the logical ledger");
+        let dense_slots = self.node_slots.live_slots();
         let dense_bytes = dense_slots
             .checked_mul(
                 gpu.logical_bytes_per_dense_slot()

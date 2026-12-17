@@ -17,7 +17,8 @@ struct RowDemand {
 /// up under shared references, so this is a unique union, resident or not.
 #[derive(Debug, Default)]
 pub(super) struct PoolDemand {
-    nodes: Vec<(StoredNode, u32)>,
+    /// `(node ordinal, tiles)`.
+    nodes: Vec<(u32, u32)>,
     rows: Vec<RowDemand>,
 }
 
@@ -38,10 +39,10 @@ pub(super) struct PoolPlacement {
 }
 
 impl PoolDemand {
-    /// A demand of `nodes` with their tile counts and `rows` as
+    /// A demand of `nodes` (ordinals) with their tile counts and `rows` as
     /// `(family, row, entries, f16 tiles)`: what a placement's survey found.
     pub(super) fn from_parts(
-        nodes: Vec<(StoredNode, u32)>,
+        nodes: Vec<(u32, u32)>,
         rows: impl Iterator<Item = (u32, u32, u32, u32)>,
     ) -> Self {
         Self {
@@ -104,11 +105,13 @@ impl ShResidencyState {
             for probes in &storage.dense {
                 // Consecutive probes mostly repeat the previous node.
                 let mut last = None;
-                for &node in self.dense_node[probes.start as usize..probes.end as usize]
-                    .iter()
-                    .flatten()
-                {
-                    if last != Some(node) {
+                let ordinals = self
+                    .node_index
+                    .dense()
+                    .get(probes.start as usize..probes.end as usize)
+                    .ok_or(ShResidencyDrainError::SlotOverflow)?;
+                for &node in ordinals {
+                    if node != node_index::NO_NODE && last != Some(node) {
                         nodes.insert(node);
                         last = Some(node);
                     }
@@ -146,16 +149,15 @@ impl ShResidencyState {
     fn with_tile_counts(
         &self,
         cluster_id: u32,
-        nodes: BTreeSet<StoredNode>,
-    ) -> Result<Vec<(StoredNode, u32)>, ShResidencyDrainError> {
+        nodes: BTreeSet<u32>,
+    ) -> Result<Vec<(u32, u32)>, ShResidencyDrainError> {
         nodes
             .into_iter()
             .map(|node| {
-                let layout = self
-                    .node_layouts
-                    .get(&node)
-                    .ok_or(malformed(cluster_id, "node lacks id-34 prefix metadata"))?;
-                Ok((node, layout.tile_count))
+                if node as usize >= self.node_index.len() {
+                    return Err(malformed(cluster_id, "node lacks id-34 prefix metadata"));
+                }
+                Ok((node, self.node_index.layout(node).tile_count))
             })
             .collect()
     }
@@ -202,9 +204,9 @@ impl ShResidencyState {
         {
             self.place_items += (demand.nodes.len() + demand.rows.len()) as u64;
         }
-        for (node, tiles) in &demand.nodes {
-            if !self.node_slots.contains_key(node) {
-                let (_, step) = self.dense_slots.allocate_undoable(*tiles)?;
+        for &(node, tiles) in &demand.nodes {
+            if !self.node_slots.contains(node) {
+                let (_, step) = self.dense_slots.allocate_undoable(tiles)?;
                 undo.push(PlaceUndo::Dense(step));
             }
         }

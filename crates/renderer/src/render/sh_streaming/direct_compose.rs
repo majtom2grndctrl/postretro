@@ -15,7 +15,9 @@ use postretro_render_cpu::frame_uniforms::LightTermMask;
 pub(super) use layout::{animated_bgl_entries, promotion_bgl_entries};
 pub(super) use passes::ANIMATED_DIRECT_COMPOSE_ENTRY_POINT;
 use passes::{StreamingAnimatedPass, StreamingPromotionPass};
-pub(super) use sparse::{DirectSparseRowUpload, DirectSparseTargets, write_direct_sparse_rows};
+pub(super) use sparse::{
+    DirectRowPlacement, DirectSparseRowUpload, DirectSparseTargets, write_direct_sparse_rows,
+};
 use sparse::{RetiredDirectSparseResources, checked_ledger_sum};
 
 use super::dense::ComposedPool;
@@ -363,7 +365,7 @@ impl StreamingDirectCompose {
     pub(super) fn validate_sparse_rows_for_capacity(
         &self,
         section_id: u32,
-        rows: &[DirectSparseRowUpload<'_>],
+        rows: &[DirectRowPlacement],
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         match section_id {

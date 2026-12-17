@@ -1,6 +1,7 @@
 //! Dirty-row unions, deferred promotion, and eviction invalidation.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use super::eviction_split::{EvictionStep, SplitLap};
 use super::requests::WordRequest;
 use super::*;
 
@@ -108,6 +109,7 @@ impl ShResidencyState {
         references: &ProbeDepthTileReferences,
         cluster_id: u32,
     ) -> Result<bool, ShResidencyDrainError> {
+        let mut lap = SplitLap::start();
         self.validate_cluster_id(cluster_id)?;
         let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
         let Some(installed) = self.installed.remove(&cluster_id) else {
@@ -115,6 +117,7 @@ impl ShResidencyState {
             return Ok(false);
         };
         self.meter.count_eviction();
+        lap.charge(&mut self.eviction_split, EvictionStep::Lookup);
         let mut freed = false;
         let mut sample_updates = Vec::with_capacity(installed.patches.len());
         let mut priors = Vec::with_capacity(installed.patches.len());
@@ -138,13 +141,16 @@ impl ShResidencyState {
             dense_rows.push(self.affinity_row_for_dense(patch.dense)?);
             sample_updates.push((patch.dense, patch.mean_distance, patch.mean_sq_distance));
         }
+        lap.charge(&mut self.eviction_split, EvictionStep::ReleaseWords);
         #[cfg(feature = "dev-tools")]
         if !sample_updates.is_empty() {
             self.probe_readback.sample_words_changed();
         }
         // Release per affinity row, not per probe; each release keeps the
         // resident unions in step without rebuilding them.
-        for (row, count) in row_counts(dense_rows) {
+        let rows = row_counts(dense_rows);
+        lap.charge(&mut self.eviction_split, EvictionStep::RowSort);
+        for (row, count) in rows {
             self.indirect_dirty_rows.insert(row);
             self.release_row_refs(RowRefTable::IndirectBase, row, count)?;
             if self.direct_required {
@@ -156,6 +162,7 @@ impl ShResidencyState {
                 self.release_row_refs(RowRefTable::DirectBase, row, count)?;
             }
         }
+        lap.charge(&mut self.eviction_split, EvictionStep::RowRefs);
         for node in installed.referenced_nodes {
             if !self.storage_refs.release_node(&node)? {
                 continue;
@@ -168,6 +175,7 @@ impl ShResidencyState {
                 freed = true;
             }
         }
+        lap.charge(&mut self.eviction_split, EvictionStep::Nodes);
         for (section_id, row) in installed.sparse_rows {
             if !self.storage_refs.release_sparse_row(&(section_id, row))? {
                 continue;
@@ -182,6 +190,7 @@ impl ShResidencyState {
                 continue;
             }
             self.meter.count_released_row();
+            self.eviction_split.count_row();
             // A CPU-only state installed its rows without GPU pools, so it
             // has no CSR pair to clear.
             if let Some(gpu) = self.gpu.as_ref() {
@@ -211,9 +220,11 @@ impl ShResidencyState {
                 _ => {}
             }
         }
+        lap.charge(&mut self.eviction_split, EvictionStep::SparseRows);
         self.pending_promotion.remove(&cluster_id);
         self.sampleable.remove(&cluster_id);
         self.release_unbacked_compose_waits();
+        lap.charge(&mut self.eviction_split, EvictionStep::ComposeWaits);
         self.meter.enter(ShDrainPhase::EvictionPacking);
         // The zeros reach the request's one capture (`stage_word_changes`),
         // sent before any later ready item in the same drain can reuse a
@@ -222,7 +233,9 @@ impl ShResidencyState {
         // uses the miss policy.
         let recorded =
             self.record_word_changes(request, references, &sample_updates, &priors, true);
+        lap.charge(&mut self.eviction_split, EvictionStep::Record);
         self.meter.enter(resume);
+        self.eviction_split.count_cluster(sample_updates.len());
         recorded?;
         Ok(freed)
     }

@@ -151,6 +151,7 @@ impl ShResidencyState {
             direct_compose_epoch: 0,
             install_cpu: InstallCpuCounters::default(),
             meter: ShDrainMeter::default(),
+            eviction_split: Default::default(),
             pool_bound,
             whole_dense_slots,
             whole_map_refusal_warned: false,

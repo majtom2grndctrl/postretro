@@ -81,6 +81,11 @@ impl ProbeDepthTileReferences {
         self.tile_count
     }
 
+    /// Probes holding a reference: the entries a lookup searches.
+    pub fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+
     /// Tiles in the level's texture, as its layout prices them.
     pub fn texture_layout(&self) -> Option<ProbeDepthTileTextureLayout> {
         ProbeDepthTileTextureLayout::for_tile_count(self.tile_count)

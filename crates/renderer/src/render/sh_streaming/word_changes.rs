@@ -1,6 +1,7 @@
 //! A batch's changed probe words and moment texels, staged once.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use super::eviction_split::{EvictionSplit, EvictionStep, SplitLap};
 use super::gpu::{WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, capture_moment_texels};
 use super::requests::{WordRequest, merge_word_runs};
 use super::*;
@@ -199,6 +200,7 @@ impl ShResidencyState {
             let (_, runs) = changes.sampled_runs.split_at(first);
             changes.compose_runs.extend_from_slice(runs);
             changes.evicted = true;
+            self.eviction_split.count_runs(runs.len());
         }
         changes.samples.extend_from_slice(samples);
         #[cfg(test)]
@@ -229,7 +231,8 @@ impl ShResidencyState {
         if self.word_changes.is_empty() {
             return Ok(());
         }
-        let resume = self.meter.enter(if self.word_changes.evicted {
+        let evicted = self.word_changes.evicted;
+        let resume = self.meter.enter(if evicted {
             ShDrainPhase::EvictionPacking
         } else {
             ShDrainPhase::Promotion
@@ -238,7 +241,11 @@ impl ShResidencyState {
         self.word_changes.clear();
         #[cfg(test)]
         let captured = captured.and_then(|piece| self.probe_word_capture(&piece).map(|()| piece));
+        let mut lap = SplitLap::start();
         let appended = captured.map(|piece| request.append(piece));
+        if evicted {
+            lap.charge(&mut self.eviction_split, EvictionStep::Append);
+        }
         self.meter.enter(resume);
         appended
     }
@@ -250,18 +257,31 @@ impl ShResidencyState {
         let rule = self.word_changes.rule();
         let grid = self.grid_dimensions;
         let changes = &mut self.word_changes;
+        // A capture with an eviction in it is the eviction split's.
+        let mut split = EvictionSplit::default();
+        let mut lap = SplitLap::start();
         let mut compose_runs = std::mem::take(&mut changes.compose_runs);
         let mut sampled_runs = std::mem::take(&mut changes.sampled_runs);
         merge_word_runs(&mut compose_runs, rule.across);
         merge_word_runs(&mut sampled_runs, rule.across);
         let mut piece = WordRequest::default();
-        let captured = piece
+        let words = piece
             .compose
             .capture(&self.compose_words, &compose_runs)
-            .and_then(|()| piece.sampled.capture(&self.sampled_words, &sampled_runs))
-            .and_then(|()| {
-                capture_moment_texels(&self.sampled_words, &changes.samples, grid, references)
-            });
+            .and_then(|()| piece.sampled.capture(&self.sampled_words, &sampled_runs));
+        lap.charge(&mut split, EvictionStep::CaptureWords);
+        let captured = words.and_then(|()| {
+            capture_moment_texels(&self.sampled_words, &changes.samples, grid, references)
+        });
+        lap.charge(&mut split, EvictionStep::CaptureTexels);
+        if changes.evicted {
+            split.count_capture(
+                sampled_runs.len(),
+                references.tile_count(),
+                references.entry_count(),
+            );
+            self.eviction_split.absorb(split);
+        }
         // Keep the run vectors' storage for the next request.
         compose_runs.clear();
         sampled_runs.clear();

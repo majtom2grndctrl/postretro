@@ -43,6 +43,7 @@ mod direct_compose;
 mod drain_meter;
 #[cfg(test)]
 mod drain_meter_tests;
+mod eviction_split;
 mod frame;
 mod gpu;
 mod install;
@@ -356,6 +357,9 @@ pub(super) struct ShResidencyState {
     install_cpu: InstallCpuCounters,
     /// Each drain's phase split and counted facts (`drain_meter.rs`).
     meter: ShDrainMeter,
+    /// Each drain's eviction loops timed, logged for a cohort
+    /// (`eviction_split.rs`); empty without `dev-tools`.
+    eviction_split: eviction_split::EvictionSplit,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,

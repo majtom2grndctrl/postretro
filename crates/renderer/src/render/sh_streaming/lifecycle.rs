@@ -64,6 +64,7 @@ impl ShResidencyState {
         // earlier: its permit and ready charge go back now.
         outcome.installed = self.take_landed_installs();
         self.meter.count_drain_end(self.stream_has_out());
+        self.eviction_split.finish_drain();
         Ok(outcome)
     }
 

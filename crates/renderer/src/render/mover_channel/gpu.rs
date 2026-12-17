@@ -61,6 +61,9 @@ fn find_row<'a>(rows: &[ClusterSparseRow<'a>], cell: u32, valid: u64) -> Option<
     })
 }
 
+mod cell_requests;
+pub(in crate::render) use cell_requests::{ChannelCellWrites, stage_cell_writes};
+
 /// The two tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TableKind {
@@ -869,36 +872,30 @@ impl MoverChannelResources {
         }
     }
 
-    /// Stage `writes` into a cluster's upload batch: each payload a record
-    /// of its own, then a pooled cell's base word among the batch's naming
-    /// writes, so no base points at unwritten words.
+    /// Stage `writes` into a batch on this thread (tests with no stream).
+    #[cfg(test)]
     pub(in crate::render) fn stage_writes(
         &self,
         uploads: &mut StagedUploads,
         writes: &ClusterChannelWrites,
     ) -> Result<(), UploadError> {
-        for write in &writes.writes {
-            let table = self.table(write.table);
-            uploads.write_buffer(
-                &table.buffer,
-                u64::from(write.base) * 4,
-                bytemuck::cast_slice(&write.words),
-            )?;
-            uploads.end_record();
-        }
-        let uploads = uploads.naming();
-        for write in writes.writes.iter().filter(|write| write.pooled) {
-            let offset = match write.table {
-                TableKind::Direct => self.layout.base_byte_offset(write.plan),
-                TableKind::Bounce => self.bounce_layout.base_byte_offset(write.plan),
-            };
-            uploads.write_buffer(
-                &self.table(write.table).buffer,
-                offset,
-                &write.base.to_le_bytes(),
-            )?;
-        }
-        Ok(())
+        let mut writes = ClusterChannelWrites {
+            writes: writes
+                .writes
+                .iter()
+                .map(|write| PlacedWrite {
+                    table: write.table,
+                    plan: write.plan,
+                    base: write.base,
+                    words: write.words.clone(),
+                    pooled: write.pooled,
+                    placed_here: write.placed_here,
+                })
+                .collect(),
+            grew: writes.grew,
+        };
+        let requests = self.take_cell_writes(&mut writes);
+        stage_cell_writes(uploads, &self.table_buffers(), &requests)
     }
 
     /// The cluster's writes were submitted: a whole table's cells never
@@ -987,13 +984,6 @@ impl MoverChannelResources {
                 let none: Vec<u8> = NO_BASE.to_le_bytes().repeat(cells);
                 queue.direct_write_buffer(&table.buffer, bases, &none);
             }
-        }
-    }
-
-    fn table(&self, kind: TableKind) -> &ChannelTable {
-        match kind {
-            TableKind::Direct => &self.direct,
-            TableKind::Bounce => &self.bounce,
         }
     }
 

@@ -247,7 +247,7 @@ fn every_streamed_texel_writer_keeps_e_d_in_r_and_the_tile_in_g() {
             &[0],
         )
         .unwrap();
-    assert_eq!(outcome.accepted, [0]);
+    assert_eq!(outcome.placed, [0]);
     f.compose(&device, &queue);
     f.drain_many(&device, &queue, &[]).unwrap();
     assert!(f.state.sampleable.contains(&0));

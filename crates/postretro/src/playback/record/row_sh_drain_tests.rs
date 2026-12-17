@@ -16,6 +16,8 @@ fn sh_counters(scale: u64) -> ShDrainCounters {
         released_rows: 40 * scale,
         staged_bytes: 2_097_152 * scale,
         copy_commands: 412 * scale,
+        placed_clusters: 2 * scale,
+        placed_bytes: 30_929_712 * scale,
         installed_clusters: scale,
         installed_bytes: 15_464_856 * scale,
         ..ShDrainCounters::default()
@@ -68,6 +70,10 @@ fn a_row_carries_its_frames_sh_drain_facts_and_phase_times() {
         (4_194_304, 824)
     );
     assert_eq!(
+        (row.sh_placed_clusters, row.sh_placed_bytes),
+        (4, 61_859_424)
+    );
+    assert_eq!(
         (row.sh_installed_clusters, row.sh_installed_bytes),
         (2, 30_929_712)
     );
@@ -87,6 +93,8 @@ fn a_row_carries_its_frames_sh_drain_facts_and_phase_times() {
     assert_eq!(json["sh_released_rows"], 80);
     assert_eq!(json["sh_staged_bytes"], 4_194_304);
     assert_eq!(json["sh_copy_commands"], 824);
+    assert_eq!(json["sh_placed_clusters"], 4);
+    assert_eq!(json["sh_placed_bytes"], 61_859_424);
     assert_eq!(json["sh_installed_clusters"], 2);
     assert_eq!(json["sh_installed_bytes"], 30_929_712);
     let mut keys: Vec<&str> = json["sh_phases_ns"]

@@ -20,6 +20,8 @@ use crate::streaming::drain_budget::DrainClass;
 mod drain;
 #[path = "hold.rs"]
 mod hold;
+#[path = "in_hand.rs"]
+mod in_hand;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "pressure.rs"]
@@ -39,6 +41,9 @@ pub(crate) enum ClusterResidencyState {
     Absent,
     Queued,
     Ready,
+    /// The renderer placed it and its writes are out on the stream: it keeps
+    /// its permit and ready charge until they land.
+    Placed,
     InstalledUncomposed,
     Sampleable,
     Failed,
@@ -235,6 +240,8 @@ pub(crate) struct ShResidencyControllerSnapshot {
     pub(crate) absent_clusters: usize,
     pub(crate) queued_clusters: usize,
     pub(crate) ready_clusters: usize,
+    /// Placed, their writes still out on the renderer's stream.
+    pub(crate) placed_clusters: usize,
     pub(crate) installed_uncomposed_clusters: usize,
     pub(crate) sampleable_clusters: usize,
     pub(crate) failed_clusters: usize,
@@ -285,6 +292,8 @@ struct ClusterState {
     failure: Option<FailureState>,
     /// Evicted since its last read: the next request is a re-read.
     evicted: bool,
+    /// Ready, and the latest drain's in-hand cap kept it from the offer.
+    cap_held: bool,
 }
 
 impl Default for ClusterState {
@@ -299,6 +308,7 @@ impl Default for ClusterState {
             suppressed: false,
             failure: None,
             evicted: false,
+            cap_held: false,
         }
     }
 }
@@ -367,6 +377,9 @@ pub(crate) struct ShResidencyController {
     needs_target_reset: bool,
     sent_targets: BTreeSet<u32>,
     ready: BTreeMap<u32, ReadyCluster>,
+    /// Placed clusters whose writes are out, by ready-byte charge: what the
+    /// in-hand cap counts.
+    placed: BTreeMap<u32, u64>,
     in_drain: BTreeMap<u32, u64>,
     in_drain_evictions: BTreeSet<u32>,
     /// Capacity victims this drain named. Evicted ones yield until the
@@ -465,6 +478,7 @@ impl ShResidencyController {
             needs_target_reset: true,
             sent_targets: BTreeSet::new(),
             ready: BTreeMap::new(),
+            placed: BTreeMap::new(),
             in_drain: BTreeMap::new(),
             in_drain_evictions: BTreeSet::new(),
             in_drain_victims: BTreeSet::new(),
@@ -625,6 +639,7 @@ impl ShResidencyController {
                 ClusterResidencyState::Absent => snapshot.absent_clusters += 1,
                 ClusterResidencyState::Queued => snapshot.queued_clusters += 1,
                 ClusterResidencyState::Ready => snapshot.ready_clusters += 1,
+                ClusterResidencyState::Placed => snapshot.placed_clusters += 1,
                 ClusterResidencyState::InstalledUncomposed => {
                     snapshot.installed_uncomposed_clusters += 1
                 }
@@ -751,7 +766,7 @@ fn target_bitset(
 fn validate_outcome_lists(outcome: &ShDrainOutcome) -> Result<(), ShResidencyControllerError> {
     let mut ids = BTreeSet::new();
     for &cluster_id in outcome
-        .accepted
+        .placed
         .iter()
         .chain(&outcome.dropped)
         .chain(&outcome.refused)
@@ -761,7 +776,7 @@ fn validate_outcome_lists(outcome: &ShDrainOutcome) -> Result<(), ShResidencyCon
     {
         if !ids.insert(cluster_id) {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "accepted, dropped, refused, and evicted ids must not overlap or repeat".into(),
+                "placed, dropped, refused, and evicted ids must not overlap or repeat".into(),
             ));
         }
     }
@@ -769,6 +784,18 @@ fn validate_outcome_lists(outcome: &ShDrainOutcome) -> Result<(), ShResidencyCon
         if !ids.insert(prepared.chunk.cluster_id) {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
                 "deferred id overlaps another outcome".into(),
+            ));
+        }
+    }
+    // An install lands in the drain that placed it, or a later one; it can
+    // be in `placed` too, never in another list, and never twice.
+    let mut installed = BTreeSet::new();
+    for &cluster_id in &outcome.installed {
+        if !installed.insert(cluster_id)
+            || (ids.contains(&cluster_id) && !outcome.placed.contains(&cluster_id))
+        {
+            return Err(ShResidencyControllerError::InvalidDrainOutcome(
+                "an installed id repeats or overlaps another outcome".into(),
             ));
         }
     }
@@ -799,3 +826,7 @@ mod planar_tests;
 #[cfg(test)]
 #[path = "controller_hold_tests.rs"]
 mod hold_tests;
+
+#[cfg(test)]
+#[path = "controller_stream_tests.rs"]
+mod stream_tests;

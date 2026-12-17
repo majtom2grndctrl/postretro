@@ -4,10 +4,11 @@
 
 use std::sync::Arc;
 
+use super::install_job::write_install;
 use super::upload::pack_word_request;
 use super::*;
 use crate::render::mover_channel::{MoverChannelResources, NO_BASE};
-use crate::render::sh_streaming::requests::{MoverTable, WordRequest};
+use crate::render::sh_streaming::requests::{InstallRequest, MoverTable, WordRequest};
 use crate::render::stream_thread::{BuiltBatch, StreamJob};
 use crate::render::uploads::SliceBound;
 
@@ -60,6 +61,33 @@ impl StreamingGpuPools {
     }
 }
 
+/// An install payload's bytes, reserved on the level's stream payload row
+/// from its send until the payload drops: built, or dropped unbuilt by a
+/// reset or a closed lane, on the stream thread either way.
+pub(in crate::render::sh_streaming) struct PayloadHold {
+    row: postretro_memory::HostRow,
+    bytes: u64,
+}
+
+impl PayloadHold {
+    pub(in crate::render::sh_streaming) fn new(
+        row: &postretro_memory::HostRow,
+        bytes: u64,
+    ) -> Self {
+        row.add_reserved(bytes);
+        Self {
+            row: row.clone(),
+            bytes,
+        }
+    }
+}
+
+impl Drop for PayloadHold {
+    fn drop(&mut self) {
+        self.row.release_reserved(self.bytes);
+    }
+}
+
 /// One SH batch to build on the stream thread.
 pub(in crate::render::sh_streaming) enum ShStreamJob {
     /// A promotion and eviction pass's words, or a victim round's: packed
@@ -70,9 +98,20 @@ pub(in crate::render::sh_streaming) enum ShStreamJob {
         /// The landing bound: no record it stages is larger.
         record_cap: SliceBound,
     },
-    /// A batch the frame thread packed with its targets' handles: an install
-    /// (until its pack moves here) or a session clear's staged part. Staged,
-    /// recorded and finished here; its byte vector goes back to the frame.
+    /// A placed install: its payload parsed, packed and staged here, and
+    /// dropped here once built.
+    Install {
+        request: InstallRequest,
+        targets: Arc<ShInstallTargets>,
+        /// The landing bound: no record it stages is larger.
+        record_cap: SliceBound,
+        /// The payload's bytes on the stream's host row, until it drops.
+        held: PayloadHold,
+    },
+    /// A batch the frame thread packed with its targets' handles: a session
+    /// clear's staged part (until Task 10 of `streaming-frame-bounds--sh-pool`
+    /// clears in requests). Staged, recorded and finished here; its byte
+    /// vector goes back to the frame.
     Packed(StagedUploads),
     /// A build that fails (tests: a failed build is fatal).
     #[cfg(test)]
@@ -90,6 +129,24 @@ impl StreamJob for ShStreamJob {
                 let mut uploads = StagedUploads::from_scratch(scratch, 0);
                 write_word_request(&mut uploads, &request, &targets, record_cap)
                     .map_err(|error| error.to_string())?;
+                Ok(BuiltBatch {
+                    uploads,
+                    return_scratch: false,
+                })
+            }
+            Self::Install {
+                request,
+                targets,
+                record_cap,
+                held,
+            } => {
+                let mut uploads = StagedUploads::from_scratch(scratch, request.chunk.bytes.len());
+                uploads.set_record_cap(record_cap);
+                let written = write_install(&mut uploads, &request, &targets);
+                // The payload's bytes free here, on the stream thread.
+                drop(request);
+                drop(held);
+                written.map_err(|error| error.to_string())?;
                 Ok(BuiltBatch {
                     uploads,
                     return_scratch: false,

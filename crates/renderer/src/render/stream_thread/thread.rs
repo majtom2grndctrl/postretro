@@ -24,6 +24,7 @@ enum Command {
         label: &'static str,
         out: mpsc::Sender<LaneMessage>,
         cancel: Arc<AtomicU64>,
+        scratch_row: postretro_memory::HostRow,
     },
     Job {
         lane: u64,
@@ -95,12 +96,14 @@ impl StreamThread {
 
     /// Open a lane that builds with `pool` and cuts slices at `bound`, each
     /// slice's encoder labelled `label` (trace reducers group by it). The
-    /// pool moves to the thread; `counts` still reads it.
+    /// pool moves to the thread; `counts` still reads it. `scratch_row`
+    /// reports the byte vector the lane keeps between builds.
     pub(crate) fn open_lane(
         &self,
         pool: StagingPool,
         bound: SliceBound,
         label: &'static str,
+        scratch_row: postretro_memory::HostRow,
     ) -> StreamLane {
         let lane = self.next_lane.fetch_add(1, Ordering::Relaxed);
         let (out, slices) = mpsc::channel();
@@ -115,6 +118,7 @@ impl StreamThread {
                 label,
                 out,
                 cancel: Arc::clone(&cancel),
+                scratch_row,
             })
             .is_ok();
         StreamLane {
@@ -238,6 +242,12 @@ impl StreamLane {
     pub(crate) fn staging_counts(&self) -> (u64, u64, u64) {
         self.counts.counts()
     }
+
+    /// Bytes of the lane's recycled staging, free for its next build.
+    #[cfg(test)]
+    pub(crate) fn staging_free_bytes(&self) -> u64 {
+        self.counts.free_bytes()
+    }
 }
 
 impl Drop for StreamLane {
@@ -259,6 +269,8 @@ struct LaneState {
     out: mpsc::Sender<LaneMessage>,
     cancel: Arc<AtomicU64>,
     scratch: Vec<u8>,
+    /// The kept scratch's capacity, on the lane owner's host row.
+    scratch_row: postretro_memory::HostRow,
 }
 
 fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
@@ -272,7 +284,9 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
                 label,
                 out,
                 cancel,
+                scratch_row,
             } => {
+                scratch_row.set_reserved(0);
                 lanes.insert(
                     lane,
                     LaneState {
@@ -282,6 +296,7 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
                         out,
                         cancel,
                         scratch: Vec::new(),
+                        scratch_row,
                     },
                 );
             }
@@ -342,6 +357,7 @@ fn build(device: &GpuDevice, state: &mut LaneState, ticket: u64, job: Box<dyn St
     let (mut slices, kept) = match built {
         Ok(built) => built,
         Err(reason) => {
+            state.scratch_row.set_reserved(0);
             let _ = state.out.send(LaneMessage::Failed { ticket, reason });
             return;
         }
@@ -351,6 +367,9 @@ fn build(device: &GpuDevice, state: &mut LaneState, ticket: u64, job: Box<dyn St
     {
         state.scratch = kept;
     }
+    state
+        .scratch_row
+        .set_reserved(state.scratch.capacity() as u64);
     if let Some(last) = slices.last_mut() {
         last.build_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     }

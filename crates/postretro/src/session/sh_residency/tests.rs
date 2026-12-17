@@ -76,7 +76,7 @@ fn periodic_log_line_appears_once_per_active_interval_and_never_when_idle() {
         let batch = session
             .prepare_async_batch(&visible, None, seconds)
             .unwrap();
-        let accepted = batch
+        let accepted: Vec<u32> = batch
             .ready
             .iter()
             .map(|prepared| prepared.chunk.cluster_id)
@@ -84,7 +84,8 @@ fn periodic_log_line_appears_once_per_active_interval_and_never_when_idle() {
         session
             .controller
             .apply_drain_outcome(ShDrainOutcome {
-                accepted,
+                placed: accepted.clone(),
+                installed: accepted,
                 ..ShDrainOutcome::default()
             })
             .unwrap();

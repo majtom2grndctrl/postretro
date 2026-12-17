@@ -72,7 +72,9 @@ fn assert_ledger(controller: &ShResidencyController) {
         .filter(|s| {
             matches!(
                 s.state,
-                ClusterResidencyState::Queued | ClusterResidencyState::Ready
+                ClusterResidencyState::Queued
+                    | ClusterResidencyState::Ready
+                    | ClusterResidencyState::Placed
             )
         })
         .count();
@@ -82,7 +84,8 @@ fn assert_ledger(controller: &ShResidencyController) {
         .values()
         .map(|r| r.byte_charge)
         .sum::<u64>()
-        + controller.in_drain.values().sum::<u64>();
+        + controller.in_drain.values().sum::<u64>()
+        + controller.in_hand_bytes();
     assert_eq!(controller.cpu().ready.current_bytes, bytes);
 }
 
@@ -95,6 +98,7 @@ fn assert_bucket_total(controller: &ShResidencyController) {
             + b.trimmed_by_pressure
             + b.read_in_flight
             + b.held_by_drain_budget
+            + b.waiting_on_stream
             + b.awaiting_compose
             + b.failed
             + b.device_limited
@@ -114,7 +118,8 @@ fn refusal_releases_ready_charge_and_permit_once_without_changing_other_work() {
     assert_eq!(batch.ready.len(), 3);
     let deferred = batch.ready.pop().unwrap();
     c.apply_drain_outcome(ShDrainOutcome {
-        accepted: vec![0],
+        placed: vec![0],
+        installed: vec![0],
         refused: vec![1],
         deferred: vec![deferred],
         ..ShDrainOutcome::default()
@@ -152,18 +157,23 @@ fn refusal_outcome_validation_rejects_all_invalid_partitions_before_mutation() {
         let deferred = batch.ready.remove(0);
         let mut outcome = ShDrainOutcome {
             refused: vec![0],
-            accepted: vec![1],
+            placed: vec![1],
+            installed: vec![1],
             evicted: vec![2],
             ..ShDrainOutcome::default()
         };
         match case {
-            0 => outcome.accepted.push(0),
+            0 => {
+                outcome.placed.push(0);
+                outcome.installed.push(0);
+            }
             1 => outcome.dropped.push(0),
             2 => outcome.deferred.push(deferred),
             3 => outcome.refused.push(0),
             4 => outcome.refused.push(99),
             5 => {
-                outcome.accepted.clear();
+                outcome.placed.clear();
+                outcome.installed.clear();
             }
             6 => outcome.refused.push(2),
             _ => unreachable!(),
@@ -473,7 +483,8 @@ fn install_ready(controller: &mut ShResidencyController, expected: &[u32]) {
     assert!(batch.evictions.is_empty());
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted,
+            placed: accepted.clone(),
+            installed: accepted,
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -545,7 +556,8 @@ fn a_reread_refused_beside_old_reads_leaves_each_read_to_finish_on_its_own() {
         assert_eq!(batch.ready.len(), 2);
         c.apply_drain_outcome(ShDrainOutcome {
             refused: vec![0],
-            accepted: vec![4],
+            placed: vec![4],
+            installed: vec![4],
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -647,7 +659,8 @@ fn two_refusals_in_one_outcome_leave_accepted_and_resident_work_alone() {
     assert!(batch.evictions.is_empty());
     c.apply_drain_outcome(ShDrainOutcome {
         refused: vec![1, 2],
-        accepted: vec![3],
+        placed: vec![3],
+        installed: vec![3],
         ..ShDrainOutcome::default()
     })
     .unwrap();
@@ -702,7 +715,8 @@ fn full_ready_permits_drain_then_free_mandatory_and_optional_reads() {
         let mut ready = batch.ready.into_iter();
         let accepted: Vec<_> = ready.by_ref().take(3).map(|p| p.chunk.cluster_id).collect();
         c.apply_drain_outcome(ShDrainOutcome {
-            accepted,
+            placed: accepted.clone(),
+            installed: accepted,
             deferred: ready.collect(),
             ..ShDrainOutcome::default()
         })
@@ -716,9 +730,10 @@ fn full_ready_permits_drain_then_free_mandatory_and_optional_reads() {
                 "optional reads stop at the reservation"
             );
             let batch = c.take_async_drain_batch().unwrap();
-            let accepted = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
+            let accepted: Vec<u32> = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
             c.apply_drain_outcome(ShDrainOutcome {
-                accepted,
+                placed: accepted.clone(),
+                installed: accepted,
                 ..ShDrainOutcome::default()
             })
             .unwrap();
@@ -844,7 +859,8 @@ fn a_device_refused_optional_is_no_victim_and_keeps_its_target() {
     let batch = c.take_async_drain_batch().unwrap();
     assert_eq!(batch.ready.len(), 1);
     c.apply_drain_outcome(ShDrainOutcome {
-        accepted: vec![0],
+        placed: vec![0],
+        installed: vec![0],
         ..ShDrainOutcome::default()
     })
     .unwrap();

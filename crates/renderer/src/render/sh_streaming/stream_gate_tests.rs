@@ -203,3 +203,50 @@ fn production_lands_bounded_and_waits_only_at_the_growth_flush() {
         "the growth flush is the only production wait"
     );
 }
+
+/// AC 4 and AC 24 (install half): placement reads payload headers only and
+/// stages nothing. Only the stream thread's install build parses tile
+/// bodies, but the interim id-57 term parse in `mover_cells.rs`; nothing
+/// outside the stream's jobs and the session clear starts a staged batch;
+/// and the install request is plain data.
+#[test]
+fn placement_parses_no_tile_body_and_stages_nothing() {
+    let mut body_parsers = Vec::new();
+    let mut batch_starts = Vec::new();
+    for (path, text) in production_files("sh_streaming") {
+        for line in text.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") || trimmed.starts_with("use ") {
+                continue;
+            }
+            if (line.contains("parse_sparse_rows(") || line.contains("collect_sparse_rows("))
+                && !line.contains("fn parse_sparse_rows")
+                && !line.contains("fn collect_sparse_rows")
+            {
+                body_parsers.push(path.clone());
+            }
+            if line.contains("begin_uploads(") && !line.contains("fn begin_uploads") {
+                batch_starts.push(path.clone());
+            }
+        }
+    }
+    body_parsers.sort();
+    body_parsers.dedup();
+    assert_eq!(
+        body_parsers,
+        [
+            "sh_streaming/gpu/install_job.rs",
+            "sh_streaming/mover_cells.rs"
+        ],
+        "only the stream build, and the interim id-57 term parse, read tile bodies"
+    );
+    batch_starts.sort();
+    assert_eq!(
+        batch_starts,
+        ["sh_streaming/lifecycle.rs"],
+        "the session clear is the one frame-packed batch"
+    );
+    let requests = source("sh_streaming/requests.rs");
+    assert!(requests.contains("pub(super) struct InstallRequest"));
+    assert!(!requests.contains("wgpu"));
+}

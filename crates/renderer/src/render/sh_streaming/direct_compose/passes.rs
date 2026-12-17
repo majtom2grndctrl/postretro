@@ -7,15 +7,14 @@ use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_compose::ComposeGridParams;
 use postretro_render_cpu::sh_volume::STREAMED_SH_PHYSICAL_TILE_STRIDE;
 
-use super::super::gpu::StagedUploads;
 use super::super::{ShResidencyDrainError, SparseComposeLayout};
 use super::layout::{
     ANIMATED_LIGHT_SCALE_SIZE, DEBUG_OVERRIDE_SIZE, debug_override_bytes, dynamic_grid_entry,
     sampler_entry, storage_entry, storage_texture_entry, texture_entry, uniform_entry,
 };
 use super::sparse::{
-    DirectSparseRowUpload, RetiredDirectSparseResources, StreamingSparseBuffers,
-    build_grid_and_sparse, checked_ledger_sum,
+    DirectSparseRowUpload, DirectSparseTargets, RetiredDirectSparseResources,
+    StreamingSparseBuffers, build_grid_and_sparse, checked_ledger_sum,
 };
 use super::{AnimatedViews, PromotionOutputs};
 use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
@@ -234,12 +233,8 @@ impl StreamingPromotionPass {
         self.bind_group = replacement;
     }
 
-    pub(super) fn upload_sparse_rows(
-        &self,
-        uploads: &mut StagedUploads,
-        rows: &[DirectSparseRowUpload<'_>],
-    ) -> Result<(), ShResidencyDrainError> {
-        self.sparse.upload_rows(uploads, rows)
+    pub(super) fn sparse_targets(&self) -> DirectSparseTargets {
+        self.sparse.stream_targets()
     }
 
     pub(super) fn validate_sparse_rows(

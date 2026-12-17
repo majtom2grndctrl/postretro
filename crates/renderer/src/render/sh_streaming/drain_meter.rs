@@ -20,11 +20,13 @@ pub enum ShDrainPhase {
     /// and moment texels, released mover-channel cells. A batch's words and
     /// texels pack once, promoted ones included when an eviction shares it.
     EvictionPacking,
-    /// An install's addresses, references, checks and commit, victims walked
-    /// and capacity checked for it included.
+    /// An install's placement: row headers read, addresses, references,
+    /// every check that can refuse it and the compose words it publishes,
+    /// victims walked and capacity checked for it included.
     InstallPlacement,
-    /// An install's payload parsed into owned rows, then its tiles, rows and
-    /// words packed into its batch.
+    /// Payload bytes an install still works on the frame thread: its id-57
+    /// mover-channel cells, checked and built at placement. Its tiles and
+    /// sparse rows parse and pack on the stream thread.
     PayloadPack,
     /// A request handed to the stream thread: its job queued, its targets
     /// taken, and the moment texels it writes noted for a frame rewrite.
@@ -47,8 +49,9 @@ pub enum ShDrainPhase {
     /// rewritten texels queued again, landed batches counted and returned
     /// scratch kept.
     StreamLand,
-    /// Each ready payload dropped. (Staging goes back to its pool on the
-    /// stream thread.)
+    /// Each ready payload the drain does not place, dropped. (A placed
+    /// payload drops on the stream thread once built; staging goes back to
+    /// its pool there.)
     Release,
     /// A pool growth: sizing, creation, copies and their submit.
     PoolGrowth,
@@ -118,10 +121,16 @@ pub struct ShDrainCounters {
     /// Bytes every SH batch staged, the mover depth-tile flush's included.
     pub staged_bytes: u64,
     pub copy_commands: u64,
-    /// Ready clusters installed. Placing and installing are one step on the
-    /// frame thread: a placed cluster is installed in the same drain.
-    pub installed_clusters: u64,
+    /// Ready clusters placed: addresses taken, every check made, the request
+    /// sent. Charged to admission in this drain.
+    pub placed_clusters: u64,
     /// Their decoded payload bytes, the unit admission charges.
+    pub placed_bytes: u64,
+    /// Placed clusters installed: the last of their batch landed. A drain
+    /// installs what earlier drains placed, or what it placed itself when
+    /// its batch lands at once.
+    pub installed_clusters: u64,
+    /// Their decoded payload bytes.
     pub installed_bytes: u64,
     /// Batches whose last slice landed: built on the stream thread.
     pub stream_batches: u64,
@@ -143,6 +152,8 @@ impl ShDrainCounters {
             released_rows: self.released_rows.saturating_sub(before.released_rows),
             staged_bytes: self.staged_bytes.saturating_sub(before.staged_bytes),
             copy_commands: self.copy_commands.saturating_sub(before.copy_commands),
+            placed_clusters: self.placed_clusters.saturating_sub(before.placed_clusters),
+            placed_bytes: self.placed_bytes.saturating_sub(before.placed_bytes),
             installed_clusters: self
                 .installed_clusters
                 .saturating_sub(before.installed_clusters),
@@ -256,6 +267,11 @@ impl ShDrainMeter {
         self.counters.copy_commands += batch.copies;
         self.counters.stream_batches += 1;
         self.counters.stream_build_ns += batch.build_nanos;
+    }
+
+    pub(in crate::render) fn count_placement(&mut self, payload_bytes: u64) {
+        self.counters.placed_clusters += 1;
+        self.counters.placed_bytes = self.counters.placed_bytes.saturating_add(payload_bytes);
     }
 
     pub(in crate::render) fn count_install(&mut self, payload_bytes: u64) {

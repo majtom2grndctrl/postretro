@@ -40,6 +40,14 @@ pub(super) const BATCH_SPANS: WordSpanRule = WordSpanRule {
     across: 0,
 };
 
+/// What a word request takes with it when sent: the clusters it promotes,
+/// each with its placement serial, and each written texel's probe with its
+/// word before the request.
+pub(super) struct SentWords {
+    pub(super) promoted: Vec<(u32, u64)>,
+    pub(super) priors: Vec<(u32, u32)>,
+}
+
 /// Words and texels one request's promotions and evictions changed, captured
 /// once when the request's last writer is done (`stage_word_changes`).
 #[derive(Default)]
@@ -52,6 +60,12 @@ pub(super) struct DrainWordChanges {
     /// Whether an eviction contributed: the pack is then eviction packing.
     evicted: bool,
     scratch: Vec<u32>,
+    /// What the open request makes true once it lands, kept until it is sent
+    /// (`take_sent`): the clusters it promotes, by placement serial, and on
+    /// a level whose tile references can change, each changed probe's word
+    /// before the request (what the GPU holds until it lands).
+    promoted: Vec<(u32, u64)>,
+    priors: Vec<(u32, u32)>,
     #[cfg(test)]
     pub(super) probe: WordStagingProbe,
 }
@@ -67,6 +81,20 @@ impl DrainWordChanges {
         self.sampled_runs.clear();
         self.samples.clear();
         self.evicted = false;
+    }
+
+    /// The open request's promoted clusters and probe priors, taken as it
+    /// is sent.
+    pub(super) fn take_sent(&mut self) -> SentWords {
+        SentWords {
+            promoted: std::mem::take(&mut self.promoted),
+            priors: std::mem::take(&mut self.priors),
+        }
+    }
+
+    /// `cluster` (placement `serial`) is promoted by the open request.
+    pub(super) fn promoted(&mut self, cluster: u32, serial: u64) {
+        self.promoted.push((cluster, serial));
     }
 
     fn rule(&self) -> WordSpanRule {
@@ -123,7 +151,8 @@ impl WordStagingProbe {
 impl ShResidencyState {
     /// Record one cluster's changes for its request's capture: `samples`
     /// changed each probe's sampled word and moment texel, and its compose
-    /// word too when `evicted`. A CPU-only state stages nothing, so records
+    /// word too when `evicted`; `priors[i]` is `samples[i]`'s sampled word
+    /// before the change. A CPU-only state stages nothing, so records
     /// nothing. `request` and `references` serve the test-only per-cluster
     /// reference, which captures each cluster as it records.
     pub(super) fn record_word_changes(
@@ -131,11 +160,22 @@ impl ShResidencyState {
         request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
         samples: &[(u32, u16, u16)],
+        priors: &[u32],
         evicted: bool,
     ) -> Result<(), ShResidencyDrainError> {
         // Tests count packs on CPU-only states too.
         if samples.is_empty() || !(cfg!(test) || self.gpu.is_some()) {
             return Ok(());
+        }
+        // A frame's tile-reference rewrite reads them; a level with no tile
+        // has no rewrite, so it keeps none.
+        if references.tile_count() > 0 {
+            self.word_changes.priors.extend(
+                samples
+                    .iter()
+                    .zip(priors)
+                    .map(|(&(dense, _, _), &prior)| (dense, prior)),
+            );
         }
         let rule = self.word_changes.rule();
         let changes = &mut self.word_changes;

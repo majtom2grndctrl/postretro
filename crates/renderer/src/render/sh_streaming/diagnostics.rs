@@ -80,6 +80,12 @@ pub struct ShMissBuckets {
     /// defers while a pool growth waits on a retiring generation counts
     /// here too.
     pub held_by_drain_budget: u64,
+    /// Read and handed to the write stream, or held back from it: its
+    /// install batch is out (placed, not yet landed), or the in-hand cap kept
+    /// it from being offered. Counted by the controller; the surfaces name
+    /// it once `streaming-frame-bounds--sh-pool` Task 9 lands. Not built
+    /// yet: waits on the eviction limit, a replacement clear or a growth.
+    pub waiting_on_stream: u64,
     /// Installed, waiting for its compose to be submitted.
     pub awaiting_compose: u64,
     /// Its read failed.

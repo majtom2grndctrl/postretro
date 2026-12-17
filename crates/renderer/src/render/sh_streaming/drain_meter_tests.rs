@@ -41,7 +41,7 @@ fn drain_meter_counts_installs_and_evictions_and_times_nothing_untimed() {
     state
         .install_ready(None, ready, PoolAdmission::default(), &mut outcome)
         .unwrap();
-    assert_eq!(outcome.accepted, [0, 1]);
+    assert_eq!(outcome.placed, [0, 1]);
     let (words, rows) = names(&state, 0);
     assert!(words > 0 && rows > 0, "the cluster names words and rows");
 
@@ -107,7 +107,7 @@ fn a_timed_drain_with_installs_and_evictions_fills_facts_and_phases() {
     f.state.meter.close();
     let wall = started.elapsed().as_nanos() as u64;
     assert_eq!(
-        (outcome.evicted.as_slice(), outcome.accepted.as_slice()),
+        (outcome.evicted.as_slice(), outcome.placed.as_slice()),
         (&[0][..], &[1][..])
     );
 

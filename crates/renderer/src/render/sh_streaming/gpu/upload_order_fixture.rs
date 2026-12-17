@@ -278,7 +278,7 @@ impl UploadOrderSh {
         let outcome = self
             .drain_many(device, queue, &[cluster])
             .expect("production SH drain");
-        assert_eq!(outcome.accepted, [cluster]);
+        assert_eq!(outcome.placed, [cluster]);
     }
 
     /// Every ready cluster is mandatory here: the old contract's "may grow".

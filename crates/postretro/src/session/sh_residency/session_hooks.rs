@@ -14,7 +14,8 @@ impl super::super::Session {
         renderer: &Renderer,
     ) -> Result<()> {
         let Some(streaming) = self.sh_streaming.as_mut() else {
-            if outcome.accepted.is_empty()
+            if outcome.placed.is_empty()
+                && outcome.installed.is_empty()
                 && outcome.dropped.is_empty()
                 && outcome.refused.is_empty()
                 && outcome.whole_map_refused.is_empty()

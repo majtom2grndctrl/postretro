@@ -66,7 +66,7 @@ impl ShResidencyState {
             BTreeSet::new()
         };
         let rows = self
-            .collect_sparse_rows(cluster_id, chunk)?
+            .collect_sparse_row_headers(cluster_id, chunk)?
             .into_iter()
             .map(|(section_id, row)| RowDemand {
                 section_id,

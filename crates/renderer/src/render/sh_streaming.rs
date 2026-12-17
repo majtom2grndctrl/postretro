@@ -95,6 +95,7 @@ pub use diagnostics::{ShMissBuckets, ShStreamingLiveDiagnostics};
 use direct_compose::DirectSparseRowUpload;
 use drain_meter::ShDrainMeter;
 pub use drain_meter::{ShDrainCounters, ShDrainPhase};
+#[cfg(test)]
 pub(crate) use gpu::StagedUploads;
 use gpu::StreamingGpuPools;
 #[cfg(test)]
@@ -104,7 +105,7 @@ use install::InstallGpu;
 use install_journal::InstallJournal;
 use mover_cells::MOVER_CHANNEL_ID;
 use patches::{ChunkPatches, SlotRun};
-use payload::{ParsedSparseRow, SparseInstallPlan, parse_sparse_rows};
+use payload::{ParsedSparseRow, SparseInstallPlan, parse_sparse_row_headers, parse_sparse_rows};
 pub(crate) use pipelines::StreamingShPipelines;
 use pool_admission::PoolAdmission;
 use pool_rows::ShPoolHighWater;
@@ -112,7 +113,7 @@ use pool_size::plan_initial_pool;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
 use row_bitset::{RowBitSet, RowQueue};
-use row_refs::{RowRefTable, RowSet, decrement_row_ref, increment_row_ref, row_counts};
+use row_refs::{RowRefTable, RowSet, increment_row_ref, row_counts};
 use sample_region_index::SampleRegionIndex;
 use storage_refs::StorageRefs;
 use stored_nodes::{StoredNode, StoredNodeLayout, rewrite_slot};

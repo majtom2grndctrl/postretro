@@ -125,6 +125,12 @@ impl<N> StreamLanding<N> {
         self.lane.as_ref().map(StreamLane::staging_counts)
     }
 
+    /// The lane's recycled staging bytes (tests).
+    #[cfg(test)]
+    pub(crate) fn staging_free_bytes(&self) -> u64 {
+        self.lane.as_ref().map_or(0, StreamLane::staging_free_bytes)
+    }
+
     /// Ask for `job` (none: nothing to build) and keep `note` until it lands.
     pub(crate) fn request(
         &mut self,

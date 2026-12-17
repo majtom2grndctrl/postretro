@@ -60,6 +60,9 @@ impl ShResidencyState {
         self.probe_readback
             .reconcile(self.grid_dimensions, &self.sampled_words);
         outcome.pool_holds_whole_map = self.pool_holds_whole_map();
+        // Every install whose batch landed this drain, placed in it or
+        // earlier: its permit and ready charge go back now.
+        outcome.installed = self.take_landed_installs();
         Ok(outcome)
     }
 
@@ -78,7 +81,14 @@ impl ShResidencyState {
             // since the request stays; the app learns that from its absence.
             let requested: BTreeSet<u32> = evictions.into_iter().collect();
             for cluster_id in requested {
-                if self.targets.contains(&cluster_id) || !self.installed.contains_key(&cluster_id) {
+                // A placed install whose batch is out lands first, then
+                // leaves as any resident does: not confirmed here.
+                if self.targets.contains(&cluster_id)
+                    || !self
+                        .installed
+                        .get(&cluster_id)
+                        .is_some_and(|installed| installed.landed)
+                {
                     continue;
                 }
                 self.evict(request, references, cluster_id)?;
@@ -92,10 +102,11 @@ impl ShResidencyState {
         released.and(staged)
     }
 
-    /// Install every admissible ready cluster, timing the whole per-drain
-    /// install pass (including queue writes) into the renderer counters. A
-    /// drain with no ready clusters records nothing, so the last-drain figure
-    /// always describes real install work.
+    /// Place every admissible ready cluster and send its request, timing the
+    /// whole per-drain pass into the renderer counters. A placed cluster's
+    /// payload moves to the stream thread; it is installed in the drain its
+    /// batch lands (`outcome.installed`). A drain with no ready clusters
+    /// records nothing, so the last-drain figure always describes real work.
     pub(super) fn install_ready(
         &mut self,
         mut gpu: Option<&mut InstallGpu<'_>>,
@@ -124,12 +135,15 @@ impl ShResidencyState {
                 }
                 match self.install_admitted(gpu.as_deref_mut(), &prepared, &mut admission, outcome)
                 {
-                    Ok(()) => {
-                        outcome.accepted.push(cluster_id);
-                        self.meter.count_install(prepared.chunk.bytes.len() as u64);
+                    Ok(placement) => {
+                        outcome.placed.push(cluster_id);
+                        self.meter
+                            .count_placement(prepared.chunk.bytes.len() as u64);
                         // Victims for a later install may leave before the
-                        // drain ends; the peak is after each one lands.
+                        // drain ends; the peak is after each one is placed.
                         self.observe_pool_high_water();
+                        self.send_install(gpu.as_deref_mut(), placement, prepared.chunk)?;
+                        continue;
                     }
                     // A growth transaction may be blocked behind its one
                     // retiring generation. Keep the ready payload/permit in

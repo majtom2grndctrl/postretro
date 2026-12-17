@@ -11,7 +11,7 @@ use std::sync::{
 
 const MIN_STAGING_BYTES: u64 = 1024 * 1024;
 const LARGE_STAGING_STEP_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_POOLED_STAGING_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_POOLED_STAGING_BYTES: u64 = 64 * 1024 * 1024;
 
 struct FreeBuffers {
     buffers: Vec<GpuBuffer>,
@@ -316,6 +316,16 @@ impl StagingCounts {
             self.0.created.load(Ordering::Relaxed),
             self.0.live.load(Ordering::Relaxed),
         )
+    }
+
+    /// Bytes of the pool's recycled buffers, free for the next acquire.
+    #[cfg(test)]
+    pub(crate) fn free_bytes(&self) -> u64 {
+        self.0
+            .free
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .bytes
     }
 }
 

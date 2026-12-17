@@ -264,11 +264,7 @@ fn frame(rig: &mut Rig, device: &GpuDevice, queue: &UploadQueue, ready: &[u32]) 
     let compose_micros = compose_started.elapsed().as_micros() as u64;
     let created_after_compose = rig.created(queue);
     let rows_composed = rig.rows_composed();
-    assert_eq!(
-        outcome.accepted.len(),
-        ready.len(),
-        "every cluster installs"
-    );
+    assert_eq!(outcome.placed.len(), ready.len(), "every cluster installs");
     let excluded = if rig.growth_events() > growth_before {
         Some("pool growth")
     } else if rig.scratch_capacity() > scratch_before {

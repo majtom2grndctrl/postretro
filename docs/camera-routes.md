@@ -161,7 +161,8 @@ It then holds one row per held or flown frame. Each row has:
 - `lightmap_plan_in_flight`: whether a lightmap rearrangement was still being worked out in the background at the end of that frame. The pools hold still meanwhile.
 - `lightmap_plan_frames`: on the frame a background rearrangement took effect, how many lightmap drains it took from being asked for; 0 on every other frame. A drain is one pass in which the engine updates the lightmap pools, held frames included. It counts drains, not frames, so a frame with no lightmap drain adds nothing.
 - for the probe lighting's install (its drain), in the row's `drain`:
-  - `sh_installed_clusters` and `sh_installed_bytes`: the probe clusters the frame installed, and their bytes. A cluster the frame admitted can still go uninstalled: it was no longer wanted, had to wait, or didn't fit. A cluster counts here in the frame it is given room; its data reaches the GPU a frame or more later, in the background, and it is lit only after that.
+  - `sh_placed_clusters` and `sh_placed_bytes`: the probe clusters the frame gave room, and their bytes. A cluster the frame admitted can still go unplaced: it was no longer wanted, had to wait, or didn't fit. A placed cluster's data is prepared in the background and reaches the GPU a frame or more later.
+  - `sh_installed_clusters` and `sh_installed_bytes`: the placed clusters whose data reached the GPU that frame, and their bytes, whichever frame placed them. A cluster is lit a frame or more after it is installed.
   - `sh_evicted_clusters`: probe clusters the frame removed, whether they had left the camera's reach or made room for one the camera needed.
   - `sh_released_words` and `sh_released_rows`: the probe entries and light rows those removals freed. Storage another installed cluster still uses stays, and isn't counted.
   - `sh_staged_bytes` and `sh_copy_commands`: the bytes of probe-lighting uploads the frame handed to the GPU, and their copy commands. A background thread prepares them, so they count in the frame they reach the GPU, not the frame that asked for them. The movers' lighting depth-tile updates go with the frame's other small uploads and are not counted.
@@ -174,15 +175,15 @@ It then holds one row per held or flown frame. Each row has:
     | `eviction_bookkeeping` | freeing a removed cluster's storage |
     | `eviction_packing` | writing that cleared storage into the upload; when the same drain also makes clusters visible, their entries are written here too |
     | `install_placement` | finding room for a cluster and recording where it went, removing clusters to make room included |
-    | `payload_pack` | reading a cluster's data and writing it into the upload |
-    | `stream_send` | handing an upload to the background thread that prepares it |
+    | `payload_pack` | preparing a cluster's moving-light table entries; the background thread reads and writes the rest of its data |
+    | `stream_send` | handing an upload, or a placed cluster's data, to the background thread that prepares it |
     | `staging_acquire` | 0: a background thread now takes the upload buffers |
     | `staging_copy` | 0: the background thread copies the upload |
     | `copy_recording` | 0: the background thread records the copy commands |
     | `encoder_finish` | 0: the background thread finishes the command buffers |
     | `submit` | handing the uploads the background thread has ready to the GPU, in order, with any other uploads waiting for the frame; when a probe-lighting pool must grow, also waiting for every upload still being prepared |
-    | `stream_land` | once uploads reach the GPU, recording what they finished: a cluster whose data arrived joins the lighting |
-    | `release` | freeing each cluster's data |
+    | `stream_land` | once uploads reach the GPU, recording what they finished: a cluster whose data arrived is installed, and one made visible becomes visible |
+    | `release` | freeing the data of each cluster the frame didn't place; a placed cluster's data is freed in the background |
     | `pool_growth` | growing a probe-lighting pool |
     | `mover_depth_tiles` | updating the movers' lighting depth tiles |
     | `other` | everything else in the drain |
@@ -212,10 +213,10 @@ python3 tools/playback_trace_reduce.py stages --record far-point.playback.json
 
 It prints:
 - the run's median, 99th-percentile and worst frame time
-- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies (a later frame of a spread rearrangement reads `slice` with its copies), whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied and cleared, and whether an install created an upload buffer. For the lightmap it also shows whether the pools were holding, whether a rearrangement was still being worked out, how many block changes waited for a hold to end, and the bytes of blocks that waited out a hold and installed outside the drain cap. For the probe lighting it shows the clusters installed with their bytes, the clusters removed with the entries and rows they freed, and the bytes and copy commands uploaded.
+- for each CPU stage the rows carry, `lightmap_drain`, `lightmap_residency` and `render_sh_drain` among them: the flown frame that spent longest in it, that time, the row holding the frame's own frame time, and what the frame's installs did. That means the bytes and items of lightmap and probe lighting installed, each pool's repack kind and copies (a later frame of a spread rearrangement reads `slice` with its copies), whether a compaction failed to find a copy order, whether a pool grew and how many layers it copied and cleared, and whether an install created an upload buffer. For the lightmap it also shows whether the pools were holding, whether a rearrangement was still being worked out, how many block changes waited for a hold to end, and the bytes of blocks that waited out a hold and installed outside the drain cap. For the probe lighting it shows the clusters placed and installed with their bytes, the clusters removed with the entries and rows they freed, and the bytes and copy commands uploaded.
 - for `render_sh_drain`'s slowest frame, and its slowest without window-close rows when that is another frame: the frame's time in each probe-lighting phase, and `unattributed`, the drain's time outside every phase.
 - the frames where the lightmap and probe-lighting drains took longest together: by CPU time, `lightmap_drain` plus `render_sh_drain`; and with `POSTRETRO_GPU_TIMING=1`, by the two drains' GPU time. A drain that didn't run on a frame adds nothing to its sum.
-- the probe-lighting phases over the run: each phase's median and worst over the drains that ran it, its time per MiB over the drains that installed, and which phase took the most time on drains that installed and on drains that only removed clusters.
+- the probe-lighting phases over the run: each phase's median and worst over the drains that ran it, its time per MiB over the drains that placed clusters, and which phase took the most time on drains that placed and on drains that only removed clusters. A report from before clusters were placed apart from installed reads its installs as placed.
 - the ten slowest frame times, each beside the frame that took it, with that frame's main CPU stages and the same install facts
 
 Every figure covers flown rows only. Hold, no-draw, change-marked and gap-marked rows are left out.

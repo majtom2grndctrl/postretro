@@ -32,18 +32,19 @@ impl PoolAdmission {
 }
 
 impl ShResidencyState {
-    /// Install `prepared`, making room if it is mandatory. A cluster stages at
+    /// Place `prepared`, making room if it is mandatory. A cluster stages at
     /// most twice: the shortfall is measured without staging, so the second
     /// attempt is known to fit. Optional work leaves `PoolShortfall` for the
-    /// caller, having evicted and grown nothing.
+    /// caller, having evicted and grown nothing. Each victim round's request
+    /// is sent here, ahead of the placement's own.
     pub(super) fn install_admitted(
         &mut self,
         mut gpu: Option<&mut InstallGpu<'_>>,
         prepared: &PreparedShCluster,
         admission: &mut PoolAdmission,
         outcome: &mut ShDrainOutcome,
-    ) -> Result<(), ShResidencyDrainError> {
-        match self.install(gpu.as_deref_mut(), prepared) {
+    ) -> Result<super::install::Placement, ShResidencyDrainError> {
+        match self.place_ready(gpu.as_deref_mut(), prepared) {
             Err(ShResidencyDrainError::PoolShortfall) => {}
             result => return result,
         }
@@ -67,7 +68,7 @@ impl ShResidencyState {
             self.meter.unpin(resume);
             grown?;
         }
-        match self.install(Some(gpu), prepared) {
+        match self.place_ready(Some(gpu), prepared) {
             Err(ShResidencyDrainError::PoolShortfall) => Err(ShResidencyDrainError::GpuCapacity {
                 reason: "streamed pools still lack room after admission",
             }),
@@ -139,7 +140,12 @@ impl ShResidencyState {
             let Some(victim) = admission.victims.next() else {
                 return Ok(false);
             };
-            if !self.installed.contains_key(&victim) {
+            // Only a landed install can leave; the controller names no other.
+            if !self
+                .installed
+                .get(&victim)
+                .is_some_and(|installed| installed.landed)
+            {
                 continue;
             }
             // A victim sharing everything it names frees nothing, yet it goes

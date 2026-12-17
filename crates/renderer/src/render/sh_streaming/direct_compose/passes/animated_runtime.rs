@@ -37,12 +37,10 @@ impl StreamingAnimatedPass {
         self.bind_group = replacement;
     }
 
-    pub(in crate::render::sh_streaming::direct_compose) fn upload_sparse_rows(
+    pub(in crate::render::sh_streaming::direct_compose) fn sparse_targets(
         &self,
-        uploads: &mut StagedUploads,
-        rows: &[DirectSparseRowUpload<'_>],
-    ) -> Result<(), ShResidencyDrainError> {
-        self.sparse.upload_rows(uploads, rows)
+    ) -> super::DirectSparseTargets {
+        self.sparse.stream_targets()
     }
 
     pub(in crate::render::sh_streaming::direct_compose) fn validate_sparse_rows(

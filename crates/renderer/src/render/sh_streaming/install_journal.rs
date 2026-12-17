@@ -1,10 +1,15 @@
-//! Undo journal for one in-flight cluster install.
+//! Undo journal for one in-flight cluster install, and the compose effects
+//! its landing applies.
+//! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Write stream)
 //!
-//! An install mutates the residency mirrors in place and records the exact
-//! inverse of each mutation. A failed install replays those inverses
-//! newest-first, so rollback costs time proportional to the work the install
-//! did, never to the map or to how much of it is resident. A successful
-//! install drops the journal.
+//! Placement mutates the storage mirrors in place (references, allocations,
+//! compose words) and records the exact inverse of each mutation. A failed
+//! placement replays those inverses newest-first, so rollback costs time
+//! proportional to the work the install did, never to the map or to how much
+//! of it is resident. What compose reads (row references, resident and dirty
+//! rows) placement only records: the install's landing applies it, so no
+//! compose plan names an install whose writes are still out, and a rollback
+//! never touches a mark a landing made.
 
 use super::allocator::{AllocationUndo, SparseInstallUndo};
 use super::*;
@@ -20,16 +25,6 @@ enum Undo {
         dense: u32,
         previous: u32,
     },
-    DirtyRow((u32, u32)),
-    RowInserted {
-        set: RowSet,
-        row: u32,
-    },
-    RowRef {
-        table: RowRefTable,
-        row: u32,
-        count: u32,
-    },
     SparseRow {
         section_id: u32,
         undo: SparseInstallUndo,
@@ -39,22 +34,23 @@ enum Undo {
 #[derive(Debug, Default)]
 pub(super) struct InstallJournal {
     undo: Vec<Undo>,
-    /// Every dirty mark the install made, new or not: its landing marks
-    /// them again (`land_install`).
-    dirty: Vec<(RowSet, u32)>,
-    dirty_keys: Vec<(u32, u32)>,
+    effects: ComposeEffects,
 }
 
-/// An install's dirty marks: row-set rows, and `(section, row)` keys.
-pub(super) type DirtyMarks = (Vec<(RowSet, u32)>, Vec<(u32, u32)>);
+/// What an install changes for compose, applied at its landing
+/// (`land_install`): rows it references by table, rows it marks dirty, and
+/// `(section, row)` keys it marks dirty. Counted in rows, never bytes.
+#[derive(Debug, Default)]
+pub(super) struct ComposeEffects {
+    pub(super) row_refs: Vec<(RowRefTable, u32, u32)>,
+    pub(super) dirty: Vec<(RowSet, u32)>,
+    pub(super) dirty_keys: Vec<(u32, u32)>,
+}
 
 impl InstallJournal {
-    /// The install's dirty marks, for its landing.
-    pub(super) fn take_dirty_marks(&mut self) -> DirtyMarks {
-        (
-            std::mem::take(&mut self.dirty),
-            std::mem::take(&mut self.dirty_keys),
-        )
+    /// The install's compose effects, for its landing.
+    pub(super) fn take_compose_effects(&mut self) -> ComposeEffects {
+        std::mem::take(&mut self.effects)
     }
 }
 
@@ -118,37 +114,28 @@ impl ShResidencyState {
         Ok(())
     }
 
+    /// Mark `(section_id, row)` dirty at the install's landing.
     pub(super) fn journal_dirty_row(
         &mut self,
         journal: &mut InstallJournal,
         section_id: u32,
         row: u32,
     ) {
-        journal.dirty_keys.push((section_id, row));
-        if self.dirty_rows.insert((section_id, row)) {
-            journal.undo.push(Undo::DirtyRow((section_id, row)));
-        }
+        journal.effects.dirty_keys.push((section_id, row));
     }
 
+    /// Mark `row` dirty in `set` at the install's landing.
     pub(super) fn journal_insert_row(
         &mut self,
         journal: &mut InstallJournal,
         set: RowSet,
         row: u32,
     ) {
-        if matches!(
-            set,
-            RowSet::IndirectDirty | RowSet::DirectPromotionDirty | RowSet::DirectAnimatedDirty
-        ) {
-            journal.dirty.push((set, row));
-        }
-        if self.row_set_insert(set, row) {
-            journal.undo.push(Undo::RowInserted { set, row });
-        }
+        journal.effects.dirty.push((set, row));
     }
 
-    /// Count `count` more contributors to `row` and keep the resident unions
-    /// that table feeds in step, without rebuilding them.
+    /// Count `count` more contributors to `row` in `table` at the install's
+    /// landing, with the resident unions that table feeds.
     pub(super) fn journal_add_row_refs(
         &mut self,
         journal: &mut InstallJournal,
@@ -156,16 +143,32 @@ impl ShResidencyState {
         row: u32,
         count: u32,
     ) -> Result<(), ShResidencyDrainError> {
-        let refs = self.row_ref_table_mut(table);
-        let joins = !refs.contains_key(&row);
-        increment_row_ref(refs, row, count)?;
-        journal.undo.push(Undo::RowRef { table, row, count });
-        if joins {
-            self.compose_membership_touched.push(row);
+        journal.effects.row_refs.push((table, row, count));
+        Ok(())
+    }
+
+    /// Apply a landed install's compose effects: its row references join
+    /// their tables and resident unions, without rebuilding them, and its
+    /// dirty marks are set.
+    pub(super) fn apply_compose_effects(
+        &mut self,
+        effects: ComposeEffects,
+    ) -> Result<(), ShResidencyDrainError> {
+        for (table, row, count) in effects.row_refs {
+            let refs = self.row_ref_table_mut(table);
+            let joins = !refs.contains_key(&row);
+            increment_row_ref(refs, row, count)?;
+            if joins {
+                self.compose_membership_touched.push(row);
+            }
+            for &set in table.resident_sets() {
+                self.row_set_insert(set, row);
+            }
         }
-        for &set in table.resident_sets() {
-            self.journal_insert_row(journal, set, row);
+        for (set, row) in effects.dirty {
+            self.row_set_insert(set, row);
         }
+        self.dirty_rows.extend(effects.dirty_keys);
         Ok(())
     }
 
@@ -213,20 +216,6 @@ impl ShResidencyState {
                 }
                 Undo::ComposeWord { dense, previous } => {
                     self.compose_words[dense as usize] = previous;
-                }
-                Undo::DirtyRow(key) => {
-                    self.dirty_rows.remove(&key);
-                }
-                Undo::RowInserted { set, row } => {
-                    self.row_set_remove(set, row);
-                }
-                Undo::RowRef { table, row, count } => {
-                    let refs = self.row_ref_table_mut(table);
-                    decrement_row_ref(refs, row, count)
-                        .expect("an install journal only releases row refs it added");
-                    if !refs.contains_key(&row) {
-                        self.compose_membership_touched.push(row);
-                    }
                 }
                 Undo::SparseRow { section_id, undo } => self
                     .sparse_pools

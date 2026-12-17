@@ -158,7 +158,14 @@ impl ShDrainBatch {
 /// the controller can keep their permit and ready-byte accounting exactly once.
 #[derive(Debug, Default)]
 pub struct ShDrainOutcome {
-    pub accepted: Vec<u32>,
+    /// Ready clusters placed this drain: every check passed, their writes
+    /// sent to the renderer's stream. Each keeps its permit and ready-byte
+    /// charge until it is named in `installed`; none is offered again.
+    pub placed: Vec<u32>,
+    /// Placed clusters, this drain's or earlier ones', whose writes landed
+    /// this drain: installed now. Their permit and ready charge go back. A
+    /// cluster may have left the targets since its placement.
+    pub installed: Vec<u32>,
     pub dropped: Vec<u32>,
     /// Device-limit refusals release their payload and fail only this cluster.
     /// Disjoint from the other lists; no permit is retained.

@@ -32,7 +32,11 @@ impl ClusterResidencyState {
     const fn holds_payload(self) -> bool {
         matches!(
             self,
-            Self::Queued | Self::Ready | Self::InstalledUncomposed | Self::Sampleable
+            Self::Queued
+                | Self::Ready
+                | Self::Placed
+                | Self::InstalledUncomposed
+                | Self::Sampleable
         )
     }
 }

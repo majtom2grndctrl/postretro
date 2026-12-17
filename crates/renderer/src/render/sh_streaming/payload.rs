@@ -1,12 +1,18 @@
 //! Parsed sparse cluster payloads and renderer-local upload plans.
+//! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Write stream)
 //!
-//! These types are intentionally CPU-only. They borrow no wgpu state and
-//! exist only until their drain has written its validated row data.
+//! These types are intentionally CPU-only. They borrow no wgpu state. An
+//! install's placement reads row headers alone ([`parse_sparse_row_headers`]):
+//! every count and offset its checks need, counted in rows and entries. The
+//! stream thread parses the bodies ([`parse_sparse_rows`]) when it builds the
+//! install's batch.
 
 use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_SPARSE_ROW_RECORD_SIZE;
 
 use super::*;
 
+/// One sparse row of a chunk. From [`parse_sparse_row_headers`], `lights` and
+/// `tile_f16` are empty and the counts alone describe them.
 #[derive(Debug, Clone)]
 pub(super) struct ParsedSparseRow {
     pub(super) row: u32,
@@ -17,9 +23,9 @@ pub(super) struct ParsedSparseRow {
     pub(super) tile_f16: Vec<u16>,
 }
 
-/// A fully parsed sparse row this install writes first, with its
-/// renderer-local first-fit ranges. It owns only the transient decoded values needed for the
-/// immediate queue upload; no cluster payload is retained after installation.
+/// A sparse row this install writes first, with its renderer-local first-fit
+/// ranges. Placement holds its header only; the stream thread's build holds
+/// the parsed body.
 #[derive(Debug)]
 pub(super) struct SparseInstallPlan {
     pub(super) section_id: u32,
@@ -52,9 +58,10 @@ impl SparseInstallPlan {
             entry_end,
             tile_f16_start: self.tiles.start,
             entry_tile_f16_offsets: offsets,
-            // The queue packer reads these directly from the already-parsed
-            // ready chunk. Only absolute entry offsets are derived here; do
-            // not clone an entire id41/id45 row merely to validate it.
+            entry_count: self.payload.entry_count,
+            tile_f16_count: self.payload.tile_f16_count,
+            // Empty for a header: validation reads the counts. The build
+            // reads the parsed body; nothing clones a row to validate it.
             lights: &self.payload.lights,
             tile_f16: &self.payload.tile_f16,
         })
@@ -78,9 +85,29 @@ fn f16_halves(bytes: &[u8]) -> Vec<u16> {
         .collect()
 }
 
+/// Every row of a sparse block with its light list and tiles: the stream
+/// thread's build, and the mover channel's borrowed terms.
 pub(super) fn parse_sparse_rows(
     cluster_id: u32,
     bytes: &[u8],
+) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError> {
+    parse_sparse_block(cluster_id, bytes, true)
+}
+
+/// Every row of a sparse block, headers only: row, counts and entry offsets,
+/// checked as [`parse_sparse_rows`] checks them, with no light list or tile
+/// copied. Work per row and entry, never per payload byte.
+pub(super) fn parse_sparse_row_headers(
+    cluster_id: u32,
+    bytes: &[u8],
+) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError> {
+    parse_sparse_block(cluster_id, bytes, false)
+}
+
+fn parse_sparse_block(
+    cluster_id: u32,
+    bytes: &[u8],
+    bodies: bool,
 ) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError> {
     let row_count = u32_at(bytes, 0).ok_or(malformed(cluster_id, "sparse header is truncated"))?;
     let entry_count =
@@ -130,7 +157,7 @@ pub(super) fn parse_sparse_rows(
             row,
             entry_count: count,
             tile_f16_count: 0,
-            lights: Vec::with_capacity(count as usize),
+            lights: Vec::with_capacity(if bodies { count as usize } else { 0 }),
             entry_tile_f16_offsets: Vec::with_capacity(count as usize),
             tile_f16: Vec::new(),
         });
@@ -177,7 +204,9 @@ pub(super) fn parse_sparse_rows(
             .tile_f16_count
             .checked_add(tile_count)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        row.lights.push(light);
+        if bodies {
+            row.lights.push(light);
+        }
         row.entry_tile_f16_offsets.push(local_tile_offset);
     }
     if expected_tile != tile_f16_count {
@@ -185,6 +214,11 @@ pub(super) fn parse_sparse_rows(
             cluster_id,
             "sparse tile count disagrees with entries",
         ));
+    }
+    if !bodies {
+        // The block's length was checked whole above: every row's tiles are
+        // there for the build to copy.
+        return Ok(rows);
     }
     let tile_payload = bytes
         .get(entries_bytes..)
@@ -202,11 +236,12 @@ pub(super) fn parse_sparse_rows(
             .ok()
             .and_then(|value| value.checked_mul(2))
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        row.tile_f16 = f16_halves(
-            tile_payload
-                .get(start..end)
-                .ok_or(malformed(cluster_id, "sparse tile payload is truncated"))?,
-        );
+        let body = tile_payload
+            .get(start..end)
+            .ok_or(malformed(cluster_id, "sparse tile payload is truncated"))?;
+        #[cfg(test)]
+        crate::render::uploads::work_counters::read(body.len() as u64);
+        row.tile_f16 = f16_halves(body);
         row_tile_start = row_tile_end;
     }
 
@@ -272,5 +307,15 @@ mod tests {
         assert_eq!(empty_row[0].entry_tile_f16_offsets, [0]);
         assert!(sparse_offsets_fit_allocation(&[0], 0, 0));
         assert!(!sparse_offsets_fit_allocation(&[], 0, 1));
+
+        // Headers carry the same counts and offsets, and no body.
+        let headers = parse_sparse_row_headers(0, &block).unwrap();
+        assert_eq!(headers[0].row, rows[0].row);
+        assert_eq!(headers[0].entry_count, 2);
+        assert_eq!(headers[0].tile_f16_count, 108);
+        assert_eq!(headers[0].entry_tile_f16_offsets, [0, 108]);
+        assert!(headers[0].lights.is_empty() && headers[0].tile_f16.is_empty());
+        // A header parse refuses what a full parse refuses.
+        assert!(parse_sparse_row_headers(0, &block[..block.len() - 2]).is_err());
     }
 }

@@ -117,7 +117,7 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
             batch,
         )
         .expect("the frame drains");
-    let sh_installed = result.outcome.accepted.len();
+    let sh_installed = result.outcome.installed.len();
     let composed = result.compose_submitted;
     session
         .apply_sh_streaming_outcome(result.outcome, renderer)

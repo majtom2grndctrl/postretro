@@ -225,7 +225,7 @@ fn sh_growth_production_small_bound_load_holds_every_cluster() {
                 },
             )
             .unwrap();
-        assert_eq!(outcome.accepted, [cluster]);
+        assert_eq!(outcome.placed, [cluster]);
         assert!(outcome.refused.is_empty());
         let shape = f.state.gpu.as_ref().unwrap().shape;
         assert_eq!(
@@ -303,7 +303,7 @@ fn sh_growth_dense_clamps_and_limit_precedes_retirement() {
         // A one-tile writer arrives at the retained allocation high-water.
         f.state.dense_slots.capacity = layers;
         let outcome = f.drain_many(&device, &queue, &[0]).unwrap();
-        assert_eq!(outcome.accepted, [0]);
+        assert_eq!(outcome.placed, [0]);
         assert!(outcome.refused.is_empty());
         let pools = f.state.gpu.as_ref().unwrap();
         assert_eq!(pools.shape.layers, expected);
@@ -357,8 +357,11 @@ fn sh_growth_dense_clamps_and_limit_precedes_retirement() {
         },
     );
     f.state.dense_slots.capacity = 256;
+    let sent = f.state.installs_sent();
     let outcome = f.drain_many(&device, &queue, &[0]).unwrap();
     assert_eq!(outcome.refused, [0]);
+    // AC 8 (P80): the device limit refuses before placement completes.
+    assert_eq!(f.state.installs_sent(), sent, "nothing reaches the stream");
     assert_eq!(f.state.gpu.as_ref().unwrap().shape.layers, 200);
     assert_eq!(f.state.dense_slots.capacity, 256);
     assert!(f.state.installed.is_empty());
@@ -441,7 +444,7 @@ fn sh_growth_sparse_clamps_every_family_and_preflights_the_whole_transaction() {
             pool.entries.capacity = entry_seed;
             pool.tiles.capacity = tile_seed;
             let outcome = f.drain_many(&device, &queue, &[0]).unwrap();
-            assert_eq!(outcome.accepted, [0]);
+            assert_eq!(outcome.placed, [0]);
             assert!(outcome.refused.is_empty());
             assert_eq!(
                 f.state.gpu.as_ref().unwrap().sparse_entry_capacity(section),
@@ -613,7 +616,7 @@ fn sh_growth_refusal_rolls_back_addresses_in_both_drain_orders() {
             },
         );
         let outcome = f.drain_many(&device, &queue, &order).unwrap();
-        assert_eq!(outcome.accepted, [0]);
+        assert_eq!(outcome.placed, [0]);
         assert_eq!(outcome.refused, [1]);
         assert!(
             outcome.deferred.is_empty() && outcome.evicted.is_empty() && outcome.dropped.is_empty()
@@ -686,7 +689,7 @@ fn sh_growth_keeps_dense_commit_when_sparse_refuses_and_classifies_later_cluster
     let before_sparse = f.state.sparse_pools[&27].clone();
     let outcome = f.drain_many(&device, &queue, &[1]).unwrap();
     assert_eq!(outcome.refused, [1]);
-    assert!(outcome.accepted.is_empty() && outcome.evicted.is_empty());
+    assert!(outcome.placed.is_empty() && outcome.evicted.is_empty());
     assert_eq!(f.state.gpu.as_ref().unwrap().shape.layers, 2);
     let retirement = hold_dense_retirement(&mut f);
     // Behind that generation, a later cluster within the limit waits and one
@@ -701,7 +704,7 @@ fn sh_growth_keeps_dense_commit_when_sparse_refuses_and_classifies_later_cluster
             .collect::<Vec<_>>(),
         [2]
     );
-    assert!(outcome.accepted.is_empty() && outcome.evicted.is_empty());
+    assert!(outcome.placed.is_empty() && outcome.evicted.is_empty());
     assert_eq!(f.state.gpu.as_ref().unwrap().shape.layers, 2);
     assert!(f.state.gpu.as_ref().unwrap().retiring_dense.is_some());
     assert_eq!(f.state.dense_slots, before_dense);
@@ -802,7 +805,7 @@ fn sh_growth_contract_and_metadata_errors_remain_fatal() {
             reason: "streamed install requires device handles while GPU pools exist",
         })
     ));
-    assert!(outcome.refused.is_empty() && outcome.accepted.is_empty());
+    assert!(outcome.refused.is_empty() && outcome.placed.is_empty());
 
     // Regression: a broken replacement's backing must escape the refusal
     // classifier. Grow real buffers first, then undersize the installed

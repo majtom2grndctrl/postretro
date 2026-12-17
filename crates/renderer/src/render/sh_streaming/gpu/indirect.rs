@@ -385,3 +385,6 @@ impl StreamingIndirectCompose {
 }
 
 mod runtime;
+pub(in crate::render::sh_streaming) use runtime::{
+    IndirectSparseTargets, write_indirect_sparse_rows,
+};

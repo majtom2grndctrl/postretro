@@ -8,7 +8,12 @@
 //! holds once a request lands is what the mirrors held when it was asked.
 //! Nothing here names a GPU type (grep gate in `stream_tests.rs`).
 
+use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
+
 use super::ShResidencyDrainError;
+use super::patches::SlotRun;
+use super::payload::SparseInstallPlan;
+use crate::render::mover_channel::ChannelCellWrites;
 
 /// Mover-channel table a cell release writes, by its index in the channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -114,6 +119,25 @@ impl WordRequest {
         self.moments.extend(moments);
         self.mover_releases.extend(mover_releases);
     }
+}
+
+/// One placed install's writes, captured in the drain that placed it: its
+/// payload, which moves here at the send and is dropped on the stream thread
+/// once built, and everything placement decided about where it goes. The
+/// stream thread parses the payload's sparse bodies, packs its tiles and
+/// stages it all; nothing here can refuse it any more.
+#[derive(Debug)]
+pub(super) struct InstallRequest {
+    pub(super) chunk: DecodedClusterShPayload,
+    /// The live slots each node it writes first lands on.
+    pub(super) local_slots: Vec<SlotRun>,
+    /// The sparse rows it writes first: row headers and placed ranges.
+    pub(super) sparse: Vec<SparseInstallPlan>,
+    /// The compose words it publishes, bridged words included, as the mirror
+    /// held them at placement.
+    pub(super) compose: WordSpans,
+    /// Its pooled mover-channel cells' words and bases, built at placement.
+    pub(super) mover_cells: ChannelCellWrites,
 }
 
 /// Merge `runs` (any order, overlaps allowed) where at most `max_gap` words

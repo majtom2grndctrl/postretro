@@ -2,8 +2,8 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
 use super::*;
+use crate::render::sh_streaming::ParsedSparseRow;
 use crate::render::sh_streaming::direct_compose::DirectSparseRowUpload;
-use crate::render::sh_streaming::{ParsedSparseRow, SparseInstallPlan};
 
 impl StreamingGpuPools {
     pub(in crate::render::sh_streaming) fn sparse_entry_capacity(&self, section_id: u32) -> u32 {
@@ -30,12 +30,11 @@ impl StreamingGpuPools {
         }
     }
 
-    pub(in crate::render::sh_streaming) fn upload_indirect_sparse_rows(
-        &mut self,
-        uploads: &mut StagedUploads,
-        rows: &[&SparseInstallPlan],
-    ) -> Result<(), ShResidencyDrainError> {
-        self.indirect_compose.upload_sparse_rows(uploads, rows)
+    /// The id-27 family's row targets, for an install's stream-thread build.
+    pub(in crate::render::sh_streaming) fn indirect_sparse_targets(
+        &self,
+    ) -> Result<super::super::indirect::IndirectSparseTargets, ShResidencyDrainError> {
+        self.indirect_compose.sparse_targets()
     }
 
     pub(in crate::render::sh_streaming) fn validate_indirect_sparse_row_for_capacity(
@@ -53,18 +52,15 @@ impl StreamingGpuPools {
         )
     }
 
-    pub(in crate::render::sh_streaming) fn upload_direct_sparse_rows(
-        &mut self,
-        uploads: &mut StagedUploads,
+    /// A direct family's row targets, for an install's stream-thread build;
+    /// `None` when the level composes no such family.
+    pub(in crate::render::sh_streaming) fn direct_sparse_targets(
+        &self,
         section_id: u32,
-        rows: &[DirectSparseRowUpload<'_>],
-    ) -> Result<(), ShResidencyDrainError> {
+    ) -> Option<crate::render::sh_streaming::direct_compose::DirectSparseTargets> {
         self.direct_compose
             .as_ref()
-            .ok_or(ShResidencyDrainError::GpuCapacity {
-                reason: "streamed direct sparse upload requested without a direct compose pool",
-            })?
-            .upload_sparse_rows(uploads, section_id, rows)
+            .and_then(|direct| direct.sparse_targets(section_id))
     }
 
     pub(in crate::render::sh_streaming) fn validate_direct_sparse_rows_for_capacity(

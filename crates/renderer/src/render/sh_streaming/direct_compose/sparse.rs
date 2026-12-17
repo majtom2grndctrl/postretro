@@ -23,9 +23,100 @@ pub(in super::super) struct DirectSparseRowUpload<'a> {
     pub(in super::super) entry_end: u32,
     /// Row starts are word-aligned; entries may still have odd f16 offsets.
     pub(in super::super) tile_f16_start: u32,
+    /// The row header's counts: what placement's checks read. A header row
+    /// carries no `lights` or `tile_f16`; the build's parsed row does.
+    pub(in super::super) entry_count: u32,
+    pub(in super::super) tile_f16_count: u32,
     pub(in super::super) lights: &'a [u32],
     pub(in super::super) entry_tile_f16_offsets: Vec<u32>,
     pub(in super::super) tile_f16: &'a [u16],
+}
+
+/// The buffers a direct family's row writes target, taken when an install is
+/// sent: the stream thread stages its rows into them.
+#[derive(Clone)]
+pub(in super::super) struct DirectSparseTargets {
+    row_pairs: GpuBuffer,
+    lights: GpuBuffer,
+    tile_words: GpuBuffer,
+    compaction_metadata: GpuBuffer,
+    compaction_entry_offset_words: u32,
+}
+
+/// Stage `rows`, each checked at its install's placement, into `targets`:
+/// per record its tiles, lights and entry offsets, then every row pair among
+/// the batch's naming writes, after the data it names. Runs on the stream
+/// thread; a parsed body that disagrees with its header fails the build.
+pub(in super::super) fn write_direct_sparse_rows(
+    uploads: &mut StagedUploads,
+    targets: &DirectSparseTargets,
+    rows: &[DirectSparseRowUpload<'_>],
+) -> Result<(), ShResidencyDrainError> {
+    let mut lights = Vec::new();
+    let mut offsets = Vec::new();
+    let mut pairs = Vec::new();
+    for row in rows {
+        if row.lights.len() != row.entry_count as usize
+            || row.tile_f16.len() != row.tile_f16_count as usize
+        {
+            return Err(ShResidencyDrainError::MalformedChunk {
+                cluster_id: 0,
+                reason: "streamed direct sparse body disagrees with its header",
+            });
+        }
+        if row.entry_count == 0 {
+            continue;
+        }
+        // A record holds whole rows: tiles, lights and entry offsets.
+        let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4
+            + (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
+        if would_close_record(uploads, row_bytes, 3) {
+            stage_direct_row_metadata(uploads, targets, &mut lights, &mut offsets)?;
+        }
+        // Tile payloads stage straight into the batch, ahead of every
+        // entry table and CSR pair below.
+        uploads.write_buffer_f16(
+            &targets.tile_words,
+            u64::from(row.tile_f16_start / 2) * 4,
+            row.tile_f16,
+        )?;
+        lights.push(BufferWrite {
+            offset: u64::from(row.entry_start) * 4,
+            bytes: u32_bytes(row.lights),
+        });
+        let compaction_byte_offset = targets
+            .compaction_entry_offset_words
+            .checked_add(row.entry_start)
+            .and_then(|offset| offset.checked_mul(4))
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        offsets.push(BufferWrite {
+            offset: u64::from(compaction_byte_offset),
+            bytes: u32_bytes(&row.entry_tile_f16_offsets),
+        });
+        pairs.push(BufferWrite {
+            offset: u64::from(row.row) * 8,
+            bytes: u32_bytes(&[row.entry_start, row.entry_end]),
+        });
+    }
+    stage_direct_row_metadata(uploads, targets, &mut lights, &mut offsets)?;
+    let pairs = coalesce_buffer_writes(pairs)?;
+    // The pairs name the rows: they land last, after the entry/tile data.
+    stage_buffer_writes(uploads.naming(), &targets.row_pairs, &pairs)
+}
+
+/// Stage the open record's rows' lights and entry offsets and close it.
+fn stage_direct_row_metadata(
+    uploads: &mut StagedUploads,
+    targets: &DirectSparseTargets,
+    lights: &mut Vec<BufferWrite>,
+    offsets: &mut Vec<BufferWrite>,
+) -> Result<(), ShResidencyDrainError> {
+    let staged_lights = coalesce_buffer_writes(std::mem::take(lights))?;
+    let staged_offsets = coalesce_buffer_writes(std::mem::take(offsets))?;
+    stage_buffer_writes(uploads, &targets.lights, &staged_lights)?;
+    stage_buffer_writes(uploads, &targets.compaction_metadata, &staged_offsets)?;
+    uploads.end_record();
+    Ok(())
 }
 
 pub(super) struct StreamingSparseBuffers {
@@ -91,71 +182,15 @@ impl StreamingSparseBuffers {
         &self.compaction_metadata
     }
 
-    /// Validate the complete batch before queuing any writes. A later invalid
-    /// row must not leave an earlier CSR pair reachable.
-    pub(super) fn upload_rows(
-        &self,
-        uploads: &mut StagedUploads,
-        rows: &[DirectSparseRowUpload<'_>],
-    ) -> Result<(), ShResidencyDrainError> {
-        self.validate_rows(rows, (self.entry_capacity, self.tile_f16_capacity))?;
-        let mut lights = Vec::new();
-        let mut offsets = Vec::new();
-        let mut pairs = Vec::new();
-        for row in rows {
-            if row.lights.is_empty() {
-                continue;
-            }
-            // A record holds whole rows: tiles, lights and entry offsets.
-            let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4
-                + (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
-            if would_close_record(uploads, row_bytes, 3) {
-                self.stage_row_metadata(uploads, &mut lights, &mut offsets)?;
-            }
-            // Tile payloads stage straight into the batch, ahead of every
-            // entry table and CSR pair below.
-            uploads.write_buffer_f16(
-                &self.tile_words,
-                u64::from(row.tile_f16_start / 2) * 4,
-                row.tile_f16,
-            )?;
-            lights.push(BufferWrite {
-                offset: u64::from(row.entry_start) * 4,
-                bytes: u32_bytes(row.lights),
-            });
-            let compaction_byte_offset = self
-                .compaction_entry_offset_words
-                .checked_add(row.entry_start)
-                .and_then(|offset| offset.checked_mul(4))
-                .ok_or(ShResidencyDrainError::SlotOverflow)?;
-            offsets.push(BufferWrite {
-                offset: u64::from(compaction_byte_offset),
-                bytes: u32_bytes(&row.entry_tile_f16_offsets),
-            });
-            pairs.push(BufferWrite {
-                offset: u64::from(row.row) * 8,
-                bytes: u32_bytes(&[row.entry_start, row.entry_end]),
-            });
+    /// The buffers this family's row writes target.
+    pub(super) fn stream_targets(&self) -> DirectSparseTargets {
+        DirectSparseTargets {
+            row_pairs: self.row_pairs.clone(),
+            lights: self.lights.clone(),
+            tile_words: self.tile_words.clone(),
+            compaction_metadata: self.compaction_metadata.clone(),
+            compaction_entry_offset_words: self.compaction_entry_offset_words,
         }
-        self.stage_row_metadata(uploads, &mut lights, &mut offsets)?;
-        let pairs = coalesce_buffer_writes(pairs)?;
-        // The pairs name the rows: they land last, after the entry/tile data.
-        stage_buffer_writes(uploads.naming(), &self.row_pairs, &pairs)
-    }
-
-    /// Stage the open record's rows' lights and entry offsets and close it.
-    fn stage_row_metadata(
-        &self,
-        uploads: &mut StagedUploads,
-        lights: &mut Vec<BufferWrite>,
-        offsets: &mut Vec<BufferWrite>,
-    ) -> Result<(), ShResidencyDrainError> {
-        let staged_lights = coalesce_buffer_writes(std::mem::take(lights))?;
-        let staged_offsets = coalesce_buffer_writes(std::mem::take(offsets))?;
-        stage_buffer_writes(uploads, &self.lights, &staged_lights)?;
-        stage_buffer_writes(uploads, &self.compaction_metadata, &staged_offsets)?;
-        uploads.end_record();
-        Ok(())
     }
 
     pub(super) fn validate_rows(
@@ -279,7 +314,7 @@ impl StreamingSparseBuffers {
         }
         // A zero-entry row has no delta; its missing pair stays zero but
         // the caller still includes its row in base copy-through dispatches.
-        if row.lights.is_empty() {
+        if row.entry_count == 0 {
             if !is_zero_entry_row(row) {
                 return Err(ShResidencyDrainError::MalformedChunk {
                     cluster_id: 0,
@@ -288,12 +323,10 @@ impl StreamingSparseBuffers {
             }
             return Ok(());
         }
-        let light_count =
-            u32::try_from(row.lights.len()).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
         if row.entry_start == 0
             || row.entry_end <= row.entry_start
-            || row.entry_end - row.entry_start != light_count
-            || row.lights.len() != row.entry_tile_f16_offsets.len()
+            || row.entry_end - row.entry_start != row.entry_count
+            || row.entry_count as usize != row.entry_tile_f16_offsets.len()
         {
             return Err(ShResidencyDrainError::MalformedChunk {
                 cluster_id: 0,
@@ -310,10 +343,7 @@ impl StreamingSparseBuffers {
         }
         let tile_end = row
             .tile_f16_start
-            .checked_add(
-                u32::try_from(row.tile_f16.len())
-                    .map_err(|_| ShResidencyDrainError::SlotOverflow)?,
-            )
+            .checked_add(row.tile_f16_count)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
         if row.entry_end > capacity.0 || tile_end > capacity.1 {
             return Err(ShResidencyDrainError::GpuCapacity {
@@ -323,7 +353,7 @@ impl StreamingSparseBuffers {
         if !sparse_offsets_fit_allocation(
             &row.entry_tile_f16_offsets,
             row.tile_f16_start,
-            u32::try_from(row.tile_f16.len()).map_err(|_| ShResidencyDrainError::SlotOverflow)?,
+            row.tile_f16_count,
         ) {
             return Err(ShResidencyDrainError::MalformedChunk {
                 cluster_id: 0,
@@ -338,7 +368,7 @@ fn is_zero_entry_row(row: &DirectSparseRowUpload<'_>) -> bool {
     row.entry_start == 0
         && row.entry_end == 0
         && row.entry_tile_f16_offsets.is_empty()
-        && row.tile_f16.is_empty()
+        && row.tile_f16_count == 0
 }
 
 fn is_word_aligned_tile_row(row: &DirectSparseRowUpload<'_>) -> bool {
@@ -592,6 +622,8 @@ mod tests {
             entry_start: 1,
             entry_end: 2,
             tile_f16_start: 8,
+            entry_count: 1,
+            tile_f16_count: 4,
             lights: &lights,
             entry_tile_f16_offsets: vec![9],
             tile_f16: &tile_f16,
@@ -612,6 +644,8 @@ mod tests {
             entry_start: 0,
             entry_end: 0,
             tile_f16_start: 0,
+            entry_count: 0,
+            tile_f16_count: 0,
             lights: &lights,
             entry_tile_f16_offsets: vec![],
             tile_f16: &tile_f16,

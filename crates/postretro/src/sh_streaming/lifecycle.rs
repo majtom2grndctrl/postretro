@@ -200,7 +200,10 @@ impl ShResidencyController {
                 byte_charge,
             },
         );
-        self.states[cluster_id as usize].state = ClusterResidencyState::Ready;
+        let state = &mut self.states[cluster_id as usize];
+        state.state = ClusterResidencyState::Ready;
+        // Held back by the in-hand cap only once an offer leaves it out.
+        state.cap_held = false;
         Ok(ShDrainAdmission::Ready)
     }
 
@@ -222,7 +225,7 @@ impl ShResidencyController {
         }
         let expected: BTreeSet<_> = self.in_drain.keys().copied().collect();
         let returned: BTreeSet<_> = outcome
-            .accepted
+            .placed
             .iter()
             .chain(&outcome.dropped)
             .chain(&outcome.refused)
@@ -242,12 +245,12 @@ impl ShResidencyController {
             ));
         }
         if outcome
-            .accepted
+            .placed
             .iter()
             .any(|cluster_id| !self.targets.contains(cluster_id))
         {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "renderer accepted a cluster that is no longer targeted".into(),
+                "renderer placed a cluster that is no longer targeted".into(),
             ));
         }
         for prepared in &outcome.deferred {
@@ -282,19 +285,10 @@ impl ShResidencyController {
         self.in_drain_evictions.clear();
         self.in_drain_victims.clear();
 
-        for cluster_id in outcome.accepted {
-            let byte_charge = self
-                .in_drain
-                .remove(&cluster_id)
-                .expect("outcome ids were checked");
-            self.release_ready_charge(byte_charge)
-                .expect("preflight validated accepted ready bytes");
-            self.release_permit()
-                .expect("preflight validated accepted permit");
-            self.states[cluster_id as usize].state = ClusterResidencyState::InstalledUncomposed;
-            Self::increment_counter(&mut self.counters.installs, "stream installs")
-                .expect("preflight validated install counter");
-        }
+        // Placed first: one placed and landed in the same drain is placed,
+        // then installed.
+        self.apply_placed(&outcome.placed);
+        self.apply_installed(&outcome.installed);
         for cluster_id in outcome.dropped {
             let byte_charge = self
                 .in_drain
@@ -390,18 +384,10 @@ impl ShResidencyController {
             }
             Self::increment_counter(&mut counters.evictions, "stream evictions")?;
         }
-        for &cluster_id in &outcome.accepted {
+        for &cluster_id in &outcome.placed {
             self.preflight_drained_ready_state(cluster_id)?;
-            let byte_charge = self.in_drain[&cluster_id];
-            cpu.ready.remove(byte_charge, "ready bytes")?;
-            permits =
-                permits
-                    .checked_sub(1)
-                    .ok_or(ShResidencyControllerError::AccountingUnderflow(
-                        "stream permits",
-                    ))?;
-            Self::increment_counter(&mut counters.installs, "stream installs")?;
         }
+        self.preflight_installed(outcome, &mut cpu, &mut permits, &mut counters)?;
         for &cluster_id in outcome
             .dropped
             .iter()

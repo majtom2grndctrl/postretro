@@ -21,7 +21,7 @@ mod playback_ring;
 #[cfg(feature = "dev-tools")]
 mod playback_timing;
 pub(crate) mod staged_uploads;
-mod staging_pool;
+pub(crate) mod staging_pool;
 pub(crate) mod stream_landing;
 #[cfg(test)]
 pub(crate) mod work_counters;

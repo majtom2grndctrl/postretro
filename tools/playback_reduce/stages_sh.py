@@ -6,7 +6,8 @@ from .common import is_int, nearest_rank
 
 # The SH drain's counted facts, `drain.sh_<name>` on a row.
 SH_FACTS = ("evicted_clusters", "released_words", "released_rows", "staged_bytes",
-            "copy_commands", "installed_clusters", "installed_bytes")
+            "copy_commands", "placed_clusters", "placed_bytes", "installed_clusters",
+            "installed_bytes")
 MIB = 1 << 20
 
 
@@ -122,20 +123,30 @@ def dominant(drains, labels):
             "share": None if whole == 0 else totals[phase] / whole}
 
 
+def placed(drain, unit):
+    """A drain's placed clusters or bytes. A record from before placing and
+    installing were apart has no placed fields; its installs were placed in
+    the same drain."""
+    value = drain.get(f"sh_placed_{unit}")
+    return drain.get(f"sh_installed_{unit}") if value is None else value
+
+
 def phase_summary(route):
     """Each SH phase's median and worst over the unmarked route drains that
-    ran it, its time per installed MiB over install drains, and the phase
-    that dominates install drains and eviction drains (evicted, installed
-    nothing). Unattributed is `render_sh_drain` less every phase."""
+    ran it, its time per placed MiB over install drains (those that placed:
+    placement and its payload work run there, the build on the stream
+    thread), and the phase that dominates install drains and eviction drains
+    (evicted, placed nothing). Unattributed is `render_sh_drain` less every
+    phase."""
     drains = [row for row in route
               if isinstance((row.get("drain") or {}).get("sh_phases_ns"), dict)]
     if not drains:
         return None
     labels = phase_labels(drains)
-    installs = [row for row in drains if (row["drain"].get("sh_installed_bytes") or 0) > 0]
+    installs = [row for row in drains if (placed(row["drain"], "bytes") or 0) > 0]
     evictions = [row for row in drains if (row["drain"].get("sh_evicted_clusters") or 0) > 0
-                 and not (row["drain"].get("sh_installed_clusters") or 0)]
-    installed_mib = sum(row["drain"]["sh_installed_bytes"] for row in installs) / MIB
+                 and not (placed(row["drain"], "clusters") or 0)]
+    placed_mib = sum(placed(row["drain"], "bytes") for row in installs) / MIB
     phases = []
     for label in labels:
         values = [row["drain"]["sh_phases_ns"].get(label) for row in drains]
@@ -144,14 +155,14 @@ def phase_summary(route):
         phases.append({
             "phase": label, "ran": len(ran),
             "median_ns": nearest_rank(ran, 50), "max_ns": max(ran) if ran else None,
-            "ns_per_installed_mib": on_installs / installed_mib if installed_mib else None,
+            "ns_per_placed_mib": on_installs / placed_mib if placed_mib else None,
         })
     rest = [sh_facts(row)["unattributed_ns"] for row in drains]
     rest = [value for value in rest if value is not None]
     return {
         "drains": len(drains),
         "install_drains": len(installs),
-        "installed_mib": installed_mib,
+        "placed_mib": placed_mib,
         "phases": phases,
         "unattributed": {"n": len(rest), "median_ns": nearest_rank(rest, 50),
                          "max_ns": max(rest) if rest else None},
@@ -172,6 +183,8 @@ def sh_facts_text(sh, size_text):
     def count(name):
         return "?" if sh[name] is None else sh[name]
     parts = []
+    if sh["placed_clusters"]:
+        parts.append(f"placed {sh['placed_clusters']}/{size_text(sh['placed_bytes'])}")
     if sh["installed_clusters"]:
         parts.append(f"installed {sh['installed_clusters']}/{size_text(sh['installed_bytes'])}")
     if sh["evicted_clusters"]:
@@ -246,18 +259,18 @@ def render_phase_summary(summary, ns_ms, table):
     out = ["SH drain phases over unmarked route drains"]
     if summary is None:
         return out + ["  unavailable: no unmarked route row carries SH phase times"]
-    out.append(f"  {summary['drains']} timed SH drains; {summary['install_drains']} installed "
-               f"{summary['installed_mib']:.1f} MiB.")
+    out.append(f"  {summary['drains']} timed SH drains; {summary['install_drains']} placed "
+               f"{summary['placed_mib']:.1f} MiB.")
     body = []
     for phase in summary["phases"]:
-        per_mib = phase["ns_per_installed_mib"]
+        per_mib = phase["ns_per_placed_mib"]
         body.append([phase["phase"], phase["ran"], ns_ms(phase["median_ns"]),
                      ns_ms(phase["max_ns"]), "-" if per_mib is None else ns_ms(per_mib)])
     rest = summary["unattributed"]
     body.append(["unattributed", rest["n"], ns_ms(rest["median_ns"]), ns_ms(rest["max_ns"]), "-"])
-    out += table(["phase", "ran", "median ms", "max ms", "ms per installed MiB"], body)
+    out += table(["phase", "ran", "median ms", "max ms", "ms per placed MiB"], body)
     for kind, name in (("install_drains", "install drains"),
-                       ("eviction_drains", "eviction drains (evicted, installed nothing)")):
+                       ("eviction_drains", "eviction drains (evicted, placed nothing)")):
         dom = summary["dominant"][kind]
         if dom["phase"] is None:
             out.append(f"  {name}: none")

@@ -83,7 +83,7 @@ impl Run {
             next.ready = std::mem::take(&mut ready);
             let outcome = self.renderer.drain_sh_residency(next).expect("SH drain");
             assert!(outcome.dropped.is_empty(), "no targeted chunk drops");
-            installed += outcome.accepted.len();
+            installed += outcome.installed.len();
             ready = outcome.deferred;
             self.renderer
                 .update_per_frame_uniforms(Mat4::IDENTITY, Vec3::ZERO, round as f32);

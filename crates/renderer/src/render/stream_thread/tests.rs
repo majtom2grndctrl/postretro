@@ -142,7 +142,12 @@ fn record(offset: u64, value: u8, len: usize) -> Write {
 
 fn rig(ctx: &GpuCtx, bound: SliceBound) -> (StreamThread, StreamLanding<u32>, UploadQueue) {
     let thread = StreamThread::spawn(ctx.device.clone()).expect("spawn the stream thread");
-    let lane = thread.open_lane(StagingPool::default(), bound, "stream thread proof");
+    let lane = thread.open_lane(
+        StagingPool::default(),
+        bound,
+        "stream thread proof",
+        postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
+    );
     let landing = StreamLanding::new(Some(lane), bound, MarkSite::ShUploads);
     let queue = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
     (thread, landing, queue)
@@ -519,6 +524,7 @@ fn discarded_work_drops_on_the_stream_thread() {
             copies: 1,
         },
         "stream thread proof",
+        postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
     );
     let (send, recv) = mpsc::channel();
     lane.discard(Witness(send));

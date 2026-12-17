@@ -404,12 +404,15 @@ impl ShStreamingSession {
     /// A renderer that accepts every ready cluster and submits compose.
     #[cfg(test)]
     pub(in crate::session) fn accept_drain_for_test(&mut self, batch: &ShDrainBatch) -> Result<()> {
+        // Placed and landed at once.
+        let placed: Vec<u32> = batch
+            .ready
+            .iter()
+            .map(|prepared| prepared.chunk.cluster_id)
+            .collect();
         self.controller.apply_drain_outcome(ShDrainOutcome {
-            accepted: batch
-                .ready
-                .iter()
-                .map(|prepared| prepared.chunk.cluster_id)
-                .collect(),
+            placed: placed.clone(),
+            installed: placed,
             ..ShDrainOutcome::default()
         })?;
         self.mark_compose_submitted();

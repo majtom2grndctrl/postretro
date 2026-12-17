@@ -15,11 +15,10 @@ use postretro_render_cpu::frame_uniforms::LightTermMask;
 pub(super) use layout::{animated_bgl_entries, promotion_bgl_entries};
 pub(super) use passes::ANIMATED_DIRECT_COMPOSE_ENTRY_POINT;
 use passes::{StreamingAnimatedPass, StreamingPromotionPass};
-pub(super) use sparse::DirectSparseRowUpload;
+pub(super) use sparse::{DirectSparseRowUpload, DirectSparseTargets, write_direct_sparse_rows};
 use sparse::{RetiredDirectSparseResources, checked_ledger_sum};
 
 use super::dense::ComposedPool;
-use super::gpu::StagedUploads;
 use super::{
     AtlasShape, ShResidencyDrainError, SparseCapacities, SparseComposeLayouts,
     StreamingShPipelines, gpu,
@@ -381,26 +380,14 @@ impl StreamingDirectCompose {
         }
     }
 
-    /// Upload rows after capacity validation has accepted every direct
-    /// family in the install. Each pool queues entry/tile payload writes before
-    /// publishing its `(start,end)` CSR pair.
-    pub(super) fn upload_sparse_rows(
-        &self,
-        uploads: &mut StagedUploads,
-        section_id: u32,
-        rows: &[DirectSparseRowUpload<'_>],
-    ) -> Result<(), ShResidencyDrainError> {
+    /// The buffers a family's row writes target (`write_direct_sparse_rows`),
+    /// for an install's stream-thread build; `None` for a family the level
+    /// does not compose.
+    pub(super) fn sparse_targets(&self, section_id: u32) -> Option<DirectSparseTargets> {
         match section_id {
-            41 => self.promotion.upload_sparse_rows(uploads, rows),
-            45 => self
-                .animated
-                .as_ref()
-                .ok_or(ShResidencyDrainError::MalformedChunk {
-                    cluster_id: 0,
-                    reason: "id-45 rows supplied without an animated direct compose pass",
-                })?
-                .upload_sparse_rows(uploads, rows),
-            _ => Err(unsupported_sparse_section(section_id)),
+            41 => Some(self.promotion.sparse_targets()),
+            45 => self.animated.as_ref().map(|pass| pass.sparse_targets()),
+            _ => None,
         }
     }
 

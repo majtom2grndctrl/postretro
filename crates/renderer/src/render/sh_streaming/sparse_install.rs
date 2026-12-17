@@ -4,10 +4,31 @@
 use super::*;
 
 impl ShResidencyState {
+    /// Every sparse row the chunk names, each with its light list and tiles:
+    /// the mover channel's borrowed terms.
     pub(super) fn collect_sparse_rows(
         &self,
         cluster_id: u32,
         chunk: &DecodedClusterShPayload,
+    ) -> Result<Vec<(u32, ParsedSparseRow)>, ShResidencyDrainError> {
+        self.collect_sparse_block_rows(cluster_id, chunk, parse_sparse_rows)
+    }
+
+    /// Every sparse row the chunk names, headers only: what placement and
+    /// demand read, in rows and entries.
+    pub(super) fn collect_sparse_row_headers(
+        &self,
+        cluster_id: u32,
+        chunk: &DecodedClusterShPayload,
+    ) -> Result<Vec<(u32, ParsedSparseRow)>, ShResidencyDrainError> {
+        self.collect_sparse_block_rows(cluster_id, chunk, parse_sparse_row_headers)
+    }
+
+    fn collect_sparse_block_rows(
+        &self,
+        cluster_id: u32,
+        chunk: &DecodedClusterShPayload,
+        parse: fn(u32, &[u8]) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError>,
     ) -> Result<Vec<(u32, ParsedSparseRow)>, ShResidencyDrainError> {
         let mut collected = Vec::new();
         let mut seen = BTreeSet::new();
@@ -31,7 +52,7 @@ impl ShResidencyState {
                     "chunk carries an absent sparse source",
                 ));
             }
-            for row in parse_sparse_rows(cluster_id, chunk.block_bytes(block))? {
+            for row in parse(cluster_id, chunk.block_bytes(block))? {
                 if !seen.insert((block.section_id, row.row)) {
                     return Err(malformed(cluster_id, "chunk repeats a sparse row"));
                 }

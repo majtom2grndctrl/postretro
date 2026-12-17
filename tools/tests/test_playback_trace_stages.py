@@ -40,7 +40,8 @@ DRAIN = dict(
     lightmap_plan_in_flight=False, lightmap_plan_frames=0,
     lightmap_late_block_frames=0, sh_late_cluster_frames=0,
     sh_evicted_clusters=0, sh_released_words=0, sh_released_rows=0, sh_staged_bytes=0,
-    sh_copy_commands=0, sh_installed_clusters=0, sh_installed_bytes=0, sh_phases_ns=None)
+    sh_copy_commands=0, sh_placed_clusters=0, sh_placed_bytes=0, sh_installed_clusters=0,
+    sh_installed_bytes=0, sh_phases_ns=None)
 
 # The SH drain's phases, in the engine's order (`ShDrainPhase::ALL`).
 SH_PHASES = ("targets", "promotion", "eviction_bookkeeping", "eviction_packing",
@@ -395,7 +396,8 @@ class ShDrainTests(unittest.TestCase):
         # Frame 3 installs one large cluster: the worst SH drain.
         with_cpu(rows[3], render_sh_drain=9_000_000, lightmap_drain=1_000_000)
         rows[3]["drain"].update(
-            sh_admitted_items=1, sh_admitted_bytes=self.INSTALL_BYTES, sh_installed_clusters=1,
+            sh_admitted_items=1, sh_admitted_bytes=self.INSTALL_BYTES, sh_placed_clusters=1,
+            sh_placed_bytes=self.INSTALL_BYTES, sh_installed_clusters=1,
             sh_installed_bytes=self.INSTALL_BYTES, sh_staged_bytes=16_000_000,
             sh_copy_commands=1_900,
             sh_phases_ns=sh_phases(targets=10_000, install_placement=800_000,
@@ -434,7 +436,7 @@ class ShDrainTests(unittest.TestCase):
         # render_sh_drain less every phase: the time outside the meter.
         self.assertEqual(sh["unattributed_ns"], 9_000_000 - 8_800_000)
         text = SR.facts_text(worst["drain"])
-        self.assertIn("sh installed 1/14.7 MiB, staged 15.3 MiB x1900", text)
+        self.assertIn("sh placed 1/14.7 MiB, installed 1/14.7 MiB, staged 15.3 MiB x1900", text)
         rendered = SR.render_stages_text(self.summary)
         self.assertIn("render_sh_drain worst frames by SH drain phase", rendered)
         self.assertIn("payload_pack", rendered)
@@ -478,7 +480,7 @@ class ShDrainTests(unittest.TestCase):
         self.assertEqual(by["pool_growth"]["ran"], 0)
         self.assertIsNone(by["pool_growth"]["median_ns"])
         mib = self.INSTALL_BYTES / (1 << 20)
-        self.assertAlmostEqual(by["payload_pack"]["ns_per_installed_mib"], 3_000_000 / mib)
+        self.assertAlmostEqual(by["payload_pack"]["ns_per_placed_mib"], 3_000_000 / mib)
         dominant = phases["dominant"]
         self.assertEqual(dominant["install_drains"]["phase"], "payload_pack")
         self.assertAlmostEqual(dominant["install_drains"]["share"], 3_000_000 / 8_800_000)
@@ -490,8 +492,27 @@ class ShDrainTests(unittest.TestCase):
         self.assertIn("SH drain phases over unmarked route drains", rendered)
         self.assertIn("install drains: 1, dominated by payload_pack (34% of their phase time)",
                       rendered)
-        self.assertIn("eviction drains (evicted, installed nothing): 1, dominated by "
+        self.assertIn("eviction drains (evicted, placed nothing): 1, dominated by "
                       "eviction_bookkeeping", rendered)
+
+    def test_install_drains_are_the_drains_that_placed(self):
+        # Frame 3 places; its batch lands in frame 4, which only installs.
+        rows = self.rows()
+        rows[3]["drain"].update(sh_installed_clusters=0, sh_installed_bytes=0)
+        rows[4]["drain"].update(sh_installed_clusters=1, sh_installed_bytes=self.INSTALL_BYTES)
+        phases = S.summarize_stages(record(rows))["sh_phases"]
+        self.assertEqual(phases["install_drains"], 1)
+        self.assertAlmostEqual(phases["placed_mib"], self.INSTALL_BYTES / (1 << 20))
+        self.assertEqual(phases["dominant"]["install_drains"]["phase"], "payload_pack")
+
+    def test_a_record_from_before_placement_reads_installs_as_placed(self):
+        rows = self.rows()
+        for r in rows:
+            del r["drain"]["sh_placed_clusters"]
+            del r["drain"]["sh_placed_bytes"]
+        phases = S.summarize_stages(record(rows))["sh_phases"]
+        self.assertEqual(phases["install_drains"], 1)
+        self.assertEqual(phases["dominant"]["install_drains"]["phase"], "payload_pack")
 
     def test_cpu_timing_off_leaves_gpu_sums_and_reads_the_rest_unavailable(self):
         rows = self.rows()

@@ -85,8 +85,10 @@ pub(in crate::render::sh_streaming) use upload::pack_word_request;
 pub(in crate::render::sh_streaming) use upload::{
     WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, capture_moment_texels,
 };
+mod install_job;
 mod stream_job;
-pub(in crate::render::sh_streaming) use stream_job::ShStreamJob;
+pub(in crate::render::sh_streaming) use install_job::ShInstallTargets;
+pub(in crate::render::sh_streaming) use stream_job::{PayloadHold, ShStreamJob};
 
 const BIND_DELTA_SUBBLOCKS: u32 = 20;
 const BIND_AFFINITY_OFFSETS: u32 = 21;

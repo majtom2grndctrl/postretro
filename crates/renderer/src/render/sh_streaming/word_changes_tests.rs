@@ -125,13 +125,14 @@ impl Cohort {
             self.state.targets.remove(cluster);
         }
         let mut outcome = ShDrainOutcome::default();
+        let mut request = super::requests::WordRequest::default();
+        let references = ProbeDepthTileReferences::default();
         self.state
-            .promote_and_evict(
-                &mut super::requests::WordRequest::default(),
-                &ProbeDepthTileReferences::default(),
-                departures.to_vec(),
-                &mut outcome,
-            )
+            .promote_and_evict(&mut request, &references, departures.to_vec(), &mut outcome)
+            .unwrap();
+        // Promotions are sampleable once their request lands: at once here.
+        self.state
+            .send_words_without_gpu(&references, request)
             .unwrap();
         assert_eq!(outcome.evicted, departures);
     }

@@ -99,7 +99,7 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
             outcome.dropped.is_empty(),
             "valid targeted campaign chunks must not be dropped"
         );
-        installed += outcome.accepted.len();
+        installed += outcome.installed.len();
         ready = outcome.deferred;
         // A dependent requires its canonical owners to be sampleable, not
         // merely installed. Record the real compose work before the next

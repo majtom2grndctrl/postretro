@@ -72,7 +72,7 @@ impl Pair {
             );
         }
         let ids = |outcome: &postretro_level_loader::ShDrainOutcome| {
-            (outcome.accepted.clone(), outcome.evicted.clone())
+            (outcome.placed.clone(), outcome.evicted.clone())
         };
         assert_eq!(
             ids(&outcomes[0]),
@@ -200,7 +200,7 @@ fn departures_and_victim_rounds_land_what_the_per_cluster_path_lands() {
         let outcome = f
             .drain_batch(&device, &queue, ShDrainBatch::default(), &[0, 1, 2, 3])
             .unwrap();
-        assert_eq!(outcome.accepted, [0, 1, 2, 3], "{outcome:?}");
+        assert_eq!(outcome.placed, [0, 1, 2, 3], "{outcome:?}");
         outcome
     });
     pair.compose(&device, &queue);
@@ -218,7 +218,7 @@ fn departures_and_victim_rounds_land_what_the_per_cluster_path_lands() {
             )
             .unwrap();
         assert_eq!(outcome.evicted, [0, 2, 1, 3]);
-        assert_eq!(outcome.accepted, [4, 5, 6, 7]);
+        assert_eq!(outcome.placed, [4, 5, 6, 7]);
         assert_eq!(f.growth_events(), 0);
         outcome
     });

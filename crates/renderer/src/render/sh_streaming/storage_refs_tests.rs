@@ -54,14 +54,13 @@ fn drain(
     assert!(!new_generation, "these drains stay in one generation");
     state.targets = targets;
     let mut outcome = ShDrainOutcome::default();
+    let mut request = super::requests::WordRequest::default();
+    let references = ProbeDepthTileReferences::default();
     state
-        .promote_and_evict(
-            &mut super::requests::WordRequest::default(),
-            &ProbeDepthTileReferences::default(),
-            batch.evictions,
-            &mut outcome,
-        )
+        .promote_and_evict(&mut request, &references, batch.evictions, &mut outcome)
         .unwrap();
+    // Lands at once: the synchronous test policy and no GPU.
+    state.send_words_without_gpu(&references, request).unwrap();
     state
         .install_ready(None, batch.ready, PoolAdmission::default(), &mut outcome)
         .unwrap();
@@ -87,12 +86,11 @@ fn compose(state: &mut ShResidencyState) {
 }
 
 fn promote(state: &mut ShResidencyState) {
-    state
-        .promote_completed(
-            &mut super::requests::WordRequest::default(),
-            &ProbeDepthTileReferences::default(),
-        )
-        .unwrap();
+    let mut request = super::requests::WordRequest::default();
+    let references = ProbeDepthTileReferences::default();
+    state.promote_completed(&mut request, &references).unwrap();
+    state.stage_word_changes(&mut request, &references).unwrap();
+    state.send_words_without_gpu(&references, request).unwrap();
 }
 
 fn assert_nothing_held(state: &ShResidencyState) {
@@ -199,7 +197,7 @@ fn two_clusters_one_drain_write_a_shared_node_once() {
             staged.local_slots.iter().map(|run| run.len).sum::<u32>(),
             staged.sparse_plan.len(),
         ));
-        state.commit_install(prepared.chunk.cluster_id, staged);
+        state.commit_install(prepared, staged, &mut journal);
     }
 
     // Each chunk carries the shared brick; only the first uploads it.
@@ -219,7 +217,7 @@ fn two_clusters_one_drain_write_a_shared_node_once() {
         ready: vec![map.prepared(state, 0), map.prepared(state, 1)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [0, 1]);
+    assert_eq!(outcome.placed, [0, 1]);
     assert_eq!(mirror(&drained), mirror(&state));
 }
 
@@ -297,7 +295,7 @@ fn last_reference_clears_before_reuse_and_live_reference_clears_nothing() {
         ..batch(state)
     });
     assert_eq!(outcome.evicted, [1]);
-    assert_eq!(outcome.accepted, [0]);
+    assert_eq!(outcome.placed, [0]);
     // Cluster 0 re-wrote the shared brick into a slot it now holds alone, and
     // the sampled mirror stays a miss until that compose lands.
     assert_eq!(state.storage_refs.node_refs(&node), 1);
@@ -324,7 +322,7 @@ fn halo_cluster_samples_alone() {
         ready: vec![map.prepared(state, 1)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [1]);
+    assert_eq!(outcome.placed, [1]);
     assert!(outcome.deferred.is_empty());
 
     compose(&mut state);
@@ -487,7 +485,7 @@ fn evict_and_install_one_drain_keep_one_live_copy() {
             ..batch(state)
         });
         assert_eq!(outcome.evicted, [leaving]);
-        assert_eq!(outcome.accepted, [arriving]);
+        assert_eq!(outcome.placed, [arriving]);
 
         assert_eq!(state.storage_refs.node_refs(&node), 1);
         assert!(state.node_slots.contains_key(&node));
@@ -549,7 +547,7 @@ fn evict_and_rerequest_counts_references_once() {
         ready: vec![map.prepared(state, 0)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [0]);
+    assert_eq!(outcome.placed, [0]);
     assert_eq!(state.storage_refs.node_refs(&node), 2);
     for dense in shared_probes(&map) {
         assert_eq!(state.storage_refs.word_refs(dense), 2);
@@ -575,7 +573,7 @@ fn read_finishing_after_eviction_is_dropped() {
         ..batch(state)
     });
     assert_eq!(outcome.dropped, [0]);
-    assert!(outcome.accepted.is_empty());
+    assert!(outcome.placed.is_empty());
     assert_eq!(mirror(&state), before);
 }
 
@@ -591,7 +589,7 @@ fn shared_reference_waits_for_first_writers_compose() {
         ready: vec![map.prepared(state, 0), map.prepared(state, 1)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [0, 1]);
+    assert_eq!(outcome.placed, [0, 1]);
     assert_eq!(state.installed[&1].required_indirect_epoch, 1);
     assert_eq!(state.installed[&1].required_direct_epoch, 1);
 

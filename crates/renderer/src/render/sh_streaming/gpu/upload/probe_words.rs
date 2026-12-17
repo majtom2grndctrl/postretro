@@ -3,6 +3,7 @@
 
 use super::span_packing::{
     MomentUploadSpan, WordUploadSpan, pack_moment_upload_spans, pack_word_upload_spans,
+    stack_moment_texels,
 };
 use super::*;
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
@@ -15,21 +16,6 @@ impl StreamingGpuPools {
     ) {
         let bytes = u32_bytes(words);
         queue.direct_write_buffer(&self.compose_indirection, 0, &bytes);
-    }
-
-    /// An install's first-written compose words, among its batch's naming
-    /// writes: they land after every tile and row they name.
-    pub(in crate::render::sh_streaming) fn upload_changed_compose_words(
-        &self,
-        uploads: &mut StagedUploads,
-        words: &[u32],
-        changed: impl IntoIterator<Item = u32>,
-    ) -> Result<(), ShResidencyDrainError> {
-        write_word_spans(
-            uploads.naming(),
-            &self.compose_indirection,
-            pack_word_upload_spans(words, changed)?,
-        )
     }
 
     pub(in crate::render::sh_streaming) fn upload_sample_words_and_moments(
@@ -49,17 +35,15 @@ impl StreamingGpuPools {
         self.upload_moment_spans(uploads, spans)
     }
 
-    /// Moment texels alone, for writers whose sampled words did not change,
-    /// in the frame thread's own upload: a mover's tile-reference rewrite.
-    pub(in crate::render::sh_streaming) fn write_frame_moments(
+    /// Moment texels alone, packed by the caller, in the frame thread's own
+    /// upload: a mover's tile-reference rewrite.
+    pub(in crate::render::sh_streaming) fn write_frame_texels(
         &self,
         queue: &crate::render::uploads::UploadQueue,
-        words: &[u32],
-        updates: &[(u32, u16, u16)],
+        texels: &[crate::render::sh_streaming::requests::MomentTexel],
         grid: [u32; 3],
-        references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
-        for span in pack_moment_upload_spans(words, updates, grid, references)? {
+        for span in stack_moment_texels(texels, grid)? {
             let row_bytes =
                 u32::try_from(span.row_bytes()).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
             queue.write_texture(

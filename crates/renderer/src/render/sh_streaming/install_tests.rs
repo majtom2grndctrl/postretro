@@ -38,6 +38,9 @@ pub(super) struct SyntheticMap {
     /// Probes named by another cluster instead of their brick's home, so one
     /// stored node serves two clusters with distinct probe words.
     moved_probes: BTreeMap<u32, u32>,
+    /// CSR entries each non-empty sparse row carries: the payload's bytes at
+    /// equal node, patch and row counts.
+    entries_per_row: u32,
 }
 
 impl SyntheticMap {
@@ -62,7 +65,14 @@ impl SyntheticMap {
             sparse_row_homes: BTreeMap::new(),
             halo_bricks: BTreeMap::new(),
             moved_probes: BTreeMap::new(),
+            entries_per_row: 1,
         }
+    }
+
+    /// The same map with `entries` CSR entries in each non-empty sparse row.
+    pub(super) fn with_entries_per_row(mut self, entries: u32) -> Self {
+        self.entries_per_row = entries;
+        self
     }
 
     /// The same map with `row`'s sparse rows homed on `cluster_id`.
@@ -102,7 +112,7 @@ impl SyntheticMap {
     }
 
     pub(super) fn entry_count(&self, section_id: u32, row: u32) -> u32 {
-        u32::from(!self.empty_rows.contains(&(section_id, row)))
+        self.entries_per_row * u32::from(!self.empty_rows.contains(&(section_id, row)))
     }
 
     /// The same map with an id-35 base but no id-41 or id-45 data, as a level
@@ -459,7 +469,8 @@ impl SyntheticMap {
                 .iter()
                 .map(|&row| self.entry_count(section_id, row))
                 .sum();
-            let mut words = vec![row_count, entry_total, entry_total * ENTRY_TILE_F16, 0];
+            let halves = ENTRY_TILE_F16;
+            let mut words = vec![row_count, entry_total, entry_total * halves, 0];
             let mut first_entry = 0;
             for &row in &rows {
                 let count = self.entry_count(section_id, row);
@@ -467,14 +478,11 @@ impl SyntheticMap {
                 first_entry += count;
             }
             for index in 0..entry_total {
-                words.extend_from_slice(&[0, index * ENTRY_TILE_F16, ENTRY_TILE_F16, 0]);
+                words.extend_from_slice(&[0, index * halves, halves, 0]);
             }
             // Two f16 halves per u32 word. Every payload is zero, as a
             // retained zero-payload record's is.
-            words.extend(std::iter::repeat_n(
-                0,
-                (entry_total * ENTRY_TILE_F16 / 2) as usize,
-            ));
+            words.extend(std::iter::repeat_n(0, (entry_total * halves / 2) as usize));
             push_block(section_id, SPARSE_ROWS_BLOCK, row_count, &words);
         }
 
@@ -633,6 +641,8 @@ fn incremental_resident_rows_match_a_full_rebuild_from_row_refs() {
     assert_eq!(state.indirect_resident_rows, BTreeSet::from([0, 1, 2, 3]));
 }
 
+/// AC 8 (P80), malformed payloads: refused before placement completes, with
+/// every mirror and reference as before and nothing sent to the stream.
 #[test]
 fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
     let map = two_cluster_map();
@@ -645,6 +655,7 @@ fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
     let before = mirror(&state);
     let mut bad_patch = map.prepared(&state, 1);
     corrupt_last_probe_patch(&mut bad_patch);
+    let sent = state.installs_sent();
     assert_eq!(
         state.install(None, &bad_patch),
         Err(malformed(
@@ -653,6 +664,7 @@ fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
         ))
     );
     assert_eq!(mirror(&state), before);
+    assert_eq!(state.installs_sent(), sent, "nothing reaches the stream");
 
     // Failure 2: the id-45 pool refuses cluster 1's first row. A stale live
     // row stands in for the allocator refusal. Dense nodes, compose words,
@@ -668,11 +680,13 @@ fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
         .install(blocked_row, 1, ENTRY_TILE_F16)
         .unwrap();
     let before = mirror(&state);
+    let sent = state.installs_sent();
     assert_eq!(
         state.install(None, &map.prepared(&state, 1)),
         Err(malformed(1, "sparse row cannot allocate pool range"))
     );
     assert_eq!(mirror(&state), before);
+    assert_eq!(state.installs_sent(), sent, "nothing reaches the stream");
 }
 
 #[test]
@@ -860,9 +874,10 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
         &|state| state.install(None, &map.prepared(state, 0)).unwrap(),
         &|state| assert!(state.install(None, &bad_patch).is_err()),
         // Fails inside sparse allocation. Cluster 1's id-27 and id-41 rows
-        // and its first id-45 row already hold provisional refs and row
-        // pairs when a stale live row refuses its last id-45 row, so the
-        // rollback releases refs it added.
+        // and its first id-45 row already hold provisional row pairs when a
+        // stale live row refuses its last id-45 row, so the rollback
+        // releases them. Row refs and membership apply only at landing, so
+        // the refused placement touched no row.
         &|state| {
             let blocked = *map.cluster_rows(1).last().unwrap();
             let pool = state
@@ -875,7 +890,7 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
                 state.install(None, &prepared),
                 Err(malformed(1, "sparse row cannot allocate pool range"))
             );
-            assert!(!state.compose_membership_touched.rows().is_empty());
+            assert!(state.compose_membership_touched.rows().is_empty());
             let pool = state
                 .sparse_pools
                 .get_mut(&ANIMATED_DIRECT_DELTA_ID)

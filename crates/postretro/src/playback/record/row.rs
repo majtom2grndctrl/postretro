@@ -167,9 +167,13 @@ pub(crate) struct RowDrain {
     pub(crate) sh_staged_bytes: u64,
     /// Copy commands those batches recorded.
     pub(crate) sh_copy_commands: u64,
-    /// Ready clusters the SH drain installed, and their payload bytes. An
-    /// admitted cluster may instead be dropped, deferred or refused. Placing
-    /// and installing are one step today, so no placed count stands apart.
+    /// Ready clusters the SH drain placed, and their payload bytes: the
+    /// placement work this frame did. An admitted cluster may instead be
+    /// dropped, deferred or refused.
+    pub(crate) sh_placed_clusters: u64,
+    pub(crate) sh_placed_bytes: u64,
+    /// Placed clusters whose writes landed in this frame's drain, placed in
+    /// it or earlier, and their payload bytes.
     pub(crate) sh_installed_clusters: u64,
     pub(crate) sh_installed_bytes: u64,
     /// The SH drain's CPU time per phase; `null` with CPU timing off, on a
@@ -282,6 +286,8 @@ impl RowDrain {
             sh_released_rows: sh_counts.released_rows,
             sh_staged_bytes: sh_counts.staged_bytes,
             sh_copy_commands: sh_counts.copy_commands,
+            sh_placed_clusters: sh_counts.placed_clusters,
+            sh_placed_bytes: sh_counts.placed_bytes,
             sh_installed_clusters: sh_counts.installed_clusters,
             sh_installed_bytes: sh_counts.installed_bytes,
             sh_phases_ns: sh.map(|counts: ShDrainCounters| RowShPhases(counts.phase_ns)),

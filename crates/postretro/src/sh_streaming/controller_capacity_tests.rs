@@ -407,18 +407,21 @@ fn an_outcome_is_rejected_whole_if_it_evicts_what_no_list_named_or_misplaces_a_r
     assert_eq!(batch.victims, vec![3, 2]);
     for outcome in [
         ShDrainOutcome {
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             evicted: vec![1],
             ..ShDrainOutcome::default()
         },
         ShDrainOutcome {
             pool_refused: vec![2],
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         },
         ShDrainOutcome {
             pool_refused: vec![0],
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         },
     ] {

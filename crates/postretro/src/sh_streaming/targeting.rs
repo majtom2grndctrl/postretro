@@ -17,6 +17,7 @@ enum MissCause {
     TrimmedByPressure,
     ReadInFlight,
     HeldByDrainBudget,
+    WaitingOnStream,
     AwaitingCompose,
     Failed,
     DeviceLimited,
@@ -30,6 +31,7 @@ impl MissCause {
             Self::TrimmedByPressure => &mut buckets.trimmed_by_pressure,
             Self::ReadInFlight => &mut buckets.read_in_flight,
             Self::HeldByDrainBudget => &mut buckets.held_by_drain_budget,
+            Self::WaitingOnStream => &mut buckets.waiting_on_stream,
             Self::AwaitingCompose => &mut buckets.awaiting_compose,
             Self::Failed => &mut buckets.failed,
             Self::DeviceLimited => &mut buckets.device_limited,
@@ -257,6 +259,8 @@ impl ShResidencyController {
             ClusterResidencyState::Failed => self.failure_miss_cause(cluster_id),
             ClusterResidencyState::InstalledUncomposed => MissCause::AwaitingCompose,
             ClusterResidencyState::Queued => MissCause::ReadInFlight,
+            ClusterResidencyState::Placed => MissCause::WaitingOnStream,
+            ClusterResidencyState::Ready if state.cap_held => MissCause::WaitingOnStream,
             ClusterResidencyState::Ready => MissCause::HeldByDrainBudget,
             ClusterResidencyState::Absent | ClusterResidencyState::Sampleable => {
                 if state.suppressed {

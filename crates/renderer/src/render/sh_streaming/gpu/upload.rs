@@ -10,6 +10,7 @@ mod span_packing;
 mod span_packing_tests;
 mod sparse_rows;
 
+pub(in crate::render::sh_streaming) use isolated_atlas::write_isolated_tiles;
 pub(in crate::render::sh_streaming) use span_packing::{
     WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, capture_moment_texels, pack_word_request,
 };

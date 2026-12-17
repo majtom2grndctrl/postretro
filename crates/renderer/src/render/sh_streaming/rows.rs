@@ -53,24 +53,30 @@ impl ShResidencyState {
                 )
             {
                 // A shared word another cluster promoted is already published.
+                let mut priors = Vec::new();
                 let updates: Vec<_> = installed
                     .patches
                     .iter()
                     .filter_map(|patch| {
                         let dense = patch.dense as usize;
                         (self.sampled_words[dense] != self.compose_words[dense]).then(|| {
-                            self.sampled_words[dense] = self.compose_words[dense];
+                            priors.push(std::mem::replace(
+                                &mut self.sampled_words[dense],
+                                self.compose_words[dense],
+                            ));
                             (patch.dense, patch.mean_distance, patch.mean_sq_distance)
                         })
                     })
                     .collect();
+                let serial = installed.serial;
                 #[cfg(feature = "dev-tools")]
                 if !updates.is_empty() {
                     self.probe_readback.sample_words_changed();
                 }
-                self.record_word_changes(request, references, &updates, false)?;
+                self.record_word_changes(request, references, &updates, &priors, false)?;
                 self.pending_promotion.remove(&cluster_id);
-                self.sampleable.insert(cluster_id);
+                // Sampleable once this request lands (`land_promotions`).
+                self.word_changes.promoted(cluster_id, serial);
             }
         }
         Ok(())
@@ -111,12 +117,19 @@ impl ShResidencyState {
         self.meter.count_eviction();
         let mut freed = false;
         let mut sample_updates = Vec::with_capacity(installed.patches.len());
+        let mut priors = Vec::with_capacity(installed.patches.len());
         let mut dense_rows = Vec::with_capacity(installed.patches.len());
         for patch in installed.patches {
             if !self.storage_refs.release_word(patch.dense)? {
                 continue;
             }
             self.meter.count_released_word();
+            priors.push(
+                *self
+                    .sampled_words
+                    .get(patch.dense as usize)
+                    .ok_or(ShResidencyDrainError::SlotOverflow)?,
+            );
             invalidate_dense_words(
                 &mut self.compose_words,
                 &mut self.sampled_words,
@@ -207,7 +220,8 @@ impl ShResidencyState {
         // freed range, so they land first. The texture moments retain their
         // baked values, but their indirection word is invalid so sampling
         // uses the miss policy.
-        let recorded = self.record_word_changes(request, references, &sample_updates, true);
+        let recorded =
+            self.record_word_changes(request, references, &sample_updates, &priors, true);
         self.meter.enter(resume);
         recorded?;
         Ok(freed)

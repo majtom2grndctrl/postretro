@@ -2,7 +2,6 @@
 //! See: context/lib/rendering_pipeline.md §4
 
 use super::*;
-use crate::streaming::drain_budget::{DrainItem, DrainRank};
 use crate::streaming::request::StreamResource;
 use crate::streaming::shared_drain::SharedDrain;
 
@@ -126,18 +125,9 @@ impl ShResidencyController {
             }
         }
         // `drop_departed_ready` above left only targeted payloads, and no
-        // cluster waits on another, so every one of them is installable.
-        for (&cluster_id, ready) in &self.ready {
-            let state = &self.states[cluster_id as usize];
-            drain.offer(DrainItem {
-                rank: DrainRank::sh(
-                    state.class.unwrap_or(TargetClass::Hysteresis).drain_class(),
-                    state.effective_priority,
-                    cluster_id,
-                ),
-                bytes: ready.byte_charge,
-            });
-        }
+        // cluster waits on another, so every one of them is installable, as
+        // far as the stream's in-hand cap leaves room.
+        self.offer_ready(drain);
         Ok(batch)
     }
 

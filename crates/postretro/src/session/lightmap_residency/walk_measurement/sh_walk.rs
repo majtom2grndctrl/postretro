@@ -53,12 +53,15 @@ pub(super) fn sh_session(world: &LevelWorld) -> Option<ShStreamingSession> {
 /// The renderer's SH drain, stood in: every ready cluster accepted. Compose
 /// submission is the caller's, once per frame.
 pub(super) fn accept_all(session: &mut ShStreamingSession, batch: &ShDrainBatch) -> Result<()> {
+    // Placed and landed at once: the walk lands every batch in its drain.
+    let placed: Vec<u32> = batch
+        .ready
+        .iter()
+        .map(|prepared| prepared.chunk.cluster_id)
+        .collect();
     session.apply_controller_outcome(ShDrainOutcome {
-        accepted: batch
-            .ready
-            .iter()
-            .map(|prepared| prepared.chunk.cluster_id)
-            .collect(),
+        placed: placed.clone(),
+        installed: placed,
         ..ShDrainOutcome::default()
     })
 }

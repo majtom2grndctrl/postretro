@@ -3,9 +3,10 @@
 //! makes true.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Streaming frame bounds)
 
-use super::gpu::{ShStreamJob, StagedUploads};
+use super::gpu::{PayloadHold, ShStreamJob, StagedUploads};
+use super::install_journal::ComposeEffects;
 use super::out_texels::OutTexels;
-use super::requests::WordRequest;
+use super::requests::{InstallRequest, WordRequest};
 use super::*;
 use crate::render::GpuDevice;
 use crate::render::stream_thread::StreamThread;
@@ -27,8 +28,12 @@ const SH_SLICE_LABEL: &str = "Streamed SH Upload Copies";
 /// What a landed request makes true.
 pub(super) enum LandingNote {
     /// A promotion and eviction pass or a victim round, numbered in request
-    /// order; [`OutTexels`] holds the texels it writes.
-    Words { serial: u64 },
+    /// order; [`OutTexels`] holds the texels it writes. Each cluster it
+    /// promotes, by placement serial, is sampleable once it lands.
+    Words {
+        serial: u64,
+        promoted: Vec<(u32, u64)>,
+    },
     /// An install: committed once its writes have landed.
     Install(InstallLanding),
     /// A session clear's staged part.
@@ -41,10 +46,13 @@ pub(super) struct InstallLanding {
     pub(super) serial: u64,
     pub(super) wrote_dense: bool,
     pub(super) sparse_sections: Vec<u32>,
-    /// Every dirty mark the install made: marked again at landing, so the
-    /// compose after it covers what it wrote.
-    pub(super) dirty: Vec<(RowSet, u32)>,
-    pub(super) dirty_keys: Vec<(u32, u32)>,
+    /// What compose reads of the install, applied at landing: until then no
+    /// compose plan names its rows.
+    pub(super) effects: ComposeEffects,
+    /// Its decoded payload bytes, counted where it lands.
+    pub(super) payload_bytes: u64,
+    /// A canonical empty cluster: it writes nothing and waits on no compose.
+    pub(super) empty: bool,
 }
 
 /// One level's SH stream: its lane's landing queue, and the texels a frame
@@ -56,6 +64,15 @@ pub(super) struct ShStream {
     bound: SliceBound,
     next_words_serial: u64,
     out_texels: OutTexels,
+    /// Clusters whose install landed since the drain's outcome last took
+    /// them.
+    landed_installs: Vec<u32>,
+    /// Install payload bytes sent and not yet dropped on the stream thread:
+    /// the level's host row for them.
+    payload_row: postretro_memory::HostRow,
+    /// Install requests sent (tests: a refusal sends none).
+    #[cfg(test)]
+    installs_sent: u64,
 }
 
 impl Default for ShStream {
@@ -66,6 +83,10 @@ impl Default for ShStream {
             bound: SH_LANDING_BOUND,
             next_words_serial: 0,
             out_texels: OutTexels::default(),
+            landed_installs: Vec::new(),
+            payload_row: postretro_memory::HostRow::new("sh streaming", "stream payloads"),
+            #[cfg(test)]
+            installs_sent: 0,
         }
     }
 }
@@ -91,13 +112,26 @@ impl ShResidencyState {
             return;
         };
         let bound = self.stream.bound;
-        let lane = thread.open_lane(pool, bound, SH_SLICE_LABEL);
+        let lane = thread.open_lane(
+            pool,
+            bound,
+            SH_SLICE_LABEL,
+            postretro_memory::HostRow::new("sh streaming", "stream scratch"),
+        );
         // Nothing out yet: every request so far had nothing to build.
         let policy = self.stream.policy;
+        let payload_row = self.stream.payload_row.clone();
+        let landed_installs = std::mem::take(&mut self.stream.landed_installs);
+        #[cfg(test)]
+        let installs_sent = self.stream.installs_sent;
         self.stream = ShStream {
             landing: StreamLanding::new(Some(lane), bound, MarkSite::ShUploads),
             policy,
             bound,
+            landed_installs,
+            payload_row,
+            #[cfg(test)]
+            installs_sent,
             ..ShStream::default()
         };
     }
@@ -154,34 +188,130 @@ impl ShResidencyState {
         references: &ProbeDepthTileReferences,
         request: WordRequest,
     ) -> Result<(), ShResidencyDrainError> {
-        if request.is_empty() {
+        let Some(note) = self.word_note(references, request.is_empty()) else {
             return Ok(());
-        }
-        let resume = self.meter.enter(ShDrainPhase::StreamSend);
-        let serial = self.stream.next_words_serial;
-        self.stream.next_words_serial += 1;
-        let texel_probes = if references.tile_count() > 0 {
-            request.moments.iter().map(|&(dense, _)| dense).collect()
-        } else {
-            Vec::new()
         };
-        self.stream.out_texels.sent(serial, texel_probes);
+        let resume = self.meter.enter(ShDrainPhase::StreamSend);
         if self.gpu.is_some() {
             self.ensure_lane(device);
         }
         let record_cap = self.stream.bound;
+        // A promotion that changed no word writes nothing, but its note still
+        // lands behind every earlier request.
         let job = match self.gpu.as_ref() {
-            Some(pools) => Some(Box::new(ShStreamJob::Words {
+            Some(pools) if !request.is_empty() => Some(Box::new(ShStreamJob::Words {
                 request,
                 targets: pools.stream_targets(mover_channel, self.grid_dimensions),
                 record_cap,
             })
                 as Box<dyn crate::render::stream_thread::StreamJob>),
-            None => None,
+            _ => None,
         };
-        let sent = self.request(job, LandingNote::Words { serial }, Some(queue));
+        let sent = self.request(job, note, Some(queue));
         self.meter.enter(resume);
         sent
+    }
+
+    /// The note a word request lands with: the promotions it makes true and
+    /// the words its texels held before it. `None` when it carries neither
+    /// a write nor a promotion.
+    fn word_note(
+        &mut self,
+        references: &ProbeDepthTileReferences,
+        writes_nothing: bool,
+    ) -> Option<LandingNote> {
+        let super::word_changes::SentWords { promoted, priors } = self.word_changes.take_sent();
+        if writes_nothing && promoted.is_empty() {
+            return None;
+        }
+        let serial = self.stream.next_words_serial;
+        self.stream.next_words_serial += 1;
+        let texel_priors = if references.tile_count() > 0 {
+            priors
+        } else {
+            Vec::new()
+        };
+        self.stream.out_texels.sent(serial, texel_priors);
+        Some(LandingNote::Words { serial, promoted })
+    }
+
+    /// `send_words` for a state with no GPU pools: the note alone, landed
+    /// at once under the synchronous test policy.
+    #[cfg(test)]
+    pub(super) fn send_words_without_gpu(
+        &mut self,
+        references: &ProbeDepthTileReferences,
+        request: WordRequest,
+    ) -> Result<(), ShResidencyDrainError> {
+        assert!(self.gpu.is_none(), "a GPU state sends through send_words");
+        match self.word_note(references, request.is_empty()) {
+            Some(note) => self.send_note(None, note),
+            None => Ok(()),
+        }
+    }
+
+    /// Send a placed install's request: its payload moves to the stream
+    /// thread, which parses, packs and stages it, and drops it there.
+    pub(super) fn send_install_request(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+        mover_channel: &crate::render::mover_channel::MoverChannelResources,
+        request: InstallRequest,
+        landing: InstallLanding,
+    ) -> Result<(), ShResidencyDrainError> {
+        let resume = self.meter.enter(ShDrainPhase::StreamSend);
+        self.ensure_lane(device);
+        let targets = match self.gpu.as_ref() {
+            Some(pools) => pools.install_targets(mover_channel, self.grid_dimensions),
+            None => Err(ShResidencyDrainError::GpuCapacity {
+                reason: "an install request was sent with no GPU pools",
+            }),
+        };
+        let sent = targets.and_then(|targets| {
+            let held = PayloadHold::new(&self.stream.payload_row, request.chunk.bytes.len() as u64);
+            let job = Box::new(ShStreamJob::Install {
+                request,
+                targets,
+                record_cap: self.stream.bound,
+                held,
+            }) as Box<dyn crate::render::stream_thread::StreamJob>;
+            #[cfg(test)]
+            self.count_install_sent();
+            self.request(Some(job), LandingNote::Install(landing), Some(queue))
+        });
+        self.meter.enter(resume);
+        sent
+    }
+
+    /// Install payload bytes in the stream, from send until each drops on
+    /// the stream thread: the stream payload row's figure.
+    #[cfg(test)]
+    pub(super) fn stream_payload_bytes(&self) -> u64 {
+        self.stream.payload_row.reserved()
+    }
+
+    /// The lane's recycled staging bytes: allocated, held by no batch.
+    #[cfg(test)]
+    pub(super) fn stream_staging_free_bytes(&self) -> u64 {
+        self.stream.landing.staging_free_bytes()
+    }
+
+    /// Install requests sent since the state was made.
+    #[cfg(test)]
+    pub(super) fn installs_sent(&self) -> u64 {
+        self.stream.installs_sent
+    }
+
+    #[cfg(test)]
+    pub(super) fn count_install_sent(&mut self) {
+        self.stream.installs_sent += 1;
+    }
+
+    /// Clusters whose install landed since the last call: the drain's
+    /// `installed`.
+    pub(super) fn take_landed_installs(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.stream.landed_installs)
     }
 
     /// Send a batch the frame thread packed.
@@ -272,13 +402,17 @@ impl ShResidencyState {
     pub(super) fn reset_stream(&mut self) {
         drop(self.stream.landing.reset());
         self.stream.out_texels.clear();
+        self.stream.landed_installs.clear();
     }
 
     /// The frame writes a probe's texel now: if a request out writes it
     /// too, with the reference it captured, write it again when the newest
-    /// such request lands.
-    pub(super) fn rewrite_texel_after_stream(&mut self, probe: u32) {
-        self.stream.out_texels.frame_wrote(probe);
+    /// such request lands. Returns the word the GPU holds for it until then
+    /// (the oldest such request's prior), `None` with no request out writing
+    /// it: the frame's texel writes that word, so no word reaches the GPU
+    /// ahead of its batch.
+    pub(super) fn rewrite_texel_after_stream(&mut self, probe: u32) -> Option<u32> {
+        self.stream.out_texels.frame_wrote(probe)
     }
 
     fn apply_landed(
@@ -295,10 +429,12 @@ impl ShResidencyState {
         }
         for note in landed.map_err(stream_failed)? {
             match note {
-                LandingNote::Words { serial } => self
-                    .stream
-                    .out_texels
-                    .landed(serial, &mut self.pending_depth_tile_texels),
+                LandingNote::Words { serial, promoted } => {
+                    self.stream
+                        .out_texels
+                        .landed(serial, &mut self.pending_depth_tile_texels);
+                    self.land_promotions(promoted);
+                }
                 LandingNote::Install(install) => self.land_install(install)?,
                 LandingNote::Clear => {}
             }
@@ -306,46 +442,70 @@ impl ShResidencyState {
         Ok(())
     }
 
-    /// The install's batch has landed: it enters compose now. Its compose
-    /// epochs count from here, and its dirty rows are marked again, so a
-    /// compose that ran before its writes landed does not stand in for one.
+    /// A promotion request landed: each cluster it promoted is sampleable,
+    /// unless it left since (a placement serial names which install).
+    fn land_promotions(&mut self, promoted: Vec<(u32, u64)>) {
+        for (cluster_id, serial) in promoted {
+            if self
+                .installed
+                .get(&cluster_id)
+                .is_some_and(|installed| installed.serial == serial)
+            {
+                self.sampleable.insert(cluster_id);
+            }
+        }
+    }
+
+    /// The install's batch has landed: it is installed now and enters
+    /// compose. Its row references, resident rows and dirty marks apply here,
+    /// and its compose epochs count from here.
     fn land_install(&mut self, install: InstallLanding) -> Result<(), ShResidencyDrainError> {
         let InstallLanding {
             cluster_id,
             serial,
             wrote_dense,
             sparse_sections,
-            dirty,
-            dirty_keys,
+            effects,
+            payload_bytes,
+            empty,
         } = install;
         let waiting = self
             .installed
             .get(&cluster_id)
             .is_some_and(|installed| installed.serial == serial && !installed.landed);
         if !waiting {
-            // Evicted, or reset, before its writes landed.
+            // Reset before its writes landed: nothing else drops a placed
+            // install.
             return Ok(());
         }
-        let (written_indirect, written_direct) = required_compose_epochs(
-            self.indirect_compose_epoch,
-            self.direct_compose_epoch,
-            self.direct_compose_required,
-            wrote_dense,
-            sparse_sections,
-        )?;
-        let (pending_indirect, pending_direct) = self.highest_pending_epochs();
-        for (set, row) in dirty {
-            self.row_set_insert(set, row);
-        }
-        self.dirty_rows.extend(dirty_keys);
+        let (required_indirect, required_direct) = if empty {
+            // It shares nothing, so it waits on no other install's compose.
+            (self.indirect_compose_epoch, self.direct_compose_epoch)
+        } else {
+            let (written_indirect, written_direct) = required_compose_epochs(
+                self.indirect_compose_epoch,
+                self.direct_compose_epoch,
+                self.direct_compose_required,
+                wrote_dense,
+                sparse_sections,
+            )?;
+            let (pending_indirect, pending_direct) = self.highest_pending_epochs();
+            (
+                written_indirect.max(pending_indirect),
+                written_direct.max(pending_direct),
+            )
+        };
+        self.apply_compose_effects(effects)?;
         let installed = self
             .installed
             .get_mut(&cluster_id)
             .expect("checked installed above");
-        installed.required_indirect_epoch = written_indirect.max(pending_indirect);
-        installed.required_direct_epoch = written_direct.max(pending_direct);
+        installed.required_indirect_epoch = required_indirect;
+        installed.required_direct_epoch = required_direct;
         installed.landed = true;
         self.pending_promotion.insert(cluster_id);
+        self.stream.landed_installs.push(cluster_id);
+        self.meter.count_install(payload_bytes);
         Ok(())
     }
 

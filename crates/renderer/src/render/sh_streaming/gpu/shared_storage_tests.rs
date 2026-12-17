@@ -119,7 +119,7 @@ fn eviction_zeros_reach_the_queue_before_the_same_drains_install() {
         )
         .unwrap();
     assert_eq!(outcome.evicted, [0]);
-    assert_eq!(outcome.accepted, [1]);
+    assert_eq!(outcome.placed, [1]);
 
     let words = gpu_compose_words(&f, &device, &queue);
     assert_eq!(words, f.state.compose_words);

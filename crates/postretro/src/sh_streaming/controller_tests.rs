@@ -153,11 +153,8 @@ pub(super) fn accept_evicting(
 ) {
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: batch
-                .ready
-                .iter()
-                .map(|prepared| prepared.chunk.cluster_id)
-                .collect(),
+            placed: placed_ids(batch),
+            installed: placed_ids(batch),
             evicted,
             ..ShDrainOutcome::default()
         })
@@ -782,14 +779,15 @@ fn async_completion_identity_rejects_changed_hash_and_returns_departed_permit() 
 
 fn accept_ready(controller: &mut ShResidencyController) {
     let batch = controller.take_drain_batch().unwrap();
-    let accepted = batch
+    let accepted: Vec<u32> = batch
         .ready
         .iter()
         .map(|prepared| prepared.chunk.cluster_id)
         .collect();
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted,
+            placed: accepted.clone(),
+            installed: accepted,
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -884,7 +882,8 @@ fn sync_proof_reads_retained_manifest_and_releases_cpu_phases_after_install() {
     assert_eq!(batch.ready[0].chunk.bytes.len() as u64, payload_len);
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -936,7 +935,8 @@ fn real_visibility_zero_one_many_targets_and_next_frame_promotion() {
     );
     one_controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -981,7 +981,8 @@ fn real_visibility_zero_one_many_targets_and_next_frame_promotion() {
     );
     many_controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: frame_n_accepted.clone(),
+            placed: frame_n_accepted.clone(),
+            installed: frame_n_accepted.clone(),
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -1053,7 +1054,8 @@ fn halo_cluster_installs_and_promotes_with_no_other_cluster_resident() {
     );
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![1],
+            placed: vec![1],
+            installed: vec![1],
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -1551,7 +1553,8 @@ fn outcome_preflight_does_not_evict_before_later_install_counter_overflow() {
 
     assert!(matches!(
         controller.apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![1],
+            placed: vec![1],
+            installed: vec![1],
             evicted: vec![0],
             ..ShDrainOutcome::default()
         }),
@@ -1609,4 +1612,14 @@ fn settle_check_waits_on_each_sh_settle_tier_and_ignores_optional_targets() {
         Some(ClusterResidencyState::Sampleable),
         "the band target is still cold, and the set settles anyway"
     );
+}
+
+/// Every ready cluster of `batch`, as a renderer that places and lands them
+/// in the drain reports them.
+fn placed_ids(batch: &ShDrainBatch) -> Vec<u32> {
+    batch
+        .ready
+        .iter()
+        .map(|prepared| prepared.chunk.cluster_id)
+        .collect()
 }

@@ -20,6 +20,9 @@ use crate::render::stream_thread::StreamThread;
 use crate::render::uploads::SliceBound;
 use crate::render::uploads::stream_landing::{LandingPolicy, SliceLog};
 use crate::render::uploads::work_counters::{self, StreamWork};
+use postretro_level_format::probe_depth_tiles::{
+    MomentSecondChannel, decode_moment_second_channel,
+};
 use postretro_level_loader::ShDrainOutcome;
 
 /// Bricks 0–7 are clusters 0–7, one brick each, their probes interleaved in
@@ -81,7 +84,7 @@ impl Rig {
         };
         let all: Vec<u32> = (0..clusters).collect();
         let outcome = rig.drain(&all).expect("warming install");
-        assert_eq!(outcome.accepted, all);
+        assert_eq!(outcome.placed, all);
         rig.evict(&all);
         rig.f.state.targets.extend(all);
         // Nothing is resident: no row the warm-up marked composes.
@@ -176,7 +179,7 @@ impl Rig {
     /// Install, land, compose and promote `clusters`.
     fn install_and_promote(&mut self, clusters: &[u32]) {
         let outcome = self.drain(clusters).expect("install drain");
-        assert_eq!(outcome.accepted, clusters);
+        assert_eq!(outcome.placed, clusters);
         self.land_everything();
         self.compose_if_dirty();
         self.wait_idle();
@@ -315,7 +318,7 @@ fn a_rewrite_while_a_texel_batch_is_out_reaches_its_frame_and_survives_the_landi
         true,
     );
     let outcome = rig.drain(&[0]).unwrap();
-    assert_eq!(outcome.accepted, [0]);
+    assert_eq!(outcome.placed, [0]);
     rig.land_everything();
     rig.compose_if_dirty();
 
@@ -336,8 +339,21 @@ fn a_rewrite_while_a_texel_batch_is_out_reaches_its_frame_and_survives_the_landi
         .state
         .flush_depth_tile_texels_now(&rig.device, &rig.queue, references)
         .unwrap();
+    // The reference reaches the texel in this frame, under the word the GPU
+    // holds until the promotion lands: still invalid (AC 15).
     let in_frame = texels(&rig.f, &rig.device, &rig.queue);
-    assert_tiled(&rig.f, &in_frame, TILED, 1, true);
+    assert_eq!(
+        decode_moment_second_channel(in_frame[TILED as usize][1]),
+        MomentSecondChannel::Tile(1)
+    );
+    assert!(
+        !valid(texel_word(in_frame[TILED as usize])),
+        "not ahead of its batch"
+    );
+    assert!(
+        valid(rig.f.state.sampled_words[TILED as usize]),
+        "the mirror leads"
+    );
 
     release.send(()).unwrap();
     rig.land_everything();
@@ -392,7 +408,7 @@ fn an_evictions_zeroing_lands_before_the_install_that_took_its_range() {
             &[1],
         )
         .unwrap();
-    assert_eq!((outcome.evicted, outcome.accepted), (vec![0], vec![1]));
+    assert_eq!((outcome.evicted, outcome.placed), (vec![0], vec![1]));
     assert!(
         !before.is_disjoint(&slots(&rig, 1)),
         "the install takes the evicted range"
@@ -456,7 +472,7 @@ fn a_cluster_back_while_its_eviction_is_out_ends_resident_without_a_stale_zero()
         assert!(rig.f.state.stream_out() > 0, "the zeroing is out");
         rig.f.state.targets.insert(again);
         let outcome = rig.drain(&[again]).unwrap();
-        assert_eq!(outcome.accepted, [again], "placed behind the zeroing");
+        assert_eq!(outcome.placed, [again], "placed behind the zeroing");
         assert!(!rig.f.state.sampleable.contains(&again));
         release.send(()).unwrap();
         rig.land_everything();
@@ -494,7 +510,7 @@ fn a_promotion_bridging_words_an_out_eviction_zeroes_ends_with_the_later_state()
     let mut zeroed = rig.dense_of(0);
     zeroed.sort_unstable();
     let outcome = rig.drain(&[1]).unwrap();
-    assert_eq!(outcome.accepted, [1]);
+    assert_eq!(outcome.placed, [1]);
     let mut promoted = rig.dense_of(1);
     promoted.sort_unstable();
     // Some word of cluster 0 lies inside a promotion bridge of cluster 1.
@@ -512,12 +528,15 @@ fn a_promotion_bridging_words_an_out_eviction_zeroes_ends_with_the_later_state()
     assert!(rig.f.state.installed[&1].landed);
     rig.compose_if_dirty();
     rig.drain(&[]).unwrap();
+    // Promoted, its request queued behind the zeroing: sampleable only in
+    // the drain that request lands (AC 15).
     assert!(
-        rig.f.state.sampleable.contains(&1),
-        "promoted while the zeroing is out"
+        !rig.f.state.sampleable.contains(&1),
+        "sampleable ahead of its words"
     );
     release.send(()).unwrap();
     rig.land_everything();
+    assert!(rig.f.state.sampleable.contains(&1));
     for dense in zeroed {
         assert!(!valid(rig.f.state.sampled_words[dense as usize]));
     }
@@ -561,7 +580,7 @@ fn history(rig: &mut Rig, mut check: impl FnMut(&Rig)) -> Vec<(Vec<u32>, Vec<u32
         check(rig);
         rig.compose_frame();
         trace.push((
-            outcome.accepted,
+            outcome.placed,
             outcome.evicted,
             rig.f.state.sampleable.iter().copied().collect(),
         ));
@@ -959,3 +978,6 @@ fn a_failed_build_or_a_gone_thread_fails_the_drain() {
         Err(ShResidencyDrainError::StreamFailed(_))
     ));
 }
+
+#[path = "install_stream_tests.rs"]
+mod install_stream_tests;

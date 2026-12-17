@@ -406,6 +406,26 @@ impl StagedUploads {
         })
     }
 
+    /// Stage `count` repeats of `pattern` from `offset`: one copy for a run
+    /// of equal values, such as cleared row pairs or released mover cells.
+    pub(crate) fn write_buffer_fill(
+        &mut self,
+        target: &wgpu::Buffer,
+        offset: u64,
+        pattern: &[u8],
+        count: usize,
+    ) -> Result<(), UploadError> {
+        let len = pattern
+            .len()
+            .checked_mul(count)
+            .ok_or(UploadError::Bounds)?;
+        self.stage_buffer(target, offset, len, |bytes| {
+            for _ in 0..count {
+                bytes.extend_from_slice(pattern);
+            }
+        })
+    }
+
     /// Stage f16 halves packed two per little-endian word, the low half
     /// first, with an odd tail padded by zero. Writes the halves straight
     /// into staging; sparse tile payloads are most of a cluster's bytes.

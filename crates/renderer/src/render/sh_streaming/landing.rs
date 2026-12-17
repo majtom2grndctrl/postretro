@@ -4,6 +4,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Streaming frame bounds)
 
 use super::gpu::{ShStreamJob, StagedUploads};
+use super::out_texels::OutTexels;
 use super::requests::WordRequest;
 use super::*;
 use crate::render::GpuDevice;
@@ -26,8 +27,8 @@ const SH_SLICE_LABEL: &str = "Streamed SH Upload Copies";
 /// What a landed request makes true.
 pub(super) enum LandingNote {
     /// A promotion and eviction pass or a victim round, numbered in request
-    /// order: the probes whose moment texels it writes.
-    Words { serial: u64, texel_probes: Vec<u32> },
+    /// order; [`OutTexels`] holds the texels it writes.
+    Words { serial: u64 },
     /// An install: committed once its writes have landed.
     Install(InstallLanding),
     /// A session clear's staged part.
@@ -54,11 +55,7 @@ pub(super) struct ShStream {
     /// [`SH_LANDING_BOUND`] but in tests that set their own.
     bound: SliceBound,
     next_words_serial: u64,
-    /// Each probe's newest out request writing its moment texel.
-    out_texels: BTreeMap<u32, u64>,
-    /// Texels the frame wrote while a request writing them was out: queued
-    /// again when it lands, so its older reference does not stay.
-    rewrite_at_landing: BTreeSet<u32>,
+    out_texels: OutTexels,
 }
 
 impl Default for ShStream {
@@ -68,8 +65,7 @@ impl Default for ShStream {
             policy: LandingPolicy::BUILD_DEFAULT,
             bound: SH_LANDING_BOUND,
             next_words_serial: 0,
-            out_texels: BTreeMap::new(),
-            rewrite_at_landing: BTreeSet::new(),
+            out_texels: OutTexels::default(),
         }
     }
 }
@@ -147,38 +143,45 @@ impl ShResidencyState {
     }
 
     /// Send a promotion and eviction pass's (or a victim round's) request.
+    /// `references` is the load's tile-reference table: on a level with no
+    /// tile, no reference can change, so no frame rewrite needs the texels
+    /// the request writes.
     pub(super) fn send_words(
         &mut self,
         device: &GpuDevice,
         queue: &UploadQueue,
         mover_channel: &crate::render::mover_channel::MoverChannelResources,
+        references: &ProbeDepthTileReferences,
         request: WordRequest,
     ) -> Result<(), ShResidencyDrainError> {
         if request.is_empty() {
             return Ok(());
         }
+        let resume = self.meter.enter(ShDrainPhase::StreamSend);
         let serial = self.stream.next_words_serial;
         self.stream.next_words_serial += 1;
-        let texel_probes = request.texel_probes();
-        for &probe in &texel_probes {
-            self.stream.out_texels.insert(probe, serial);
-        }
-        let note = LandingNote::Words {
-            serial,
-            texel_probes,
+        let texel_probes = if references.tile_count() > 0 {
+            request.moments.iter().map(|&(dense, _)| dense).collect()
+        } else {
+            Vec::new()
         };
+        self.stream.out_texels.sent(serial, texel_probes);
         if self.gpu.is_some() {
             self.ensure_lane(device);
         }
+        let record_cap = self.stream.bound;
         let job = match self.gpu.as_ref() {
             Some(pools) => Some(Box::new(ShStreamJob::Words {
                 request,
                 targets: pools.stream_targets(mover_channel, self.grid_dimensions),
+                record_cap,
             })
                 as Box<dyn crate::render::stream_thread::StreamJob>),
             None => None,
         };
-        self.request(job, note, Some(queue))
+        let sent = self.request(job, LandingNote::Words { serial }, Some(queue));
+        self.meter.enter(resume);
+        sent
     }
 
     /// Send a batch the frame thread packed.
@@ -189,12 +192,15 @@ impl ShResidencyState {
         uploads: StagedUploads,
         note: LandingNote,
     ) -> Result<(), ShResidencyDrainError> {
+        let resume = self.meter.enter(ShDrainPhase::StreamSend);
         self.ensure_lane(device);
         let job = (!uploads.is_empty()).then(|| {
             Box::new(ShStreamJob::Packed(uploads))
                 as Box<dyn crate::render::stream_thread::StreamJob>
         });
-        self.request(job, note, Some(queue))
+        let sent = self.request(job, note, Some(queue));
+        self.meter.enter(resume);
+        sent
     }
 
     /// A request with nothing to build (a state without GPU pools, or an
@@ -233,8 +239,10 @@ impl ShResidencyState {
         let resume = self.meter.enter(ShDrainPhase::Submit);
         let policy = self.stream.policy;
         let landed = self.stream.landing.land(Some(queue), policy, settling);
+        self.meter.enter(ShDrainPhase::StreamLand);
+        let applied = self.apply_landed(landed);
         self.meter.enter(resume);
-        self.apply_landed(landed)
+        applied
     }
 
     /// Land every request out, waiting on the stream thread: an SH or
@@ -254,23 +262,23 @@ impl ShResidencyState {
     ) -> Result<(), ShResidencyDrainError> {
         let resume = self.meter.enter(ShDrainPhase::Submit);
         let landed = self.stream.landing.land_all(queue);
+        self.meter.enter(ShDrainPhase::StreamLand);
+        let applied = self.apply_landed(landed);
         self.meter.enter(resume);
-        self.apply_landed(landed)
+        applied
     }
 
     /// Drop every request out, as a generation reset does: none of it lands.
     pub(super) fn reset_stream(&mut self) {
         drop(self.stream.landing.reset());
         self.stream.out_texels.clear();
-        self.stream.rewrite_at_landing.clear();
     }
 
     /// The frame writes a probe's texel now: if a request out writes it
-    /// too, with the reference it captured, write it again when that lands.
+    /// too, with the reference it captured, write it again when the newest
+    /// such request lands.
     pub(super) fn rewrite_texel_after_stream(&mut self, probe: u32) {
-        if self.stream.out_texels.contains_key(&probe) {
-            self.stream.rewrite_at_landing.insert(probe);
-        }
+        self.stream.out_texels.frame_wrote(probe);
     }
 
     fn apply_landed(
@@ -287,19 +295,10 @@ impl ShResidencyState {
         }
         for note in landed.map_err(stream_failed)? {
             match note {
-                LandingNote::Words {
-                    serial,
-                    texel_probes,
-                } => {
-                    for probe in texel_probes {
-                        if self.stream.out_texels.get(&probe) == Some(&serial) {
-                            self.stream.out_texels.remove(&probe);
-                            if self.stream.rewrite_at_landing.remove(&probe) {
-                                self.pending_depth_tile_texels.insert(probe);
-                            }
-                        }
-                    }
-                }
+                LandingNote::Words { serial } => self
+                    .stream
+                    .out_texels
+                    .landed(serial, &mut self.pending_depth_tile_texels),
                 LandingNote::Install(install) => self.land_install(install)?,
                 LandingNote::Clear => {}
             }

@@ -38,7 +38,7 @@ impl ShResidencyState {
         let released = self
             .promote_and_evict(&mut request, references, batch.evictions, &mut outcome)
             .and_then(|()| self.flush_mover_releases(&mut request, &mut sh.mover_channel));
-        let sent = self.send_words(device, queue, &sh.mover_channel, request);
+        let sent = self.send_words(device, queue, &sh.mover_channel, references, request);
         released?;
         sent?;
         // After promotion and eviction, so each queued texel carries the word
@@ -70,7 +70,7 @@ impl ShResidencyState {
         evictions: Vec<u32>,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
-        self.meter.enter(ShDrainPhase::Promotion);
+        let resume = self.meter.enter(ShDrainPhase::Promotion);
         let released = self.promote_completed(request, references).and_then(|()| {
             self.meter.enter(ShDrainPhase::EvictionBookkeeping);
             // Clusters are independent, so requests release in any order.
@@ -88,6 +88,7 @@ impl ShResidencyState {
         });
         // Every word promotion and the departures changed, captured once.
         let staged = self.stage_word_changes(request, references);
+        self.meter.enter(resume);
         released.and(staged)
     }
 

@@ -426,7 +426,7 @@ fn a_rewrite_and_its_clusters_promotion_in_one_drain_keep_the_rewrite_in_either_
                 .stage_word_changes(&mut request, references)
                 .unwrap();
             f.state
-                .send_words(&device, &queue, &f.sh.mover_channel, request)
+                .send_words(&device, &queue, &f.sh.mover_channel, references, request)
                 .unwrap();
         } else {
             f.state.promote_completed(&mut request, references).unwrap();
@@ -434,7 +434,7 @@ fn a_rewrite_and_its_clusters_promotion_in_one_drain_keep_the_rewrite_in_either_
                 .stage_word_changes(&mut request, references)
                 .unwrap();
             f.state
-                .send_words(&device, &queue, &f.sh.mover_channel, request)
+                .send_words(&device, &queue, &f.sh.mover_channel, references, request)
                 .unwrap();
             f.state
                 .flush_depth_tile_texels(Some(&queue), references)

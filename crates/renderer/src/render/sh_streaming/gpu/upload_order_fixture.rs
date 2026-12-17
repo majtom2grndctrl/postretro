@@ -347,7 +347,13 @@ impl UploadOrderSh {
             .flush_mover_releases(&mut request, &mut self.sh.mover_channel)
             .unwrap();
         self.state
-            .send_words(device, queue, &self.sh.mover_channel, request)
+            .send_words(
+                device,
+                queue,
+                &self.sh.mover_channel,
+                self.sh.depth_tiles.references(),
+                request,
+            )
             .unwrap();
         self.state.targets.insert(cluster);
         let mut gpu = super::super::InstallGpu {

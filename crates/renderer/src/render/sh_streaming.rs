@@ -52,6 +52,7 @@ mod install_tests;
 mod landing;
 mod lifecycle;
 mod mover_cells;
+mod out_texels;
 mod patches;
 mod payload;
 mod pipelines;

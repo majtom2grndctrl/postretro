@@ -44,9 +44,9 @@ DRAIN = dict(
 
 # The SH drain's phases, in the engine's order (`ShDrainPhase::ALL`).
 SH_PHASES = ("targets", "promotion", "eviction_bookkeeping", "eviction_packing",
-             "install_placement", "payload_pack", "staging_acquire", "staging_copy",
-             "copy_recording", "encoder_finish", "submit", "release", "pool_growth",
-             "mover_depth_tiles", "other")
+             "install_placement", "payload_pack", "stream_send", "staging_acquire",
+             "staging_copy", "copy_recording", "encoder_finish", "submit", "stream_land",
+             "release", "pool_growth", "mover_depth_tiles", "other")
 
 
 def sh_phases(**ns):

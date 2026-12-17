@@ -11,7 +11,7 @@
 use super::ShResidencyDrainError;
 
 /// Mover-channel table a cell release writes, by its index in the channel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum MoverTable {
     Direct,
     Bounce,
@@ -113,14 +113,6 @@ impl WordRequest {
         self.sampled.words.extend(sampled.words);
         self.moments.extend(moments);
         self.mover_releases.extend(mover_releases);
-    }
-
-    /// Every probe whose moment texel this request writes.
-    pub(super) fn texel_probes(&self) -> Vec<u32> {
-        let mut probes: Vec<u32> = self.moments.iter().map(|&(dense, _)| dense).collect();
-        probes.sort_unstable();
-        probes.dedup();
-        probes
     }
 }
 

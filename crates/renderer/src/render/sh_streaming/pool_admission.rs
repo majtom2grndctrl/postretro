@@ -114,7 +114,13 @@ impl ShResidencyState {
                 self.flush_mover_releases(&mut request, &mut gpu.sh.mover_channel)
                     .map(|()| placed)
             });
-        let sent = self.send_words(gpu.device, gpu.queue, &gpu.sh.mover_channel, request);
+        let sent = self.send_words(
+            gpu.device,
+            gpu.queue,
+            &gpu.sh.mover_channel,
+            gpu.sh.depth_tiles.references(),
+            request,
+        );
         let placed = walked?;
         sent?;
         Ok(placed)

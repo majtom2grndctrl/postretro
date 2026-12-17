@@ -175,11 +175,13 @@ It then holds one row per held or flown frame. Each row has:
     | `eviction_packing` | writing that cleared storage into the upload; when the same drain also makes clusters visible, their entries are written here too |
     | `install_placement` | finding room for a cluster and recording where it went, removing clusters to make room included |
     | `payload_pack` | reading a cluster's data and writing it into the upload |
+    | `stream_send` | handing an upload to the background thread that prepares it |
     | `staging_acquire` | 0: a background thread now takes the upload buffers |
     | `staging_copy` | 0: the background thread copies the upload |
     | `copy_recording` | 0: the background thread records the copy commands |
     | `encoder_finish` | 0: the background thread finishes the command buffers |
     | `submit` | handing the uploads the background thread has ready to the GPU, in order, with any other uploads waiting for the frame; when a probe-lighting pool must grow, also waiting for every upload still being prepared |
+    | `stream_land` | once uploads reach the GPU, recording what they finished: a cluster whose data arrived joins the lighting |
     | `release` | freeing each cluster's data |
     | `pool_growth` | growing a probe-lighting pool |
     | `mover_depth_tiles` | updating the movers' lighting depth tiles |

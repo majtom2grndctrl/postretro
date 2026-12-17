@@ -71,9 +71,15 @@ fn a_row_carries_its_frames_sh_drain_facts_and_phase_times() {
         (row.sh_installed_clusters, row.sh_installed_bytes),
         (2, 30_929_712)
     );
+    // `sh_counters` gives phase i (i + 1) µs per unit of scale; the row
+    // differences scale 3 and 1.
+    let frame_ns = |phase: ShDrainPhase| (phase as u64 + 1) * 2_000;
     let phases = row.sh_phases_ns.expect("SH streams");
     assert_eq!(phases.value(ShDrainPhase::Targets), 2_000);
-    assert_eq!(phases.value(ShDrainPhase::Other), 30_000);
+    assert_eq!(
+        phases.value(ShDrainPhase::Other),
+        frame_ns(ShDrainPhase::Other)
+    );
 
     let json = serde_json::to_value(row).unwrap();
     assert_eq!(json["sh_evicted_clusters"], 6);
@@ -96,7 +102,10 @@ fn a_row_carries_its_frames_sh_drain_facts_and_phase_times() {
     keys.sort_unstable();
     labels.sort_unstable();
     assert_eq!(keys, labels, "every phase, by label");
-    assert_eq!(json["sh_phases_ns"]["staging_acquire"], 14_000);
+    assert_eq!(
+        json["sh_phases_ns"]["staging_acquire"],
+        frame_ns(ShDrainPhase::StagingAcquire)
+    );
 }
 
 // Phase times stand only beside a timed `render_sh_drain`: with CPU timing

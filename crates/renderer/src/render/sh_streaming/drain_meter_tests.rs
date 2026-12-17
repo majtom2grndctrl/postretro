@@ -128,7 +128,9 @@ fn a_timed_drain_with_installs_and_evictions_fills_facts_and_phases() {
         ShDrainPhase::EvictionPacking,
         ShDrainPhase::InstallPlacement,
         ShDrainPhase::PayloadPack,
+        ShDrainPhase::StreamSend,
         ShDrainPhase::Submit,
+        ShDrainPhase::StreamLand,
     ] {
         assert!(frame.phase(phase) > 0, "{phase:?} ran in this drain");
     }

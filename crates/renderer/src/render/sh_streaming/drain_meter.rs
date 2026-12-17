@@ -26,6 +26,9 @@ pub enum ShDrainPhase {
     /// An install's payload parsed into owned rows, then its tiles, rows and
     /// words packed into its batch.
     PayloadPack,
+    /// A request handed to the stream thread: its job queued, its targets
+    /// taken, and the moment texels it writes noted for a frame rewrite.
+    StreamSend,
     /// A batch's staging buffer taken from the pool, or created. Since the
     /// write stream, the stream thread's: no SH drain charges it.
     StagingAcquire,
@@ -40,6 +43,10 @@ pub enum ShDrainPhase {
     /// wait a synchronous landing or a growth's flush makes on the stream
     /// thread.
     Submit,
+    /// What landed requests make true: installs committed to compose,
+    /// rewritten texels queued again, landed batches counted and returned
+    /// scratch kept.
+    StreamLand,
     /// Each ready payload dropped. (Staging goes back to its pool on the
     /// stream thread.)
     Release,
@@ -54,7 +61,7 @@ pub enum ShDrainPhase {
 }
 
 impl ShDrainPhase {
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 17;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Targets,
         Self::Promotion,
@@ -62,11 +69,13 @@ impl ShDrainPhase {
         Self::EvictionPacking,
         Self::InstallPlacement,
         Self::PayloadPack,
+        Self::StreamSend,
         Self::StagingAcquire,
         Self::StagingCopy,
         Self::CopyRecording,
         Self::EncoderFinish,
         Self::Submit,
+        Self::StreamLand,
         Self::Release,
         Self::PoolGrowth,
         Self::MoverDepthTiles,
@@ -81,11 +90,13 @@ impl ShDrainPhase {
             Self::EvictionPacking => "eviction_packing",
             Self::InstallPlacement => "install_placement",
             Self::PayloadPack => "payload_pack",
+            Self::StreamSend => "stream_send",
             Self::StagingAcquire => "staging_acquire",
             Self::StagingCopy => "staging_copy",
             Self::CopyRecording => "copy_recording",
             Self::EncoderFinish => "encoder_finish",
             Self::Submit => "submit",
+            Self::StreamLand => "stream_land",
             Self::Release => "release",
             Self::PoolGrowth => "pool_growth",
             Self::MoverDepthTiles => "mover_depth_tiles",

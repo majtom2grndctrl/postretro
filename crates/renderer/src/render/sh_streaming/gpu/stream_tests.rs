@@ -746,6 +746,43 @@ fn each_drain_lands_whole_records_under_the_bound_at_n_and_4n() {
     }
 }
 
+// Regression: each row-pair clear was a record of its own, so adjacent
+// clears an eviction cohort freed no longer merged into one copy.
+#[test]
+fn adjacent_row_clears_in_a_word_request_stage_one_copy() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH row-clear runs") else {
+        return;
+    };
+    let f = UploadOrderSh::with_map(&device, &raw, 128, eight_clusters());
+    let pools = f.state.gpu.as_ref().expect("GPU pools");
+    let targets = pools.stream_targets(&f.sh.mover_channel, f.state.grid_dimensions);
+    // The id-27 family's last three row pairs, out of order and repeated.
+    let rows = (pools.row_pair_target(27, 0).unwrap().size() / 8) as u32;
+    assert!(rows >= 3, "the fixture has {rows} row pairs");
+    let request = crate::render::sh_streaming::requests::WordRequest {
+        row_clears: vec![
+            (27, rows - 1),
+            (27, rows - 3),
+            (27, rows - 2),
+            (27, rows - 2),
+        ],
+        ..Default::default()
+    };
+    let mut uploads = StagedUploads::from_scratch(Vec::new(), 0);
+    super::stream_job::write_word_request(&mut uploads, &request, &targets, WIDE)
+        .expect("the rows are in the row-pair buffer");
+    assert_eq!((uploads.copy_count(), uploads.byte_len()), (1, 24));
+
+    // A record cap of two row pairs cuts the run.
+    let mut uploads = StagedUploads::from_scratch(Vec::new(), 0);
+    let cap = SliceBound {
+        bytes: 16,
+        copies: 1,
+    };
+    super::stream_job::write_word_request(&mut uploads, &request, &targets, cap).unwrap();
+    assert_eq!((uploads.copy_count(), uploads.byte_len()), (2, 24));
+}
+
 /// AC 23 (bound half, P91): a Settling drain lands everything built with no
 /// landing bound; the next play drain is bounded again.
 #[test]

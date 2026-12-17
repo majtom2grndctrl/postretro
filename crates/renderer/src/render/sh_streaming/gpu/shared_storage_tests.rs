@@ -165,7 +165,13 @@ fn eviction_with_a_live_reference_stages_nothing_and_the_last_reference_clears()
         .unwrap();
     assert!(request.is_empty(), "a live reference clears nothing");
     f.state
-        .send_words(&device, &queue, &f.sh.mover_channel, request)
+        .send_words(
+            &device,
+            &queue,
+            &f.sh.mover_channel,
+            &ProbeDepthTileReferences::default(),
+            request,
+        )
         .unwrap();
     assert_eq!(gpu_compose_words(&f, &device, &queue), before);
 
@@ -178,7 +184,13 @@ fn eviction_with_a_live_reference_stages_nothing_and_the_last_reference_clears()
         .unwrap();
     assert!(!request.is_empty(), "the last reference clears");
     f.state
-        .send_words(&device, &queue, &f.sh.mover_channel, request)
+        .send_words(
+            &device,
+            &queue,
+            &f.sh.mover_channel,
+            &ProbeDepthTileReferences::default(),
+            request,
+        )
         .unwrap();
     let words = gpu_compose_words(&f, &device, &queue);
     assert!(words.iter().all(|&word| word == 0));

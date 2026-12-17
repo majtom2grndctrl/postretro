@@ -9,6 +9,7 @@ use super::*;
 use crate::render::mover_channel::{MoverChannelResources, NO_BASE};
 use crate::render::sh_streaming::requests::{MoverTable, WordRequest};
 use crate::render::stream_thread::{BuiltBatch, StreamJob};
+use crate::render::uploads::SliceBound;
 
 /// The handles an SH request's targets resolve to, taken when it is sent:
 /// the generation it names. Tracked handles, so their ledger rows stay
@@ -66,6 +67,8 @@ pub(in crate::render::sh_streaming) enum ShStreamJob {
     Words {
         request: WordRequest,
         targets: Arc<ShStreamTargets>,
+        /// The landing bound: no record it stages is larger.
+        record_cap: SliceBound,
     },
     /// A batch the frame thread packed with its targets' handles: an install
     /// (until its pack moves here) or a session clear's staged part. Staged,
@@ -79,9 +82,13 @@ pub(in crate::render::sh_streaming) enum ShStreamJob {
 impl StreamJob for ShStreamJob {
     fn build(self: Box<Self>, scratch: Vec<u8>) -> Result<BuiltBatch, String> {
         match *self {
-            Self::Words { request, targets } => {
+            Self::Words {
+                request,
+                targets,
+                record_cap,
+            } => {
                 let mut uploads = StagedUploads::from_scratch(scratch, 0);
-                write_word_request(&mut uploads, &request, &targets)
+                write_word_request(&mut uploads, &request, &targets, record_cap)
                     .map_err(|error| error.to_string())?;
                 Ok(BuiltBatch {
                     uploads,
@@ -108,19 +115,30 @@ impl StreamJob for ShStreamJob {
 /// words, sampled words and moment texels as each per-cluster writer ordered
 /// them, then released mover cells. None names another's data, so its
 /// slices may end between any two.
-fn write_word_request(
+///
+/// Row-pair clears and mover-cell releases each write one value, and nothing
+/// else in a request writes their buffers, so their order within it is free:
+/// each run of adjacent slots is one copy, cut where a record would pass
+/// `record_cap`.
+pub(super) fn write_word_request(
     uploads: &mut StagedUploads,
     request: &WordRequest,
     targets: &ShStreamTargets,
+    record_cap: SliceBound,
 ) -> Result<(), ShResidencyDrainError> {
-    for &(section_id, row) in &request.row_clears {
+    const ROW_PAIR: [u8; 8] = [0; 8];
+    let clears = request
+        .row_clears
+        .iter()
+        .map(|&(section_id, row)| (section_id, u64::from(row)));
+    for (section_id, row, rows) in fill_runs(clears, 1, max_run(record_cap, ROW_PAIR.len())) {
         let buffer =
             targets
                 .row_pairs(section_id)
                 .map_err(|_| ShResidencyDrainError::GpuCapacity {
                     reason: "a cleared sparse row names no row-pair buffer",
                 })?;
-        uploads.write_buffer(buffer, u64::from(row) * 8, &[0; 8])?;
+        uploads.write_buffer_fill(buffer, row * 8, &ROW_PAIR, rows)?;
         uploads.end_record();
     }
     let packed = pack_word_request(request, targets.grid)?;
@@ -154,13 +172,78 @@ fn write_word_request(
         )?;
         uploads.end_record();
     }
-    for &(table, offset) in &request.mover_releases {
+    let base = NO_BASE.to_le_bytes();
+    let releases = request.mover_releases.iter().copied();
+    for (table, offset, cells) in
+        fill_runs(releases, base.len() as u64, max_run(record_cap, base.len()))
+    {
         let buffer = match table {
             MoverTable::Direct => &targets.mover_tables[0],
             MoverTable::Bounce => &targets.mover_tables[1],
         };
-        uploads.write_buffer(buffer, offset, &NO_BASE.to_le_bytes())?;
+        uploads.write_buffer_fill(buffer, offset, &base, cells)?;
         uploads.end_record();
     }
     Ok(())
+}
+
+/// The most slots of `slot_bytes` one fill record holds under `record_cap`.
+fn max_run(record_cap: SliceBound, slot_bytes: usize) -> usize {
+    (record_cap.bytes / slot_bytes as u64).max(1) as usize
+}
+
+/// Sorted, deduplicated `(key, slot)` writes as `(key, first slot, count)`
+/// runs, a run's slots `step` apart and at most `max_run` of them.
+fn fill_runs<K: Ord + Copy>(
+    writes: impl Iterator<Item = (K, u64)>,
+    step: u64,
+    max_run: usize,
+) -> Vec<(K, u64, usize)> {
+    let mut writes: Vec<(K, u64)> = writes.collect();
+    writes.sort_unstable();
+    writes.dedup();
+    let mut runs: Vec<(K, u64, usize)> = Vec::new();
+    for (key, slot) in writes {
+        match runs.last_mut() {
+            Some((last_key, first, count))
+                if *last_key == key
+                    && *count < max_run
+                    && *first + *count as u64 * step == slot =>
+            {
+                *count += 1;
+            }
+            _ => runs.push((key, slot, 1)),
+        }
+    }
+    runs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Adjacent row clears are one copy however the request ordered them, a
+    // repeat adds nothing, and a run stops at a gap, a family change or the
+    // record cap.
+    #[test]
+    fn fill_runs_join_adjacent_slots_per_key_up_to_the_cap() {
+        let writes = [(27, 29), (27, 27), (41, 28), (27, 28), (27, 29), (27, 31)];
+        assert_eq!(
+            fill_runs(writes.into_iter(), 1, 8),
+            [(27, 27, 3), (27, 31, 1), (41, 28, 1)]
+        );
+        assert_eq!(
+            fill_runs(writes.into_iter(), 1, 2),
+            [(27, 27, 2), (27, 29, 1), (27, 31, 1), (41, 28, 1)]
+        );
+        let releases = [
+            (MoverTable::Bounce, 8),
+            (MoverTable::Bounce, 4),
+            (MoverTable::Direct, 8),
+        ];
+        assert_eq!(
+            fill_runs(releases.into_iter(), 4, 8),
+            [(MoverTable::Direct, 8, 1), (MoverTable::Bounce, 4, 2)]
+        );
+    }
 }

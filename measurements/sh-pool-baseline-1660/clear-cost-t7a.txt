@@ -1,0 +1,39 @@
+[UploadAdapter] NVIDIA GeForce GTX 1660 SUPER Vulkan
+[SH clear cost] spans=31000 words=544329 buffer_bytes=6205576 timing=timestamp queries
+[SH clear cost] empty submit + poll(Wait) median 0.169 ms
+[SH clear cost] clear_buffer: gpu median 16.781 ms (541.3 ns/span); submit+wait median 17.198 min 16.911 ms; encode cpu 18.334 ms (591.4 ns/span) = stage 0.000 + record 5.336 + finish 12.998
+[SH clear cost] staged_zero_copies: gpu median 22.841 ms (736.8 ns/span); submit+wait median 23.307 min 22.685 ms; encode cpu 28.614 ms (923.0 ns/span) = stage 3.507 + record 7.430 + finish 17.677
+[SH clear cost] span_fill(split 256): gpu median 0.207 ms (6.7 ns/span); submit+wait median 0.440 min 0.357 ms; encode cpu 0.463 ms (14.9 ns/span) = stage 0.342 + record 0.062 + finish 0.059
+[SH clear cost] span_fill: 281 copy equivalents for 31000 spans, 544329 words (0.0091 copies a span, 0.00052 a word)
+[SH clear cost] one-word spans: spans=31000 words=31000
+[SH clear cost]   staged_zero_copies: gpu median 19.757 ms (637.3 ns/span, 637.32 ns/word, 31000 copy equivalents); encode cpu 26.974 ms
+[SH clear cost]   span_fill(split 256): gpu median 0.030 ms (1.0 ns/span, 0.95 ns/word, 46 copy equivalents); encode cpu 0.363 ms
+[SH clear cost] long runs (2,000 x 256 words): spans=2000 words=512000
+[SH clear cost]   staged_zero_copies: gpu median 1.552 ms (775.8 ns/span, 3.03 ns/word, 2000 copy equivalents); encode cpu 3.477 ms
+[SH clear cost]   span_fill(split 16): gpu median 0.065 ms (32.4 ns/span, 0.13 ns/word, 83 copy equivalents); encode cpu 0.438 ms
+[SH clear cost]   span_fill(split 64): gpu median 0.096 ms (48.2 ns/span, 0.19 ns/word, 124 copy equivalents); encode cpu 0.109 ms
+[SH clear cost]   span_fill(split 256): gpu median 0.067 ms (33.3 ns/span, 0.13 ns/word, 86 copy equivalents); encode cpu 0.071 ms
+[SH clear cost] one small batch (1 spans): spans=1 words=27
+[SH clear cost]   staged_zero_copies: gpu median 0.003 ms (3456.0 ns/span, 128.00 ns/word, 1 copy equivalents); encode cpu 0.017 ms
+[SH clear cost]   span_fill(split 256): gpu median 0.009 ms (8704.0 ns/span, 322.37 ns/word, 3 copy equivalents); encode cpu 0.045 ms
+[SH clear cost]   span_fill(split 256, one fill per 1 spans): gpu median 0.009 ms (8832.0 ns/span, 327.11 ns/word, 3 copy equivalents); encode cpu 0.044 ms
+[SH clear cost] one small batch (4 spans): spans=4 words=73
+[SH clear cost]   staged_zero_copies: gpu median 0.004 ms (1056.0 ns/span, 57.86 ns/word, 4 copy equivalents); encode cpu 0.020 ms
+[SH clear cost]   span_fill(split 256): gpu median 0.009 ms (2240.0 ns/span, 122.74 ns/word, 8 copy equivalents); encode cpu 0.046 ms
+[SH clear cost]   span_fill(split 256, one fill per 2 spans): gpu median 0.010 ms (2560.0 ns/span, 140.27 ns/word, 10 copy equivalents); encode cpu 0.051 ms
+[SH clear cost] one small batch (16 spans): spans=16 words=275
+[SH clear cost]   staged_zero_copies: gpu median 0.009 ms (532.0 ns/span, 30.95 ns/word, 16 copy equivalents); encode cpu 0.030 ms
+[SH clear cost]   span_fill(split 256): gpu median 0.009 ms (562.0 ns/span, 32.70 ns/word, 17 copy equivalents); encode cpu 0.046 ms
+[SH clear cost]   span_fill(split 256, one fill per 6 spans): gpu median 0.013 ms (814.0 ns/span, 47.36 ns/word, 24 copy equivalents); encode cpu 0.055 ms
+[SH clear cost] one small batch (64 spans): spans=64 words=1101
+[SH clear cost]   staged_zero_copies: gpu median 0.026 ms (402.0 ns/span, 23.37 ns/word, 64 copy equivalents); encode cpu 0.071 ms
+[SH clear cost]   span_fill(split 256): gpu median 0.009 ms (142.0 ns/span, 8.25 ns/word, 23 copy equivalents); encode cpu 0.050 ms
+[SH clear cost]   span_fill(split 256, one fill per 22 spans): gpu median 0.014 ms (217.0 ns/span, 12.61 ns/word, 35 copy equivalents); encode cpu 0.059 ms
+[SH clear cost] one small batch (256 spans): spans=256 words=4437
+[SH clear cost]   staged_zero_copies: gpu median 0.103 ms (403.9 ns/span, 23.30 ns/word, 256 copy equivalents); encode cpu 0.223 ms
+[SH clear cost]   span_fill(split 256): gpu median 0.009 ms (36.6 ns/span, 2.11 ns/word, 23 copy equivalents); encode cpu 0.051 ms
+[SH clear cost]   span_fill(split 256, one fill per 86 spans): gpu median 0.014 ms (55.6 ns/span, 3.21 ns/word, 35 copy equivalents); encode cpu 0.059 ms
+[SH clear cost] 256 fills of 4 spans, one encoder: spans=1024 words=17868
+[SH clear cost]   staged_zero_copies: gpu median 0.606 ms (592.0 ns/span, 33.93 ns/word, 1024 copy equivalents); encode cpu 1.339 ms
+[SH clear cost]   span_fill(split 256, one fill per 4 spans): gpu median 0.667 ms (651.2 ns/span, 37.32 ns/word, 1126 copy equivalents); encode cpu 1.213 ms
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1843 filtered out; finished in 4.35s

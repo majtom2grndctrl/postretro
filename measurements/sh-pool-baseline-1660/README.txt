@@ -55,3 +55,9 @@ Task 7 stream replay (stages-t7-<name>.txt)
   No StreamFailed, ERROR or panic lines. WARN counts per log: 5 (burst, showcase), 76-77 (glossy, campaign).
   No engine, cargo or game process running before any run; CPU 4-7% before each, except 27% before burst-1.
   Game profile unchanged by the runs.
+
+Task 7a step 5 (stages-t7a-burst-<1-3>.txt, clear-cost-t7a.txt, eviction-split-t7a.txt)
+  Engine and clear-cost test built at b7870b28e (release, dev-tools); reducer from the same commit. Same showcase PRL and route-burst.txt.
+  Clear test passed with POSTRETRO_REQUIRE_GPU=1. All three replays exit 0 (62 s each), no StreamFailed, ERROR or panic lines, 5 WARN per log.
+  No engine, cargo or game process running before any run; CPU 8%, 11%, 12%. Game profile unchanged by the runs.
+  The eviction frames carry no sh_upload GPU time in the record, so the fill pass's GPU cost on those frames is not measured here.

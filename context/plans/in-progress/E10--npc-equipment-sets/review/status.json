@@ -1,0 +1,588 @@
+{
+  "target": "cfbcaad14..26a1227f8993f605ea940f555029eb9e88fbdd30",
+  "state": "wave_returned_for_fixes",
+  "source_frozen": true,
+  "slices": [
+    {
+      "id": "S01",
+      "changed_lines": 950,
+      "paths": 10,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "completed",
+          "verdict": "should_fix",
+          "report": "S01-verifier.md",
+          "agent": "/root/e10_review_executor/s01_verifier"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "completed",
+          "verdict": "approve",
+          "report": "S01-hygiene_drift.md",
+          "agent": "/root/e10_review_executor/s01_breadth"
+        }
+      ]
+    },
+    {
+      "id": "S02",
+      "changed_lines": 816,
+      "paths": 5,
+      "lenses": [
+        {
+          "lens": "hygiene_drift",
+          "status": "context_gap",
+          "agent": "/root/e10_review_executor/s02_breadth",
+          "model": "gpt-6-luna",
+          "reasoning_effort": "medium",
+          "report": "S02-hygiene_drift.md",
+          "gap": "Full scoped docs covered; worker did not finish full E10 index/research required by dispatch. Context-complete confirmation required.",
+          "verdict": "should_fix"
+        }
+      ]
+    },
+    {
+      "id": "S03",
+      "changed_lines": 1477,
+      "paths": 25,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S04",
+      "changed_lines": 197,
+      "paths": 1,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S05",
+      "changed_lines": 1417,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S06",
+      "changed_lines": 592,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S07",
+      "changed_lines": 1317,
+      "paths": 5,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S08",
+      "changed_lines": 415,
+      "paths": 1,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S09",
+      "changed_lines": 1424,
+      "paths": 17,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S10",
+      "changed_lines": 388,
+      "paths": 8,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S11",
+      "changed_lines": 1029,
+      "paths": 11,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S12",
+      "changed_lines": 1168,
+      "paths": 36,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S13",
+      "changed_lines": 1404,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S14",
+      "changed_lines": 859,
+      "paths": 2,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S15",
+      "changed_lines": 59,
+      "paths": 33,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S16",
+      "changed_lines": 1483,
+      "paths": 28,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S17",
+      "changed_lines": 1421,
+      "paths": 17,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S18",
+      "changed_lines": 584,
+      "paths": 12,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S19",
+      "changed_lines": 1389,
+      "paths": 5,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S20",
+      "changed_lines": 1102,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S21",
+      "changed_lines": 1339,
+      "paths": 7,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S22",
+      "changed_lines": 317,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S23",
+      "changed_lines": 884,
+      "paths": 4,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S24",
+      "changed_lines": 1472,
+      "paths": 51,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S25",
+      "changed_lines": 183,
+      "paths": 6,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S26",
+      "changed_lines": 1397,
+      "paths": 8,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S27",
+      "changed_lines": 616,
+      "paths": 4,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S28",
+      "changed_lines": 1458,
+      "paths": 4,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    }
+  ],
+  "seams": [
+    {
+      "id": "SEAM1",
+      "status": "pending"
+    },
+    {
+      "id": "SEAM2",
+      "status": "pending"
+    },
+    {
+      "id": "SEAM3",
+      "status": "pending"
+    }
+  ],
+  "findings": [
+    {
+      "id": "S01-CV-01",
+      "severity": "should_fix",
+      "lens": "verifier",
+      "agreement": 1,
+      "locations": [
+        "docs/scripting-reference.md:561",
+        "docs/weapon-mounts.md:258"
+      ],
+      "summary": "Complete equipment examples omit required leaf animations and reject native load.",
+      "status": "open"
+    },
+    {
+      "id": "S02-HD-01",
+      "severity": "should_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "context/plans/in-progress/E10--npc-equipment-sets/proof-map.md:157"
+      ],
+      "summary": "A108 still claims no measured result despite report and measured status.",
+      "status": "open"
+    },
+    {
+      "id": "S02-HD-02",
+      "severity": "should_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "context/plans/in-progress/E10--npc-equipment-sets/plan.md:65"
+      ],
+      "summary": "Active proof-table preamble describes planned-only evidence despite actual focused results.",
+      "status": "open"
+    }
+  ],
+  "manual_gates": [
+    "M01",
+    "M02",
+    "M03"
+  ],
+  "quota": {
+    "primary_used_percent": 85,
+    "weekly_used_percent": 13,
+    "ordinaryUsageAllowed": true
+  },
+  "brief_packets": "/private/tmp/e10-review-briefs",
+  "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
+  "next": "Root fixes S01-CV-01/S02-HD-01/S02-HD-02; bounded confirmation; finish S02 context gap before S03\u2013S28 and3seam tracers."
+}

@@ -2,6 +2,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
 use super::drain_limits::{DrainBudget, LimitedStep};
+use super::placement_split::PlacementStep;
 use super::pool_admission::{Admit, Departures};
 use super::requests::WordRequest;
 use super::*;
@@ -62,6 +63,9 @@ impl ShResidencyState {
         outcome.evicting = self.open_eviction_cluster().into_iter().collect();
         self.meter.count_drain_end(self.stream_has_out());
         self.eviction_split.finish_drain();
+        self.meter
+            .placement
+            .finish_drain(self.open_placement.is_some());
         Ok(outcome)
     }
 
@@ -205,6 +209,7 @@ impl ShResidencyState {
         let growth_events_before = self.pool_growth_events();
         let result = (|| {
             for prepared in ready {
+                self.meter.placement.step(PlacementStep::Other);
                 self.meter.enter(ShDrainPhase::InstallPlacement);
                 let cluster_id = prepared.chunk.cluster_id;
                 if prepared.generation != self.generation
@@ -230,17 +235,22 @@ impl ShResidencyState {
                     outcome.waiting.push(prepared);
                     continue;
                 }
-                match self.install_admitted(
+                let admitted = self.install_admitted(
                     gpu.as_deref_mut(),
                     &prepared,
                     &mut admission,
                     departures,
                     outcome,
-                ) {
+                );
+                self.meter.placement.step(PlacementStep::Other);
+                match admitted {
                     Ok(Admit::Placed(placement)) => {
                         outcome.placed.push(cluster_id);
                         self.meter
                             .count_placement(prepared.chunk.bytes.len() as u64);
+                        self.meter
+                            .placement
+                            .count_placed(prepared.chunk.bytes.len());
                         // Victims for a later install may leave before the
                         // drain ends; the peak is after each one is placed.
                         self.observe_pool_high_water();

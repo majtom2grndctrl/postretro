@@ -9,6 +9,7 @@ use super::drain_limits::LimitedStep;
 use super::gpu::{DenseGrowthInputs, SparseGrowth};
 use super::install::Placement;
 use super::placement::{OpenPlacement, PlaceAdvance, PlacePhase};
+use super::placement_split::PlacementStep;
 use super::pool_demand::PoolDemand;
 use super::requests::WordRequest;
 use super::*;
@@ -124,6 +125,7 @@ impl ShResidencyState {
                 return Ok(Admit::Waiting);
             }
             None => {
+                self.meter.placement.step(PlacementStep::Begin);
                 if let Some(placement) = self.place_if_empty(prepared) {
                     return Ok(Admit::Placed(Box::new(placement)));
                 }
@@ -142,6 +144,7 @@ impl ShResidencyState {
             outcome,
         ) {
             Ok(Some(staged)) => {
+                self.meter.placement.step(PlacementStep::Commit);
                 let journal = std::mem::take(&mut open.journal);
                 self.commit_placement(gpu, prepared, staged, journal)
                     .map(|placement| Admit::Placed(Box::new(placement)))
@@ -192,6 +195,7 @@ impl ShResidencyState {
                 Err(ShResidencyDrainError::PoolShortfall)
                     if open.phase == PlacePhase::Finish && self.gpu.is_some() =>
                 {
+                    self.meter.placement.step(PlacementStep::Undo);
                     let journal = std::mem::take(&mut open.journal);
                     self.roll_back(journal);
                     open.restart_allocation();

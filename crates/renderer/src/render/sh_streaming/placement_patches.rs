@@ -6,6 +6,7 @@
 use super::drain_limits::LimitedStep;
 use super::patches::probe_patch_bytes;
 use super::placement::OpenPlacement;
+use super::placement_split::PlacementStep;
 use super::*;
 
 impl ShResidencyState {
@@ -23,6 +24,9 @@ impl ShResidencyState {
         let cluster_id = open.cluster_id;
         let bytes = probe_patch_bytes(cluster_id, &prepared.chunk)?;
         let patches = bytes.len() / 16;
+        if open.patch == 0 {
+            self.meter.placement.start_patch_runs();
+        }
         while open.patch < patches {
             if !self.budget.may_continue_cheap(LimitedStep::Placement) {
                 return Ok(false);
@@ -33,6 +37,7 @@ impl ShResidencyState {
             self.budget.record(LimitedStep::Placement);
             self.place_one_patch(open, cluster_id, bytes, offset)?;
         }
+        self.meter.placement.step(PlacementStep::PatchRows);
         // Row refs and dirty rows follow stored words, not references: a
         // shared word changes nothing compose reads.
         let dense_rows = open
@@ -41,7 +46,9 @@ impl ShResidencyState {
             .iter()
             .map(|&dense| self.affinity_row_for_dense(dense))
             .collect::<Result<Vec<_>, _>>()?;
-        for (row, count) in row_counts(dense_rows) {
+        let rows = row_counts(dense_rows);
+        self.meter.placement.count_affinity_rows(rows.len());
+        for (row, count) in rows {
             self.journal_insert_row(&mut open.journal, RowSet::IndirectDirty, row);
             self.journal_add_row_refs(&mut open.journal, RowRefTable::IndirectBase, row, count)?;
             if self.direct_required {
@@ -127,6 +134,9 @@ impl ShResidencyState {
                 "node-local stored rank exceeds live slot range",
             ));
         }
+        self.meter
+            .placement
+            .count_patch(dense, node, wire_rank - local_slot);
         let slot = slot
             .start
             .checked_add(local_slot)
@@ -158,6 +168,9 @@ impl ShResidencyState {
     ) -> Result<bool, ShResidencyDrainError> {
         let cluster_id = open.cluster_id;
         while open.row < open.rows.len() {
+            // Two marks a row: the budget reads the clock per row already,
+            // and the rows a drain takes are few (`DrainCeilings`).
+            self.meter.placement.step(PlacementStep::SparseAllocate);
             if !self.budget.may_continue(LimitedStep::Placement) {
                 return Ok(false);
             }
@@ -165,11 +178,13 @@ impl ShResidencyState {
             self.budget.record(LimitedStep::Placement);
             let (section_id, payload) = open.rows[open.row].clone();
             open.row += 1;
+            self.meter.placement.count_sparse_row(payload.entry_count);
             let Some(plan) =
                 self.allocate_sparse_row(&mut open.journal, cluster_id, section_id, payload)?
             else {
                 continue;
             };
+            self.meter.placement.step(PlacementStep::SparseValidate);
             self.validate_planned_row(prepared, &plan)?;
             open.sparse_plan.push(plan);
         }

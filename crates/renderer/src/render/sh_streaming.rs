@@ -71,6 +71,7 @@ mod pipelines;
 mod placement;
 mod placement_closure;
 mod placement_patches;
+mod placement_split;
 mod pool_admission;
 mod pool_demand;
 mod pool_rows;

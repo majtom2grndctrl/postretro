@@ -631,3 +631,56 @@ fn the_eviction_split_sums_across_a_limited_cohort() {
     assert_eq!(words, released);
     assert!(words > 0);
 }
+
+// The `[SH placement split]` diagnostic stays whole when limits stop a
+// placement mid-walk: in every drain of a cluster placing across drains,
+// timed, its steps sum to the meter's `install_placement` time (the split's
+// clock starts and stops on the meter's own reads), and its patch count
+// sums over the drains to the patches placed.
+#[cfg(feature = "dev-tools")]
+#[test]
+fn the_placement_split_sums_to_install_placement_across_drains() {
+    let map = SyntheticMap::new([32, 16, 4], [4, 4, 1]);
+    let probes: u64 = (0..map.cluster_count())
+        .map(|cluster| map.cluster_probes(cluster).len() as u64)
+        .sum();
+    let mut model = Model::new(map);
+    model.limit(DrainCeilings {
+        place_nodes: 2,
+        place_patches: probes / 8,
+        place_rows: 2,
+        ..DrainCeilings::UNLIMITED
+    });
+    let mut unplaced = vec![0, 1];
+    let (mut drains, mut stopped_open, mut patches) = (0, 0, 0);
+    while !unplaced.is_empty() {
+        assert!(drains < 1_000, "both clusters place");
+        let before = model.state.meter.counters();
+        model.state.meter.open(true);
+        let (outcome, _) = model.drain(&unplaced, &[]);
+        model.state.meter.close();
+        let meter = model
+            .state
+            .meter
+            .counters()
+            .since(before)
+            .phase(ShDrainPhase::InstallPlacement);
+        let split = model.state.meter.placement.total_ns();
+        assert!(meter > 0, "drain {drains} placed");
+        assert!(
+            split.abs_diff(meter) <= 1_000,
+            "drain {drains}: split {split} ns, install_placement {meter} ns"
+        );
+        let open = model.state.open_placement_cluster().is_some();
+        stopped_open += u64::from(open);
+        patches += model.state.meter.placement.patch_totals().0;
+        model.state.meter.placement.finish_drain(open);
+        unplaced.retain(|cluster| !outcome.placed.contains(cluster));
+        drains += 1;
+    }
+    assert!(
+        stopped_open >= 4,
+        "{stopped_open} drains left a placement open"
+    );
+    assert_eq!(patches, probes, "each patch placed counts once");
+}

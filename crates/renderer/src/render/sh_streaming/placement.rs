@@ -15,6 +15,7 @@ use super::drain_limits::LimitedStep;
 use super::install::StagedInstall;
 use super::patches::{ChunkNodes, ChunkPatches, probe_patch_bytes};
 use super::payload::SparseHeaderReader;
+use super::placement_split::PlacementStep;
 use super::pool_demand::PoolDemand;
 use super::*;
 
@@ -98,6 +99,23 @@ pub(super) enum PlaceAdvance {
     Open,
 }
 
+impl PlacePhase {
+    /// The split step a phase's records charge (`placement_split.rs`).
+    fn split_step(self) -> PlacementStep {
+        match self {
+            Self::RowHeaders => PlacementStep::RowHeaders,
+            Self::NodeSurvey => PlacementStep::NodeSurvey,
+            Self::Fit => PlacementStep::Fit,
+            Self::NodeRefs => PlacementStep::NodeRefs,
+            Self::ClosureWalk => PlacementStep::ClosureWalk,
+            Self::ClosureOrder => PlacementStep::ClosureOrder,
+            Self::Patches => PlacementStep::Patches,
+            Self::SparseRows => PlacementStep::SparseAllocate,
+            Self::Finish => PlacementStep::Finish,
+        }
+    }
+}
+
 impl OpenPlacement {
     pub(super) fn new(prepared: &PreparedShCluster, has_dense_payload: bool) -> Self {
         Self {
@@ -166,6 +184,7 @@ impl ShResidencyState {
             )));
         }
         loop {
+            self.meter.placement.step(open.phase.split_step());
             let done = match open.phase {
                 PlacePhase::RowHeaders => self.place_row_headers(open, prepared)?,
                 PlacePhase::NodeSurvey => self.place_node_survey(open, prepared)?,
@@ -335,6 +354,7 @@ impl ShResidencyState {
             }
             open.nodes.referenced.push(node);
             open.node += 1;
+            self.meter.placement.count_node();
             self.budget.work.place_nodes += 1;
             self.budget.record(LimitedStep::Placement);
         }
@@ -410,6 +430,7 @@ impl ShResidencyState {
 
     /// Undo an open placement whole: every reference and allocation it took.
     pub(super) fn abandon_placement(&mut self, open: OpenPlacement) {
+        self.meter.placement.step(PlacementStep::Undo);
         #[cfg(test)]
         {
             self.placement_churn.abandons += 1;

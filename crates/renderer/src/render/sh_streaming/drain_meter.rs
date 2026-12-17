@@ -4,6 +4,8 @@
 
 use std::time::Instant;
 
+use super::placement_split::PlacementSplit;
+
 /// Where an SH drain's frame-thread CPU goes. The phases are exclusive: the
 /// meter charges every moment of an open drain to exactly one of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,7 +194,8 @@ impl ShDrainCounters {
 
 /// The drain's phase clock and fact counters. Counts accumulate in every
 /// drain. Time accumulates only between `open(true)` and `close`: closed or
-/// untimed, `enter` reads no clock.
+/// untimed, `enter` reads no clock of its own (with `dev-tools`, the
+/// placement split reads one as `install_placement` starts and stops).
 #[derive(Debug)]
 pub(in crate::render) struct ShDrainMeter {
     /// When the running phase's segment began; `None` while closed or untimed.
@@ -202,6 +205,10 @@ pub(in crate::render) struct ShDrainMeter {
     /// takes the time of everything nested inside it.
     pins: u32,
     counters: ShDrainCounters,
+    /// `install_placement` split into its steps (`placement_split.rs`): the
+    /// meter starts and stops its clock as that phase starts and stops
+    /// running. Empty without `dev-tools`.
+    pub(super) placement: PlacementSplit,
 }
 
 impl Default for ShDrainMeter {
@@ -211,6 +218,7 @@ impl Default for ShDrainMeter {
             current: ShDrainPhase::Other,
             pins: 0,
             counters: ShDrainCounters::default(),
+            placement: PlacementSplit::default(),
         }
     }
 }
@@ -218,27 +226,53 @@ impl Default for ShDrainMeter {
 impl ShDrainMeter {
     /// Begin one drain's split; `timed` is the CPU timing gate.
     pub(in crate::render) fn open(&mut self, timed: bool) {
+        let previous = self.current;
         self.since = timed.then(Instant::now);
         self.current = ShDrainPhase::Other;
         self.pins = 0;
+        self.switch_placement(previous, self.since);
     }
 
     /// Charge the running segment and stop the clock.
     pub(in crate::render) fn close(&mut self) {
-        self.charge();
+        let now = self.charge();
         self.since = None;
         self.pins = 0;
+        #[cfg(feature = "dev-tools")]
+        if self.current == ShDrainPhase::InstallPlacement {
+            self.placement.pause(now);
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        let _ = now;
     }
 
     /// Charge the running segment to the running phase, then run `phase`.
     /// Returns the phase that was running, so a nested step can resume it.
     pub(in crate::render) fn enter(&mut self, phase: ShDrainPhase) -> ShDrainPhase {
-        self.charge();
+        let now = self.charge();
         let previous = self.current;
         if self.pins == 0 {
             self.current = phase;
         }
+        self.switch_placement(previous, now);
         previous
+    }
+
+    /// Start or stop the placement split's clock when `install_placement`
+    /// starts or stops running, at the meter's own read `now` when timed, so
+    /// the split's steps sum to the phase.
+    fn switch_placement(&mut self, previous: ShDrainPhase, now: Option<Instant>) {
+        #[cfg(feature = "dev-tools")]
+        {
+            let placing = ShDrainPhase::InstallPlacement;
+            if previous == placing && self.current != placing {
+                self.placement.pause(now);
+            } else if previous != placing && self.current == placing {
+                self.placement.resume(now);
+            }
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        let _ = (previous, now);
     }
 
     /// Run `phase` and charge it everything until the matching `unpin`,
@@ -254,14 +288,15 @@ impl ShDrainMeter {
         self.enter(resume);
     }
 
-    fn charge(&mut self) {
-        if let Some(since) = self.since {
-            let now = Instant::now();
-            let ns = u64::try_from(now.duration_since(since).as_nanos()).unwrap_or(u64::MAX);
-            let total = &mut self.counters.phase_ns[self.current as usize];
-            *total = total.saturating_add(ns);
-            self.since = Some(now);
-        }
+    /// Returns the clock read, if the meter is timed.
+    fn charge(&mut self) -> Option<Instant> {
+        let since = self.since?;
+        let now = Instant::now();
+        let ns = u64::try_from(now.duration_since(since).as_nanos()).unwrap_or(u64::MAX);
+        let total = &mut self.counters.phase_ns[self.current as usize];
+        *total = total.saturating_add(ns);
+        self.since = Some(now);
+        Some(now)
     }
 
     pub(in crate::render) fn count_eviction(&mut self) {

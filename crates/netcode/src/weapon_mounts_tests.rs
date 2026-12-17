@@ -363,9 +363,25 @@ fn materialized_pawn(
     .0
 }
 
+// Both active and inactive pawn entries deliberately name visible holsters.
+// The shared host/client pawn path must consume only active attachments.
+fn descriptors_with_pawn_holsters() -> Vec<EntityTypeDescriptor> {
+    let mut result = descriptors();
+    for descriptor in &mut result {
+        if let Some(mesh) = descriptor.mesh.as_mut() {
+            for entry in mesh.mounts.iter_mut().flatten() {
+                if entry.muzzle_socket.is_none() {
+                    entry.holstered = Some([("head".into(), BACKPACK.into())].into());
+                }
+            }
+        }
+    }
+    result
+}
+
 #[test]
 fn an_entry_mounts_each_model_at_its_socket_over_the_base_and_binds_through_the_resolver() {
-    let descriptors = descriptors();
+    let descriptors = descriptors_with_pawn_holsters();
     let store = store();
     let mut registry = EntityRegistry::new();
     let pawn = materialized_pawn(&mut registry, &descriptors, "player");
@@ -409,7 +425,7 @@ fn an_entry_mounts_each_model_at_its_socket_over_the_base_and_binds_through_the_
 #[test]
 fn a_switch_removes_the_old_entry_and_returns_each_covered_base_attachment() {
     let logs = LogCapture::start();
-    let descriptors = descriptors();
+    let descriptors = descriptors_with_pawn_holsters();
     let store = store();
     let mut registry = EntityRegistry::new();
     let pawn = materialized_pawn(&mut registry, &descriptors, "player");

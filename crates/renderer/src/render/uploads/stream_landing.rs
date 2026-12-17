@@ -94,6 +94,8 @@ pub(crate) struct StreamLanding<N> {
     drains: u64,
     failed: Option<String>,
     landed_batches: Vec<LandedBatch>,
+    /// Slices with GPU work submitted since the last take.
+    landed_slices: u64,
     returned_scratch: Vec<Vec<u8>>,
     #[cfg(test)]
     pub(crate) log: Vec<SliceLog>,
@@ -109,6 +111,7 @@ impl<N> StreamLanding<N> {
             drains: 0,
             failed: None,
             landed_batches: Vec::new(),
+            landed_slices: 0,
             returned_scratch: Vec::new(),
             #[cfg(test)]
             log: Vec::new(),
@@ -123,6 +126,21 @@ impl<N> StreamLanding<N> {
     #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
     pub(crate) fn staging_counts(&self) -> Option<(u64, u64, u64)> {
         self.lane.as_ref().map(StreamLane::staging_counts)
+    }
+
+    /// The stream thread's build time on this lane so far, a running build's
+    /// included; `None` with no lane.
+    #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
+    pub(crate) fn build_busy_nanos(&self) -> Option<u64> {
+        self.lane
+            .as_ref()
+            .map(|lane| lane.build_clock().busy_nanos())
+    }
+
+    /// Some request has not landed: its batch is building, waiting to be
+    /// built, or built with slices still to submit.
+    pub(crate) fn has_out(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     /// The lane's recycled staging bytes (tests).
@@ -238,6 +256,12 @@ impl<N> StreamLanding<N> {
     /// Batches landed since the last take.
     pub(crate) fn take_landed_batches(&mut self) -> Vec<LandedBatch> {
         std::mem::take(&mut self.landed_batches)
+    }
+
+    /// Slices with GPU work submitted since the last take; an empty batch's
+    /// marker slice submits nothing and is not counted.
+    pub(crate) fn take_landed_slices(&mut self) -> u64 {
+        std::mem::take(&mut self.landed_slices)
     }
 
     /// Byte vectors the consumer packed on this thread, back once built.
@@ -395,7 +419,10 @@ impl<N> StreamLanding<N> {
                 copies: slice.copies,
                 records: slice.records.clone(),
             });
-            commands.extend(slice.commands.take());
+            if let Some(slice_commands) = slice.commands.take() {
+                self.landed_slices += 1;
+                commands.push(slice_commands);
+            }
             staging.extend(slice.staging.take());
             if let Some(scratch) = slice.scratch.take() {
                 self.returned_scratch.push(scratch);

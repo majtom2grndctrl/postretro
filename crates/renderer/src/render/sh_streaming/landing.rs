@@ -176,6 +176,18 @@ impl ShResidencyState {
         self.stream.landing.staging_counts().map(|counts| counts.1)
     }
 
+    /// The stream thread's build time on this level's lane so far, a running
+    /// build's included; zero before the lane opens.
+    #[cfg(feature = "dev-tools")]
+    pub(in crate::render) fn stream_busy_nanos(&self) -> u64 {
+        self.stream.landing.build_busy_nanos().unwrap_or(0)
+    }
+
+    /// Some request has not landed.
+    pub(super) fn stream_has_out(&self) -> bool {
+        self.stream.landing.has_out()
+    }
+
     /// Send a promotion and eviction pass's (or a victim round's) request.
     /// `references` is the load's tile-reference table: on a level with no
     /// tile, no reference can change, so no frame rewrite needs the texels
@@ -422,6 +434,8 @@ impl ShResidencyState {
         for batch in self.stream.landing.take_landed_batches() {
             self.meter.count_landed(batch);
         }
+        self.meter
+            .count_slices(self.stream.landing.take_landed_slices());
         if let Some(scratch) = self.stream.landing.take_returned_scratch()
             && let Some(pools) = self.gpu.as_mut()
         {

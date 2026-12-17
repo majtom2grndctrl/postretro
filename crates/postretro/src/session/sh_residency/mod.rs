@@ -377,6 +377,12 @@ impl ShStreamingSession {
         self.controller.last_frame_drawn_not_resident()
     }
 
+    /// The write stream after the latest drain.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) fn stream_facts(&self) -> crate::sh_streaming::controller::ShStreamFacts {
+        self.controller.stream_facts()
+    }
+
     /// The controller, read by the walk measurement's completion gate and
     /// report.
     #[cfg(test)]

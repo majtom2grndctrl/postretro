@@ -63,6 +63,7 @@ impl ShResidencyState {
         // Every install whose batch landed this drain, placed in it or
         // earlier: its permit and ready charge go back now.
         outcome.installed = self.take_landed_installs();
+        self.meter.count_drain_end(self.stream_has_out());
         Ok(outcome)
     }
 

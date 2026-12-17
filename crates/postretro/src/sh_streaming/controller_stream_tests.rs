@@ -263,3 +263,70 @@ fn work_the_cap_holds_back_leaves_every_other_admission_as_if_absent() {
     assert!(below.left_behind);
     assert_eq!(today.state(0), Some(ClusterResidencyState::Placed));
 }
+
+/// Camera-route playback's stream facts (Task 12's row fields): clusters in
+/// the stream wait and how long, in drains, the longest has waited; bytes in
+/// hand; the largest landing's drains; and departures carried over.
+#[test]
+fn stream_facts_count_waits_in_drains_landings_and_carried_departures() {
+    let cap = MAX_SH_IN_HAND_BYTES;
+    let mut c = independent(3);
+    assert_eq!(c.stream_facts(), ShStreamFacts::default());
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c, &[cap, 0, 0]);
+    place(&mut c, &[]);
+    let facts = c.stream_facts();
+    assert_eq!((facts.waiting_clusters, facts.longest_wait_drains), (1, 1));
+    assert_eq!(facts.longest_mandatory_wait_drains, 1, "a visible target");
+    assert_eq!(facts.in_hand_bytes, cap);
+
+    // Two more drains out: the placed cluster's wait grows a drain each,
+    // and a cluster the cap holds back starts its own.
+    view(&mut c, &[0, 1], 1.0);
+    ready_all(&mut c, &[cap, MIB, 0]);
+    land(&mut c, &[]);
+    assert!(c.states[1].cap_held);
+    let facts = c.stream_facts();
+    assert_eq!((facts.waiting_clusters, facts.longest_wait_drains), (2, 2));
+    assert_eq!(
+        (facts.largest_landed_bytes, facts.largest_landed_drains),
+        (0, 0)
+    );
+    land(&mut c, &[]);
+    assert_eq!(c.stream_facts().longest_wait_drains, 3);
+
+    // It lands three drains after the one that placed it; the cluster the
+    // cap still held back this drain has waited three.
+    land(&mut c, &[0]);
+    let facts = c.stream_facts();
+    assert_eq!(
+        (facts.largest_landed_bytes, facts.largest_landed_drains),
+        (cap, 3)
+    );
+    assert_eq!((facts.waiting_clusters, facts.longest_wait_drains), (1, 3));
+    assert_eq!(facts.in_hand_bytes, 0);
+    assert_eq!(place(&mut c, &[1]), [1], "room returned");
+    let facts = c.stream_facts();
+    assert_eq!((facts.waiting_clusters, facts.longest_wait_drains), (0, 0));
+    assert_eq!(
+        (facts.largest_landed_bytes, facts.largest_landed_drains),
+        (MIB, 0)
+    );
+
+    // A departure the renderer keeps is carried to the next drain.
+    c.promote_composed_clusters();
+    view(&mut c, &[1], 2.0);
+    view(&mut c, &[1], 2.0 + HYSTERESIS_SECONDS + 0.1);
+    let batch = c.take_async_drain_batch().unwrap();
+    assert_eq!(batch.evictions, [0]);
+    c.apply_drain_outcome(ShDrainOutcome::default()).unwrap();
+    assert_eq!(c.stream_facts().carried_departures, 1);
+    let batch = c.take_async_drain_batch().unwrap();
+    assert_eq!(batch.evictions, [0], "requested again");
+    c.apply_drain_outcome(ShDrainOutcome {
+        evicted: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    assert_eq!(c.stream_facts().carried_departures, 0);
+}

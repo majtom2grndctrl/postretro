@@ -255,12 +255,14 @@ impl ShResidencyController {
     /// the reach, because only the reach reads there.
     fn miss_cause(&self, cluster_id: u32) -> MissCause {
         let state = &self.states[cluster_id as usize];
+        if Self::waits_on_stream(state) {
+            return MissCause::WaitingOnStream;
+        }
         match state.state {
             ClusterResidencyState::Failed => self.failure_miss_cause(cluster_id),
             ClusterResidencyState::InstalledUncomposed => MissCause::AwaitingCompose,
             ClusterResidencyState::Queued => MissCause::ReadInFlight,
             ClusterResidencyState::Placed => MissCause::WaitingOnStream,
-            ClusterResidencyState::Ready if state.cap_held => MissCause::WaitingOnStream,
             ClusterResidencyState::Ready => MissCause::HeldByDrainBudget,
             ClusterResidencyState::Absent | ClusterResidencyState::Sampleable => {
                 if state.suppressed {

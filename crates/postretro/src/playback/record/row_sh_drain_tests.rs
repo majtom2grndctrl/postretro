@@ -8,6 +8,7 @@ use postretro_renderer::cpu_stages::RenderStage;
 use postretro_renderer::{ShDrainCounters, ShDrainPhase};
 
 use super::*;
+use crate::sh_streaming::controller::ShStreamFacts;
 
 fn sh_counters(scale: u64) -> ShDrainCounters {
     let mut counters = ShDrainCounters {
@@ -165,4 +166,91 @@ fn sh_phase_times_read_null_unless_the_frames_sh_drain_was_timed() {
     let fill = RowFill::new(on.committed_record(), unstreamed);
     assert_eq!(fill.drain.sh_phases_ns, None, "SH does not stream");
     assert_eq!(fill.drain.sh_staged_bytes, 0);
+}
+
+// The write stream's columns: from the renderer's counters, the frame's share
+// of slices landed, batches landed with their build time, the stream
+// thread's busy time and the staging it created, and whether a request was
+// out after the drain; from the controller, its view after the drain. With
+// no SH session the controller's read null, never zero.
+#[test]
+fn a_row_carries_its_frames_sh_stream_facts() {
+    let counters = |scale: u64, out_drains: u64| ShDrainCounters {
+        slices_landed: 5 * scale,
+        stream_batches: 2 * scale,
+        stream_build_ns: 700_000 * scale,
+        stream_busy_ns: 900_000 * scale,
+        drains_with_batch_out: out_drains,
+        ..sh_counters(scale)
+    };
+    let with_staging = |sh: ShDrainCounters, created: u64| PlaybackDrainCounters {
+        sh_staging_created: created,
+        ..with_sh(Some(sh))
+    };
+    let facts = ShStreamFacts {
+        carried_departures: 3,
+        waiting_clusters: 4,
+        longest_wait_drains: 9,
+        longest_mandatory_wait_drains: 6,
+        in_hand_bytes: 40 << 20,
+        largest_landed_bytes: 15 << 20,
+        largest_landed_drains: 7,
+    };
+    let row = RowDrain::new(
+        DrainAdmission::default(),
+        with_staging(counters(1, 4), 2),
+        with_staging(counters(3, 5), 3),
+        (None, Some(0)),
+    )
+    .with_sh_stream(Some(facts));
+    assert_eq!((row.sh_slices_landed, row.sh_stream_batches), (10, 4));
+    assert_eq!(
+        (row.sh_stream_build_ns, row.sh_stream_busy_ns),
+        (1_400_000, 1_800_000)
+    );
+    assert!(row.sh_batch_out);
+    assert_eq!(row.sh_stream_staging_created, 1);
+
+    let json = serde_json::to_value(row).unwrap();
+    for (key, value) in [
+        ("sh_slices_landed", 10),
+        ("sh_stream_batches", 4),
+        ("sh_stream_build_ns", 1_400_000),
+        ("sh_stream_busy_ns", 1_800_000),
+        ("sh_stream_staging_created", 1),
+        ("sh_carried_clusters", 3),
+        ("sh_waiting_clusters", 4),
+        ("sh_longest_wait_drains", 9),
+        ("sh_longest_mandatory_wait_drains", 6),
+        ("sh_in_hand_bytes", 40 << 20),
+        ("sh_largest_landed_bytes", 15 << 20),
+        ("sh_largest_landed_drains", 7),
+    ] {
+        assert_eq!(json[key], value, "{key}");
+    }
+    assert_eq!(json["sh_batch_out"], true);
+
+    // A drain that left nothing out, and a frame whose level has no SH
+    // session: the controller's facts read null.
+    let idle = RowDrain::new(
+        DrainAdmission::default(),
+        with_staging(counters(1, 4), 2),
+        with_staging(counters(1, 4), 2),
+        (None, None),
+    )
+    .with_sh_stream(None);
+    assert!(!idle.sh_batch_out);
+    assert_eq!((idle.sh_stream_busy_ns, idle.sh_slices_landed), (0, 0));
+    let json = serde_json::to_value(idle).unwrap();
+    for key in [
+        "sh_carried_clusters",
+        "sh_waiting_clusters",
+        "sh_longest_wait_drains",
+        "sh_longest_mandatory_wait_drains",
+        "sh_in_hand_bytes",
+        "sh_largest_landed_bytes",
+        "sh_largest_landed_drains",
+    ] {
+        assert!(json[key].is_null(), "{key} absent, never zero");
+    }
 }

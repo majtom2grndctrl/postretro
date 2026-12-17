@@ -270,6 +270,7 @@ impl ShResidencyController {
         }
         self.preflight_drain_outcome(&outcome)?;
         self.pool_holds_whole_map = outcome.pool_holds_whole_map;
+        self.drains += 1;
 
         // The renderer reports only actual releases; a cluster it kept stays
         // resident and is retried later.
@@ -282,6 +283,15 @@ impl ShResidencyController {
                 self.yield_capacity_victim(cluster_id);
             }
         }
+        // A departure the renderer did not release stays resident and is
+        // requested again next drain: carried over.
+        let carried = self
+            .in_drain_evictions
+            .iter()
+            .filter(|&&cluster_id| {
+                self.states[cluster_id as usize].state != ClusterResidencyState::Absent
+            })
+            .count();
         self.in_drain_evictions.clear();
         self.in_drain_victims.clear();
 
@@ -341,6 +351,7 @@ impl ShResidencyController {
             );
             self.states[cluster_id as usize].state = ClusterResidencyState::Ready;
         }
+        self.refresh_stream_facts(carried);
         Ok(())
     }
 

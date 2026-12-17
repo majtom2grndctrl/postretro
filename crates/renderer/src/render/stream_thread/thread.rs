@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use super::{BuiltBatch, StreamJob};
+use super::{BuildClock, BuiltBatch, StreamJob};
 use crate::render::uploads::{SliceBound, StagingCounts, StagingPool};
 use crate::render::{GpuBuffer, GpuDevice};
 
@@ -25,6 +25,7 @@ enum Command {
         out: mpsc::Sender<LaneMessage>,
         cancel: Arc<AtomicU64>,
         scratch_row: postretro_memory::HostRow,
+        clock: BuildClock,
     },
     Job {
         lane: u64,
@@ -109,6 +110,7 @@ impl StreamThread {
         let (out, slices) = mpsc::channel();
         let cancel = Arc::new(AtomicU64::new(0));
         let counts = pool.counts_reader();
+        let clock = BuildClock::default();
         let opened = self
             .commands
             .send(Command::Open {
@@ -119,6 +121,7 @@ impl StreamThread {
                 out,
                 cancel: Arc::clone(&cancel),
                 scratch_row,
+                clock: clock.clone(),
             })
             .is_ok();
         StreamLane {
@@ -128,6 +131,7 @@ impl StreamThread {
             cancel,
             next_ticket: 0,
             counts,
+            clock,
             gone: !opened,
         }
     }
@@ -157,6 +161,7 @@ pub(crate) struct StreamLane {
     next_ticket: u64,
     #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
     counts: StagingCounts,
+    clock: BuildClock,
     gone: bool,
 }
 
@@ -243,6 +248,13 @@ impl StreamLane {
         self.counts.counts()
     }
 
+    /// The lane's build time on the stream thread so far, a running build's
+    /// included.
+    #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
+    pub(crate) fn build_clock(&self) -> &BuildClock {
+        &self.clock
+    }
+
     /// Bytes of the lane's recycled staging, free for its next build.
     #[cfg(test)]
     pub(crate) fn staging_free_bytes(&self) -> u64 {
@@ -271,6 +283,7 @@ struct LaneState {
     scratch: Vec<u8>,
     /// The kept scratch's capacity, on the lane owner's host row.
     scratch_row: postretro_memory::HostRow,
+    clock: BuildClock,
 }
 
 fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
@@ -285,6 +298,7 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
                 out,
                 cancel,
                 scratch_row,
+                clock,
             } => {
                 scratch_row.set_reserved(0);
                 lanes.insert(
@@ -297,6 +311,7 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
                         cancel,
                         scratch: Vec::new(),
                         scratch_row,
+                        clock,
                     },
                 );
             }
@@ -325,6 +340,8 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
 
 /// Build one batch under error scopes and send its slices, or its failure.
 fn build(device: &GpuDevice, state: &mut LaneState, ticket: u64, job: Box<dyn StreamJob>) {
+    let clock = state.clock.clone();
+    let _running = clock.start();
     let started = Instant::now();
     #[cfg(test)]
     let _scope = crate::render::uploads::work_counters::scope();

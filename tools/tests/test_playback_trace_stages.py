@@ -564,6 +564,142 @@ class ShDrainTests(unittest.TestCase):
         self.assertIn("record row 3: `drain.sh_phases_ns.submit` is not an integer", err)
 
 
+# The write stream's row fields (`record/row.rs`), quiet: nothing landed,
+# nothing waits, the stream thread idle.
+STREAM = dict(
+    sh_slices_landed=0, sh_batch_out=False, sh_stream_batches=0, sh_stream_build_ns=0,
+    sh_stream_busy_ns=0, sh_stream_staging_created=0, sh_carried_clusters=0,
+    sh_waiting_clusters=0, sh_longest_wait_drains=0, sh_longest_mandatory_wait_drains=0,
+    sh_in_hand_bytes=0, sh_largest_landed_bytes=0, sh_largest_landed_drains=0)
+MIB = 1 << 20
+
+
+class ShStreamTests(unittest.TestCase):
+    """The write stream's figures a stream run reads: the in-hand peak, the
+    longest waits, landings, the build cost per MiB with the staging it
+    created, frames over SH's CPU share, the worst frame that admitted
+    nothing, and the frame thread outside the drains while the stream thread
+    builds against while it idles."""
+
+    def rows(self):
+        rows = [row(k, **STREAM) for k in range(0, 12)]
+        for r in rows:
+            with_cpu(r, render_sh_drain=500_000)
+        # The stream thread builds during frames 2-4, and the frame thread's
+        # other work runs a millisecond longer there.
+        for k in (2, 3, 4):
+            rows[k]["drain"].update(sh_stream_busy_ns=2_000_000 + k, sh_batch_out=True)
+            with_cpu(rows[k], work=9_000_000)
+        rows[3]["drain"].update(sh_in_hand_bytes=40 * MIB, sh_waiting_clusters=2,
+                                sh_longest_wait_drains=3, sh_longest_mandatory_wait_drains=2,
+                                sh_carried_clusters=1, sh_slices_landed=4)
+        rows[4]["drain"].update(sh_in_hand_bytes=24 * MIB, sh_longest_wait_drains=5)
+        # Frame 5 lands a 15 MiB cluster four drains after its placement.
+        rows[5]["drain"].update(sh_largest_landed_bytes=15 * MIB, sh_largest_landed_drains=4,
+                                sh_stream_batches=2, sh_stream_build_ns=6_000_000,
+                                sh_staged_bytes=12 * MIB, sh_stream_staging_created=1,
+                                sh_installed_clusters=2, sh_installed_bytes=16 * MIB)
+        # Frame 6 lands a small cluster, slowest of all.
+        rows[6]["drain"].update(sh_largest_landed_bytes=MIB, sh_largest_landed_drains=6,
+                                sh_stream_batches=1, sh_stream_build_ns=1_000_000,
+                                sh_staged_bytes=4 * MIB)
+        # Frames 7 and 8 pass SH's 1 ms share; only 8 admitted nothing.
+        with_cpu(rows[7], render_sh_drain=3_000_000)
+        rows[7]["drain"].update(sh_admitted_items=1, sh_admitted_bytes=MIB)
+        with_cpu(rows[8], render_sh_drain=2_000_000)
+        rows[8]["drain"].update(sh_evicted_clusters=40)
+        return rows
+
+    def setUp(self):
+        self.summary = S.summarize_stages(record(self.rows()))
+        self.stream = self.summary["sh_stream"]
+
+    def test_peaks_waits_and_landings(self):
+        self.assertEqual(self.stream["in_hand_peak"], {"value": 40 * MIB, "frame": 3})
+        self.assertEqual(self.stream["longest_wait"], {"value": 5, "frame": 4})
+        self.assertEqual(self.stream["longest_mandatory_wait"], {"value": 2, "frame": 3})
+        self.assertEqual(self.stream["carried_peak"], {"value": 1, "frame": 3})
+        landing = self.stream["landing"]
+        self.assertEqual(landing["landings"], 2)
+        self.assertEqual(landing["slowest"], {"frame": 6, "bytes": MIB, "drains": 6})
+        self.assertEqual(landing["largest"], {"frame": 5, "bytes": 15 * MIB, "drains": 4})
+        self.assertEqual(landing["large"], {"n": 1, "median_drains": 4, "max_drains": 4})
+
+    def test_build_cost_per_mib_and_staging_created(self):
+        build = self.stream["build"]
+        self.assertEqual((build["batches"], build["build_ns"]), (3, 7_000_000))
+        self.assertEqual(build["staged_bytes"], 16 * MIB)
+        self.assertAlmostEqual(build["build_ns_per_mib"], 7_000_000 / 16)
+        self.assertEqual((build["staging_created"], build["staging_created_frames"]), (1, [5]))
+
+    def test_frames_over_shs_share_and_the_worst_that_admitted_nothing(self):
+        share = self.stream["over_share"]
+        self.assertEqual((share["over"], share["timed"]), (2, 12))
+        self.assertEqual(share["worst"], {"frame": 7, "ns": 3_000_000})
+        nothing = self.stream["worst_admitting_nothing"]
+        self.assertEqual((nothing["frame"], nothing["ns"]), (8, 2_000_000))
+        self.assertEqual(nothing["sh"]["evicted_clusters"], 40)
+
+    def test_stages_outside_the_drains_while_the_stream_builds_against_idle(self):
+        rows = self.stream["contention"]
+        building, idle = rows["building"], rows["idle"]
+        self.assertEqual((building["frames"], idle["frames"]), (3, 9))
+        # work less lightmap_drain (0.3 ms) and render_sh_drain.
+        self.assertEqual(building["outside_drains"]["median_ns"], 8_200_000)
+        self.assertEqual(idle["outside_drains"]["median_ns"], 7_200_000)
+        self.assertEqual(idle["outside_drains"]["n"], 9)
+        self.assertEqual(building["busy_ns"]["median_ns"], 2_000_003)
+        self.assertIsNone(idle["busy_ns"])
+        self.assertEqual(list(building["stages"]), ["lightmap_residency"],
+                         "every stage but the aggregates and both drains")
+
+    def test_a_worst_frame_reads_its_stream_facts(self):
+        text = SR.facts_text(S.drain_facts(self.rows()[3]))
+        self.assertIn("4 slices, carried 1, waiting 2 (longest 3 drains, mandatory 2), "
+                      "in hand 40.0 MiB, batch out", text)
+        text = SR.facts_text(S.drain_facts(self.rows()[5]))
+        self.assertIn("2 batches built in 6.000 ms", text)
+        rendered = SR.render_stages_text(self.summary)
+        for line in ("SH write stream over unmarked route rows",
+                     "in hand peak: 40.0 MiB (frame 3)",
+                     "longest wait: 5 drains (frame 4); mandatory: 2 drains (frame 3)",
+                     "large clusters (>= 4.0 MiB): 1 landed, median 4 drains, max 4 drains",
+                     "3 batches, 7.000 ms for 16.0 MiB staged, 0.438 ms per MiB; "
+                     "1 staging buffers created (frames 5)",
+                     "render_sh_drain over SH's 1.000 ms share: 2 of 12 frames, worst "
+                     "3.000 ms (frame 7)",
+                     "worst render_sh_drain admitting nothing: 2.000 ms (frame 8)",
+                     "outside drains      3           8.200      8.200   9       7.200"):
+            self.assertIn(line, rendered)
+
+    def test_cpu_timing_off_keeps_the_counted_figures(self):
+        rows = self.rows()
+        for r in rows:
+            r["cpu_ns"] = None
+        stream = S.summarize_stages(record(rows, cpu_timing="disabled"))["sh_stream"]
+        self.assertEqual(stream["in_hand_peak"]["value"], 40 * MIB)
+        self.assertIsNone(stream["over_share"])
+        self.assertIsNone(stream["contention"])
+        self.assertEqual(stream["cpu_unavailable"], "CPU timing was off")
+
+    def test_a_record_from_before_the_stream_fields_reads_it_unavailable(self):
+        rows = [row(k) for k in range(0, 4)]
+        summary = S.summarize_stages(record(rows))
+        self.assertIsNone(summary["sh_stream"])
+        self.assertIn("unavailable: no unmarked route row carries the stream's fields",
+                      SR.render_stages_text(summary))
+
+    def test_a_malformed_stream_flag_exits_2(self):
+        bad = record(self.rows())
+        bad["rows"][3]["drain"]["sh_batch_out"] = 1
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.playback.json"
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            code, _, err = run_cli("stages", "--record", str(path))
+        self.assertEqual(code, 2)
+        self.assertIn("record row 3: `drain.sh_batch_out` is not a boolean", err)
+
+
 class CliTests(unittest.TestCase):
     def write(self, tmp, data):
         path = Path(tmp) / "run.playback.json"

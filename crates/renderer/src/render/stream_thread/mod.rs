@@ -8,11 +8,13 @@
 // frame thread submits every slice, in order, through the renderer's one
 // submit chokepoint (`uploads::stream_landing`).
 
+mod build_clock;
 mod thread;
 
 #[cfg(test)]
 mod tests;
 
+pub(crate) use build_clock::BuildClock;
 pub(crate) use thread::{BuiltSlice, LaneMessage, StreamLane, StreamThread};
 
 use crate::render::uploads::StagedUploads;

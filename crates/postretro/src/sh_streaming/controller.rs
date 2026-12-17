@@ -227,6 +227,32 @@ pub(crate) struct ShResidencyCounters {
     pub(crate) last_frame_drawn_not_resident: u32,
 }
 
+/// The renderer's write stream as the controller left it after its latest
+/// drain, one drain a frame: camera-route playback reads it per row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ShStreamFacts {
+    /// Departures the drain requested that the renderer did not release:
+    /// still resident, requested again next drain.
+    pub(crate) carried_departures: u32,
+    /// Clusters in the stream wait, the `waiting on stream` miss bucket's
+    /// cause: placed with their writes out, or ready and held back by the
+    /// in-hand cap.
+    pub(crate) waiting_clusters: u32,
+    /// The longest of those waits so far, in drains, the drain that began it
+    /// counted; 0 with none waiting.
+    pub(crate) longest_wait_drains: u64,
+    /// The same over clusters of a mandatory class (Visible, Pinned, Lead).
+    pub(crate) longest_mandatory_wait_drains: u64,
+    /// Placed payload bytes whose writes have not landed.
+    pub(crate) in_hand_bytes: u64,
+    /// The largest cluster the drain installed: its payload bytes, and the
+    /// drains after the one that placed it until its last slice landed (0:
+    /// placed and landed in one drain). Both 0 when the drain installed
+    /// nothing.
+    pub(crate) largest_landed_bytes: u64,
+    pub(crate) largest_landed_drains: u64,
+}
+
 /// Plain controller-owned state for the live SH report. GPU pool figures stay
 /// renderer-owned; this half owns permits, CPU payload phases, and policy
 /// counters so neither side has to borrow the other's lifetime state.
@@ -377,9 +403,14 @@ pub(crate) struct ShResidencyController {
     needs_target_reset: bool,
     sent_targets: BTreeSet<u32>,
     ready: BTreeMap<u32, ReadyCluster>,
-    /// Placed clusters whose writes are out, by ready-byte charge: what the
-    /// in-hand cap counts.
-    placed: BTreeMap<u32, u64>,
+    /// Placed clusters whose writes are out: what the in-hand cap counts.
+    placed: BTreeMap<u32, in_hand::PlacedCluster>,
+    /// Outcomes applied: the controller's drain count.
+    drains: u64,
+    /// Clusters in the stream wait, by the drain whose outcome first found
+    /// them there.
+    stream_waits: BTreeMap<u32, u64>,
+    stream_facts: ShStreamFacts,
     in_drain: BTreeMap<u32, u64>,
     in_drain_evictions: BTreeSet<u32>,
     /// Capacity victims this drain named. Evicted ones yield until the
@@ -479,6 +510,9 @@ impl ShResidencyController {
             sent_targets: BTreeSet::new(),
             ready: BTreeMap::new(),
             placed: BTreeMap::new(),
+            drains: 0,
+            stream_waits: BTreeMap::new(),
+            stream_facts: ShStreamFacts::default(),
             in_drain: BTreeMap::new(),
             in_drain_evictions: BTreeSet::new(),
             in_drain_victims: BTreeSet::new(),

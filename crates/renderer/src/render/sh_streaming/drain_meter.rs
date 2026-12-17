@@ -138,6 +138,19 @@ pub struct ShDrainCounters {
     /// staging acquisition, copy into staging, copy recording and encoder
     /// finish, none of it the frame thread's.
     pub stream_build_ns: u64,
+    /// Slices with GPU work the drains submitted, a batch's slices counted
+    /// in the drain each lands, whether or not it is the batch's last.
+    pub slices_landed: u64,
+    /// Drains that ended with a request out: sent by that drain or an
+    /// earlier one, its batch building, waiting to build, or built with
+    /// slices still to land.
+    pub drains_with_batch_out: u64,
+    /// The stream thread's time building this level's batches so far, a
+    /// build still running counted to the moment of the read. Unlike
+    /// `stream_build_ns` it grows while the build runs, not when its batch
+    /// lands, so two reads around a frame say how long the stream thread
+    /// built during it.
+    pub stream_busy_ns: u64,
     pub phase_ns: [u64; ShDrainPhase::COUNT],
 }
 
@@ -160,6 +173,11 @@ impl ShDrainCounters {
             installed_bytes: self.installed_bytes.saturating_sub(before.installed_bytes),
             stream_batches: self.stream_batches.saturating_sub(before.stream_batches),
             stream_build_ns: self.stream_build_ns.saturating_sub(before.stream_build_ns),
+            slices_landed: self.slices_landed.saturating_sub(before.slices_landed),
+            drains_with_batch_out: self
+                .drains_with_batch_out
+                .saturating_sub(before.drains_with_batch_out),
+            stream_busy_ns: self.stream_busy_ns.saturating_sub(before.stream_busy_ns),
             phase_ns: std::array::from_fn(|phase| {
                 self.phase_ns[phase].saturating_sub(before.phase_ns[phase])
             }),
@@ -269,6 +287,16 @@ impl ShDrainMeter {
         self.counters.stream_build_ns += batch.build_nanos;
     }
 
+    /// Slices with GPU work a landing submitted.
+    pub(in crate::render) fn count_slices(&mut self, slices: u64) {
+        self.counters.slices_landed += slices;
+    }
+
+    /// A drain ended; `batch_out` when a request had not landed.
+    pub(in crate::render) fn count_drain_end(&mut self, batch_out: bool) {
+        self.counters.drains_with_batch_out += u64::from(batch_out);
+    }
+
     pub(in crate::render) fn count_placement(&mut self, payload_bytes: u64) {
         self.counters.placed_clusters += 1;
         self.counters.placed_bytes = self.counters.placed_bytes.saturating_add(payload_bytes);
@@ -318,9 +346,16 @@ mod tests {
             copies: 3,
             build_nanos: 7,
         });
+        meter.count_slices(2);
+        meter.count_drain_end(true);
+        meter.count_drain_end(false);
         meter.close();
         let counters = meter.counters();
         assert_eq!(counters.phase_ns, [0; ShDrainPhase::COUNT]);
+        assert_eq!(
+            (counters.slices_landed, counters.drains_with_batch_out),
+            (2, 1)
+        );
         assert_eq!(
             (counters.evicted_clusters, counters.staged_bytes),
             (1, 4_096)
@@ -363,6 +398,9 @@ mod tests {
         let before = ShDrainCounters {
             evicted_clusters: 2,
             staged_bytes: 100,
+            slices_landed: 4,
+            drains_with_batch_out: 1,
+            stream_busy_ns: 1_000,
             phase_ns: [5; ShDrainPhase::COUNT],
             ..ShDrainCounters::default()
         };
@@ -370,6 +408,9 @@ mod tests {
             evicted_clusters: 5,
             staged_bytes: 400,
             installed_bytes: 9,
+            slices_landed: 7,
+            drains_with_batch_out: 2,
+            stream_busy_ns: 1_250,
             phase_ns: [5; ShDrainPhase::COUNT],
             ..before
         };
@@ -377,6 +418,14 @@ mod tests {
         let frame = after.since(before);
         assert_eq!((frame.evicted_clusters, frame.staged_bytes), (3, 300));
         assert_eq!(frame.installed_bytes, 9);
+        assert_eq!(
+            (
+                frame.slices_landed,
+                frame.drains_with_batch_out,
+                frame.stream_busy_ns
+            ),
+            (3, 1, 250)
+        );
         assert_eq!(frame.phase(ShDrainPhase::Submit), 7);
         assert_eq!(frame.phase(ShDrainPhase::Targets), 0);
     }

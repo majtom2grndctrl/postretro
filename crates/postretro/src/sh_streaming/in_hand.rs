@@ -14,10 +14,67 @@ use crate::streaming::shared_drain::SharedDrain;
 pub(crate) const MAX_SH_IN_HAND_BYTES: u64 =
     4 * crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 
+/// A placed cluster whose writes are out.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PlacedCluster {
+    /// Its ready-byte charge: what the in-hand cap counts.
+    byte_charge: u64,
+    /// The drain that placed it.
+    drain: u64,
+}
+
 impl ShResidencyController {
     /// Placed payload bytes whose writes have not landed.
     pub(crate) fn in_hand_bytes(&self) -> u64 {
-        self.placed.values().sum()
+        self.placed.values().map(|placed| placed.byte_charge).sum()
+    }
+
+    /// The write stream after the latest drain.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) fn stream_facts(&self) -> ShStreamFacts {
+        self.stream_facts
+    }
+
+    /// Ready or placed, the cluster waits on the stream: the `waiting on
+    /// stream` miss bucket's cause.
+    pub(super) fn waits_on_stream(state: &ClusterState) -> bool {
+        state.state == ClusterResidencyState::Placed
+            || (state.state == ClusterResidencyState::Ready && state.cap_held)
+    }
+
+    /// After a drain's outcome: each cluster in the stream wait keeps the
+    /// drain its wait began, and the facts read the longest. Walks only the
+    /// ready and placed clusters, each holding a stream permit, so the walk
+    /// is bounded by the permits.
+    pub(super) fn refresh_stream_facts(&mut self, carried: usize) {
+        let drain = self.drains;
+        let states = &self.states;
+        self.stream_waits
+            .retain(|&cluster_id, _| Self::waits_on_stream(&states[cluster_id as usize]));
+        for &cluster_id in self.placed.keys().chain(self.ready.keys()) {
+            if Self::waits_on_stream(&states[cluster_id as usize]) {
+                self.stream_waits.entry(cluster_id).or_insert(drain);
+            }
+        }
+        let (mut longest, mut mandatory) = (0, 0);
+        for (&cluster_id, &since) in &self.stream_waits {
+            let wait = drain - since + 1;
+            longest = longest.max(wait);
+            if states[cluster_id as usize]
+                .class
+                .is_some_and(TargetClass::is_mandatory)
+            {
+                mandatory = mandatory.max(wait);
+            }
+        }
+        self.stream_facts = ShStreamFacts {
+            carried_departures: u32::try_from(carried).unwrap_or(u32::MAX),
+            waiting_clusters: u32::try_from(self.stream_waits.len()).unwrap_or(u32::MAX),
+            longest_wait_drains: longest,
+            longest_mandatory_wait_drains: mandatory,
+            in_hand_bytes: self.in_hand_bytes(),
+            ..self.stream_facts
+        };
     }
 
     /// Offer the ready clusters to `drain` in today's order while they fit
@@ -71,7 +128,13 @@ impl ShResidencyController {
                 .in_drain
                 .remove(&cluster_id)
                 .expect("outcome ids were checked");
-            self.placed.insert(cluster_id, byte_charge);
+            self.placed.insert(
+                cluster_id,
+                PlacedCluster {
+                    byte_charge,
+                    drain: self.drains,
+                },
+            );
             let state = &mut self.states[cluster_id as usize];
             state.state = ClusterResidencyState::Placed;
             state.cap_held = false;
@@ -81,12 +144,17 @@ impl ShResidencyController {
     /// The outcome's installed clusters: their writes landed, so their
     /// permit and ready charge go back. A cluster that left the targets
     /// meanwhile is installed all the same, and departs once Sampleable.
+    /// The stream facts keep the largest one's landing time.
     pub(super) fn apply_installed(&mut self, installed: &[u32]) {
+        let mut largest = (0, 0);
         for &cluster_id in installed {
-            let byte_charge = self
+            let PlacedCluster { byte_charge, drain } = self
                 .placed
                 .remove(&cluster_id)
                 .expect("preflight checked every installed cluster was placed");
+            if byte_charge > largest.0 {
+                largest = (byte_charge, self.drains - drain);
+            }
             self.release_ready_charge(byte_charge)
                 .expect("preflight validated installed ready bytes");
             self.release_permit()
@@ -95,6 +163,10 @@ impl ShResidencyController {
             Self::increment_counter(&mut self.counters.installs, "stream installs")
                 .expect("preflight validated install counter");
         }
+        (
+            self.stream_facts.largest_landed_bytes,
+            self.stream_facts.largest_landed_drains,
+        ) = largest;
     }
 
     /// Check what `apply_installed` will release against the ledgers it
@@ -108,7 +180,7 @@ impl ShResidencyController {
     ) -> Result<(), ShResidencyControllerError> {
         for &cluster_id in &outcome.installed {
             let byte_charge = match self.placed.get(&cluster_id) {
-                Some(&charge) => charge,
+                Some(placed) => placed.byte_charge,
                 None if outcome.placed.contains(&cluster_id) => self.in_drain[&cluster_id],
                 None => {
                     return Err(ShResidencyControllerError::InvalidDrainOutcome(

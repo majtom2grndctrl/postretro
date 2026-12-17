@@ -20,6 +20,12 @@ enum Behaviour {
     Build,
     Fail,
     Panic,
+    /// Signal `started`, then build once `release` answers: a build held
+    /// running by handshake.
+    Hold {
+        started: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    },
 }
 
 struct TestJob {
@@ -36,6 +42,10 @@ impl StreamJob for TestJob {
             Behaviour::Fail => return Err("injected failure".to_owned()),
             Behaviour::Panic => panic!("injected panic"),
             Behaviour::Build => {}
+            Behaviour::Hold { started, release } => {
+                started.send(()).unwrap();
+                let _ = release.recv();
+            }
         }
         let mut uploads = StagedUploads::from_scratch(scratch, 0);
         for write in &self.writes {
@@ -559,4 +569,70 @@ fn the_byte_work_happens_on_the_stream_thread() {
     assert_eq!(stream.copies_recorded, 6);
     assert_eq!(stream.encoders_finished, 3);
     assert!(stream.buffers_created >= 1);
+}
+
+/// The lane's build clock counts a build while it runs, not when its batch
+/// lands, and stands still while the thread idles; the landing counts the
+/// slices it submitted, and a request is out until its last slice lands.
+#[test]
+fn the_build_clock_runs_while_a_build_runs_and_slices_count_where_they_land() {
+    let Some(ctx) = try_init_gpu() else {
+        return;
+    };
+    let bound = SliceBound {
+        bytes: 512,
+        copies: 2,
+    };
+    let (thread, mut landing, queue) = rig(&ctx, bound);
+    let buffer = writable(&ctx);
+    wait_idle(&thread);
+    assert_eq!(landing.build_busy_nanos(), Some(0));
+    assert!(!landing.has_out());
+
+    let (started, on_start) = mpsc::channel();
+    let (release, on_release) = mpsc::channel();
+    let writes = (0..4u64).map(|index| record(index * 256, 9, 256)).collect();
+    let held = Box::new(TestJob {
+        target: buffer.clone(),
+        writes,
+        naming: Vec::new(),
+        behaviour: Behaviour::Hold {
+            started,
+            release: on_release,
+        },
+    });
+    landing.request(Some(held), 1).unwrap();
+    on_start.recv().expect("the build started");
+    assert!(landing.has_out());
+    let running = landing.build_busy_nanos().unwrap();
+    // Nothing is built yet, so a bounded landing submits nothing.
+    assert!(
+        landing
+            .land(Some(&queue), LandingPolicy::Bounded, false)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(landing.take_landed_slices(), 0);
+    release.send(()).unwrap();
+    wait_idle(&thread);
+    let built = landing.build_busy_nanos().unwrap();
+    assert!(built > 0 && built >= running, "{running} then {built}");
+    wait_idle(&thread);
+    assert_eq!(
+        landing.build_busy_nanos().unwrap(),
+        built,
+        "an idle thread adds nothing"
+    );
+
+    assert_eq!(landing.land_all(Some(&queue)).unwrap(), [1]);
+    assert!(!landing.has_out());
+    assert_eq!(
+        landing.take_landed_slices(),
+        2,
+        "four 256-byte records at 512 B a slice"
+    );
+    assert_eq!(landing.take_landed_slices(), 0, "taken once");
+    let batch = landing.take_landed_batches();
+    assert_eq!(batch.len(), 1);
+    assert!(batch[0].build_nanos <= built);
 }

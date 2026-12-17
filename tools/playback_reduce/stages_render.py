@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 from .common import ReduceError, table
-from .stages_sh import (render_phase_summary, render_sh_worst_phases, render_summed,
-                        sh_facts_text)
+from .stages_sh import (render_phase_summary, render_sh_worst_phases, render_stream,
+                        render_summed, sh_facts_text)
 from .stages_summary import POOLS, WINDOW_ROWS, summarize_stages
 
 # The charged frame's columns the worst-rows table shows; the JSON carries its
@@ -226,6 +226,8 @@ def render_stages_text(s):
     if not s["stages_unavailable"]:
         out += render_phase_summary(s["sh_phases"], ns_ms, table)
         out.append("")
+    out += render_stream(s["sh_stream"], ns_ms, size_text, table)
+    out.append("")
 
     out.append(f"{len(s['worst_rows'])} worst intervals, each charged to the frame before")
     out += worst_rows_table(s["worst_rows"])

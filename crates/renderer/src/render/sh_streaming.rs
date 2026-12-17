@@ -385,10 +385,14 @@ impl ShResidencyState {
         self.stream_staging_created()
     }
 
-    /// This level's cumulative SH drain facts and phase times.
+    /// This level's cumulative SH drain facts and phase times, with the
+    /// stream thread's build time on its lane read now.
     #[cfg(feature = "dev-tools")]
     pub(in crate::render) fn drain_counters(&self) -> ShDrainCounters {
-        self.meter.counters()
+        ShDrainCounters {
+            stream_busy_ns: self.stream_busy_nanos(),
+            ..self.meter.counters()
+        }
     }
 
     /// The manifest base lattice, origin and cell size: what this level's

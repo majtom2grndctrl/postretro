@@ -3,7 +3,8 @@ a playback record alone."""
 
 from .common import ReduceError, is_int, is_number, nearest_rank
 from .record import validate_record
-from .stages_sh import phase_summary, sh_facts, summed_worst_frames, validate_sh
+from .stages_sh import (phase_summary, sh_facts, stream_summary, summed_worst_frames,
+                        validate_sh)
 
 RECORD_SCHEMA = "postretro.camera_route_playback.v2"
 SUMMARY_SCHEMA = "postretro.playback_stages.v1"
@@ -68,8 +69,10 @@ def drain_facts(row):
             "post_hold_delta": drain.get("lightmap_post_hold_delta"),
             "uncharged_bytes": drain.get("lightmap_uncharged_bytes"),
         },
-        # The SH drain: what it evicted, released, staged and installed, and
-        # its CPU time per phase with the time outside them.
+        # The SH drain: what it evicted, released, staged and installed, its
+        # write stream (slices landed, batches built, carried, waiting, in
+        # hand, batch out), and its CPU time per phase with the time outside
+        # them.
         "sh": sh_facts(row),
     }
 
@@ -223,6 +226,7 @@ def summarize_stages(record, path=None):
         "summed_worst": summed_worst_frames(route, kept_frames(route), cpu_on, by_frame,
                                             interval_of, drain_facts),
         "sh_phases": phase_summary(route) if cpu_on else None,
+        "sh_stream": stream_summary(route, kept_frames(route), cpu_on),
     }
 
 

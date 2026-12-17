@@ -35,6 +35,8 @@ pub struct EquipmentSetDescriptor {
 #[serde(deny_unknown_fields)]
 pub struct EquipmentEntryDescriptor {
     pub set: EquipmentSetDescriptor,
+    /// Relative spawn-draw weight; 0 leaves the set reachable only by key or
+    /// `equip`.
     #[serde(default = "default_weight")]
     pub weight: f64,
 }
@@ -172,7 +174,7 @@ mod tests {
     }
     #[test]
     fn npc_equipment_schema_accepts_default_weight_empty_sets_and_zero_weight_choices() {
-        assert_eq!(entry().weight, 1.0);
+        assert!((entry().weight - 1.0).abs() < f64::EPSILON);
         let mut disabled = entry();
         disabled.set.name = "disabled".into();
         disabled.weight = 0.0;

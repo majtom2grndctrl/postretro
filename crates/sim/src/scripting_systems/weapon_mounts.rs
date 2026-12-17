@@ -82,12 +82,13 @@ pub fn warn_weapon_mount_model_missing(
     }
 }
 
-/// Level-install check of every declared weapon-mount table against the
-/// descriptor set: a loadout weapon the table lacks warns now, as does a
-/// weapon an NPC's attacks name (whether or not it spawns), and an entry
-/// naming no weapon descriptor warns that it never mounts. Runs after the
-/// per-level warn-once set clears, so each warning repeats at most once per
-/// level load. A character without `mesh.mounts` logs nothing.
+/// Level-install check of every declared mount table against the descriptor
+/// set: a weapon or gear item a declared set lists but the table lacks warns
+/// now (without sets, each weapon an NPC's attacks name, whether or not it
+/// spawns), as does a loadout weapon the table lacks, and an entry naming
+/// neither a weapon descriptor nor a set's gear warns that it never mounts.
+/// Runs after the per-level warn-once set clears, so each warning repeats at
+/// most once per level load. A character without `mesh.mounts` logs nothing.
 pub fn check_weapon_mount_tables(descriptors: &[EntityTypeDescriptor], store: &HitZoneStore) {
     let gear: std::collections::BTreeSet<&str> = descriptors
         .iter()

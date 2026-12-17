@@ -8,9 +8,10 @@ use postretro_entities::data_descriptors::mesh_owner_label;
 use rquickjs::object::Filter;
 
 /// Deserialize an entity-type descriptor from a JS object. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
-/// Most component data uses the JSON bridge and serde. Life states use a
-/// schema-aware raw adapter so unknown keys and empty objects reach validation.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// Most component data uses the JSON bridge and serde. Life states and
+/// equipment use schema-aware raw adapters so unknown keys and empty objects
+/// reach validation.
 ///
 /// `canonicalName` is optional; absence means the descriptor has no direct
 /// map-placement form (see `EntityTypeDescriptor`).
@@ -149,7 +150,7 @@ pub fn entity_descriptor_from_js<'js>(
                     let owner = canonical_name.as_deref().unwrap_or("<unnamed>");
                     if behavior.is_none() {
                         log::warn!(
-                            "[scripting] archetype `{owner}`: components.equipment without behavior is ignored"
+                            "[Scripting] archetype `{owner}`: components.equipment without behavior is ignored"
                         );
                     } else {
                         equipment = Some(equipment_from_js(ctx, raw, owner, health.as_ref())?);
@@ -328,7 +329,7 @@ fn reject_object_where_move_selector_belongs(
 }
 
 /// Parse a `components.mesh` object (JS). Shape:
-/// `{ model: string, attachments?: { [socket]: string }, animations?: { [state]: { clip, loop?, crossfadeMs?, interrupt? } }, defaultState?: string, mounts?: ({ item: string, attachments: { [socket]: string } } | { item: string, muzzleSocket: string })[] }`.
+/// `{ model: string, attachments?: { [socket]: string }, animations?: { [state]: { clip, loop?, crossfadeMs?, interrupt? } }, defaultState?: string, mounts?: ({ item: string, attachments?: { [socket]: string }, holstered?: { [socket]: string } } | { item: string, muzzleSocket: string })[] }`, where `item` names a weapon or gear item.
 /// Any other own key rejects load. `owner` names the character in those
 /// errors and in the weapon-mount rules. Gathers raw fields and delegates
 /// validation to [`MeshDescriptor::build`] so both FFI paths share identical

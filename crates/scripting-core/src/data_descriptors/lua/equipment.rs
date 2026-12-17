@@ -1,6 +1,6 @@
 // Equipment's raw boundary preserves keys and refuses values the generic JSON
 // bridge could turn into null, especially an optional wield handle.
-// See: context/lib/scripting.md §2 (Equipment sets and gear).
+// See: context/lib/scripting.md §2 (Equipment set and gear declarations).
 
 use super::super::*;
 use postretro_entities::data_descriptors::EquipmentEntryDescriptor;
@@ -42,23 +42,18 @@ fn raw_json(raw: LuaValue, path: &str, depth: usize) -> Result<Value, Descriptor
                 }
             }
             let path = label.as_str();
-            let mut strings = serde_json::Map::new();
+            // Keys are gathered before recursing and walked sorted, so the
+            // first rejected key matches the JS reader.
+            let mut strings = std::collections::BTreeMap::new();
             let mut indices = std::collections::BTreeMap::new();
             for pair in table.pairs::<LuaValue, LuaValue>() {
                 let (key, value) = pair.map_err(lua_err)?;
                 match key {
                     LuaValue::String(key) => {
-                        let key = key.to_str().map_err(lua_err)?.to_string();
-                        strings.insert(
-                            key.clone(),
-                            raw_json(value, &format!("{path}.{key}"), depth + 1)?,
-                        );
+                        strings.insert(key.to_str().map_err(lua_err)?.to_string(), value);
                     }
                     LuaValue::Integer(index) if index >= 1 => {
-                        indices.insert(
-                            index,
-                            raw_json(value, &format!("{path}[{}]", index - 1), depth + 1)?,
-                        );
+                        indices.insert(index, value);
                     }
                     _ => {
                         return Err(invalid(
@@ -80,11 +75,20 @@ fn raw_json(raw: LuaValue, path: &str, depth: usize) -> Result<Value, Descriptor
                         "must use string object keys or contiguous array indices",
                     ));
                 }
-                Ok(Value::Array(indices.into_values().collect()))
+                let mut values = Vec::with_capacity(indices.len());
+                for (index, value) in indices {
+                    values.push(raw_json(value, &format!("{path}[{}]", index - 1), depth + 1)?);
+                }
+                Ok(Value::Array(values))
             } else {
                 // Keep an empty table as an object. The shared helper alone
                 // knows which paths are ordered lists and normalizes those.
-                Ok(Value::Object(strings))
+                let mut values = serde_json::Map::new();
+                for (key, value) in strings {
+                    let converted = raw_json(value, &format!("{path}.{key}"), depth + 1)?;
+                    values.insert(key, converted);
+                }
+                Ok(Value::Object(values))
             }
         }
         LuaValue::Nil

@@ -95,7 +95,7 @@ fn check_attack_mode_declarations(entities: &[EntityTypeDescriptor]) -> Result<(
 /// Fail load, naming the key path, on a `@defense.<layer>` guard input whose
 /// layer no `defineMod` registers, or a `@status.<status>` input whose status
 /// none registers.
-pub(super) fn check_guard_layer_reads(
+fn check_guard_layer_reads(
     value: &serde_json::Value,
     path: &str,
     vocabulary: &postretro_foundation::defense::DefenseVocabulary,
@@ -143,7 +143,7 @@ pub(super) fn check_guard_layer_reads(
 /// Fail load, naming the key path, on an `@attackTurnHeld.<attack>` or
 /// `@attackTurnFree.<attack>` guard input whose attack the archetype's
 /// `behavior.attacks` does not declare.
-pub(super) fn check_guard_attack_turn_reads(
+fn check_guard_attack_turn_reads(
     value: &serde_json::Value,
     path: &str,
     attacks: &std::collections::BTreeMap<String, postretro_foundation::AttackParams>,
@@ -171,5 +171,118 @@ pub(super) fn check_guard_attack_turn_reads(
             Ok(())
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod guard_attack_turn_read_tests {
+    use super::check_guard_attack_turn_reads;
+    use postretro_foundation::AttackParams;
+    use std::collections::BTreeMap;
+
+    // `attackTurnHeld(a)` / `attackTurnFree(a)` naming no attack of the
+    // archetype fails load naming the key path.
+    #[test]
+    fn attack_turn_reads_naming_no_archetype_attack_fail_load() {
+        let attacks = BTreeMap::from([(
+            "slam".to_string(),
+            AttackParams {
+                weapon: None,
+                damage: Some(8.0),
+                max_range: Some(2.0),
+                cooldown_ms: Some(1000.0),
+                engagement_radius: None,
+                standoff_distance: None,
+                queue_range: None,
+                sound: None,
+                damage_type: None,
+                draws: None,
+                mode: None,
+            },
+        )]);
+        let guard = |name: &str| {
+            serde_json::json!({ "transitions": { "idle": [
+                { "when": { "op": "and", "a": { "op": "input", "name": "@brain.hasTarget" }, "b": { "op": "input", "name": name } } }
+            ] } })
+        };
+        for name in ["@attackTurnHeld.slam", "@attackTurnFree.slam"] {
+            assert_eq!(
+                check_guard_attack_turn_reads(&guard(name), "behavior", &attacks),
+                Ok(())
+            );
+        }
+        for name in ["@attackTurnHeld.jab", "@attackTurnFree.jab"] {
+            let error =
+                check_guard_attack_turn_reads(&guard(name), "behavior", &attacks).unwrap_err();
+            assert!(
+                error.starts_with("`behavior.transitions.idle[0].when.b` reads"),
+                "{error}"
+            );
+            assert!(error.contains(name), "{error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod guard_layer_read_tests {
+    use super::check_guard_layer_reads;
+    use postretro_foundation::defense::DefenseVocabulary;
+
+    // A brain guard's `defense(h)` of an unregistered layer, or of a bad
+    // reference, fails load naming the key path.
+    #[test]
+    fn brain_guard_layer_read_of_an_unregistered_layer_fails_load() {
+        let vocabulary = DefenseVocabulary {
+            layers: vec!["armor".to_string()],
+            ..Default::default()
+        };
+        let guard = |name: &str| {
+            serde_json::json!({ "graph": { "transitions": [
+                { "when": { "op": "le", "a": { "op": "input", "name": name }, "b": { "op": "const", "value": 0 } } }
+            ] } })
+        };
+        assert_eq!(
+            check_guard_layer_reads(&guard("@defense.armor"), "behavior", &vocabulary),
+            Ok(())
+        );
+        for name in ["@defense.shield", "@defense.@invalid.capacity"] {
+            let error = check_guard_layer_reads(&guard(name), "behavior", &vocabulary).unwrap_err();
+            assert!(
+                error.starts_with("`behavior.graph.transitions[0].when.a` reads"),
+                "{error}"
+            );
+        }
+    }
+    // A brain guard's `hasStatus(h)` of a status `defineMod` does not register
+    // fails load naming the key path, as a bad layer read does.
+    #[test]
+    fn brain_guard_status_read_of_an_unregistered_status_fails_load() {
+        let vocabulary = DefenseVocabulary {
+            statuses: postretro_foundation::status::parse_statuses(
+                Some(&serde_json::json!([
+                    { "kind": "status", "name": "burning", "damage": 1, "tickMs": 500 }
+                ])),
+                |_| None,
+            )
+            .unwrap(),
+            ..Default::default()
+        };
+        let guard = |name: &str| {
+            serde_json::json!({ "graph": { "transitions": [
+                { "when": { "op": "input", "name": name } }
+            ] } })
+        };
+        assert_eq!(
+            check_guard_layer_reads(&guard("@status.burning"), "behavior", &vocabulary),
+            Ok(())
+        );
+        for name in ["@status.ice", "@status.@invalid"] {
+            let error = check_guard_layer_reads(&guard(name), "behavior", &vocabulary).unwrap_err();
+            assert!(
+                error.starts_with("`behavior.graph.transitions[0].when` reads")
+                    && error.contains("no status"),
+                "{error}"
+            );
+        }
     }
 }

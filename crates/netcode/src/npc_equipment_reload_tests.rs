@@ -1,4 +1,7 @@
 // Real staged manifests commit before host capture and client-local mount composition.
+// See: context/lib/boot_sequence.md §6 · context/lib/networking.md §Snapshot apply ordering
+// FullSession, Session and the mount helpers come from the parent test modules,
+// which include this file only in debug builds, where the staged lane exists.
 use super::*;
 use postretro_entities::ScriptCtx;
 use postretro_scripting_core::{
@@ -17,6 +20,7 @@ use std::{
 struct Spec {
     equipment: bool,
     attack: &'static str,
+    pistol_model: &'static str,
     rifle_only: bool,
     pistol_registered: bool,
     pistol_visual: bool,
@@ -28,6 +32,7 @@ impl Default for Spec {
         Self {
             equipment: true,
             attack: "rifle",
+            pistol_model: PISTOL_EXO,
             rifle_only: false,
             pistol_registered: true,
             pistol_visual: true,
@@ -103,7 +108,7 @@ impl TempRoot {
                 health:{health}, {equipment}
                 mesh:{{model:'{EXO_RIG}',animations:{{idle:{{clip:'idle',loop:true}}}},defaultState:'idle',mounts:[
                     {{item:rifle,attachments:{{hand_r:'{RIFLE_EXO}'}},holstered:{{back:'{SLING}'}}}},
-                    {{item:pistol,attachments:{{hand_r:'{PISTOL_EXO}'}}}},
+                    {{item:pistol,attachments:{{hand_r:'{pistol_model}'}}}},
                     {{item:visor,attachments:{{head:'{BACKPACK}'}}}}
                 ]}},
                 behavior:{{initial:'idle',moveSpeed:1,activities:{{
@@ -112,7 +117,8 @@ impl TempRoot {
             }}}});
             globalThis.__postretroModManifest=defineMod({{name:'Equipment reload',id:'equipment_reload',version:'1',defenseLayers:[armor],stores:[tune],entities:[rifle,{pistol_registration}grunt]}});
         "#,
-            attack = spec.attack
+            attack = spec.attack,
+            pistol_model = spec.pistol_model
         );
         fs::write(self.0.join("start-script.js"), source).unwrap();
     }
@@ -163,39 +169,18 @@ impl ReloadSession {
         }
     }
     fn spawn(&mut self, key: Option<&str>) -> EntityId {
-        let before: std::collections::HashSet<_> = self
-            .sim
-            .net
-            .host
-            .iter_with_kind(ComponentKind::Brain)
-            .map(|(id, _)| id)
-            .collect();
         let kv = key
             .map(|name| vec![("equipment", name)])
             .unwrap_or_default();
-        apply_data_archetype_dispatch(
-            &[placement("grunt", &kv)],
-            &self.sim.net.descriptors,
-            &Default::default(),
-            &mut self.sim.net.host,
-            None,
-        );
-        let id = self
-            .sim
-            .net
-            .host
-            .iter_with_kind(ComponentKind::Brain)
-            .find(|(id, _)| !before.contains(id))
-            .unwrap()
-            .0;
-        self.sim.net.replicable.register(id);
-        id
+        self.sim.net.spawn_with("grunt", &kv)
     }
     fn reload(&mut self, spec: Spec) {
         self.root.write(spec);
         self.commit_written_source();
     }
     fn commit_written_source(&mut self) {
+        // The staged commit applies its refresh plan to the script context's
+        // registry, so the host registry moves there for the commit and back after.
         *self.ctx.registry.borrow_mut() = std::mem::take(&mut self.sim.net.host);
         let before = self.ctx.data_registry.borrow().entity_types_generation();
         let generation = self
@@ -229,11 +214,12 @@ impl ReloadSession {
         assert!(self.ctx.data_registry.borrow().entity_types_generation() > before);
         self.sim.net.descriptors = self.ctx.data_registry.borrow().entities.clone();
         self.sim.descriptor_generation = self.ctx.data_registry.borrow().entity_types_generation();
+        // Production order: install defense parameters, then drain mount changes.
         postretro_sim::sim::defense_parameters::DefenseParameters::install(&self.ctx);
         self.sim.net.host = std::mem::take(&mut *self.ctx.registry.borrow_mut());
-        self.bind();
+        self.drain_mount_changes();
     }
-    fn bind(&mut self) {
+    fn drain_mount_changes(&mut self) {
         postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
             &mut self.sim.net.host,
             &self.sim.net.descriptors,
@@ -317,7 +303,7 @@ fn npc_equipment_staged_add_remove_presence_recomposes_client_with_original_loca
 }
 
 #[test]
-fn npc_equipment_staged_implicit_attack_repoint_uses_retained_mesh_table_on_host_and_locally_reloaded_client()
+fn npc_equipment_staged_implicit_attack_repoint_uses_retained_mesh_table_on_host_and_late_joining_reloaded_client()
  {
     let mut s = ReloadSession::new(Spec {
         equipment: false,
@@ -325,9 +311,11 @@ fn npc_equipment_staged_implicit_attack_repoint_uses_retained_mesh_table_on_host
     });
     let id = s.spawn(None);
     s.receive();
+    // The reload also rebakes the pistol's hand model; the level-loaded table keeps the old one.
     s.reload(Spec {
         equipment: false,
         attack: "pistol",
+        pistol_model: PISTOL_TROOPER,
         ..Default::default()
     });
     let items = s.sim.net.host.npc_equipment(id).unwrap().items();
@@ -338,8 +326,9 @@ fn npc_equipment_staged_implicit_attack_repoint_uses_retained_mesh_table_on_host
         mounted(&s.sim.net.host, id),
         pairs(&[("hand_r", PISTOL_EXO)])
     );
-    // Implicit records carry no item names. Matching local behavior reload is
-    // required here; the original mesh/table remains retained on both peers.
+    // Implicit records carry no item names, so a peer composes from its own
+    // descriptors: it needs the matching local behavior reload, which keeps its
+    // level-loaded mesh as the host's did.
     let retained_mesh = s
         .client_descriptors
         .iter()
@@ -357,9 +346,8 @@ fn npc_equipment_staged_implicit_attack_repoint_uses_retained_mesh_table_on_host
     // implicit mounts locally; no absent metadata can teach it a new identity.
     let _ = s.sim.net.replication.reset_for_level_unload();
     s.sim.net.client = EntityRegistry::new();
-    let _ = s.sim.packet();
-    s.sim.net.server.register_client(2);
-    let raw = s.sim.net.server.encode_for_client(2, s.sim.tick).unwrap();
+    s.sim.net.join(2);
+    let raw = s.sim.packet();
     s.sim.net.receive_with(&raw, &s.client_descriptors);
     assert_eq!(s.metadata(id, &raw), None);
     assert_eq!(s.sim.net.mounts(id), pairs(&[("hand_r", PISTOL_EXO)]));
@@ -383,13 +371,14 @@ fn npc_equipment_staged_set_edit_keeps_live_items_but_next_spawn_and_prequeued_e
         "set edit never re-equips live actor"
     );
     assert_eq!(
-        s.sim.net.mounts(id),
+        mounted(&s.sim.net.host, id),
         pairs(&[("back", SLING), ("hand_r", PISTOL_EXO), ("head", BACKPACK)])
     );
+    // Spawns from the committed list; the spawner's own descriptor refresh is
+    // proven by the sim spawner reload tests.
     let next = s.spawn(Some("kit"));
     assert_eq!(s.sim.hand(next), "rifle");
     s.sim.step(false, false, None);
-    s.bind();
     let raw = s.receive();
     for actor in [id, next] {
         let equipment = s.metadata(actor, &raw).unwrap();
@@ -512,7 +501,7 @@ fn npc_equipment_staged_prequeued_equip_removed_set_warns_and_keeps_post_reload_
     let before = s.sim.net.host.npc_equipment(id).unwrap().items().clone();
     assert_eq!(before.carried_weapons, ["rifle"]);
     assert!(before.worn_gear.is_empty());
-    let capture = postretro_test_log_capture::LogCapture::start();
+    let capture = LogCapture::start();
     s.sim.step(false, false, None);
     capture.assert_logged_once(
         log::Level::Warn,

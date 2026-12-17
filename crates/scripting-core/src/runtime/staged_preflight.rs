@@ -1,5 +1,5 @@
 // Validate the effective reload snapshot and retained movement before commit.
-// See: context/lib/scripting.md and context/lib/movement.md.
+// See: context/lib/scripting.md, context/lib/movement.md, context/lib/entity_model.md §7c
 
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry, EntityTypeDescriptor};
@@ -7,13 +7,15 @@ use postretro_foundation::{LifeStatePosture, PlayerMovementComponent};
 
 use crate::refresh_plan::{DescriptorRefreshAction, DescriptorRefreshPlan};
 
-/// Availability is judged after presentation deferral, before any live write.
+/// Judge both snapshots after presentation deferral, before any live write:
+/// life-state names on each, equipment declarations on the authored
+/// `incoming`, and graph availability on the `active` union.
 pub(super) fn validate_descriptor_snapshots(
     incoming: &[EntityTypeDescriptor],
     active: &[EntityTypeDescriptor],
 ) -> Result<(), String> {
     validate_life_state_snapshots(incoming, active)?;
-    super::attack_availability::check_attack_availability(active)
+    super::attack_availability::check_staged_attack_availability(incoming, active)
 }
 
 /// Check the 255-name limit on the authored next-level snapshot, then on the

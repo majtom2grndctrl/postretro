@@ -1,4 +1,6 @@
 // Role-aware equipment mount diagnostics over each rig's declared sets.
+// See: context/lib/entity_model.md §2 (Equipment sets)
+
 use super::{DescriptorTable, owner, weapon};
 use postretro_entities::EntityTypeDescriptor;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +18,12 @@ pub(super) fn check(
         let Some(mesh) = &descriptor.mesh else {
             continue;
         };
+        // The readers drop `equipment` beside no `behavior`; skip a natively
+        // built block there too, as the parent's set checks do.
+        let sets = descriptor
+            .equipment
+            .as_deref()
+            .filter(|_| descriptor.behavior.is_some());
         for entry in mesh.mounts.iter().flatten() {
             let is_gear = gear.contains(entry.item.as_str());
             if is_gear {
@@ -40,7 +48,7 @@ pub(super) fn check(
                     }
                 }
             }
-            if let Some(sets) = descriptor.equipment.as_ref()
+            if let Some(sets) = sets
                 && (is_gear || weapon(table, &entry.item).is_some())
                 && !sets.iter().any(|entry_set| {
                     entry_set.set.weapons.contains(&entry.item)
@@ -54,7 +62,7 @@ pub(super) fn check(
                 );
             }
         }
-        for entry in descriptor.equipment.iter().flatten() {
+        for entry in sets.into_iter().flatten() {
             let set = &entry.set;
             let carried: Vec<_> = set
                 .weapons

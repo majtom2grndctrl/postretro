@@ -1,4 +1,4 @@
-// Mod-wide equipment identity and rig checks over the effective descriptor union.
+// Mod-wide equipment identity and rig checks over one deduplicated snapshot.
 // See: context/lib/entity_model.md §2 (Equipment sets), §7c.
 
 use postretro_entities::EntityTypeDescriptor;
@@ -8,13 +8,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod mounts;
 
-type DescriptorTable<'a> = BTreeMap<&'a str, &'a EntityTypeDescriptor>;
+pub(super) type DescriptorTable<'a> = BTreeMap<&'a str, &'a EntityTypeDescriptor>;
 
 pub(super) fn descriptor_table(entities: &[EntityTypeDescriptor]) -> DescriptorTable<'_> {
     let mut table = BTreeMap::new();
     for descriptor in entities {
         if let Some(name) = descriptor.canonical_name.as_deref() {
-            // Match the runtime's first-descriptor lookup, including non-weapons.
+            // Callers pass a deduplicated snapshot, as the registry holds.
+            // Non-weapons stay, so a name one holds resolves to no weapon.
             table.entry(name).or_insert(descriptor);
         }
     }
@@ -29,10 +30,17 @@ fn owner(descriptor: &EntityTypeDescriptor) -> &str {
     descriptor.canonical_name.as_deref().unwrap_or("<unnamed>")
 }
 
+/// The load rules that read declarations and rigs, not graphs. Rejects
+/// differing same-name set bodies, a gear name equal to a weapon's, the gear
+/// and holstered mount roles, and two gear models on one socket of a set.
+/// Warns on unused and overlapping mount entries, set weapons that resolve to
+/// no weapon descriptor, and attacks AI cannot fire in their mode.
 pub(super) fn check_equipment_declarations(
     entities: &[EntityTypeDescriptor],
     table: &DescriptorTable<'_>,
 ) -> Result<(), String> {
+    // The readers drop `equipment` beside no `behavior`, so a natively built
+    // block there is skipped the same way.
     validate_equipment_set_bodies(
         entities
             .iter()
@@ -91,8 +99,8 @@ pub(super) fn check_equipment_declarations(
                     .weapon
                     .as_deref()
                     .filter(|name| set.weapons.iter().any(|listed| listed == name))
-                    && let Some(descriptor) = weapon(table, weapon_name)
-                    && descriptor
+                    && let Some(weapon_descriptor) = weapon(table, weapon_name)
+                    && weapon_descriptor
                         .resolve_projectile_attack_mode(attack.mode.as_deref())
                         .is_none()
                 {
@@ -104,16 +112,16 @@ pub(super) fn check_equipment_declarations(
             }
             let mut sockets: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
             for item in &set.gear {
-                let attachments = descriptor
+                // Sort so the first conflicting socket reported is stable.
+                let gear_sockets: BTreeMap<_, _> = descriptor
                     .mesh
                     .as_ref()
                     .and_then(|mesh| mesh.mount(item))
-                    .and_then(|entry| entry.attachments.as_ref());
-                let attachments: BTreeMap<_, _> = attachments
+                    .and_then(|entry| entry.attachments.as_ref())
                     .into_iter()
-                    .flat_map(|attachments| attachments.iter())
+                    .flatten()
                     .collect();
-                for (socket, model) in attachments {
+                for (socket, model) in gear_sockets {
                     if let Some((previous_model, previous_item)) =
                         sockets.insert(socket, (model, item))
                         && previous_model != model

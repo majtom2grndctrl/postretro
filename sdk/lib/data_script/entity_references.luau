@@ -1,6 +1,6 @@
 --!nocheck
 -- Entity descriptor reference lowering; internal SDK part, no public builders.
--- See: context/lib/scripting.md §2 (Identity handles).
+-- See: context/lib/scripting.md §1 (Handles over strings).
 local equipment = __postretroDataScriptParts.equipment
 local loweredValue = __postretroExpressionRefs.loweredValue
 
@@ -10,10 +10,6 @@ local loweredValue = __postretroExpressionRefs.loweredValue
 local loweredLoadouts = setmetatable({}, { __mode = "k" })
 local loweredMountEntries = setmetatable({}, { __mode = "k" })
 
---- Identity builder for entity type descriptors returned from
---- `ModManifest.entities`. `descriptor` is the full archetype object: optional
---- `canonicalName`, optional `components.inventory.loadout`, and optional component presets.
---- Pure: no engine side effects.
 local function hasNumericKey(value: any): boolean
   for key in pairs(value) do
     if type(key) == "number" then
@@ -166,7 +162,9 @@ local function lowerDefenseLayerReferences(descriptor: EntityTypeDescriptor)
   lowerResist(health.resist)
 end
 
-
+-- Validate each wield action before the bridge: closed keys and a weapon
+-- `defineEntity` value. The handle stays for native lowering, as in the TS
+-- twin; the native reader rejects a non-string `at`.
 local function validateWieldReferences(descriptor)
   local seen = {}
   local function visit(value,path,depth)

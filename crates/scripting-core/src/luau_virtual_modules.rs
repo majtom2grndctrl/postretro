@@ -16,7 +16,9 @@ const MAX_VIRTUAL_MODULE_COPY_DEPTH: usize = 32;
 /// Modules are stored as Lua table handles tied to the state that created this
 /// registry. Registering from an export table deep-copies table values before
 /// marking the owned copy read-only, so freezing a virtual module never mutates
-/// the bare globals or SDK return tables it was built from.
+/// the bare globals or SDK return tables it was built from. Aliases and cycles
+/// are preserved in the copy, and metatables are copied and kept, so SDK fluent
+/// leaves retain their methods.
 #[derive(Clone, Debug, Default)]
 pub struct LuauVirtualModuleRegistry {
     modules: Rc<RefCell<BTreeMap<String, Table>>>,

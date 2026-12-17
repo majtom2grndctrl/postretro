@@ -1,7 +1,8 @@
 // Current carried identities cross the actual host capture/codec/client presentation seams.
+// See: context/lib/networking.md §Snapshot apply ordering, §Weapon placement is content
 use super::tests::{
     BACKPACK, EXO_RIG, GRIP_TAPE, PISTOL_EXO, PISTOL_TROOPER, RIFLE_EXO, RIFLE_TROOPER, SLING,
-    TROOPER_RIG, UNLOADED, character, entry, mounted, pairs, store, weapon_entity,
+    TRIMMER, TROOPER_RIG, UNLOADED, character, entry, mounted, pairs, store, weapon_entity,
 };
 use super::*;
 use crate::replication::{ReplicableSet, produce_owned_snapshots};
@@ -16,12 +17,14 @@ use postretro_test_log_capture::LogCapture;
 
 fn descriptors() -> Vec<EntityTypeDescriptor> {
     let mut result = Vec::new();
-    for (name, rig, rifle, pistol) in [
-        ("grunt", EXO_RIG, RIFLE_EXO, PISTOL_EXO),
-        ("trooper", TROOPER_RIG, RIFLE_TROOPER, PISTOL_TROOPER),
+    // Every weapon, holster and gear model is rig-local, so a client composing
+    // from the wrong archetype's table draws a different model.
+    for (name, rig, rifle, pistol, holster, visor) in [
+        ("grunt", EXO_RIG, RIFLE_EXO, PISTOL_EXO, SLING, BACKPACK),
+        ("trooper", TROOPER_RIG, RIFLE_TROOPER, PISTOL_TROOPER, GRIP_TAPE, TRIMMER),
     ] {
         let mut rifle_entry = entry("rifle", &[("hand_r", rifle)]);
-        rifle_entry.holstered = Some([("back".into(), SLING.into())].into());
+        rifle_entry.holstered = Some([("back".into(), holster.into())].into());
         let mut npc = character(
             name,
             rig,
@@ -29,7 +32,7 @@ fn descriptors() -> Vec<EntityTypeDescriptor> {
             Some(vec![
                 rifle_entry,
                 entry("pistol", &[("hand_r", pistol)]),
-                entry("visor", &[("back", BACKPACK)]),
+                entry("visor", &[("back", visor)]),
             ]),
         );
         npc.movement = None;
@@ -59,6 +62,8 @@ struct Session {
     replication: ClientReplication,
     store: HitZoneStore,
     tables: crate::scripting_systems::mesh_anim::MeshClipTables,
+    /// The client whose stream `packet` encodes and whose acks `receive` applies.
+    recipient: u64,
 }
 impl Session {
     fn new() -> Self {
@@ -74,16 +79,25 @@ impl Session {
             replication: ClientReplication::new(),
             store: store(),
             tables: Default::default(),
+            recipient: 1,
         }
     }
+    /// A fresh client joins; later packets and acks belong to its stream.
+    fn join(&mut self, client: u64) {
+        self.server.register_client(client);
+        self.recipient = client;
+    }
     fn spawn(&mut self, class: &str) -> EntityId {
+        self.spawn_with(class, &[])
+    }
+    fn spawn_with(&mut self, class: &str, kvps: &[(&str, &str)]) -> EntityId {
         let before: std::collections::HashSet<_> = self
             .host
             .iter_with_kind(ComponentKind::Brain)
             .map(|(id, _)| id)
             .collect();
         apply_data_archetype_dispatch(
-            &[placement(class, &[])],
+            &[placement(class, kvps)],
             &self.descriptors,
             &std::collections::HashSet::new(),
             &mut self.host,
@@ -114,7 +128,7 @@ impl Session {
             &crate::HostCommandQueues::new(),
         );
         self.server.ingest_tick(owned);
-        self.server.encode_for_client(1, tick).unwrap()
+        self.server.encode_for_client(self.recipient, tick).unwrap()
     }
     fn receive_with(
         &mut self,
@@ -135,7 +149,7 @@ impl Session {
         );
         if let Some(ack) = &outcome.ack {
             self.server.apply_ack(
-                1,
+                self.recipient,
                 ack.latest_snapshot_sequence,
                 &ack.entity_baselines,
                 &ack.despawn_tombstones,
@@ -170,7 +184,7 @@ fn npc_equipment_host_capture_materializes_each_rigs_models_and_updates_current_
     );
     assert_eq!(
         s.mounts(b),
-        pairs(&[("back", BACKPACK), ("hand_r", PISTOL_TROOPER)])
+        pairs(&[("back", TRIMMER), ("hand_r", PISTOL_TROOPER)])
     );
     s.change(a, Some("rifle"), &["rifle", "pistol"], &[]);
     let packet = s.packet(2);
@@ -182,6 +196,13 @@ fn npc_equipment_host_capture_materializes_each_rigs_models_and_updates_current_
     assert_eq!(
         s.mounts(a),
         pairs(&[("back", SLING), ("hand_r", PISTOL_EXO)])
+    );
+    s.change(b, Some("pistol"), &["rifle", "pistol"], &[]);
+    let packet = s.packet(6);
+    s.receive(&packet);
+    assert_eq!(
+        s.mounts(b),
+        pairs(&[("back", GRIP_TAPE), ("hand_r", PISTOL_TROOPER)])
     );
     for id in [a, b] {
         let copy = s.copy(id);
@@ -203,7 +224,8 @@ fn npc_equipment_capture_reads_latest_state_after_lost_update_and_late_join() {
     let before = s.packet(0);
     s.receive(&before);
     assert_eq!(before.records[0].npc_equipment.wielded_weapon, "pistol");
-    // Equip happens between the cadence's snapshots, with several game ticks before capture.
+    // The change lands between snapshots; the packet stamped 4 is lost and the
+    // one stamped 8 must still carry it.
     s.change(id, Some("rifle"), &["rifle"], &[]);
     let lost = s.packet(4);
     assert_eq!(lost.records[0].npc_equipment.wielded_weapon, "rifle");
@@ -213,8 +235,8 @@ fn npc_equipment_capture_reads_latest_state_after_lost_update_and_late_join() {
     assert_eq!(s.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));
     s.replication.reset_for_level_unload();
     s.client = EntityRegistry::new();
-    s.server.register_client(2);
-    let join = s.server.encode_for_client(2, 10).unwrap();
+    s.join(2);
+    let join = s.packet(10);
     s.receive(&join);
     assert_eq!(s.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));
 }

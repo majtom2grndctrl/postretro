@@ -143,8 +143,10 @@ pub fn compose_carried_attachments(
         .collect()
 }
 
-/// Drain change-only host requests after fixed ticks, beside spawned/dropped
-/// mesh binding. The returned empty allocation is reused by later changes.
+/// Rebind the mounts of NPCs marked changed, change-only, on the host. Called
+/// after each fixed tick beside spawned/dropped mesh binding, and at a staged
+/// reload commit so a frame with no tick still presents the change. The
+/// drained list is handed back empty so the registry keeps its allocation.
 pub fn drain_equipment_changes(
     registry: &mut postretro_entities::EntityRegistry,
     descriptors: &[EntityTypeDescriptor],

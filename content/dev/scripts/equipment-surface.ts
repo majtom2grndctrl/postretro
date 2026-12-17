@@ -65,7 +65,7 @@ const equipmentSnipe = defineAttack({
 const equipmentBolt = defineAttack({
   weapon: equipmentSurfacePlasma,
 });
-// Contact remains available with no carried weapons, including every rest exit.
+// A contact attack names no weapon, so disarmedKit can still attack.
 const equipmentJab = defineAttack({
   damage: 5, maxRange: 2, cooldownMs: 700,
 });

@@ -1,6 +1,6 @@
 // Equipment's raw boundary preserves keys and refuses values the generic JSON
 // bridge could erase or turn into null, especially defaulted weight and wield.
-// See: context/lib/scripting.md §2 (Equipment sets and gear).
+// See: context/lib/scripting.md §2 (Equipment set and gear declarations).
 
 use super::super::*;
 use postretro_entities::data_descriptors::EquipmentEntryDescriptor;
@@ -93,11 +93,35 @@ fn raw_json<'js>(
             .as_string()
             .is_some_and(|kind| kind.to_string().is_ok_and(|kind| kind == "equipment"));
         let is_entry = object.contains_key("set").map_err(js_err)?;
+        // A `defineDefenseLayer` handle hides its `current` and `capacity`
+        // accessors; Luau keeps them on a metatable the raw walk never sees.
+        let is_layer = kind
+            .as_string()
+            .is_some_and(|kind| kind.to_string().is_ok_and(|kind| kind == "defenseLayer"));
+        let enumerable = if is_layer {
+            object
+                .own_keys::<String>(Filter::new().string().enum_only())
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(js_err)?
+        } else {
+            Vec::new()
+        };
         // Include non-enumerable and undefined own keys: unknown author keys
         // must survive to the closed schema. Known optional fields keep the
-        // ordinary JS convention that undefined means omitted.
-        for key in object.own_keys::<String>(Filter::new().string()) {
-            let key = key.map_err(js_err)?;
+        // ordinary JS convention that undefined means omitted. Sorted, so the
+        // first rejected key matches the Luau reader.
+        let mut keys = object
+            .own_keys::<String>(Filter::new().string())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(js_err)?;
+        keys.sort();
+        for key in keys {
+            if is_layer
+                && ["current", "capacity"].contains(&key.as_str())
+                && !enumerable.contains(&key)
+            {
+                continue;
+            }
             let value: JsValue = object.get(key.as_str()).map_err(js_err)?;
             if value.is_undefined()
                 && ((is_entry && key == "weight")

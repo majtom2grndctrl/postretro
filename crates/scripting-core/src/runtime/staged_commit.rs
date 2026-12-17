@@ -1,5 +1,5 @@
 // Validate and commit one completed staged manifest on the owning thread.
-// See: context/lib/scripting.md (Hot reload).
+// See: context/lib/boot_sequence.md §6 (Hot reload)
 
 use crate::ctx::ScriptCtx;
 use crate::sequence::SequencedPrimitiveRegistry;
@@ -305,9 +305,10 @@ impl ScriptRuntime {
             let incoming_descriptors = next_descriptors.clone();
             let deferred =
                 defer_visual_asset_descriptor_refreshes(&old_descriptors, &mut next_descriptors);
-            // Presentation retention can add removed descriptors. Validate the
-            // exact active union and the separate next-level snapshot before
-            // changing deferred state, live components, or stores.
+            // Presentation retention can add removed descriptors. Before
+            // changing deferred state, live components, or stores, judge the
+            // next-level snapshot's life-state names and equipment declarations,
+            // and the active union's life-state names and graph availability.
             if let Err(reason) = super::staged_preflight::validate_descriptor_snapshots(
                 &incoming_descriptors,
                 &next_descriptors,

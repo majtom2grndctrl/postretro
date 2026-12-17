@@ -1,6 +1,4 @@
-// Canonical NPC carried identities and spawn provenance. Weapon resources live
-// in the host AI controllers. Original authored selection keys are provenance;
-// no resolved or drawn equipment-set identity is retained.
+// Canonical NPC carried identities and spawn provenance; no set identity is kept.
 // See: context/lib/entity_model.md §2 (Equipment sets), §7c.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -14,8 +12,9 @@ pub use switching::{
     NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation, NpcWieldSource,
 };
 
-/// The items and capacity overrides an instance currently carries.
-/// Weapon order is authored order. Replication derives canonical lists on change.
+/// The items and capacity overrides an instance currently carries. Weapons
+/// keep set order, or sorted attack-weapon order without `equipment`.
+/// Replication derives canonical lists on change.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NpcEquipmentItems {
     pub carried_weapons: Vec<String>,
@@ -34,8 +33,9 @@ pub struct NpcEquipmentSpawn {
     pub spawner: Option<EntityId>,
 }
 
-/// One actor's current carried state. Mutations go through the registry so
-/// consumers can use the revision to rebuild only after a change.
+/// One actor's current carried state. Weapon resources live in the host AI
+/// controllers. Mutations go through the registry so consumers can use the
+/// revision to rebuild only after a change.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NpcCarriedEquipment {
     items: NpcEquipmentItems,
@@ -308,12 +308,6 @@ mod tests {
         let replacement = registry.spawn(Transform::default());
         assert!(registry.npc_equipment(replacement).is_none());
     }
-}
-
-#[cfg(test)]
-mod presence_tests {
-    use super::*;
-    use crate::Transform;
 
     #[test]
     fn npc_equipment_presence_distinguishes_empty_declared_and_implicit_without_item_changes() {

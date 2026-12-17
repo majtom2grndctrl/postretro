@@ -1,4 +1,4 @@
-// `ScriptRuntime` construction, hot-reload wiring, and staged-manifest commit.
+// `ScriptRuntime` construction, hot-reload wiring and deferred-descriptor install.
 // See: context/lib/scripting.md
 
 use std::path::Path;

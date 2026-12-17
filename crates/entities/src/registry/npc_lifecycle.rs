@@ -225,8 +225,17 @@ impl EntityRegistry {
         true
     }
 
+    /// Only a settled corpse comes back with fresh weapons. One left before its
+    /// sweep never died, so it keeps its switch and resources (entity_model.md
+    /// §7c, Settling). Callers have already installed the new state, so this
+    /// reads the latch rather than [`Self::npc_death_has_settled`].
     fn clear_npc_death_latch(&mut self, id: EntityId) {
-        self.reset_npc_equipment_weapons(id);
+        let settled = self
+            .get_component::<HealthComponent>(id)
+            .map_or(true, |health| health.death_handled);
+        if settled {
+            self.reset_npc_equipment_weapons(id);
+        }
         if let Ok(super::ComponentValue::Health(health)) =
             self.get_component_value_mut(id, ComponentKind::Health)
         {
@@ -351,5 +360,158 @@ impl EntityRegistry {
             );
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use postretro_foundation::data_descriptors::HealthDescriptor;
+
+    use super::*;
+    use crate::components::brain::BrainComponent;
+    use crate::data_descriptors::{BehaviorGraphDescriptor, BehaviorGraphEnvelope};
+    use crate::registry::{NpcEquipmentItems, NpcEquipmentSpawn, NpcEquipmentSwitchPhase};
+    use crate::registry::{NpcWeaponOperation, Transform};
+
+    fn life_states() -> LifeStatesDescriptor {
+        let profile = |body: NpcBody| NpcLifeStateProfile {
+            body,
+            ..Default::default()
+        };
+        LifeStatesDescriptor {
+            initial: "living".into(),
+            states: BTreeMap::new(),
+            rejoin: BTreeMap::new(),
+            npc_states: Arc::new(BTreeMap::from([
+                ("living".into(), profile(NpcBody::Living)),
+                ("down".into(), profile(NpcBody::Down)),
+                ("corpse".into(), profile(NpcBody::Corpse)),
+            ])),
+            state_ids: Arc::new(BTreeMap::from([
+                ("living".into(), 0),
+                ("down".into(), 1),
+                ("corpse".into(), 2),
+            ])),
+            table_revision: 1,
+        }
+    }
+
+    /// An NPC with life states, mid-lower from `rifle` to `pistol`.
+    fn switching_npc(health: bool) -> (EntityRegistry, EntityId) {
+        let mut registry = EntityRegistry::new();
+        let id = registry.spawn(Transform::default());
+        let graph = BehaviorGraphDescriptor {
+            knockback: Default::default(),
+            envelope: BehaviorGraphEnvelope {
+                initial: "rest".into(),
+                activities: BTreeMap::new(),
+                transitions: BTreeMap::new(),
+                rest_exits: BTreeMap::new(),
+            },
+            candidate_filter: None,
+            retaliation: None,
+            patrol: None,
+            attacks: BTreeMap::new(),
+            engagement_radius: None,
+            move_speed: 0.0,
+            ai: Default::default(),
+        };
+        registry
+            .set_component(id, BrainComponent::from_graph(&graph))
+            .unwrap();
+        if health {
+            let health = HealthComponent::from_descriptor(&HealthDescriptor {
+                max: 50.0,
+                hitbox: None,
+                zone_multipliers: Default::default(),
+                ..Default::default()
+            });
+            registry.set_component(id, health).unwrap();
+        }
+        registry.bind_npc_life_states(id, Some(&life_states()), None);
+        registry
+            .install_npc_equipment(
+                id,
+                NpcEquipmentItems {
+                    carried_weapons: vec!["rifle".into(), "pistol".into()],
+                    wielded_weapon: Some("rifle".into()),
+                    ..Default::default()
+                },
+                NpcEquipmentSpawn {
+                    draw_seed: 1,
+                    key: None,
+                    spawner: None,
+                },
+            )
+            .unwrap();
+        assert!(registry.begin_npc_equipment_switch(id, "pistol", None));
+        (registry, id)
+    }
+
+    fn assert_switch_kept(registry: &mut EntityRegistry, id: EntityId) {
+        let equipment = registry.npc_equipment(id).unwrap();
+        assert_eq!(equipment.life_revision(), 0, "weapon resources stay");
+        assert_eq!(
+            equipment.switch().map(|switch| switch.phase),
+            Some(NpcEquipmentSwitchPhase::Lowering)
+        );
+        assert_eq!(equipment.switch_target(), Some("pistol"));
+        let lower = NpcWeaponOperation::BeginLower {
+            origin: "rifle".into(),
+        };
+        let mut operations = registry.take_npc_weapon_operations(id);
+        assert_eq!(operations, [lower], "the queued lower stays");
+        operations.clear();
+        registry.restore_npc_weapon_operations(id, operations);
+    }
+
+    fn assert_weapons_reset(registry: &mut EntityRegistry, id: EntityId) {
+        let equipment = registry.npc_equipment(id).unwrap();
+        assert_eq!(equipment.life_revision(), 1, "a raised corpse is fresh");
+        assert!(!equipment.switching());
+        assert_eq!(equipment.items().wielded_weapon.as_deref(), Some("rifle"));
+        assert!(registry.take_npc_weapon_operations(id).is_empty());
+    }
+
+    // Regression: a corpse left before its death sweep lost its switch and weapons.
+    #[test]
+    fn npc_life_state_unsettled_corpse_exit_keeps_switch_and_weapon_resources() {
+        let (mut registry, id) = switching_npc(true);
+        assert!(registry.enter_npc_life_state(id, "corpse"));
+        assert!(!registry.npc_death_has_settled(id));
+        assert!(registry.enter_npc_life_state(id, "down"));
+        assert_switch_kept(&mut registry, id);
+
+        assert!(registry.enter_npc_life_state(id, "corpse"));
+        assert!(registry.enter_npc_life_state(id, "living"));
+        assert_switch_kept(&mut registry, id);
+    }
+
+    #[test]
+    fn npc_life_state_settled_corpse_exit_resets_weapons_and_cancels_switch() {
+        let (mut registry, id) = switching_npc(true);
+        assert!(registry.enter_npc_life_state(id, "corpse"));
+        // Stands in for the death sweep, the latch's only production writer.
+        let mut health = registry
+            .get_component::<HealthComponent>(id)
+            .unwrap()
+            .clone();
+        health.death_handled = true;
+        registry.set_component(id, health).unwrap();
+        assert!(registry.npc_death_has_settled(id));
+        assert!(registry.enter_npc_life_state(id, "living"));
+        assert_weapons_reset(&mut registry, id);
+        assert!(
+            !registry
+                .get_component::<HealthComponent>(id)
+                .unwrap()
+                .death_handled
+        );
+
+        let (mut registry, id) = switching_npc(false);
+        assert!(registry.enter_npc_life_state(id, "corpse"));
+        assert!(registry.npc_death_has_settled(id), "no Health, no latch");
+        assert!(registry.enter_npc_life_state(id, "down"));
+        assert_weapons_reset(&mut registry, id);
     }
 }

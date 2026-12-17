@@ -101,7 +101,7 @@ pub(super) fn mounts_from_js(
             return Err(mount_shape_error(
                 owner,
                 format_args!(
-                    "`{path}.item` must be a weapon name; `defineEntity` lowers a weapon descriptor to its canonical name"
+                    "`{path}.item` must be a weapon or gear name; `defineEntity` lowers a weapon's `defineEntity` value or a `defineGear` handle to its name"
                 ),
             ));
         };

@@ -335,7 +335,8 @@ line of sight (`brain.targetVisible`) is the eye's verdict and is separate:
 ## When data is missing
 
 Each warning prints once per level load, naming the character and item (and set
-where relevant).
+where relevant); an entry no set lists warns once per mod load and on each hot
+reload instead.
 The NPC still works; the missing piece draws or launches as described.
 
 | Problem | What happens |

@@ -109,19 +109,15 @@ fn npc_equipment_load_omits_missing_weapons_before_initial_and_rest_checks() {
         graph["transitions"]["rest"] = json!([{"to":"shot"},{"to":"idle"}]);
     });
     check(&[guard]).unwrap();
-    let messages: Vec<_> = capture
-        .records()
-        .into_iter()
-        .filter(|record| record.message.contains("resolves to no weapon descriptor"))
-        .collect();
+    let messages = warnings(&capture, "resolves to no weapon descriptor");
     assert_eq!(
         messages.len(),
         2,
         "one warning per load attempt, not per hand"
     );
-    for record in messages {
+    for message in messages {
         for name in ["grunt", "kit", "rifle"] {
-            assert!(record.message.contains(name));
+            assert!(message.contains(name));
         }
     }
 }
@@ -140,25 +136,27 @@ fn npc_equipment_load_reports_unfireable_mode_once_per_set_and_attack() {
     unfireable.weapon.as_mut().unwrap().resolution = postretro_foundation::ResolutionMode::Hitscan;
     unfireable.weapon.as_mut().unwrap().projectile = None;
     check(&[guard, unfireable, rifle("pistol")]).unwrap();
-    let messages: Vec<_> = capture
-        .records()
-        .into_iter()
-        .filter(|record| record.message.contains("unfireable by AI"))
-        .collect();
+    let messages = warnings(&capture, "unfireable by AI");
     assert_eq!(messages.len(), 2, "two sets, not four hand states");
-    for record in messages {
+    for message in messages {
         for name in ["grunt", "shot", "rifle"] {
-            assert!(record.message.contains(name));
+            assert!(message.contains(name));
         }
     }
 }
 
 #[test]
-fn npc_equipment_load_keeps_first_descriptor_lookup_semantics() {
+fn npc_equipment_load_judges_the_last_duplicate_once_the_snapshot_is_deduplicated() {
+    use crate::data_registry::DataRegistry;
     let mut guard = guard("grunt", &["rifle"]);
     graph(&mut guard, |graph| graph["initial"] = json!("shot"));
-    assert!(check(&[guard.clone(), descriptor("rifle"), rifle("rifle")]).is_err());
-    check(&[guard, rifle("rifle"), descriptor("rifle")]).unwrap();
+    let deduplicated = |entities: Vec<EntityTypeDescriptor>| {
+        let entities = DataRegistry::dedup_entity_type_snapshot(entities);
+        assert_eq!(entities.len(), 2, "one descriptor of each name remains");
+        check(&entities)
+    };
+    deduplicated(vec![guard.clone(), descriptor("rifle"), rifle("rifle")]).unwrap();
+    assert!(deduplicated(vec![guard, rifle("rifle"), descriptor("rifle")]).is_err());
 }
 
 #[test]
@@ -194,6 +192,13 @@ fn npc_equipment_load_validates_gear_socket_conflicts_per_set() {
     for name in ["grunt", "kit", "head", "visor", "helmet"] {
         assert!(reason.contains(name), "{reason}");
     }
+    // Two gear items naming one model on a socket draw the same thing.
+    let mut same_model = guard.clone();
+    same_model.mesh = Some(mesh(vec![
+        mount("visor", "head", "visor.gltf"),
+        mount("helmet", "head", "visor.gltf"),
+    ]));
+    check(&[same_model, rifle("rifle")]).unwrap();
     guard.equipment.as_mut().unwrap()[0].set.gear = vec!["visor".into()];
     guard.equipment.as_mut().unwrap().push(
         serde_json::from_value(
@@ -323,7 +328,7 @@ fn npc_equipment_mounts_reject_slung_only_gear_and_warn_once_when_hand_map_exist
     assert_eq!(
         messages.len(),
         1,
-        "once per character/gear despite two sets: {messages:?}"
+        "once per character and gear item: {messages:?}"
     );
     assert!(messages[0].contains("grunt") && messages[0].contains("visor"));
 }
@@ -337,7 +342,7 @@ fn npc_equipment_mounts_unused_warning_names_only_known_roles_and_only_declared_
         mount("helmet", "head", "helmet.gltf"),
         slung("unknown", "head", "unknown.gltf"),
     ]));
-    let mut teacher = guard_fixture_for_teacher();
+    let mut teacher = guard("teacher", &["rifle"]);
     teacher.equipment.as_mut().unwrap()[0].set.name = "teacherKit".into();
     teacher.equipment.as_mut().unwrap()[0].set.gear = vec!["helmet".into()];
     // Another set does not multiply the unused-item warning.
@@ -445,10 +450,6 @@ fn npc_equipment_mounts_mutually_exclusive_gear_and_weapon_do_not_warn_overlap()
     check(&[guard, rifle("rifle")]).unwrap();
     assert!(warnings(&capture, "covers weapon").is_empty());
     assert!(warnings(&capture, "unused by every declared equipment set").is_empty());
-}
-
-fn guard_fixture_for_teacher() -> EntityTypeDescriptor {
-    guard("teacher", &["rifle"])
 }
 
 #[test]

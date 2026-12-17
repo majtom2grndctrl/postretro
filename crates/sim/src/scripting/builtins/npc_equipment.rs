@@ -21,6 +21,11 @@ pub(crate) fn resolved_weapon_names(descriptors: &[EntityTypeDescriptor]) -> BTr
         .collect()
 }
 
+/// A reload that adds or removes `equipment` re-derives items by the same
+/// rules (`plan_equipment`, crates/scripting-core/src/refresh_plan/equipment.rs):
+/// key else draw, resolved weapons, `wield` fallback, gear and layer overrides.
+/// Change both together. Spawn installs empty items when a declared list draws
+/// nothing; reload leaves the items alone.
 pub(crate) fn equip_at_spawn(
     registry: &mut EntityRegistry,
     id: EntityId,

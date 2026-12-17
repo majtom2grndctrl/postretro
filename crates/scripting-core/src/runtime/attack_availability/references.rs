@@ -1,10 +1,13 @@
-// Declaration identity checks stay separate from effective availability:
-// unresolved but listed weapons remain legitimate authored references.
+// Graph `wield` and `carries`/`wields` guard references against declared weapons.
+// See: context/lib/entity_model.md §7c (Equipment and switching)
+
 use postretro_entities::EntityTypeDescriptor;
 use postretro_foundation::{CARRIES_INPUT_PREFIX, WIELDS_INPUT_PREFIX};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+/// Judge references against declared names, not effective availability: an
+/// unresolved but listed weapon is still a legitimate authored reference.
 pub(super) fn check_equipment_references(descriptor: &EntityTypeDescriptor) -> Result<(), String> {
     let Some(graph) = descriptor.behavior.as_ref() else {
         return Ok(());

@@ -1,5 +1,5 @@
 // Entity descriptor reference lowering, shared by the identity builder.
-// See: context/lib/scripting.md §2 (Identity handles).
+// See: context/lib/scripting.md §1 (Handles over strings).
 import { weaponName, gearName } from "./equipment";
 import { loweredValue } from "../util/expression_refs";
 
@@ -8,9 +8,7 @@ import { loweredValue } from "../util/expression_refs";
 // them through; an authored string never lands here, so it still rejects.
 const loweredLoadouts = new WeakSet<object>();
 const loweredMountEntries = new WeakSet<object>();
-const loweredWieldActions = new WeakSet<object>();
 
-/** Identity builder for entity type descriptors returned from `ModManifest.entities`. `descriptor` is the full archetype object: optional `canonicalName`, optional `components.inventory.loadout`, and optional component presets. Pure: no engine side effects. */
 /**
  * Lowers authored weapon descriptor references to the canonical names carried
  * across the manifest boundary. This compares descriptor values only: module
@@ -142,8 +140,13 @@ export function lowerDefenseLayerReferences(descriptor: import("postretro").Enti
   lowerResist(health.resist);
 }
 
-
-/** Lower only Wield paths, retaining every own raw field before the bridge. */
+/**
+ * Validates each wield action before the bridge: closed keys, a weapon
+ * `defineEntity` value and a string `at`. The handle stays for native
+ * lowering, as in the Luau twin. A checked action is copied with its own
+ * fields enumerable, so a hidden `at` still crosses the JSON bridge; the
+ * authored graph stays untouched.
+ */
 export function validateWieldReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
   const seen = new WeakSet<object>();
   const visit = (value: unknown, path: string, depth: number): unknown => {
@@ -153,29 +156,26 @@ export function validateWieldReferences(descriptor: import("postretro").EntityTy
     let changed = false;
     for (const key of Object.getOwnPropertyNames(value)) {
       const raw = (value as Record<string, unknown>)[key];
-      let lowered = raw;
+      let copied = raw;
       if (key === "action" && raw !== null && typeof raw === "object"
           && Object.prototype.hasOwnProperty.call(raw, "wield")) {
         for (const field of Reflect.ownKeys(raw)) {
           if (field !== "wield" && field !== "at") throw new TypeError(`${path}.action: unknown key ${String(field)}`);
         }
         const action = raw as { wield: unknown; at?: unknown };
-        const name = loweredWieldActions.has(raw)
-          ? action.wield as string
-          : weaponName(action.wield, `${path}.action.wield`);
+        weaponName(action.wield, `${path}.action.wield`);
         if (action.at !== undefined && action.at !== null && typeof action.at !== "string") {
           throw new TypeError(`${path}.action.at must be a clip event name string`);
         }
         const actionFields = Object.getOwnPropertyDescriptors(raw);
-        actionFields.wield = { value: name, enumerable: true };
+        actionFields.wield = { value: action.wield, enumerable: true };
         if (Object.prototype.hasOwnProperty.call(raw, "at")) actionFields.at = { value: action.at, enumerable: true };
-        lowered = Object.defineProperties({}, actionFields);
-        loweredWieldActions.add(lowered as object);
+        copied = Object.defineProperties({}, actionFields);
       } else {
-        lowered = visit(raw, `${path}.${key}`, depth + 1);
+        copied = visit(raw, `${path}.${key}`, depth + 1);
       }
-      if (lowered !== raw) {
-        fields[key] = { value: lowered, enumerable: true };
+      if (copied !== raw) {
+        fields[key] = { value: copied, enumerable: true };
         changed = true;
       }
     }

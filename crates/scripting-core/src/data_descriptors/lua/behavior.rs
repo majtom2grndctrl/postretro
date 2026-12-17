@@ -13,7 +13,7 @@ type VisitedTables = HashSet<*const std::ffi::c_void>;
 /// Validate the behavior graph's raw Luau fields the JSON bridge would
 /// launder into `null`, read as omitted: every stance and attack handle's
 /// declaration, wherever the handle stands (the `attacks` list, an action, a
-/// mark, a row, `initial`, another handle), and
+/// mark, a row, `initial`, another handle), a `wield` action's own fields, and
 /// `BehaviorActivityDescriptor.sound` (every envelope, root and nested
 /// layers). Walks the raw tables directly, before that bridge runs.
 pub(super) fn validate_behavior_raw_fields_lua(behavior: &Table) -> Result<(), DescriptorError> {
@@ -31,7 +31,9 @@ pub(super) fn validate_behavior_raw_fields_lua(behavior: &Table) -> Result<(), D
 const MAX_HANDLE_SEARCH_DEPTH: usize = 64;
 
 /// Check the declaration of every stance and attack handle reachable from
-/// `table`, naming the handle's path (sequence entries as `[index]`, from 0).
+/// `table`, and the own fields of every `wield` action, naming the path
+/// (sequence entries as `[index]`, from 0). A function `at` would otherwise
+/// read as omitted, so the weapon would switch on entry; QuickJS rejects it.
 fn validate_handle_fields_lua(
     table: &Table,
     path: &str,
@@ -64,7 +66,7 @@ fn validate_handle_fields_lua(
             continue;
         };
         let child_path = match key {
-            LuaValue::Integer(index) => format!("{path}[{}]", index - 1),
+            LuaValue::Integer(index) => format!("{path}[{}]", index.saturating_sub(1)),
             other => format!("{path}.{}", lua_key_to_string(&other)),
         };
         validate_handle_fields_lua(&child, &child_path, depth + 1, visited)?;

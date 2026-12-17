@@ -153,7 +153,7 @@
           "agent": "/root/review_s03_tracer",
           "model": "gpt-6.1-sol",
           "reasoning_effort": "xhigh",
-          "coverage": "Complete runtime file1\u2013629 including127-line overlay; reload1\u2013482 and queue_resource1\u2013433 unread; named-flow trace incomplete.",
+          "coverage": "Complete runtime file1–629 including127-line overlay; reload1–482 and queue_resource1–433 unread; named-flow trace incomplete.",
           "gap": "Finish two unread files and necessary consumers, then complete lens self-check/verdict."
         },
         {
@@ -741,7 +741,7 @@
   },
   "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Reviews complete for S05-S17 and partial S18-S20/S22; S18 verifier, S20 verifier+tracer, S21-S23 running. Then S24-S28, three seams, queued fix batches (see ledger.md), owner questions Q1-Q4, single final preflight.",
+  "next": "PAUSED by owner (2026-12-17). Reviews complete S05-S28 (all lenses saved). SEAM1-3 tracers were running at pause; save their reports if present, else relaunch from scratchpad packets (rebuild with build-packets.py if scratch is gone). Fix batch 2 (FX1-FX10) edits are committed UNGATED in the pause checkpoint: next run the batch-2 gate (ledger.md 'FX* done' entries list filters): fmt --check; gen-script-types then copy sdk/types/postretro.d.ts/.d.luau to crates/sim/src/scripting/typedef/tests/fixtures/expected.d.ts/.d.luau; focused tests; review/check-anchors.py --fix; TS SDK type-check. Then dispatch batch 3 (ledger 'Queued' entries), post owner questions Q1-Q11 (ledger), fix/retest loop, landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
@@ -796,5 +796,27 @@
       "script-compiler": "59 passed (incl. luau_build_prelude_exports_match_runtime_prelude)"
     },
     "profile": "CARGO_INCREMENTAL=0 default dev"
+  },
+  "fix_batch_2": {
+    "fixers": [
+      "FX1 script-compiler",
+      "FX2 descriptors+wield identity",
+      "FX3 hover docs",
+      "FX4 spawner+App drain",
+      "FX5 reload plan",
+      "FX6 S09 lifecycle",
+      "FX7 S05 AI proofs",
+      "FX8 S12 client",
+      "FX9 S13/S14 netcode proofs",
+      "FX10 runtime load/reload validation"
+    ],
+    "gate": "not run (paused)",
+    "coordinator_edits": [
+      "defense_layer_write_gate NAMED_CALL_SITES",
+      "ActionVerb at doc scope",
+      "equip/wield capture-at-step doc",
+      "defineGear({}) sugar negative case",
+      "proof-map A042 prose"
+    ]
   }
 }

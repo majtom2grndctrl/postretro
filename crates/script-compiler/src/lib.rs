@@ -1439,6 +1439,7 @@ mod tests {
           const namedGear = defineGear("namedVisor");
           const held = {}; const unsugared = defineEquipment(held);
           const nested = { kit: defineEquipment({}) };
+          const objGear = defineGear({});
         "#,
         )
         .unwrap();
@@ -1454,6 +1455,8 @@ mod tests {
         }
         assert!(!js.contains("defineEquipment(\"unsugared\""), "{js}");
         assert!(!js.contains("defineEquipment(\"nested\""), "{js}");
+        // Gear takes no options, so an object argument is not the sugar form.
+        assert!(!js.contains("defineGear(\"objGear\""), "{js}");
         let _ = fs::remove_dir_all(dir);
     }
 

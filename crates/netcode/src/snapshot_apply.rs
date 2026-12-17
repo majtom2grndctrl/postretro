@@ -12,8 +12,10 @@ use super::{client, descriptor_class, remote_materialize, weapon_mounts};
 /// The descriptor-aware half of one applied snapshot, in the order the mounts
 /// depend on: the armed local pawn's body (mesh and inventory), then its weapon
 /// mounts, which resolve its class from the arming record, then every remote
-/// entity. Returns whether any presentation mesh materialized. Prediction
-/// arming stays with the caller.
+/// entity. Returns whether the caller must resolve mesh bindings registry-wide:
+/// a presentation materialized or a pawn's weapon mounts changed. An NPC's
+/// equipment recompose binds its own entity. Prediction arming stays with the
+/// caller.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn materialize_snapshot_presentation(
     outcome: &client::ApplyOutcome,
@@ -57,10 +59,12 @@ pub(super) fn materialize_snapshot_presentation(
     // the shared descriptor table is in scope (the net-facing apply is descriptor-blind).
     // The host-stamped class distinguishes pawn paths from descriptor-world copies,
     // even when both descriptors author Movement. A display copy receives Mesh, Light,
-    // Emitter, and query-only HitVolume, but never authority components. The local
-    // pawn's weapon attachment above and retired-projectile flashes (the caller's)
-    // use separate paths. Materialization is idempotent and unknown-class-tolerant,
-    // so failed presentation still interpolates transform.
+    // Emitter, and query-only HitVolume, but never authority components. A remote
+    // pawn's mounts follow its active weapon; an NPC's follow its replicated
+    // carried equipment. The local pawn's weapon attachment above and
+    // retired-projectile flashes (the caller's) use separate paths.
+    // Materialization is idempotent and unknown-class-tolerant, so failed
+    // presentation still interpolates transform.
     changed |= materialize_remote_entities(
         &outcome.remote_entities,
         descriptors,
@@ -97,6 +101,13 @@ pub(super) fn materialize_remote_entities(
             representation,
             descriptor_class::ReplicatedDescriptorClass::Descriptor(_)
         );
+        // An NPC is a descriptor copy whose local descriptor has a behavior graph.
+        let npc =
+            descriptor_entity && descriptor.is_some_and(|descriptor| descriptor.behavior.is_some());
+        // Read before this pass re-caches it: an NPC re-surfaced for an equipment
+        // change re-runs the idempotent materialize, which reports true while
+        // attaching nothing.
+        let was_complete = replication.remote_presentation_is_complete(remote.network_id);
         let materialized = if matches!(
             representation,
             descriptor_class::ReplicatedDescriptorClass::Projectile(_)
@@ -199,9 +210,12 @@ pub(super) fn materialize_remote_entities(
                 state,
             );
         }
-        let attachment_changed = if descriptor_entity
-            && descriptor.is_some_and(|descriptor| descriptor.behavior.is_some())
-        {
+        let attachment_changed = if npc {
+            // An NPC composes from the wire identities, never a pawn's active
+            // weapon. Absent equipment composes the attack weapons, as for an NPC
+            // without an `equipment` block; a present empty list carries nothing.
+            // Layer capacities and the availability gate stay host-only. A new
+            // presentation replays the cached identities, so it recomposes too.
             (materialized || remote.npc_equipment_changed)
                 && descriptor.is_some_and(|descriptor| {
                     let items = remote.npc_equipment.as_ref().map(|equipment| {
@@ -233,7 +247,14 @@ pub(super) fn materialize_remote_entities(
                     hit_zone_store,
                 )
         };
-        changed |= materialized || attachment_changed;
+        // The NPC recompose binds its own entity, so only a new NPC presentation
+        // needs the caller's registry-wide pass. A pawn's mount update leaves
+        // binding to the caller.
+        changed |= if npc {
+            materialized && !was_complete
+        } else {
+            materialized || attachment_changed
+        };
     }
     changed
 }

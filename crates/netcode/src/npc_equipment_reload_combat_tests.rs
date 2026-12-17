@@ -1,4 +1,5 @@
 // A mode-only projectile makes a hitscan descriptor fireable yet immediately removable.
+// See: context/lib/boot_sequence.md §6 · context/lib/entity_model.md §7c
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -131,6 +132,14 @@ impl ReloadSession {
     }
     fn combat_actor(&mut self) -> EntityId {
         let id = self.spawn(Some("kit"));
+        self.arm(id);
+        self.expect_shot(id, "pistol", 90);
+        self.receive();
+        id
+    }
+    /// Always active with identity-zero decides, facing the pawn, `gun` set,
+    /// then the pawn turns hostile.
+    fn arm(&mut self, id: EntityId) {
         let mut brain = self
             .sim
             .net
@@ -166,9 +175,6 @@ impl ReloadSession {
                 postretro_foundation::FACTION_STATE_FIELD,
                 postretro_entities::PLAYER_FACTION_INDEX,
             );
-        self.expect_shot(id, "pistol", 90);
-        self.receive();
-        id
     }
     fn expect_shot(&mut self, id: EntityId, weapon: &str, ticks: usize) {
         for _ in 0..ticks {
@@ -187,11 +193,12 @@ impl ReloadSession {
                     .host
                     .get_component::<BrainComponent>(id)
                     .unwrap();
+                // Identity zero decides every fourth tick (15 Hz at the 60 Hz tick).
                 if self.sim.tick % 4 == 0 {
                     assert_ne!(
                         brain.state_name(),
                         Some("pistolShot"),
-                        "deleted active attack leaves on the actual identity-zero decide"
+                        "a decide never re-enters the deleted attack's activity"
                     );
                 }
             }
@@ -308,7 +315,6 @@ fn npc_equipment_staged_removed_target_cancels_both_phases_and_keeps_real_surviv
         s.start_switch(id, "pistol", raising);
         let hand = if raising { "pistol" } else { "rifle" };
         assert_eq!(s.sim.hand(id), hand);
-        s.request(id, "pistol"); // Resolves after the commit, never against the old table.
         s.reload_combat(CombatSpec {
             pistol: false,
             ..spec
@@ -326,6 +332,10 @@ fn npc_equipment_staged_removed_target_cancels_both_phases_and_keeps_real_surviv
         assert_eq!(s.sim.hand(id), hand);
         assert!(s.sim.shots.iter().all(|(_, weapon)| weapon != "pistol"));
         s.assert_record(id, hand);
+        if !raising {
+            // The outgoing rifle stays in hand, Idle and able to fire.
+            s.expect_shot(id, "rifle", 30);
+        }
         s.assert_only_survivors(id);
     }
 }
@@ -391,6 +401,9 @@ fn npc_equipment_staged_equipment_removal_cancels_both_controller_phases() {
         let mut s = ReloadSession::combat(spec);
         // This variant deliberately has no attack on pistol, so block removal is legal.
         let id = s.spawn(Some("kit"));
+        s.arm(id);
+        // The pistol in hand has no attack; the built-in cannon proves the actor fires.
+        s.expect_shot(id, "cannon", 90);
         s.start_switch(id, "rifle", raising);
         s.reload_combat(CombatSpec {
             equipment: false,
@@ -412,14 +425,14 @@ fn npc_equipment_staged_equipment_removal_cancels_both_controller_phases() {
         );
         assert!(s.sim.net.host.npc_equipment(id).unwrap().carries("rifle"));
         assert!(s.sim.net.host.npc_equipment(id).unwrap().carries("cannon"));
-        for _ in 0..20 {
-            s.sim.step(false, false, None);
-            assert_eq!(s.phase(id), None);
-            assert!(s.sim.shots.iter().all(|(_, weapon)| weapon != "pistol"));
-        }
+        // Mid-raise, only the AI controller's replayed cancel returns its rifle
+        // to Idle; a lost cancel leaves the rifle unable to fire.
+        s.expect_shot(id, "rifle", 30);
+        assert_eq!(s.phase(id), None);
         let raw = s.receive();
         assert_eq!(s.metadata(id, &raw), None);
         assert_eq!(s.sim.net.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));
+        s.sim.assert_mirror(id);
     }
 }
 
@@ -505,15 +518,17 @@ fn npc_equipment_staged_missing_hand_waits_until_later_wield_then_swaps_on_start
         assert_eq!(s.phase(id), Some(NpcEquipmentSwitchPhase::Raising));
         assert!(s.sim.shots.iter().all(|(_, weapon)| weapon != "rifle"));
         if graph {
-            assert_eq!(
-                s.sim
-                    .net
-                    .host
-                    .get_component::<BrainComponent>(id)
-                    .unwrap()
-                    .state_name(),
-                Some("drawRifle")
-            );
+            let host = &s.sim.net.host;
+            let brain = host.get_component::<BrainComponent>(id).unwrap();
+            assert_eq!(brain.state_name(), Some("drawRifle"));
+            if clip_swap {
+                // The bound draw clip is live, and its swap event has not passed.
+                assert_eq!(brain.clip_clock.state.as_deref(), Some("draw"));
+                assert!(
+                    brain.clip_clock.time < 0.8,
+                    "the clip event did not cause the swap"
+                );
+            }
         }
         s.assert_record(id, "rifle");
         while s.sim.tick < start + 6 {

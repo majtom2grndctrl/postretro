@@ -762,9 +762,9 @@
   export type NpcStateUpdateArgs = { aggro?: boolean };
   /** Brain-driven characters that are not players, whatever their faction sentiment. Opaque: no members, no length. Commands run on the host and in single player only. */
   export interface NpcGroup {
-    /** Queue a declared set for the next authoritative tick. */
+    /** Queue a declared set for the next authoritative tick; the matching NPCs are captured when the step runs. */
     equip(set: Equipment): GroupCommand;
-    /** Queue an explicit carried-weapon switch. */
+    /** Queue an explicit carried-weapon switch for the next authoritative tick; the matching NPCs are captured when the step runs. */
     wield(weapon: WeaponEntityDescriptor): GroupCommand;
     /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
     on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
@@ -1684,21 +1684,32 @@
   export type Gear = { readonly kind: "gear"; readonly name: string };
   /** A capacity selection for a literal layer already declared by the archetype. */
   export type EquipmentLayerOverride = { readonly layer: DefenseLayer; readonly capacity: number };
+  /** The set definer's options. Every key is optional. */
   export type EquipmentOptions = {
+    /** Carried weapons this set lists; each is carried holstered until wielded. Built-in weapons are always ready and never wielded. */
     readonly weapons?: readonly WeaponEntityDescriptor[];
+    /** The weapon raised at spawn; it must be listed in `weapons`. Omitted, the first listed weapon that is not built in is wielded. */
     readonly wield?: WeaponEntityDescriptor;
+    /** Worn gear this set puts on; each needs a mount on the rig. */
     readonly gear?: readonly Gear[];
+    /** Capacity selections for defense layers the archetype already declares. Literal layers only. */
     readonly layers?: readonly EquipmentLayerOverride[];
   };
   /** Inlined authoring bundle, never retained as per-instance runtime state. */
   export type Equipment = { readonly kind: "equipment"; readonly name: string } & EquipmentOptions;
-  export type EquipmentEntry = { readonly set: Equipment; readonly weight?: number };
-  /** Direct TypeScript bindings derive names; explicit names work in both VMs. */
+  /** One weighted entry in an archetype's equipment list. */
+  export type EquipmentEntry = {
+    /** The set this entry may draw. */
+    readonly set: Equipment;
+    /** Relative draw weight. Defaults to 1; 0 is never drawn at random and is chosen only by an explicit `equip`. */
+    readonly weight?: number;
+  };
+  /** Direct TypeScript bindings derive names. Omit `name` only in a TypeScript direct top-level binding declaration whose first argument is an object literal; otherwise pass an explicit name, which works in both VMs. Applies to every overload. */
   export function defineGear(): Gear;
   export function defineGear(name: string): Gear;
   export function defineEquipment(options?: EquipmentOptions): Equipment;
   export function defineEquipment(name: string, options?: EquipmentOptions): Equipment;
-  /** Current carried identity, wielded or holstered. */
+  /** `true` while the brain entity currently carries `weapon`, wielded or holstered. A weapon no set of the archetype lists fails load; without `equipment`, it reads true for every weapon an attack of the archetype names. */
   export function carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode;
-  /** Fully raised hand identity, or a carried built-in. */
+  /** `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried. A weapon no set of the archetype lists fails load; without `equipment`, it follows the same rule as `carries`. */
   export function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode;

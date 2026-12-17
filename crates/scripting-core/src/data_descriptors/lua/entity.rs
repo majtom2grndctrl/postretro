@@ -8,7 +8,7 @@ use super::mesh_mounts::{mounts_from_lua, reject_unknown_mesh_keys, string_map_f
 use postretro_entities::data_descriptors::mesh_owner_label;
 
 /// Mirror of [`entity_descriptor_from_js`] for Luau tables. Shape:
-/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
+/// `{ canonicalName?: string, ghost?: boolean, components?: { inventory?: { loadout?: string[] }, mesh?: MeshDescriptor, movement?: PlayerMovementDescriptor, lifeStates?: LifeStatesDescriptor, weapon?: WeaponDescriptor, touchable?: TouchableDescriptor, health?: HealthDescriptor, faction?: string, tolerance?: number, behavior?: BehaviorGraphDescriptor, equipment?: EquipmentEntry[], light?: LightDescriptor, emitter?: BillboardEmitterComponent } }`.
 ///
 /// `canonicalName` is optional; absence means the descriptor has no direct
 /// map-placement form (see `EntityTypeDescriptor`).
@@ -190,7 +190,7 @@ pub fn entity_descriptor_from_lua(
                     let owner = canonical_name.as_deref().unwrap_or("<unnamed>");
                     if behavior.is_none() {
                         log::warn!(
-                            "[scripting] archetype `{owner}`: components.equipment without behavior is ignored"
+                            "[Scripting] archetype `{owner}`: components.equipment without behavior is ignored"
                         );
                     } else {
                         equipment = Some(equipment_from_lua(raw, owner, health.as_ref())?);

@@ -122,7 +122,9 @@ fn compose_mounted_attachments<'a>(
     };
 
     // A `muzzleSocket` entry names a body socket for an NPC's shot origin and
-    // mounts nothing; a pawn ignores it, and its fire origin is unchanged.
+    // mounts nothing; a pawn ignores it, and its fire origin is unchanged. A pawn
+    // also ignores `holstered`: its record carries only the active weapon, so it
+    // draws that weapon's `attachments` alone.
     let Some(entry_attachments) = entry.attachments.as_ref() else {
         return mounted;
     };
@@ -289,6 +291,8 @@ mod reload_tests;
 #[path = "weapon_mounts_fire_tests.rs"]
 mod fire_tests;
 
+// NPC equipment client tests sit here to reuse this module's rigs, props and
+// mount fixtures; the NPC writer is `npc_mounts`, not this pawn-only one.
 #[cfg(test)]
 #[path = "npc_equipment_tests.rs"]
 mod npc_equipment_tests;

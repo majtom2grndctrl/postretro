@@ -1031,9 +1031,11 @@ pub(crate) fn decode_snapshot_with_playout(
 /// The mutable registry borrow is threaded in by the caller (`main.rs`), so this
 /// module never reaches into `App`.
 ///
-/// Returns `true` when this receive pass materialized at least one remote
-/// presentation mesh, allowing the caller to resolve late-spawned animation clip
-/// indices against the already-loaded model tables.
+/// The outcome's `materialized_remote_entity_presentation` is set when this pass
+/// materialized a presentation or changed a pawn's weapon mounts, so the
+/// caller resolves late-spawned clip indices and attachment bindings against the
+/// already-loaded model tables. An NPC's equipment recompose binds its own entity
+/// and sets nothing.
 #[allow(clippy::too_many_arguments)]
 pub fn client_receive_and_apply(
     registry: &mut EntityRegistry,
@@ -1082,6 +1084,8 @@ pub fn client_receive_and_apply(
             );
             continue;
         }
+        // Registry-blind validation cannot see record classes. Reject the whole
+        // snapshot here, before the clock below rebases on it.
         if !client::attachments::snapshot_has_valid_npc_equipment_classes(&snapshot) {
             continue;
         }

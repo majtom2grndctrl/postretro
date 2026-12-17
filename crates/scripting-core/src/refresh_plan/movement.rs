@@ -1,5 +1,5 @@
-//! Component descriptor refresh builders.
-//! See: context/lib/scripting.md §2 (Hot reload).
+//! Player-movement refresh builder for hot reload, carrying live posture.
+//! See: context/lib/entity_model.md §7b · context/lib/movement.md §4 (Swim, Vault)
 
 use super::*;
 

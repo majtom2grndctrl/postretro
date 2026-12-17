@@ -98,7 +98,9 @@ const DATA_SCRIPT_LUAU_SRC: &str = include_str!("../../../sdk/lib/data_script.lu
 /// temporary [`DATA_SCRIPT_PARTS_GLOBAL`] bridge carries them (and the shared
 /// subject tokens and dispatch params) across chunks and is cleared once the
 /// main module returns. `(bridge key, source, sdk/lib-relative path)`.
-/// Both event chunks come before `commands`, which reads their builders at load.
+/// `equipment` comes first: `entityReferences` and `commands` read its
+/// builders at load. Both event chunks come before `commands`, which reads
+/// their builders at load.
 const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
     (
         "equipment",

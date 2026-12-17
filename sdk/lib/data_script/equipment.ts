@@ -1,5 +1,5 @@
 // Rig-independent equipment declarations and strict identity references.
-// See: context/lib/scripting.md §2 (Equipment sets and gear).
+// See: context/lib/scripting.md §2 (Equipment set and gear declarations).
 export function weaponName(value: unknown, path: string): string {
   const entity = value as import("postretro").WeaponEntityDescriptor | null;
   if (entity === null || typeof entity !== "object" || Array.isArray(entity)
@@ -11,9 +11,10 @@ export function weaponName(value: unknown, path: string): string {
   return entity.canonicalName;
 }
 function identity(value: unknown, kind: string, path: string): string {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError(`${path}: pass a ${kind} handle`);
+  const wanted = `${kind === "equipment" ? "an" : "a"} ${kind} handle`;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError(`${path}: pass ${wanted}`);
   const handle = value as { kind?: unknown; name?: unknown };
-  if (handle.kind !== kind || typeof handle.name !== "string" || handle.name.length === 0) throw new TypeError(`${path}: pass a ${kind} handle`);
+  if (handle.kind !== kind || typeof handle.name !== "string" || handle.name.length === 0) throw new TypeError(`${path}: pass ${wanted}`);
   if (kind === "gear" && Reflect.ownKeys(handle).some(key => key !== "kind" && key !== "name")) throw new TypeError(`${path}: gear handle has unknown keys`);
   return handle.name;
 }

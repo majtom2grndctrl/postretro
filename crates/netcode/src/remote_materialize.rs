@@ -506,9 +506,9 @@ mod tests {
         .expect("registry has room for one entity")
     }
 
-    // A connected client composes an NPC's mounted attachments from the same
-    // descriptor and function the host spawns with: nothing about the mounts
-    // crosses the wire, yet both peers hold the same list.
+    // An NPC without equipment: a connected client composes its mounted
+    // attachments from the same descriptor and function the host spawns with.
+    // Nothing about the mounts crosses the wire, yet both peers hold the same list.
     #[test]
     fn a_remote_npc_composes_the_same_mounted_attachments_as_the_host() {
         use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;

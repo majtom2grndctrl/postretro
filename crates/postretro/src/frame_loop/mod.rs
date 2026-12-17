@@ -1164,6 +1164,10 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 &session.hit_zone_store,
                 spawned_meshes,
             );
+            // Equips, hand swaps and spawns mark NPC mounts changed inside
+            // the tick. Rebind them before it ends, change-only, so Render
+            // never presents a stale hand. A reload commit drains its own
+            // changes, so a frame with no tick still presents them.
             postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
                 &mut script_ctx.registry.borrow_mut(),
                 descriptors,
@@ -1241,7 +1245,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             // seam above, after the drains earlier in this tick. Repeat them
             // so its spawn resolves its mesh clips and enrolls its dynamic
             // lights this tick, as trigger spawns do, not a tick late. Both
-            // are no-ops when nothing new was spawned.
+            // are no-ops when nothing new was spawned. The mount drain need
+            // not repeat: a spawn composes its own mounts.
             {
                 let session = app.session.as_mut().expect("running session installed");
                 let spawned_meshes = session

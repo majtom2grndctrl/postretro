@@ -38,7 +38,7 @@ export default defineMod({ name: "EquipmentSurface", id: "equipment-surface", ve
     let subsystem =
         QuickJsSubsystem::new(&PrimitiveRegistry::new(), &QuickJsConfig::default()).unwrap();
     let js = run_mod_init_quickjs(&subsystem, &bundled, "equipment-surface.js")
-        .expect("TS full descriptor union validates");
+        .expect("TS mod-init reads the fixture");
     let luau = run_mod_init_luau(
         &[],
         r#"
@@ -52,7 +52,13 @@ return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", vers
         "equipment-surface.luau",
         &root,
     )
-    .expect("Luau full descriptor union validates");
+    .expect("Luau mod-init reads the fixture");
+    // The VM drains run only per-descriptor rules; `run_mod_init` adds this
+    // mod-wide pass, which the shipped fixture must also pass.
+    for entities in [&js.entities, &luau.entities] {
+        crate::runtime::attack_availability::check_attack_availability(entities)
+            .expect("the fixture's equipment and graphs pass the mod-wide checks");
+    }
     assert_eq!(js.entities, luau.entities);
     assert_eq!(js.reactions, luau.reactions);
     assert_eq!(js.entity_faction_names, luau.entity_faction_names);
@@ -69,11 +75,11 @@ return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", vers
             .collect::<Vec<_>>(),
         ["rifleKit", "plasmaKit", "disarmedKit"]
     );
-    assert_eq!(sets[0].weight, 3.0);
-    assert_eq!(sets[2].weight, 0.0);
+    assert!((sets[0].weight - 3.0).abs() < 1e-9);
+    assert!(sets[2].weight.abs() < 1e-9);
     assert!(sets[2].set.weapons.is_empty());
     assert_eq!(sets[1].set.gear, ["visor"]);
     assert_eq!(sets[1].set.layers[0].layer, "armor");
-    assert_eq!(sets[1].set.layers[0].capacity, 40.0);
+    assert!((sets[1].set.layers[0].capacity - 40.0).abs() < 1e-9);
     assert_eq!(js.reactions.len(), 3);
 }

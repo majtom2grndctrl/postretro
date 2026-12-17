@@ -1,4 +1,5 @@
 // Hot-reload refresh planner for live descriptor-authored components.
+// See: context/lib/boot_sequence.md §6 (Hot reload)
 
 mod combat;
 mod equipment;
@@ -212,6 +213,9 @@ pub fn apply_descriptor_refresh_plan(
                 warning,
             } => {
                 if !registry.exists(*entity) {
+                    log::warn!(
+                        "[Scripting] dropping descriptor refresh action for missing entity {entity}",
+                    );
                     summary.dropped_missing_targets += 1;
                     continue;
                 }
@@ -2154,14 +2158,40 @@ mod tests {
             })
         ));
     }
+
     fn npc_reload_fixture(declared: bool) -> (EntityRegistry, EntityTypeDescriptor, EntityId) {
         use crate::components::brain::BrainComponent;
         use crate::registry::{NpcEquipmentItems, NpcEquipmentSpawn};
         let mut d = health_descriptor("guard", 100.0);
-        d.health = Some(serde_json::from_value(serde_json::json!({"max":100,"layers":[{"layer":{"kind":"defenseLayer","name":"armor"},"capacity":0}]})).unwrap());
-        d.behavior = Some(serde_json::from_value(serde_json::json!({"initial":"idle","moveSpeed":1,"activities":{"idle":{"motion":"hold"}},"transitions":{},"attacks":{"shot":{"weapon":"rifle","maxRange":50,"cooldownMs":100}}})).unwrap());
+        d.health = Some(
+            serde_json::from_value(serde_json::json!({
+                "max": 100,
+                "layers": [{"layer": {"kind": "defenseLayer", "name": "armor"}, "capacity": 0}]
+            }))
+            .unwrap(),
+        );
+        d.behavior = Some(
+            serde_json::from_value(serde_json::json!({
+                "initial": "idle",
+                "moveSpeed": 1,
+                "activities": {"idle": {"motion": "hold"}},
+                "transitions": {},
+                "attacks": {"shot": {"weapon": "rifle", "maxRange": 50, "cooldownMs": 100}}
+            }))
+            .unwrap(),
+        );
         if declared {
-            d.equipment = Some(serde_json::from_value(serde_json::json!([{"set":{"name":"kit","weapons":["rifle"],"gear":["visor"],"layers":[{"layer":"armor","capacity":40}]}}])).unwrap());
+            d.equipment = Some(
+                serde_json::from_value(serde_json::json!([{
+                    "set": {
+                        "name": "kit",
+                        "weapons": ["rifle"],
+                        "gear": ["visor"],
+                        "layers": [{"layer": "armor", "capacity": 40}]
+                    }
+                }]))
+                .unwrap(),
+            );
         }
         let mut registry = EntityRegistry::new();
         let id = registry.spawn(Transform::default());
@@ -2213,6 +2243,21 @@ mod tests {
         (registry, d, id)
     }
 
+    fn assert_layer_reads(
+        layer: &crate::components::defense_layers::DefenseLayer,
+        value: f32,
+        capacity: f32,
+    ) {
+        assert!(
+            (layer.value - value).abs() < f32::EPSILON
+                && (layer.capacity - capacity).abs() < f32::EPSILON,
+            "layer `{}` reads {} of {}, expected {value} of {capacity}",
+            layer.name,
+            layer.value,
+            layer.capacity
+        );
+    }
+
     #[test]
     fn npc_equipment_reload_keeps_worn_override_before_clamp_and_ignores_set_edits() {
         for base_capacity in [0.0, 5.0] {
@@ -2234,10 +2279,7 @@ mod tests {
             let layers = registry
                 .get_component::<DefenseLayersComponent>(id)
                 .unwrap();
-            assert_eq!(
-                (layers.layers[0].capacity, layers.layers[0].value),
-                (40.0, 30.0)
-            );
+            assert_layer_reads(&layers.layers[0], 30.0, 40.0);
             assert_eq!(layers.last_hit_tick, Some(7));
         }
     }
@@ -2263,7 +2305,7 @@ mod tests {
             .get_component::<DefenseLayersComponent>(id)
             .unwrap()
             .layers[0];
-        assert_eq!((layer.capacity, layer.value), (0.0, 0.0));
+        assert_layer_reads(layer, 0.0, 0.0);
     }
 
     #[test]
@@ -2271,7 +2313,21 @@ mod tests {
         let (mut registry, old, id) = npc_reload_fixture(false);
         let source = registry.npc_equipment(id).unwrap().spawn().clone();
         let mut new = old.clone();
-        new.equipment=Some(serde_json::from_value(serde_json::json!([{"set":{"name":"default","weapons":["rifle"]}}, {"set":{"name":"kit","weapons":["pistol"],"gear":["visor"],"layers":[{"layer":"armor","capacity":70}]},"weight":0}])).unwrap());
+        new.equipment = Some(
+            serde_json::from_value(serde_json::json!([
+                {"set": {"name": "default", "weapons": ["rifle"]}},
+                {
+                    "set": {
+                        "name": "kit",
+                        "weapons": ["pistol"],
+                        "gear": ["visor"],
+                        "layers": [{"layer": "armor", "capacity": 70}]
+                    },
+                    "weight": 0
+                }
+            ]))
+            .unwrap(),
+        );
         let weapons = [
             weapon_descriptor("rifle", 1.0),
             weapon_descriptor("pistol", 1.0),
@@ -2288,7 +2344,7 @@ mod tests {
             .get_component::<DefenseLayersComponent>(id)
             .unwrap()
             .layers[0];
-        assert_eq!((layer.capacity, layer.value), (70.0, 70.0));
+        assert_layer_reads(layer, 70.0, 70.0);
         assert!(
             !registry
                 .has_component_kind(id, ComponentKind::Inventory)
@@ -2323,6 +2379,7 @@ mod tests {
         assert!(!state.switching());
         assert_eq!(state.spawn(), before.spawn());
     }
+
     #[test]
     fn npc_equipment_reload_new_expression_layer_retains_deferred_fill_when_equipment_is_added() {
         let (mut registry, old, id) = npc_reload_fixture(false);
@@ -2352,5 +2409,60 @@ mod tests {
             shield.refill,
             crate::components::defense_layers::LayerRefill::Fill
         );
+    }
+
+    // Spawn and `equip` store an override past the base capacity range
+    // unclamped; a reload must not cut it, whatever the reload edits.
+    #[test]
+    fn npc_equipment_reload_keeps_worn_override_above_base_capacity_range_on_unrelated_edit() {
+        let (mut registry, mut old, id) = npc_reload_fixture(true);
+        old.equipment.as_mut().unwrap()[0].set.layers[0].capacity = 1.0e300;
+        let mut items = registry.npc_equipment(id).unwrap().items().clone();
+        items.layer_capacities.insert("armor".into(), 1.0e300);
+        registry.replace_npc_equipment_items(id, items);
+        let mut layers = registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .clone();
+        layers.layers[0].capacity = f32::MAX;
+        layers.layers[0].value = f32::MAX;
+        registry.set_component(id, layers).unwrap();
+        let before = [old.clone(), weapon_descriptor("rifle", 1.0)];
+        let after = [old, weapon_descriptor("rifle", 2.0)];
+
+        let plan = plan_descriptor_refresh(&before, &after, &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_layer_reads(layer, f32::MAX, f32::MAX);
+    }
+
+    #[test]
+    fn npc_equipment_reload_addition_fills_override_above_base_capacity_range_as_spawn_does() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let mut new = old.clone();
+        new.equipment = Some(
+            serde_json::from_value(serde_json::json!([{
+                "set": {
+                    "name": "kit",
+                    "weapons": ["rifle"],
+                    "layers": [{"layer": "armor", "capacity": 1.0e300}]
+                }
+            }]))
+            .unwrap(),
+        );
+        let weapon = weapon_descriptor("rifle", 1.0);
+
+        let plan = plan_descriptor_refresh(&[old, weapon.clone()], &[new, weapon], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_layer_reads(layer, f32::MAX, f32::MAX);
     }
 }

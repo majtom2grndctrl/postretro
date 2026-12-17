@@ -1,107 +1,220 @@
-// Mod-wide attack availability checks over the descriptors that will run.
+// Mod-wide equipment and attack-availability checks for mod init and staged reload.
 // See: context/lib/entity_model.md §7c (Equipment and switching)
 
 use postretro_entities::EntityTypeDescriptor;
+use postretro_entities::data_descriptors::validate_equipment_entries;
 use postretro_foundation::{
-    ActionVerb, BehaviorActivityDescriptor, BehaviorGraphEnvelope, BehaviorLayerDescriptor,
+    ActionVerb, AttackParams, BehaviorActivityDescriptor, BehaviorGraphEnvelope,
+    BehaviorLayerDescriptor,
 };
 use std::collections::BTreeSet;
 
+use super::equipment_checks::{
+    DescriptorTable, check_equipment_declarations, descriptor_table, weapon,
+};
+
 mod references;
 
+/// Judge one deduplicated snapshot at mod init: the equipment declaration and
+/// mount rules, then each archetype's graph under every carried state. A
+/// failure names the archetype, the set if any, and the rest or activity.
 pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Result<(), String> {
-    let descriptors = super::equipment_checks::descriptor_table(entities);
-    super::equipment_checks::check_equipment_declarations(entities, &descriptors)?;
+    let table = descriptor_table(entities);
+    check_equipment_declarations(entities, &table)?;
+    check_graphs(entities, &table, |_| String::new())
+}
+
+/// Judge a staged reload. The declaration and mount rules read `incoming`, the
+/// authored mod the next level load installs. Graph availability reads
+/// `active`, the union the reload deferral leaves running, its kept
+/// descriptors and deferred `mesh` blocks included.
+#[cfg(debug_assertions)]
+pub(super) fn check_staged_attack_availability(
+    incoming: &[EntityTypeDescriptor],
+    active: &[EntityTypeDescriptor],
+) -> Result<(), String> {
+    check_equipment_declarations(incoming, &descriptor_table(incoming))?;
+    let table = descriptor_table(active);
+    check_graphs(active, &table, |descriptor| {
+        deferral_note(descriptor, &table, incoming)
+    })
+}
+
+fn check_graphs(
+    entities: &[EntityTypeDescriptor],
+    table: &DescriptorTable<'_>,
+    note: impl Fn(&EntityTypeDescriptor) -> String,
+) -> Result<(), String> {
     for descriptor in entities {
-        let Some(graph) = descriptor.behavior.as_ref() else {
-            continue;
-        };
+        check_graph(descriptor, table).map_err(|reason| format!("{reason}{}", note(descriptor)))?;
+    }
+    Ok(())
+}
+
+/// Name what the deferral kept from the previous snapshot among the
+/// descriptors this verdict read, the archetype itself and the weapons it
+/// names, as the life-state rejection does: the author did not write them.
+#[cfg(debug_assertions)]
+fn deferral_note(
+    descriptor: &EntityTypeDescriptor,
+    active: &DescriptorTable<'_>,
+    incoming: &[EntityTypeDescriptor],
+) -> String {
+    let mut names: BTreeSet<&str> = descriptor.canonical_name.as_deref().into_iter().collect();
+    if let Some(graph) = descriptor.behavior.as_ref() {
+        names.extend(graph.attack_weapons());
+    }
+    names.extend(
         descriptor
-            .validate_across_components()
-            .map_err(|error| error.to_string())?;
-        references::check_equipment_references(descriptor)?;
-        let builtin = |weapon: &str| {
-            descriptor
-                .mesh
-                .as_ref()
-                .is_some_and(|mesh| mesh.is_builtin_weapon(weapon))
-        };
-        let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
-        let fireable = |attack: &postretro_foundation::AttackParams| {
-            attack.weapon.as_deref().is_none_or(|name| {
-                super::equipment_checks::weapon(&descriptors, name).is_some_and(|weapon| {
-                    weapon
-                        .resolve_projectile_attack_mode(attack.mode.as_deref())
-                        .is_some()
-                })
+            .equipment
+            .iter()
+            .flatten()
+            .flat_map(|entry| entry.set.weapons.iter().map(String::as_str)),
+    );
+    // Deferral is the only edit between the two snapshots, so any difference
+    // is a kept rig, kept weapon presentation or a kept removed descriptor.
+    let kept: Vec<&str> = names
+        .into_iter()
+        .filter(|name| {
+            active.get(*name).is_some_and(|kept| {
+                incoming
+                    .iter()
+                    .find(|next| next.canonical_name.as_deref() == Some(*name))
+                    != Some(*kept)
             })
-        };
-        if let Some(entries) = descriptor.equipment.as_deref() {
-            for entry in entries {
-                let carried: BTreeSet<&str> = entry
-                    .set
-                    .weapons
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|name| super::equipment_checks::weapon(&descriptors, name).is_some())
-                    .collect();
-                let held: Vec<&str> = carried
-                    .iter()
-                    .copied()
-                    .filter(|name| !builtin(name))
-                    .collect();
-                for wielded in std::iter::once(None)
-                    .filter(|_| held.is_empty())
-                    .chain(held.iter().copied().map(Some))
-                {
-                    let available: BTreeSet<&str> = graph
-                        .attacks
-                        .iter()
-                        .filter_map(|(name, attack)| {
-                            (fireable(attack)
-                                && attack.weapon.as_deref().is_none_or(|weapon| {
-                                    carried.contains(weapon)
-                                        && (builtin(weapon) || wielded == Some(weapon))
-                                }))
-                            .then_some(name.as_str())
-                        })
-                        .collect();
-                    let wieldable: BTreeSet<&str> = carried
-                        .iter()
-                        .copied()
-                        .filter(|weapon| !builtin(weapon) && wielded != Some(*weapon))
-                        .collect();
-                    check_envelope(
-                        &graph.envelope,
-                        &available,
-                        &wieldable,
-                        false,
-                        owner,
-                        wielded.unwrap_or("<none>"),
-                    )
-                    .map_err(|reason| format!("{reason} in equipment set `{}`", entry.set.name))?;
-                }
-            }
-        } else {
+        })
+        .collect();
+    if kept.is_empty() {
+        return String::new();
+    }
+    format!(
+        "; `{}` retained from the previous snapshot until the next level load by the reload deferral; reload the level to apply the authored descriptors",
+        kept.join("`, `")
+    )
+}
+
+fn check_graph(
+    descriptor: &EntityTypeDescriptor,
+    table: &DescriptorTable<'_>,
+) -> Result<(), String> {
+    let Some(graph) = descriptor.behavior.as_ref() else {
+        return Ok(());
+    };
+    let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
+    let builtin = |weapon: &str| {
+        descriptor
+            .mesh
+            .as_ref()
+            .is_some_and(|mesh| mesh.is_builtin_weapon(weapon))
+    };
+    check_hand_rules(descriptor, owner, &builtin)?;
+    references::check_equipment_references(descriptor)?;
+    // A contact attack names no weapon, so nothing can make it unfireable.
+    let fireable = |attack: &AttackParams| {
+        attack.weapon.as_deref().is_none_or(|name| {
+            weapon(table, name).is_some_and(|weapon| {
+                weapon
+                    .resolve_projectile_attack_mode(attack.mode.as_deref())
+                    .is_some()
+            })
+        })
+    };
+    let Some(entries) = descriptor.equipment.as_deref() else {
+        let available: BTreeSet<&str> = graph
+            .attacks
+            .iter()
+            .filter_map(|(name, attack)| fireable(attack).then_some(name.as_str()))
+            .collect();
+        let wielded = graph
+            .attack_weapons()
+            .into_iter()
+            .find(|weapon| !builtin(weapon))
+            .unwrap_or("<none>");
+        return check_envelope(
+            &graph.envelope,
+            &available,
+            &BTreeSet::new(),
+            false,
+            owner,
+            wielded,
+        );
+    };
+    for entry in entries {
+        let carried: BTreeSet<&str> = entry
+            .set
+            .weapons
+            .iter()
+            .map(String::as_str)
+            .filter(|name| weapon(table, name).is_some())
+            .collect();
+        let hand_candidates: Vec<&str> = carried
+            .iter()
+            .copied()
+            .filter(|name| !builtin(name))
+            .collect();
+        // A set with no hand-held weapon is still judged once, empty-handed.
+        for wielded in std::iter::once(None)
+            .filter(|_| hand_candidates.is_empty())
+            .chain(hand_candidates.iter().copied().map(Some))
+        {
             let available: BTreeSet<&str> = graph
                 .attacks
                 .iter()
-                .filter_map(|(name, attack)| fireable(attack).then_some(name.as_str()))
+                .filter_map(|(name, attack)| {
+                    (fireable(attack)
+                        && attack.weapon.as_deref().is_none_or(|weapon| {
+                            carried.contains(weapon) && (builtin(weapon) || wielded == Some(weapon))
+                        }))
+                    .then_some(name.as_str())
+                })
                 .collect();
-            let wielded = graph
-                .attack_weapons()
-                .into_iter()
-                .find(|weapon| !builtin(weapon))
-                .unwrap_or("<none>");
+            let switch_targets: BTreeSet<&str> = carried
+                .iter()
+                .copied()
+                .filter(|weapon| !builtin(weapon) && wielded != Some(*weapon))
+                .collect();
             check_envelope(
                 &graph.envelope,
                 &available,
-                &BTreeSet::new(),
+                &switch_targets,
                 false,
                 owner,
-                wielded,
-            )?;
+                wielded.unwrap_or("<none>"),
+            )
+            .map_err(|reason| format!("{reason} in equipment set `{}`", entry.set.name))?;
         }
+    }
+    Ok(())
+}
+
+/// The readers run every cross-component rule on the authored descriptor.
+/// Here run only the ones availability rests on, against the rig that will
+/// run, since a deferred `mesh` can hold a weapon the authored rig builds in.
+/// Presentation pair checks, such as a repeating release's looping state,
+/// stay with the readers: the deferred rig would judge new behavior against
+/// an old mesh the same reload already fixed.
+fn check_hand_rules(
+    descriptor: &EntityTypeDescriptor,
+    owner: &str,
+    builtin: &impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    if let Some(entries) = descriptor.equipment.as_deref() {
+        return validate_equipment_entries(owner, entries, descriptor.health.as_ref())
+            .map_err(|error| error.to_string());
+    }
+    let Some(graph) = descriptor.behavior.as_ref() else {
+        return Ok(());
+    };
+    let held: Vec<&str> = graph
+        .attack_weapons()
+        .into_iter()
+        .filter(|&weapon| !builtin(weapon))
+        .collect();
+    if held.len() > 1 {
+        return Err(format!(
+            "archetype `{owner}` without equipment names multiple weapons not built into its rig: {}; only one may be wieldable",
+            held.join(", ")
+        ));
     }
     Ok(())
 }
@@ -109,11 +222,11 @@ pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Re
 fn activity_available(
     activity: &BehaviorActivityDescriptor,
     available: &BTreeSet<&str>,
-    wieldable: &BTreeSet<&str>,
+    switch_targets: &BTreeSet<&str>,
 ) -> bool {
     activity.action.as_ref().is_none_or(|action| match action {
         ActionVerb::Attack { name, .. } => available.contains(name.as_str()),
-        ActionVerb::Wield { name, .. } => wieldable.contains(name.as_str()),
+        ActionVerb::Wield { name, .. } => switch_targets.contains(name.as_str()),
     }) && activity
         .attack_turn
         .as_deref()
@@ -126,17 +239,18 @@ fn unavailable_descent<'a>(
     envelope: &'a BehaviorGraphEnvelope,
     name: &str,
     available: &BTreeSet<&str>,
-    wieldable: &BTreeSet<&str>,
+    switch_targets: &BTreeSet<&str>,
 ) -> Option<&'a str> {
+    // A row to a missing activity seats the initial instead, so name that.
     let Some((name, activity)) = envelope.activities.get_key_value(name) else {
         return Some(&envelope.initial);
     };
-    if !activity_available(activity, available, wieldable) {
+    if !activity_available(activity, available, switch_targets) {
         return Some(name);
     }
     activity.layers.values().find_map(|layer| match layer {
         BehaviorLayerDescriptor::Graph(child) => {
-            unavailable_descent(child, &child.initial, available, wieldable)
+            unavailable_descent(child, &child.initial, available, switch_targets)
         }
         BehaviorLayerDescriptor::Selector(_) => None,
     })
@@ -148,11 +262,14 @@ fn row_exit(
     target: &str,
     wildcard: bool,
     available: &BTreeSet<&str>,
-    wieldable: &BTreeSet<&str>,
+    switch_targets: &BTreeSet<&str>,
 ) -> bool {
-    if source == target || unavailable_descent(envelope, target, available, wieldable).is_some() {
+    if source == target
+        || unavailable_descent(envelope, target, available, switch_targets).is_some()
+    {
         return false;
     }
+    // The engine skips a `"*"` row into the pose the NPC already holds.
     if wildcard
         && envelope
             .activities
@@ -176,7 +293,7 @@ fn has_row_exit(
     source: &str,
     wildcard: bool,
     available: &BTreeSet<&str>,
-    wieldable: &BTreeSet<&str>,
+    switch_targets: &BTreeSet<&str>,
 ) -> bool {
     envelope
         .transitions
@@ -187,19 +304,28 @@ fn has_row_exit(
             row.queue
                 .as_deref()
                 .is_none_or(|attack| available.contains(attack))
-                && row_exit(envelope, source, &row.to, wildcard, available, wieldable)
+                && row_exit(
+                    envelope,
+                    source,
+                    &row.to,
+                    wildcard,
+                    available,
+                    switch_targets,
+                )
         })
 }
 
 fn check_envelope(
     envelope: &BehaviorGraphEnvelope,
     available: &BTreeSet<&str>,
-    wieldable: &BTreeSet<&str>,
+    switch_targets: &BTreeSet<&str>,
     ancestor_exit: bool,
     owner: &str,
     wielded: &str,
 ) -> Result<(), String> {
-    if let Some(activity) = unavailable_descent(envelope, &envelope.initial, available, wieldable) {
+    if let Some(activity) =
+        unavailable_descent(envelope, &envelope.initial, available, switch_targets)
+    {
         return Err(format!(
             "archetype `{owner}` initial descent activity `{activity}` is unavailable while wielding `{wielded}`"
         ));
@@ -208,10 +334,10 @@ fn check_envelope(
         // The saved targets are authored rest rows only. A generated breakOn
         // must not let an enemy that nobody shoots hold a stuck stance forever.
         if !ancestor_exit
-            && !has_row_exit(envelope, rest, true, available, wieldable)
+            && !has_row_exit(envelope, rest, true, available, switch_targets)
             && !targets
                 .iter()
-                .any(|target| row_exit(envelope, rest, target, false, available, wieldable))
+                .any(|target| row_exit(envelope, rest, target, false, available, switch_targets))
         {
             return Err(format!(
                 "archetype `{owner}` rest `{rest}` has no available way out while wielding `{wielded}`"
@@ -222,12 +348,12 @@ fn check_envelope(
         // An unavailable ancestor leaves through a row or the validated root
         // initial fallback, even when it authored no exit of its own.
         let can_leave = ancestor_exit
-            || !activity_available(activity, available, wieldable)
-            || has_row_exit(envelope, name, false, available, wieldable)
-            || has_row_exit(envelope, name, true, available, wieldable);
+            || !activity_available(activity, available, switch_targets)
+            || has_row_exit(envelope, name, false, available, switch_targets)
+            || has_row_exit(envelope, name, true, available, switch_targets);
         for layer in activity.layers.values() {
             if let BehaviorLayerDescriptor::Graph(child) = layer {
-                check_envelope(child, available, wieldable, can_leave, owner, wielded)?;
+                check_envelope(child, available, switch_targets, can_leave, owner, wielded)?;
             }
         }
     }
@@ -320,14 +446,29 @@ mod tests {
         assert!(error.contains("nestedShot"), "{error}");
     }
     #[test]
+    fn npc_availability_load_rejects_an_unfireable_rest_exit_beside_a_fireable_sibling_attack() {
+        let mut source = graph();
+        source["attacks"]["volley"] = json!({"weapon": "rifle", "mode": "bolt"});
+        source["activities"]["volley"] =
+            json!({"animation": "fire", "motion": "hold", "action": {"attack": "volley"}});
+        source["transitions"]["idle"] = json!([{"to": "volley"}]);
+        let error = check(source).unwrap_err();
+        assert!(error.contains("rest `rest`"), "{error}");
+    }
+    #[test]
     fn npc_availability_load_ignores_break_rows_and_same_pose_wildcards() {
         let mut source = graph();
+        // A `transitions.rest` row missing from `restExits` stands in for a
+        // generated breakOn row, which never counts as a way out.
         source["transitions"]["rest"]
             .as_array_mut()
             .unwrap()
             .insert(0, json!({"to": "idle"}));
-        source["transitions"]["*"] = json!([{"to": "hold"}]);
-        assert!(check(source.clone()).unwrap_err().contains("rest `rest`"));
+        source["activities"]["brace"] =
+            json!({"animation": "idle", "motion": "hold", "pose": "rest"});
+        source["transitions"]["*"] = json!([{"to": "brace"}]);
+        let error = check(source.clone()).unwrap_err();
+        assert!(error.contains("rest `rest`"), "{error}");
         source["transitions"]["*"] = json!([{"to": "idle"}]);
         check(source).unwrap();
     }
@@ -351,5 +492,6 @@ mod tests {
     }
 }
 
+// The staged path and mod-init `start-script` compilation are debug-only.
 #[cfg(all(test, debug_assertions))]
 mod integration_tests;

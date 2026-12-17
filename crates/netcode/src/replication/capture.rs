@@ -47,10 +47,11 @@ pub fn produce_owned_snapshots_with_host_aim(
     let mut snapshots = Vec::new();
     for id in set.iter() {
         if !registry.exists(id) {
-            set.npc_equipment.borrow_mut().remove(&id);
             // A registered-but-vanished entity: skip. The net tracker sees it absent
             // from this tick and despawns it (the registration cleanup is the game
-            // logic's job; the predicate just does not produce a payload).
+            // logic's job; the predicate just does not produce a payload). Its
+            // equipment cache entry goes with it.
+            set.npc_equipment.borrow_mut().remove(&id);
             continue;
         }
         let owner_client_id = owners.owner_of(id);
@@ -105,13 +106,13 @@ pub fn produce_owned_snapshots_with_host_aim(
         // fixtures, the demo mover) carry neither — produced as an `unowned` snapshot.
         let last_processed_client_tick =
             owner_client_id.and_then(|cid| command_queues.resolved_cursor(cid));
-        // Descriptor class the entity was materialized from (M15 Phase 3 Task 7 / E10
-        // Task 4), so the recipient can materialize the matching descriptor-backed
-        // component locally. Read from the entity's own `DescriptorProvenance`: a net-slot
-        // movement pawn stamps `canonical_name` (the resolved `entity_class`, default
-        // `"player"`); a networked AI enemy stamps its descriptor class on any record
-        // carrying finite `Transform` data. A world item follows the same descriptor
-        // class path. A non-descriptor entity stays `None`.
+        // Descriptor class the entity was materialized from, so the recipient can
+        // materialize the matching descriptor-backed component locally. Read from the
+        // entity's own `DescriptorProvenance`: a net-slot movement pawn stamps
+        // `canonical_name` (the resolved `entity_class`, default `"player"`); a
+        // networked AI enemy stamps its descriptor class on any record carrying
+        // finite `Transform` data. A world item follows the same descriptor class
+        // path. A non-descriptor entity stays `None`.
         let entity_class = descriptor_entity_class(registry, id, &components);
         let active_weapon_archetype = active_weapon_archetype(registry, id, &components);
         let npc_equipment = capture_npc_equipment(registry, set, id, entity_class.as_deref());
@@ -277,6 +278,9 @@ fn capture_npc_equipment(
     {
         return items.clone();
     }
+    // An archetype without an `equipment` block sends absent, and the client
+    // composes its attack weapons; a declared set, even an empty one, sends its
+    // lists.
     let items = equipment.has_declared_equipment().then(|| {
         let items = equipment.items();
         let mut carried_weapons = items.carried_weapons.clone();

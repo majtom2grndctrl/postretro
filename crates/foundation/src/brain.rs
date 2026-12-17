@@ -172,8 +172,11 @@ pub const ATTACK_TURN_HELD_INPUT_PREFIX: &str = "@attackTurnHeld.";
 /// attack would be granted now against the previous tick's counts and
 /// reservations. False with no target.
 pub const ATTACK_TURN_FREE_INPUT_PREFIX: &str = "@attackTurnFree.";
-/// Named equipment identity reads; both project as Bool.
+/// Prefix of the named Bool read `carries(weapon)`: the NPC carries that
+/// weapon.
 pub const CARRIES_INPUT_PREFIX: &str = "@carries.";
+/// Prefix of the named Bool read `wields(weapon)`: that weapon is wielded and
+/// fully raised, or is a carried built-in.
 pub const WIELDS_INPUT_PREFIX: &str = "@wields.";
 
 /// The distance reported for [`BRAIN_TARGET_DISTANCE_INPUT`] when the enemy has
@@ -263,7 +266,11 @@ pub enum BrainInputRef<'a> {
     /// `@attackTurnFree.<attack>`: one of the brain archetype's attacks, checked
     /// at load. Projects as a boolean.
     AttackTurnFree(&'a str),
+    /// `@carries.<weapon>`: a weapon the archetype's sets list, or without
+    /// sets one its attacks name, checked at load. Projects as a boolean.
     Carries(&'a str),
+    /// `@wields.<weapon>`: checked at load as [`Self::Carries`] is. True only
+    /// once the weapon is fully raised, or while a built-in is carried.
     Wields(&'a str),
     /// `@status.<status>`: whether the brain entity carries that registered
     /// status, checked at load. Projects as a boolean.
@@ -285,7 +292,7 @@ pub fn attack_turn_input(name: &str) -> Option<&str> {
 }
 
 /// Resolve a guard input name, or `None` when it belongs to neither the fixed
-/// table nor the `@state.` namespace.
+/// table nor a prefixed namespace, or a named read leaves its name empty.
 pub fn resolve_brain_input(name: &str) -> Option<BrainInputRef<'_>> {
     if let Some(field) = name.strip_prefix(ENTITY_STATE_INPUT_PREFIX) {
         return Some(BrainInputRef::State(field));
@@ -670,6 +677,7 @@ mod tests {
             Err(BindError::TypeMismatch { .. })
         ));
     }
+
     #[test]
     fn npc_equipment_wield_guard_prefixes_bind_only_nonempty_bool_identities() {
         for (name, reference) in [

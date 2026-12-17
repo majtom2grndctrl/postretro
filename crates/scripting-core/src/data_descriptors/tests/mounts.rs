@@ -161,19 +161,19 @@ fn weapon_mount_load_rules_reject_identically_naming_the_character() {
                 { item = "reference_rifle", attachments = { hand_r = "models/rifle/exo_red.gltf" } },
                 { item = "reference_rifle", attachments = { hand_r = "models/rifle/other.gltf" } },
             }"#,
-            "entity `player`: `components.mesh.mounts[1].item` repeats weapon `reference_rifle`; each weapon takes one entry".to_string(),
+            "entity `player`: `components.mesh.mounts[1].item` repeats item `reference_rifle`; each item takes one entry".to_string(),
         ),
         (
             "empty attachment map",
             r#"mounts: [{ item: "reference_rifle", attachments: {} }]"#,
             r#"mounts = {{ item = "reference_rifle", attachments = {} }}"#,
-            "entity `player`: `components.mesh.mounts[0].attachments` for weapon `reference_rifle` is empty; an entry mounts at least one socket".to_string(),
+            "entity `player`: `components.mesh.mounts[0].attachments` for item `reference_rifle` is empty; an entry mounts at least one socket".to_string(),
         ),
         (
             "empty weapon name",
             r#"mounts: [{ item: "", attachments: { hand_r: "models/rifle/exo_red.gltf" } }]"#,
             r#"mounts = {{ item = "", attachments = { hand_r = "models/rifle/exo_red.gltf" } }}"#,
-            "entity `player`: `components.mesh.mounts[0].item` must be a non-empty weapon name".to_string(),
+            "entity `player`: `components.mesh.mounts[0].item` must be a non-empty weapon or gear name".to_string(),
         ),
         (
             "empty socket name",
@@ -185,7 +185,7 @@ fn weapon_mount_load_rules_reject_identically_naming_the_character() {
             "weapon still a handle",
             r#"mounts: [{ item: { canonicalName: "reference_rifle" }, attachments: { hand_r: "models/rifle/exo_red.gltf" } }]"#,
             r#"mounts = {{ item = { canonicalName = "reference_rifle" }, attachments = { hand_r = "models/rifle/exo_red.gltf" } }}"#,
-            "entity `player`: `components.mesh.mounts[0].item` must be a weapon name; `defineEntity` lowers a weapon descriptor to its canonical name".to_string(),
+            "entity `player`: `components.mesh.mounts[0].item` must be a weapon or gear name; `defineEntity` lowers a weapon's `defineEntity` value or a `defineGear` handle to its name".to_string(),
         ),
         (
             "table not a list",
@@ -298,7 +298,7 @@ fn body_muzzle_excludes_prop_maps_in_both_runtimes() {
             "present and empty attachments",
             r#"mounts: [{ item: "arm_cannon", attachments: {} }]"#.to_string(),
             r#"mounts = { { item = "arm_cannon", attachments = {} } }"#.to_string(),
-            "entity `player`: `components.mesh.mounts[0].attachments` for weapon `arm_cannon` is empty; an entry mounts at least one socket",
+            "entity `player`: `components.mesh.mounts[0].attachments` for item `arm_cannon` is empty; an entry mounts at least one socket",
         ),
     ];
     for (label, js_fields, lua_fields, expected) in cases {
@@ -377,7 +377,8 @@ fn lua_npc(mounts: &str) -> String {
     )
 }
 
-// One held weapon is unambiguous without equipment; body weapons are independent.
+// Without equipment, two weapons not built into the rig reject whatever their
+// sockets or models; a `muzzleSocket` weapon never counts.
 #[test]
 fn npc_without_equipment_rejects_two_wieldable_weapons_in_both_runtimes() {
     for (rifle_socket, pistol_socket, pistol_model) in [

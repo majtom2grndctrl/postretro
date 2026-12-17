@@ -21,7 +21,9 @@ impl SpawnerInstallDiagnostics {
 /// Resolve every map spawner against this level's descriptor registry and
 /// replace the session's fixed-tick spawn cache. The cache contains only AI
 /// descriptors, keyed by canonical name, and carries the nav bake that later
-/// runtime spawns must use for their agent capsule.
+/// runtime spawns must use for their agent capsule. The context also takes the
+/// unfiltered table, since spawned equipment names weapon archetypes the AI
+/// cache never holds.
 pub(crate) fn resolve_spawners_for_level(
     registry: &mut postretro_entities::EntityRegistry,
     descriptors: &[postretro_scripting_core::data_descriptors::EntityTypeDescriptor],

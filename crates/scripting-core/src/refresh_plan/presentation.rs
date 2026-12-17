@@ -1,5 +1,5 @@
-//! Component descriptor refresh builders.
-//! See: context/lib/scripting.md §2 (Hot reload).
+//! Light and billboard-emitter refresh builders for hot reload.
+//! See: context/lib/entity_model.md §2 (Components)
 
 use super::*;
 

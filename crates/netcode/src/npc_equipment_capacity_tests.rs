@@ -1,11 +1,15 @@
 // Opt-in paired measurement through the real scheduler and fixed-tick AI callback.
-// See context/plans/in-progress/E10--npc-equipment-sets/plan.md (CAP).
+// See: context/lib/testing_guide.md §3 (Resource bounds)
 use super::*;
 use std::time::Instant;
 
 const ENEMIES: usize = 256;
 const HALF: usize = ENEMIES / 2;
 const TICKS: u32 = 1200;
+// The two-weapon cohort gets one wield request every two seconds, alternating
+// pistol and rifle.
+const REQUEST_INTERVAL: u32 = 120;
+const REQUESTS: usize = (TICKS / REQUEST_INTERVAL) as usize;
 const WARMUPS: usize = 2;
 const RUNS: usize = 7;
 
@@ -59,8 +63,11 @@ fn sample(equipment: bool) -> Sample {
         s.net.host.iter_with_kind(ComponentKind::Brain).count(),
         ENEMIES
     );
-    // Both sides have identical one-weapon attack graphs and authored identities.
-    // Only equipment blocks differ; neither side has a graph wield action.
+    // Both sides share one graph, naming only the rifle, and authored identities.
+    // Only equipment blocks differ; neither side has a graph wield action. The AI
+    // work is not identical: while an equipped grunt's rifle is not ready in hand,
+    // its rifle attack is unavailable and it waits in `idle` rather than `shoot`,
+    // so the measured delta mixes switching cost with that activity change.
     // The real 16KiB join admission budget may split the 256 keyframes.
     // ACK each actual carrier; gather first/full records without overriding it.
     let mut raw = s.packet();
@@ -104,9 +111,9 @@ fn sample(equipment: bool) -> Sample {
     s.ai_tick_ns = Some(Vec::with_capacity(TICKS as usize));
     let mut switches = 0;
     for tick in 0..TICKS {
-        let request = tick % 120 == 0;
+        let request = tick % REQUEST_INTERVAL == 0;
         if request {
-            let weapon = if (tick / 120) % 2 == 0 {
+            let weapon = if (tick / REQUEST_INTERVAL) % 2 == 0 {
                 "pistol"
             } else {
                 "rifle"
@@ -118,8 +125,8 @@ fn sample(equipment: bool) -> Sample {
                 },
             });
         }
-        // Queue/apply, warnings, mounts, schedule construction and capture are
-        // outside the timed AI span; every machine/resource tick remains in it.
+        // Queue/apply, warnings, mounts and schedule construction are outside
+        // the timed AI span; every machine/resource tick remains in it.
         s.step(false, false, None);
         if request {
             switches += cohorts[0]
@@ -129,11 +136,12 @@ fn sample(equipment: bool) -> Sample {
         }
         assert!(
             s.shots.is_empty(),
-            "friendly target keeps both workloads identical"
+            "a friendly target keeps both sides from firing"
         );
     }
     let nanos = s.ai_tick_ns.take().unwrap();
     assert_eq!(nanos.len(), TICKS as usize);
+    // Couples to the skip warning's prose; acceptable in this non-gating measurement.
     let warning_skips = capture
         .records()
         .iter()
@@ -142,8 +150,15 @@ fn sample(equipment: bool) -> Sample {
                 && record.message.contains("does not carry weapon `pistol`")
         })
         .count();
-    assert_eq!(switches, if equipment { HALF * 10 } else { 0 });
-    assert_eq!(warning_skips, if equipment { 0 } else { HALF * 5 });
+    // Equipped, every request switches. Baseline grunts carry only the rifle:
+    // each pistol request warns and skips, each rifle request is a no-op.
+    let (expected_switches, expected_skips) = if equipment {
+        (HALF * REQUESTS, 0)
+    } else {
+        (0, HALF * REQUESTS / 2)
+    };
+    assert_eq!(switches, expected_switches);
+    assert_eq!(warning_skips, expected_skips);
     Sample {
         ns_per_tick: nanos.iter().sum::<u128>() as f64 / f64::from(TICKS),
         switches,
@@ -157,9 +172,13 @@ fn sample(equipment: bool) -> Sample {
 }
 
 #[test]
-#[ignore = "manual E10 paired 256-NPC capacity measurement; run alone with --nocapture"]
+#[ignore = "manual E10 paired 256-NPC capacity measurement; needs RAYON_NUM_THREADS=1; run alone with --test-threads=1 --nocapture"]
 fn npc_equipment_capacity_256_enemies_reports_paired_ai_cost_and_snapshot_bytes() {
-    assert_eq!(std::env::var("RAYON_NUM_THREADS").as_deref(), Ok("1"));
+    assert_eq!(
+        std::env::var("RAYON_NUM_THREADS").as_deref(),
+        Ok("1"),
+        "pins one worker for a comparable AI cost; set RAYON_NUM_THREADS=1"
+    );
     let start = Instant::now();
     let mut baseline = Vec::new();
     let mut equipped = Vec::new();

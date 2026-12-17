@@ -325,6 +325,10 @@ impl ClientReplication {
         }
     }
 
+    pub(crate) fn remote_presentation_is_complete(&self, network_id: NetworkId) -> bool {
+        self.remote_presentation_complete.contains(&network_id)
+    }
+
     /// Record (or clear) the immutable descriptor data used to derive a remote
     /// enemy's stride playback rate for every rate-scaled state. Called by
     /// descriptor-aware receive glue, while

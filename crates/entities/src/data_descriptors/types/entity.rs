@@ -440,8 +440,9 @@ impl EntityTypeDescriptor {
     /// state and every travel variant the mesh declares. A client replays each
     /// pass from the replicated state name alone, which a one-shot cannot do.
     /// A state the mesh does not declare is left to spawn validation's
-    /// warning. The weapons its attacks name may also share a mount socket only
-    /// with one model ([`super::mounts::validate_shared_attack_sockets`]).
+    /// warning. Without equipment, its attacks may name at most one weapon not
+    /// built into the rig, which leaves
+    /// [`super::mounts::validate_shared_attack_sockets`] nothing to reject.
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
         if let Some(entries) = self.equipment.as_deref() {
             super::equipment::validate_equipment_entries(

@@ -363,15 +363,15 @@ fn materialized_pawn(
     .0
 }
 
-// Both active and inactive pawn entries deliberately name visible holsters.
-// The shared host/client pawn path must consume only active attachments.
+// Every player entry, active or not, holsters on `hand_l`, a socket its rig has
+// and no entry uses, so a pawn path that drew `holstered` would mount there.
 fn descriptors_with_pawn_holsters() -> Vec<EntityTypeDescriptor> {
     let mut result = descriptors();
     for descriptor in &mut result {
-        if let Some(mesh) = descriptor.mesh.as_mut() {
+        if let Some(mesh) = descriptor.mesh.as_mut().filter(|mesh| mesh.model == EXO_RIG) {
             for entry in mesh.mounts.iter_mut().flatten() {
                 if entry.muzzle_socket.is_none() {
-                    entry.holstered = Some([("head".into(), BACKPACK.into())].into());
+                    entry.holstered = Some([("hand_l".into(), BACKPACK.into())].into());
                 }
             }
         }
@@ -1048,5 +1048,122 @@ fn an_entry_naming_no_weapon_never_mounts_and_the_other_entries_still_mount() {
     logs.assert_logged_once(
         Level::Warn,
         "[Weapon mounts] entity `player` has a mounts entry for `retired_rifle`, which names no weapon; the entry never mounts",
+    );
+}
+
+// Regression: an equipment-only update to an already complete remote NPC
+// flagged the caller's registry-wide binding pass, though its recompose binds
+// that one entity.
+#[test]
+fn a_complete_remote_npc_equipment_update_binds_its_mounts_without_the_registry_wide_pass() {
+    use crate::replication::{ReplicableSet, produce_owned_snapshots};
+    use crate::scripting::builtins::data_archetype::apply_data_archetype_dispatch;
+    use crate::scripting::builtins::data_archetype_test_fixtures::{
+        behavior_enemy_descriptor, placement,
+    };
+    use postretro_entities::ComponentKind;
+    use postretro_entities::data_descriptors::{EquipmentEntryDescriptor, EquipmentSetDescriptor};
+    use postretro_net::replication::ServerReplication;
+
+    let mut npc = character(
+        "grunt",
+        EXO_RIG,
+        &[],
+        Some(vec![
+            entry("rifle", &[("hand_r", RIFLE_EXO)]),
+            entry("pistol", &[("hand_r", PISTOL_EXO)]),
+        ]),
+    );
+    npc.movement = None;
+    npc.inventory = None;
+    npc.behavior = behavior_enemy_descriptor("grunt").behavior;
+    npc.behavior
+        .as_mut()
+        .unwrap()
+        .attacks
+        .get_mut("claw")
+        .unwrap()
+        .weapon = Some("rifle".into());
+    npc.equipment = Some(vec![EquipmentEntryDescriptor {
+        set: EquipmentSetDescriptor {
+            name: "kit".into(),
+            weapons: vec!["rifle".into(), "pistol".into()],
+            wield: Some("pistol".into()),
+            gear: Vec::new(),
+            layers: Vec::new(),
+        },
+        weight: 1.0,
+    }]);
+    let descriptors = vec![npc, weapon_entity("rifle"), weapon_entity("pistol")];
+    let store = store();
+    let tables = crate::scripting_systems::mesh_anim::MeshClipTables::default();
+    let mut host = EntityRegistry::new();
+    apply_data_archetype_dispatch(
+        &[placement("grunt", &[])],
+        &descriptors,
+        &std::collections::HashSet::new(),
+        &mut host,
+        None,
+    );
+    let npc = host.iter_with_kind(ComponentKind::Brain).next().unwrap().0;
+    let mut replicable = ReplicableSet::new();
+    replicable.register(npc);
+    let mut allocator = crate::NetworkIdAllocator::new();
+    let mut server = ServerReplication::new();
+    server.register_client(1);
+    let mut client = EntityRegistry::new();
+    let mut replication = ClientReplication::new();
+
+    let mut flagged = Vec::new();
+    for (tick, hand) in [(0, None), (2, Some("rifle"))] {
+        if let Some(hand) = hand {
+            let mut items = host.npc_equipment(npc).unwrap().items().clone();
+            items.wielded_weapon = Some(hand.to_string());
+            host.replace_npc_equipment_items(npc, items);
+        }
+        let owned = produce_owned_snapshots(
+            &host,
+            &replicable,
+            &mut allocator,
+            &crate::MovementOwners::new(),
+            &crate::HostCommandQueues::new(),
+        );
+        server.ingest_tick(owned);
+        let raw = server.encode_for_client(1, tick).unwrap();
+        let snapshot = crate::decode_snapshot(&postretro_net::wire::encode(&raw)).unwrap();
+        let outcome = replication.apply_snapshot(&mut client, &snapshot);
+        assert_eq!(outcome.remote_entities.len(), 1);
+        flagged.push(crate::snapshot_apply::materialize_remote_entities(
+            &outcome.remote_entities,
+            &descriptors,
+            &mut client,
+            &mut replication,
+            tick,
+            None,
+            &store,
+            &tables,
+        ));
+        if let Some(ack) = &outcome.ack {
+            server.apply_ack(
+                1,
+                ack.latest_snapshot_sequence,
+                &ack.entity_baselines,
+                &ack.despawn_tombstones,
+            );
+        }
+    }
+
+    assert_eq!(
+        flagged,
+        [true, false],
+        "only the first materialization needs the registry-wide pass"
+    );
+    let copy = replication.map()[&allocator.stamp(npc)];
+    assert_eq!(mounted(&client, copy), pairs(&[("hand_r", RIFLE_EXO)]));
+    let mesh = client.get_component::<MeshComponent>(copy).unwrap();
+    assert_eq!(
+        mesh.attachments[0].binding,
+        AttachmentBinding::Skinned(0),
+        "the recompose bound the rifle to the rig's hand_r joint"
     );
 }

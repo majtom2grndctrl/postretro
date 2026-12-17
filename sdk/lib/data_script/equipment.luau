@@ -1,6 +1,7 @@
 --!nocheck
 -- Rig-independent raw declarations. The strict native adapter owns equipment
 -- validation against each archetype's health/rig; no mod registration is needed.
+-- See: context/lib/scripting.md §2 (Equipment set and gear declarations).
 local builders = {}
 
 local function weaponName(value, path)
@@ -23,7 +24,8 @@ local function identity(value, kind, path)
   if type(value) ~= "table" or rawget(value, "kind") ~= kind
     or type(rawget(value, "name")) ~= "string" or value.name == ""
   then
-    error(path .. ": pass a " .. kind .. " handle", 3)
+    local article = if kind == "equipment" then "an " else "a "
+    error(path .. ": pass " .. article .. kind .. " handle", 3)
   end
   if kind == "gear" then
     for key in pairs(value) do

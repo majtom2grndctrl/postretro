@@ -59,7 +59,8 @@ impl NpcCarriedEquipment {
 
 impl EntityRegistry {
     /// Caller admits the request through sim's shared identity policy after
-    /// resolving carried/non-built-in weapon identity. This only projects it.
+    /// resolving carried/non-built-in weapon identity. This only projects it;
+    /// `false` means no entry or an empty hand, so no switch started.
     pub fn begin_npc_equipment_switch(
         &mut self,
         id: EntityId,
@@ -84,6 +85,8 @@ impl EntityRegistry {
         true
     }
 
+    /// Stamp the host tick a script step reached this NPC. The step wins that
+    /// tick over its graph even when it changed nothing, so no revision bump.
     pub fn mark_npc_equipment_script_step(&mut self, id: EntityId) {
         let tick = self.host_tick();
         if let Some(equipment) = self.npc_equipment.entries.get_mut(&id) {
@@ -91,8 +94,9 @@ impl EntityRegistry {
         }
     }
 
-    /// Equip/reload cancellation preserves the ordered lower's cancellation
-    /// side effect, even if the final hand and carried names equal the initial.
+    /// Equip, reload, a settled death or a removed incoming descriptor cancels.
+    /// The queued cancel keeps the ordered lower's cancellation side effect,
+    /// even if the final hand and carried names equal the initial.
     pub fn cancel_npc_equipment_switch(&mut self, id: EntityId) {
         if let Some(equipment) = self.npc_equipment.entries.get_mut(&id) {
             equipment.operations.push(NpcWeaponOperation::CancelSwitch);
@@ -102,6 +106,8 @@ impl EntityRegistry {
         }
     }
 
+    /// The owning `wield` entry left before its clip event, so the lower ends
+    /// on its timer.
     pub fn clear_npc_wield_source(&mut self, id: EntityId) {
         if let Some(switch) = self
             .npc_equipment
@@ -113,8 +119,8 @@ impl EntityRegistry {
         }
     }
 
-    /// The lower's named ending: change the hand now, then begin a full raise
-    /// in the private component without advancing it on this tick.
+    /// The lower's named ending: change the hand and mark the raise now. The
+    /// caller begins the private raise without advancing it on this tick.
     pub fn finish_npc_equipment_lower(&mut self, id: EntityId) -> Option<String> {
         let equipment = self.npc_equipment.entries.get_mut(&id)?;
         let switch = equipment.switch.as_mut()?;
@@ -142,7 +148,8 @@ impl EntityRegistry {
         }
     }
 
-    /// A corpse raised between AI calls must still discard its old resources.
+    /// A settled corpse raised between AI calls must still discard its old
+    /// resources: the AI retires the actor only on its next pass.
     pub fn reset_npc_equipment_weapons(&mut self, id: EntityId) {
         if let Some(equipment) = self.npc_equipment.entries.get_mut(&id) {
             equipment.life_revision = equipment.life_revision.wrapping_add(1);

@@ -128,14 +128,14 @@ pub fn validate_mounts(owner: &str, entries: &[MountDescriptor]) -> Result<(), D
         if entry.item.is_empty() {
             return Err(mount_shape_error(
                 owner,
-                format_args!("`{path}.item` must be a non-empty weapon name"),
+                format_args!("`{path}.item` must be a non-empty weapon or gear name"),
             ));
         }
         if !seen.insert(entry.item.as_str()) {
             return Err(mount_shape_error(
                 owner,
                 format_args!(
-                    "`{path}.item` repeats weapon `{}`; each weapon takes one entry",
+                    "`{path}.item` repeats item `{}`; each item takes one entry",
                     entry.item
                 ),
             ));
@@ -176,7 +176,7 @@ pub fn validate_mounts(owner: &str, entries: &[MountDescriptor]) -> Result<(), D
                 return Err(mount_shape_error(
                     owner,
                     format_args!(
-                        "`{path}.{field}` for weapon `{}` is empty; an entry mounts at least one socket",
+                        "`{path}.{field}` for item `{}` is empty; an entry mounts at least one socket",
                         entry.item
                     ),
                 ));
@@ -205,9 +205,11 @@ pub fn validate_mounts(owner: &str, entries: &[MountDescriptor]) -> Result<(), D
     Ok(())
 }
 
-/// The shared-socket rule for an NPC: the weapons its attacks name mount
-/// together, so two of them may put the same model on a socket but never
-/// different models. Entries for weapons no attack names are ignored.
+/// The shared-socket rule for an NPC without equipment: two weapons its
+/// attacks name may put the same model on a socket but never different
+/// models. Entries for weapons no attack names are ignored. The one-wieldable
+/// rule runs first and leaves at most one attack weapon with attachments (a
+/// built-in has none), so this check cannot reject today.
 pub fn validate_shared_attack_sockets(
     owner: &str,
     mesh: &MeshDescriptor,

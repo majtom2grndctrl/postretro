@@ -441,7 +441,8 @@ A weapon built into the body, like a robot's gun arm, takes
 `{ item, muzzleSocket: "<body socket>" }`: its shots leave from that posed
 socket and the entry mounts nothing. Leave `mounts` out for a character with no
 mounted weapon: it mounts none and logs nothing. Declaring the table, even
-empty, turns missing data into warnings. None repeats within one level load:
+empty, turns missing data into warnings. Except where noted, none repeats
+within one level load:
 
 - A loadout weapon with no entry warns at level load, once per character and
   weapon.
@@ -460,10 +461,12 @@ empty, turns missing data into warnings. None repeats within one level load:
 - An NPC with a table that lacks an entry for a declared set's weapon or gear
   warns at level load, once per character and item. Without sets this covers
   attack weapons. A missing weapon entry fires from the eye.
-- Under `equipment`, a table entry no set lists warns once and never mounts.
-- Gear covering one of its set's weapon sockets warns once per set, gear,
-  weapon and socket, including holstered sockets. Gear draws there; the shot
-  still leaves the weapon's posed muzzle from its mount table.
+- Under `equipment`, a table entry no set lists warns once per mod load and on
+  each hot reload, and never mounts.
+- Gear covering one of its set's weapon sockets warns once per mod load and on
+  each hot reload, per set, gear, weapon and socket, including holstered
+  sockets. Gear draws there; the shot still leaves the weapon's posed muzzle
+  from its mount table.
 - An NPC's mounted bakes with no `muzzle` socket warn once per character and
   weapon, and its shots leave from the eye. If several bakes carry a `muzzle`
   socket, it warns once, naming the one used (the first in socket-name order).

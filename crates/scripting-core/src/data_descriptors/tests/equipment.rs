@@ -1,4 +1,6 @@
-// Raw handles deliberately exercise production converters before SDK task 8.
+// Equipment and wield actions through both descriptor readers. Raw handles
+// exercise the shared converters directly; `equipment_sdk.rs` covers the SDK.
+// See: context/lib/scripting.md §2 (Equipment set and gear declarations)
 use super::super::*;
 use super::common::*;
 use postretro_test_log_capture::LogCapture;
@@ -69,11 +71,11 @@ fn npc_equipment_readers_lower_equal_identity_order_weights_and_capacities() {
     assert_eq!(entries[0].set.weapons, ["rifle", "pistol"]);
     assert_eq!(entries[0].set.wield.as_deref(), Some("pistol"));
     assert_eq!(entries[0].set.gear, ["visor"]);
-    assert_eq!(entries[0].set.layers[0].capacity, 1e12);
-    assert_eq!(
-        entries.iter().map(|entry| entry.weight).collect::<Vec<_>>(),
-        [3.0, 1.0, 0.0]
-    );
+    // Above the base layer's literal ceiling: an override has none.
+    assert_close(entries[0].set.layers[0].capacity, 1e12);
+    for (entry, weight) in entries.iter().zip([3.0, 1.0, 0.0]) {
+        assert_close(entry.weight, weight);
+    }
     assert!(entries[1].set.weapons.is_empty());
     assert!(
         !capture
@@ -103,7 +105,7 @@ fn npc_equipment_readers_known_undefined_fields_keep_optional_defaults() {
     )))
     .unwrap();
     assert_eq!(js.equipment, lua.equipment);
-    assert_eq!(js.equipment.unwrap()[0].weight, 1.0);
+    assert_close(js.equipment.unwrap()[0].weight, 1.0);
     for equipment in [
         r#"[{set: undefined}]"#,
         r#"[{set: {kind: undefined, name: "kit"}}]"#,
@@ -146,9 +148,48 @@ fn npc_equipment_readers_reject_strings_wrong_kinds_and_unlisted_wield() {
                 .to_string(),
             "layer",
         ),
+        (
+            r#"[{kind: "equipment", name: "kit"}]"#.to_string(),
+            "set `kit` is a bare defineEquipment handle; wrap it as `{ set: handle, weight? }`",
+        ),
     ] {
         same_error(&equipment, needle);
     }
+}
+
+#[test]
+fn npc_equipment_readers_reject_non_numeric_override_capacity_naming_set_and_layer() {
+    for capacity in [
+        r#", capacity: "40""#,
+        r#", capacity: { op: "input", name: "armorCapacity" }"#,
+        "",
+    ] {
+        let equipment = format!(
+            r#"[{{set: {{kind: "equipment", name: "kit", layers: [{{layer: {LAYER}{capacity}}}]}}}}]"#
+        );
+        same_error(
+            &equipment,
+            "archetype `grunt` equipment[0] set `kit` layer `armor`: capacity must be a finite literal >= 0",
+        );
+    }
+}
+
+#[test]
+fn npc_equipment_readers_report_the_first_sorted_bad_key_in_both_runtimes() {
+    let source = source(
+        r#"[{set: {kind: "equipment", name: "kit", wield: WIELD, typo: TYPO}}]"#,
+    );
+    let js_source = source.replace("WIELD", "NaN").replace("TYPO", "() => 1");
+    let lua_source = luau(&source)
+        .replace("WIELD", "0/0")
+        .replace("TYPO", "function() return 1 end");
+    let js = parse_js(&js_source).unwrap_err().to_string();
+    let lua = parse_lua(&lua_source).unwrap_err().to_string();
+    assert_eq!(js, lua);
+    assert!(
+        js.contains("set `kit`.set.typo: must contain only finite JSON data"),
+        "{js}"
+    );
 }
 
 #[test]
@@ -337,7 +378,16 @@ fn npc_equipment_wield_readers_lower_equal_actions_events_and_guard_prefixes() {
     let base = source(&format!(
         r#"[{{set: {{kind: "equipment", name: "kit", weapons: [{RIFLE}]}}}}]"#
     ));
-    for action in [r#"{wield: "rifle"}"#, r#"{wield: "rifle", at: "drawn"}"#] {
+    for (action, lowered) in [
+        (
+            format!("{{wield: {RIFLE}}}"),
+            postretro_foundation::ActionVerb::wield("rifle"),
+        ),
+        (
+            format!(r#"{{wield: {RIFLE}, at: "drawn"}}"#),
+            postretro_foundation::ActionVerb::wield_at("rifle", "drawn"),
+        ),
+    ] {
         let source = base.replace(
             r#"motion: "hold""#,
             &format!(r#"motion: "hold", action: {action}"#),
@@ -346,10 +396,7 @@ fn npc_equipment_wield_readers_lower_equal_actions_events_and_guard_prefixes() {
         let lua = parse_lua(&luau(&source)).unwrap();
         assert_eq!(js.behavior, lua.behavior);
         let activity = &js.behavior.unwrap().envelope.activities["idle"];
-        assert!(matches!(
-            activity.action,
-            Some(postretro_foundation::ActionVerb::Wield { .. })
-        ));
+        assert_eq!(activity.action, Some(lowered));
         assert_eq!(activity.attack_turn, None);
     }
     for prefix in ["@carries.rifle", "@wields.rifle"] {
@@ -363,15 +410,36 @@ fn npc_equipment_wield_readers_lower_equal_actions_events_and_guard_prefixes() {
 }
 
 #[test]
+fn npc_equipment_wield_readers_reject_a_string_weapon_without_define_entity() {
+    let base = source(&format!(
+        r#"[{{set: {{kind: "equipment", name: "kit", weapons: [{RIFLE}]}}}}]"#
+    ));
+    // A bare `defineMod` entity reaches the readers with no SDK check.
+    let source = base.replace(
+        r#"motion: "hold""#,
+        r#"motion: "hold", action: {wield: "rifle"}"#,
+    );
+    let js = parse_js(&source).unwrap_err().to_string();
+    let lua = parse_lua(&luau(&source)).unwrap_err().to_string();
+    assert_eq!(js, lua);
+    assert!(
+        js.contains(
+            "`components.behavior.activities.idle.action.wield`: `\"rifle\"` is a bare string; pass the weapon's `defineEntity` value"
+        ),
+        "{js}"
+    );
+}
+
+#[test]
 fn npc_equipment_wield_readers_reject_closed_shapes_selectors_and_bad_events() {
     let base = source(&format!(
         r#"[{{set: {{kind: "equipment", name: "kit", weapons: [{RIFLE}]}}}}]"#
     ));
     for action in [
-        r#"{wield: ""}"#,
-        r#"{wield: "rifle", at: "bad.event"}"#,
-        r#"{wield: "rifle", typo: true}"#,
-        r#"{wield: "rifle", atDefault: false}"#,
+        format!(r#"{{wield: {RIFLE}, at: "bad.event"}}"#),
+        format!("{{wield: {RIFLE}, typo: true}}"),
+        format!("{{wield: {RIFLE}, atDefault: false}}"),
+        format!("{{wield: {GEAR}}}"),
     ] {
         let source = base.replace(
             r#"motion: "hold""#,
@@ -384,7 +452,7 @@ fn npc_equipment_wield_readers_reject_closed_shapes_selectors_and_bad_events() {
     for layer in ["offense", "presentation", "custom"] {
         let source = base.replace(
             r#"animation: "idle", motion: "hold""#,
-            &format!(r#"layers: {{{layer}: [{{action: {{wield: "rifle"}}}}]}}"#),
+            &format!(r#"layers: {{{layer}: [{{action: {{wield: {RIFLE}}}}}]}}"#),
         );
         let js = parse_js(&source).unwrap_err().to_string();
         let lua = parse_lua(&luau(&source)).unwrap_err().to_string();
@@ -393,7 +461,7 @@ fn npc_equipment_wield_readers_reject_closed_shapes_selectors_and_bad_events() {
     }
     let source = base.replace(
         r#"motion: "hold""#,
-        r#"motion: "moveToAnchor", action: {wield: "rifle"}"#,
+        &format!(r#"motion: "moveToAnchor", action: {{wield: {RIFLE}}}"#),
     );
     assert_eq!(
         parse_js(&source).unwrap_err().to_string(),
@@ -402,7 +470,7 @@ fn npc_equipment_wield_readers_reject_closed_shapes_selectors_and_bad_events() {
     for (js_value, lua_value) in [("() => 1", "function() return 1 end"), ("NaN", "0/0")] {
         let source = base.replace(
             r#"motion: "hold""#,
-            r#"motion: "hold", action: {wield: "rifle", at: VALUE}"#,
+            &format!(r#"motion: "hold", action: {{wield: {RIFLE}, at: VALUE}}"#),
         );
         let js = parse_js(&source.replace("VALUE", js_value))
             .unwrap_err()

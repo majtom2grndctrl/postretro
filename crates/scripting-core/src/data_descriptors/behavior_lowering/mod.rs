@@ -1,4 +1,4 @@
-// Load-time lowering of a behavior's attack and stance handles into its runtime descriptor.
+// Load-time lowering of a behavior's attack, stance and wield handles into its runtime descriptor.
 // See: context/lib/scripting.md §2 (Attack and stance declarations)
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -272,15 +272,18 @@ impl Lowering {
         action: &mut Map<String, Value>,
         path: &str,
     ) -> Result<(), DescriptorError> {
-        if action.contains_key("wield") {
-            if let Some(weapon) = action.get_mut("wield")
-                && let Some(object) = weapon.as_object()
-            {
-                let (name, _) =
-                    super::attack_mode_lowering::weapon_entity(object, &format!("{path}.wield"))?;
-                *weapon = Value::String(name);
-            }
-            // Canonical strings also serve the normalized native descriptor seam.
+        if let Some(weapon) = action.get_mut("wield") {
+            // Both SDKs hand over the weapon's `defineEntity` value; a string
+            // rejects here as an attack's or a set's weapon does.
+            let weapon_path = format!("{path}.wield");
+            let Some(object) = weapon.as_object() else {
+                return Err(shape(format!(
+                    "`{weapon_path}`: {}; pass the weapon's `defineEntity` value",
+                    found(weapon)
+                )));
+            };
+            let (name, _) = super::attack_mode_lowering::weapon_entity(object, &weapon_path)?;
+            *weapon = Value::String(name);
             if let Some(at) = action.get("at")
                 && !at.is_null()
                 && !at.is_string()

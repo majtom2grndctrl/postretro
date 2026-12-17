@@ -1,5 +1,7 @@
-// Insert direct binding identities before TypeScript is stripped.
-// See: context/lib/scripting.md §2 (Binding-name sugar).
+// Insert direct binding identities after TypeScript is stripped and before
+// bundling (`lib.rs`, where this visitor runs): the bundler's inliner can
+// rename a top-level binding, and the binding is the authored name.
+// See: context/lib/scripting.md §2 (Damage type and defense layer declarations).
 use swc_ecma_ast::{BindingIdent, Expr, Pat};
 
 pub(super) fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
@@ -21,10 +23,12 @@ pub(super) fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
         };
 
         // The arity-keyed definers take one argument fewer than their named
-        // form. The defense, attack-token, attack, stance and attack-mode definers end in
-        // an object, so arity cannot tell `(matrix, options)` from
-        // `(name, matrix)`; they key on an object-literal first argument
-        // instead, and any other first argument is the explicit form.
+        // form. The defense, attack-token, attack, stance, attack-mode and
+        // equipment definers end in an object, so arity cannot tell
+        // `(matrix, options)` from `(name, matrix)`; they key on an
+        // object-literal first argument instead, and any other first argument
+        // is the explicit form. `defineGear` takes only a name, so it is
+        // sugared only when called with no arguments.
         let qualifies = match callee.sym.as_ref() {
             "defineStore" | "definePresentationTemplate" => call.args.len() == 1,
             "defineImpactEvent" => call.args.len() == 2,
@@ -32,7 +36,8 @@ pub(super) fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
                 (1..=2).contains(&call.args.len()) && first_arg_is_object_literal(&call.args)
             }
             "defineStatus" => call.args.len() == 1 && first_arg_is_object_literal(&call.args),
-            "defineDefenseLayer" | "defineAttackToken" | "defineGear" | "defineEquipment" => {
+            "defineGear" => call.args.is_empty(),
+            "defineDefenseLayer" | "defineAttackToken" | "defineEquipment" => {
                 call.args.is_empty()
                     || (call.args.len() == 1 && first_arg_is_object_literal(&call.args))
             }

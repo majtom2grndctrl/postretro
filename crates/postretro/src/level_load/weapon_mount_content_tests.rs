@@ -113,6 +113,8 @@ fn table_violations(
     let mut violations = Vec::new();
     for entry in table {
         let weapon = entry.item.as_str();
+        // `attachments` only, on purpose: this is a pawn's table, and a pawn
+        // ignores `holstered`.
         let mut sockets: Vec<_> = entry.attachments.iter().flatten().collect();
         sockets.sort();
         for (socket, model) in sockets {

@@ -1,12 +1,13 @@
 // Presentation descriptor retention across staged reloads.
-// See: context/lib/scripting.md (Hot reload).
+// See: context/lib/resource_management.md §8.2 (Debug descriptor reload)
 
 /// Mesh and weapon-presentation descriptors are installed with the level: their
 /// models are pre-uploaded, spawner caches retain resolved descriptors, and live
 /// components carry transient animation and attachment bindings. Staged hot reload
 /// cannot update those consumers atomically, so preserve presentation paths until
-/// reload while still applying ordinary weapon tuning changes immediately.
-#[cfg(debug_assertions)]
+/// the next level load while still applying ordinary weapon tuning changes
+/// immediately. `behavior` and `equipment` edits are never deferred: graph and
+/// set edits reach the next spawn or `equip`; mount and gear edits ride `mesh`.
 pub(super) fn defer_visual_asset_descriptor_refreshes(
     old_descriptors: &[crate::data_descriptors::EntityTypeDescriptor],
     next_descriptors: &mut Vec<crate::data_descriptors::EntityTypeDescriptor>,
@@ -20,9 +21,7 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
             .iter()
             .find(|old| old.canonical_name.as_deref() == Some(name));
         let old_mesh = old_descriptor.and_then(|old| old.mesh.clone());
-        if next.mesh == old_mesh {
-            // Keep checking the weapon presentation fields below.
-        } else {
+        if next.mesh != old_mesh {
             deferred = true;
 
             log::warn!(
@@ -81,7 +80,8 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
             next_weapon.viewmodel = old_weapon.and_then(|old_weapon| old_weapon.viewmodel.clone());
         } else if let Some(old_weapon) = old_weapon {
             // Removing a weapon with live presentation models would leave its
-            // holder attachment stale. Keep the full descriptor until reload.
+            // holder attachment stale. Keep the full descriptor until the next
+            // level load.
             next.weapon = Some(old_weapon.clone());
         }
     }
@@ -119,7 +119,6 @@ pub(super) fn defer_visual_asset_descriptor_refreshes(
     deferred
 }
 
-#[cfg(debug_assertions)]
 fn projectile_presentation_asset_paths(
     weapon: Option<&crate::data_descriptors::WeaponDescriptor>,
 ) -> Option<(String, Option<String>)> {

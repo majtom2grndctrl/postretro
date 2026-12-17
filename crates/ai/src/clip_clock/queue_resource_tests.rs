@@ -1,11 +1,22 @@
-// Queue application crosses the real fixed-tick start and AI callback. Requests
-// emitted after AI stand for the reaction's own tick, never an early equip.
+// Queued NPC equipment requests through the real fixed tick. A trigger-bound
+// `equipNpc` queues before AI; after-AI requests model the post-AI reaction sources.
+// See: context/lib/scripting.md §12
 use super::*;
 
 #[path = "queue_stage_timing_tests.rs"]
 mod stage_timing;
-use crate::sim::{PostMovementCommand, SimCommand, TickEvents};
-use postretro_entities::{NpcEquipmentRequest, NpcEquipmentRequestKind};
+use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
+use crate::sim::{PostMovementCommand, SimCommand, TickEvents, TriggerTickContext};
+use postretro_entities::data_descriptors::{
+    GroupKind, NamedReaction, PrimitiveDescriptor, ReactionDescriptor,
+};
+use postretro_entities::data_registry::DataRegistry;
+use postretro_entities::{
+    NpcEquipmentRequest, NpcEquipmentRequestKind, SlotTable, TriggerActivation, TriggerCommand,
+    TriggerFireMode, TriggerVolumeComponent,
+};
+use postretro_sim::trigger_bindings::TriggerBindingTable;
+use postretro_sim::trigger_system::TriggerSystem;
 use serde_json::json;
 
 fn equip(enemy: EntityId, set: &str) -> NpcEquipmentRequest {
@@ -63,11 +74,32 @@ fn full_tick(scene: &mut Scene, after_ai: Vec<NpcEquipmentRequest>) -> TickEvent
 
 fn full_tick_with_after_ai_effect(
     scene: &mut Scene,
+    after_ai: Vec<NpcEquipmentRequest>,
+    effect: impl FnMut(&mut EntityRegistry),
+) -> TickEvents {
+    full_tick_with_trigger(scene, None, after_ai, effect)
+}
+
+fn full_tick_with_trigger(
+    scene: &mut Scene,
+    trigger: Option<&mut EquipTrigger>,
     mut after_ai: Vec<NpcEquipmentRequest>,
     mut effect: impl FnMut(&mut EntityRegistry),
 ) -> TickEvents {
     let registry = Rc::new(RefCell::new(std::mem::take(&mut scene.reg)));
     let before = registry.borrow().host_tick();
+    let use_edges = HashMap::new();
+    let trigger_context = trigger.map(|trigger| TriggerTickContext {
+        teleporters: None,
+        seams: None,
+        system: &mut trigger.system,
+        bridge: &trigger.bridge,
+        bindings: &trigger.bindings,
+        slot_table: trigger.slots.clone(),
+        script_ctx: None,
+        auto_close_timers: None,
+        use_edges: &use_edges,
+    });
     let events = crate::sim::simulate_tick_with_presentation_aim(
         registry.clone(),
         &CollisionWorld::new(),
@@ -105,7 +137,7 @@ fn full_tick_with_after_ai_effect(
         None,
         &HashMap::new(),
         &HashMap::new(),
-        None,
+        trigger_context,
         |_, _, _| {},
         |_| {},
         crate::sim::TimingGate::OFF,
@@ -116,6 +148,73 @@ fn full_tick_with_after_ai_effect(
         .into_inner();
     assert_eq!(scene.reg.host_tick(), before + 1);
     events
+}
+
+/// A touch volume whose Enter runs a bound `equipNpc` on the `squad` NPC group
+/// in the trigger stage, before AI. It starts away from the scene's player.
+struct EquipTrigger {
+    volume: EntityId,
+    system: TriggerSystem,
+    bridge: TriggerVolumeBridge,
+    bindings: TriggerBindingTable,
+    slots: Rc<RefCell<SlotTable>>,
+}
+
+impl EquipTrigger {
+    fn new(scene: &mut Scene, enemy: EntityId, set: &str) -> Self {
+        scene.reg.set_tags(enemy, vec!["squad".into()]).unwrap();
+        let volume = scene.reg.spawn(Transform::default());
+        scene
+            .reg
+            .set_component(
+                volume,
+                TriggerVolumeComponent::new(
+                    TriggerActivation::Touch,
+                    String::new(),
+                    "rearm".into(),
+                    String::new(),
+                    TriggerCommand::Start,
+                    TriggerFireMode::Multiple,
+                    0.0,
+                    true,
+                ),
+            )
+            .unwrap();
+        let mut data = DataRegistry::new();
+        data.reactions = vec![NamedReaction {
+            name: "rearm".into(),
+            descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
+                primitive: "equipNpc".into(),
+                target: None,
+                kind: Some(GroupKind::Npc),
+                tag: Some("squad".into()),
+                on_complete: None,
+                args: json!({ "set": set }),
+            }),
+        }];
+        let slots = SlotTable::new();
+        let bindings = TriggerBindingTable::build(&scene.reg, &data, &slots);
+        let mut bridge = TriggerVolumeBridge::new();
+        bridge.insert_for_test(volume, Vec3::splat(1000.0), Vec3::splat(1004.0));
+        Self {
+            volume,
+            system: TriggerSystem::default(),
+            bridge,
+            bindings,
+            slots: Rc::new(RefCell::new(slots)),
+        }
+    }
+
+    /// Move the volume onto the player, who enters it on the next tick.
+    fn surround_player(&mut self, scene: &Scene) {
+        let at = scene
+            .reg
+            .get_component::<Transform>(scene.pawn)
+            .unwrap()
+            .position;
+        self.bridge
+            .insert_for_test(self.volume, at - Vec3::splat(4.0), at + Vec3::splat(4.0));
+    }
 }
 
 fn queued_scene(burst: bool) -> (Scene, EntityId) {
@@ -233,38 +332,52 @@ fn npc_equipment_queue_resources_kept_burst_continues_without_restarting_or_refi
 fn npc_equipment_queue_resources_dropped_burst_fires_reaction_tick_but_never_apply_tick_onward() {
     let control = burst_control();
     let reaction = control[1];
-    let (mut scene, enemy) = queued_scene(true);
-    let mut shots = Vec::new();
-    for tick in 0..12 {
-        let requests = if tick == reaction {
-            vec![equip(enemy, "drop")]
-        } else {
-            vec![]
-        };
-        let events = full_tick(&mut scene, requests);
-        if !events.enemy_projectile_spawns.is_empty() {
-            shots.push(tick);
+    // The trigger stage runs before AI on the reaction tick; the other
+    // reaction sources queue after it.
+    for trigger_bound in [false, true] {
+        let (mut scene, enemy) = queued_scene(true);
+        let mut trigger = trigger_bound.then(|| EquipTrigger::new(&mut scene, enemy, "drop"));
+        let mut shots = Vec::new();
+        for tick in 0..12 {
+            let mut after_ai = Vec::new();
+            if tick == reaction {
+                match trigger.as_mut() {
+                    Some(trigger) => trigger.surround_player(&scene),
+                    None => after_ai.push(equip(enemy, "drop")),
+                }
+            }
+            let events = full_tick_with_trigger(&mut scene, trigger.as_mut(), after_ai, |_| {});
+            if !events.enemy_projectile_spawns.is_empty() {
+                shots.push(tick);
+            }
+            if tick == reaction {
+                assert_eq!(
+                    events.enemy_projectile_spawns.len(),
+                    1,
+                    "trigger_bound={trigger_bound}: a shot due on the reaction's own tick still fires"
+                );
+                assert_eq!(
+                    hand(&scene, enemy),
+                    FIRST,
+                    "trigger_bound={trigger_bound}: the reaction only queues its replacement"
+                );
+            }
+            if tick > reaction {
+                assert!(
+                    events.enemy_projectile_spawns.is_empty(),
+                    "trigger_bound={trigger_bound}, tick {tick}"
+                );
+                assert!(scene.runtime.weapons.weapon(enemy, FIRST).is_none());
+                assert_eq!(
+                    hand(&scene, enemy),
+                    NEXT,
+                    "trigger_bound={trigger_bound}, tick {tick}: the queued equip applied"
+                );
+            }
         }
-        if tick == reaction {
-            assert_eq!(
-                events.enemy_projectile_spawns.len(),
-                1,
-                "a shot due on the reaction's own tick still fires"
-            );
-            assert_eq!(
-                hand(&scene, enemy),
-                FIRST,
-                "the reaction only queues its replacement"
-            );
-        }
-        if tick >= reaction + 1 {
-            assert!(events.enemy_projectile_spawns.is_empty());
-            assert!(scene.runtime.weapons.weapon(enemy, FIRST).is_none());
-            assert_eq!(hand(&scene, enemy), NEXT);
-        }
+        assert_eq!(shots, control[..2], "trigger_bound={trigger_bound}");
+        assert_eq!(magazine(&scene, enemy, NEXT), 10);
     }
-    assert_eq!(shots, control[..2]);
-    assert_eq!(magazine(&scene, enemy, NEXT), 10);
 }
 
 #[test]

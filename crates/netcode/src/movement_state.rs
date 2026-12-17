@@ -28,8 +28,8 @@ pub(crate) fn teleport_indices_fit(
 /// tuning arrives separately in `TuningPayload` on Control, except `view_feel`,
 /// which stays local; standing dimensions, stuck-stop config, and
 /// `dash_programs` are never read here.
-// Called by Task 4's host snapshot production (`replication::collect_payloads`); also
-// consumed by Task 5 reconciliation.
+// Called by host snapshot production (`replication::capture::collect_payloads`); also
+// consumed by reconciliation.
 pub(crate) fn movement_state_to_wire(
     component: &PlayerMovementComponent,
     aim_pitch: f32,

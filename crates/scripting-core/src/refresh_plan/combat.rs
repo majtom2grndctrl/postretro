@@ -1,11 +1,14 @@
-//! Component descriptor refresh builders.
-//! See: context/lib/scripting.md §2 (Hot reload).
+//! Health, defense-layer and weapon refresh builders for hot reload.
+//! See: context/lib/entity_model.md §2 (Defense layers and damage types, Weapon state)
 
 use super::*;
 
 /// Defense layers ride with health: rebuild them by layer name, keeping
 /// values, last good parameters and the last-hit stamp; add a layered
-/// component the edit introduced, or remove one it dropped.
+/// component the edit introduced, or remove one it dropped. An NPC's worn
+/// capacity overrides replace the base capacities before kept values clamp,
+/// and a reload that adds `equipment` fills each layer whose capacity the
+/// addition changed.
 pub(super) fn plan_defense_layers_refresh(
     entity: EntityId,
     provenance: &DescriptorProvenance,
@@ -16,19 +19,19 @@ pub(super) fn plan_defense_layers_refresh(
     let live = registry
         .get_component::<DefenseLayersComponent>(entity)
         .ok();
+    let worn = equipment::worn_capacities(entity, registry, plan);
     let refreshed = new_descriptor.health.as_ref().and_then(|health| {
-        DefenseLayersComponent::refreshed(
-            live,
-            &equipment::effective_health(entity, health, registry, plan),
-        )
+        DefenseLayersComponent::refreshed(live, &equipment::effective_health(health, worn))
     });
     match refreshed {
         Some(mut refreshed) => {
+            equipment::apply_worn_capacities(live, worn, &mut refreshed);
             equipment::fill_added_capacities(
                 entity,
-                registry,
                 plan,
                 new_descriptor,
+                live,
+                worn,
                 &mut refreshed,
             );
             refreshed.descriptor = Some(provenance.canonical_name.clone());

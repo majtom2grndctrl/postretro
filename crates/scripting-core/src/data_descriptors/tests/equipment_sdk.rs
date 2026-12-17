@@ -1,6 +1,8 @@
 // Equipment SDK constructors through the real preludes and descriptor readers.
 // Raw hostile fields must survive authoring sugar to the closed native schema.
+// See: context/lib/scripting.md §2 (Equipment set and gear declarations)
 use super::super::*;
+use super::common::assert_close;
 use serde_json::{Value, json};
 
 const JS_PREFIX: &str = r#"
@@ -108,14 +110,17 @@ fn npc_equipment_sdk_twins_lower_named_bundles_gear_mounts_events_weights_and_la
     let entries = js.equipment.unwrap();
     assert_eq!(entries[0].set.name, "kit");
     assert_eq!(entries[0].set.weapons, ["rifle"]);
+    assert_eq!(entries[0].set.wield.as_deref(), Some("rifle"));
     assert_eq!(entries[0].set.gear, ["visor"]);
-    assert_eq!(entries[0].set.layers[0].capacity, 40.0);
-    assert_eq!(
-        entries.iter().map(|entry| entry.weight).collect::<Vec<_>>(),
-        [3.0, 0.0]
-    );
+    assert_close(entries[0].set.layers[0].capacity, 40.0);
+    for (entry, weight) in entries.iter().zip([3.0, 0.0]) {
+        assert_close(entry.weight, weight);
+    }
     let mesh = js.mesh.unwrap();
-    assert!(mesh.mount("rifle").unwrap().holstered.is_some());
+    assert_eq!(
+        mesh.mount("rifle").unwrap().holstered.as_ref().unwrap()["back"],
+        "sling.gltf"
+    );
     assert_eq!(
         mesh.mount("visor").unwrap().attachments.as_ref().unwrap()["head"],
         "visor.gltf"
@@ -193,10 +198,13 @@ fn npc_equipment_sdk_rejects_bare_strings_and_wrong_kinds_on_every_new_reference
 #[test]
 fn npc_equipment_sdk_preserves_closed_raw_option_fields_and_nonfinite_vm_values() {
     for field in ["typo", "name", "kind"] {
+        let expected = format!("equipment kit: unknown key {field}");
         let body = format!(r#"return defineEquipment("kit", {{{field}: undefined}});"#);
-        assert!(js_json(&body).unwrap_err().contains(field));
+        let js = js_json(&body).unwrap_err();
+        assert!(js.contains(&expected), "{js}");
         let body = format!(r#"return defineEquipment("kit", {{{field} = function() end}})"#);
-        assert!(lua_json(&body).unwrap_err().contains(field));
+        let lua = lua_json(&body).unwrap_err();
+        assert!(lua.contains(&expected), "{lua}");
     }
     for options in [
         r#"Object.defineProperty({}, "typo", {value: undefined})"#,
@@ -208,17 +216,23 @@ fn npc_equipment_sdk_preserves_closed_raw_option_fields_and_nonfinite_vm_values(
                 .contains("unknown key")
         );
     }
-    for layer in [
-        r#""armor""#,
-        "visor",
-        r#"{kind: "defenseLayer", name: "armor", typo: undefined}"#,
+    for (layer, reason) in [
+        (r#""armor""#, "pass a defenseLayer handle"),
+        ("visor", "pass a defenseLayer handle"),
+        (
+            r#"{kind: "defenseLayer", name: "armor", typo: undefined}"#,
+            "unknown key typo",
+        ),
     ] {
+        let expected = format!("equipment kit.layers[0].layer: {reason}");
         let body = format!(
             r#"return defineEquipment("kit", {{layers: [{{layer: {layer}, capacity: 1}}]}});"#
         );
-        assert!(js_json(&body).is_err());
+        let js = js_json(&body).unwrap_err();
+        assert!(js.contains(&expected), "{js}");
         let lua = lua_spelling(&body).replace("undefined", "function() end");
-        assert!(lua_json(&lua).is_err());
+        let lua = lua_json(&lua).unwrap_err();
+        assert!(lua.contains(&expected), "{lua}");
     }
     let unknown_override = actor(
         r#"equipment: [{set: defineEquipment("kit", {layers: [{layer: armor, capacity: 1, typo: VALUE}]})}],"#,
@@ -248,10 +262,28 @@ fn npc_equipment_sdk_preserves_closed_raw_option_fields_and_nonfinite_vm_values(
             assert!(error.contains("capacity"), "{error}");
         }
     }
+    let capacity = lua_spelling(&actor(
+        r#"equipment: [{set: defineEquipment("kit", {layers: [{layer: armor, capacity: VALUE}]})}],"#,
+    ));
     for value in ["coroutine.create(function() end)", "newproxy(true)"] {
-        let source=lua_spelling(&actor(&format!(r#"equipment: [{{set: defineEquipment("kit", {{layers: [{{layer: armor, capacity: VALUE}}]}})}}],"#))).replace("VALUE",value);
+        let source = capacity.replace("VALUE", value);
         assert!(lua_entity(&source).unwrap_err().contains("capacity"));
     }
+}
+
+#[test]
+fn npc_equipment_sdk_hand_written_set_accepts_the_real_defense_layer_handle_in_both_runtimes() {
+    // TS hides the handle's `current` and `capacity` accessors as own
+    // non-enumerable keys; Luau keeps them on a metatable.
+    let source = actor(
+        r#"equipment: [{set: {kind: "equipment", name: "kit", layers: [{layer: armor, capacity: 40}]}}],"#,
+    );
+    let js = js_entity(&source).unwrap();
+    let lua = lua_entity(&lua_spelling(&source)).unwrap();
+    assert_eq!(js.equipment, lua.equipment);
+    let entries = js.equipment.unwrap();
+    assert_eq!(entries[0].set.layers[0].layer, "armor");
+    assert_close(entries[0].set.layers[0].capacity, 40.0);
 }
 
 #[test]
@@ -267,8 +299,9 @@ fn npc_equipment_sdk_shared_and_defined_graphs_keep_wield_events_and_authored_mo
       return second;
     "#;
     let descriptor = js_entity(source).unwrap();
+    let behavior = descriptor.behavior.as_ref().unwrap();
     assert_eq!(
-        descriptor.behavior.unwrap().envelope.activities["idle"].action,
+        behavior.envelope.activities["idle"].action,
         Some(postretro_foundation::ActionVerb::wield_at("rifle", "drawn"))
     );
     let lua = r#"
@@ -281,10 +314,16 @@ fn npc_equipment_sdk_shared_and_defined_graphs_keep_wield_events_and_authored_mo
       assert(action.wield == rifle and mounts[1].item == visor)
       return second
     "#;
-    assert_eq!(lua_entity(lua).unwrap().mesh, descriptor.mesh);
+    assert_eq!(lua_entity(lua).unwrap(), descriptor);
     for at in ["() => 1", "NaN"] {
         let body = source.replace("{value: \"drawn\"}", &format!("{{value: {at}}}"));
-        assert!(js_entity(&body).unwrap_err().contains("at"));
+        let error = js_entity(&body).unwrap_err();
+        assert!(
+            error.contains(
+                "components.behavior.activities.idle.action.at must be a clip event name string"
+            ),
+            "{error}"
+        );
     }
 }
 
@@ -305,7 +344,10 @@ fn npc_equipment_sdk_mount_copies_preserve_unknown_own_keys_and_constructor_opti
         js_entity(&body).unwrap().equipment.unwrap()[0].set.weapons,
         ["rifle"]
     );
-    let body=lua_spelling(&actor(r#"mesh: {model: "m", mounts: [{item: visor, attachments: {head: "v.gltf"}, typo: VALUE}]},"#)).replace("VALUE","function() end");
+    let body = lua_spelling(&actor(
+        r#"mesh: {model: "m", mounts: [{item: visor, attachments: {head: "v.gltf"}, typo: VALUE}]},"#,
+    ));
+    let body = body.replace("VALUE", "function() end");
     assert!(lua_entity(&body).unwrap_err().contains("typo"));
     assert!(js_json("return defineEquipment('kit', false);").is_err());
     assert!(lua_json("return defineEquipment('kit', false)").is_err());

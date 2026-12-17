@@ -1,5 +1,5 @@
-// One reaction-ordered host queue; subjects are captured when the reaction
-// executes and descriptor names resolve only at next-tick apply.
+// Reaction-ordered host queue: subjects bind when the reaction runs, names at next-tick apply.
+// See: context/lib/scripting.md §12 (Equipment steps), entity_model.md §7c.
 use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NpcEquipmentRequestKind {

@@ -1,5 +1,5 @@
 // Shared identity-handle lowering for the two VM equipment readers.
-// See: context/lib/scripting.md §2 (Equipment sets and gear).
+// See: context/lib/scripting.md §2 (Equipment set and gear declarations).
 
 use super::{DescriptorError, attack_mode_lowering::weapon_entity};
 use postretro_entities::data_descriptors::{
@@ -49,7 +49,8 @@ fn gear_name(value: &Value, path: &str) -> Result<String, DescriptorError> {
 
 /// Convert the common VM JSON representation into normalized declarations.
 /// Readers must preserve raw unsupported VM values before their JSON bridge;
-/// this function normalizes empty Luau containers only at known array positions.
+/// this function reads an empty object as an empty list only at known array
+/// positions, since an empty Luau table cannot say which it is.
 pub fn equipment_entries_from_json(
     mut value: Value,
     owner: &str,
@@ -64,6 +65,14 @@ pub fn equipment_entries_from_json(
             .and_then(Value::as_str)
             .unwrap_or("<unnamed>")
             .to_owned();
+        if entry.get("set").is_none()
+            && entry.get("kind").and_then(Value::as_str) == Some("equipment")
+        {
+            let handle = entry.get("name").and_then(Value::as_str).unwrap_or("<unnamed>");
+            return Err(invalid(format!(
+                "{path}[{index}]: set `{handle}` is a bare defineEquipment handle; wrap it as `{{ set: handle, weight? }}`"
+            )));
+        }
         let path = format!("{path}[{index}] set `{name}`");
         let set = entry
             .get_mut("set")
@@ -105,8 +114,16 @@ pub fn equipment_entries_from_json(
                     .map_err(invalid)?;
                 let name = handle
                     .expect_layer()
-                    .map_err(|error| invalid(format!("{layer_path}: {error}")))?;
-                *raw = Value::String(name.to_owned());
+                    .map_err(|error| invalid(format!("{layer_path}: {error}")))?
+                    .to_owned();
+                *raw = Value::String(name.clone());
+                // Serde would reject a string, IR object or missing capacity
+                // without naming the layer; the validator words it the same.
+                if !matches!(layer.get("capacity"), Some(Value::Number(_))) {
+                    return Err(invalid(format!(
+                        "{path} layer `{name}`: capacity must be a finite literal >= 0"
+                    )));
+                }
             }
         }
         let normalized = serde_json::from_value(entry.clone())

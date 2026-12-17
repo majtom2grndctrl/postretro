@@ -1,6 +1,7 @@
-// Tests: hot reload of a character's weapon-mount table. The load rules check
-// the incoming descriptors, not the deferred active set (E21 row L4), and a
-// table edit waits for the next level load under the mesh deferral (row L6).
+// Tests: hot reload of a character's weapon-mount table. Mount load rules check
+// the incoming descriptors, not the deferred active set (E21 row L4); only graph
+// availability judges that set. A table edit waits for the next level load
+// under the mesh deferral (row L6).
 // See: context/lib/entity_model.md §2 (MeshComponent)
 
 use std::fs;

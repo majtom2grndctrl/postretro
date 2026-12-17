@@ -1,4 +1,6 @@
 // Exercise initial-load and staged-commit boundaries, including visual deferral.
+// See: context/lib/entity_model.md §7c (Equipment and switching)
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,15 +28,17 @@ impl Fixture {
         fs::create_dir_all(&path).unwrap();
         Self(path)
     }
-    fn write(&self, lua: bool, manifest: Value, health: u32) {
+    /// `store_marker` names a fresh store, so a rejected attempt can be shown
+    /// to leave the slot table without it.
+    fn write(&self, lua: bool, manifest: Value, store_marker: u32) {
         let source = if lua {
             format!(
-                "local manifest = {}\nmanifest.stores = {{ defineStore('reload{health}', {{ score = {{ type = 'number', default = 1 }} }}) }}\nreturn defineMod(manifest)",
+                "local manifest = {}\nmanifest.stores = {{ defineStore('reload{store_marker}', {{ score = {{ type = 'number', default = 1 }} }}) }}\nreturn defineMod(manifest)",
                 to_lua(&manifest)
             )
         } else {
             format!(
-                "const manifest = {manifest};\nmanifest.stores = [defineStore('reload{health}', {{ score: {{ type: 'number', default: 1 }} }})];\nglobalThis.__postretroModManifest = defineMod(manifest);"
+                "const manifest = {manifest};\nmanifest.stores = [defineStore('reload{store_marker}', {{ score: {{ type: 'number', default: 1 }} }})];\nglobalThis.__postretroModManifest = defineMod(manifest);"
             )
         };
         fs::write(
@@ -70,6 +74,9 @@ fn to_lua(value: &Value) -> String {
         _ => value.to_string(),
     }
 }
+/// A `rifle` whose `bolt` mode carries a projectile when `mode_projectile`, and
+/// whose base fires projectiles when `base_projectile`, plus a `guard` whose
+/// rest's only way out is a `bolt` shot on it.
 fn manifest(mode_projectile: bool, base_projectile: bool, health: u32) -> Value {
     let projectile = json!({"speed": 20, "radius": 0.1, "lifetimeMs": 1000,
         "visual": {"body": {"kind": "sprite", "sprite": "fx/bolt.png"}}});
@@ -117,6 +124,40 @@ fn npc_availability_initial_load_rejects_before_store_mutation_in_both_vms() {
         assert!(ctx.slot_table.borrow().get("reload100.score").is_none());
         assert!(runtime.mod_manifest().is_none());
         assert!(runtime.committed_store_slots.is_empty());
+    }
+}
+
+// Regression: mod init judged the first descriptor of a duplicated name, while
+// startup installs the last.
+#[test]
+fn npc_availability_mod_init_judges_the_last_descriptor_of_a_duplicated_name_in_both_vms() {
+    let fireable = manifest(false, true, 100);
+    let unfireable = manifest(false, false, 100)["entities"][0].clone();
+    for lua in [false, true] {
+        for last_fires in [false, true] {
+            let mut source = fireable.clone();
+            let entities = source["entities"].as_array_mut().unwrap();
+            if last_fires {
+                entities[0] = unfireable.clone();
+                entities.push(fireable["entities"][0].clone());
+            } else {
+                entities.push(unfireable.clone());
+            }
+            let fixture = Fixture::new();
+            fixture.write(lua, source, 100);
+            let ctx = ScriptCtx::new();
+            let mut runtime =
+                ScriptRuntime::new(&PrimitiveRegistry::new(), &config(), &ctx).unwrap();
+            let result = runtime.run_mod_init(&fixture.0);
+            if last_fires {
+                result.unwrap();
+            } else {
+                let error = result.unwrap_err().to_string();
+                for name in ["guard", "rest", "rifle"] {
+                    assert!(error.contains(name), "{error}");
+                }
+            }
+        }
     }
 }
 
@@ -207,6 +248,9 @@ fn npc_availability_staged_checks_use_the_retained_projectile_not_raw_incoming()
     }
 }
 
+/// The `manifest` guard with set `kit`: `two` lists the pistol beside the rifle,
+/// `builtin` builds the rifle into the rig, and `opening_shot` makes the rifle
+/// shot the root initial activity.
 fn equipment_manifest(two: bool, builtin: bool, opening_shot: bool, health: u32) -> Value {
     let mut manifest = manifest(true, false, health);
     let rifle = manifest["entities"][0].clone();
@@ -328,6 +372,10 @@ fn npc_equipment_staged_checks_retained_rig_and_rejects_before_live_health_chang
             assert!(reason.contains(name), "{reason}");
         }
         assert!(
+            reason.contains("`guard` retained") && reason.contains("next level load"),
+            "the rejection names the deferred rig: {reason}"
+        );
+        assert!(
             ctx.data_registry.borrow().entities == before,
             "rejected commit changed descriptors"
         );
@@ -345,6 +393,134 @@ fn npc_equipment_staged_checks_retained_rig_and_rejects_before_live_health_chang
         assert_eq!(ctx.slot_table.borrow().len(), slots);
         assert!(ctx.slot_table.borrow().get("reload250.score").is_none());
         assert!(runtime.deferred_mesh_descriptors.is_none());
+    }
+}
+
+/// Load `original` and install it as startup does, then stage and commit
+/// `incoming`, which must build.
+fn commit_reload(
+    lua: bool,
+    original: Value,
+    incoming: Value,
+) -> (StagedManifestCommitOutcome, ScriptRuntime, ScriptCtx) {
+    let fixture = Fixture::new();
+    fixture.write(lua, original, 100);
+    let ctx = ScriptCtx::new();
+    let mut runtime = ScriptRuntime::new(&PrimitiveRegistry::new(), &config(), &ctx).unwrap();
+    runtime.run_mod_init(&fixture.0).unwrap();
+    ctx.data_registry
+        .borrow_mut()
+        .replace_entity_types(runtime.mod_manifest().unwrap().entities.clone());
+    fixture.write(lua, incoming, 250);
+    let result = build_staged_manifest(&fixture.0, 1, &StagedManifestBuildConfig::default());
+    assert!(
+        matches!(&result.status, StagedManifestBuildStatus::Built(_)),
+        "{result:?}"
+    );
+    runtime.staged_manifest_lane = Some(StagedManifestBuildLane::new_for_test_latest(1));
+    let outcome =
+        runtime.commit_staged_manifest_result(&result, &ctx, &SequencedPrimitiveRegistry::new());
+    (outcome, runtime, ctx)
+}
+
+// Regression: the staged union paired the deferred old mesh with new behavior
+// in presentation pair checks, rejecting a reload the authored mod satisfies.
+#[test]
+fn npc_availability_staged_reload_adding_repeat_and_its_looping_state_commits() {
+    for lua in [false, true] {
+        let mut original = manifest(true, false, 100);
+        original["entities"][1]["components"]["mesh"] = json!({"model": "guard.gltf",
+            "animations": {"idle": {"clip": "idle", "loop": true}, "fire": {"clip": "fire", "loop": false}}});
+        let mut incoming = original.clone();
+        let components = &mut incoming["entities"][1]["components"];
+        components["mesh"]["animations"]["fire"]["loop"] = json!(true);
+        let shot = &mut components["behavior"]["transitions"]["rest"][0]["to"];
+        shot["release"]["repeat"] = json!(3);
+        shot["recover"] = json!({"animation": "idle"});
+        let (outcome, runtime, _ctx) = commit_reload(lua, original, incoming);
+        assert!(
+            matches!(outcome, StagedManifestCommitOutcome::Committed { .. }),
+            "{outcome:?}"
+        );
+        assert!(runtime.deferred_mesh_descriptors.is_some());
+    }
+}
+
+// Regression: descriptors kept only by the deferral joined the mod-wide
+// identity rules, so a reload deleting an archetype or weapon and reusing its
+// set or name was rejected against what the author removed.
+#[test]
+fn npc_equipment_staged_identity_rules_judge_the_authored_mod_not_kept_descriptors() {
+    let has = |ctx: &ScriptCtx, name: &str| {
+        ctx.data_registry
+            .borrow()
+            .entities
+            .iter()
+            .any(|entity| entity.canonical_name.as_deref() == Some(name))
+    };
+    let gear = |name: &str| json!([{"kind": "gear", "name": name}]);
+    for lua in [false, true] {
+        // A deleted rigged archetype keeps its old `kit` body for this level.
+        let mut original = equipment_manifest(false, false, false, 100);
+        let mut officer = original["entities"][1].clone();
+        officer["canonicalName"] = json!("officer");
+        original["entities"].as_array_mut().unwrap().push(officer);
+        let mut incoming = original.clone();
+        incoming["entities"].as_array_mut().unwrap().pop();
+        incoming["entities"][1]["components"]["equipment"][0]["set"]["gear"] = gear("visor");
+        let (outcome, _runtime, ctx) = commit_reload(lua, original, incoming);
+        assert!(
+            matches!(outcome, StagedManifestCommitOutcome::Committed { .. }),
+            "{outcome:?}"
+        );
+        assert!(has(&ctx, "officer"), "the deferral keeps the archetype");
+        // A deleted presentation-bearing weapon keeps its name for this level.
+        let mut original = equipment_manifest(false, false, false, 100);
+        let pistol = &mut original["entities"][2]["components"]["weapon"];
+        let projectile = pistol["modes"][0]["projectile"].clone();
+        pistol["resolution"] = json!("projectile");
+        pistol["projectile"] = projectile;
+        let mut incoming = original.clone();
+        incoming["entities"].as_array_mut().unwrap().remove(2);
+        incoming["entities"][1]["components"]["equipment"][0]["set"]["gear"] = gear("pistol");
+        let (outcome, _runtime, ctx) = commit_reload(lua, original, incoming);
+        assert!(
+            matches!(outcome, StagedManifestCommitOutcome::Committed { .. }),
+            "{outcome:?}"
+        );
+        assert!(has(&ctx, "pistol"), "the deferral keeps the weapon");
+    }
+}
+
+// Regression: the mount rules judged only the deferred old rig, so the next
+// level load installed a holstered conflict that a fresh boot rejects.
+#[test]
+fn npc_equipment_staged_mount_rules_reject_a_conflict_in_the_next_level_rig() {
+    for lua in [false, true] {
+        let mut original = equipment_manifest(true, false, false, 100);
+        let pistol = original["entities"][2].clone();
+        let behavior = &mut original["entities"][1]["components"]["behavior"];
+        // A pistol shot keeps the rest a way out while the pistol is in hand.
+        let mut second = behavior["transitions"]["rest"][0]["to"].clone();
+        second["name"] = json!("pistolShot");
+        second["weapon"] = pistol;
+        behavior["transitions"]["rest"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"to": second}));
+        let mounts = &mut original["entities"][1]["components"]["mesh"]["mounts"];
+        mounts[0]["holstered"] = json!({"spine_upper": "rifle_back.gltf"});
+        let mut incoming = original.clone();
+        incoming["entities"][1]["components"]["mesh"]["mounts"][1]["holstered"] =
+            json!({"spine_upper": "pistol_back.gltf"});
+        assert_equipment_reload_rejected(
+            lua,
+            original,
+            incoming,
+            250,
+            &["guard", "kit", "pistol", "holstered", "spine_upper"],
+            false,
+        );
     }
 }
 

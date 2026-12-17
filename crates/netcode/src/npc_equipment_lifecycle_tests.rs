@@ -1,4 +1,5 @@
 // Fixed ticks, real scheduler/lifecycle/TouchSystem, then the production wire and client composer.
+// See: context/lib/entity_model.md §7c · context/lib/networking.md §Snapshot apply ordering
 use super::*;
 use crate::collision::CollisionWorld;
 use crate::scripting_systems::hit_zones::ModelHitZones;
@@ -253,6 +254,9 @@ impl FullSession {
                 },
             });
     }
+    /// One fixed tick. `drop` and `use_press` are the local pawn's buttons.
+    /// `death` kills an NPC at a stage boundary: `true` after the AI stage,
+    /// `false` in the remote-hit ingest before it.
     fn step(&mut self, drop: bool, use_press: bool, death: Option<(EntityId, bool)>) {
         self.tick += 1;
         self.runs.clear();
@@ -417,6 +421,10 @@ fn npc_equipment_full_tick_dormant_switch_matches_full_rate_client_hand_and_firs
             );
         }
     }
+    // lower_ms 50 and raise_ms 100 (FullSession::new) at 60 Hz: the wield queued
+    // after tick 110 applies on 111, the first of three lower ticks, so the hand
+    // swaps on 113; the raise starts un-advanced there and its six ticks end on 119.
+    // Dormant identity zero next runs, and decides, on tick 120.
     assert_eq!(swaps[&dormant], swaps[&active]);
     assert_eq!(swaps[&dormant], 113);
     assert_eq!(ready[&dormant], ready[&active]);
@@ -445,14 +453,15 @@ fn npc_equipment_full_tick_apply_survives_snapshot_cadence_multitick_frames_and_
     for (group, lose_first) in [(1, false), (2, false), (3, false), (3, true)] {
         let mut s = FullSession::new();
         let id = s.spawn(true);
-        let before = s.receive();
-        assert_eq!(before.records[0].npc_equipment.wielded_weapon, "pistol");
         s.net.host.queue_npc_equipment_request(NpcEquipmentRequest {
             subjects: vec![id],
             kind: NpcEquipmentRequestKind::Equip {
                 set: "rifleOnly".into(),
             },
         });
+        // Stamped after the queue but before the apply tick: still the old lists.
+        let before = s.receive();
+        assert_eq!(before.records[0].npc_equipment.wielded_weapon, "pistol");
         let mut dropped = false;
         for _ in 0..3 {
             for _ in 0..group {
@@ -505,7 +514,8 @@ fn npc_equipment_full_tick_touch_pickup_and_drop_reconstruct_current_host_and_cl
     item.position = pawn.position + Vec3::new(0.0, 0.0, -0.6);
     s.net.host.set_component(id, item).unwrap();
     s.receive();
-    let before = s.net.host.npc_equipment(id).unwrap().items().clone();
+    let spawned = pairs(&[("back", SLING), ("hand_r", PISTOL_EXO), ("head", BACKPACK)]);
+    assert_eq!(s.net.mounts(id), spawned);
     s.step(false, true, None);
     assert!(
         s.net.host.is_inventory_owned(id),
@@ -517,24 +527,39 @@ fn npc_equipment_full_tick_touch_pickup_and_drop_reconstruct_current_host_and_cl
             .has_component_kind(id, ComponentKind::Mesh)
             .unwrap()
     );
+    s.receive();
+    assert_eq!(
+        s.net.mounts(id),
+        spawned,
+        "held records leave the client copy as it was"
+    );
+    // Equip while held, so the drop must compose from the current items rather
+    // than the spawn-time set.
+    s.net.host.queue_npc_equipment_request(NpcEquipmentRequest {
+        subjects: vec![id],
+        kind: NpcEquipmentRequestKind::Equip {
+            set: "rifleOnly".into(),
+        },
+    });
+    s.step(false, false, None);
+    assert!(s.net.host.is_inventory_owned(id));
+    assert_eq!(s.hand(id), "rifle");
+    let held = s.net.host.npc_equipment(id).unwrap().items().clone();
     s.step(true, false, None);
     assert!(
         !s.net.host.is_inventory_owned(id),
         "the real drop stage released it"
     );
-    assert_eq!(s.net.host.npc_equipment(id).unwrap().items(), &before);
+    assert_eq!(s.net.host.npc_equipment(id).unwrap().items(), &held);
     let raw = s.receive();
     assert!(
         raw.records
             .iter()
             .any(|record| record.has_npc_equipment
-                && record.npc_equipment.wielded_weapon == "pistol")
+                && record.npc_equipment.wielded_weapon == "rifle")
     );
     s.assert_mirror(id);
-    assert_eq!(
-        s.net.mounts(id),
-        pairs(&[("back", SLING), ("hand_r", PISTOL_EXO), ("head", BACKPACK)])
-    );
+    assert_eq!(s.net.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));
 }
 
 #[test]
@@ -550,6 +575,9 @@ fn npc_equipment_full_tick_pre_and_post_ai_death_preserve_exact_current_hand_on_
                 s.receive();
             }
             s.step(false, false, Some((id, after_ai)));
+            // The wield applies on tick 1, the first of three lower ticks
+            // (lower_ms 50), so the hand swaps on tick 3: deaths land mid-lower,
+            // on the swap tick and mid-raise.
             let expected = if death_tick < 3 { "pistol" } else { "rifle" };
             assert_eq!(s.hand(id), expected);
             assert!(
@@ -582,7 +610,8 @@ fn npc_equipment_full_tick_pre_and_post_ai_death_preserve_exact_current_hand_on_
 }
 
 #[test]
-fn npc_equipment_builtin_only_snapshot_has_empty_hand_and_client_draws_no_hand_model() {
+fn npc_equipment_builtin_only_fires_cannon_with_empty_hand_on_wire_and_client_draws_no_hand_model()
+{
     let mut s = FullSession::new();
     let mut cannon = s
         .net
@@ -604,6 +633,14 @@ fn npc_equipment_builtin_only_snapshot_has_empty_hand_and_client_draws_no_hand_m
             muzzle_socket: Some("hand_r".into()),
         },
     );
+    // The graph's one attack fires the built-in cannon.
+    d.behavior
+        .as_mut()
+        .unwrap()
+        .attacks
+        .get_mut("rifleShot")
+        .unwrap()
+        .weapon = Some("cannon".into());
     let id = s.spawn(true);
     assert!(
         s.net
@@ -618,8 +655,38 @@ fn npc_equipment_builtin_only_snapshot_has_empty_hand_and_client_draws_no_hand_m
     assert!(raw.records[0].npc_equipment.wielded_weapon.is_empty());
     assert_eq!(raw.records[0].npc_equipment.carried_weapons, ["cannon"]);
     assert_eq!(s.net.mounts(id), pairs(&[("head", BACKPACK)]));
+    for _ in 0..120 {
+        s.step(false, false, None);
+        assert!(s.shots.is_empty(), "friendly target control");
+    }
+    s.net.host.entity_state_mut(s.pawn).unwrap().set(
+        postretro_foundation::FACTION_STATE_FIELD,
+        postretro_entities::PLAYER_FACTION_INDEX,
+    );
+    let mut fired = false;
+    for _ in 0..90 {
+        s.step(false, false, None);
+        assert!(
+            s.net
+                .host
+                .npc_equipment(id)
+                .unwrap()
+                .items()
+                .wielded_weapon
+                .is_none()
+        );
+        fired |= s
+            .shots
+            .iter()
+            .any(|(owner, weapon)| *owner == id && weapon == "cannon");
+        if fired {
+            break;
+        }
+    }
+    assert!(fired, "the built-in cannon fires with nothing in hand");
 }
 
+// The staged manifest lane exists only in debug builds.
 #[cfg(debug_assertions)]
 #[path = "npc_equipment_reload_tests.rs"]
 mod reload;

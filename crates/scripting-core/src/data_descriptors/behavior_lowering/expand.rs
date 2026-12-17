@@ -109,8 +109,9 @@ impl Reach {
     }
 }
 
-/// Expand one level's stances and strikes into activities and rows, and lower
-/// its row targets and `initial` to the names it generates. `ancestor_exit`
+/// Expand one level's stances and strikes into activities and rows, lower
+/// its row targets and `initial` to the names it generates, and record each
+/// rest's authored exits in `restExits`. `ancestor_exit`
 /// says whether an outer level has a row that can leave this one. Returns the
 /// attacks struck at this level.
 pub(super) fn expand_level(
@@ -151,6 +152,8 @@ pub(super) fn expand_level(
             .into_iter()
             .map(|row| lower_row(row, rest))
             .collect();
+        // Authored exits only: the generated `breakOn` row never frees a rest
+        // that availability would otherwise judge stuck.
         rest_exits.insert(
             rest.clone(),
             Value::Array(

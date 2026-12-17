@@ -19,6 +19,7 @@ mod types;
 #[cfg(debug_assertions)]
 mod visual_deferral;
 
+pub(crate) use entity_checks::check_entity_defense_references;
 pub use input_block::{ModInputBinding, ModInputBlock, ModInputCommand, ModInputGlyphs};
 pub use loading_screen::ModLoading;
 pub use saves_manifest::{MAX_CHARACTER_SLOTS, MAX_RUN_SLOTS, SavesManifest};
@@ -30,8 +31,7 @@ pub use types::{
     StagedManifestCommitOutcome,
 };
 pub(crate) use types::{
-    check_entity_defense_references, check_fluid_status_references, validate_mod_manifest_id,
-    validate_mod_manifest_version,
+    check_fluid_status_references, validate_mod_manifest_id, validate_mod_manifest_version,
 };
 
 #[cfg(all(test, debug_assertions))]

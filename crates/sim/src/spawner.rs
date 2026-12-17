@@ -27,6 +27,7 @@ use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 use crate::scripting::builtins::data_archetype::{
     DescriptorSpawnInputs, ai_capsule_center_from_feet_offset, attach_descriptor_components,
 };
+use crate::scripting::builtins::descriptor_materializes_ai_enemy;
 use crate::scripting::map_entity::MapEntity;
 
 /// Fixed enemy attack windup after runtime spawn, in milliseconds.
@@ -47,6 +48,9 @@ pub fn spawn_windup_covers_interpolation_ceiling(
 pub struct SpawnContextState {
     pub(crate) resolved_enemy_descriptors: HashMap<String, EntityTypeDescriptor>,
     pub(crate) agent_params: Option<NavAgentParams>,
+    /// Weapon archetype names from the level's whole descriptor table. A
+    /// spawn's equipment resolves its weapons here, and weapons never enter
+    /// the AI-only descriptor cache.
     weapon_names: Arc<BTreeSet<String>>,
     /// One zero-match warn per distinct tag per level; cleared on level refill.
     pub(crate) warned_zero_match_tags: HashSet<String>,
@@ -88,6 +92,9 @@ pub struct SpawnContext {
 }
 
 impl SpawnContext {
+    /// `resolved_enemy_descriptors` holds only the level's AI spawn archetypes.
+    /// `descriptors` is the unfiltered table: it supplies the weapon names
+    /// those archetypes' equipment resolves against.
     pub fn replace_level_data(
         &self,
         resolved_enemy_descriptors: HashMap<String, EntityTypeDescriptor>,
@@ -117,15 +124,20 @@ impl SpawnContext {
         state.weapon_names =
             Arc::new(crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors));
         for (name, cached) in &mut state.resolved_enemy_descriptors {
-            if let Some(active) = descriptors
+            match descriptors
                 .iter()
                 .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
             {
-                *cached = active.clone();
-            } else {
-                // Retain the level-resolved spawn entry as before; only its
-                // no-longer-registered lifecycle table stops applying.
-                cached.life_states = None;
+                // Install admits only AI enemies to this cache. A reload that
+                // drops `behavior` must not turn the spawner into a prop source.
+                Some(active) if descriptor_materializes_ai_enemy(active) => {
+                    *cached = active.clone();
+                }
+                _ => {
+                    // Retain the level-resolved spawn entry until the next
+                    // level load; only its stale lifecycle table stops applying.
+                    cached.life_states = None;
+                }
             }
         }
     }
@@ -909,6 +921,25 @@ mod tests {
         assert!(registry.keep_corpse(first) && registry.keep_corpse(second));
         assert_eq!(context.state().spawn_counts[&spawner], 2);
         assert!(registry.take_npc_life_state_entries().is_empty());
+    }
+
+    // Regression: a reload that stripped `behavior` from a cached archetype
+    // made its spawner release brainless props.
+    #[test]
+    fn spawner_refresh_keeps_level_ai_entry_when_reload_drops_behavior() {
+        let mut registry = EntityRegistry::new();
+        let spawner = add_spawner(&mut registry, TAG, 1, true, Transform::default());
+        let context = context();
+        let mut brainless = behavior_enemy_descriptor("cultist");
+        brainless.behavior = None;
+
+        context.refresh_npc_descriptors(&[brainless]);
+        spawn_from_spawner_member(&mut registry, spawner, &context);
+
+        let enemies = spawned(&registry);
+        assert_eq!(enemies.len(), 1, "the spawner still releases its AI enemy");
+        let cached = context.resolved_enemy_descriptors_for_test();
+        assert!(cached["cultist"].behavior.is_some());
     }
 
     // A spawner tagged `x` with no `spawned_tags` spawns untagged NPCs; its

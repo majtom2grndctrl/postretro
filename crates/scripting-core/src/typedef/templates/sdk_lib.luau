@@ -1154,7 +1154,9 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 --- sentiment. Opaque: no members, no length; `#group`, `group[1]` and any
 --- name but a verb raise. Commands run on the host and in single player only.
 export type NpcGroup = {
+  --- Queue a declared set for the next authoritative tick; the matching NPCs are captured when the step runs.
   equip: (self: NpcGroup, set: Equipment) -> GroupCommand,
+  --- Queue an explicit carried-weapon switch for the next authoritative tick; the matching NPCs are captured when the step runs.
   wield: (self: NpcGroup, weapon: WeaponEntityDescriptor) -> GroupCommand,
   --- Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`.
   on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,
@@ -2470,15 +2472,22 @@ export type NavIntent = "nav.up" | "nav.down" | "nav.left" | "nav.right" | "nav.
 
 --- Rig-independent worn prop identity; each rig supplies its own mount.
 export type Gear = { kind: "gear", name: string }
+--- A capacity selection for a literal layer already declared by the archetype.
 export type EquipmentLayerOverride = { layer: DefenseLayer, capacity: number }
+--- The set definer's options. Every key is optional. `weapons`: carried weapons this set lists, each holstered until wielded; built-in weapons are always ready and never wielded. `wield`: the weapon raised at spawn, listed in `weapons`; omitted, the first listed weapon that is not built in. `gear`: worn gear, each needing a mount on the rig. `layers`: capacity selections for defense layers the archetype already declares, literal layers only.
 export type EquipmentOptions = {
   weapons: {WeaponEntityDescriptor}?, wield: WeaponEntityDescriptor?,
   gear: {Gear}?, layers: {EquipmentLayerOverride}?,
 }
+--- Inlined authoring bundle, never retained as per-instance runtime state.
 export type Equipment = { kind: "equipment", name: string } & EquipmentOptions
+--- One weighted entry in an archetype's equipment list. `set`: the set this entry may draw. `weight`: relative draw weight, default 1; 0 is never drawn at random and is chosen only by an explicit `equip`.
 export type EquipmentEntry = { set: Equipment, weight: number? }
 --- Luau passes binding identities explicitly, as for defineDefenseLayer.
 declare function defineGear(name: string): Gear
+--- Declare an equipment set. Luau passes the binding identity explicitly, as for defineGear.
 declare function defineEquipment(name: string, options: EquipmentOptions?): Equipment
+--- `true` while the brain entity currently carries `weapon`, wielded or holstered. A weapon no set of the archetype lists fails load; without `equipment`, it reads true for every weapon an attack of the archetype names.
 declare function carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode
+--- `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried. A weapon no set of the archetype lists fails load; without `equipment`, it follows the same rule as `carries`.
 declare function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode

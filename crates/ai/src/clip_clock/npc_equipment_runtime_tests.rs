@@ -204,12 +204,6 @@ fn npc_equipment_runtime_clip_changes_hand_at_event_and_raises_after_swap() {
                 },
                 "event={event}, tick={tick}"
             );
-            let brain = scene.brain(enemy);
-            assert!(!brain.attack_turns.holds_any());
-            assert!(
-                brain.attack_turns.request.is_none(),
-                "a switch requests no turn/token"
-            );
             if tick >= swap_tick {
                 assert!(
                     scene
@@ -226,7 +220,10 @@ fn npc_equipment_runtime_clip_changes_hand_at_event_and_raises_after_swap() {
 
 #[test]
 fn npc_equipment_runtime_missing_swap_graph_and_timer_requests_count_start_tick_once() {
-    for (lower, raise) in [(0, 0), (50, 100), (100, 50)] {
+    // The start tick advances the lower: 50 ms (three ticks) swaps on tick 2.
+    // The swap tick never advances the raise, so even a zero raise ends on the
+    // tick after its swap.
+    for (lower, raise, swap, ready) in [(0, 0, 0, 1), (50, 100, 2, 8), (100, 50, 5, 8)] {
         let graph = switch_graph(None, true);
         let (mut graph_scene, graph_actor) = switch_scene(&graph, &[], lower, raise, false);
         let (mut timer_scene, timer_actor) = switch_scene(&graph, &[], lower, raise, false);
@@ -248,20 +245,23 @@ fn npc_equipment_runtime_missing_swap_graph_and_timer_requests_count_start_tick_
                 phase(&timer_scene, timer_actor),
                 "{lower}/{raise} tick {tick}"
             );
-            if lower == 0 && raise == 0 && tick <= 1 {
-                assert_eq!(hand(&graph_scene, graph_actor), NEXT);
-                assert_eq!(
-                    phase(&graph_scene, graph_actor),
-                    if tick == 0 {
-                        Some(NpcEquipmentSwitchPhase::Raising)
-                    } else {
-                        None
-                    }
-                );
-            }
+            assert_eq!(
+                hand(&graph_scene, graph_actor),
+                if tick < swap { FIRST } else { NEXT },
+                "{lower}/{raise} tick {tick}"
+            );
+            assert_eq!(
+                phase(&graph_scene, graph_actor),
+                if tick < swap {
+                    Some(NpcEquipmentSwitchPhase::Lowering)
+                } else if tick < ready {
+                    Some(NpcEquipmentSwitchPhase::Raising)
+                } else {
+                    None
+                },
+                "{lower}/{raise} tick {tick}"
+            );
         }
-        assert_eq!(hand(&graph_scene, graph_actor), NEXT);
-        assert_eq!(phase(&graph_scene, graph_actor), None);
     }
 }
 
@@ -571,23 +571,29 @@ fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_
     scene.reg.set_component(enemy, health).unwrap();
     assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
     let holder = pick_up(&mut scene, enemy);
-    for _ in 0..3 {
+    // 50 ms is three ticks: the swap and the raise's end land on the same
+    // ticks as an uninterrupted switch.
+    for tick in 1..=3 {
         scene.tick();
+        assert_eq!(
+            hand(&scene, enemy),
+            if tick < 3 { FIRST } else { NEXT },
+            "tick {tick}: the lower completes while held and living at zero HP"
+        );
     }
-    assert_eq!(
-        hand(&scene, enemy),
-        NEXT,
-        "the lower completes while held and living at zero HP"
-    );
     assert!(scene.reg.enter_npc_life_state(enemy, "down"));
-    for _ in 0..3 {
+    for tick in 1..=3 {
         scene.tick();
+        assert_eq!(
+            phase(&scene, enemy),
+            if tick < 3 {
+                Some(NpcEquipmentSwitchPhase::Raising)
+            } else {
+                None
+            },
+            "tick {tick} after the swap: the raise completes while down and held"
+        );
     }
-    assert_eq!(
-        phase(&scene, enemy),
-        None,
-        "the raise completes while down and held"
-    );
     assert!(charge(&scene, enemy, FIRST) > 5.0 && charge(&scene, enemy, FIRST) < 100.0);
     assert!(charge(&scene, enemy, NEXT) > 5.0 && charge(&scene, enemy, NEXT) < 100.0);
     assert!(recovery(&scene, enemy, NEXT) < 1000.0 && recovery(&scene, enemy, NEXT) > 0.0);

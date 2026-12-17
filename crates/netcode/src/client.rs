@@ -14,6 +14,9 @@
 // the net crate never touches the registry.
 //
 // State machine (per validated snapshot, applied in record order):
+//   - Whole snapshot first: NPC equipment on a record without a `descriptor:` class
+//     rejects the snapshot before any record applies. Nothing changes and nothing
+//     is acked.
 //   - Bound FullBaseline: resolve the authored local entity; do not spawn or apply
 //     Transform. Map the identity, collect presentation state, and ack. A rejected
 //     binding is remembered and its record is acked without repair; later records for
@@ -30,8 +33,8 @@
 //   - Delta, new_baseline_id equal to the held one: a metadata-only resend (the
 //     host refreshes authority metadata without bumping an unchanged baseline).
 //     Re-run the metadata consumers (reconcile capture, arming, materialize
-//     retry); no component re-apply, no refresh, no ack. A presentation-bound
-//     entity has no metadata consumers and skips it.
+//     retry, NPC equipment); no component re-apply, no refresh, no ack. A
+//     presentation-bound entity has no metadata consumers and skips it.
 //   - Delta, new_baseline_id older than the held one: inside an accepted newest
 //     snapshot this breaks newest-wins (a namespace regression, or a gap past
 //     half the id range), so request refresh, leave state untouched, and do not
@@ -466,7 +469,8 @@ pub struct ClientReplication {
     /// is presentation state only: it detects shared-visible equip changes without
     /// deriving a weapon from owner-private data or mutating gameplay components.
     active_weapon_archetypes: HashMap<NetworkId, Option<String>>,
-    /// Authoritative identities, including explicit absence for legacy NPCs.
+    /// Authoritative identities, including explicit absence for NPCs without an
+    /// `equipment` block.
     npc_equipment: HashMap<NetworkId, Option<postretro_net::wire::WireNpcEquipment>>,
     /// Replicated class retained for each remote presentation entity, as the
     /// snapshot tagged it (`descriptor:` / `pawn:` / `projectile:`). Overlay
@@ -635,7 +639,8 @@ pub(crate) struct LocalReconcileInput {
 /// Completion is cached by `NetworkId`, so a successfully materialized meshless
 /// descriptor does not retry, while a missing or unknown descriptor remains
 /// retryable. Player and projectile copies retain their separate mesh-based
-/// completion rules. Active-weapon attachment changes can also request an update.
+/// completion rules. Active-weapon attachment changes and NPC equipment identity
+/// changes can also request an update.
 /// The local predicted pawn is excluded: it has its own `armed_local_pawn`
 /// movement-path materialization.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -661,7 +666,13 @@ pub(crate) struct RemoteEntityMaterialize {
     /// Distinguishes an attachment update to `None` (base attachments only) from a
     /// normal mesh-materialization request with no weapon state change.
     pub(crate) weapon_attachment_changed: bool,
+    /// An NPC's replicated carried identities. `None` is an NPC without an
+    /// `equipment` block, which composes its attack weapons; a present empty
+    /// list carries nothing. Ignored for pawns and projectiles.
     pub(crate) npc_equipment: Option<postretro_net::wire::WireNpcEquipment>,
+    /// Asks the caller to recompose the NPC's mounts. Set on an identity change,
+    /// and on a new or retried presentation even when the identities are
+    /// unchanged, since its mesh starts without them.
     pub(crate) npc_equipment_changed: bool,
 }
 
@@ -1212,6 +1223,8 @@ impl ClientReplication {
         resolver: &mut dyn PresentationBindingResolver,
         local_script_time: f64,
     ) -> ApplyOutcome {
+        // The receive pass already rejected such a snapshot before its clock
+        // rebase; this backstop covers direct callers.
         if !attachments::snapshot_has_valid_npc_equipment_classes(snapshot) {
             return ApplyOutcome::default();
         }
@@ -1559,7 +1572,7 @@ impl ClientReplication {
                         self.maybe_surface_npc_equipment(
                             NetworkId(*network_id),
                             entity_class.as_deref(),
-                            npc_equipment.clone(),
+                            npc_equipment.as_ref(),
                             &mut outcome,
                         );
                         self.maybe_arm_local_pawn(
@@ -1680,7 +1693,7 @@ impl ClientReplication {
                     self.maybe_surface_npc_equipment(
                         nid,
                         entity_class.as_deref(),
-                        npc_equipment.clone(),
+                        npc_equipment.as_ref(),
                         &mut outcome,
                     );
                     self.maybe_arm_local_pawn(

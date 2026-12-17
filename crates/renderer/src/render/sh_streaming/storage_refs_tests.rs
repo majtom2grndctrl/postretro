@@ -449,9 +449,9 @@ fn shared_light_accumulates_once_in_either_order() {
         }
         // Row refs count stored rows, so a shared light's row counts once in
         // the table compose reads, however many clusters name it.
-        assert_eq!(state.indirect_delta_row_refs[&SHARED_ROW], 1);
-        assert_eq!(state.direct_promotion_row_refs[&SHARED_ROW], 1);
-        assert_eq!(state.direct_animated_row_refs[&SHARED_ROW], 1);
+        assert_eq!(state.indirect_delta_row_refs.get(SHARED_ROW), Some(1));
+        assert_eq!(state.direct_promotion_row_refs.get(SHARED_ROW), Some(1));
+        assert_eq!(state.direct_animated_row_refs.get(SHARED_ROW), Some(1));
         assert_eq!(
             state
                 .storage_refs

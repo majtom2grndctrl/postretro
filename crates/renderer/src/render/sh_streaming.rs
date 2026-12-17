@@ -43,13 +43,20 @@ mod direct_compose;
 mod drain_meter;
 #[cfg(test)]
 mod drain_meter_tests;
+mod eviction;
+#[cfg(test)]
+mod eviction_reference;
+mod eviction_runs;
 mod eviction_split;
+#[cfg(test)]
+mod eviction_tests;
 mod frame;
 mod gpu;
 mod install;
 mod install_journal;
 #[cfg(test)]
 mod install_tests;
+mod installed_probes;
 mod landing;
 mod lifecycle;
 mod mover_cells;
@@ -67,6 +74,7 @@ mod probe_diagnostics;
 mod probe_readback;
 mod requests;
 mod row_bitset;
+mod row_ref_counts;
 mod row_refs;
 mod rows;
 mod sample_region_index;
@@ -114,7 +122,8 @@ use pool_size::plan_initial_pool;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
 use row_bitset::{RowBitSet, RowQueue};
-use row_refs::{RowRefTable, RowSet, increment_row_ref, row_counts};
+use row_ref_counts::RowRefCounts;
+use row_refs::{RowRefTable, RowSet, row_counts};
 use sample_region_index::SampleRegionIndex;
 use storage_refs::StorageRefs;
 use stored_nodes::{StoredNode, StoredNodeLayout, rewrite_slot};
@@ -240,7 +249,7 @@ impl From<crate::render::uploads::UploadError> for ShResidencyDrainError {
 
 #[derive(Debug)]
 struct InstalledCluster {
-    patches: Vec<InstalledProbe>,
+    probes: installed_probes::InstalledProbes,
     /// Each of these holds one `StorageRefs` reference, as does every patch's
     /// word and every sparse row below.
     referenced_nodes: Vec<StoredNode>,
@@ -309,15 +318,15 @@ pub(super) struct ShResidencyState {
     dirty_rows: BTreeSet<(u32, u32)>,
     indirect_dirty_rows: BTreeSet<u32>,
     indirect_resident_rows: RowBitSet,
-    indirect_base_row_refs: BTreeMap<u32, u32>,
-    indirect_delta_row_refs: BTreeMap<u32, u32>,
+    indirect_base_row_refs: RowRefCounts,
+    indirect_delta_row_refs: RowRefCounts,
     direct_promotion_dirty_rows: BTreeSet<u32>,
     direct_animated_dirty_rows: BTreeSet<u32>,
     direct_promotion_resident_rows: RowBitSet,
     direct_animated_resident_rows: RowBitSet,
-    direct_base_row_refs: BTreeMap<u32, u32>,
-    direct_promotion_row_refs: BTreeMap<u32, u32>,
-    direct_animated_row_refs: BTreeMap<u32, u32>,
+    direct_base_row_refs: RowRefCounts,
+    direct_promotion_row_refs: RowRefCounts,
+    direct_animated_row_refs: RowRefCounts,
     direct_required: bool,
     direct_compose_required: bool,
     animated_direct_compose_required: bool,
@@ -360,6 +369,8 @@ pub(super) struct ShResidencyState {
     /// Each drain's eviction loops timed, logged for a cohort
     /// (`eviction_split.rs`); empty without `dev-tools`.
     eviction_split: eviction_split::EvictionSplit,
+    /// Eviction's working storage, kept across a cohort (`eviction_runs.rs`).
+    eviction_scratch: eviction_runs::EvictionScratch,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,

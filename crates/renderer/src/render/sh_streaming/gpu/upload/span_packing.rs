@@ -188,7 +188,10 @@ pub(super) fn pack_moment_upload_spans(
 }
 
 /// Each update's texel, in update order, from `words` and `references` as
-/// they stand: what a request carries.
+/// they stand: what a request carries. Every update gets a texel, a probe
+/// with no tile reference taking its own `E[d²]` for G. Updates come in
+/// ascending runs (a cluster's released words), so G's lookup walks the
+/// reference table along each run and searches only where a run starts.
 pub(in crate::render::sh_streaming) fn capture_moment_texels(
     words: &[u32],
     updates: &[(u32, u16, u16)],
@@ -196,19 +199,18 @@ pub(in crate::render::sh_streaming) fn capture_moment_texels(
     references: &ProbeDepthTileReferences,
 ) -> Result<Vec<MomentTexel>, ShResidencyDrainError> {
     let total = grid_probes(grid)?;
-    updates
-        .iter()
-        .map(|&(dense, mean, mean_sq)| {
-            if dense >= total {
-                return Err(ShResidencyDrainError::SlotOverflow);
-            }
-            let word = *words
-                .get(dense as usize)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?;
-            let second = references.second_channel(dense, mean_sq);
-            Ok((dense, [mean, second, word as u16, (word >> 16) as u16]))
-        })
-        .collect()
+    // A probe past the grid finds no word.
+    let words = &words[..(total as usize).min(words.len())];
+    let mut second = references.cursor();
+    let mut texels = Vec::with_capacity(updates.len());
+    for &(dense, mean, mean_sq) in updates {
+        let word = *words
+            .get(dense as usize)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let second = second.second_channel(dense, mean_sq);
+        texels.push((dense, [mean, second, word as u16, (word >> 16) as u16]));
+    }
+    Ok(texels)
 }
 
 fn grid_probes(grid: [u32; 3]) -> Result<u32, ShResidencyDrainError> {

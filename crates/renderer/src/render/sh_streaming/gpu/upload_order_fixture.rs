@@ -488,6 +488,8 @@ impl UploadOrderSh {
 mod depth_tile_texel_tests;
 #[path = "direct_split_tests.rs"]
 mod direct_split_tests;
+#[path = "eviction_equivalence_tests.rs"]
+mod eviction_equivalence_tests;
 #[path = "install_cost_measurement.rs"]
 mod install_cost_measurement;
 #[path = "limit_tests.rs"]

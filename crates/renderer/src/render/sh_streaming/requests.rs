@@ -102,7 +102,8 @@ impl WordRequest {
     }
 
     /// Append a captured piece's words and texels after this request's own,
-    /// keeping their order.
+    /// keeping their order. A list this request has nothing in yet takes the
+    /// piece's whole, so a request's one capture moves rather than copies.
     pub(super) fn append(&mut self, piece: WordRequest) {
         let WordRequest {
             row_clears,
@@ -111,13 +112,21 @@ impl WordRequest {
             moments,
             mover_releases,
         } = piece;
-        self.row_clears.extend(row_clears);
-        self.compose.spans.extend(compose.spans);
-        self.compose.words.extend(compose.words);
-        self.sampled.spans.extend(sampled.spans);
-        self.sampled.words.extend(sampled.words);
-        self.moments.extend(moments);
-        self.mover_releases.extend(mover_releases);
+        append_or_take(&mut self.row_clears, row_clears);
+        append_or_take(&mut self.compose.spans, compose.spans);
+        append_or_take(&mut self.compose.words, compose.words);
+        append_or_take(&mut self.sampled.spans, sampled.spans);
+        append_or_take(&mut self.sampled.words, sampled.words);
+        append_or_take(&mut self.moments, moments);
+        append_or_take(&mut self.mover_releases, mover_releases);
+    }
+}
+
+fn append_or_take<T>(list: &mut Vec<T>, piece: Vec<T>) {
+    if list.is_empty() {
+        *list = piece;
+    } else {
+        list.extend(piece);
     }
 }
 
@@ -141,17 +150,22 @@ pub(super) struct InstallRequest {
 }
 
 /// Merge `runs` (any order, overlaps allowed) where at most `max_gap` words
-/// separate them, in place: what one copy per merged run writes.
+/// separate them, in place: what one copy per merged run writes. A batch's
+/// runs arrive as one ascending list per cluster, which the stable sort
+/// merges as sorted runs rather than sorting them whole.
 pub(super) fn merge_word_runs(runs: &mut Vec<(u32, u32)>, max_gap: u32) {
-    runs.sort_unstable();
-    let mut merged: Vec<(u32, u32)> = Vec::with_capacity(runs.len());
-    for &(start, end) in runs.iter() {
-        match merged.last_mut() {
-            Some((_, last_end)) if start.saturating_sub(*last_end) <= max_gap => {
-                *last_end = (*last_end).max(end);
-            }
-            _ => merged.push((start, end)),
+    runs.sort();
+    let mut merged = 0usize;
+    for at in 0..runs.len() {
+        let (start, end) = runs[at];
+        if let Some((_, last_end)) = merged.checked_sub(1).map(|last| &mut runs[last])
+            && start.saturating_sub(*last_end) <= max_gap
+        {
+            *last_end = (*last_end).max(end);
+            continue;
         }
+        runs[merged] = (start, end);
+        merged += 1;
     }
-    *runs = merged;
+    runs.truncate(merged);
 }

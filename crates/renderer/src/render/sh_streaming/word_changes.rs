@@ -44,6 +44,7 @@ pub(super) const BATCH_SPANS: WordSpanRule = WordSpanRule {
 /// What a word request takes with it when sent: the clusters it promotes,
 /// each with its placement serial, and each written texel's probe with its
 /// word before the request.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) struct SentWords {
     pub(super) promoted: Vec<(u32, u64)>,
     pub(super) priors: Vec<(u32, u32)>,
@@ -90,6 +91,15 @@ impl DrainWordChanges {
         SentWords {
             promoted: std::mem::take(&mut self.promoted),
             priors: std::mem::take(&mut self.priors),
+        }
+    }
+
+    /// What `take_sent` will take, left in place.
+    #[cfg(test)]
+    pub(super) fn sent_preview(&self) -> SentWords {
+        SentWords {
+            promoted: self.promoted.clone(),
+            priors: self.priors.clone(),
         }
     }
 
@@ -150,9 +160,11 @@ impl WordStagingProbe {
 }
 
 impl ShResidencyState {
-    /// Record one cluster's changes for its request's capture: `samples`
-    /// changed each probe's sampled word and moment texel, and its compose
-    /// word too when `evicted`; `priors[i]` is `samples[i]`'s sampled word
+    /// Record one cluster's changes for its request's capture, a word at a
+    /// time: promotion's, and the per-word eviction reference's (evictions
+    /// record their runs, `record_evicted_runs`). `samples` changed each
+    /// probe's sampled word and moment texel, and its compose word too when
+    /// `evicted`; `priors[i]` is `samples[i]`'s sampled word
     /// before the change. A CPU-only state stages nothing, so records
     /// nothing. `request` and `references` serve the test-only per-cluster
     /// reference, which captures each cluster as it records.
@@ -218,6 +230,71 @@ impl ShResidencyState {
         Ok(())
     }
 
+    /// Record one eviction's released words for its request's capture:
+    /// `released` their half-open runs, ascending, and `moments` their
+    /// moment pairs run after run. Call it before the mirrors are zeroed:
+    /// each word's prior is read here. The runs join as the eviction gap
+    /// allows; the per-cluster reference stages after the eviction is done.
+    pub(super) fn record_evicted_runs(
+        &mut self,
+        references: &ProbeDepthTileReferences,
+        released: &[WordRun],
+        moments: &[(u16, u16)],
+    ) -> Result<(), ShResidencyDrainError> {
+        // Tests count packs on CPU-only states too.
+        if released.is_empty() || !(cfg!(test) || self.gpu.is_some()) {
+            return Ok(());
+        }
+        let words_len = self.sampled_words.len().min(self.compose_words.len());
+        if released
+            .last()
+            .is_some_and(|&(_, end)| end as usize > words_len)
+        {
+            return Err(ShResidencyDrainError::SlotOverflow);
+        }
+        let rule = self.word_changes.rule();
+        let changes = &mut self.word_changes;
+        // A frame's tile-reference rewrite reads the priors; a level with no
+        // tile has no rewrite, so it keeps none.
+        let keep_priors = references.tile_count() > 0;
+        let mut at = 0usize;
+        for &(begin, end) in released {
+            let words = begin as usize..end as usize;
+            let run_moments = moments
+                .get(at..at + words.len())
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            at += words.len();
+            if keep_priors {
+                changes
+                    .priors
+                    .extend((begin..end).zip(self.sampled_words[words].iter().copied()));
+            }
+            changes.samples.extend(
+                (begin..end)
+                    .zip(run_moments)
+                    .map(|(dense, &(mean, mean_sq))| (dense, mean, mean_sq)),
+            );
+        }
+        let first = changes.sampled_runs.len();
+        for &(begin, end) in released {
+            match changes.sampled_runs[first..].last_mut() {
+                Some((_, last_end)) if begin - *last_end <= rule.eviction => *last_end = end,
+                _ => changes.sampled_runs.push((begin, end)),
+            }
+        }
+        // An eviction zeroes both mirrors at the same probes.
+        let (_, runs) = changes.sampled_runs.split_at(first);
+        changes.compose_runs.extend_from_slice(runs);
+        changes.evicted = true;
+        self.eviction_split.count_runs(runs.len());
+        #[cfg(test)]
+        changes
+            .probe
+            .changed
+            .extend(released.iter().flat_map(|&(begin, end)| begin..end));
+        Ok(())
+    }
+
     /// Capture every recorded change into `request` once, from the mirrors
     /// and the tile-reference table as they stand, and clear the record: the
     /// merged word spans with their values, and each texel's value. The
@@ -262,8 +339,15 @@ impl ShResidencyState {
         let mut lap = SplitLap::start();
         let mut compose_runs = std::mem::take(&mut changes.compose_runs);
         let mut sampled_runs = std::mem::take(&mut changes.sampled_runs);
-        merge_word_runs(&mut compose_runs, rule.across);
+        // A request that only evicts zeroes both mirrors at the same runs:
+        // merge them once.
+        let same = compose_runs == sampled_runs;
         merge_word_runs(&mut sampled_runs, rule.across);
+        if same {
+            compose_runs.clone_from(&sampled_runs);
+        } else {
+            merge_word_runs(&mut compose_runs, rule.across);
+        }
         let mut piece = WordRequest::default();
         let words = piece
             .compose

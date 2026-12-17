@@ -20,7 +20,7 @@ fn phase_sum(counters: &ShDrainCounters) -> u64 {
 fn names(state: &ShResidencyState, cluster_id: u32) -> (u64, u64) {
     let installed = &state.installed[&cluster_id];
     (
-        installed.patches.len() as u64,
+        installed.probes.len() as u64,
         installed.sparse_rows.len() as u64,
     )
 }

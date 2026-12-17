@@ -93,7 +93,7 @@ impl ShResidencyState {
             self.installed.insert(
                 cluster_id,
                 InstalledCluster {
-                    patches: Vec::new(),
+                    probes: Default::default(),
                     referenced_nodes: Vec::new(),
                     sparse_rows: Vec::new(),
                     required_indirect_epoch: self.indirect_compose_epoch,
@@ -284,7 +284,7 @@ impl ShResidencyState {
         self.installed.insert(
             cluster_id,
             InstalledCluster {
-                patches: staged.patches.probes,
+                probes: installed_probes::InstalledProbes::from_probes(staged.patches.probes),
                 referenced_nodes: staged.referenced_nodes,
                 sparse_rows: staged.sparse_rows,
                 required_indirect_epoch: staged.required_indirect_epoch,

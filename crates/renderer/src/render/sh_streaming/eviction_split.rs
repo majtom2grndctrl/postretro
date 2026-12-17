@@ -5,29 +5,35 @@
 
 /// One timed stretch of an eviction or of its batch's capture. Each is a
 /// whole loop or call, never one iteration, so the clock adds nothing per
-/// word or row.
+/// word, run or row.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum EvictionStep {
     /// The cluster looked up and removed, before any per-word work.
     Lookup,
-    /// The per-word loop: reference release, prior, mirror zeroing,
-    /// affinity row and the pushes.
+    /// The share-count pass over each stored run of probe words, giving
+    /// the runs whose last reference left with their moment pairs.
     ReleaseWords,
-    /// `row_counts`: the sort of every released word's affinity row.
-    RowSort,
+    /// `record_evicted_runs`: priors, samples and the request's runs, per
+    /// released run.
+    Record,
+    /// Both word mirrors zeroed, a `fill` per released run.
+    Mirrors,
+    /// Released words counted per affinity row, stepped along each run,
+    /// and the cluster's distinct rows sorted.
+    RowCounts,
     /// One `release_row_refs` per distinct affinity row.
     RowRefs,
-    /// Referenced stored nodes released, their ranges freed.
+    /// Referenced stored nodes released; the freed ranges go back joined.
     Nodes,
-    /// The per-sparse-row loop: references, row-pair clears, pool frees.
+    /// The per-sparse-row loop: references, row-pair clears and row refs,
+    /// then each family's pool frees together.
     SparseRows,
-    /// Promotion and sampleable sets, and the compose-wait sweep.
+    /// Promotion and sampleable sets, and the compose-wait check.
     ComposeWaits,
-    /// `record_word_changes`: priors, `bridge_word_runs` and its sort.
-    Record,
     /// The batch capture's word runs merged and their values copied.
     CaptureWords,
-    /// `capture_moment_texels`: one tile-reference search per texel.
+    /// `capture_moment_texels`: one texel per word, the tile references
+    /// walked along each run.
     CaptureTexels,
     /// The captured piece appended to its request.
     Append,
@@ -35,16 +41,17 @@ pub(super) enum EvictionStep {
 
 #[cfg(feature = "dev-tools")]
 impl EvictionStep {
-    const COUNT: usize = 11;
+    const COUNT: usize = 12;
     const ALL: [Self; Self::COUNT] = [
         Self::Lookup,
         Self::ReleaseWords,
-        Self::RowSort,
+        Self::Record,
+        Self::Mirrors,
+        Self::RowCounts,
         Self::RowRefs,
         Self::Nodes,
         Self::SparseRows,
         Self::ComposeWaits,
-        Self::Record,
         Self::CaptureWords,
         Self::CaptureTexels,
         Self::Append,
@@ -54,12 +61,13 @@ impl EvictionStep {
         match self {
             Self::Lookup => "lookup",
             Self::ReleaseWords => "release_words",
-            Self::RowSort => "row_sort",
+            Self::Record => "record",
+            Self::Mirrors => "mirrors",
+            Self::RowCounts => "row_counts",
             Self::RowRefs => "row_refs",
             Self::Nodes => "nodes",
             Self::SparseRows => "sparse_rows",
             Self::ComposeWaits => "compose_waits",
-            Self::Record => "record",
             Self::CaptureWords => "capture_words",
             Self::CaptureTexels => "capture_texels",
             Self::Append => "append",
@@ -121,8 +129,8 @@ pub(super) struct EvictionSplit {
     /// Sparse rows whose last reference left.
     #[cfg(feature = "dev-tools")]
     rows: u64,
-    /// Each evicting cluster's own word runs, summed: `bridge_word_runs` at
-    /// the eviction gap.
+    /// Each evicting cluster's released word runs, summed, joined at the
+    /// eviction gap.
     #[cfg(feature = "dev-tools")]
     runs: u64,
     /// The captured batches' sampled runs once merged across clusters,
@@ -279,7 +287,7 @@ mod tests {
                 "{line}"
             );
         }
-        assert!(line.find(" record=").unwrap() < line.find(" capture_ms=").unwrap());
+        assert!(line.find(" compose_waits=").unwrap() < line.find(" capture_ms=").unwrap());
         split.finish_drain();
         assert_eq!(split.words, 0);
         assert_eq!(split.ns, [0; EvictionStep::COUNT]);

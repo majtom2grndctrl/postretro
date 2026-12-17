@@ -460,15 +460,15 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         dirty_rows: BTreeSet::new(),
         indirect_dirty_rows: BTreeSet::new(),
         indirect_resident_rows: RowBitSet::with_row_capacity(ROW_SPACE),
-        indirect_base_row_refs: BTreeMap::from([(2, 1)]),
-        indirect_delta_row_refs: BTreeMap::from([(2, 1)]),
+        indirect_base_row_refs: RowRefCounts::from_pairs([(2, 1)]),
+        indirect_delta_row_refs: RowRefCounts::from_pairs([(2, 1)]),
         direct_promotion_dirty_rows: BTreeSet::new(),
         direct_animated_dirty_rows: BTreeSet::new(),
         direct_promotion_resident_rows: RowBitSet::with_row_capacity(ROW_SPACE),
         direct_animated_resident_rows: RowBitSet::with_row_capacity(ROW_SPACE),
-        direct_base_row_refs: BTreeMap::new(),
-        direct_promotion_row_refs: BTreeMap::new(),
-        direct_animated_row_refs: BTreeMap::new(),
+        direct_base_row_refs: RowRefCounts::default(),
+        direct_promotion_row_refs: RowRefCounts::default(),
+        direct_animated_row_refs: RowRefCounts::default(),
         direct_required: false,
         direct_compose_required: false,
         animated_direct_compose_required: false,
@@ -504,6 +504,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         install_cpu: InstallCpuCounters::default(),
         meter: ShDrainMeter::default(),
         eviction_split: Default::default(),
+        eviction_scratch: Default::default(),
         pool_bound: Default::default(),
         whole_dense_slots: 0,
         whole_map_refusal_warned: false,
@@ -707,7 +708,7 @@ fn all_family_writes_wait_for_both_next_compose_epochs_before_sampleability() {
     assert_eq!((required_indirect_epoch, required_direct_epoch), (42, 72));
 
     let installed = InstalledCluster {
-        patches: Vec::new(),
+        probes: Default::default(),
         referenced_nodes: Vec::new(),
         sparse_rows: Vec::new(),
         required_indirect_epoch,
@@ -733,28 +734,4 @@ fn promotion_sweep_defers_clusters_installed_after_its_drain_snapshot() {
 
     assert_eq!(this_drain, vec![3]);
     assert_eq!(rows::promotion_sweep_candidates(&pending), vec![3, 4]);
-}
-
-#[test]
-fn dense_eviction_clears_compose_and_sampled_words_before_slot_reuse() {
-    let mut slots = FirstFitRanges::default();
-    let released = slots.allocate(1).unwrap();
-    let stale_word = PROBE_INDIRECTION_VALID_BIT | (released.start << PROBE_INDIRECTION_SLOT_SHIFT);
-    let mut compose_words = vec![0, stale_word];
-    let mut sampled_words = compose_words.clone();
-    assert_eq!(
-        compose_words[1] >> PROBE_INDIRECTION_SLOT_SHIFT,
-        released.start
-    );
-
-    // This is the same ordering used by `ShResidencyState::evict`: clear both
-    // reachable words first, then return the slot for a later ready cluster.
-    rows::invalidate_dense_words(&mut compose_words, &mut sampled_words, 1).unwrap();
-    assert_eq!(compose_words[1], 0);
-    assert_eq!(sampled_words[1], 0);
-    slots.release(released).unwrap();
-
-    assert_eq!(slots.allocate(1).unwrap(), released);
-    assert_eq!(compose_words[1], 0);
-    assert_eq!(sampled_words[1], 0);
 }

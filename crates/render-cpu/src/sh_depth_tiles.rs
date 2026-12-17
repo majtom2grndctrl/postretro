@@ -106,6 +106,18 @@ impl ProbeDepthTileReferences {
             .map_or(mean_sq_distance, tile_reference_bits)
     }
 
+    /// A reader of [`Self::second_channel`] for a writer that asks for
+    /// probes in ascending runs, as an eviction's released words come: a
+    /// probe one past the last steps the entry walk at most once, any other
+    /// probe searches.
+    pub fn cursor(&self) -> SecondChannelCursor<'_> {
+        SecondChannelCursor {
+            entries: &self.entries,
+            at: 0,
+            last: None,
+        }
+    }
+
     /// Point `probe` at `tile`, or clear its reference with `None`. A tile
     /// past the level's texture is refused and changes nothing.
     pub fn set_reference(
@@ -134,6 +146,44 @@ impl ProbeDepthTileReferences {
             (Err(_), None) => {}
         }
         Ok(())
+    }
+}
+
+/// [`ProbeDepthTileReferences::second_channel`] for probes asked in any
+/// order, the same answer for each, costing per run of consecutive probes
+/// rather than per probe.
+pub struct SecondChannelCursor<'a> {
+    entries: &'a [(u32, u16)],
+    /// The first entry at or past `last`.
+    at: usize,
+    last: Option<u32>,
+}
+
+impl SecondChannelCursor<'_> {
+    /// The moment texel's G for valid dense probe `probe` whose id-34
+    /// `E[d²]` bits are `mean_sq_distance`.
+    pub fn second_channel(&mut self, probe: u32, mean_sq_distance: u16) -> u16 {
+        if self.entries.is_empty() {
+            return mean_sq_distance;
+        }
+        self.at = match self.last {
+            // The first entry at or past `probe` is the one at or past
+            // `last`, or the next one when that entry is `last` itself.
+            Some(last) if last.checked_add(1) == Some(probe) => {
+                self.at
+                    + usize::from(
+                        self.entries
+                            .get(self.at)
+                            .is_some_and(|&(entry, _)| entry == last),
+                    )
+            }
+            _ => self.entries.partition_point(|&(entry, _)| entry < probe),
+        };
+        self.last = Some(probe);
+        match self.entries.get(self.at) {
+            Some(&(entry, tile)) if entry == probe => tile_reference_bits(tile),
+            _ => mean_sq_distance,
+        }
     }
 }
 

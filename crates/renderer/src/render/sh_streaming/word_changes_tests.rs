@@ -48,7 +48,7 @@ enum Scenario {
 /// boxes. Every third cluster also names its neighbour's first brick, sharing
 /// that node, its words and its rows; every fifth gives one probe of its own
 /// box to its neighbour, sharing the node but not the word.
-fn cohort_map(clusters: u32) -> SyntheticMap {
+pub(super) fn cohort_map(clusters: u32) -> SyntheticMap {
     let cluster_bricks = match clusters {
         16 => [2, 2, 4],
         64 => [2, 2, 1],
@@ -166,7 +166,7 @@ impl Cohort {
 }
 
 /// Everything compose would have finished by the next drain.
-fn compose(state: &mut ShResidencyState) {
+pub(super) fn compose(state: &mut ShResidencyState) {
     state.indirect_compose_epoch += 1;
     state.direct_compose_epoch += 1;
     state.indirect_dirty_rows.clear();

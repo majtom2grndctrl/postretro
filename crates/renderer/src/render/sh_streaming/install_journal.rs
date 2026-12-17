@@ -155,9 +155,7 @@ impl ShResidencyState {
         effects: ComposeEffects,
     ) -> Result<(), ShResidencyDrainError> {
         for (table, row, count) in effects.row_refs {
-            let refs = self.row_ref_table_mut(table);
-            let joins = !refs.contains_key(&row);
-            increment_row_ref(refs, row, count)?;
+            let joins = self.row_ref_table_mut(table).add(row, count)?;
             if joins {
                 self.compose_membership_touched.push(row);
             }

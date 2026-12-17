@@ -63,6 +63,42 @@ impl StorageRefs {
         Ok(*count == 0)
     }
 
+    /// Release one reference on each of the `len` words from `start`, and
+    /// append to `released` the half-open runs of those whose last reference
+    /// left, ascending. A word another cluster still holds splits a run.
+    pub(super) fn release_word_run(
+        &mut self,
+        start: u32,
+        len: u32,
+        released: &mut Vec<(u32, u32)>,
+    ) -> Result<(), ShResidencyDrainError> {
+        let end = start
+            .checked_add(len)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let counts = self
+            .words
+            .get_mut(start as usize..end as usize)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let mut open: Option<u32> = None;
+        for (dense, count) in (start..).zip(counts) {
+            *count = count
+                .checked_sub(1)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            match (*count == 0, open) {
+                (true, None) => open = Some(dense),
+                (false, Some(from)) => {
+                    released.push((from, dense));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(from) = open {
+            released.push((from, end));
+        }
+        Ok(())
+    }
+
     /// Returns whether this is the row's first reference.
     pub(super) fn add_sparse_row(
         &mut self,
@@ -112,17 +148,18 @@ fn add_ref(count: &mut u32) -> Result<bool, ShResidencyDrainError> {
     Ok(first)
 }
 
-fn release_keyed_ref<K: Ord>(
+/// One search: the entry found is the one removed.
+fn release_keyed_ref<K: Ord + Clone>(
     refs: &mut BTreeMap<K, u32>,
     key: &K,
 ) -> Result<bool, ShResidencyDrainError> {
-    let count = refs
-        .get_mut(key)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    *count -= 1;
-    let last = *count == 0;
+    let std::collections::btree_map::Entry::Occupied(mut entry) = refs.entry(key.clone()) else {
+        return Err(ShResidencyDrainError::SlotOverflow);
+    };
+    *entry.get_mut() -= 1;
+    let last = *entry.get() == 0;
     if last {
-        refs.remove(key);
+        entry.remove();
     }
     Ok(last)
 }
@@ -150,6 +187,33 @@ mod tests {
         );
         assert_eq!(
             refs.release_sparse_row(&(27, 0)),
+            Err(ShResidencyDrainError::SlotOverflow)
+        );
+    }
+
+    // A run releases each word once; a word still held splits the released
+    // runs, and an underflow anywhere in the run is refused.
+    #[test]
+    fn a_word_run_releases_the_runs_whose_last_reference_left() {
+        let mut refs = StorageRefs::with_probe_count(8);
+        for dense in 1..7 {
+            refs.add_word(dense).unwrap();
+        }
+        refs.add_word(3).unwrap();
+        let mut released = Vec::new();
+        refs.release_word_run(1, 6, &mut released).unwrap();
+        assert_eq!(released, [(1, 3), (4, 7)]);
+        assert_eq!(refs.word_refs(3), 1);
+        released.clear();
+        refs.release_word_run(3, 1, &mut released).unwrap();
+        assert_eq!(released, [(3, 4)]);
+        assert!(refs.is_empty());
+        assert_eq!(
+            refs.release_word_run(2, 1, &mut released),
+            Err(ShResidencyDrainError::SlotOverflow)
+        );
+        assert_eq!(
+            refs.release_word_run(7, 2, &mut released),
             Err(ShResidencyDrainError::SlotOverflow)
         );
     }

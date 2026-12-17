@@ -218,11 +218,7 @@ impl Rig {
     }
 
     fn dense_of(&self, cluster: u32) -> Vec<u32> {
-        self.f.state.installed[&cluster]
-            .patches
-            .iter()
-            .map(|patch| patch.dense)
-            .collect()
+        self.f.state.installed[&cluster].probes.dense().collect()
     }
 
     fn log(&self) -> Vec<SliceLog> {
@@ -612,10 +608,8 @@ fn no_sampleable_word_names_reused_storage_between_request_and_landing() {
                 .installed
                 .values()
                 .filter(|installed| installed.landed)
-                .flat_map(|installed| &installed.patches)
-                .map(|patch| {
-                    decode_probe_indirection_word(state.compose_words[patch.dense as usize])
-                })
+                .flat_map(|installed| installed.probes.dense())
+                .map(|dense| decode_probe_indirection_word(state.compose_words[dense as usize]))
                 .filter(|word| word.valid)
                 .map(|word| word.slot)
                 .collect();

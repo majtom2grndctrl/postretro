@@ -151,6 +151,39 @@ impl FirstFitRanges {
     }
 }
 
+/// Release every range of `ranges` (any order, disjoint), touching ones
+/// joined first, and leave the joined ranges in `ranges`, ascending. Every
+/// release joins its free neighbours, so the free list ends exactly as
+/// releasing each range alone leaves it, in fewer map operations: ranges a
+/// cluster took together lie together.
+pub(super) fn release_ranges(
+    pool: &mut FirstFitRanges,
+    ranges: &mut Vec<PoolRange>,
+) -> Result<(), ShResidencyDrainError> {
+    ranges.retain(|range| range.len != 0);
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut joined = 0usize;
+    for at in 0..ranges.len() {
+        let range = ranges[at];
+        if let Some(last) = joined.checked_sub(1).map(|last| &mut ranges[last])
+            && last.start.checked_add(last.len) == Some(range.start)
+        {
+            last.len = last
+                .len
+                .checked_add(range.len)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            continue;
+        }
+        ranges[joined] = range;
+        joined += 1;
+    }
+    ranges.truncate(joined);
+    for &range in ranges.iter() {
+        pool.release(range)?;
+    }
+    Ok(())
+}
+
 /// Entry pair zero: the missing-row sentinel every sparse pool holds.
 pub(super) const SENTINEL_ENTRIES: u32 = 1;
 /// The dummy f16 word every sparse tile pool holds, so live rows start even.
@@ -301,6 +334,34 @@ impl SparsePool {
         self.entries.undo_allocation(undo.entries);
     }
 
+    /// Evict every live row of `rows`, clearing each pair, and release their
+    /// entry and tile ranges together (`release_ranges`). Returns whether
+    /// any was live. `scratch` is reused storage.
+    pub(super) fn evict_rows(
+        &mut self,
+        rows: impl IntoIterator<Item = u32>,
+        scratch: &mut SparseEvictScratch,
+    ) -> Result<bool, ShResidencyDrainError> {
+        scratch.entries.clear();
+        scratch.tiles.clear();
+        for row in rows {
+            let Some(ranges) = self.live.remove(&row) else {
+                continue;
+            };
+            if let Some(pair) = self.row_pairs.get_mut(row as usize) {
+                *pair = [0, 0];
+            }
+            scratch.entries.push(ranges.entries);
+            scratch.tiles.push(ranges.tiles);
+        }
+        let any = !scratch.entries.is_empty();
+        release_ranges(&mut self.entries, &mut scratch.entries)?;
+        release_ranges(&mut self.tiles, &mut scratch.tiles)?;
+        Ok(any)
+    }
+
+    /// One row at a time: the per-word eviction reference and the tests.
+    #[cfg(test)]
     pub(super) fn evict(
         &mut self,
         row: u32,
@@ -315,6 +376,13 @@ impl SparsePool {
         self.tiles.release(ranges.tiles)?;
         Ok(Some((ranges.entries, ranges.tiles)))
     }
+}
+
+/// Range lists `SparsePool::evict_rows` reuses.
+#[derive(Debug, Default)]
+pub(super) struct SparseEvictScratch {
+    entries: Vec<PoolRange>,
+    tiles: Vec<PoolRange>,
 }
 
 /// The GPU carrier packs two f16 halves per u32. Rows may contain an odd
@@ -396,6 +464,54 @@ mod tests {
         assert!(!sparse.has_released());
         sparse.evict(0).unwrap();
         assert!(sparse.has_released());
+    }
+
+    // Releasing a cluster's ranges together leaves the free list, the live
+    // count and the released flag as releasing them one by one does, in any
+    // order, touching ranges and empty ones included.
+    #[test]
+    fn releasing_ranges_together_matches_releasing_each() {
+        let mut one_by_one = FirstFitRanges::default();
+        let ranges: Vec<PoolRange> = [4, 2, 0, 3, 5, 1, 2]
+            .into_iter()
+            .map(|len| one_by_one.allocate(len).unwrap())
+            .collect();
+        let freed = [ranges[5], ranges[1], ranges[2], ranges[0], ranges[3]];
+        let mut together = one_by_one.clone();
+        for range in freed {
+            one_by_one.release(range).unwrap();
+        }
+        let mut list = freed.to_vec();
+        release_ranges(&mut together, &mut list).unwrap();
+        assert_eq!(together, one_by_one);
+        assert_eq!(
+            list,
+            [
+                PoolRange { start: 0, len: 9 },
+                PoolRange { start: 14, len: 1 }
+            ]
+        );
+
+        let mut untouched = FirstFitRanges::default();
+        untouched.allocate(3).unwrap();
+        release_ranges(&mut untouched, &mut vec![PoolRange { start: 0, len: 0 }]).unwrap();
+        assert!(!untouched.has_released());
+    }
+
+    #[test]
+    fn evicting_rows_together_matches_evicting_each() {
+        let mut each = SparsePool::new(6);
+        for row in 0..6 {
+            each.install(row, row % 3, 2 * row + 1).unwrap();
+        }
+        let mut together = each.clone();
+        for row in [4, 1, 2, 5] {
+            each.evict(row).unwrap();
+        }
+        let mut scratch = SparseEvictScratch::default();
+        assert!(together.evict_rows([4, 1, 2, 5, 5], &mut scratch).unwrap());
+        assert_eq!(together, each);
+        assert!(!together.evict_rows([1], &mut scratch).unwrap());
     }
 
     #[test]

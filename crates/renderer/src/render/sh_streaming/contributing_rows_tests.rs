@@ -273,7 +273,7 @@ fn membership_follows_installed_entry_counts() {
         &state.direct_promotion_row_refs,
         &state.direct_animated_row_refs,
     ] {
-        assert_eq!(refs.keys().copied().collect::<Vec<_>>(), ALL_ROWS);
+        assert_eq!(refs.keys().collect::<Vec<_>>(), ALL_ROWS);
     }
 }
 

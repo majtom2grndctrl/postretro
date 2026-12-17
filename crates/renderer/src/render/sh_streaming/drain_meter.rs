@@ -14,10 +14,11 @@ pub enum ShDrainPhase {
     /// Publishing installs whose compose ran: their words and moment texels,
     /// packed into the drain's first batch when no eviction shares it.
     Promotion,
-    /// An eviction's release of words, rows, nodes and references.
+    /// An eviction's release of words, rows, nodes and references, its
+    /// row-pair clears named included.
     EvictionBookkeeping,
-    /// An eviction's packing into its batch: cleared row pairs, zeroed words
-    /// and moment texels, released mover-channel cells. A batch's words and
+    /// An eviction's packing into its batch: zeroed words and moment
+    /// texels recorded and captured, released mover-channel cells. A batch's words and
     /// texels pack once, promoted ones included when an eviction shares it.
     EvictionPacking,
     /// An install's placement: row headers read, addresses, references,
@@ -267,8 +268,8 @@ impl ShDrainMeter {
         self.counters.evicted_clusters += 1;
     }
 
-    pub(in crate::render) fn count_released_word(&mut self) {
-        self.counters.released_words += 1;
+    pub(in crate::render) fn count_released_words(&mut self, words: u64) {
+        self.counters.released_words += words;
     }
 
     pub(in crate::render) fn count_released_row(&mut self) {

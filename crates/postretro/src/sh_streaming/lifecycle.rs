@@ -217,7 +217,10 @@ impl ShResidencyController {
         if outcome
             .evicted
             .iter()
-            .any(|cluster_id| !self.may_evict_this_drain(*cluster_id))
+            .chain(&outcome.evicting)
+            .any(|&cluster_id| {
+                !self.may_evict_this_drain(cluster_id) && !self.states[cluster_id as usize].evicting
+            })
         {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
                 "renderer released a cluster that this drain did not request for eviction".into(),
@@ -236,6 +239,7 @@ impl ShResidencyController {
                 outcome
                     .deferred
                     .iter()
+                    .chain(&outcome.waiting)
                     .map(|prepared| prepared.chunk.cluster_id),
             )
             .collect();
@@ -253,7 +257,7 @@ impl ShResidencyController {
                 "renderer placed a cluster that is no longer targeted".into(),
             ));
         }
-        for prepared in &outcome.deferred {
+        for prepared in outcome.deferred.iter().chain(&outcome.waiting) {
             let cluster_id = prepared.chunk.cluster_id;
             let byte_charge = u64::try_from(prepared.chunk.bytes.len()).map_err(|_| {
                 ShResidencyControllerError::AccountingOverflow("deferred chunk byte length")
@@ -277,14 +281,17 @@ impl ShResidencyController {
         for &cluster_id in &outcome.evicted {
             self.states[cluster_id as usize].state = ClusterResidencyState::Absent;
             self.states[cluster_id as usize].evicted = true;
+            self.states[cluster_id as usize].evicting = false;
             Self::increment_counter(&mut self.counters.evictions, "stream evictions")
                 .expect("preflight validated eviction counter");
             if self.in_drain_victims.contains(&cluster_id) {
                 self.yield_capacity_victim(cluster_id);
             }
         }
+        self.apply_evicting(&outcome.evicting);
         // A departure the renderer did not release stays resident and is
-        // requested again next drain: carried over.
+        // requested again next drain, or, stopped part-way, finishes
+        // leaving: carried over.
         let carried = self
             .in_drain_evictions
             .iter()
@@ -349,8 +356,13 @@ impl ShResidencyController {
                     byte_charge,
                 },
             );
-            self.states[cluster_id as usize].state = ClusterResidencyState::Ready;
+            let state = &mut self.states[cluster_id as usize];
+            state.state = ClusterResidencyState::Ready;
+            // Parked behind a retirement: charged as today's deferral is.
+            state.waiting = false;
+            state.waiting_mandatory = false;
         }
+        self.apply_waiting(outcome.waiting);
         self.refresh_stream_facts(carried);
         Ok(())
     }
@@ -379,10 +391,14 @@ impl ShResidencyController {
         let mut counters = self.counters;
 
         for &cluster_id in &outcome.evicted {
-            if self.topology.hints.pinned.contains(&cluster_id)
-                || self.states[cluster_id as usize]
-                    .class
-                    .is_some_and(TargetClass::is_mandatory)
+            // One whose eviction began earlier finishes leaving whatever its
+            // targets do meanwhile.
+            let finishing = self.states[cluster_id as usize].evicting;
+            if !finishing
+                && (self.topology.hints.pinned.contains(&cluster_id)
+                    || self.states[cluster_id as usize]
+                        .class
+                        .is_some_and(TargetClass::is_mandatory))
             {
                 return Err(ShResidencyControllerError::InvalidDrainOutcome(
                     "renderer attempted to evict a protected SH target".into(),
@@ -416,7 +432,14 @@ impl ShResidencyController {
                         "stream permits",
                     ))?;
         }
-        for prepared in &outcome.deferred {
+        for &cluster_id in &outcome.evicting {
+            if self.states[cluster_id as usize].state != ClusterResidencyState::Sampleable {
+                return Err(ShResidencyControllerError::InvalidDrainOutcome(
+                    "renderer is evicting a controller-nonresident cluster".into(),
+                ));
+            }
+        }
+        for prepared in outcome.deferred.iter().chain(&outcome.waiting) {
             let cluster_id = prepared.chunk.cluster_id;
             self.preflight_drained_ready_state(cluster_id)?;
             let byte_charge = u64::try_from(prepared.chunk.bytes.len()).map_err(|_| {

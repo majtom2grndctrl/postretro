@@ -1,6 +1,8 @@
 //! Target-generation transitions and the atomic drain boundary.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
+use super::drain_limits::{DrainBudget, LimitedStep};
+use super::pool_admission::{Admit, Departures};
 use super::requests::WordRequest;
 use super::*;
 use crate::render::GpuDevice;
@@ -31,27 +33,20 @@ impl ShResidencyState {
         // What the stream thread built since the last drain lands first, in
         // request order: a Settling drain draws no world, so it lands all.
         self.land_stream(queue, batch.settling)?;
-        // Promotion and eviction make one request, sent before any install
-        // can reuse a released range, so its zeroing lands first.
-        let mut request = WordRequest::default();
-        let mut outcome = ShDrainOutcome::default();
-        let released = self
-            .promote_and_evict(&mut request, references, batch.evictions, &mut outcome)
-            .and_then(|()| self.flush_mover_releases(&mut request, &mut sh.mover_channel));
-        let sent = self.send_words(device, queue, &sh.mover_channel, references, request);
-        released?;
-        sent?;
-        // After promotion and eviction, so each queued texel carries the word
-        // this drain leaves it with; G is the table's either way.
-        self.flush_depth_tile_texels(Some(queue), references)?;
-        let mut gpu = InstallGpu {
-            device,
-            queue,
-            sh,
-            selection_weights,
+        // Promotion, eviction and placement share one budget; a Settling
+        // drain and capture's synchronous path have none.
+        self.budget = if batch.settling || self.limits_off {
+            DrainBudget::unlimited()
+        } else {
+            DrainBudget::play(&self.limits)
         };
-        let admission = PoolAdmission::new(batch.mandatory, batch.victims);
-        self.install_ready(Some(&mut gpu), batch.ready, admission, &mut outcome)?;
+        let drained = self.drain_limited(device, queue, sh, selection_weights, batch);
+        #[cfg(test)]
+        {
+            self.last_drain_work = self.budget.work;
+        }
+        self.budget = DrainBudget::unlimited();
+        let mut outcome = drained?;
         self.meter.enter(ShDrainPhase::Other);
         // After eviction, growth and every install: a growth's retiring
         // generation is still held here, so the footprint peak keeps it.
@@ -63,11 +58,72 @@ impl ShResidencyState {
         // Every install whose batch landed this drain, placed in it or
         // earlier: its permit and ready charge go back now.
         outcome.installed = self.take_landed_installs();
+        // A cluster the limit stopped part-way leaves in a later drain.
+        outcome.evicting = self.open_eviction_cluster().into_iter().collect();
         self.meter.count_drain_end(self.stream_has_out());
         self.eviction_split.finish_drain();
         Ok(outcome)
     }
 
+    /// The drain's limited work, in order: promotion and the eviction a
+    /// limit left open (one request, sent before any install can reuse a
+    /// released range, so its zeroing lands first); then each ready install,
+    /// making its room from carried departures and victims (each victim round
+    /// its own request); then the departures the limit leaves room for, in
+    /// the controller's order (the drain's last request).
+    fn drain_limited(
+        &mut self,
+        device: &GpuDevice,
+        queue: &crate::render::uploads::UploadQueue,
+        sh: &mut crate::render::sh_volume::ShVolumeResources,
+        selection_weights: &wgpu::Buffer,
+        batch: ShDrainBatch,
+    ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
+        let mut outcome = ShDrainOutcome::default();
+        let mut request = WordRequest::default();
+        let references = sh.depth_tiles.references();
+        let released = self
+            .promote_and_evict(&mut request, references, Vec::new(), &mut outcome)
+            .and_then(|()| self.flush_mover_releases(&mut request, &mut sh.mover_channel));
+        let sent = self.send_words(device, queue, &sh.mover_channel, references, request);
+        released?;
+        sent?;
+        // After promotion and eviction, so each queued texel carries the word
+        // this drain leaves it with; G is the table's either way.
+        self.flush_depth_tile_texels(Some(queue), references)?;
+        let mut departures = Departures::new(batch.evictions);
+        let admission = PoolAdmission::new(batch.mandatory, batch.victims);
+        {
+            let mut gpu = InstallGpu {
+                device,
+                queue,
+                sh,
+                selection_weights,
+            };
+            self.install_ready(
+                Some(&mut gpu),
+                batch.ready,
+                admission,
+                &mut departures,
+                &mut outcome,
+            )?;
+        }
+        let references = sh.depth_tiles.references();
+        let mut request = WordRequest::default();
+        let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
+        let left = self
+            .evict_departures(&mut request, references, &mut departures, &mut outcome)
+            .and_then(|()| self.stage_word_changes(&mut request, references))
+            .and_then(|()| self.flush_mover_releases(&mut request, &mut sh.mover_channel));
+        self.meter.enter(resume);
+        let sent = self.send_words(device, queue, &sh.mover_channel, references, request);
+        left?;
+        sent?;
+        Ok(outcome)
+    }
+
+    /// Promotion, then the eviction a limit left open, then `evictions` in
+    /// their order as far as the budget allows, all captured into `request`.
     pub(super) fn promote_and_evict(
         &mut self,
         request: &mut WordRequest,
@@ -78,25 +134,8 @@ impl ShResidencyState {
         let resume = self.meter.enter(ShDrainPhase::Promotion);
         let released = self.promote_completed(request, references).and_then(|()| {
             self.meter.enter(ShDrainPhase::EvictionBookkeeping);
-            // Clusters are independent, so requests release in any order.
-            // Sorting keeps the confirmed list ascending. A cluster re-targeted
-            // since the request stays; the app learns that from its absence.
-            let requested: BTreeSet<u32> = evictions.into_iter().collect();
-            for cluster_id in requested {
-                // A placed install whose batch is out lands first, then
-                // leaves as any resident does: not confirmed here.
-                if self.targets.contains(&cluster_id)
-                    || !self
-                        .installed
-                        .get(&cluster_id)
-                        .is_some_and(|installed| installed.landed)
-                {
-                    continue;
-                }
-                self.evict(request, references, cluster_id)?;
-                outcome.evicted.push(cluster_id);
-            }
-            Ok(())
+            let mut departures = Departures::new(evictions);
+            self.evict_departures(request, references, &mut departures, outcome)
         });
         // Every word promotion and the departures changed, captured once.
         let staged = self.stage_word_changes(request, references);
@@ -104,18 +143,61 @@ impl ShResidencyState {
         released.and(staged)
     }
 
-    /// Place every admissible ready cluster and send its request, timing the
-    /// whole per-drain pass into the renderer counters. A placed cluster's
-    /// payload moves to the stream thread; it is installed in the drain its
-    /// batch lands (`outcome.installed`). A drain with no ready clusters
+    /// The open eviction first, then each departure in order, while the
+    /// eviction limit allows. Each is confirmed in `outcome.evicted` in the
+    /// drain it finishes; a departure re-targeted before its turn stays.
+    pub(super) fn evict_departures(
+        &mut self,
+        request: &mut WordRequest,
+        references: &ProbeDepthTileReferences,
+        departures: &mut Departures,
+        outcome: &mut ShDrainOutcome,
+    ) -> Result<(), ShResidencyDrainError> {
+        loop {
+            if self.open_eviction.is_some() {
+                match self.continue_eviction(request, references)? {
+                    Some((cluster_id, _)) => {
+                        outcome.evicted.push(cluster_id);
+                        continue;
+                    }
+                    None => return Ok(()),
+                }
+            }
+            if !self.budget.may_continue(LimitedStep::Eviction) {
+                return Ok(());
+            }
+            let Some(cluster_id) = departures.next(self) else {
+                return Ok(());
+            };
+            self.start_eviction(cluster_id)?;
+        }
+    }
+
+    /// Place every admissible ready cluster, as far as the drain's limits
+    /// allow, and send each completed placement's request, timing the whole
+    /// per-drain pass into the renderer counters. A placed cluster's payload
+    /// moves to the stream thread; it is installed in the drain its batch
+    /// lands (`outcome.installed`). While one placement is open, its room
+    /// made or being made, it goes first and every other install waits with
+    /// the controller (`outcome.waiting`). A drain with no ready clusters
     /// records nothing, so the last-drain figure always describes real work.
     pub(super) fn install_ready(
         &mut self,
         mut gpu: Option<&mut InstallGpu<'_>>,
-        ready: Vec<PreparedShCluster>,
+        mut ready: Vec<PreparedShCluster>,
         mut admission: PoolAdmission,
+        departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
+        self.release_unheld_placement(&ready, &admission);
+        if let Some(open) = self.open_placement_cluster()
+            && let Some(at) = ready
+                .iter()
+                .position(|prepared| prepared.chunk.cluster_id == open)
+        {
+            let first = ready.remove(at);
+            ready.insert(0, first);
+        }
         if ready.is_empty() {
             return Ok(());
         }
@@ -129,22 +211,44 @@ impl ShResidencyState {
                     || prepared.content_tag != self.content_tag
                     || !self.targets.contains(&cluster_id)
                     || self.installed.contains_key(&cluster_id)
+                    || self.open_eviction_cluster() == Some(cluster_id)
                 {
+                    if self.open_placement_cluster() == Some(cluster_id)
+                        && let Some(open) = self.open_placement.take()
+                    {
+                        self.abandon_placement(open);
+                    }
                     outcome.dropped.push(cluster_id);
                     self.meter.enter(ShDrainPhase::Release);
                     drop(prepared);
                     continue;
                 }
-                match self.install_admitted(gpu.as_deref_mut(), &prepared, &mut admission, outcome)
+                if self
+                    .open_placement_cluster()
+                    .is_some_and(|open| open != cluster_id)
                 {
-                    Ok(placement) => {
+                    outcome.waiting.push(prepared);
+                    continue;
+                }
+                match self.install_admitted(
+                    gpu.as_deref_mut(),
+                    &prepared,
+                    &mut admission,
+                    departures,
+                    outcome,
+                ) {
+                    Ok(Admit::Placed(placement)) => {
                         outcome.placed.push(cluster_id);
                         self.meter
                             .count_placement(prepared.chunk.bytes.len() as u64);
                         // Victims for a later install may leave before the
                         // drain ends; the peak is after each one is placed.
                         self.observe_pool_high_water();
-                        self.send_install(gpu.as_deref_mut(), placement, prepared.chunk)?;
+                        self.send_install(gpu.as_deref_mut(), *placement, prepared.chunk)?;
+                        continue;
+                    }
+                    Ok(Admit::Waiting) => {
+                        outcome.waiting.push(prepared);
                         continue;
                     }
                     // A growth transaction may be blocked behind its one
@@ -179,6 +283,28 @@ impl ShResidencyState {
         result
     }
 
+    /// The open placement ends here, undone whole, when its cluster rides
+    /// no hand-off this drain (it left the targets or the controller dropped
+    /// it), or when it was making room as mandatory work and is mandatory no
+    /// more: the room it made returns to the pool.
+    fn release_unheld_placement(&mut self, ready: &[PreparedShCluster], admission: &PoolAdmission) {
+        let Some(open) = self.open_placement.as_ref() else {
+            return;
+        };
+        let cluster_id = open.cluster_id;
+        let rides = ready
+            .iter()
+            .any(|prepared| prepared.chunk.cluster_id == cluster_id);
+        let demoted = open.walked_mandatory
+            && open.phase == super::placement::PlacePhase::Fit
+            && !admission.is_mandatory(cluster_id);
+        if (!rides || demoted)
+            && let Some(open) = self.open_placement.take()
+        {
+            self.abandon_placement(open);
+        }
+    }
+
     fn pool_growth_events(&self) -> u64 {
         self.gpu.as_ref().map_or(0, |gpu| gpu.growth.events)
     }
@@ -203,8 +329,13 @@ impl ShResidencyState {
         let (new_generation, next_targets) = self.plan_target_transition(batch)?;
         if new_generation {
             // Nothing of the old session lands in the new one, and this
-            // drain waits on none of it.
+            // drain waits on none of it. Its open eviction, placement and
+            // promotion end with it: the clear below resets every mirror
+            // they touched.
             self.reset_stream();
+            self.open_eviction = None;
+            self.open_placement = None;
+            self.promotion_cursor = None;
             self.clear_session(device, queue, references)?;
             if self.gpu.is_some() {
                 mover_channel.clear_pools(queue);
@@ -340,6 +471,9 @@ impl ShResidencyState {
     pub(super) fn clear_session_mirrors(&mut self) {
         #[cfg(feature = "dev-tools")]
         self.probe_readback.invalidate();
+        self.open_eviction = None;
+        self.open_placement = None;
+        self.promotion_cursor = None;
         self.targets.clear();
         self.node_slots.clear();
         self.storage_refs.clear();

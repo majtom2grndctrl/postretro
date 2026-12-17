@@ -228,8 +228,8 @@ impl ShResidencyController {
         self.prior_visible_misses.retain(|id| drawn.contains(id));
         let mut not_sampleable = 0u32;
         for &cluster_id in drawn {
-            let missing =
-                self.states[cluster_id as usize].state != ClusterResidencyState::Sampleable;
+            let state = &self.states[cluster_id as usize];
+            let missing = state.state != ClusterResidencyState::Sampleable || state.evicting;
             not_sampleable += u32::from(missing);
             #[cfg(test)]
             if missing {
@@ -255,7 +255,9 @@ impl ShResidencyController {
     /// the reach, because only the reach reads there.
     fn miss_cause(&self, cluster_id: u32) -> MissCause {
         let state = &self.states[cluster_id as usize];
-        if Self::waits_on_stream(state) {
+        // Waiting on the stream or on the renderer's limits, its eviction
+        // stopped part-way included: the wait's bucket.
+        if Self::waits_on_stream(state) || state.evicting {
             return MissCause::WaitingOnStream;
         }
         match state.state {
@@ -435,7 +437,10 @@ impl ShResidencyController {
                 .expect("id came from ready map");
             self.release_ready_charge(ready.byte_charge)?;
             self.release_permit()?;
-            self.states[cluster_id as usize].state = ClusterResidencyState::Absent;
+            let state = &mut self.states[cluster_id as usize];
+            state.state = ClusterResidencyState::Absent;
+            state.waiting = false;
+            state.waiting_mandatory = false;
         }
         Ok(())
     }

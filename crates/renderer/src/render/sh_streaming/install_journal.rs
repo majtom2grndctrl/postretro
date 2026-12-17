@@ -16,7 +16,12 @@ use super::*;
 
 #[derive(Debug)]
 enum Undo {
-    DenseAllocation(AllocationUndo),
+    /// An allocation, its range, and its allocator's release epoch then.
+    DenseAllocation {
+        undo: AllocationUndo,
+        range: PoolRange,
+        epoch: u64,
+    },
     NodeSlot(StoredNode),
     NodeRef(StoredNode),
     WordRef(u32),
@@ -28,6 +33,8 @@ enum Undo {
     SparseRow {
         section_id: u32,
         undo: SparseInstallUndo,
+        ranges: (PoolRange, PoolRange),
+        epochs: (u64, u64),
     },
 }
 
@@ -65,8 +72,11 @@ impl ShResidencyState {
     ) -> Result<bool, ShResidencyDrainError> {
         let first_writer = !self.node_slots.contains_key(&node);
         if first_writer {
+            let epoch = self.dense_slots.epoch();
             let (range, undo) = self.dense_slots.allocate_undoable(tile_count)?;
-            journal.undo.push(Undo::DenseAllocation(undo));
+            journal
+                .undo
+                .push(Undo::DenseAllocation { undo, range, epoch });
             self.node_slots.insert(node, range);
             journal.undo.push(Undo::NodeSlot(node));
         }
@@ -184,16 +194,34 @@ impl ShResidencyState {
                 reason: "sparse source disappeared during install",
             },
         )?;
+        let epochs = (pool.entries.epoch(), pool.tiles.epoch());
         let (entry_range, tile_range, undo) = pool.install_undoable(row, entries, tile_f16)?;
-        journal.undo.push(Undo::SparseRow { section_id, undo });
+        journal.undo.push(Undo::SparseRow {
+            section_id,
+            undo,
+            ranges: (entry_range, tile_range),
+            epochs,
+        });
         Ok((entry_range, tile_range))
     }
 
     /// Restore every mirror the journal touched to its pre-install value.
+    /// A placement open across drains may meet evictions between its
+    /// allocations and this: an allocation whose allocator has released a
+    /// range since cannot be undone exactly, so its range goes back as a
+    /// return instead, counting no release (`FirstFitRanges::return_range`).
     pub(super) fn roll_back(&mut self, journal: InstallJournal) {
         for undo in journal.undo.into_iter().rev() {
             match undo {
-                Undo::DenseAllocation(undo) => self.dense_slots.undo_allocation(undo),
+                Undo::DenseAllocation { undo, range, epoch } => {
+                    if self.dense_slots.epoch() == epoch {
+                        self.dense_slots.undo_allocation(undo);
+                    } else {
+                        self.dense_slots
+                            .return_range(range)
+                            .expect("an install journal returns only ranges it took");
+                    }
+                }
                 Undo::NodeSlot(node) => {
                     self.node_slots.remove(&node);
                 }
@@ -215,11 +243,16 @@ impl ShResidencyState {
                 Undo::ComposeWord { dense, previous } => {
                     self.compose_words[dense as usize] = previous;
                 }
-                Undo::SparseRow { section_id, undo } => self
+                Undo::SparseRow {
+                    section_id,
+                    undo,
+                    ranges,
+                    epochs,
+                } => self
                     .sparse_pools
                     .get_mut(&section_id)
                     .expect("an install journal only names pools it allocated from")
-                    .undo_install(undo),
+                    .undo_install_since(undo, ranges, epochs),
             }
         }
     }

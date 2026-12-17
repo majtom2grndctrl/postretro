@@ -799,8 +799,13 @@ fn sh_growth_contract_and_metadata_errors_remain_fatal() {
     let prepared = f.prepared(0);
     let mut outcome = postretro_level_loader::ShDrainOutcome::default();
     assert!(matches!(
-        f.state
-            .install_ready(None, vec![prepared], PoolAdmission::default(), &mut outcome),
+        f.state.install_ready(
+            None,
+            vec![prepared],
+            PoolAdmission::default(),
+            &mut crate::render::sh_streaming::pool_admission::Departures::default(),
+            &mut outcome
+        ),
         Err(ShResidencyDrainError::GpuCapacity {
             reason: "streamed install requires device handles while GPU pools exist",
         })

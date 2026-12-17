@@ -180,9 +180,21 @@ pub struct ShDrainOutcome {
     /// yields until the horizon changes. Unlike `refused`, this is no failure.
     pub pool_refused: Vec<u32>,
     pub deferred: Vec<PreparedShCluster>,
+    /// Ready clusters the drain's limits left unplaced: the one placement
+    /// open across drains, its room still being made, or an install waiting
+    /// on it. Each returns with its payload, keeps its permit, and rides
+    /// every later hand-off ahead of admitted work, uncharged, until it is
+    /// placed, dropped or refused. Disjoint from the other lists.
+    pub waiting: Vec<PreparedShCluster>,
     /// Clusters actually released by the renderer, not merely requested for
-    /// eviction. Capacity victims are listed here too.
+    /// eviction. Capacity victims are listed here too. A cluster named in an
+    /// earlier drain's `evicting` is confirmed here in the drain it finishes,
+    /// whether or not this drain requested it.
     pub evicted: Vec<u32>,
+    /// A cluster whose eviction the drain's limit stopped part-way: it has
+    /// stopped being sampleable, finishes leaving in a later drain whatever
+    /// its targets do, and is confirmed in that drain's `evicted`.
+    pub evicting: Vec<u32>,
     /// Every family's capacity is the whole map and nothing has ever left any
     /// pool, so first-fit has left no hole and nothing need leave now. A fact
     /// of this drain, not a latch: a level reaching the cap any other way

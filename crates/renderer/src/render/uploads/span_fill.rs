@@ -242,18 +242,22 @@ impl FillSpans {
 
 /// What one fill of `entries` list entries over `words` words counts against
 /// the landing bound, in copy commands: the GPU time it takes, in copies of
-/// the time a copy takes. Fitted, rounded up, to `sh_eviction_clear_cost`
-/// on the Mac (Metal, wall time, 4.0–4.4 µs a copy): about 26 ns an entry
-/// and 3.4 ns a word for short spans (31,000 spans of one word: 0.80 ms;
-/// of 4–31 words: 2.64 ms, where 31,000 copies took 126–134 ms), and about
-/// 17 µs a fill beside others in its pass. So a fill is 16 copies (its
-/// list's copy and its dispatch), plus one per 128 entries and one per 1,024
-/// words. Long runs cost less a word than that (1.4 ns), so the charge errs
-/// high there. Provisional until the GTX 1660's reading of the same test.
+/// the time a staged copy takes. Fitted to the GTX 1660 Super's timestamps
+/// (`sh_eviction_clear_cost`, Vulkan): 31,000 spans of 4–31 words (about
+/// 542,000 words) took 0.207 ms of GPU as fills, against 0.74 µs a staged
+/// zero copy, so they cost about 280 copies. Under about 16 spans a fill is
+/// slower than copying them, so a fill's base is 16 copies (its list's copy
+/// and its dispatch). The rest, about 264 copies over 31,000 entries, is
+/// one copy per 117 entries; the charge takes one per 128 entries and, to
+/// err high on longer spans, one per 8,192 words: 16 + 243 + 67 = 326
+/// copies for that cohort, about 16% over its reading. On the Mac (wall
+/// time, no timestamps) the same fills cost 2.6–2.8 ms against 4.0–4.4 µs a
+/// copy, about 660 copies: Metal's fill is dearer against its copies, and
+/// the landing bound is held to the 1660's GPU share. Provisional.
 pub(crate) fn fill_charge(entries: u32, words: u64) -> u32 {
     const BASE: u64 = 16;
     const ENTRIES_PER_COPY: u64 = 128;
-    const WORDS_PER_COPY: u64 = 1024;
+    const WORDS_PER_COPY: u64 = 8192;
     let charge =
         BASE + u64::from(entries).div_ceil(ENTRIES_PER_COPY) + words.div_ceil(WORDS_PER_COPY);
     u32::try_from(charge).unwrap_or(u32::MAX)

@@ -40,6 +40,9 @@ mod dense;
 mod depth_tile_texels;
 mod diagnostics;
 mod direct_compose;
+mod drain_limits;
+#[cfg(test)]
+mod drain_limits_tests;
 mod drain_meter;
 #[cfg(test)]
 mod drain_meter_tests;
@@ -51,6 +54,7 @@ mod eviction_split;
 #[cfg(test)]
 mod eviction_tests;
 mod frame;
+mod free_ranges;
 mod gpu;
 mod install;
 mod install_journal;
@@ -64,6 +68,9 @@ mod out_texels;
 mod patches;
 mod payload;
 mod pipelines;
+mod placement;
+mod placement_closure;
+mod placement_patches;
 mod pool_admission;
 mod pool_demand;
 mod pool_rows;
@@ -114,7 +121,7 @@ use install::InstallGpu;
 use install_journal::InstallJournal;
 use mover_cells::MOVER_CHANNEL_ID;
 use patches::{ChunkPatches, SlotRun};
-use payload::{ParsedSparseRow, SparseInstallPlan, parse_sparse_row_headers, parse_sparse_rows};
+use payload::{ParsedSparseRow, SparseInstallPlan, parse_sparse_rows};
 pub(crate) use pipelines::StreamingShPipelines;
 use pool_admission::PoolAdmission;
 use pool_rows::ShPoolHighWater;
@@ -371,6 +378,28 @@ pub(super) struct ShResidencyState {
     eviction_split: eviction_split::EvictionSplit,
     /// Eviction's working storage, kept across a cohort (`eviction_runs.rs`).
     eviction_scratch: eviction_runs::EvictionScratch,
+    /// The limits play drains run under (`drain_limits.rs`); tests set their
+    /// own.
+    limits: drain_limits::DrainLimits,
+    /// Capture's synchronous path drains with no limit, as Settling does.
+    limits_off: bool,
+    /// The running drain's budget; unlimited outside a drain.
+    budget: drain_limits::DrainBudget,
+    /// The last drain's limited work (tests).
+    #[cfg(test)]
+    last_drain_work: drain_limits::DrainWork,
+    /// The eviction a limit stopped part-way, resumed first next drain
+    /// (`eviction.rs`).
+    open_eviction: Option<eviction::OpenEviction>,
+    /// The one placement open across drains (`placement.rs`).
+    open_placement: Option<placement::OpenPlacement>,
+    /// The promotion a limit stopped part-way (`rows.rs`).
+    promotion_cursor: Option<rows::PromotionCursor>,
+    /// `place`'s undo list, kept so a placement check allocates nothing.
+    place_undo: Vec<pool_demand::PlaceUndo>,
+    /// Nodes and rows every placement check has placed (tests).
+    #[cfg(test)]
+    place_items: u64,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,
@@ -546,6 +575,7 @@ impl Renderer {
             .and_then(|level| level.sh_streaming.as_mut())
         {
             state.set_landing_policy(super::uploads::stream_landing::LandingPolicy::Synchronous);
+            state.limits_off = true;
         }
     }
 

@@ -9,8 +9,9 @@ use crate::streaming::shared_drain::SharedDrain;
 /// The most placed, unlanded SH payload bytes the stream holds. At the cap
 /// no SH item is offered to the shared drain; a cluster larger than the cap
 /// is offered alone once the stream is empty. Four play drains' budget, as
-/// the lightmap's in-hand pair cap is. Provisional: Task 7 of
-/// `streaming-frame-bounds--sh-pool` proposes it within SH's share.
+/// the lightmap's in-hand pair cap is: 32 MiB. Task 7's replay peaked at
+/// 31.2 MiB in hand on the Mac's glossy route and 27.8 MiB on the 1660's.
+/// Provisional (`streaming-frame-bounds--sh-pool` Task 7), the owner's.
 pub(crate) const MAX_SH_IN_HAND_BYTES: u64 =
     4 * crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 
@@ -39,7 +40,7 @@ impl ShResidencyController {
     /// stream` miss bucket's cause.
     pub(super) fn waits_on_stream(state: &ClusterState) -> bool {
         state.state == ClusterResidencyState::Placed
-            || (state.state == ClusterResidencyState::Ready && state.cap_held)
+            || (state.state == ClusterResidencyState::Ready && (state.cap_held || state.waiting))
     }
 
     /// After a drain's outcome: each cluster in the stream wait keeps the
@@ -59,6 +60,7 @@ impl ShResidencyController {
         let (mut longest, mut mandatory) = (0, 0);
         for (&cluster_id, &since) in &self.stream_waits {
             let wait = drain - since + 1;
+            self.report_wait_past_ceiling(cluster_id, wait);
             longest = longest.max(wait);
             if states[cluster_id as usize]
                 .class
@@ -87,6 +89,7 @@ impl ShResidencyController {
         let mut offers: Vec<(DrainRank, u64)> = self
             .ready
             .iter()
+            .filter(|&(&cluster_id, _)| !self.states[cluster_id as usize].waiting)
             .map(|(&cluster_id, ready)| {
                 let state = &self.states[cluster_id as usize];
                 (
@@ -138,6 +141,8 @@ impl ShResidencyController {
             let state = &mut self.states[cluster_id as usize];
             state.state = ClusterResidencyState::Placed;
             state.cap_held = false;
+            state.waiting = false;
+            state.waiting_mandatory = false;
         }
     }
 

@@ -42,6 +42,7 @@ impl ShResidencyController {
             .filter(|&cluster_id| {
                 let state = &self.states[cluster_id as usize];
                 state.state == ClusterResidencyState::Sampleable
+                    && !state.evicting
                     && state.class.is_some_and(TargetClass::is_optional)
                     && !self.drawn_outside_targets.contains(&cluster_id)
             })
@@ -79,6 +80,7 @@ impl ShResidencyController {
             .enumerate()
             .filter_map(|(cluster_id, state)| {
                 (state.state == ClusterResidencyState::Sampleable
+                    && !state.evicting
                     && !self.targets.contains(&(cluster_id as u32))
                     && !self.topology.hints.pinned.contains(&(cluster_id as u32))
                     && !state.class.is_some_and(TargetClass::is_mandatory))

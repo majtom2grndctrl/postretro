@@ -106,6 +106,7 @@ impl ShResidencyController {
             self.sent_targets = self.targets.clone();
         }
         self.drop_departed_ready(&self.targets.clone())?;
+        self.release_demoted_waiters();
 
         // Eviction is what fragments first-fit. A pool that holds the whole map
         // and has never released a range has no need of it: residents stay, and
@@ -153,6 +154,8 @@ impl ShResidencyController {
             Self::increment_counter(&mut counters.budget_limited_drains, "budget-limited drains")?;
         }
         self.counters = counters;
+        // Waiting clusters ride ahead of everything admitted, uncharged.
+        self.hand_off_waiting(batch);
         for cluster_id in drain.admitted_keys(StreamResource::Sh) {
             let ready = self
                 .ready

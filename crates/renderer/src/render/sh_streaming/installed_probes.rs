@@ -45,7 +45,21 @@ impl InstalledProbes {
         self.moments.len()
     }
 
+    /// How many runs.
+    pub(super) fn run_count(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// Run `index`'s first dense index and its probes' moment pairs, where
+    /// `moment_at` is the moments of every run before it: a cursor that
+    /// steps run by run keeps both.
+    pub(super) fn run_at(&self, index: usize, moment_at: usize) -> (u32, &[(u16, u16)]) {
+        let (start, len) = self.runs[index];
+        (start, &self.moments[moment_at..moment_at + len as usize])
+    }
+
     /// Each run's first dense index and its probes' moment pairs.
+    #[cfg(test)]
     pub(super) fn runs(&self) -> impl Iterator<Item = (u32, &[(u16, u16)])> + '_ {
         let mut at = 0usize;
         self.runs.iter().map(move |&(start, len)| {
@@ -56,6 +70,7 @@ impl InstalledProbes {
     }
 
     /// Every probe, ascending.
+    #[cfg(test)]
     pub(super) fn iter(&self) -> impl Iterator<Item = InstalledProbe> + '_ {
         self.runs().flat_map(|(start, moments)| {
             (start..)

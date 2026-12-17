@@ -14,11 +14,14 @@ use crate::render::uploads::stream_landing::{LandingPolicy, StreamLanding};
 use crate::render::uploads::{MarkSite, SliceBound, UploadQueue};
 
 /// The most SH streaming lands in one play drain: staged bytes and copy
-/// commands, at least one slice a drain. Provisional; Task 7 of
-/// `streaming-frame-bounds--sh-pool` sets it within SH's GPU share.
+/// commands, at least one slice a drain. Against SH's 0.5 ms GPU share: on
+/// the GTX 1660 Super a 4 MiB / 2,048-copy slice cost 1.4–1.9 ms of GPU
+/// (`streaming-frame-bounds--sh-pool` Task 7), so a quarter of it, 1 MiB /
+/// 512 copies, lands in about 0.35–0.48 ms. Provisional, the owner's to
+/// change.
 pub(in crate::render) const SH_LANDING_BOUND: SliceBound = SliceBound {
-    bytes: 4 * 1024 * 1024,
-    copies: 2048,
+    bytes: 1024 * 1024,
+    copies: 512,
 };
 
 /// Every SH slice's encoder label: trace reducers group the SH drain's GPU

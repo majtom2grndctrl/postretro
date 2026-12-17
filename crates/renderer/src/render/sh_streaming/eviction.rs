@@ -1,17 +1,43 @@
 //! Eviction: a cluster's references released and what it alone held freed,
-//! a run of probe words at a time.
-//! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
+//! a run of probe words at a time, resumable inside a cluster under the
+//! drain's limits.
+//! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Bounded SH pool)
 
+use super::drain_limits::LimitedStep;
 use super::eviction_runs::EvictionScratch;
 use super::eviction_split::{EvictionStep, SplitLap};
 use super::requests::WordRequest;
 use super::*;
 
+/// The one eviction a drain's limit stopped part-way: its cluster has left
+/// `installed`, `sampleable` and promotion, and the next drain resumes it
+/// before any other eviction. It is confirmed in the drain it finishes,
+/// whatever its targets do meanwhile.
+#[derive(Debug)]
+pub(super) struct OpenEviction {
+    pub(super) cluster_id: u32,
+    installed: InstalledCluster,
+    /// The next run, the moments of every run before it, and the probes of
+    /// it already walked.
+    run: usize,
+    moment_at: usize,
+    offset: u32,
+    /// The next referenced node and sparse row.
+    node: usize,
+    row: usize,
+    /// Some pool range came free.
+    freed: bool,
+}
+
 impl ShResidencyState {
-    /// Release this cluster's references and free what it alone held. Storage
-    /// another reference keeps is left exactly as it is: nothing is zeroed,
-    /// cleared or marked dirty for it. Returns whether any pool range came
-    /// free: a cluster sharing everything it names frees nothing.
+    /// Evict `cluster_id` whole: release its references and free what it
+    /// alone held. Storage another reference keeps is left exactly as it is:
+    /// nothing is zeroed, cleared or marked dirty for it. Returns whether any
+    /// pool range came free: a cluster sharing everything it names frees
+    /// nothing. Outside a drain the budget is unlimited, so it finishes; a
+    /// drain under limits uses [`Self::start_eviction`] and
+    /// [`Self::continue_eviction`].
+    #[cfg(test)]
     pub(super) fn evict(
         &mut self,
         request: &mut WordRequest,
@@ -22,55 +48,182 @@ impl ShResidencyState {
         if self.eviction_scratch.per_word_reference {
             return self.evict_per_word_reference(request, references, cluster_id);
         }
-        let mut lap = SplitLap::start();
-        self.validate_cluster_id(cluster_id)?;
-        let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
-        let Some(installed) = self.installed.remove(&cluster_id) else {
-            self.meter.enter(resume);
+        if !self.start_eviction(cluster_id)? {
             return Ok(false);
-        };
-        self.meter.count_eviction();
-        lap.charge(&mut self.eviction_split, EvictionStep::Lookup);
-        let mut scratch = std::mem::take(&mut self.eviction_scratch);
-        let freed = self.evict_installed(
-            request,
-            references,
-            cluster_id,
-            &installed,
-            &mut scratch,
-            &mut lap,
-        );
-        self.eviction_scratch = scratch;
-        self.meter.enter(resume);
-        freed
+        }
+        let finished = self.continue_eviction(request, references)?;
+        debug_assert!(finished.is_some(), "an eviction outside a drain finishes");
+        Ok(finished.is_some_and(|(_, freed)| freed))
     }
 
-    fn evict_installed(
+    /// Begin evicting `cluster_id`: it leaves `installed`, sampling and
+    /// promotion now, and its storage is released record by record. Returns
+    /// whether it was installed. Only one eviction is open at a time.
+    pub(super) fn start_eviction(
+        &mut self,
+        cluster_id: u32,
+    ) -> Result<bool, ShResidencyDrainError> {
+        self.validate_cluster_id(cluster_id)?;
+        debug_assert!(
+            self.open_eviction.is_none(),
+            "one eviction is open at a time"
+        );
+        let Some(installed) = self.installed.remove(&cluster_id) else {
+            return Ok(false);
+        };
+        self.pending_promotion.remove(&cluster_id);
+        self.sampleable.remove(&cluster_id);
+        if self
+            .promotion_cursor
+            .is_some_and(|cursor| cursor.cluster_id == cluster_id)
+        {
+            self.promotion_cursor = None;
+        }
+        self.open_eviction = Some(OpenEviction {
+            cluster_id,
+            installed,
+            run: 0,
+            moment_at: 0,
+            offset: 0,
+            node: 0,
+            row: 0,
+            freed: false,
+        });
+        Ok(true)
+    }
+
+    /// The open eviction's cluster, if a limit stopped one part-way.
+    pub(super) fn open_eviction_cluster(&self) -> Option<u32> {
+        self.open_eviction.as_ref().map(|open| open.cluster_id)
+    }
+
+    /// Release the open eviction's records while the drain's budget allows:
+    /// its probe-word runs (a run piece is a record), then its nodes, then
+    /// its sparse rows. Returns `(cluster, freed)` once it has finished,
+    /// `None` while it stays open.
+    pub(super) fn continue_eviction(
         &mut self,
         request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
-        cluster_id: u32,
-        installed: &InstalledCluster,
+    ) -> Result<Option<(u32, bool)>, ShResidencyDrainError> {
+        let Some(mut open) = self.open_eviction.take() else {
+            return Ok(None);
+        };
+        let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
+        let mut scratch = std::mem::take(&mut self.eviction_scratch);
+        let mut lap = SplitLap::start();
+        let done = self
+            .evict_records(request, references, &mut open, &mut scratch, &mut lap)
+            .inspect(|&finished| {
+                if finished {
+                    // Its last records are done: what waited on a row it
+                    // took is checked now.
+                    self.release_unbacked_compose_waits(&mut scratch);
+                    lap.charge(&mut self.eviction_split, EvictionStep::ComposeWaits);
+                }
+            });
+        self.eviction_scratch = scratch;
+        self.meter.enter(resume);
+        if !done? {
+            self.open_eviction = Some(open);
+            return Ok(None);
+        }
+        // A finished cluster is a record too: a cohort of empty clusters is
+        // bounded as well.
+        self.budget.record(LimitedStep::Eviction);
+        self.meter.count_eviction();
+        self.eviction_split.count_finished_cluster();
+        #[cfg(test)]
+        if self.word_changes.probe.per_cluster_reference {
+            self.meter.enter(ShDrainPhase::EvictionPacking);
+            self.stage_word_changes(request, references)?;
+            self.meter.enter(resume);
+        }
+        Ok(Some((open.cluster_id, open.freed)))
+    }
+
+    /// Every record left of `open` the budget allows, phase by phase.
+    /// Returns whether none is left.
+    fn evict_records(
+        &mut self,
+        request: &mut WordRequest,
+        references: &ProbeDepthTileReferences,
+        open: &mut OpenEviction,
         scratch: &mut EvictionScratch,
         lap: &mut SplitLap,
     ) -> Result<bool, ShResidencyDrainError> {
-        // Shared words keep a count each, so the run's counts are tested per
+        lap.charge(&mut self.eviction_split, EvictionStep::Lookup);
+        while open.run < open.installed.probes.run_count() {
+            if !self.evict_word_runs(references, open, scratch, lap)? {
+                return Ok(false);
+            }
+        }
+        if open.node < open.installed.referenced_nodes.len() {
+            open.freed |= self.release_nodes(open, scratch)?;
+            lap.charge(&mut self.eviction_split, EvictionStep::Nodes);
+            if open.node < open.installed.referenced_nodes.len() {
+                return Ok(false);
+            }
+        }
+        if open.row < open.installed.sparse_rows.len() {
+            open.freed |= self.release_sparse_rows(request, open, scratch)?;
+            lap.charge(&mut self.eviction_split, EvictionStep::SparseRows);
+            if open.row < open.installed.sparse_rows.len() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// One batch of run pieces from the cursor, as many as the budget
+    /// allows (at least one when the eviction has had no record this drain),
+    /// through the per-run pipeline. Returns whether the budget let it begin.
+    fn evict_word_runs(
+        &mut self,
+        references: &ProbeDepthTileReferences,
+        open: &mut OpenEviction,
+        scratch: &mut EvictionScratch,
+        lap: &mut SplitLap,
+    ) -> Result<bool, ShResidencyDrainError> {
+        // Shared words keep a count each, so a run's counts are tested per
         // word; what reaches zero comes out as runs, and everything after
         // works a run at a time.
         scratch.released.clear();
         scratch.released_moments.clear();
-        for (start, moments) in installed.probes.runs() {
+        let mut walked_any = false;
+        while open.run < open.installed.probes.run_count()
+            && self.budget.may_continue(LimitedStep::Eviction)
+        {
+            let (start, moments) = open.installed.probes.run_at(open.run, open.moment_at);
+            let left = moments.len() as u32 - open.offset;
+            let take =
+                left.min(u32::try_from(self.budget.eviction_walk_room()).unwrap_or(u32::MAX));
+            let piece = start + open.offset;
             let from = scratch.released.len();
-            self.storage_refs.release_word_run(
-                start,
-                moments.len() as u32,
-                &mut scratch.released,
-            )?;
+            self.storage_refs
+                .release_word_run(piece, take, &mut scratch.released)?;
+            let mut released = 0u64;
             for &(begin, end) in &scratch.released[from..] {
                 scratch
                     .released_moments
                     .extend_from_slice(&moments[(begin - start) as usize..(end - start) as usize]);
+                released += u64::from(end - begin);
             }
+            let work = &mut self.budget.work;
+            work.evict_walked += u64::from(take);
+            work.evict_released_words += released;
+            work.evict_requested_writes += released;
+            self.budget.record(LimitedStep::Eviction);
+            walked_any = true;
+            open.offset += take;
+            if open.offset == moments.len() as u32 {
+                open.moment_at += moments.len();
+                open.run += 1;
+                open.offset = 0;
+            }
+        }
+        if !walked_any {
+            return Ok(false);
         }
         scratch.order_released();
         let released_words: u32 = scratch
@@ -105,6 +258,7 @@ impl ShResidencyState {
                 .fill(0);
         }
         self.meter.count_released_words(u64::from(released_words));
+        self.eviction_split.count_words(released_words as usize);
         #[cfg(feature = "dev-tools")]
         if released_words > 0 {
             self.probe_readback.sample_words_changed();
@@ -131,40 +285,29 @@ impl ShResidencyState {
             }
         }
         lap.charge(&mut self.eviction_split, EvictionStep::RowRefs);
-
-        let mut freed = self.release_nodes(installed, scratch)?;
-        lap.charge(&mut self.eviction_split, EvictionStep::Nodes);
-        freed |= self.release_sparse_rows(request, installed, scratch)?;
-        lap.charge(&mut self.eviction_split, EvictionStep::SparseRows);
-
-        self.pending_promotion.remove(&cluster_id);
-        self.sampleable.remove(&cluster_id);
-        self.release_unbacked_compose_waits(scratch);
-        lap.charge(&mut self.eviction_split, EvictionStep::ComposeWaits);
-        self.eviction_split.count_cluster(released_words as usize);
-
-        #[cfg(test)]
-        if self.word_changes.probe.per_cluster_reference && !scratch.released.is_empty() {
-            self.meter.enter(ShDrainPhase::EvictionPacking);
-            self.stage_word_changes(request, references)?;
-        }
-        Ok(freed)
+        Ok(true)
     }
 
-    /// The cluster's referenced nodes; the ranges of those it held last go
-    /// back to the dense allocator together.
+    /// The cluster's referenced nodes from the cursor, a record each; the
+    /// ranges of those it held last go back to the dense allocator together.
     fn release_nodes(
         &mut self,
-        installed: &InstalledCluster,
+        open: &mut OpenEviction,
         scratch: &mut EvictionScratch,
     ) -> Result<bool, ShResidencyDrainError> {
         scratch.node_ranges.clear();
         let mut freed = false;
-        for node in &installed.referenced_nodes {
-            if !self.storage_refs.release_node(node)? {
+        while open.node < open.installed.referenced_nodes.len()
+            && self.budget.may_continue(LimitedStep::Eviction)
+        {
+            let node = open.installed.referenced_nodes[open.node];
+            open.node += 1;
+            self.budget.work.evict_walked += 1;
+            self.budget.record(LimitedStep::Eviction);
+            if !self.storage_refs.release_node(&node)? {
                 continue;
             }
-            if let Some(range) = self.node_slots.remove(node) {
+            if let Some(range) = self.node_slots.remove(&node) {
                 scratch.node_ranges.push(range);
                 freed = true;
             }
@@ -178,19 +321,28 @@ impl ShResidencyState {
         Ok(freed)
     }
 
-    /// The cluster's sparse rows: references, row-pair clears and row
-    /// refs per row, then each family's pool frees together.
+    /// The cluster's sparse rows from the cursor, a record each: references,
+    /// row-pair clears and row refs per row, then each family's pool frees
+    /// together.
     fn release_sparse_rows(
         &mut self,
         request: &mut WordRequest,
-        installed: &InstalledCluster,
+        open: &mut OpenEviction,
         scratch: &mut EvictionScratch,
     ) -> Result<bool, ShResidencyDrainError> {
         scratch.sparse_rows.clear();
-        for &(section_id, row) in &installed.sparse_rows {
+        while open.row < open.installed.sparse_rows.len()
+            && self.budget.may_continue(LimitedStep::Eviction)
+        {
+            let (section_id, row) = open.installed.sparse_rows[open.row];
+            open.row += 1;
+            self.budget.work.evict_walked += 1;
+            self.budget.record(LimitedStep::Eviction);
             if !self.storage_refs.release_sparse_row(&(section_id, row))? {
                 continue;
             }
+            self.budget.work.evict_cleared_rows += 1;
+            self.budget.work.evict_requested_writes += 1;
             if section_id == MOVER_CHANNEL_ID {
                 // The last cluster carrying this channel cell left: its pooled
                 // payload frees in the same batch (`flush_mover_releases`),

@@ -26,16 +26,16 @@ pub(super) struct InstallGpu<'a> {
 pub(super) struct StagedInstall {
     /// Tiles of the nodes this install wrote first.
     pub(super) local_slots: Vec<SlotRun>,
-    patches: ChunkPatches,
-    referenced_nodes: Vec<StoredNode>,
+    pub(super) patches: ChunkPatches,
+    pub(super) referenced_nodes: Vec<StoredNode>,
     /// Every sparse row the chunk names; each one holds a reference.
-    sparse_rows: Vec<(u32, u32)>,
+    pub(super) sparse_rows: Vec<(u32, u32)>,
     /// The sparse rows this install wrote first.
     pub(super) sparse_plan: Vec<SparseInstallPlan>,
     /// Their families, kept for the landing once the plan joins the request.
-    sparse_sections: Vec<u32>,
-    required_indirect_epoch: u64,
-    required_direct_epoch: u64,
+    pub(super) sparse_sections: Vec<u32>,
+    pub(super) required_indirect_epoch: u64,
+    pub(super) required_direct_epoch: u64,
 }
 
 impl StagedInstall {
@@ -68,66 +68,88 @@ struct PlacedWrites {
 }
 
 impl ShResidencyState {
-    /// Place a ready cluster: take its addresses and references, make every
-    /// check that can refuse it, and capture the words it publishes. Reads
-    /// the payload's headers, offsets and counts, never a tile body: work in
-    /// nodes, probe patches, rows and entries. A placed install cannot fail;
-    /// its request goes to the stream at `send_install`.
+    /// Place a ready cluster whole: take its addresses and references, make
+    /// every check that can refuse it, and capture the words it publishes.
+    /// Reads the payload's headers, offsets and counts, never a tile body:
+    /// work in nodes, probe patches, rows and entries. A placed install
+    /// cannot fail; its request goes to the stream at `send_install`. A
+    /// drain places through [`Self::install_admitted`], resumable under its
+    /// limits; this runs on whatever budget the state has.
+    #[cfg(test)]
     pub(super) fn place_ready(
         &mut self,
         gpu: Option<&mut InstallGpu<'_>>,
         prepared: &PreparedShCluster,
     ) -> Result<Placement, ShResidencyDrainError> {
-        let cluster_id = prepared.chunk.cluster_id;
         if self.gpu.is_some() && gpu.is_none() {
             return Err(ShResidencyDrainError::GpuCapacity {
                 reason: "streamed install requires device handles while GPU pools exist",
             });
         }
-        // Canonical empty clusters legitimately have no id-50 bytes or block
-        // table. They carry no addresses and need no compose work, but remain
-        // generation/target checked lifecycle members so residency accounting
-        // stays exact; they land in their turn, writing nothing.
-        if prepared.chunk.blocks.is_empty() {
-            let serial = self.next_install_serial();
-            self.installed.insert(
-                cluster_id,
-                InstalledCluster {
-                    probes: Default::default(),
-                    referenced_nodes: Vec::new(),
-                    sparse_rows: Vec::new(),
-                    required_indirect_epoch: self.indirect_compose_epoch,
-                    required_direct_epoch: self.direct_compose_epoch,
-                    serial,
-                    landed: false,
-                },
-            );
-            return Ok(Placement {
-                landing: InstallLanding {
-                    cluster_id,
-                    serial,
-                    wrote_dense: false,
-                    sparse_sections: Vec::new(),
-                    effects: ComposeEffects::default(),
-                    payload_bytes: prepared.chunk.bytes.len() as u64,
-                    empty: true,
-                },
-                writes: None,
-            });
+        if let Some(placement) = self.place_if_empty(prepared) {
+            return Ok(placement);
         }
-        let has_dense_payload = self.validate_isolated_atlases(cluster_id, &prepared.chunk)?;
-        // Every fallible step runs under this journal, so a failure anywhere
-        // restores every mirror and reference count. A malformed sparse family
-        // cannot strand an address or make a half cluster reachable on a later
-        // drain, and rollback touches only what this cluster changed.
-        let mut journal = InstallJournal::default();
-        let mut staged = match self.stage_install(&mut journal, prepared, has_dense_payload) {
-            Ok(staged) => staged,
+        let has_dense_payload =
+            self.validate_isolated_atlases(prepared.chunk.cluster_id, &prepared.chunk)?;
+        let mut open = super::placement::OpenPlacement::new(prepared, has_dense_payload);
+        // Every fallible step runs under the open placement's journal, so a
+        // failure anywhere restores every mirror and reference count.
+        match self.place_whole(&mut open, prepared) {
+            Ok(staged) => self.commit_placement(gpu, prepared, staged, open.journal),
             Err(error) => {
-                self.roll_back(journal);
-                return Err(error);
+                self.roll_back(open.journal);
+                Err(error)
             }
-        };
+        }
+    }
+
+    /// A canonical empty cluster has no id-50 bytes or block table. It
+    /// carries no addresses and needs no compose work, but remains a
+    /// generation- and target-checked lifecycle member so residency
+    /// accounting stays exact; it lands in its turn, writing nothing.
+    pub(super) fn place_if_empty(&mut self, prepared: &PreparedShCluster) -> Option<Placement> {
+        if !prepared.chunk.blocks.is_empty() {
+            return None;
+        }
+        let cluster_id = prepared.chunk.cluster_id;
+        let serial = self.next_install_serial();
+        self.installed.insert(
+            cluster_id,
+            InstalledCluster {
+                probes: Default::default(),
+                referenced_nodes: Vec::new(),
+                sparse_rows: Vec::new(),
+                required_indirect_epoch: self.indirect_compose_epoch,
+                required_direct_epoch: self.direct_compose_epoch,
+                serial,
+                landed: false,
+            },
+        );
+        Some(Placement {
+            landing: InstallLanding {
+                cluster_id,
+                serial,
+                wrote_dense: false,
+                sparse_sections: Vec::new(),
+                effects: ComposeEffects::default(),
+                payload_bytes: prepared.chunk.bytes.len() as u64,
+                empty: true,
+            },
+            writes: None,
+        })
+    }
+
+    /// A staged placement's commit: the words it publishes captured, its
+    /// mover-channel cells checked and built, and the cluster installed but
+    /// not yet in compose. A refusal here rolls `journal` back.
+    pub(super) fn commit_placement(
+        &mut self,
+        gpu: Option<&mut InstallGpu<'_>>,
+        prepared: &PreparedShCluster,
+        mut staged: StagedInstall,
+        mut journal: InstallJournal,
+    ) -> Result<Placement, ShResidencyDrainError> {
+        let cluster_id = prepared.chunk.cluster_id;
         let compose = match self.capture_install_compose(&staged) {
             Ok(compose) => compose,
             Err(error) => {
@@ -319,110 +341,33 @@ impl ShResidencyState {
     /// rewrite compose words, mark rows, check the pools hold it, and validate
     /// every upload without queueing it. Every CPU mirror mutation goes
     /// through `journal`; the caller rolls it back on error.
+    #[cfg(test)]
     pub(super) fn stage_install(
         &mut self,
         journal: &mut InstallJournal,
         prepared: &PreparedShCluster,
         has_dense_payload: bool,
     ) -> Result<StagedInstall, ShResidencyDrainError> {
-        let cluster_id = prepared.chunk.cluster_id;
-        // Row headers and entry offsets only: the bodies parse on the stream
-        // thread when the install's batch is built.
-        let sparse_rows = self.collect_sparse_row_headers(cluster_id, &prepared.chunk)?;
-        let referenced_sparse_rows: Vec<(u32, u32)> = sparse_rows
-            .iter()
-            .map(|(section_id, row)| (*section_id, row.row))
-            .collect();
-        let (nodes, local_slots, patches) = if has_dense_payload {
-            let nodes = self.reference_chunk_nodes(journal, cluster_id, &prepared.chunk)?;
-            let local_slots =
-                self.local_to_live_slots(cluster_id, &prepared.chunk, &nodes.first_written)?;
-            let patches = self.install_patches(journal, cluster_id, &prepared.chunk)?;
-            (nodes, local_slots, patches)
-        } else {
-            Default::default()
-        };
-        // Row refs and dirty rows follow stored words, not references: a
-        // shared word changes nothing compose reads.
-        let dense_rows = patches
-            .first_written
-            .iter()
-            .map(|&dense| self.affinity_row_for_dense(dense))
-            .collect::<Result<Vec<_>, _>>()?;
-        for (row, count) in row_counts(dense_rows) {
-            self.journal_insert_row(journal, RowSet::IndirectDirty, row);
-            self.journal_add_row_refs(journal, RowRefTable::IndirectBase, row, count)?;
-            if self.direct_required {
-                // An id-35 base without id-41/id-45 is sampled directly: no
-                // direct pass will ever consume these dirty rows.
-                if self.direct_compose_required {
-                    self.journal_insert_row(journal, RowSet::DirectPromotionDirty, row);
-                    self.journal_insert_row(journal, RowSet::DirectAnimatedDirty, row);
-                }
-                self.journal_add_row_refs(journal, RowRefTable::DirectBase, row, count)?;
-            }
-        }
-        let sparse_plan = self.allocate_sparse_rows(journal, cluster_id, sparse_rows)?;
-        self.validate_staged_on_gpu(
-            prepared,
-            has_dense_payload,
-            &local_slots,
-            &sparse_plan,
-            self.dense_slots.capacity,
-            Some(&self.sparse_pools),
-        )?;
-        // A write waits for the following compose epoch. A cluster that wrote
-        // nothing can still be sharing storage an earlier install wrote, so
-        // it also waits for every install not yet promoted.
-        let (written_indirect_epoch, written_direct_epoch) = required_compose_epochs(
-            self.indirect_compose_epoch,
-            self.direct_compose_epoch,
-            self.direct_compose_required,
-            !patches.first_written.is_empty(),
-            sparse_plan.iter().map(|row| row.section_id),
-        )?;
-        let (pending_indirect_epoch, pending_direct_epoch) = self.highest_pending_epochs();
-        let required_indirect_epoch = written_indirect_epoch.max(pending_indirect_epoch);
-        let required_direct_epoch = written_direct_epoch.max(pending_direct_epoch);
-        // Fatal metadata, wire and address contracts must win over a
-        // recoverable capacity verdict. All CPU reservations above roll back
-        // together, and what happens next belongs to `pool_admission`.
-        self.check_pool_room()?;
-        self.validate_staged_on_gpu(
-            prepared,
-            has_dense_payload,
-            &local_slots,
-            &sparse_plan,
-            self.gpu.as_ref().map_or(0, |pools| pools.shape.slots),
-            None,
-        )?;
-        Ok(StagedInstall {
-            local_slots,
-            patches,
-            referenced_nodes: nodes.referenced,
-            sparse_rows: referenced_sparse_rows,
-            sparse_sections: sparse_plan.iter().map(|row| row.section_id).collect(),
-            sparse_plan,
-            required_indirect_epoch,
-            required_direct_epoch,
-        })
+        let mut open = super::placement::OpenPlacement::new(prepared, has_dense_payload);
+        open.journal = std::mem::take(journal);
+        let staged = self.place_whole(&mut open, prepared);
+        *journal = std::mem::take(&mut open.journal);
+        staged
     }
 
-    /// Complete no-queue GPU validation after CPU allocation but before any
-    /// backing bytes or CSR pairs are written.
-    fn validate_staged_on_gpu(
+    /// The id-34 and id-35 tiles of the nodes an install writes first,
+    /// checked against the dense pool as it will stand: no upload is queued.
+    pub(super) fn validate_staged_tiles(
         &self,
         prepared: &PreparedShCluster,
         has_dense_payload: bool,
         local_slots: &[SlotRun],
-        sparse_plan: &[SparseInstallPlan],
-        dense_capacity: u32,
-        planned_sparse: Option<&BTreeMap<u32, SparsePool>>,
     ) -> Result<(), ShResidencyDrainError> {
         let Some(gpu) = self.gpu.as_ref() else {
             return Ok(());
         };
         let cluster_id = prepared.chunk.cluster_id;
+        let capacity = self.dense_slots.capacity.max(gpu.shape.slots);
         if has_dense_payload {
             let indirect = isolated_atlas(&prepared.chunk, INDIRECT_BASE_ID)
                 .ok_or(malformed(cluster_id, "chunk has no id-34 isolated atlas"))?;
@@ -430,7 +375,7 @@ impl ShResidencyState {
                 gpu.base_format,
                 prepared.chunk.block_bytes(indirect),
                 local_slots,
-                dense_capacity.max(gpu.shape.slots),
+                capacity,
             )?;
         }
         if let Some(direct) = isolated_atlas(&prepared.chunk, DIRECT_BASE_ID) {
@@ -442,38 +387,50 @@ impl ShResidencyState {
                 format,
                 prepared.chunk.block_bytes(direct),
                 local_slots,
-                dense_capacity.max(gpu.shape.slots),
+                capacity,
             )?;
         }
-        for row in sparse_plan {
-            let current = (
-                gpu.sparse_entry_capacity(row.section_id),
-                gpu.sparse_tile_f16_capacity(row.section_id),
-            );
-            let capacity = planned_sparse
-                .and_then(|pools| pools.get(&row.section_id))
-                .map_or(current, |pool| {
-                    (
-                        current.0.max(pool.entries.capacity),
-                        current.1.max(pool.tiles.capacity),
-                    )
-                });
-            if row.section_id == INDIRECT_DELTA_ID {
-                gpu.validate_indirect_sparse_row_for_capacity(
-                    row.entries.start,
-                    row.tiles.start,
-                    &row.payload,
-                    capacity,
-                )?;
-            } else {
-                gpu.validate_direct_sparse_rows_for_capacity(
-                    row.section_id,
-                    &[row.direct_upload()?],
-                    capacity,
-                )?;
-            }
-        }
         Ok(())
+    }
+
+    /// One sparse row an install writes first, checked against its family's
+    /// pool as it will stand: the larger of the GPU pool and the planned
+    /// high-water, so a capacity shortfall is left for the pool-room check.
+    pub(super) fn validate_planned_row(
+        &self,
+        _prepared: &PreparedShCluster,
+        row: &SparseInstallPlan,
+    ) -> Result<(), ShResidencyDrainError> {
+        let Some(gpu) = self.gpu.as_ref() else {
+            return Ok(());
+        };
+        let current = (
+            gpu.sparse_entry_capacity(row.section_id),
+            gpu.sparse_tile_f16_capacity(row.section_id),
+        );
+        let capacity = self
+            .sparse_pools
+            .get(&row.section_id)
+            .map_or(current, |pool| {
+                (
+                    current.0.max(pool.entries.capacity),
+                    current.1.max(pool.tiles.capacity),
+                )
+            });
+        if row.section_id == INDIRECT_DELTA_ID {
+            gpu.validate_indirect_sparse_row_for_capacity(
+                row.entries.start,
+                row.tiles.start,
+                &row.payload,
+                capacity,
+            )
+        } else {
+            gpu.validate_direct_sparse_rows_for_capacity(
+                row.section_id,
+                &[row.direct_upload()?],
+                capacity,
+            )
+        }
     }
 
     pub(super) fn validate_isolated_atlases(

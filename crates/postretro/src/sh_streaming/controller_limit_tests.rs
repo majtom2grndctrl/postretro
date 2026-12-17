@@ -1,0 +1,181 @@
+//! The renderer's per-drain limits at the controller seam: a waiting cluster
+//! rides each hand-off first and uncharged, a mandatory waiter keeps the
+//! capacity policy named, a demoted waiter is offered and charged again, and
+//! a cluster whose eviction a limit stopped part-way finishes leaving before
+//! it is read again.
+//! See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds, Bounded SH pool)
+
+use super::tests::{controller, topology};
+use super::*;
+use crate::streaming::shared_drain::SharedDrain;
+use postretro_visibility::VisibleCells;
+
+fn independent(count: usize) -> ShResidencyController {
+    controller(topology((0..count as u32).collect(), vec![vec![]; count]))
+}
+
+fn view(c: &mut ShResidencyController, visible: &[u32], now: f64) {
+    c.update_targets(&VisibleCells::Culled(visible.to_vec()), None, now)
+        .unwrap();
+}
+
+fn ready_all(c: &mut ShResidencyController) {
+    for request in c.take_requests().unwrap() {
+        let prepared = super::tests::prepared(c, request.cluster_id);
+        assert_eq!(c.admit_prepared(prepared).unwrap(), ShDrainAdmission::Ready);
+    }
+}
+
+fn ids(batch: &ShDrainBatch) -> Vec<u32> {
+    batch.ready.iter().map(|p| p.chunk.cluster_id).collect()
+}
+
+/// One drain through the shared admission, returning the hand-off and the
+/// bytes it charged.
+fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
+    let mut drain = SharedDrain::default();
+    let mut batch = c.begin_drain(true, &mut drain).unwrap();
+    drain.admit().unwrap();
+    c.finish_drain(&mut batch, &drain).unwrap();
+    let charged = drain
+        .admission(crate::streaming::request::StreamResource::Sh)
+        .bytes;
+    (batch, charged)
+}
+
+/// The renderer's reply: `waiting` handed back, the rest placed and landed.
+fn reply(c: &mut ShResidencyController, mut batch: ShDrainBatch, waiting: &[u32]) {
+    let (back, placed): (Vec<_>, Vec<_>) = batch
+        .ready
+        .drain(..)
+        .partition(|prepared| waiting.contains(&prepared.chunk.cluster_id));
+    let placed: Vec<u32> = placed.iter().map(|p| p.chunk.cluster_id).collect();
+    c.apply_drain_outcome(ShDrainOutcome {
+        placed: placed.clone(),
+        installed: placed,
+        waiting: back,
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+}
+
+// AC 32 (P39, P45) and AC 22 (P18): a cluster the renderer returns to wait
+// keeps its permit and charge, rides every later hand-off ahead of newly
+// admitted work without being charged again, keeps the drain naming the
+// mandatory set and the victim list though no new mandatory payload is
+// ready, and counts a drawn miss in the wait's bucket.
+#[test]
+fn a_waiting_cluster_rides_each_hand_off_first_and_uncharged() {
+    let mut c = independent(4);
+    // Cluster 3 resident and then optional (hysteresis): a victim.
+    view(&mut c, &[3], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[]);
+    c.promote_composed_clusters();
+    view(&mut c, &[0, 1], 1.0);
+    ready_all(&mut c);
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!(ids(&batch), [0, 1]);
+    assert_eq!(charged, 8);
+    reply(&mut c, batch, &[0]);
+    assert_eq!(c.state(0), Some(ClusterResidencyState::Ready));
+    assert_eq!(c.permits_in_use(), 1);
+    let installed = c.counters().decoded_bytes_installed;
+    for frame in 0..3 {
+        view(&mut c, &[0, 1, 2], 1.1 + f64::from(frame) * 0.01);
+        assert_eq!(
+            c.latest_update_miss_frames().waiting_on_stream,
+            1,
+            "the waiter's frame counts in the wait's bucket"
+        );
+        ready_all(&mut c);
+        let (batch, charged) = hand_off(&mut c);
+        // The waiter first; a newly ready cluster after it, charged alone.
+        let expected: &[u32] = if frame == 0 { &[0, 2] } else { &[0] };
+        assert_eq!(ids(&batch), expected);
+        assert_eq!(charged, if frame == 0 { 4 } else { 0 });
+        assert_eq!(batch.mandatory, [0, 1, 2]);
+        assert_eq!(batch.victims, [3]);
+        reply(&mut c, batch, &[0]);
+    }
+    assert_eq!(c.counters().decoded_bytes_installed, installed + 4);
+    assert!(c.stream_facts().longest_mandatory_wait_drains >= 3);
+    // Placed at last: its wait ends.
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[]);
+    assert_eq!(c.state(0), Some(ClusterResidencyState::InstalledUncomposed));
+}
+
+// AC 34 (P48): a mandatory waiter that stops being mandatory leaves the
+// wait: it is offered and charged as optional work, as today's deferral is.
+#[test]
+fn a_demoted_waiter_is_offered_and_charged_as_optional() {
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[0]);
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![0], 0), "waiting, uncharged");
+    reply(&mut c, batch, &[0]);
+    // Out of view: hysteresis keeps it a target, optional now.
+    view(&mut c, &[], 0.5);
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!(ids(&batch), [0]);
+    assert!(batch.mandatory.is_empty());
+    assert_eq!(charged, 4, "offered and charged as optional work");
+    reply(&mut c, batch, &[]);
+}
+
+// AC 27 (P92) at the controller: a departure the renderer stopped part-way
+// is no longer Sampleable, is requested by nobody, and is confirmed in a
+// later drain that did not request it; re-targeted meanwhile, it is read
+// again only once it has finished leaving.
+#[test]
+fn a_part_evicted_cluster_finishes_leaving_before_it_is_read_again() {
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[]);
+    c.promote_composed_clusters();
+    view(&mut c, &[1], 5.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[]);
+    c.promote_composed_clusters();
+    // Past its hysteresis window: a departure.
+    view(&mut c, &[1], 8.0);
+    let (batch, _) = hand_off(&mut c);
+    assert_eq!(batch.evictions, [0]);
+    c.apply_drain_outcome(ShDrainOutcome {
+        placed: ids(&batch),
+        installed: ids(&batch),
+        evicting: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    // Re-targeted part-way: drawn, it misses; nothing reads it yet.
+    let misses = c.counters().miss_buckets.waiting_on_stream;
+    view(&mut c, &[0, 1], 8.1);
+    assert_eq!(c.counters().miss_buckets.waiting_on_stream, misses + 1);
+    assert!(c.take_requests().unwrap().is_empty());
+    assert_eq!(c.unsettled_targets(), Some(1));
+    let (batch, _) = hand_off(&mut c);
+    assert!(batch.evictions.is_empty(), "no one requests it again");
+    // Its last records land in this drain, which did not request it.
+    c.apply_drain_outcome(ShDrainOutcome {
+        evicted: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    assert_eq!(c.state(0), Some(ClusterResidencyState::Absent));
+    let reads: Vec<u32> = c
+        .take_requests()
+        .unwrap()
+        .iter()
+        .map(|request| request.cluster_id)
+        .collect();
+    assert_eq!(reads, [0], "read again once it has left");
+}

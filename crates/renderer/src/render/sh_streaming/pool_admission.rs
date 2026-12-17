@@ -1,9 +1,14 @@
-//! Making room for mandatory work: evict, then grow, then refuse.
+//! Making room for an install: carried departures first, then (mandatory
+//! work only) optional residents, then growth; a refusal only past that.
+//! Every eviction draws on the drain's eviction limit.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use std::collections::BTreeMap;
 
+use super::drain_limits::LimitedStep;
 use super::gpu::{DenseGrowthInputs, SparseGrowth};
+use super::install::Placement;
+use super::placement::{OpenPlacement, PlaceAdvance, PlacePhase};
 use super::pool_demand::PoolDemand;
 use super::requests::WordRequest;
 use super::*;
@@ -26,64 +31,254 @@ impl PoolAdmission {
         }
     }
 
-    fn is_mandatory(&self, cluster_id: u32) -> bool {
+    pub(super) fn is_mandatory(&self, cluster_id: u32) -> bool {
         self.mandatory.binary_search(&cluster_id).is_ok()
+    }
+
+    /// The next named victim that can leave: only a landed install can.
+    fn next_victim(&mut self, state: &ShResidencyState) -> Option<u32> {
+        self.victims.by_ref().find(|victim| {
+            state
+                .installed
+                .get(victim)
+                .is_some_and(|installed| installed.landed)
+        })
     }
 }
 
+/// The drain's departures in the controller's order, least recently seen
+/// first. Each is carried until it is evicted: the first capacity victim of
+/// any install, optional or mandatory, then evicted for itself as the limit
+/// leaves room once the drain's installs are done.
+#[derive(Debug, Default)]
+pub(super) struct Departures {
+    order: Vec<u32>,
+    next: usize,
+}
+
+impl Departures {
+    pub(super) fn new(order: Vec<u32>) -> Self {
+        Self { order, next: 0 }
+    }
+
+    /// The next departure still departing: installed, landed and not
+    /// re-targeted. One re-targeted before its turn stays resident.
+    pub(super) fn next(&mut self, state: &ShResidencyState) -> Option<u32> {
+        while let Some(&cluster_id) = self.order.get(self.next) {
+            self.next += 1;
+            if !state.targets.contains(&cluster_id)
+                && state
+                    .installed
+                    .get(&cluster_id)
+                    .is_some_and(|installed| installed.landed)
+            {
+                return Some(cluster_id);
+            }
+        }
+        None
+    }
+}
+
+/// What an admitted install came to this drain.
+pub(super) enum Admit {
+    Placed(Box<Placement>),
+    /// Its placement is open, or its room is still being made: it waits
+    /// with the controller, uncharged, and rides the next hand-off.
+    Waiting,
+}
+
+/// How a walk for room ended.
+enum Walk {
+    Placed,
+    /// The eviction limit stopped it.
+    Stopped,
+    /// Nothing left to evict.
+    Exhausted,
+}
+
 impl ShResidencyState {
-    /// Place `prepared`, making room if it is mandatory. A cluster stages at
-    /// most twice: the shortfall is measured without staging, so the second
-    /// attempt is known to fit. Optional work leaves `PoolShortfall` for the
-    /// caller, having evicted and grown nothing. Each victim round's request
-    /// is sent here, ahead of the placement's own.
+    /// Place `prepared` as far as the drain's limits let it, making room for
+    /// it if it is short: carried departures first, then, for mandatory
+    /// work, the controller's victims, then growth. Optional work that the
+    /// departures cannot make room for is refused (`PoolShortfall`). Each
+    /// victim round's request is sent here, ahead of the placement's own.
+    /// The one open placement is this cluster's, or none is open.
     pub(super) fn install_admitted(
         &mut self,
         mut gpu: Option<&mut InstallGpu<'_>>,
         prepared: &PreparedShCluster,
         admission: &mut PoolAdmission,
+        departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
-    ) -> Result<super::install::Placement, ShResidencyDrainError> {
-        match self.place_ready(gpu.as_deref_mut(), prepared) {
-            Err(ShResidencyDrainError::PoolShortfall) => {}
-            result => return result,
-        }
+    ) -> Result<Admit, ShResidencyDrainError> {
         let cluster_id = prepared.chunk.cluster_id;
-        if !admission.is_mandatory(cluster_id) {
-            return Err(ShResidencyDrainError::PoolShortfall);
+        if self.gpu.is_some() && gpu.is_none() {
+            return Err(ShResidencyDrainError::GpuCapacity {
+                reason: "streamed install requires device handles while GPU pools exist",
+            });
+        }
+        let mut open = match self.open_placement.take() {
+            Some(open) if open.cluster_id == cluster_id => open,
+            Some(other) => {
+                self.open_placement = Some(other);
+                return Ok(Admit::Waiting);
+            }
+            None => {
+                if let Some(placement) = self.place_if_empty(prepared) {
+                    return Ok(Admit::Placed(Box::new(placement)));
+                }
+                let has_dense = self.validate_isolated_atlases(cluster_id, &prepared.chunk)?;
+                OpenPlacement::new(prepared, has_dense)
+            }
+        };
+        let mandatory = admission.is_mandatory(cluster_id);
+        match self.advance_admission(
+            &mut open,
+            gpu.as_deref_mut(),
+            prepared,
+            mandatory,
+            admission,
+            departures,
+            outcome,
+        ) {
+            Ok(Some(staged)) => {
+                let journal = std::mem::take(&mut open.journal);
+                self.commit_placement(gpu, prepared, staged, journal)
+                    .map(|placement| Admit::Placed(Box::new(placement)))
+            }
+            Ok(None) => {
+                open.walked_mandatory |= mandatory && open.walking;
+                self.open_placement = Some(open);
+                Ok(Admit::Waiting)
+            }
+            Err(error) => {
+                self.abandon_placement(open);
+                Err(error)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn advance_admission(
+        &mut self,
+        open: &mut OpenPlacement,
+        mut gpu: Option<&mut InstallGpu<'_>>,
+        prepared: &PreparedShCluster,
+        mandatory: bool,
+        admission: &mut PoolAdmission,
+        departures: &mut Departures,
+        outcome: &mut ShDrainOutcome,
+    ) -> Result<Option<super::install::StagedInstall>, ShResidencyDrainError> {
+        loop {
+            match self.advance_placement(open, prepared) {
+                Ok(PlaceAdvance::Staged(staged)) => return Ok(Some(staged)),
+                Ok(PlaceAdvance::Open) if open.phase == PlacePhase::Fit => {
+                    if !self.fit_or_make_room(
+                        open,
+                        gpu.as_deref_mut(),
+                        mandatory,
+                        admission,
+                        departures,
+                        outcome,
+                    )? {
+                        return Ok(None);
+                    }
+                    open.phase = PlacePhase::NodeRefs;
+                }
+                Ok(PlaceAdvance::Open) => return Ok(None),
+                // Storage the fit counted as live left between drains, so
+                // the pools came up short at the end: back to the fit, with
+                // nothing allocated.
+                Err(ShResidencyDrainError::PoolShortfall)
+                    if open.phase == PlacePhase::Finish && self.gpu.is_some() =>
+                {
+                    let journal = std::mem::take(&mut open.journal);
+                    self.roll_back(journal);
+                    open.restart_allocation();
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// The fit check over the survey's demand; when short, make room.
+    /// Returns whether the demand now places.
+    fn fit_or_make_room(
+        &mut self,
+        open: &mut OpenPlacement,
+        gpu: Option<&mut InstallGpu<'_>>,
+        mandatory: bool,
+        admission: &mut PoolAdmission,
+        departures: &mut Departures,
+        outcome: &mut ShDrainOutcome,
+    ) -> Result<bool, ShResidencyDrainError> {
+        if self.gpu.is_none() {
+            return Ok(true);
+        }
+        let demand = self.survey_demand(open)?;
+        let fit = self.fit_demand(
+            open, &demand, gpu, mandatory, admission, departures, outcome,
+        );
+        open.demand = Some(demand);
+        fit
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fit_demand(
+        &mut self,
+        open: &mut OpenPlacement,
+        demand: &PoolDemand,
+        gpu: Option<&mut InstallGpu<'_>>,
+        mandatory: bool,
+        admission: &mut PoolAdmission,
+        departures: &mut Departures,
+        outcome: &mut ShDrainOutcome,
+    ) -> Result<bool, ShResidencyDrainError> {
+        let placement = self.place(demand)?;
+        if self.holds(&placement) {
+            return Ok(true);
         }
         let gpu = gpu.ok_or(ShResidencyDrainError::GpuCapacity {
             reason: "streamed capacity admission requires device handles",
         })?;
-        let demand = self.chunk_demand(cluster_id, &prepared.chunk)?;
-        // Work behind a retiring generation waits for it, evicting nothing and
-        // starting no growth, however many frames that takes. Its generation
-        // was sized to the mandatory tier, so it usually needs neither.
-        if let Some(family) = self.retirement_wait(&demand)? {
-            return Err(ShResidencyDrainError::GpuRetirementPressure { family });
+        if !open.walking {
+            // Work behind a retiring generation waits for it, evicting
+            // nothing and starting no growth, however many frames that
+            // takes. Its generation was sized to the mandatory tier, so it
+            // usually needs neither.
+            if mandatory && let Some(family) = self.retirement_wait_for(&placement)? {
+                return Err(ShResidencyDrainError::GpuRetirementPressure { family });
+            }
+            open.walking = true;
         }
-        if !self.evict_until_placed(gpu, &demand, admission, outcome)? {
-            let resume = self.meter.pin(ShDrainPhase::PoolGrowth);
-            let grown = self.grow_to_mandatory_demand(gpu, &demand, &admission.mandatory);
-            self.meter.unpin(resume);
-            grown?;
-        }
-        match self.place_ready(Some(gpu), prepared) {
-            Err(ShResidencyDrainError::PoolShortfall) => Err(ShResidencyDrainError::GpuCapacity {
-                reason: "streamed pools still lack room after admission",
-            }),
-            result => result,
+        match self.walk_for_room(gpu, demand, mandatory, admission, departures, outcome)? {
+            Walk::Placed => Ok(true),
+            Walk::Stopped => Ok(false),
+            Walk::Exhausted if mandatory => {
+                let resume = self.meter.pin(ShDrainPhase::PoolGrowth);
+                let grown = self.grow_to_mandatory_demand(gpu, demand, &admission.mandatory);
+                self.meter.unpin(resume);
+                grown?;
+                let placement = self.place(demand)?;
+                if self.holds(&placement) {
+                    Ok(true)
+                } else {
+                    Err(ShResidencyDrainError::GpuCapacity {
+                        reason: "streamed pools still lack room after admission",
+                    })
+                }
+            }
+            Walk::Exhausted => Err(ShResidencyDrainError::PoolShortfall),
         }
     }
 
-    fn retirement_wait(
+    fn retirement_wait_for(
         &self,
-        demand: &PoolDemand,
+        placement: &super::pool_demand::PoolPlacement,
     ) -> Result<Option<&'static str>, ShResidencyDrainError> {
         let Some(pools) = self.gpu.as_ref() else {
             return Ok(None);
         };
-        let placement = self.place(demand)?;
         pools.retirement_wait(
             placement.dense_slots,
             &placement.sparse,
@@ -91,29 +286,39 @@ impl ShResidencyState {
         )
     }
 
-    /// Walk the victims until `demand` places. Returns whether it does.
-    ///
+    /// Evict until `demand` places, under the eviction limit: carried
+    /// departures first, then (mandatory work only) the named victims.
     /// Every zero this asks for is one request, sent here before the caller
-    /// sends a retry that reuses the freed ranges: the stream lands them in
-    /// that order.
-    fn evict_until_placed(
+    /// sends a placement that reuses the freed ranges: the stream lands them
+    /// in that order.
+    fn walk_for_room(
         &mut self,
         gpu: &mut InstallGpu<'_>,
         demand: &PoolDemand,
+        mandatory: bool,
         admission: &mut PoolAdmission,
+        departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
-    ) -> Result<bool, ShResidencyDrainError> {
+    ) -> Result<Walk, ShResidencyDrainError> {
         let mut request = WordRequest::default();
         let references = gpu.sh.depth_tiles.references();
-        let walked = self.walk_victims(&mut request, references, demand, admission, outcome);
-        // The round's victims share one capture; departures were captured
-        // apart, ahead of every install this drain.
+        let walked = self.walk_victims(
+            &mut request,
+            references,
+            demand,
+            mandatory,
+            admission,
+            departures,
+            outcome,
+        );
+        // The round's victims share one capture; the drain's other
+        // evictions are captured apart.
         let staged = self.stage_word_changes(&mut request, references);
         let walked = walked
-            .and_then(|placed| staged.map(|()| placed))
-            .and_then(|placed| {
+            .and_then(|walk| staged.map(|()| walk))
+            .and_then(|walk| {
                 self.flush_mover_releases(&mut request, &mut gpu.sh.mover_channel)
-                    .map(|()| placed)
+                    .map(|()| walk)
             });
         let sent = self.send_words(
             gpu.device,
@@ -122,41 +327,56 @@ impl ShResidencyState {
             gpu.sh.depth_tiles.references(),
             request,
         );
-        let placed = walked?;
+        let walk = walked?;
         sent?;
-        Ok(placed)
+        Ok(walk)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn walk_victims(
         &mut self,
         request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
         demand: &PoolDemand,
+        mandatory: bool,
         admission: &mut PoolAdmission,
+        departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
-    ) -> Result<bool, ShResidencyDrainError> {
-        let mut placed = self.holds(&self.place(demand)?);
-        while !placed {
-            let Some(victim) = admission.victims.next() else {
-                return Ok(false);
-            };
-            // Only a landed install can leave; the controller names no other.
-            if !self
-                .installed
-                .get(&victim)
-                .is_some_and(|installed| installed.landed)
-            {
-                continue;
+    ) -> Result<Walk, ShResidencyDrainError> {
+        // The caller found it short; a victim that frees something asks
+        // again.
+        let mut check = false;
+        loop {
+            if check {
+                let placement = self.place(demand)?;
+                if self.holds(&placement) {
+                    return Ok(Walk::Placed);
+                }
+                check = false;
+            }
+            if self.open_eviction.is_some() {
+                match self.continue_eviction(request, references)? {
+                    Some((victim, freed)) => {
+                        outcome.evicted.push(victim);
+                        check = freed;
+                        continue;
+                    }
+                    None => return Ok(Walk::Stopped),
+                }
+            }
+            if !self.budget.may_continue(LimitedStep::Eviction) {
+                return Ok(Walk::Stopped);
             }
             // A victim sharing everything it names frees nothing, yet it goes
             // all the same: it is what keeps the next victim's storage live.
-            let freed = self.evict(request, references, victim)?;
-            outcome.evicted.push(victim);
-            if freed {
-                placed = self.holds(&self.place(demand)?);
-            }
+            let next = departures
+                .next(self)
+                .or_else(|| mandatory.then(|| admission.next_victim(self)).flatten());
+            let Some(victim) = next else {
+                return Ok(Walk::Exhausted);
+            };
+            self.start_eviction(victim)?;
         }
-        Ok(true)
     }
 
     /// Every family's capacity is the whole map and nothing has ever left any
@@ -197,7 +417,8 @@ impl ShResidencyState {
         mandatory: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
         let needed = self.place(demand)?;
-        let wanted = self.place(&self.mandatory_demand(mandatory)?)?;
+        let union = self.mandatory_demand(mandatory)?;
+        let wanted = self.place(&union)?;
         // Growth copies the live generation on the queue: every write to it
         // still out lands first, the drain waiting on the stream thread.
         // Interim: growth that lands in slices ends this wait.

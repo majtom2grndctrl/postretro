@@ -492,6 +492,8 @@ impl UploadOrderSh {
     }
 }
 
+#[path = "carried_victim_tests.rs"]
+mod carried_victim_tests;
 #[path = "depth_tile_texel_tests.rs"]
 mod depth_tile_texel_tests;
 #[path = "direct_split_tests.rs"]

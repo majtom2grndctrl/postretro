@@ -28,6 +28,8 @@ mod lifecycle;
 mod pressure;
 #[path = "targeting.rs"]
 mod targeting;
+#[path = "waits.rs"]
+mod waits;
 
 pub(crate) const HYSTERESIS_SECONDS: f64 = 2.0;
 /// A permit covers one cluster from request until install, drop, or failure.
@@ -320,6 +322,18 @@ struct ClusterState {
     evicted: bool,
     /// Ready, and the latest drain's in-hand cap kept it from the offer.
     cap_held: bool,
+    /// Ready, and returned by the renderer to wait: its placement is open,
+    /// its room is being made, or it waits on one that is. It is offered to
+    /// no admission and rides every hand-off ahead of admitted work,
+    /// uncharged (`waits.rs`).
+    waiting: bool,
+    /// It waited as mandatory work: should it stop being mandatory, it
+    /// leaves the wait and is offered and charged as optional work.
+    waiting_mandatory: bool,
+    /// Sampleable no more: the renderer's eviction limit stopped its
+    /// eviction part-way. It finishes leaving whatever its targets do, and
+    /// is confirmed in a later drain.
+    evicting: bool,
 }
 
 impl Default for ClusterState {
@@ -335,6 +349,9 @@ impl Default for ClusterState {
             failure: None,
             evicted: false,
             cap_held: false,
+            waiting: false,
+            waiting_mandatory: false,
+            evicting: false,
         }
     }
 }
@@ -602,7 +619,7 @@ impl ShResidencyController {
                 .filter(|&&cluster_id| {
                     let state = &self.states[cluster_id as usize];
                     state.class.is_some_and(TargetClass::is_settle_target)
-                        && state.state != ClusterResidencyState::Sampleable
+                        && (state.state != ClusterResidencyState::Sampleable || state.evicting)
                 })
                 .count()
         })
@@ -807,6 +824,7 @@ fn validate_outcome_lists(outcome: &ShDrainOutcome) -> Result<(), ShResidencyCon
         .chain(&outcome.whole_map_refused)
         .chain(&outcome.pool_refused)
         .chain(&outcome.evicted)
+        .chain(&outcome.evicting)
     {
         if !ids.insert(cluster_id) {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
@@ -814,7 +832,7 @@ fn validate_outcome_lists(outcome: &ShDrainOutcome) -> Result<(), ShResidencyCon
             ));
         }
     }
-    for prepared in &outcome.deferred {
+    for prepared in outcome.deferred.iter().chain(&outcome.waiting) {
         if !ids.insert(prepared.chunk.cluster_id) {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
                 "deferred id overlaps another outcome".into(),
@@ -864,3 +882,7 @@ mod hold_tests;
 #[cfg(test)]
 #[path = "controller_stream_tests.rs"]
 mod stream_tests;
+
+#[cfg(test)]
+#[path = "controller_limit_tests.rs"]
+mod limit_tests;

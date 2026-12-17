@@ -1,7 +1,7 @@
 //! What an install, or the whole mandatory tier, needs from the pools.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
-use super::allocator::reserved_tile_f16;
+use super::allocator::{AllocationUndo, reserved_tile_f16};
 use super::*;
 use postretro_render_cpu::sh_residency::sparse_row_demand;
 
@@ -21,6 +21,14 @@ pub(super) struct PoolDemand {
     rows: Vec<RowDemand>,
 }
 
+/// One allocation `place` made, undone before it returns.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum PlaceUndo {
+    Dense(AllocationUndo),
+    Entries(u32, AllocationUndo),
+    Tiles(u32, AllocationUndo),
+}
+
 /// Each pool's address high-water once a demand has placed: first-fit against
 /// the free ranges held right now, so fragmentation is already in the figure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +38,31 @@ pub(super) struct PoolPlacement {
 }
 
 impl PoolDemand {
+    /// A demand of `nodes` with their tile counts and `rows` as
+    /// `(family, row, entries, f16 tiles)`: what a placement's survey found.
+    pub(super) fn from_parts(
+        nodes: Vec<(StoredNode, u32)>,
+        rows: impl Iterator<Item = (u32, u32, u32, u32)>,
+    ) -> Self {
+        Self {
+            nodes,
+            rows: rows
+                .map(|(section_id, row, entries, tile_f16)| RowDemand {
+                    section_id,
+                    row,
+                    entries,
+                    tile_f16,
+                })
+                .collect(),
+        }
+    }
+
+    /// Nodes and rows demanded: what a placement check's work is bounded by.
+    #[cfg(test)]
+    pub(super) fn items(&self) -> usize {
+        self.nodes.len() + self.rows.len()
+    }
+
     /// Dense slots the demand names, each node once.
     pub(super) fn dense_slots(&self) -> u64 {
         self.nodes.iter().map(|&(_, tiles)| u64::from(tiles)).sum()
@@ -54,33 +87,6 @@ impl PoolDemand {
 }
 
 impl ShResidencyState {
-    /// What this chunk names, in the order its install would allocate.
-    pub(super) fn chunk_demand(
-        &self,
-        cluster_id: u32,
-        chunk: &DecodedClusterShPayload,
-    ) -> Result<PoolDemand, ShResidencyDrainError> {
-        let nodes = if self.validate_isolated_atlases(cluster_id, chunk)? {
-            self.chunk_node_set(cluster_id, chunk)?
-        } else {
-            BTreeSet::new()
-        };
-        let rows = self
-            .collect_sparse_row_headers(cluster_id, chunk)?
-            .into_iter()
-            .map(|(section_id, row)| RowDemand {
-                section_id,
-                row: row.row,
-                entries: row.entry_count,
-                tile_f16: row.tile_f16_count,
-            })
-            .collect();
-        Ok(PoolDemand {
-            nodes: self.with_tile_counts(cluster_id, nodes)?,
-            rows,
-        })
-    }
-
     /// The unique union of what `clusters` name, priced from id 49 alone: a
     /// mandatory target usually has no chunk in hand yet. This walks every
     /// cluster's probes, so it belongs on the growth path and nowhere hotter.
@@ -157,21 +163,51 @@ impl ShResidencyState {
     /// Where `demand` would land, read against the mirrors as they stand.
     /// Storage already live costs nothing, and a free that took shared
     /// storage away costs it again, so this stays exact across evictions.
+    ///
+    /// The live allocators place it and then undo it exactly, newest first:
+    /// no allocator is cloned, and the work is one first-fit descent and one
+    /// undo per demanded node and row, however fragmented the pools are.
     pub(super) fn place(
-        &self,
+        &mut self,
         demand: &PoolDemand,
     ) -> Result<PoolPlacement, ShResidencyDrainError> {
-        let mut dense = self.dense_slots.clone();
-        for (node, tiles) in &demand.nodes {
-            if !self.node_slots.contains_key(node) {
-                dense.allocate_undoable(*tiles)?;
+        let mut undo = std::mem::take(&mut self.place_undo);
+        undo.clear();
+        let placed = self.place_with_undo(demand, &mut undo);
+        for step in undo.drain(..).rev() {
+            match step {
+                PlaceUndo::Dense(step) => self.dense_slots.undo_allocation(step),
+                PlaceUndo::Entries(section_id, step) => {
+                    if let Some(pool) = self.sparse_pools.get_mut(&section_id) {
+                        pool.entries.undo_allocation(step);
+                    }
+                }
+                PlaceUndo::Tiles(section_id, step) => {
+                    if let Some(pool) = self.sparse_pools.get_mut(&section_id) {
+                        pool.tiles.undo_allocation(step);
+                    }
+                }
             }
         }
-        let mut sparse: BTreeMap<u32, (FirstFitRanges, FirstFitRanges)> = self
-            .sparse_pools
-            .iter()
-            .map(|(&section_id, pool)| (section_id, (pool.entries.clone(), pool.tiles.clone())))
-            .collect();
+        self.place_undo = undo;
+        placed
+    }
+
+    fn place_with_undo(
+        &mut self,
+        demand: &PoolDemand,
+        undo: &mut Vec<PlaceUndo>,
+    ) -> Result<PoolPlacement, ShResidencyDrainError> {
+        #[cfg(test)]
+        {
+            self.place_items += (demand.nodes.len() + demand.rows.len()) as u64;
+        }
+        for (node, tiles) in &demand.nodes {
+            if !self.node_slots.contains_key(node) {
+                let (_, step) = self.dense_slots.allocate_undoable(*tiles)?;
+                undo.push(PlaceUndo::Dense(step));
+            }
+        }
         for row in &demand.rows {
             if self
                 .storage_refs
@@ -179,22 +215,26 @@ impl ShResidencyState {
             {
                 continue;
             }
-            let (entries, tiles) =
-                sparse
-                    .get_mut(&row.section_id)
-                    .ok_or(ShResidencyDrainError::MalformedChunk {
-                        cluster_id: 0,
-                        reason: "sparse source disappeared during placement",
-                    })?;
-            entries.allocate_undoable(row.entries)?;
-            tiles.allocate_undoable(reserved_tile_f16(row.tile_f16)?)?;
+            let pool = self.sparse_pools.get_mut(&row.section_id).ok_or(
+                ShResidencyDrainError::MalformedChunk {
+                    cluster_id: 0,
+                    reason: "sparse source disappeared during placement",
+                },
+            )?;
+            let (_, step) = pool.entries.allocate_undoable(row.entries)?;
+            undo.push(PlaceUndo::Entries(row.section_id, step));
+            let (_, step) = pool
+                .tiles
+                .allocate_undoable(reserved_tile_f16(row.tile_f16)?)?;
+            undo.push(PlaceUndo::Tiles(row.section_id, step));
         }
         Ok(PoolPlacement {
-            dense_slots: dense.capacity,
-            sparse: sparse
-                .into_iter()
-                .map(|(section_id, (entries, tiles))| {
-                    (section_id, (entries.capacity, tiles.capacity))
+            dense_slots: self.dense_slots.capacity,
+            sparse: self
+                .sparse_pools
+                .iter()
+                .map(|(&section_id, pool)| {
+                    (section_id, (pool.entries.capacity, pool.tiles.capacity))
                 })
                 .collect(),
         })

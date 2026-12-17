@@ -62,7 +62,13 @@ fn drain(
     // Lands at once: the synchronous test policy and no GPU.
     state.send_words_without_gpu(&references, request).unwrap();
     state
-        .install_ready(None, batch.ready, PoolAdmission::default(), &mut outcome)
+        .install_ready(
+            None,
+            batch.ready,
+            PoolAdmission::default(),
+            &mut super::pool_admission::Departures::default(),
+            &mut outcome,
+        )
         .unwrap();
     outcome
 }
@@ -149,10 +155,11 @@ fn both_clusters_of_a_shared_node_can_leave_in_one_batch() {
         install(&mut state, &map, 1);
         let outcome = drain(&mut state, |state| ShDrainBatch {
             target_remove: vec![0, 1],
-            evictions,
+            evictions: evictions.clone(),
             ..batch(state)
         });
-        assert_eq!(outcome.evicted, [0, 1]);
+        // Confirmed in the request's order.
+        assert_eq!(outcome.evicted, evictions);
         assert_nothing_held(&state);
     }
 }

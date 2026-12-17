@@ -21,7 +21,7 @@ const OUTGREW_DENSE: &str = "mandatory demand outgrew the SH dense pool";
 
 /// A row of one-brick clusters with no sparse payload, so dense capacity is
 /// the only question.
-fn bricks(count: u32) -> SyntheticMap {
+pub(super) fn bricks(count: u32) -> SyntheticMap {
     let rows: Vec<u32> = (0..count).collect();
     SyntheticMap::new([4 * count, 4, 4], [1, 1, 1])
         .direct_base_only()
@@ -44,7 +44,12 @@ fn pool_of(layers: u32) -> AtlasShape {
 }
 
 /// `map` over a pool of `layers` one-brick layers, up to the device's layers.
-fn fixture(device: &GpuDevice, raw: &wgpu::Queue, map: SyntheticMap, layers: u32) -> UploadOrderSh {
+pub(super) fn fixture(
+    device: &GpuDevice,
+    raw: &wgpu::Queue,
+    map: SyntheticMap,
+    layers: u32,
+) -> UploadOrderSh {
     let mut f = UploadOrderSh::with_map(device, raw, 128, map);
     replace_shape(&mut f, device, raw, &device.limits(), pool_of(layers));
     f
@@ -112,7 +117,7 @@ fn map_sized_pool(device: &GpuDevice, raw: &wgpu::Queue) -> UploadOrderSh {
 }
 
 /// Install `clusters` with room to spare, as an earlier frame's work.
-fn settle_residents(
+pub(super) fn settle_residents(
     f: &mut UploadOrderSh,
     device: &GpuDevice,
     queue: &UploadQueue,
@@ -127,7 +132,7 @@ fn settle_residents(
         .unwrap();
 }
 
-fn admit(
+pub(super) fn admit(
     f: &mut UploadOrderSh,
     device: &GpuDevice,
     queue: &UploadQueue,
@@ -148,7 +153,7 @@ fn admit(
     .unwrap()
 }
 
-fn deferred_ids(outcome: &postretro_level_loader::ShDrainOutcome) -> Vec<u32> {
+pub(super) fn deferred_ids(outcome: &postretro_level_loader::ShDrainOutcome) -> Vec<u32> {
     outcome
         .deferred
         .iter()
@@ -803,6 +808,8 @@ fn an_eviction_at_the_cap_ends_the_whole_map_fact_and_victims_still_flow() {
     let outcome = admit(&mut f, &device, &queue, &[], &[], &[]);
     assert!(outcome.pool_holds_whole_map, "nothing has left yet");
 
+    // Departures leave after a drain's installs: the 1-tile cluster takes
+    // the departed address in the drain after.
     let outcome = f
         .drain_batch(
             &device,
@@ -812,10 +819,13 @@ fn an_eviction_at_the_cap_ends_the_whole_map_fact_and_victims_still_flow() {
                 target_remove: vec![0],
                 ..ShDrainBatch::default()
             },
-            &[3],
+            &[],
         )
         .unwrap();
     assert_eq!(outcome.evicted, [0]);
+    let outcome = f
+        .drain_batch(&device, &queue, ShDrainBatch::default(), &[3])
+        .unwrap();
     assert_eq!(outcome.placed, [3]);
     assert!(
         !outcome.pool_holds_whole_map,
@@ -857,6 +867,8 @@ fn fragmentation_at_the_cap_evicts_then_refuses_by_name() {
 
     // The 8-tile cluster goes, and a 1-tile cluster takes its address.
     settle_residents(&mut f, &device, &queue, &[0, 1, 2]);
+    // Departures leave after a drain's installs: the 1-tile cluster takes
+    // the departed address in the drain after.
     let outcome = f
         .drain_batch(
             &device,
@@ -866,10 +878,14 @@ fn fragmentation_at_the_cap_evicts_then_refuses_by_name() {
                 target_remove: vec![0],
                 ..ShDrainBatch::default()
             },
-            &[3],
+            &[],
         )
         .unwrap();
-    assert_eq!((outcome.evicted, outcome.placed), (vec![0], vec![3]));
+    assert_eq!(outcome.evicted, [0]);
+    let outcome = f
+        .drain_batch(&device, &queue, ShDrainBatch::default(), &[3])
+        .unwrap();
+    assert_eq!(outcome.placed, [3]);
     let live: u32 = f.state.node_slots.values().map(|range| range.len).sum();
     assert_eq!(whole - live, 8, "the request's size is free in total");
 

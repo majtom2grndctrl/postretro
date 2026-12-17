@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::ShResidencyDrainError;
+use super::free_ranges::FreeRanges;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::render) struct PoolRange {
@@ -13,10 +14,12 @@ pub(in crate::render) struct PoolRange {
 /// First-fit allocation is deliberately deterministic: residency policy never
 /// observes addresses, but deterministic reuse makes stale-address regressions
 /// reproducible in CPU tests.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub(in crate::render) struct FirstFitRanges {
     pub(in crate::render) capacity: u32,
-    free: BTreeMap<u32, u32>,
+    /// Indexed, so first fit costs one descent however fragmented the pool
+    /// is (`free_ranges.rs`).
+    free: FreeRanges,
     /// A range has come back since this pool was empty. Until then every
     /// allocation extended the high-water, so no hole exists. An undo is no
     /// release: it restores the pool exactly.
@@ -24,7 +27,23 @@ pub(in crate::render) struct FirstFitRanges {
     /// Units allocations hold now: what the pool's live row and high-water
     /// read, without walking the free list.
     live: u32,
+    /// Bumped whenever a range returns other than by an exact undo. An
+    /// undo is exact only while this has not moved since its allocation: a
+    /// placement open across drains checks it (`InstallJournal`).
+    epoch: u64,
 }
+
+/// Pools compare by what they hold, not by how often ranges came back.
+impl PartialEq for FirstFitRanges {
+    fn eq(&self, other: &Self) -> bool {
+        self.capacity == other.capacity
+            && self.free == other.free
+            && self.released == other.released
+            && self.live == other.live
+    }
+}
+
+impl Eq for FirstFitRanges {}
 
 /// The exact inverse of one [`FirstFitRanges::allocate_undoable`]. Unlike
 /// `release`, it also restores the address high-water, so a rolled-back
@@ -56,12 +75,8 @@ impl FirstFitRanges {
         if len == 0 {
             return Ok((PoolRange { start: 0, len: 0 }, undo));
         }
-        let candidate = self
-            .free
-            .iter()
-            .find_map(|(&start, &available)| (available >= len).then_some((start, available)));
-        if let Some((start, available)) = candidate {
-            self.free.remove(&start);
+        if let Some((start, available)) = self.free.first_fit(len) {
+            self.free.remove(start);
             undo.consumed_free = Some((start, available));
             if available > len {
                 self.free.insert(start + len, available - len);
@@ -75,15 +90,14 @@ impl FirstFitRanges {
         // at the tail still counts toward an allocation larger than itself.
         let tail = self
             .free
-            .last_key_value()
-            .map(|(&start, &available)| (start, available))
+            .last()
             .filter(|&(start, available)| start.checked_add(available) == Some(self.capacity));
         let start = tail.map_or(self.capacity, |(start, _)| start);
         self.capacity = start
             .checked_add(len)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
         if let Some((tail_start, _)) = tail {
-            self.free.remove(&tail_start);
+            self.free.remove(tail_start);
             undo.consumed_free = tail;
         }
         self.live += len;
@@ -93,7 +107,7 @@ impl FirstFitRanges {
     /// Reverse one allocation. Undos must be applied newest-first.
     pub(super) fn undo_allocation(&mut self, undo: AllocationUndo) {
         if let Some(start) = undo.remainder_start {
-            self.free.remove(&start);
+            self.free.remove(start);
         }
         if let Some((start, available)) = undo.consumed_free {
             self.free.insert(start, available);
@@ -114,7 +128,23 @@ impl FirstFitRanges {
     /// Every free range below the address high-water as `(start, len)`, in
     /// address order. One ending at the high-water starts the tail run.
     pub(super) fn free_ranges(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.free.iter().map(|(&start, &len)| (start, len))
+        self.free.iter()
+    }
+
+    /// The release epoch an undo checks (`epoch`).
+    pub(super) const fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// Give back `range`, which an allocation took, without counting a
+    /// release: the undo of an allocation whose exact inverse no longer
+    /// applies because ranges came back since (`epoch`). The high-water
+    /// stays where it is; a free tail at it extends as any does.
+    pub(super) fn return_range(&mut self, range: PoolRange) -> Result<(), ShResidencyDrainError> {
+        let released = self.released;
+        self.release(range)?;
+        self.released = released;
+        Ok(())
     }
 
     pub(in crate::render) fn release(
@@ -125,23 +155,24 @@ impl FirstFitRanges {
             return Ok(());
         }
         self.released = true;
+        self.epoch += 1;
         debug_assert!(self.live >= range.len, "released more than is live");
         self.live = self.live.saturating_sub(range.len);
         let mut start = range.start;
         let mut len = range.len;
-        if let Some((&previous_start, &previous_len)) = self.free.range(..start).next_back()
+        if let Some((previous_start, previous_len)) = self.free.before(start)
             && previous_start.checked_add(previous_len) == Some(start)
         {
-            self.free.remove(&previous_start);
+            self.free.remove(previous_start);
             start = previous_start;
             len = len
                 .checked_add(previous_len)
                 .ok_or(ShResidencyDrainError::SlotOverflow)?;
         }
-        if let Some((&next_start, &next_len)) = self.free.range(start..).next()
+        if let Some((next_start, next_len)) = self.free.at_or_after(start)
             && start.checked_add(len) == Some(next_start)
         {
-            self.free.remove(&next_start);
+            self.free.remove(next_start);
             len = len
                 .checked_add(next_len)
                 .ok_or(ShResidencyDrainError::SlotOverflow)?;
@@ -240,18 +271,20 @@ impl SparsePool {
         Self {
             entries: FirstFitRanges {
                 capacity: SENTINEL_ENTRIES,
-                free: BTreeMap::new(),
+                free: FreeRanges::default(),
                 released: false,
                 live: 0,
+                epoch: 0,
             },
             tiles: FirstFitRanges {
                 // Two f16 halves form one storage word. Reserve the dummy
                 // word so every live row starts on an even half offset; its
                 // entries may still have odd internal offsets.
                 capacity: SENTINEL_TILE_F16,
-                free: BTreeMap::new(),
+                free: FreeRanges::default(),
                 released: false,
                 live: 0,
+                epoch: 0,
             },
             row_pairs: vec![[0, 0]; row_count],
             live: BTreeMap::new(),
@@ -327,11 +360,39 @@ impl SparsePool {
     }
 
     /// Reverse one installed row. Undos must be applied newest-first.
+    #[cfg(test)]
     pub(super) fn undo_install(&mut self, undo: SparseInstallUndo) {
         self.live.remove(&undo.row);
         self.row_pairs[undo.row as usize] = undo.previous_pair;
         self.tiles.undo_allocation(undo.tiles);
         self.entries.undo_allocation(undo.entries);
+    }
+
+    /// [`Self::undo_install`] once ranges may have come back since: each
+    /// allocator whose release epoch moved since `epochs` takes its range
+    /// back as a return, not an exact undo.
+    pub(super) fn undo_install_since(
+        &mut self,
+        undo: SparseInstallUndo,
+        (entries, tiles): (PoolRange, PoolRange),
+        (entries_epoch, tiles_epoch): (u64, u64),
+    ) {
+        self.live.remove(&undo.row);
+        self.row_pairs[undo.row as usize] = undo.previous_pair;
+        if self.tiles.epoch() == tiles_epoch {
+            self.tiles.undo_allocation(undo.tiles);
+        } else {
+            self.tiles
+                .return_range(tiles)
+                .expect("an undo returns only the range it took");
+        }
+        if self.entries.epoch() == entries_epoch {
+            self.entries.undo_allocation(undo.entries);
+        } else {
+            self.entries
+                .return_range(entries)
+                .expect("an undo returns only the range it took");
+        }
     }
 
     /// Evict every live row of `rows`, clearing each pair, and release their

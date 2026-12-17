@@ -39,7 +39,13 @@ fn drain_meter_counts_installs_and_evictions_and_times_nothing_untimed() {
     let mut outcome = ShDrainOutcome::default();
     state.meter.open(false);
     state
-        .install_ready(None, ready, PoolAdmission::default(), &mut outcome)
+        .install_ready(
+            None,
+            ready,
+            PoolAdmission::default(),
+            &mut super::pool_admission::Departures::default(),
+            &mut outcome,
+        )
         .unwrap();
     assert_eq!(outcome.placed, [0, 1]);
     let (words, rows) = names(&state, 0);

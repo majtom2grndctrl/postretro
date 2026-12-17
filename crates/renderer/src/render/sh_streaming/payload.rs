@@ -2,7 +2,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Write stream)
 //!
 //! These types are intentionally CPU-only. They borrow no wgpu state. An
-//! install's placement reads row headers alone ([`parse_sparse_row_headers`]):
+//! install's placement reads row headers alone ([`SparseHeaderReader`], a row at a time):
 //! every count and offset its checks need, counted in rows and entries. The
 //! stream thread parses the bodies ([`parse_sparse_rows`]) when it builds the
 //! install's batch.
@@ -11,7 +11,7 @@ use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_SPARSE_ROW_RECORD_SI
 
 use super::*;
 
-/// One sparse row of a chunk. From [`parse_sparse_row_headers`], `lights` and
+/// One sparse row of a chunk. From [`SparseHeaderReader`], `lights` and
 /// `tile_f16` are empty and the counts alone describe them.
 #[derive(Debug, Clone)]
 pub(super) struct ParsedSparseRow {
@@ -96,12 +96,145 @@ pub(super) fn parse_sparse_rows(
 
 /// Every row of a sparse block, headers only: row, counts and entry offsets,
 /// checked as [`parse_sparse_rows`] checks them, with no light list or tile
-/// copied. Work per row and entry, never per payload byte.
+/// copied. Every row at once: [`SparseHeaderReader`]'s reference in tests.
+#[cfg(test)]
 pub(super) fn parse_sparse_row_headers(
     cluster_id: u32,
     bytes: &[u8],
 ) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError> {
     parse_sparse_block(cluster_id, bytes, false)
+}
+
+/// A sparse block's row headers read one row at a time, so placement can
+/// stop between rows and resume next drain. It makes every check
+/// [`parse_sparse_row_headers`] makes, a row's own when it reads that row and
+/// the block's totals after its last.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SparseHeaderReader {
+    row_count: u32,
+    entry_count: u32,
+    tile_f16_count: u32,
+    entry_base: usize,
+    next_row: u32,
+    expected_entry: u32,
+    expected_tile: u32,
+}
+
+impl SparseHeaderReader {
+    /// Check the block's header and length.
+    pub(super) fn new(cluster_id: u32, bytes: &[u8]) -> Result<Self, ShResidencyDrainError> {
+        let row_count =
+            u32_at(bytes, 0).ok_or(malformed(cluster_id, "sparse header is truncated"))?;
+        let entry_count =
+            u32_at(bytes, 4).ok_or(malformed(cluster_id, "sparse header is truncated"))?;
+        let tile_f16_count =
+            u32_at(bytes, 8).ok_or(malformed(cluster_id, "sparse header is truncated"))?;
+        if u32_at(bytes, 12) != Some(0) {
+            return Err(malformed(
+                cluster_id,
+                "sparse header reserved word is nonzero",
+            ));
+        }
+        let rows_bytes = (row_count as usize)
+            .checked_mul(CLUSTER_SH_SPARSE_ROW_RECORD_SIZE)
+            .and_then(|count| count.checked_add(16))
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let entries_bytes = (entry_count as usize)
+            .checked_mul(16)
+            .and_then(|count| count.checked_add(rows_bytes))
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let tiles_bytes = (tile_f16_count as usize)
+            .checked_mul(2)
+            .and_then(|count| count.checked_add(entries_bytes))
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        if bytes.len() != tiles_bytes {
+            return Err(malformed(cluster_id, "sparse block length is invalid"));
+        }
+        Ok(Self {
+            row_count,
+            entry_count,
+            tile_f16_count,
+            entry_base: rows_bytes,
+            next_row: 0,
+            expected_entry: 0,
+            expected_tile: 0,
+        })
+    }
+
+    /// The next row's header with its entries' tile offsets; `None` after
+    /// the last row, once the block's totals check.
+    pub(super) fn next(
+        &mut self,
+        cluster_id: u32,
+        bytes: &[u8],
+    ) -> Result<Option<ParsedSparseRow>, ShResidencyDrainError> {
+        if self.next_row == self.row_count {
+            if self.expected_entry != self.entry_count {
+                return Err(malformed(
+                    cluster_id,
+                    "sparse row count disagrees with entry count",
+                ));
+            }
+            if self.expected_tile != self.tile_f16_count {
+                return Err(malformed(
+                    cluster_id,
+                    "sparse tile count disagrees with entries",
+                ));
+            }
+            return Ok(None);
+        }
+        let offset = 16 + self.next_row as usize * CLUSTER_SH_SPARSE_ROW_RECORD_SIZE;
+        self.next_row += 1;
+        let row = u32_at(bytes, offset).ok_or(malformed(cluster_id, "truncated sparse row"))?;
+        let first_entry =
+            u32_at(bytes, offset + 4).ok_or(malformed(cluster_id, "truncated sparse row"))?;
+        let count =
+            u32_at(bytes, offset + 8).ok_or(malformed(cluster_id, "truncated sparse row"))?;
+        if first_entry != self.expected_entry {
+            return Err(malformed(
+                cluster_id,
+                "sparse row records are not canonical",
+            ));
+        }
+        let end = first_entry
+            .checked_add(count)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        if end > self.entry_count {
+            return Err(malformed(
+                cluster_id,
+                "sparse row count disagrees with entry count",
+            ));
+        }
+        self.expected_entry = end;
+        let mut parsed = ParsedSparseRow {
+            row,
+            entry_count: count,
+            tile_f16_count: 0,
+            lights: Vec::new(),
+            entry_tile_f16_offsets: Vec::with_capacity(count as usize),
+            tile_f16: Vec::new(),
+        };
+        for entry in first_entry..end {
+            let offset = self.entry_base + entry as usize * 16;
+            let first_tile =
+                u32_at(bytes, offset + 4).ok_or(malformed(cluster_id, "truncated sparse entry"))?;
+            let tile_count =
+                u32_at(bytes, offset + 8).ok_or(malformed(cluster_id, "truncated sparse entry"))?;
+            if u32_at(bytes, offset + 12) != Some(0) || first_tile != self.expected_tile {
+                return Err(malformed(cluster_id, "sparse entries are not canonical"));
+            }
+            self.expected_tile = self
+                .expected_tile
+                .checked_add(tile_count)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            parsed.entry_tile_f16_offsets.push(parsed.tile_f16_count);
+            parsed.tile_f16_count = parsed
+                .tile_f16_count
+                .checked_add(tile_count)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        }
+        Ok(Some(parsed))
+    }
 }
 
 fn parse_sparse_block(
@@ -317,5 +450,71 @@ mod tests {
         assert!(headers[0].lights.is_empty() && headers[0].tile_f16.is_empty());
         // A header parse refuses what a full parse refuses.
         assert!(parse_sparse_row_headers(0, &block[..block.len() - 2]).is_err());
+    }
+
+    /// Every row the reader yields, or its first refusal.
+    fn read_all(bytes: &[u8]) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError> {
+        let mut reader = SparseHeaderReader::new(0, bytes)?;
+        let mut rows = Vec::new();
+        while let Some(row) = reader.next(0, bytes)? {
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
+    fn header(row: &ParsedSparseRow) -> (u32, u32, u32, Vec<u32>) {
+        (
+            row.row,
+            row.entry_count,
+            row.tile_f16_count,
+            row.entry_tile_f16_offsets.clone(),
+        )
+    }
+
+    // The reader a row at a time accepts and refuses exactly what the whole
+    // header parse does, row for row: over a two-row block and every
+    // single-word corruption and truncation of it.
+    #[test]
+    fn the_row_reader_matches_the_whole_header_parse() {
+        let mut block = Vec::new();
+        for word in [
+            2u32, 3, 112, 0, // header: rows, entries, tile halves, reserved
+            8, 0, 2, // row 8: entries 0..2
+            9, 2, 1, // row 9: entry 2
+            7, 0, 108, 0, // light 7: tiles 0..108
+            9, 108, 0, 0, // light 9: no tiles
+            4, 108, 4, 0, // light 4: tiles 108..112
+        ] {
+            block.extend_from_slice(&word.to_le_bytes());
+        }
+        block.resize(block.len() + 112 * 2, 0);
+        let mut cases = vec![block.clone()];
+        for word in 0..(block.len() / 4).min(32) {
+            for value in [0u32, 1, 2, 3, 108, 112, u32::MAX] {
+                let mut changed = block.clone();
+                changed[word * 4..word * 4 + 4].copy_from_slice(&value.to_le_bytes());
+                cases.push(changed);
+            }
+        }
+        for cut in [0, 4, 15, 16, 20, 40, block.len() - 2] {
+            cases.push(block[..cut].to_vec());
+        }
+        let mut accepted = 0;
+        for bytes in &cases {
+            let whole = parse_sparse_row_headers(0, bytes);
+            let read = read_all(bytes);
+            match (&whole, &read) {
+                (Ok(whole), Ok(read)) => {
+                    accepted += 1;
+                    let whole: Vec<_> = whole.iter().map(header).collect();
+                    let read: Vec<_> = read.iter().map(header).collect();
+                    assert_eq!(whole, read);
+                }
+                (Err(_), Err(_)) => {}
+                _ => panic!("{whole:?} against {read:?}"),
+            }
+        }
+        assert!(accepted > 1, "some corruptions still parse");
+        assert_eq!(read_all(&block).unwrap().len(), 2);
     }
 }

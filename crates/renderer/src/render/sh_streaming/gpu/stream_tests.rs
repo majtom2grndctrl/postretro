@@ -395,19 +395,31 @@ fn an_evictions_zeroing_lands_before_the_install_that_took_its_range() {
     let first = rig.f.state.stream_next_ticket();
     let logged = rig.log().len();
 
-    // One drain: cluster 0 departs and cluster 1 is placed in its range.
+    // Cluster 0 departs; the next drain places cluster 1 in its range, the
+    // zeroing still landing. (Departures leave after a drain's installs, so
+    // an install takes a departure's room in its drain only when it needs
+    // it: `drain_limits_tests.rs`.)
     rig.f.state.targets.remove(&0);
     let outcome = rig
         .drain_batch(
             ShDrainBatch {
                 evictions: vec![0],
+                ..ShDrainBatch::default()
+            },
+            &[],
+        )
+        .unwrap();
+    assert_eq!(outcome.evicted, [0]);
+    let outcome = rig
+        .drain_batch(
+            ShDrainBatch {
                 mandatory: vec![1],
                 ..ShDrainBatch::default()
             },
             &[1],
         )
         .unwrap();
-    assert_eq!((outcome.evicted, outcome.placed), (vec![0], vec![1]));
+    assert_eq!(outcome.placed, [1]);
     assert!(
         !before.is_disjoint(&slots(&rig, 1)),
         "the install takes the evicted range"

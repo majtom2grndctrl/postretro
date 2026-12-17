@@ -8,7 +8,7 @@
 /// word, run or row.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum EvictionStep {
-    /// The cluster looked up and removed, before any per-word work.
+    /// An eviction begun or resumed, before its records.
     Lookup,
     /// The share-count pass over each stored run of probe words, giving
     /// the runs whose last reference left with their moment pairs.
@@ -146,15 +146,24 @@ pub(super) struct EvictionSplit {
 }
 
 impl EvictionSplit {
-    /// One cluster evicted, `words` of its words released.
-    pub(super) fn count_cluster(&mut self, words: usize) {
+    /// An eviction released `words` probe words: a batch of its run pieces.
+    pub(super) fn count_words(&mut self, words: usize) {
         #[cfg(feature = "dev-tools")]
         {
-            self.clusters += 1;
             self.words += words as u64;
         }
         #[cfg(not(feature = "dev-tools"))]
         let _ = words;
+    }
+
+    /// An eviction finished: its cluster's last record is done. A cluster a
+    /// limit stopped part-way counts in the drain it finishes, its words in
+    /// the drains that released them, so each drain's line sums its own work.
+    pub(super) fn count_finished_cluster(&mut self) {
+        #[cfg(feature = "dev-tools")]
+        {
+            self.clusters += 1;
+        }
     }
 
     /// An evicting cluster's released words recorded as `runs` runs.
@@ -207,6 +216,12 @@ impl EvictionSplit {
         }
         #[cfg(not(feature = "dev-tools"))]
         let _ = other;
+    }
+
+    /// Finished clusters and released words so far this drain.
+    #[cfg(all(test, feature = "dev-tools"))]
+    pub(super) fn totals(&self) -> (u64, u64) {
+        (self.clusters, self.words)
     }
 
     /// A drain ended: log its split if it evicted a cohort, then start over.
@@ -273,7 +288,8 @@ mod tests {
         let mut split = EvictionSplit::default();
         let mut lap = SplitLap::start();
         lap.charge(&mut split, EvictionStep::ReleaseWords);
-        split.count_cluster(20_000);
+        split.count_finished_cluster();
+        split.count_words(20_000);
         split.count_runs(1_000);
         split.count_row();
         split.count_capture(900, 4, 12);

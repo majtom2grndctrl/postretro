@@ -505,6 +505,17 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         meter: ShDrainMeter::default(),
         eviction_split: Default::default(),
         eviction_scratch: Default::default(),
+        limits: Default::default(),
+        limits_off: false,
+        budget: Default::default(),
+        #[cfg(test)]
+        last_drain_work: Default::default(),
+        open_eviction: None,
+        open_placement: None,
+        promotion_cursor: None,
+        place_undo: Vec::new(),
+        #[cfg(test)]
+        place_items: 0,
         pool_bound: Default::default(),
         whole_dense_slots: 0,
         whole_map_refusal_warned: false,

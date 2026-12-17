@@ -47,3 +47,11 @@ Burst route at 39bb053cb, the Task 5 follow-up (stages-burst-t5b-<1-3>.txt)
   Exit 0 for all three replays (63 s, 62 s, 62 s). No StreamFailed, ERROR or panic lines. 5 WARN lines per log. Game profile unchanged by the replays.
   Runs were held until the owner closed a game; CPU load about 10% before the first run.
   Worst render_sh_drain frame (146-cluster eviction): 85, 85 and 84 ms (Task 5: 133, 133 and 131 ms).
+
+Task 7 stream replay (stages-t7-<name>.txt)
+  Engine built at b8947e54d (release, dev-tools); reducer from the same commit. Same PRLs and route files as the Task 3 and burst runs.
+  Order: burst x3, glossy far-point, showcase far-point, glossy smoothed, showcase smoothed, campaign far-point, campaign smoothed. All nine exit 0.
+  Seconds: 60, 57, 57, 726, 506, 1402, 704, 463, 701.
+  No StreamFailed, ERROR or panic lines. WARN counts per log: 5 (burst, showcase), 76-77 (glossy, campaign).
+  No engine, cargo or game process running before any run; CPU 4-7% before each, except 27% before burst-1.
+  Game profile unchanged by the runs.

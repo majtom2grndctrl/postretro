@@ -21,3 +21,14 @@ Required architecture/development/testing/code-review/model guidance and full E1
 ## Limits and self-check
 
 No edits/Cargo/build/runtime/commit. Final locations and both native validation calls rechecked live. M01–M03 outstanding; rendering/conditioned co-op not verified. Separate breadth/downstream reviews still required. Worker final quota: primary24%remaining, weekly88%, ordinary allowed.
+
+
+## Bounded post-fix confirmation — 2026-12-17
+
+Verdict: S01-CV-01 is fixed. No residual mismatch found within this confirmation's scope.
+
+Reviewed only the two live documentation example diffs, their complete example fences, the original leaf-validation/native mod-init path and `S01-native-validation.md`. Every grunt leaf now has a nonempty animation name matching a declared mesh animation state; idle is the mesh default. The trooper idle leaf likewise names its declared idle state/default. The required runtime leaf-animation check remains in force.
+
+Accepted native proof: `complete_documentation_equipment_examples_initialize_natively` passed 1 test, 0 failures, covering two actual complete TypeScript examples bundled through scripts-build and initialized through ScriptRuntime::run_mod_init. The report records manifest/entity/equipment assertions and valid external projectile-weapon/layer stubs. Independently compared both preserved scratch example prefixes and standalone snippet files with the current live documentation fences: exact matches (75 and 26 lines). Both project-root start-script.js files are byte-identical to their respective bundle outputs. The only source additions after each intact example are defineMod registration. Source review confirms skip_identity_enforcement bypasses the store-identity gate, not descriptor or attack-availability validation.
+
+This is adequate full native initialization proof for the original missing-animation finding. It proves neither AI execution nor illustrative model/clip loading/rendering; no Luau execution is claimed by this TypeScript-example confirmation, and M01–M03 remain outstanding owner proof. No Cargo, source/docs edits or commit by this verifier; only this scoped review-artifact addendum. Accuracy/completeness self-check performed against live files and preserved proof inputs.

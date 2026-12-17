@@ -39,7 +39,7 @@ All are `--lib` focused results unless noted. Counts are the executed filter's t
 | DRAW2 | foundation `equipment_draw_is_weighted`: 1 pass; sim `npc_equipment_spawn_weighted_choices`: 1 pass, both enforcing700..800 of1000. |
 | CAP1 | opt-in netcode `npc_equipment_capacity_256_enemies`: 1 pass alone;7runs/2warmups; see [capacity report](capacity.md). |
 | STATIC | Static source check: both FGD bases declare equipment(string);2matches, no runtime test claimed. |
-| PENDING / MANUAL | No completed measurement/manual result. |
+| PENDING / MANUAL | No completed manual result. |
 
 ## Clause mapping
 
@@ -154,7 +154,7 @@ Links name exact source functions and point to their actual paths. Shared tests 
 | A105 | [`npc_equipment_missing_client_entries_and_models_warn_once_and_skip`](../../../../crates/netcode/src/npc_equipment_tests.rs#L281); [`npc_equipment_mounts_client_missing_models_and_entries_warn_once_and_skip`](../../../../crates/sim/src/scripting/builtins/npc_mounts_tests.rs#L763) | Missing entry and missing loaded model skip, exact one warning after repeat/update. | N24,MT21 | Recorded focused proof. |
 | A106 | [`npc_equipment_rejects_unflagged_names_unordered_duplicates_and_missing_hand`](../../../../crates/net/src/wire/npc_equipment.rs#L104); [`npc_equipment_tombstones_reject_flag_or_each_payload_even_when_unflagged`](../../../../crates/net/src/wire/npc_equipment.rs#L152); [`npc_equipment_wrong_class_rejects_whole_snapshot_before_identity_clock_or_emergence_changes`](../../../../crates/netcode/src/client/attachments.rs#L218) | Codec structural rejection and netcode whole-snapshot atomic rejection for pawn/projectile classes. | NET5,N24 | Recorded focused proof. |
 | A107 | [`npc_equipment_file_backed_surface_has_equal_twin_ir_and_valid_mod_graphs`](../../../../crates/scripting-core/src/runtime/equipment_surface_tests.rs#L10) | Actual TS compiler→QuickJS and file-backed Luau full-mod equality: entities/reactions/factions/sets. | SUR1 | Recorded focused proof (latest fixture3 reactions). |
-| A108 | [`npc_equipment_capacity_256_enemies_reports_paired_ai_cost_and_snapshot_bytes`](../../../../crates/netcode/src/npc_equipment_capacity_tests.rs#L161); [measured report](capacity.md) | 256-NPC comparative measurement/report; new harness may exist, but no measured result recorded. | CAP1 | Measured, non-gating; no performance ceiling invented. |
+| A108 | [`npc_equipment_capacity_256_enemies_reports_paired_ai_cost_and_snapshot_bytes`](../../../../crates/netcode/src/npc_equipment_capacity_tests.rs#L161); [measured report](capacity.md) | 256-NPC comparative measurement recorded in capacity.md; opt-in ignored test, no new run inferred. | CAP1 | Measured, non-gating; no performance ceiling invented. |
 | M01 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | Rendered dev-map keyed weapon/gear and trigger equip. | MANUAL | Outstanding owner proof; no inferred visual pass. |
 | M02 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | Rendered reloading clip's swap transfers back→hand with no double/empty frame. | MANUAL | Outstanding owner proof. |
 | M03 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | Two-client co-op at 150 ms RTT before/after equip/switch. | MANUAL | Outstanding owner proof; CPU mount tests do not close it. |

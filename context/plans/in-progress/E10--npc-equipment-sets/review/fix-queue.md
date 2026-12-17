@@ -1,13 +1,14 @@
 # First review-wave fix queue
 
-All findings below remain unfixed at this checkpoint. Read individual reports/status.json for full evidence and coverage. S01 completed both independent lenses. S02 read all five scoped document diffs, but its full brief/research context confirmation remains open; do not count it as an unqualified complete lens yet.
+S01 and S02 are complete after focused fixes and independent bounded confirmations. All four findings from this wave are resolved; this is not approval of the remaining feature slices.
 
-| Finding | Scope | Required action |
+| Finding | Fix | Confirmation |
 |---|---|---|
-| S01-CV-01, should fix | docs/scripting-reference.md561–564; docs/weapon-mounts.md258 | Give every example leaf a valid animation and supply corresponding mesh animation states. Native descriptor validation requires this; TS checking alone passes the broken examples. Use one Luna medium fixer per file, edit-only, with context/accuracy checks. |
-| S02-HD-01, should fix | proof-map.md157, A108 assertion scope | Replace the stale unmeasured clause with the actual CAP1 measurement status/report. Preserve its non-gating nature. |
-| S02-HD-02, should fix | plan.md65–67, active AC-to-proof preamble | Replace planned-only descriptions with current recorded focused-evidence language. Preserve pending final review/preflight and M01–M03 gates. Root owns this plan edit. |
+| S01-CV-01 | Added valid leaf animation names and matching mesh states/defaults in both complete equipment examples. | Native complete examples: 1 test passed, 0 failed; S01 verifier independently confirmed the inputs and fix. See [native report](S01-native-validation.md) and [verifier addendum](S01-verifier.md). |
+| S02-HD-01 | A108 scope now references the recorded CAP1 measurement and preserves non-gating status. | S02 independent live-line confirmation. |
+| S02-HD-02 | Active plan preamble describes recorded focused proof/results, with final review/preflight and manual gates pending. | S02 independent live-line confirmation. |
+| S02-HD-03 | PENDING / MANUAL glossary now says no completed manual result; it no longer denies the measurement. | S02 independent live-line confirmation. |
 
-After edits, validate complete TS equipment examples through actual native mod initialization with valid project weapon/layer stubs and authored animation states. The built scripts-build --in/--out helper can bundle extracted snippets. Reuse the existing public ScriptRuntime harness; do not treat another type-only check as native proof. No full workspace/preflight yet. S01 verifier /root/e10_review_executor/s01_verifier is available for bounded post-fix confirmation; coordinator /root/e10_review_executor retains exact lens packets and state. S02 reviewer is /root/e10_review_executor/s02_breadth.
+S02 finished its previously unread full brief/research and required context; its report addendum closes the context gap. No production source changed. Native proof inputs and the removed temporary integration harness can be recreated from [the durable reproduction script](S01-native-reproduce.py); no unique continuation information depends on scratch storage. No full workspace suite/preflight ran.
 
-S03–S28 and three seam tracers remain pending. Do not start an expensive production panel before resolving this wave's concrete findings if the current allowance would not cover the remaining fix/checkpoint work.
+Next: S03–S28 panels and three seam tracers. Existing exact lens packets are reproducible from triage/scope and the review-panel skill. Root owns plan/status/commits; independent reviewers own findings. Preserve the three blocking M01–M03 owner proofs and explicit landing approval.

@@ -1,6 +1,6 @@
 {
   "target": "cfbcaad14..26a1227f8993f605ea940f555029eb9e88fbdd30",
-  "state": "wave_returned_for_fixes",
+  "state": "review_in_progress",
   "source_frozen": true,
   "slices": [
     {
@@ -11,7 +11,7 @@
         {
           "lens": "verifier",
           "status": "completed",
-          "verdict": "should_fix",
+          "verdict": "approve_after_fixes",
           "report": "S01-verifier.md",
           "agent": "/root/e10_review_executor/s01_verifier"
         },
@@ -31,13 +31,12 @@
       "lenses": [
         {
           "lens": "hygiene_drift",
-          "status": "context_gap",
+          "status": "completed",
           "agent": "/root/e10_review_executor/s02_breadth",
           "model": "gpt-6-luna",
           "reasoning_effort": "medium",
           "report": "S02-hygiene_drift.md",
-          "gap": "Full scoped docs covered; worker did not finish full E10 index/research required by dispatch. Context-complete confirmation required.",
-          "verdict": "should_fix"
+          "verdict": "approve_after_fixes"
         }
       ]
     },
@@ -545,7 +544,8 @@
         "docs/weapon-mounts.md:258"
       ],
       "summary": "Complete equipment examples omit required leaf animations and reject native load.",
-      "status": "open"
+      "status": "resolved",
+      "confirmation": "S01-verifier.md"
     },
     {
       "id": "S02-HD-01",
@@ -557,7 +557,8 @@
         "context/plans/in-progress/E10--npc-equipment-sets/proof-map.md:157"
       ],
       "summary": "A108 still claims no measured result despite report and measured status.",
-      "status": "open"
+      "status": "resolved",
+      "confirmation": "S02-hygiene_drift.md"
     },
     {
       "id": "S02-HD-02",
@@ -569,7 +570,21 @@
         "context/plans/in-progress/E10--npc-equipment-sets/plan.md:65"
       ],
       "summary": "Active proof-table preamble describes planned-only evidence despite actual focused results.",
-      "status": "open"
+      "status": "resolved",
+      "confirmation": "S02-hygiene_drift.md"
+    },
+    {
+      "id": "S02-HD-03",
+      "severity": "should_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "context/plans/in-progress/E10--npc-equipment-sets/proof-map.md:42"
+      ],
+      "summary": "PENDING/MANUAL glossary still implied no completed measurement despite CAP1.",
+      "status": "resolved",
+      "confirmation": "S02-hygiene_drift.md"
     }
   ],
   "manual_gates": [
@@ -578,11 +593,12 @@
     "M03"
   ],
   "quota": {
-    "primary_used_percent": 85,
-    "weekly_used_percent": 13,
+    "primary_used_percent": 23,
+    "weekly_used_percent": 19,
     "ordinaryUsageAllowed": true
   },
   "brief_packets": "/private/tmp/e10-review-briefs",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Root fixes S01-CV-01/S02-HD-01/S02-HD-02; bounded confirmation; finish S02 context gap before S03\u2013S28 and3seam tracers."
+  "next": "S01 and S02 complete after four resolved findings and independent confirmations. Run S03\u2013S28 panels and three seam tracers; then focused fixes and one final preflight. M01\u2013M03 remain outstanding.",
+  "native_fix_gate": "S01-native-validation.md"
 }

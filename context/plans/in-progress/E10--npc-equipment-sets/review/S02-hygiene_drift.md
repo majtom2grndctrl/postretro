@@ -19,3 +19,13 @@ Worker reports full five-document scope now covered: capacity22lines, runbook56,
 🟡 S02-HD-02: plan.md:65–67 active AC preamble calls actual table “planned proof”, says “Nothing in this table is a test result yet” and all harnesses planned additions/extensions. Live table is “Actual proof” with existing test links/focused evidence/A108 measured and Tasks1–11done. Update preamble to current focused-evidence status, retaining final review/preflight/manual gates. Historical dated pause not counted.
 
 Worker final discloses full E10 index/research were NOT read. Scoped document coverage is complete, but prescribed briefing context is incomplete; do not claim unqualified S02 panel completion. Supplement or renewed independent context-complete validation required next wave. M01–M03 remain outstanding.
+
+## Context-complete addendum — 2026-12-17
+
+This addendum supersedes the earlier context-gap limitation above. Read the full E10 `index.md` (425 lines) and `research.md` (265 lines), the architecture index, development guide, testing guide, context style guide, and the complete S02 review brief. The five scoped documents were previously reviewed, including the complete plan proof/task/status tables and handoff; no production source, Cargo, or test execution was involved.
+
+- S02-HD-01 is **resolved**: `proof-map.md:157` now says the A108 measurement is recorded in `capacity.md` and identifies the test as opt-in/ignored; it explicitly makes no claim of a new run. CAP1 and the report agree.
+- S02-HD-02 is **resolved**: `plan.md:65–67` now describes recorded focused proof/results and keeps final review, full-suite preflight, and M01–M03 pending.
+- S02-HD-03 was identified and is **resolved**: `proof-map.md:42` now reads “No completed manual result,” consistent with CAP1's completed measurement and outstanding manual rows.
+
+Final S02 lens verdict: no unresolved hygiene or comment-drift findings in scope, and no code/production findings. M01–M03 remain outstanding owner proof gates. Self-check: confirmed the three corrected live lines, the CAP1/report consistency, and context completion; no Decision or Acceptance changes were made by this review.

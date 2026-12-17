@@ -540,6 +540,13 @@ export const grunt = defineEntity({
   components: {
     mesh: {
       model: "models/grunt/model.gltf",
+      animations: {
+        idle: { clip: "idle", loop: true },
+        drawRifle: { clip: "draw_rifle" },
+        shootRifle: { clip: "shoot_rifle", loop: true },
+        shootPistol: { clip: "shoot_pistol", loop: true },
+      },
+      defaultState: "idle",
       mounts: [
         { item: rifle, attachments: { hand_r: "models/rifle/grunt.gltf" },
           holstered: { spine_upper: "models/rifle/grunt_back.gltf" } },
@@ -558,10 +565,10 @@ export const grunt = defineEntity({
       initial: "idle",
       moveSpeed: 3,
       activities: {
-        idle: { motion: "hold" },
-        drawRifle: { motion: "hold", action: { wield: rifle } },
-        shootRifle: { motion: "hold", action: { attack: rifleShot } },
-        shootPistol: { motion: "hold", action: { attack: pistolShot } },
+        idle: { animation: "idle", motion: "hold" },
+        drawRifle: { animation: "drawRifle", motion: "hold", action: { wield: rifle } },
+        shootRifle: { animation: "shootRifle", motion: "hold", action: { attack: rifleShot } },
+        shootPistol: { animation: "shootPistol", motion: "hold", action: { attack: pistolShot } },
       },
       transitions: {
         "*": [{ to: "idle", when: brain.hasTarget.not() }],

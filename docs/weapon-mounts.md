@@ -245,6 +245,8 @@ export const trooper = defineEntity({
   components: {
     mesh: {
       model: "models/trooper/model.gltf",
+      animations: { idle: { clip: "idle_aiming", loop: true } },
+      defaultState: "idle",
       mounts: [
         { item: rifle, attachments: { hand_r: "models/rifle/trooper.gltf" },
           holstered: { spine_upper: "models/rifle/trooper_back.gltf" } },
@@ -255,7 +257,7 @@ export const trooper = defineEntity({
     equipment: [{ set: trooperKit }],
     behavior: {
       initial: "idle", moveSpeed: 3,
-      activities: { idle: { motion: "hold" } }, transitions: {},
+      activities: { idle: { animation: "idle", motion: "hold" } }, transitions: {},
     },
   },
 });

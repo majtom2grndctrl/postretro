@@ -182,9 +182,9 @@ impl BrainPrograms {
     }
 
     /// Check each newly bound entity's clip-timed attacks once its clips bind
-    /// (its model is loaded), warning for a clip that cannot time one, and
-    /// for a repeating release that cannot strike once per pass at a tick of
-    /// `tick_dt` seconds. An entity whose model has not loaded yet is checked
+    /// (its model is loaded), warning for a clip that cannot time one, for an
+    /// explicit wield event its clip cannot time, and for a repeating release
+    /// that cannot strike once per pass at a tick of `tick_dt` seconds. An entity whose model has not loaded yet is checked
     /// on a later tick.
     pub(crate) fn warn_unclipped_moments(
         &mut self,

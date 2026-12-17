@@ -230,10 +230,25 @@ mod tests {
                 .set_emergence_offset(sentinel, None, glam::Vec3::X)
                 .unwrap();
             client.ended_emergence.push(sentinel);
-            let snapshot = snapshot(vec![
+            // The host encoder never stamps equipment without a class, so the class-less
+            // case is built after encoding to model a malformed or older peer.
+            let equipment = class.map(|_| WireNpcEquipment::default());
+            let mut snapshot = snapshot(vec![
                 entity(7, Some("descriptor:grunt"), None),
-                entity(8, class, Some(WireNpcEquipment::default())),
+                entity(8, class, equipment),
             ]);
+            if class.is_none() {
+                for record in &mut snapshot.records {
+                    if let EntityRecord::FullBaseline {
+                        network_id: 8,
+                        npc_equipment,
+                        ..
+                    } = record
+                    {
+                        *npc_equipment = Some(WireNpcEquipment::default());
+                    }
+                }
+            }
             let capture = postretro_test_log_capture::LogCapture::start();
             let outcome = client.apply_snapshot(&mut registry, &snapshot);
             assert!(outcome.ack.is_none());

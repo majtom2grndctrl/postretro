@@ -153,7 +153,7 @@
           "agent": "/root/review_s03_tracer",
           "model": "gpt-6.1-sol",
           "reasoning_effort": "xhigh",
-          "coverage": "Complete runtime file1–629 including127-line overlay; reload1–482 and queue_resource1–433 unread; named-flow trace incomplete.",
+          "coverage": "Complete runtime file1\u2013629 including127-line overlay; reload1\u2013482 and queue_resource1\u2013433 unread; named-flow trace incomplete.",
           "gap": "Finish two unread files and necessary consumers, then complete lens self-check/verdict."
         },
         {
@@ -741,7 +741,7 @@
   },
   "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Wave 1 dispatched: fresh S05 tracer (complete independent trace), S06-S08 panels. Then S09-S28, three seams, fix loops, single final preflight.",
+  "next": "Reviews complete for S05-S17 and partial S18-S20/S22; S18 verifier, S20 verifier+tracer, S21-S23 running. Then S24-S28, three seams, queued fix batches (see ledger.md), owner questions Q1-Q4, single final preflight.",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
@@ -772,5 +772,29 @@
   "session_migration": {
     "date": "2026-12-17",
     "note": "Resumed in a cloud Claude Code session after the account-limit pause. Old Codex agent handles and the local resume timer e011f91d are not reachable from here; owner asked to cancel that timer. Depth lenses run on Opus and breadth on Sonnet as read-only Explore agents per .claude/skills/review-panel; owner lifted usage limits, approving the full triage fleet beyond the skill 12-agent default cap. Fresh S05 tracer re-reads all three files independently."
+  },
+  "fix_batch_1_gate": {
+    "fixes": [
+      "A: S11 version pins 48/30",
+      "B: S11 encoder class gate + docs",
+      "C: S06 past-event wield Unavailable + regressions",
+      "D: S06 clip_clock docs",
+      "F1-F2: S10 docs",
+      "F3: reverted (equipment_input drops empty names that attack_availability must report)",
+      "coordinator: S16-HD-01/CT-01/CV-01 build-side Luau mirror",
+      "class-gate netcode test rebuilt after encoding"
+    ],
+    "results": {
+      "fmt": "ok",
+      "foundation --lib": "249 passed",
+      "scripting-core equipment": "54 passed",
+      "scripting-core attack_availability": "15 passed",
+      "net --lib": "374 passed (pre-gate-fix full run); npc_equipment filter 7 passed",
+      "netcode npc_equipment": "24 passed, 1 ignored",
+      "ai clip_timed::": "174 passed",
+      "ai brain_programs::equipment": "5 passed",
+      "script-compiler": "59 passed (incl. luau_build_prelude_exports_match_runtime_prelude)"
+    },
+    "profile": "CARGO_INCREMENTAL=0 default dev"
   }
 }

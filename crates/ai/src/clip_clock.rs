@@ -1,6 +1,8 @@
 // Enemy clip clock: game-time clip time for the drawn animation state, the
 // clip-timed attack's once-per-entry moment, `brain.animationDone`, and a
 // stance release's exit: its moment gate and the flinch that staggers it.
+// Spawn-time warnings cover clip-timed attacks, explicit wield events and
+// repeating releases.
 // See: context/lib/entity_model.md §7c (Clip-timed attacks; Stances and
 //      attacks, Release exit)
 
@@ -710,8 +712,9 @@ pub(super) fn clips_bound(
 /// travel variant of it the mesh can draw. The attack then fires as without
 /// `at`. A state the mesh does not declare is spawn validation's warning.
 ///
-/// Then each repeating release ([`warn_repeating_releases`]), against a tick
-/// of `tick_dt` seconds.
+/// Also warns for each explicit wield event whose clip cannot time it
+/// ([`wield::warn_unclipped_wields`]), then each repeating release
+/// ([`warn_repeating_releases`]), against a tick of `tick_dt` seconds.
 pub(super) fn warn_unclipped_moments(
     graph: &postretro_foundation::BehaviorGraphDescriptor,
     registry: &EntityRegistry,

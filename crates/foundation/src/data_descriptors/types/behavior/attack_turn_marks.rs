@@ -130,6 +130,7 @@ fn reject_foreign_action(
     mark: &Mark<'_>,
 ) -> Result<(), DescriptorError> {
     let ActionVerb::Attack { name: fired, .. } = action else {
+        // A wield fires no attack, so it cannot disagree with a mark.
         return Ok(());
     };
     if fired != mark.attack {

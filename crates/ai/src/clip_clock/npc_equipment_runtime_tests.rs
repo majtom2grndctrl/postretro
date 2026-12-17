@@ -627,3 +627,147 @@ fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_
         assert_eq!(recovery(&scene, enemy, name), 0.0);
     }
 }
+
+/// `draw` (wield `NEXT`) and `draw_c` (wield `BUILTIN`) share the one-shot
+/// `draw` state, whose `drawn` event at 0.1 s swaps on tick 6. A row enters
+/// `draw_c` from `draw` after `row_ms`. Lowers take 50 ms, raises 100 ms.
+fn shared_draw_scene(row_ms: f32) -> (Scene, EntityId) {
+    let mut graph = switch_graph(Some("drawn"), true);
+    graph.envelope.activities.insert(
+        "draw_c".into(),
+        act("draw", Some(ActionVerb::wield_at(BUILTIN, "drawn"))),
+    );
+    graph
+        .envelope
+        .transitions
+        .insert("draw".into(), vec![edge("draw_c", after_ms(row_ms))]);
+    let (mut scene, enemy) = switch_scene(&graph, &[("drawn", 0.1)], 50, 100, true);
+    // This rig holds the third weapon in hand, rather than building it in.
+    scene
+        .descriptors
+        .last_mut()
+        .unwrap()
+        .mesh
+        .as_mut()
+        .unwrap()
+        .mounts = None;
+    (scene, enemy)
+}
+
+/// Tick until the row enters `draw_c`, asserting it was taken with `NEXT` in
+/// hand and the switch in `taken_in`.
+fn enter_shared_draw(
+    scene: &mut Scene,
+    enemy: EntityId,
+    taken_in: Option<NpcEquipmentSwitchPhase>,
+) {
+    for _ in 0..30 {
+        let before = (hand(scene, enemy).to_owned(), phase(scene, enemy));
+        scene.tick();
+        if scene.state(enemy) == "draw_c" {
+            assert_eq!(
+                before,
+                (NEXT.to_owned(), taken_in),
+                "fixture: the pose the row leaves"
+            );
+            return;
+        }
+    }
+    panic!("the real graph row must enter the second wield");
+}
+
+/// From the tick `draw_c` is entered: `NEXT` lowers for its full 50 ms, the
+/// hand swaps on the tick that lower expires, then `BUILTIN` raises in full.
+fn assert_shared_draw_swaps_on_lower_timer(scene: &mut Scene, enemy: EntityId) {
+    let brain = scene.brain(enemy);
+    assert_eq!(brain.clip_clock.state.as_deref(), Some("draw"));
+    assert!(
+        brain.clip_clock.time > 0.1,
+        "fixture: the entry continued the shared clip past its event"
+    );
+    let switch = scene.reg.npc_equipment(enemy).unwrap().switch().unwrap();
+    assert_eq!(switch.target.as_deref(), Some(BUILTIN));
+    assert_eq!(switch.phase, NpcEquipmentSwitchPhase::Lowering);
+    assert!(
+        switch.source.is_none(),
+        "a clip already past its event cannot own the swap"
+    );
+    let outgoing = scene.runtime.weapons.weapon(enemy, NEXT).unwrap();
+    assert_eq!(outgoing.state, WieldableState::Lowering);
+    assert_eq!(outgoing.state_total_ms, 50, "a full lower of the hand");
+
+    let mut swapped = false;
+    for _ in 0..10 {
+        let before = scene
+            .runtime
+            .weapons
+            .weapon(enemy, NEXT)
+            .unwrap()
+            .state_remaining_ms;
+        scene.tick();
+        assert_eq!(scene.state(enemy), "draw_c");
+        if hand(scene, enemy) == BUILTIN {
+            assert!(
+                (before as f32) < DT * 1000.0 + 1.0,
+                "the swap lands on the lower's last tick, not before"
+            );
+            swapped = true;
+            break;
+        }
+        let outgoing = scene.runtime.weapons.weapon(enemy, NEXT).unwrap();
+        assert_eq!(outgoing.state, WieldableState::Lowering);
+        assert!(
+            outgoing.state_remaining_ms > 0,
+            "an expired lower never parks on a past clip event"
+        );
+    }
+    assert!(swapped, "the lower's timer ends the lower");
+    assert_eq!(phase(scene, enemy), Some(NpcEquipmentSwitchPhase::Raising));
+    let incoming = scene.runtime.weapons.weapon(enemy, BUILTIN).unwrap();
+    assert_eq!(incoming.state, WieldableState::Raising);
+    assert_eq!(incoming.state_total_ms, 100);
+    assert_eq!(
+        incoming.state_remaining_ms, 100,
+        "the swap starts a full unadvanced raise"
+    );
+    // 100 ms of 1/60 s ticks: the raise ends on the sixth.
+    for tick in 1..=6 {
+        scene.tick();
+        assert_eq!(scene.state(enemy), "draw_c");
+        assert_eq!(hand(scene, enemy), BUILTIN);
+        assert_eq!(
+            phase(scene, enemy),
+            if tick < 6 {
+                Some(NpcEquipmentSwitchPhase::Raising)
+            } else {
+                None
+            }
+        );
+    }
+    assert_eq!(
+        scene.runtime.weapons.weapon(enemy, BUILTIN).unwrap().state,
+        WieldableState::Idle,
+        "the NPC is not left lowered"
+    );
+}
+
+// Regression: a wield entered on a shared one-shot already past its event
+// read `Pending` forever, so the expired lower never swapped and the NPC
+// stayed lowered.
+#[test]
+fn npc_equipment_runtime_shared_one_shot_wield_after_raise_swaps_on_lower_timer() {
+    // `drawn` swaps on tick 6 and the 100 ms raise ends on tick 12, before the
+    // 250 ms row.
+    let (mut scene, enemy) = shared_draw_scene(250.0);
+    enter_shared_draw(&mut scene, enemy, None);
+    assert_shared_draw_swaps_on_lower_timer(&mut scene, enemy);
+}
+
+#[test]
+fn npc_equipment_runtime_shared_one_shot_wield_retarget_mid_raise_swaps_on_lower_timer() {
+    // `drawn` swaps on tick 6 and `NEXT` raises through tick 12; the 150 ms
+    // row lands inside that raise.
+    let (mut scene, enemy) = shared_draw_scene(150.0);
+    enter_shared_draw(&mut scene, enemy, Some(NpcEquipmentSwitchPhase::Raising));
+    assert_shared_draw_swaps_on_lower_timer(&mut scene, enemy);
+}

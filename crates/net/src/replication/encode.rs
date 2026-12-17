@@ -313,8 +313,14 @@ fn entity_record(
         entity_class: authority.entity_class,
         has_active_weapon_archetype: authority.has_active_weapon_archetype,
         active_weapon_archetype: authority.active_weapon_archetype,
-        has_npc_equipment: entity.npc_equipment.is_some(),
-        npc_equipment: entity.npc_equipment.clone().unwrap_or_default(),
+        // Rides only a record that carries its class: equipment identity is
+        // meaningless without the descriptor class that resolves it.
+        has_npc_equipment: authority.has_entity_class && entity.npc_equipment.is_some(),
+        npc_equipment: if authority.has_entity_class {
+            entity.npc_equipment.clone().unwrap_or_default()
+        } else {
+            crate::wire::WireNpcEquipment::default()
+        },
         projectile_presentation: entity.projectile_presentation,
         presentation_binding: entity.presentation_binding,
         components: entity.components.iter().map(raw_from_payload).collect(),

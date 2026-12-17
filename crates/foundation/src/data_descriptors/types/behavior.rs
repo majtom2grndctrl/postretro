@@ -140,7 +140,8 @@ impl ActionVerb {
 }
 
 /// The authored object shape of [`ActionVerb`]. The enum keeps one variant
-/// per verb, while authors write the attack's fields side by side.
+/// per verb (attack or wield), while authors write one flat object that
+/// carries either verb's fields.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawActionVerb {

@@ -416,6 +416,7 @@ impl WeaponCuesMessage {
 /// presentation record, and bindings the emissive-volume kind.
 /// Bumped to 28 for the rays-pass bit on entity records.
 /// Bumped to 29 for the envelope's per-recipient input-playout record.
+/// Bumped to 30 for optional NPC carried-equipment identities on entity records.
 pub const SNAPSHOT_VERSION: u16 = 30;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
@@ -506,8 +507,12 @@ pub struct RawEntityRecord {
     /// non-despawn record carrying `PlayerMovementState`; no value means no weapon
     /// is currently equipped.
     pub active_weapon_archetype: String,
-    /// Optional current NPC item identities; absence differs from present empty lists.
+    /// Whether `npc_equipment` carries a real value; absence differs from present
+    /// empty lists. `false` requires the default payload. When `true`, the carried
+    /// and worn lists must each be strictly ascending by bytes (hence unique), and
+    /// the wielded weapon must be empty or one of the carried weapons.
     pub has_npc_equipment: bool,
+    /// Current NPC item identities. Valid only when `has_npc_equipment` is `true`.
     pub npc_equipment: WireNpcEquipment,
     pub components: Vec<RawComponentPayload>,
     pub projectile_presentation: Option<WireProjectilePresentation>,
@@ -696,7 +701,7 @@ pub enum ValidationError {
         last_processed_client_tick: u32,
     },
     /// A despawn record carried metadata. Tombstones carry no movement authority,
-    /// descriptor/weapon metadata, or projectile/presentation metadata.
+    /// descriptor/weapon metadata, NPC equipment, or projectile/presentation metadata.
     MetadataOnDespawn,
     /// A despawn record carried component payloads. Despawns are tombstone-only and
     /// never carry replicated component state.

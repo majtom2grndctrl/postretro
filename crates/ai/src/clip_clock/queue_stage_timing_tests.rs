@@ -1,5 +1,6 @@
-// E-34: effects are applied either before the full tick's AI stage or in its
+// Effects are applied either before the full tick's AI stage or in its
 // after-AI callback. The real end-of-tick sweep owns the death latch.
+// See: context/lib/entity_model.md §7c
 use super::*;
 
 #[derive(Clone, Copy, Debug)]

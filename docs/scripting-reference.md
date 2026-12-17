@@ -667,7 +667,7 @@ stance rest needs a way out, and every initial descent must be available.
 An attack never switches automatically. Use an activity's own
 `action: { wield: rifle }`, optionally with `at: "eventName"`, or a group
 `wield` step. A graph `wield` requires `equipment` and a weapon some set lists;
-it is forbidden in offense selectors or beside a position-goal motion.
+it is forbidden in any selector row or beside a position-goal motion.
 A row to a `wield` that would start nothing is skipped. An active wield activity
 leaves on the next decide if its weapon is neither in hand nor the switch target.
 
@@ -3632,7 +3632,7 @@ Each of these fails load and names the key path:
 - an activity, a string `to` or an `initial` that names an activity load
   generates, or two stances and attacks whose generated names collide;
 - the engine-only fields `pose`, `queue`, `afterMoment`, `atDefault`,
-  `releaseAfter`, `staggerTo` and `passes`;
+  `releaseAfter`, `restExits`, `staggerTo` and `passes`;
 - the stance option `stance`, which is reserved for crouching enemies and
   rejects until they are supported.
 

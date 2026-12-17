@@ -1469,6 +1469,35 @@ mod switch_tick_epoch_tests {
         );
     }
 
+    // A wire-47 peer's entity record has no NPC equipment field, so its layout
+    // differs: both gates refuse it under the one bump, and the snapshot
+    // version moves with it since the change lands on the entity record.
+    #[test]
+    fn npc_equipment_refuses_wire_47_peers_and_bumps_snapshot_version() {
+        const PRE_NPC_EQUIPMENT_WIRE_VERSION: u32 = 47;
+        const {
+            assert!(WIRE_VERSION > PRE_NPC_EQUIPMENT_WIRE_VERSION);
+            assert!(crate::wire::SNAPSHOT_VERSION >= 30);
+        };
+        let old_peer = ProtocolVersion {
+            app_protocol_id: PROTOCOL_ID,
+            wire_version: PRE_NPC_EQUIPMENT_WIRE_VERSION,
+        };
+        assert!(matches!(
+            validate_handshake(protocol_version(), old_peer),
+            Err(ClosingCause::Protocol { .. })
+        ));
+        assert!(matches!(
+            validate_handshake(old_peer, protocol_version()),
+            Err(ClosingCause::Protocol { .. })
+        ));
+        assert_ne!(
+            transport_protocol_id(),
+            ((PROTOCOL_ID as u64) << 32) | u64::from(PRE_NPC_EQUIPMENT_WIRE_VERSION),
+            "gate 1 refuses the equipment-free entity record before decode"
+        );
+    }
+
     /// The roster entry as shipped at wire 39, before its name and status.
     #[derive(Debug, Clone, PartialEq, Eq, Encode, Decode)]
     struct PreNameRosterEntry {
@@ -1755,7 +1784,7 @@ mod server_vocabulary_tests {
         );
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
-        assert_eq!(WIRE_VERSION, 47);
-        assert_eq!(crate::wire::SNAPSHOT_VERSION, 29);
+        assert_eq!(WIRE_VERSION, 48);
+        assert_eq!(crate::wire::SNAPSHOT_VERSION, 30);
     }
 }

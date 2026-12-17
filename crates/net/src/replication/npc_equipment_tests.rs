@@ -1,4 +1,5 @@
 // Equipment identity changes use the ordinary baseline delivery/repair contract.
+// See: context/lib/networking.md
 use super::*;
 use crate::wire::{RECORD_KIND_DELTA, WireNpcEquipment};
 
@@ -57,4 +58,17 @@ fn npc_equipment_dirties_fixed_pose_resends_latest_after_loss_and_seeds_late_joi
     let absent = server.encode_for_client(CLIENT_A, 14).unwrap();
     assert!(!absent.records[0].has_npc_equipment);
     assert!(absent.validate().is_ok());
+}
+
+#[test]
+fn encoder_drops_npc_equipment_from_a_record_without_entity_class() {
+    let mut server = ServerReplication::new();
+    server.register_client(CLIENT_A);
+    let mut classless = entity(7, vec![transform(0.0)]);
+    classless.npc_equipment = Some(kit("rifle"));
+    server.ingest_tick(vec![classless]);
+    let record = &server.encode_for_client(CLIENT_A, 0).unwrap().records[0];
+    assert!(!record.has_entity_class);
+    assert!(!record.has_npc_equipment);
+    assert_eq!(record.npc_equipment, WireNpcEquipment::default());
 }

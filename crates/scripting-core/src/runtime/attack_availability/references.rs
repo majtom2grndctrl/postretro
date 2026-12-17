@@ -53,6 +53,8 @@ fn check(
             }
             if object.get("op").and_then(Value::as_str) == Some("input")
                 && let Some(input) = object.get("name").and_then(Value::as_str)
+                // Not `equipment_input`: it drops an empty name, which this
+                // check must still report as an unlisted weapon.
                 && let Some(name) = input
                     .strip_prefix(CARRIES_INPUT_PREFIX)
                     .or_else(|| input.strip_prefix(WIELDS_INPUT_PREFIX))

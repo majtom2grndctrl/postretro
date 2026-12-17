@@ -2,7 +2,9 @@
 // ownership and its once-only completion live in canonical NPC equipment.
 // See: context/lib/entity_model.md §7c (Equipment and switching).
 
-use super::{BrainComponent, ClipSource, HitZoneStore, TravelVariant, reached, read_clip};
+use super::{
+    BrainComponent, CLIP_TIME_SLACK, ClipSource, HitZoneStore, TravelVariant, reached, read_clip,
+};
 use postretro_entities::{EntityId, EntityRegistry, components::mesh::MeshComponent};
 use postretro_foundation::{
     ActionVerb, BehaviorGraphDescriptor, BehaviorGraphEnvelope, BehaviorLayerDescriptor,
@@ -11,19 +13,23 @@ use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WieldEvent {
-    /// The owner or its drawn clip/event cannot time the swap: use the lower's timer.
+    /// The owner or its drawn clip/event cannot time the swap, or this one-shot
+    /// instance already passed the event: use the lower's timer.
     Unavailable,
-    /// The clip can time the swap, but this window has not reached the event.
+    /// The event is still ahead in this clip instance (a pending redraw starts
+    /// a new one), and this window has not reached it.
     Pending,
     /// The event falls in the existing clock's current reached window.
     Reached,
 }
 
-/// Read after `settle`, which synchronizes the drawn state and its entry
-/// window. This never mutates attack moments, turn marks or release state.
-/// The caller retains this exact activity entry as source until the swap,
-/// clearing it on exit/re-entry, step retarget, down/held or foreign flinch.
-/// Clearing that source at swap supplies the once-only latch, even on loops.
+/// Read after `settle`, which synchronizes the drawn state and the clock's
+/// current window. That window is not per entry: activities sharing a state
+/// share its clip. This never mutates attack moments, turn marks or release
+/// state. The caller retains this exact activity entry as source until the
+/// swap, clearing it on exit/re-entry, graph reseat, step retarget, down/held,
+/// a flinch or any foreign interruption, or an `Unavailable` read. Clearing
+/// that source at swap supplies the once-only latch, even on loops.
 pub(crate) fn wield_event(
     brain: &BrainComponent,
     source: &ClipSource<'_>,
@@ -49,7 +55,17 @@ pub(crate) fn wield_event(
     if clock.redraw {
         return WieldEvent::Pending;
     }
-    if reached(clock.previous_time, clock.time, f64::from(event), facts) {
+    let event = f64::from(event);
+    // A wield entered on a tracked one-shot continues its clip, so the window
+    // can open past the event. Clip time only grows until a restart, so no
+    // later window reaches it: the lower's timer ends the lower, as an attack
+    // entered past its moment fires nothing. `reached` makes one pass of a
+    // zero-length loop too.
+    let one_pass = !(facts.looping && facts.duration > 0.0);
+    if one_pass && clock.previous_time + CLIP_TIME_SLACK >= event {
+        return WieldEvent::Unavailable;
+    }
+    if reached(clock.previous_time, clock.time, event, facts) {
         WieldEvent::Reached
     } else {
         WieldEvent::Pending
@@ -87,10 +103,14 @@ pub(super) fn warn_unclipped_wields(
             else {
                 continue;
             };
+            // Read by index or by name, so a runtime spawn bound before its
+            // indices fill is checked as it will draw.
             let clip = clips
                 .get_by_name(&mesh.model)
                 .and_then(|model| model.state_clip(declared.clip_index, &declared.clip));
             let problem = match clip {
+                // A variant whose clip does not resolve is never drawn: the
+                // base clip plays in its place.
                 None if variant != TravelVariant::Base => continue,
                 None => "did not resolve",
                 Some(clip) if clip.event_time(event).is_none() => "has no such event",

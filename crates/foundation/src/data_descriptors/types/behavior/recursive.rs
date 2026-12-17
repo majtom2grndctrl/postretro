@@ -85,6 +85,8 @@ pub struct BehaviorGraphEnvelope {
     pub transitions: BTreeMap<String, Vec<GuardedRow>>,
     /// Lowering-only stance rest exits, excluding generated breakOn rows.
     /// Wildcard and ancestor exits remain in their envelopes' normal rows.
+    /// scripting-core `runtime/attack_availability.rs` reads this for the
+    /// stuck-rest check.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rest_exits: BTreeMap<String, Vec<String>>,
 }
@@ -894,11 +896,12 @@ fn validate_activity(
             });
         }
         if activity.action.is_some() {
-            return Err(DescriptorError::InvalidShape {
-                reason: format!(
-                    "`{path}.action` belongs to a leaf; composites author an `offense` layer"
-                ),
-            });
+            let reason = if matches!(activity.action, Some(ActionVerb::Wield { .. })) {
+                format!("`{path}.wield` belongs only to a leaf activity's own action")
+            } else {
+                format!("`{path}.action` belongs to a leaf; composites author an `offense` layer")
+            };
+            return Err(DescriptorError::InvalidShape { reason });
         }
         if activity.on_enter.is_some() {
             return Err(DescriptorError::InvalidShape {

@@ -34,9 +34,10 @@ impl ServerReplication {
                     // metadata still refreshes —
                     // the resolved cursor advances every tick a command resolves even
                     // when the pawn did not visibly move, and the metadata rides the
-                    // record without bumping the baseline. Active-weapon identity is
-                    // deliberately part of the condition above: equip changes must
-                    // reach remote presentation even when pose is unchanged.
+                    // record without bumping the baseline. Active-weapon and NPC
+                    // equipment identity are deliberately part of the condition
+                    // above: equip changes must reach remote presentation even when
+                    // pose is unchanged.
                     existing.owner_client_id = snap.owner_client_id;
                     existing.last_processed_client_tick = snap.last_processed_client_tick;
                     existing.entity_class = snap.entity_class;

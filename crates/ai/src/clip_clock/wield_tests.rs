@@ -87,15 +87,21 @@ fn npc_equipment_wield_clip_event_zero_reads_entry_window_without_attack_latches
             brain.clip_clock, before,
             "reading a swap never mutates the attack clock"
         );
+        // Production clears the owned source at `Reached`; only a later entry
+        // sharing this state reads the instance again.
         assert_eq!(
             advance(&scene, enemy, &mut brain, false, "swap"),
-            WieldEvent::Pending
+            WieldEvent::Unavailable,
+            "a one-shot window opening past the event cannot time a swap: timer fallback"
         );
     }
 }
 
 #[test]
 fn npc_equipment_wield_clip_uses_previous_pose_rate_and_preserves_late_restart_zero() {
+    // The swap sits at 0.2 s; tick k advances 1/60 s times the rate drawn
+    // before it. At 0.5, tick k reaches k/120 s: tick 24. Switching to 1.5
+    // after tick 12 (0.1 s) adds 1/40 s a tick, reaching 0.2 s on tick 16.
     for (change_rate, expected) in [(false, 24), (true, 16)] {
         let (mut scene, enemy) = wield_scene(one_shot("draw", 1.0, &[("swap", 0.2)]), None);
         let mut brain = scene.brain(enemy);
@@ -124,7 +130,8 @@ fn npc_equipment_wield_clip_uses_previous_pose_rate_and_preserves_late_restart_z
     );
     assert_eq!(
         advance(&scene, enemy, &mut brain, false, "swap"),
-        WieldEvent::Pending
+        WieldEvent::Unavailable,
+        "a one-shot already past its event falls back to the timer until a restart"
     );
     clip_clock::redrawn(&mut brain.clip_clock, enemy);
     assert!(brain.clip_clock.late_restart);
@@ -180,16 +187,11 @@ fn npc_equipment_wield_clip_missing_event_owner_or_clip_uses_timer_fallback() {
         clips: Some(&scene.clips),
         id: enemy,
     };
+    // The graph has one root layer, so depth 1 holds no `wield` owner.
     assert_eq!(
         clip_clock::wield_event(&brain, &source, 1, "swap"),
         WieldEvent::Unavailable
     );
-    brain.clip_clock.redraw = true;
-    assert_eq!(
-        clip_clock::wield_event(&brain, &source, 0, "swap"),
-        WieldEvent::Pending
-    );
-    brain.clip_clock.redraw = false;
     brain.clip_clock.state = None;
     assert_eq!(
         clip_clock::wield_event(&brain, &source, 0, "swap"),
@@ -199,6 +201,72 @@ fn npc_equipment_wield_clip_missing_event_owner_or_clip_uses_timer_fallback() {
     assert_eq!(
         clip_clock::wield_event(&brain, &source, 0, "swap"),
         WieldEvent::Unavailable
+    );
+}
+
+#[test]
+fn npc_equipment_wield_clip_pending_redraw_holds_even_past_the_event() {
+    for (event, ticks, unheld) in [
+        (0.5, 0, WieldEvent::Pending),
+        (0.0, 1, WieldEvent::Unavailable),
+    ] {
+        let (scene, enemy) = wield_scene(one_shot("draw", 1.0, &[("swap", event)]), None);
+        let mut brain = scene.brain(enemy);
+        let mut read = advance(&scene, enemy, &mut brain, true, "swap");
+        for _ in 0..ticks {
+            read = advance(&scene, enemy, &mut brain, false, "swap");
+        }
+        assert_eq!(read, unheld, "fixture: event={event}");
+        let source = ClipSource {
+            registry: &scene.reg,
+            clips: Some(&scene.clips),
+            id: enemy,
+        };
+        brain.clip_clock.redraw = true;
+        assert_eq!(
+            clip_clock::wield_event(&brain, &source, 0, "swap"),
+            WieldEvent::Pending,
+            "a held drop's redraw starts the clip over, so the swap waits for it: event={event}"
+        );
+    }
+}
+
+// Regression: a second wield entered on a tracked one-shot past its event
+// read `Pending` forever, so its expired lower never swapped.
+#[test]
+fn npc_equipment_wield_clip_second_wield_entered_past_shared_one_shot_event_is_unavailable() {
+    let mut graph = wield_graph(None);
+    graph.envelope.activities.insert(
+        "draw_pistol".into(),
+        act("draw", Some(ActionVerb::wield("pistol"))),
+    );
+    let mut scene = Scene::new(vec![one_shot("draw", 1.0, &[("swap", 0.1)])]);
+    let enemy = scene.spawn(0, &graph, "draw");
+    scene.switch(enemy, "draw");
+    let mut brain = scene.brain(enemy);
+    let mut reached = Vec::new();
+    for tick in 0..10 {
+        if advance(&scene, enemy, &mut brain, tick == 0, "swap") == WieldEvent::Reached {
+            reached.push(tick);
+        }
+    }
+    // Tick k reaches k/60 s, so the 0.1 s event falls on tick 6.
+    assert_eq!(reached, [6], "fixture: the first wield reaches the event");
+    let index = graph_activity_index(&brain.graph, "draw_pistol").unwrap();
+    assert!(brain.enter_activity_at(0, index));
+    assert_eq!(
+        advance(&scene, enemy, &mut brain, true, "swap"),
+        WieldEvent::Unavailable,
+        "the shared clip already passed the event, so the lower's timer ends the lower"
+    );
+    assert_eq!(
+        brain.clip_clock.state.as_deref(),
+        Some("draw"),
+        "activities sharing a state share its clip"
+    );
+    assert!(
+        brain.clip_clock.time > 0.1,
+        "the entry did not restart the clip"
     );
 }
 

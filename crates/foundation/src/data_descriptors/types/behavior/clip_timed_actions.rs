@@ -1,6 +1,7 @@
-//! Load-time checks for `action.at`, an attack fired at a clip event, and the
-//! turn mark it implies.
-//! See: context/lib/entity_model.md §7c (Clip-timed attacks).
+//! Load-time checks for an activity's action: `action.at`, an attack fired at
+//! a clip event, and the turn mark it implies; `validate_action`; and wield
+//! rejection where a wield cannot start a switch.
+//! See: context/lib/entity_model.md §7c (Clip-timed attacks, Equipment and switching).
 
 use super::{ActionVerb, AttackParams, BehaviorActivityDescriptor};
 use crate::clip_events::is_clip_event_name;
@@ -29,7 +30,8 @@ pub(super) fn validate_at_name(action: &ActionVerb, path: &str) -> Result<(), De
 }
 
 /// A selector row selects no animation, so it has no clip to time an attack
-/// by, and its implied mark would span its owner's whole life.
+/// by, and its implied mark would span its owner's whole life. A selector row
+/// also rejects a wield, since it cannot start a switch.
 pub(super) fn reject_row_at(action: &ActionVerb, path: &str) -> Result<(), DescriptorError> {
     let ActionVerb::Attack { at, .. } = action else {
         return Err(DescriptorError::InvalidShape {
@@ -78,6 +80,8 @@ pub(super) fn imply_attack_turn(
     Ok(())
 }
 
+/// Weapon identity resolves in the mod-wide equipment pass, not here; this
+/// checks only the action's own shape and declared attack.
 pub(super) fn validate_action(
     action: &ActionVerb,
     path: &str,

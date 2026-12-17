@@ -107,8 +107,20 @@ const DATA_SCRIPT_LUAU: &str = include_str!("../../../sdk/lib/data_script.luau")
 /// `data_script.luau` part chunks, evaluated in this order before it and
 /// published through the temporary `__postretroDataScriptParts` bridge,
 /// mirroring scripting-core's `evaluate_data_script_sdk`.
-/// Both event chunks come before `commands`, which reads their builders at load.
+/// `equipment` comes first: `entityReferences` and `commands` read its
+/// builders at load. Both event chunks come before `commands`, which reads
+/// their builders at load.
 const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
+    (
+        "equipment",
+        include_str!("../../../sdk/lib/data_script/equipment.luau"),
+        "sdk/lib/data_script/equipment.luau",
+    ),
+    (
+        "entityReferences",
+        include_str!("../../../sdk/lib/data_script/entity_references.luau"),
+        "sdk/lib/data_script/entity_references.luau",
+    ),
     (
         "impactEvents",
         include_str!("../../../sdk/lib/data_script/impact_events.luau"),
@@ -631,6 +643,8 @@ const BRAIN_LUAU_FIELDS: &[&str] = &[
     "state",
     "attackTurnHeld",
     "attackTurnFree",
+    "carries",
+    "wields",
 ];
 
 fn install_lua_game_state(lua: &Lua) -> mlua::Result<()> {
@@ -751,6 +765,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",
+    "defineGear",
+    "defineEquipment",
     "defineDamageType",
     "defineStatus",
     "defineAttackToken",

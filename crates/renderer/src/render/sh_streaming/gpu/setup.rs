@@ -274,6 +274,11 @@ impl StreamingGpuPools {
             staging: Some(StagingPool::default()),
             upload_scratch: Vec::new(),
             upload_scratch_row: postretro_memory::HostRow::new("sh streaming", "upload scratch"),
+            span_fill: Some(crate::render::uploads::span_fill::SpanFill::new(
+                device,
+                &pipelines.span_fill,
+            )),
+            span_fill_min_spans: super::stream_job::DEFAULT_SPAN_FILL_MIN_SPANS,
         })
     }
 }

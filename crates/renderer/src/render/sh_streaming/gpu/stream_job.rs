@@ -5,12 +5,13 @@
 use std::sync::Arc;
 
 use super::install_job::write_install;
-use super::upload::pack_word_request;
+use super::upload::{MomentUploadSpan, WordUploadSpan, pack_word_request};
 use super::*;
 use crate::render::mover_channel::{MoverChannelResources, NO_BASE};
 use crate::render::sh_streaming::requests::{InstallRequest, MoverTable, WordRequest};
 use crate::render::stream_thread::{BuiltBatch, StreamJob};
 use crate::render::uploads::SliceBound;
+use crate::render::uploads::span_fill::{FillSpans, SPAN_FILL_MIN_SPANS, SpanFill};
 
 /// The handles an SH request's targets resolve to, taken when it is sent:
 /// the generation it names. Tracked handles, so their ledger rows stay
@@ -23,6 +24,11 @@ pub(in crate::render::sh_streaming) struct ShStreamTargets {
     row_pairs: Vec<(u32, GpuBuffer)>,
     mover_tables: [GpuBuffer; 2],
     grid: [u32; 3],
+    /// The span fill zeroing dispatches through; `None` zeroes with a copy
+    /// per span (the test reference).
+    fill: Option<SpanFill>,
+    /// The fewest one-value spans a request fills rather than copies.
+    fill_min_spans: usize,
 }
 
 impl ShStreamTargets {
@@ -57,9 +63,28 @@ impl StreamingGpuPools {
             row_pairs,
             mover_tables: mover_channel.table_buffers(),
             grid,
+            fill: self.span_fill.clone(),
+            fill_min_spans: self.span_fill_min_spans,
         })
     }
+
+    /// Zero with a copy per span from here on, as before span fills: the
+    /// reference the fill's GPU result is tested against.
+    #[cfg(test)]
+    pub(in crate::render::sh_streaming) fn zero_with_copies(&mut self) {
+        self.span_fill = None;
+    }
+
+    /// Fill a request's one-value spans once it has `spans` of them (tests:
+    /// small fixtures fill at 1).
+    #[cfg(test)]
+    pub(in crate::render::sh_streaming) fn set_span_fill_min_spans(&mut self, spans: usize) {
+        self.span_fill_min_spans = spans;
+    }
 }
+
+/// The fewest one-value spans a level's requests fill rather than copy.
+pub(in crate::render::sh_streaming) const DEFAULT_SPAN_FILL_MIN_SPANS: usize = SPAN_FILL_MIN_SPANS;
 
 /// An install payload's bytes, reserved on the level's stream payload row
 /// from its send until the payload drops: built, or dropped unbuilt by a
@@ -127,6 +152,8 @@ impl StreamJob for ShStreamJob {
                 record_cap,
             } => {
                 let mut uploads = StagedUploads::from_scratch(scratch, 0);
+                // Fill records split at the bound; copies are a record each.
+                uploads.set_record_cap(record_cap);
                 write_word_request(&mut uploads, &request, &targets, record_cap)
                     .map_err(|error| error.to_string())?;
                 Ok(BuiltBatch {
@@ -168,51 +195,190 @@ impl StreamJob for ShStreamJob {
     }
 }
 
-/// Stage a word request, one record per copy: its row pairs, then compose
-/// words, sampled words and moment texels as each per-cluster writer ordered
-/// them, then released mover cells. None names another's data, so its
+/// Stage a word request. None of its records names another's data, so its
 /// slices may end between any two.
 ///
-/// Row-pair clears and mover-cell releases each write one value, and nothing
-/// else in a request writes their buffers, so their order within it is free:
-/// each run of adjacent slots is one copy, cut where a record would pass
-/// `record_cap`.
+/// With a span fill, and at least `fill_min_spans` one-value spans (fewer
+/// cost less as copies: `SPAN_FILL_MIN_SPANS`), every write of one value goes
+/// first, as one fill per buffer (more only past a record's size), and
+/// consecutive fills record as one compute pass: row-pair clears, each word
+/// buffer's spans whose captured words are all zero (an eviction's), and
+/// released mover cells.
+/// Then the copies: the other word spans, then moment texels. A word
+/// buffer's spans are disjoint whenever a request captured them at once, so
+/// its fill and its copies touch different words and their order within the
+/// request is free; spans that overlap (pieces appended unmerged) keep a
+/// copy each, in order, and no fill.
+///
+/// With no fill (the test reference), as before span fills: row-pair clears,
+/// compose and sampled spans, moment texels, mover releases, each run of one
+/// value a copy of adjacent slots cut at `record_cap`.
 pub(super) fn write_word_request(
     uploads: &mut StagedUploads,
     request: &WordRequest,
     targets: &ShStreamTargets,
     record_cap: SliceBound,
 ) -> Result<(), ShResidencyDrainError> {
-    const ROW_PAIR: [u8; 8] = [0; 8];
-    let clears = request
-        .row_clears
-        .iter()
-        .map(|&(section_id, row)| (section_id, u64::from(row)));
-    for (section_id, row, rows) in fill_runs(clears, 1, max_run(record_cap, ROW_PAIR.len())) {
-        let buffer =
-            targets
-                .row_pairs(section_id)
-                .map_err(|_| ShResidencyDrainError::GpuCapacity {
-                    reason: "a cleared sparse row names no row-pair buffer",
-                })?;
-        uploads.write_buffer_fill(buffer, row * 8, &ROW_PAIR, rows)?;
-        uploads.end_record();
-    }
     let packed = pack_word_request(request, targets.grid)?;
-    for (buffer, spans) in [
+    let words = [
         (&targets.compose_indirection, &packed.compose),
         (&targets.sampled_indirection, &packed.sampled),
-    ] {
-        for span in spans {
-            uploads.write_buffer(
-                buffer,
-                u64::from(span.dense_start) * std::mem::size_of::<u32>() as u64,
-                &span.bytes,
-            )?;
-            uploads.end_record();
+    ];
+    let zero_spans = |spans: &[WordUploadSpan]| {
+        if disjoint(spans) {
+            spans.iter().filter(|span| is_zero(span)).count()
+        } else {
+            0
+        }
+    };
+    let one_value_spans = request.row_clears.len()
+        + request.mover_releases.len()
+        + zero_spans(&packed.compose)
+        + zero_spans(&packed.sampled);
+    let fill = targets
+        .fill
+        .as_ref()
+        .filter(|_| one_value_spans >= targets.fill_min_spans.max(1));
+    let Some(fill) = fill else {
+        write_row_clear_copies(uploads, request, targets, record_cap)?;
+        for (buffer, spans) in words {
+            write_word_copies(uploads, buffer, spans.iter())?;
+        }
+        write_moments(uploads, targets, &packed.moments)?;
+        return write_mover_release_copies(uploads, request, targets, record_cap);
+    };
+    let mut spans = FillSpans::default();
+    for (section_id, rows) in fill_runs(row_clear_slots(request), 1, usize::MAX)
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|family| (family[0].0, family))
+    {
+        spans.clear();
+        for &(_, row, count) in rows {
+            spans.push(
+                word_index(row * ROW_PAIR_WORDS)?,
+                word_index(count as u64 * ROW_PAIR_WORDS)?,
+            );
+        }
+        uploads.write_span_fill(targets.row_pairs_of(section_id)?, fill, 0, &spans)?;
+    }
+    let zero_words = words.map(|(buffer, packed)| {
+        let fills = disjoint(packed);
+        let filled = move |span: &&WordUploadSpan| fills && is_zero(span);
+        (buffer, packed, filled)
+    });
+    for (buffer, packed, filled) in &zero_words {
+        spans.clear();
+        for span in packed.iter().filter(filled) {
+            spans.push(span.dense_start, word_index(span.bytes.len() as u64 / 4)?);
+        }
+        if !spans.is_empty() {
+            uploads.write_span_fill(buffer, fill, 0, &spans)?;
         }
     }
-    for span in &packed.moments {
+    for (table, cells) in fill_runs(mover_release_slots(request), 4, usize::MAX)
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|table| (table[0].0, table))
+    {
+        spans.clear();
+        for &(_, offset, count) in cells {
+            spans.push(word_index(offset / 4)?, word_index(count as u64)?);
+        }
+        uploads.write_span_fill(targets.mover_table(table), fill, NO_BASE, &spans)?;
+    }
+    for (buffer, packed, filled) in &zero_words {
+        write_word_copies(uploads, buffer, packed.iter().filter(|span| !filled(span)))?;
+    }
+    write_moments(uploads, targets, &packed.moments)
+}
+
+/// A row pair's bytes, and its words.
+const ROW_PAIR: [u8; 8] = [0; 8];
+const ROW_PAIR_WORDS: u64 = (ROW_PAIR.len() / std::mem::size_of::<u32>()) as u64;
+
+fn row_clear_slots(request: &WordRequest) -> impl Iterator<Item = (u32, u64)> + '_ {
+    request
+        .row_clears
+        .iter()
+        .map(|&(section_id, row)| (section_id, u64::from(row)))
+}
+
+fn mover_release_slots(request: &WordRequest) -> impl Iterator<Item = (MoverTable, u64)> + '_ {
+    request.mover_releases.iter().copied()
+}
+
+impl ShStreamTargets {
+    fn row_pairs_of(&self, section_id: u32) -> Result<&GpuBuffer, ShResidencyDrainError> {
+        self.row_pairs(section_id)
+            .map_err(|_| ShResidencyDrainError::GpuCapacity {
+                reason: "a cleared sparse row names no row-pair buffer",
+            })
+    }
+
+    fn mover_table(&self, table: MoverTable) -> &GpuBuffer {
+        match table {
+            MoverTable::Direct => &self.mover_tables[0],
+            MoverTable::Bounce => &self.mover_tables[1],
+        }
+    }
+}
+
+/// Each run of adjacent cleared row pairs as a zero copy, cut at
+/// `record_cap`.
+fn write_row_clear_copies(
+    uploads: &mut StagedUploads,
+    request: &WordRequest,
+    targets: &ShStreamTargets,
+    record_cap: SliceBound,
+) -> Result<(), ShResidencyDrainError> {
+    let max_rows = max_run(record_cap, ROW_PAIR.len());
+    for (section_id, row, rows) in fill_runs(row_clear_slots(request), 1, max_rows) {
+        uploads.write_buffer_fill(targets.row_pairs_of(section_id)?, row * 8, &ROW_PAIR, rows)?;
+        uploads.end_record();
+    }
+    Ok(())
+}
+
+/// Each run of adjacent released mover cells as a copy of their no-base
+/// word, cut at `record_cap`.
+fn write_mover_release_copies(
+    uploads: &mut StagedUploads,
+    request: &WordRequest,
+    targets: &ShStreamTargets,
+    record_cap: SliceBound,
+) -> Result<(), ShResidencyDrainError> {
+    let base = NO_BASE.to_le_bytes();
+    let max_cells = max_run(record_cap, base.len());
+    for (table, offset, cells) in fill_runs(mover_release_slots(request), 4, max_cells) {
+        uploads.write_buffer_fill(targets.mover_table(table), offset, &base, cells)?;
+        uploads.end_record();
+    }
+    Ok(())
+}
+
+/// Each word span a copy and a record.
+fn write_word_copies<'a>(
+    uploads: &mut StagedUploads,
+    buffer: &GpuBuffer,
+    spans: impl Iterator<Item = &'a WordUploadSpan>,
+) -> Result<(), ShResidencyDrainError> {
+    for span in spans {
+        uploads.write_buffer(
+            buffer,
+            u64::from(span.dense_start) * std::mem::size_of::<u32>() as u64,
+            &span.bytes,
+        )?;
+        uploads.end_record();
+    }
+    Ok(())
+}
+
+/// Each stacked moment region a copy and a record.
+fn write_moments(
+    uploads: &mut StagedUploads,
+    targets: &ShStreamTargets,
+    moments: &[MomentUploadSpan],
+) -> Result<(), ShResidencyDrainError> {
+    for span in moments {
         let row_bytes =
             u32::try_from(span.row_bytes()).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
         uploads.write_texture(
@@ -229,19 +395,28 @@ pub(super) fn write_word_request(
         )?;
         uploads.end_record();
     }
-    let base = NO_BASE.to_le_bytes();
-    let releases = request.mover_releases.iter().copied();
-    for (table, offset, cells) in
-        fill_runs(releases, base.len() as u64, max_run(record_cap, base.len()))
-    {
-        let buffer = match table {
-            MoverTable::Direct => &targets.mover_tables[0],
-            MoverTable::Bounce => &targets.mover_tables[1],
-        };
-        uploads.write_buffer_fill(buffer, offset, &base, cells)?;
-        uploads.end_record();
-    }
     Ok(())
+}
+
+/// A u32 word index or count, refused past `u32::MAX`.
+fn word_index(value: u64) -> Result<u32, ShResidencyDrainError> {
+    u32::try_from(value).map_err(|_| ShResidencyDrainError::SlotOverflow)
+}
+
+/// Whether every captured word of `span` is zero.
+fn is_zero(span: &WordUploadSpan) -> bool {
+    span.bytes.iter().all(|&byte| byte == 0)
+}
+
+/// Whether `spans` run in ascending order with no word in two of them.
+fn disjoint(spans: &[WordUploadSpan]) -> bool {
+    let mut end = 0u64;
+    spans.iter().all(|span| {
+        let start = u64::from(span.dense_start);
+        let fits = start >= end;
+        end = start + span.bytes.len() as u64 / 4;
+        fits
+    })
 }
 
 /// The most slots of `slot_bytes` one fill record holds under `record_cap`.
@@ -274,6 +449,10 @@ fn fill_runs<K: Ord + Copy>(
     }
     runs
 }
+
+#[cfg(test)]
+#[path = "stream_job_fill_tests.rs"]
+mod fill_tests;
 
 #[cfg(test)]
 mod tests {

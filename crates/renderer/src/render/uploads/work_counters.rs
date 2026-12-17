@@ -1,6 +1,6 @@
 //! Test-only per-thread counts of streaming upload work: payload body bytes
-//! read, bytes staged, staging buffers created, copies recorded and encoders
-//! finished, counted only inside a streaming scope. The SH drain opens one on the frame thread
+//! read, bytes staged, staging buffers created, copies and span-fill
+//! dispatches recorded and encoders finished, counted only inside a streaming scope. The SH drain opens one on the frame thread
 //! and the stream thread opens one around each build, so a test proves which
 //! thread did the byte work (`streaming-frame-bounds--sh-pool` AC 4).
 //! See: context/lib/testing_guide.md §Resource bounds
@@ -15,6 +15,8 @@ pub(crate) struct StreamWork {
     pub(crate) staged_bytes: u64,
     pub(crate) buffers_created: u64,
     pub(crate) copies_recorded: u64,
+    /// Span-fill dispatches recorded (each also counts its list's copy).
+    pub(crate) dispatches_recorded: u64,
     pub(crate) encoders_finished: u64,
 }
 
@@ -26,6 +28,7 @@ thread_local! {
         staged_bytes: 0,
         buffers_created: 0,
         copies_recorded: 0,
+        dispatches_recorded: 0,
         encoders_finished: 0,
     }) };
 }
@@ -88,6 +91,10 @@ pub(crate) fn created() {
 
 pub(crate) fn recorded(copies: u64) {
     add(|work| work.copies_recorded += copies);
+}
+
+pub(crate) fn dispatched() {
+    add(|work| work.dispatches_recorded += 1);
 }
 
 pub(crate) fn finished() {

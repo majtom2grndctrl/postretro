@@ -1,10 +1,18 @@
 //! Measurement helper: the cost of zeroing an eviction cohort's probe-word
-//! spans on the GPU, two ways. (a) `clear_buffer` per span; (b) the current
-//! path, zero bytes staged per span (`StagedUploads::write_buffer_fill`) and
-//! one `copy_buffer_to_buffer` each. Checks both zero exactly their spans,
-//! then prints per-command GPU and encoding CPU cost. GPU time comes from
-//! timestamp queries when the adapter has them, otherwise from the wall time
-//! of submit plus `poll(Wait)` less an empty submit's.
+//! spans on the GPU, three ways. (a) `clear_buffer` per span; (b) zero bytes
+//! staged per span (`StagedUploads::write_buffer_fill`) and one
+//! `copy_buffer_to_buffer` each, the path before span fills; (c) the span
+//! fill an eviction zeroes with now (`StagedUploads::write_span_fill`): the
+//! span list staged and copied into the list buffer, then one compute
+//! dispatch per list. Checks each zeroes exactly its spans, then prints
+//! per-command GPU and encoding CPU cost. GPU time comes from timestamp
+//! queries when the adapter has them, otherwise from the wall time of submit
+//! plus `poll(Wait)` less an empty submit's.
+//!
+//! Then the shapes that set the fill's landing charge (`fill_charge`) and
+//! split (`SPAN_FILL_MAX_WORDS`): one-word spans, long runs at several
+//! splits, one small batch of 1–256 spans per submit as one fill or three,
+//! and 256 small fills in one encoder, each against a copy per span.
 //!
 //! Run: POSTRETRO_REQUIRE_GPU=1 cargo test --release -p postretro-renderer \
 //!        --features dev-tools --lib sh_eviction_clear_cost \
@@ -21,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip, try_init_gpu_with_features};
+use crate::render::uploads::span_fill::{FillSpans, SPAN_FILL_MAX_WORDS, SpanFill, SpanFillKernel};
 use crate::render::uploads::staged_uploads::StagedUploads;
 use crate::render::uploads::staging_pool::StagingPool;
 use crate::render::{GpuBuffer, GpuDevice};
@@ -36,6 +45,15 @@ const FILLED: u32 = 0xA5A5_A5A5;
 /// `(byte offset, byte size)` per span, ascending and disjoint, and the
 /// buffer size that holds them with a trailing gap.
 fn cohort_spans() -> (Vec<(u64, u64)>, u64) {
+    spans_of(SPANS, SPAN_WORDS, GAP_WORDS)
+}
+
+/// `count` spans of `words` words each, `gap` words apart, from a fixed LCG.
+fn spans_of(
+    count: usize,
+    words: std::ops::RangeInclusive<u64>,
+    gap: std::ops::RangeInclusive<u64>,
+) -> (Vec<(u64, u64)>, u64) {
     // A fixed LCG: the same spans on every machine.
     let mut state = 0x2545_F491_4F6C_DD1Du64;
     let mut draw = |range: &std::ops::RangeInclusive<u64>| {
@@ -44,12 +62,12 @@ fn cohort_spans() -> (Vec<(u64, u64)>, u64) {
             .wrapping_add(1_442_695_040_888_963_407);
         range.start() + (state >> 33) % (range.end() - range.start() + 1)
     };
-    let mut spans = Vec::with_capacity(SPANS);
-    let mut word = draw(&GAP_WORDS);
-    for _ in 0..SPANS {
-        let len = draw(&SPAN_WORDS);
+    let mut spans = Vec::with_capacity(count);
+    let mut word = draw(&gap);
+    for _ in 0..count {
+        let len = draw(&words);
         spans.push((word * WORD, len * WORD));
-        word += len + draw(&GAP_WORDS);
+        word += len + draw(&gap);
     }
     (spans, word * WORD)
 }
@@ -58,15 +76,32 @@ fn cohort_spans() -> (Vec<(u64, u64)>, u64) {
 enum Form {
     ClearBuffer,
     StagedZeros,
+    /// The span fill, its runs split at `max_words` and its spans cut into
+    /// fills of `batch` spans each (`usize::MAX`: as many as a list holds).
+    SpanFill {
+        max_words: u32,
+        batch: usize,
+    },
 }
 
 impl Form {
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::ClearBuffer => "clear_buffer",
-            Self::StagedZeros => "staged_zero_copies",
+            Self::ClearBuffer => "clear_buffer".to_owned(),
+            Self::StagedZeros => "staged_zero_copies".to_owned(),
+            Self::SpanFill { max_words, batch } if batch == usize::MAX => {
+                format!("span_fill(split {max_words})")
+            }
+            Self::SpanFill { max_words, batch } => {
+                format!("span_fill(split {max_words}, one fill per {batch} spans)")
+            }
         }
     }
+
+    const FILL: Form = Form::SpanFill {
+        max_words: SPAN_FILL_MAX_WORDS,
+        batch: usize::MAX,
+    };
 }
 
 /// One run's CPU phases and GPU time.
@@ -164,6 +199,7 @@ struct Rig {
     pool: StagingPool,
     scratch: Vec<u8>,
     timestamps: Option<Timestamps>,
+    fill: SpanFill,
 }
 
 impl Rig {
@@ -180,7 +216,7 @@ impl Rig {
 
     fn run(&mut self, form: Form) -> Sample {
         let mut sample = Sample::default();
-        let mut encoder = self.encoder(form.label());
+        let mut encoder = self.encoder(&form.label());
         let mut recorded = None;
         match form {
             Form::ClearBuffer => {
@@ -197,6 +233,24 @@ impl Rig {
                     uploads
                         .write_buffer_fill(&self.target, offset, &[0; 4], (size / WORD) as usize)
                         .expect("aligned span inside the target");
+                }
+                sample.stage = start.elapsed();
+                let start = Instant::now();
+                recorded = Some(uploads.record(&mut self.pool, &self.ctx.device, &mut encoder));
+                sample.record = start.elapsed();
+            }
+            Form::SpanFill { max_words, batch } => {
+                let start = Instant::now();
+                let mut uploads = StagedUploads::from_scratch(std::mem::take(&mut self.scratch), 0);
+                let mut fills = FillSpans::default();
+                for group in self.spans.chunks(batch.min(self.spans.len()).max(1)) {
+                    fills.clear();
+                    for &(offset, size) in group {
+                        fills.push_split((offset / WORD) as u32, (size / WORD) as u32, max_words);
+                    }
+                    uploads
+                        .write_span_fill(&self.target, &self.fill, 0, &fills)
+                        .expect("spans inside the target");
                 }
                 sample.stage = start.elapsed();
                 let start = Instant::now();
@@ -274,6 +328,69 @@ impl Rig {
             form.label()
         );
     }
+
+    /// Median samples of each form, run interleaved, and the empty submit's
+    /// median.
+    fn measure(&mut self, forms: &[Form]) -> (Vec<Vec<Sample>>, Duration) {
+        for &form in forms {
+            self.check(form);
+        }
+        for _ in 0..WARMUP {
+            for &form in forms {
+                self.run(form);
+            }
+            self.empty_submit();
+        }
+        let mut samples = vec![Vec::new(); forms.len()];
+        let mut empty = Vec::new();
+        for _ in 0..RUNS {
+            for (form, samples) in forms.iter().zip(&mut samples) {
+                samples.push(self.run(*form));
+            }
+            empty.push(self.empty_submit());
+        }
+        (samples, median(empty))
+    }
+}
+
+/// A named span layout (spans, buffer bytes) and the forms measured on it.
+type Shape = (String, (Vec<(u64, u64)>, u64), Vec<Form>);
+
+/// A form's medians: GPU time, and encoding CPU (stage + record + finish).
+struct Medians {
+    gpu: Duration,
+    wall: Duration,
+    wall_min: Duration,
+    stage: Duration,
+    record: Duration,
+    finish: Duration,
+}
+
+impl Medians {
+    fn of(samples: &[Sample], empty: Duration, has_timestamps: bool) -> Self {
+        let pick = |field: fn(&Sample) -> Duration| median(samples.iter().map(field).collect());
+        let wall = pick(|sample| sample.submit_to_idle);
+        Self {
+            gpu: if has_timestamps {
+                pick(|sample| sample.gpu.unwrap_or_default())
+            } else {
+                wall.saturating_sub(empty)
+            },
+            wall,
+            wall_min: samples
+                .iter()
+                .map(|sample| sample.submit_to_idle)
+                .min()
+                .unwrap_or_default(),
+            stage: pick(|sample| sample.stage),
+            record: pick(|sample| sample.record),
+            finish: pick(|sample| sample.finish),
+        }
+    }
+
+    fn encode(&self) -> Duration {
+        self.stage + self.record + self.finish
+    }
 }
 
 fn median(mut values: Vec<Duration>) -> Duration {
@@ -316,15 +433,13 @@ fn sh_eviction_clear_cost() {
     });
     let mut rig = Rig {
         timestamps: has_timestamps.then(|| Timestamps::new(&ctx)),
+        fill: SpanFill::new(&ctx.device, &SpanFillKernel::new(&ctx.device)),
         target,
         ctx,
         spans,
         pool: StagingPool::default(),
         scratch: Vec::new(),
     };
-    rig.check(Form::ClearBuffer);
-    rig.check(Form::StagedZeros);
-
     println!(
         "[SH clear cost] spans={SPANS} words={words} buffer_bytes={size} timing={}",
         if has_timestamps {
@@ -333,57 +448,137 @@ fn sh_eviction_clear_cost() {
             "wall time of submit + poll(Wait), less an empty submit's"
         }
     );
-    for _ in 0..WARMUP {
-        rig.run(Form::ClearBuffer);
-        rig.run(Form::StagedZeros);
-        rig.empty_submit();
-    }
-    let mut samples = [Vec::new(), Vec::new()];
-    let mut empty = Vec::new();
-    for _ in 0..RUNS {
-        samples[0].push(rig.run(Form::ClearBuffer));
-        samples[1].push(rig.run(Form::StagedZeros));
-        empty.push(rig.empty_submit());
-    }
-    let empty = median(empty);
+    let forms = [Form::ClearBuffer, Form::StagedZeros, Form::FILL];
+    let (samples, empty) = rig.measure(&forms);
     println!(
         "[SH clear cost] empty submit + poll(Wait) median {:.3} ms",
         ms(empty)
     );
-    for (form, samples) in [Form::ClearBuffer, Form::StagedZeros]
-        .into_iter()
-        .zip(samples)
-    {
-        let pick = |field: fn(&Sample) -> Duration| median(samples.iter().map(field).collect());
-        let stage = pick(|sample| sample.stage);
-        let record = pick(|sample| sample.record);
-        let finish = pick(|sample| sample.finish);
-        let wall = pick(|sample| sample.submit_to_idle);
-        let wall_min = samples
-            .iter()
-            .map(|sample| sample.submit_to_idle)
-            .min()
-            .unwrap_or_default();
-        let gpu = if has_timestamps {
-            pick(|sample| sample.gpu.unwrap_or_default())
-        } else {
-            wall.saturating_sub(empty)
-        };
-        let encode = stage + record + finish;
+    let mut copy_ns = 0.0;
+    for (form, samples) in forms.into_iter().zip(samples) {
+        let m = Medians::of(&samples, empty, has_timestamps);
+        let per_span = per_command_ns(m.gpu, SPANS);
+        if matches!(form, Form::StagedZeros) {
+            copy_ns = per_span;
+        }
         println!(
-            "[SH clear cost] {}: gpu median {:.3} ms ({:.1} ns/cmd); submit+wait median {:.3} \
-             min {:.3} ms; encode cpu {:.3} ms ({:.1} ns/cmd) = stage {:.3} + record {:.3} \
+            "[SH clear cost] {}: gpu median {:.3} ms ({:.1} ns/span); submit+wait median {:.3} \
+             min {:.3} ms; encode cpu {:.3} ms ({:.1} ns/span) = stage {:.3} + record {:.3} \
              + finish {:.3}",
             form.label(),
-            ms(gpu),
-            per_command_ns(gpu, SPANS),
-            ms(wall),
-            ms(wall_min),
-            ms(encode),
-            per_command_ns(encode, SPANS),
-            ms(stage),
-            ms(record),
-            ms(finish),
+            ms(m.gpu),
+            per_span,
+            ms(m.wall),
+            ms(m.wall_min),
+            ms(m.encode()),
+            per_command_ns(m.encode(), SPANS),
+            ms(m.stage),
+            ms(m.record),
+            ms(m.finish),
         );
+        if matches!(form, Form::SpanFill { .. }) && copy_ns > 0.0 {
+            println!(
+                "[SH clear cost] span_fill: {:.0} copy equivalents for {SPANS} spans, {words} \
+                 words ({:.4} copies a span, {:.5} a word)",
+                ms(m.gpu) * 1e6 / copy_ns,
+                ms(m.gpu) * 1e6 / copy_ns / SPANS as f64,
+                ms(m.gpu) * 1e6 / copy_ns / words as f64,
+            );
+        }
+    }
+
+    // The fill's charge and split: one-word spans (per-span cost), long runs
+    // at several splits (per-word cost), and small batches against copies.
+    let mut shapes: Vec<Shape> = vec![
+        (
+            "one-word spans".to_owned(),
+            spans_of(SPANS, 1..=1, GAP_WORDS),
+            vec![Form::StagedZeros, Form::FILL],
+        ),
+        (
+            "long runs (2,000 x 256 words)".to_owned(),
+            spans_of(2_000, 256..=256, GAP_WORDS),
+            vec![
+                Form::StagedZeros,
+                Form::SpanFill {
+                    max_words: 16,
+                    batch: usize::MAX,
+                },
+                Form::SpanFill {
+                    max_words: 64,
+                    batch: usize::MAX,
+                },
+                Form::SpanFill {
+                    max_words: 256,
+                    batch: usize::MAX,
+                },
+            ],
+        ),
+    ];
+    // Small batches: one batch of `spans` spans per submit, as one fill and
+    // as three (compose, sampled, row pairs), against a copy per span.
+    for count in [1usize, 4, 16, 64, 256] {
+        shapes.push((
+            format!("one small batch ({count} spans)"),
+            spans_of(count, SPAN_WORDS, GAP_WORDS),
+            vec![
+                Form::StagedZeros,
+                Form::FILL,
+                Form::SpanFill {
+                    max_words: SPAN_FILL_MAX_WORDS,
+                    batch: count.div_ceil(3),
+                },
+            ],
+        ));
+    }
+    // 256 small fills of 4 spans in one encoder: consecutive fills record
+    // as one pass.
+    shapes.push((
+        "256 fills of 4 spans, one encoder".to_owned(),
+        spans_of(256 * 4, SPAN_WORDS, GAP_WORDS),
+        vec![
+            Form::StagedZeros,
+            Form::SpanFill {
+                max_words: SPAN_FILL_MAX_WORDS,
+                batch: 4,
+            },
+        ],
+    ));
+    for (name, (spans, size), forms) in shapes {
+        let words: u64 = spans.iter().map(|&(_, size)| size / WORD).sum();
+        let count = spans.len();
+        rig.target = rig.ctx.device.new_buffer(&wgpu::BufferDescriptor {
+            label: Some("SH clear-cost words"),
+            size,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        rig.spans = spans;
+        let (samples, empty) = rig.measure(&forms);
+        println!("[SH clear cost] {name}: spans={count} words={words}");
+        let mut copy_ns = 0.0;
+        for (form, samples) in forms.into_iter().zip(samples) {
+            let m = Medians::of(&samples, empty, has_timestamps);
+            let per_span = per_command_ns(m.gpu, count);
+            if matches!(form, Form::StagedZeros) {
+                copy_ns = per_span;
+            }
+            println!(
+                "[SH clear cost]   {}: gpu median {:.3} ms ({:.1} ns/span, {:.2} ns/word, \
+                 {:.0} copy equivalents); encode cpu {:.3} ms",
+                form.label(),
+                ms(m.gpu),
+                per_span,
+                ms(m.gpu) * 1e6 / words as f64,
+                if copy_ns > 0.0 {
+                    ms(m.gpu) * 1e6 / copy_ns
+                } else {
+                    0.0
+                },
+                ms(m.encode()),
+            );
+        }
     }
 }

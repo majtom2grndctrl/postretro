@@ -20,6 +20,7 @@ mod frame_mark;
 mod playback_ring;
 #[cfg(feature = "dev-tools")]
 mod playback_timing;
+pub(crate) mod span_fill;
 pub(crate) mod staged_uploads;
 pub(crate) mod staging_pool;
 pub(crate) mod stream_landing;

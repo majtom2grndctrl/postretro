@@ -204,6 +204,14 @@ impl UploadOrderSh {
         // The 128 above fixes geometry. These pools undersize their map on
         // purpose, so growth here answers to the device alone.
         fixture.state.gpu.as_mut().unwrap().whole_map = WholeMapCap::uncapped();
+        // Small fixtures evict few spans: fill them all, so every fixture
+        // test lands its zeroing through the span fill.
+        fixture
+            .state
+            .gpu
+            .as_mut()
+            .unwrap()
+            .set_span_fill_min_spans(1);
         fixture.state.mover_channel_rows = fixture.sh.mover_channel.rows().clone();
         fixture
     }

@@ -289,8 +289,11 @@ fn promotion_and_eviction_drains_do_no_byte_work_on_the_frame_thread() {
         );
         let stream = rig.stream_work();
         assert!(
-            stream.staged_bytes > 0 && stream.copies_recorded > 0 && stream.encoders_finished > 0,
-            "{evicted}: the stream thread did it: {stream:?}"
+            stream.staged_bytes > 0
+                && stream.copies_recorded > 0
+                && stream.dispatches_recorded > 0
+                && stream.encoders_finished > 0,
+            "{evicted}: the stream thread did it, its zeroing by span fill: {stream:?}"
         );
         rig.assert_gpu_matches_mirror();
     }
@@ -760,13 +763,15 @@ fn each_drain_lands_whole_records_under_the_bound_at_n_and_4n() {
 }
 
 // Regression: each row-pair clear was a record of its own, so adjacent
-// clears an eviction cohort freed no longer merged into one copy.
+// clears an eviction cohort freed no longer merged into one write. With the
+// span fill, adjacent clears are one list entry of one fill; on the copy
+// path (the reference) they are one copy, cut at the record cap.
 #[test]
-fn adjacent_row_clears_in_a_word_request_stage_one_copy() {
+fn adjacent_row_clears_in_a_word_request_stage_one_write() {
     let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH row-clear runs") else {
         return;
     };
-    let f = UploadOrderSh::with_map(&device, &raw, 128, eight_clusters());
+    let mut f = UploadOrderSh::with_map(&device, &raw, 128, eight_clusters());
     let pools = f.state.gpu.as_ref().expect("GPU pools");
     let targets = pools.stream_targets(&f.sh.mover_channel, f.state.grid_dimensions);
     // The id-27 family's last three row pairs, out of order and repeated.
@@ -781,9 +786,24 @@ fn adjacent_row_clears_in_a_word_request_stage_one_copy() {
         ],
         ..Default::default()
     };
+    // One fill: its value header and one entry of six words.
     let mut uploads = StagedUploads::from_scratch(Vec::new(), 0);
     super::stream_job::write_word_request(&mut uploads, &request, &targets, WIDE)
         .expect("the rows are in the row-pair buffer");
+    assert_eq!(
+        (
+            uploads.copy_count(),
+            uploads.fill_count(),
+            uploads.byte_len()
+        ),
+        (1, 1, 16)
+    );
+
+    f.state.gpu.as_mut().unwrap().zero_with_copies();
+    let pools = f.state.gpu.as_ref().unwrap();
+    let targets = pools.stream_targets(&f.sh.mover_channel, f.state.grid_dimensions);
+    let mut uploads = StagedUploads::from_scratch(Vec::new(), 0);
+    super::stream_job::write_word_request(&mut uploads, &request, &targets, WIDE).unwrap();
     assert_eq!((uploads.copy_count(), uploads.byte_len()), (1, 24));
 
     // A record cap of two row pairs cuts the run.

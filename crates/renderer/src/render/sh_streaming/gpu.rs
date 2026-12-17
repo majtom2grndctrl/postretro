@@ -196,6 +196,12 @@ pub(super) struct StreamingGpuPools {
     /// The retained upload scratch's reservation, as the device ledger's
     /// host row.
     upload_scratch_row: postretro_memory::HostRow,
+    /// The span fill an eviction's zeroing dispatches through, with this
+    /// level's list buffer. `None` zeroes with a copy per span: the test
+    /// reference for its GPU result.
+    span_fill: Option<crate::render::uploads::span_fill::SpanFill>,
+    /// The fewest one-value spans a request fills rather than copies.
+    span_fill_min_spans: usize,
 }
 
 pub(super) fn checked_cell_count(dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {

@@ -11,7 +11,7 @@ use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
-fn read_words(
+pub(super) fn read_words(
     device: &GpuDevice,
     queue: &UploadQueue,
     source: &wgpu::Buffer,

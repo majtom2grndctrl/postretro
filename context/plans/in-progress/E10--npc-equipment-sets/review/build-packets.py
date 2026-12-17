@@ -72,8 +72,8 @@ COMMON_RULES = """## Role and rules
 - You are an independent reviewer running ONE lens. You did not write this code and have no access to the implementer's reasoning. Evaluate on the code's merits.
 - Read-only. Do not edit source, tests, docs, plan, proof map or status files. Do not run Cargo or any build/test (the coordinator owns the single Cargo runner; you did not execute tests, so claim no runtime evidence). Do not commit. Do not spawn agents.
 - The ONLY file you may write is your report, `{report}`, written with a single Bash heredoc (`cat > … <<'EOF'`), overwriting any earlier copy. If your harness forbids creating files, write nothing and return the COMPLETE report as your final message instead; the coordinator saves it verbatim.
-- Read files completely, in bounded chunks (e.g. Read with offset/limit). Output that was truncated does not count as read. Disclose every range you did not read as a reading gap.
-- Thoroughness over speed. Completeness is the acceptance bar: a report that skips required context, scoped lines or the necessary producer/consumer code goes back to you to finish. Disclosing a skipped read does not stand in for doing it. Use exact line numbers, never `~`.
+- Read each required range completely, in bounded chunks (e.g. Read with offset/limit). Output that was truncated does not count as read. Disclose every required range you did not read as a reading gap.
+- Completeness is the acceptance bar for your scope: every scoped line, the producer/consumer code your flow or surface crosses, and the context sections that govern it. A report that skips any of those goes back to you to finish; disclosing a skipped read does not stand in for doing it. Context your flow or surface does not cross is not required. Use exact line numbers, never `~`.
 - Owner invariants (never propose weakening): no `unsafe` without owner approval; the renderer owns GPU calls; frame order Input → Game logic → Audio → Render → Present; NPC equipment is not Inventory; the brief's switching, retention, availability and clip-ownership rules stay unchanged. The brief's Decisions and Acceptance rows are the owner contract: a finding that would change one is reported as `owner decision`, not as a fix.
 - Report only concrete, source-grounded findings: file:line, quoted live text, and (for depth lenses) the concrete input sequence, what you expected at that step and what the code does. A suspicion you cannot ground is not a finding; put it under reading gaps or open questions.
 - Do not re-report findings already resolved (listed below) unless the live code still exhibits them.
@@ -82,13 +82,13 @@ COMMON_RULES = """## Role and rules
 
 CONTEXT = """## Required governing context
 
-Read completely before reviewing:
+Read before reviewing, and read only what your scope crosses:
 
-1. `context/lib/index.md` — use it as the router; then `context/lib/development_guide.md` and `context/lib/testing_guide.md`.
-2. The routed contracts your scope touches. Triage names these as governing: `context/lib/entity_model.md` §2, §4, §7c; `context/lib/scripting.md` §2, §11, §12 and hot reload; `context/lib/networking.md` snapshot ordering / version gates; `context/lib/resource_management.md` §7. Read the sections your flow or surface actually crosses, completely.
-3. The E10 brief `{plan}/index.md` (owner contract: Decisions + Acceptance), `{plan}/research.md`, and `{plan}/plan.md` (later dated entries supersede earlier ones). `{plan}/proof-map.md` maps acceptance rows A001–A108 / M01–M03 to tests.
+1. `context/lib/index.md` in full — it is short and routes the rest. From `context/lib/development_guide.md` and `context/lib/testing_guide.md`, read the sections your lens applies.
+2. The routed contracts your scope touches. Triage names these as governing: `context/lib/entity_model.md` §2, §4, §7c; `context/lib/scripting.md` §2, §11, §12 and hot reload; `context/lib/networking.md` snapshot ordering / version gates; `context/lib/resource_management.md` §7. Read completely each section your flow or surface crosses; skip the rest.
+3. The E10 brief `{plan}/index.md` (owner contract): its Decisions and every Acceptance row your scope touches. Then the `{plan}/research.md` pins and `{plan}/plan.md` entries those rows and your files cite (later dated entries supersede earlier ones), and the matching `{plan}/proof-map.md` rows (A001–A108 / M01–M03 map to tests).
 
-Items 1 and 3 are mandatory for every lens, read end to end: grep hits are not a substitute, and long lines are no excuse. Earlier reviewers who skipped them were sent back. For item 2, read completely every section your flow or surface crosses.
+Grep may find a section; it does not replace reading it. List each section you read and each you judged out of scope.
 """
 
 REPORT_FMT = """## Report format (`{report}`)
@@ -110,10 +110,10 @@ approve | approve_after_fixes | request_changes — one paragraph.
 
 ## Coverage
 | Path | Baseline +/- | Overlay +/- | Ranges read |
-Required context read; producers/consumers read outside scope (path:ranges).
+Context sections read and sections judged out of scope; producers/consumers read outside scope (path:ranges).
 
 ## Reading gaps
-"None" or each unread range and why.
+"None" or each unread required range and why.
 
 ## What's done well
 

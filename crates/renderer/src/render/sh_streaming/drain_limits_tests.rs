@@ -368,6 +368,46 @@ fn a_spent_clock_stops_placement_at_the_next_record_having_done_one() {
     assert!(drains > 4);
 }
 
+// AC 26 (P88), the ceilings' sizing: under the play ceilings and a clock
+// priced at the Mac's cheapest record (a row header, about 0.24 µs), a
+// cluster far richer in rows and nodes than a MiB's average (384 sparse
+// rows, 128 nodes, 8,192 probes) places in drains the clock ends, never a
+// ceiling, so no drain leaves its budget unspent while the placement is
+// open. Ceilings sized from a MiB's average mix stopped such a drain after
+// 128 rows, a few percent of its budget.
+#[test]
+fn play_ceilings_leave_the_clock_to_end_each_placement_drain() {
+    const STEP_NS: u64 = 240;
+    let budget = Duration::from_micros(600);
+    let map = SyntheticMap::new([32, 32, 8], [8, 8, 2]);
+    assert_eq!(map.cluster_count(), 1);
+    let mut model = Model::new(map);
+    let (limits, clock) = DrainLimits::on_test_clock(DrainCeilings::PLAY, budget, STEP_NS);
+    model.state.limits = limits;
+    let budget_ns = budget.as_nanos() as u64;
+    let mut drains = Vec::new();
+    loop {
+        let before = clock.now_ns.load(std::sync::atomic::Ordering::Relaxed);
+        let (outcome, work) = model.drain(&[0], &[]);
+        let spent = clock.now_ns.load(std::sync::atomic::Ordering::Relaxed) - before;
+        assert_under_placement_ceilings(&work, &DrainCeilings::PLAY);
+        drains.push((spent, work));
+        if outcome.placed == [0] {
+            break;
+        }
+        assert!(drains.len() < 1_000, "the cluster places");
+        assert!(
+            spent > budget_ns,
+            "drain {} stopped on a ceiling with {spent} of {budget_ns} ns spent: {work:?}",
+            drains.len()
+        );
+    }
+    let rows: u64 = drains.iter().map(|(_, work)| work.place_rows).sum();
+    let nodes: u64 = drains.iter().map(|(_, work)| work.place_nodes).sum();
+    assert_eq!((rows, nodes), (2 * 384, 2 * 128), "each walked twice, once");
+    assert!(drains.len() >= 2, "the clock spreads it: {}", drains.len());
+}
+
 // AC 26 (P88): a cluster that leaves the targets mid-placement is undone
 // whole, every mirror and reference as before; a session end drops it.
 #[test]

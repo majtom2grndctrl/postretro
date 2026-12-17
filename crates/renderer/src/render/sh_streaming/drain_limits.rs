@@ -40,15 +40,29 @@ pub(super) enum LimitedStep {
 ///   1,696 for nodes: 20,480. Requested writes count one per released word
 ///   (its compose word, sampled word and moment texel, captured once) and
 ///   one per cleared row pair or mover cell: 18,784.
-/// - Placement. Placement costs about 0.66 ms per installed MiB on the 1660
-///   (1.1–2.8 ms on the Mac), so 0.6 ms places about 0.91 MiB and twice that
-///   is 1.82 MiB. The burst route installed 288.8 MiB holding about 1,880
-///   probe words and 36 sparse rows per MiB, a stored node per 64 probes:
-///   1.82 MiB is about 3,420 probe patches, 65 rows and 53 nodes. The counts
-///   are records walked, and placement walks each patch three times (node
-///   survey, closure walk, rewrite), each row twice (header, allocation)
-///   and each node twice (reference, closure order): 10,260 patch records
-///   (10,240), 130 row records (128) and 106 node records (128).
+/// - Placement. Each kind of record gets its own count, from what the
+///   budget buys in that kind, never from a MiB's average mix: a cluster
+///   richer than average in rows or nodes would otherwise stop at a ceiling
+///   with most of the budget unspent, so a large cluster places over more
+///   drains than its time needs. (Task 8's first counts, 128 row and 128 node
+///   records, did just that: on the Mac's burst route about 30% of placement
+///   drains stopped under 0.2 ms with no other step using the budget, 36–43
+///   µs on the drain after each placement, so placement averaged 0.31–0.41
+///   ms a drain.) The cheapest record of each kind on the
+///   Mac's showcase burst replay at Task 8, with the 1660 taken at twice the
+///   Mac's per-record speed (Task 7 placed a MiB 1.7–4× faster there):
+///   - row records: a row header about 0.24 µs (128 in about 30 µs past the
+///     drain's fixed cost), about 2,500 in the budget; the 1660's 5,000
+///     twice is 10,000, rounded down to 8,192;
+///   - node records: a node checked in closure order about 0.33 µs (128 in
+///     about 42 µs), about 1,800 in the budget; the 1660's 3,600 twice is
+///     7,200, rounded up to 8,192;
+///   - probe-patch records: a patch walked for its closure about 41 ns
+///     (10,240 in about 420 µs), about 14,600 in the budget; the 1660's
+///     29,000 twice is 58,000, rounded up to 65,536.
+///
+///   The heavier record of each kind (a row allocated, a node referenced, a
+///   patch rewritten, 2–3× the cost) meets the clock sooner still.
 /// - Promotion copies a probe's word and captures its texel, as eviction
 ///   releases one: the eviction words' ceiling, 18,432 probe words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,9 +92,9 @@ impl DrainCeilings {
         evict_released_words: 18_432,
         evict_cleared_rows: 352,
         evict_requested_writes: 18_432 + 352,
-        place_nodes: 128,
-        place_patches: 10_240,
-        place_rows: 128,
+        place_nodes: 8_192,
+        place_patches: 65_536,
+        place_rows: 8_192,
         promote_words: 18_432,
     };
 

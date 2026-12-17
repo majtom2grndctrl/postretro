@@ -505,6 +505,20 @@ class ShDrainTests(unittest.TestCase):
         self.assertAlmostEqual(phases["placed_mib"], self.INSTALL_BYTES / (1 << 20))
         self.assertEqual(phases["dominant"]["install_drains"]["phase"], "payload_pack")
 
+    def test_time_per_placed_mib_covers_every_drain_a_placement_ran_in(self):
+        # Frame 3's cluster was placed over frames 2 and 3: frame 2 ran
+        # placement and placed nothing. Its time counts per placed MiB.
+        rows = self.rows()
+        rows[2]["drain"]["sh_phases_ns"]["install_placement"] = 600_000
+        phases = S.summarize_stages(record(rows))["sh_phases"]
+        self.assertEqual((phases["install_drains"], phases["placement_drains"]), (1, 2))
+        by = {p["phase"]: p for p in phases["phases"]}
+        mib = self.INSTALL_BYTES / (1 << 20)
+        self.assertAlmostEqual(by["install_placement"]["ns_per_placed_mib"], 1_400_000 / mib)
+        self.assertEqual(phases["dominant"]["install_drains"]["drains"], 1)
+        self.assertIn("1 placed 14.7 MiB; placement ran in 2,",
+                      SR.render_stages_text(S.summarize_stages(record(rows))))
+
     def test_a_record_from_before_placement_reads_installs_as_placed(self):
         rows = self.rows()
         for r in rows:

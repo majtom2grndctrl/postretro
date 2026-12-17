@@ -195,6 +195,10 @@ impl ShResidencyState {
                     let journal = std::mem::take(&mut open.journal);
                     self.roll_back(journal);
                     open.restart_allocation();
+                    #[cfg(test)]
+                    {
+                        self.placement_churn.restarts += 1;
+                    }
                 }
                 Err(error) => return Err(error),
             }

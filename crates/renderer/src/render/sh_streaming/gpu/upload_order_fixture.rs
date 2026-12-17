@@ -506,6 +506,8 @@ mod install_cost_measurement;
 mod limit_tests;
 #[path = "mover_depth_tile_tests.rs"]
 mod mover_depth_tile_tests;
+#[path = "placement_progress_tests.rs"]
+mod placement_progress_tests;
 #[path = "pool_admission_tests.rs"]
 mod pool_admission_tests;
 #[path = "pool_rows_tests.rs"]

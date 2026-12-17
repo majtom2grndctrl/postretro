@@ -164,6 +164,8 @@ impl ShResidencyState {
             place_undo: Vec::new(),
             #[cfg(test)]
             place_items: 0,
+            #[cfg(test)]
+            placement_churn: Default::default(),
             pool_bound,
             whole_dense_slots,
             whole_map_refusal_warned: false,

@@ -400,6 +400,10 @@ pub(super) struct ShResidencyState {
     /// Nodes and rows every placement check has placed (tests).
     #[cfg(test)]
     place_items: u64,
+    /// Placement churn (tests): allocation passes restarted at the fit
+    /// check, and placements undone whole.
+    #[cfg(test)]
+    placement_churn: placement::PlacementChurn,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,

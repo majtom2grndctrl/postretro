@@ -159,17 +159,22 @@ def placed(drain, unit):
 
 def phase_summary(route):
     """Each SH phase's median and worst over the unmarked route drains that
-    ran it, its time per placed MiB over install drains (those that placed:
-    placement and its payload work run there, the build on the stream
-    thread), and the phase that dominates install drains and eviction drains
-    (evicted, placed nothing). Unattributed is `render_sh_drain` less every
-    phase."""
+    ran it, its time per placed MiB over placement drains, and the phase that
+    dominates install drains and eviction drains (evicted, placed nothing).
+    Install drains are those that completed a placement. A placement spans
+    drains under the drain limits, so placement drains are every drain that
+    ran `install_placement` or placed: charged to install drains alone, a
+    phase's time per MiB leaves out the drains its placements began in (the
+    build runs on the stream thread). Unattributed is `render_sh_drain` less
+    every phase."""
     drains = [row for row in route
               if isinstance((row.get("drain") or {}).get("sh_phases_ns"), dict)]
     if not drains:
         return None
     labels = phase_labels(drains)
     installs = [row for row in drains if (placed(row["drain"], "bytes") or 0) > 0]
+    placing = [row for row in drains if (placed(row["drain"], "bytes") or 0) > 0
+               or row["drain"]["sh_phases_ns"].get("install_placement")]
     evictions = [row for row in drains if (row["drain"].get("sh_evicted_clusters") or 0) > 0
                  and not (placed(row["drain"], "clusters") or 0)]
     placed_mib = sum(placed(row["drain"], "bytes") for row in installs) / MIB
@@ -177,17 +182,18 @@ def phase_summary(route):
     for label in labels:
         values = [row["drain"]["sh_phases_ns"].get(label) for row in drains]
         ran = [value for value in values if value]
-        on_installs = sum(row["drain"]["sh_phases_ns"].get(label, 0) for row in installs)
+        on_placing = sum(row["drain"]["sh_phases_ns"].get(label, 0) for row in placing)
         phases.append({
             "phase": label, "ran": len(ran),
             "median_ns": nearest_rank(ran, 50), "max_ns": max(ran) if ran else None,
-            "ns_per_placed_mib": on_installs / placed_mib if placed_mib else None,
+            "ns_per_placed_mib": on_placing / placed_mib if placed_mib else None,
         })
     rest = [sh_facts(row)["unattributed_ns"] for row in drains]
     rest = [value for value in rest if value is not None]
     return {
         "drains": len(drains),
         "install_drains": len(installs),
+        "placement_drains": len(placing),
         "placed_mib": placed_mib,
         "phases": phases,
         "unattributed": {"n": len(rest), "median_ns": nearest_rank(rest, 50),
@@ -454,7 +460,8 @@ def render_phase_summary(summary, ns_ms, table):
     if summary is None:
         return out + ["  unavailable: no unmarked route row carries SH phase times"]
     out.append(f"  {summary['drains']} timed SH drains; {summary['install_drains']} placed "
-               f"{summary['placed_mib']:.1f} MiB.")
+               f"{summary['placed_mib']:.1f} MiB; placement ran in "
+               f"{summary['placement_drains']}, which the time per placed MiB covers.")
     body = []
     for phase in summary["phases"]:
         per_mib = phase["ns_per_placed_mib"]

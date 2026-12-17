@@ -516,6 +516,8 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         place_undo: Vec::new(),
         #[cfg(test)]
         place_items: 0,
+        #[cfg(test)]
+        placement_churn: Default::default(),
         pool_bound: Default::default(),
         whole_dense_slots: 0,
         whole_map_refusal_warned: false,

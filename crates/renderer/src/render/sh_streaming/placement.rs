@@ -80,6 +80,16 @@ pub(super) struct OpenPlacement {
     pub(super) sparse_plan: Vec<SparseInstallPlan>,
 }
 
+/// How often placements threw work away (tests).
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct PlacementChurn {
+    /// Allocation passes undone at the finish and begun again from the fit.
+    pub(super) restarts: u64,
+    /// Placements undone whole, survey and all.
+    pub(super) abandons: u64,
+}
+
 /// What advancing a placement came to in one drain.
 pub(super) enum PlaceAdvance {
     /// Its records are all taken and its checks passed.
@@ -400,6 +410,10 @@ impl ShResidencyState {
 
     /// Undo an open placement whole: every reference and allocation it took.
     pub(super) fn abandon_placement(&mut self, open: OpenPlacement) {
+        #[cfg(test)]
+        {
+            self.placement_churn.abandons += 1;
+        }
         self.roll_back(open.journal);
     }
 

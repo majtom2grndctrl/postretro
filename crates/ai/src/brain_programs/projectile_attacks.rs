@@ -78,8 +78,8 @@ pub(super) fn resolve_projectile_attacks(
     warned: &mut HashSet<String>,
 ) -> HashMap<String, ResolvedProjectileAttack> {
     // Several named graph attacks may reference one physical weapon. Share
-    // its retained descriptor identity so controller sync sees replacement
-    // only when the descriptor generation changes, never when the alias does.
+    // one retained descriptor Arc across those bound attacks, so their
+    // resolved tuning reuses the same weapon descriptor.
     let mut weapons = HashMap::<&str, Arc<postretro_foundation::WeaponDescriptor>>::new();
     graph
         .attacks

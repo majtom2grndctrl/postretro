@@ -1,8 +1,9 @@
 // See: context/lib/entity_model.md §7c · context/lib/networking.md
 //! AI input policy around the canonical, persistent weapon component.
 //!
-//! Target selection remains in compute. Resource/timing transitions use sim's
-//! shared executor only after apply rechecks the actor and selected target.
+//! Target selection remains in compute. Shot and activation execution follows
+//! apply's actor and target validation. Resources, recovery, and switch timers
+//! advance at the fixed-tick boundary.
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

@@ -81,9 +81,11 @@ pub(crate) fn admit(turns: &mut AttackTurnState, tick: u64, present_last_tick: b
 /// rule covers what no ended turn reports: a burst a held enemy kept, on its
 /// drop with its turns cleared.
 ///
-/// A holder the schedule skipped this tick (`skipped`) stays: its turns hold
-/// and count against their pools, none ends or starts a refresh, and it
-/// requests nothing until it runs again.
+/// A holder the schedule skipped this tick (`skipped`) is not recomputed.
+/// Turns remaining in its snapshot stay held and count against their pools;
+/// it makes no new requests until it runs again. A turn already released by
+/// switch/availability reconciliation before the snapshot ends and starts its
+/// normal refresh, recorded in the ledger.
 pub(crate) fn arbitrate_attack_turns(
     outcomes: &mut [EnemyOutcome],
     skipped: &[SkippedHolder],

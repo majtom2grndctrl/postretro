@@ -1,6 +1,6 @@
 {
   "target": "cfbcaad14..26a1227f8993f605ea940f555029eb9e88fbdd30",
-  "state": "review_in_progress",
+  "state": "paused_for_usage_reset",
   "source_frozen": true,
   "slices": [
     {
@@ -47,17 +47,47 @@
       "lenses": [
         {
           "lens": "tracer",
-          "status": "pending"
+          "status": "completed",
+          "agent": "/root/review_s03_tracer",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S03-tracer.md",
+          "code_findings": 0,
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "verdict": "no_code_findings_comment_nit"
         },
         {
           "lens": "adversarial",
-          "status": "pending"
+          "status": "completed",
+          "agent": "/root/review_s03_adversarial",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S03-adversarial.md",
+          "code_findings": 0,
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "verdict": "no_code_findings_comment_nit"
         },
         {
           "lens": "hygiene_drift",
-          "status": "pending"
+          "status": "completed",
+          "agent": "/root/review_s03_breadth",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "medium",
+          "report": "S03-hygiene_drift.md",
+          "code_findings": 0,
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "verdict": "comment_corrections"
         }
-      ]
+      ],
+      "summary": "S03-summary.md",
+      "review_complete": true,
+      "findings_status": "three_comment_corrections_pending_confirmation"
     },
     {
       "id": "S04",
@@ -585,6 +615,54 @@
       "summary": "PENDING/MANUAL glossary still implied no completed measurement despite CAP1.",
       "status": "resolved",
       "confirmation": "S02-hygiene_drift.md"
+    },
+    {
+      "id": "S03-HD-01",
+      "severity": "must_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "crates/ai/src/weapon_controller.rs:4"
+      ],
+      "summary": "Header incorrectly puts all resource/timing transitions after apply validation.",
+      "status": "fixed_confirmed_pending_compile_check",
+      "report": "S03-hygiene_drift.md",
+      "confirmation": "S03-hygiene_drift.md"
+    },
+    {
+      "id": "S03-HD-02",
+      "severity": "must_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "crates/ai/src/brain_programs/projectile_attacks.rs:80"
+      ],
+      "summary": "Comment incorrectly assigns local resolved-attack descriptor identity to controller sync.",
+      "status": "fixed_confirmed_pending_compile_check",
+      "report": "S03-hygiene_drift.md",
+      "confirmation": "S03-hygiene_drift.md"
+    },
+    {
+      "id": "S03-CT-CD01",
+      "aliases": [
+        "S03-AT-CD01"
+      ],
+      "severity": "nit",
+      "lens": "tracer+adversarial",
+      "category": "comment_drift",
+      "agreement": 2,
+      "locations": [
+        "crates/ai/src/attack_turns/lifecycle.rs:84"
+      ],
+      "summary": "Skipped-holder paragraph omits switch-driven turn release and refresh accounting.",
+      "status": "fixed_confirmed_pending_compile_check",
+      "reports": [
+        "S03-tracer.md",
+        "S03-adversarial.md"
+      ],
+      "confirmation": "S03-tracer.md"
     }
   ],
   "manual_gates": [
@@ -593,12 +671,26 @@
     "M03"
   ],
   "quota": {
-    "primary_used_percent": 23,
-    "weekly_used_percent": 19,
+    "primary_used_percent": 95,
+    "weekly_used_percent": 30,
     "ordinaryUsageAllowed": true
   },
   "brief_packets": "/private/tmp/e10-review-briefs",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "S01 and S02 complete after four resolved findings and independent confirmations. Run S03\u2013S28 panels and three seam tracers; then focused fixes and one final preflight. M01\u2013M03 remain outstanding.",
-  "native_fix_gate": "S01-native-validation.md"
+  "next": "Run CARGO_INCREMENTAL=0 cargo check -p postretro-ai --tests to finish S03 focused compile gate (comment-only fixes independently confirmed; fmt/diff passed). Then S04\u2013S28 panels plus three seam tracers. No full suite/preflight until review/fix loop complete.",
+  "native_fix_gate": "S01-native-validation.md",
+  "s03_fix_gate": {
+    "report": "S03-fix-validation.md",
+    "comment_only_diff": "passed",
+    "whitespace": "passed",
+    "fmt": "passed",
+    "ai_check_tests": "not_run_quota_pause",
+    "runtime_retest": "not_required_comment_only"
+  },
+  "resume_timer": {
+    "id": "ea75d73e-10f4-411c-971b-a467e19645ac",
+    "local_time": "2026-12-17 06:25 America/Los_Angeles",
+    "reset_at": 1797517408,
+    "verified": true
+  }
 }

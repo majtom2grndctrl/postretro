@@ -317,6 +317,133 @@ fn npc_equipment_runtime_reenter_same_owner_after_lower_expiry_uses_timer_not_ol
     );
 }
 
+// Regression: leaving the old draw erased an accepted third weapon's new clip owner.
+#[test]
+fn npc_equipment_runtime_graph_retarget_keeps_new_clip_owner_and_captured_lower() {
+    for lower in [200, 0] {
+        let mut graph = switch_graph(Some("drawn"), true);
+        graph.envelope.activities.insert(
+            "draw_c".into(),
+            act("draw_c", Some(ActionVerb::wield_at(BUILTIN, "drawn_c"))),
+        );
+        graph
+            .envelope
+            .transitions
+            .insert("draw".into(), vec![edge("draw_c", after_ms(100.0))]);
+        let (mut scene, enemy) = switch_scene(&graph, &[("drawn", 0.8)], lower, 100, true);
+        // This rig holds the third weapon in hand, rather than building it in.
+        scene
+            .descriptors
+            .last_mut()
+            .unwrap()
+            .mesh
+            .as_mut()
+            .unwrap()
+            .mounts = None;
+        let (mesh, clips, clip_tables) = rig(vec![
+            one_shot("draw", 1.0, &[("drawn", 0.8)]),
+            one_shot("draw_c", 1.0, &[("drawn_c", 0.5)]),
+        ]);
+        scene.reg.set_component(enemy, mesh).unwrap();
+        scene.clips = clips;
+        scene.clip_tables = clip_tables;
+
+        scene.tick();
+        assert_eq!(scene.state(enemy), "draw");
+        assert_eq!(hand(&scene, enemy), FIRST);
+        let switch = scene.reg.npc_equipment(enemy).unwrap().switch().unwrap();
+        assert_eq!(switch.target.as_deref(), Some(NEXT));
+        assert_eq!(switch.source.as_ref().unwrap().event, "drawn");
+
+        let mut retargeted = false;
+        for _ in 0..20 {
+            let before = scene
+                .runtime
+                .weapons
+                .weapon(enemy, FIRST)
+                .unwrap()
+                .state_remaining_ms;
+            scene.tick();
+            assert_eq!(hand(&scene, enemy), FIRST, "lower={lower}");
+            if scene.state(enemy) != "draw_c" {
+                continue;
+            }
+            retargeted = true;
+            let switch = scene.reg.npc_equipment(enemy).unwrap().switch().unwrap();
+            assert_eq!(switch.target.as_deref(), Some(BUILTIN));
+            assert_eq!(switch.phase, NpcEquipmentSwitchPhase::Lowering);
+            let owner = switch
+                .source
+                .as_ref()
+                .expect("the accepted draw owns its pending event");
+            assert_eq!(owner.depth, 0);
+            assert_eq!(owner.event, "drawn_c");
+            assert!(owner.explicit);
+            let outgoing = scene.runtime.weapons.weapon(enemy, FIRST).unwrap();
+            assert_eq!(outgoing.state, WieldableState::Lowering);
+            assert_eq!(outgoing.state_total_ms, lower);
+            if lower == 0 {
+                assert_eq!(outgoing.state_remaining_ms, 0);
+            } else {
+                assert!(before > 0, "the retarget occurs during the captured lower");
+                let advanced = before as f32 - outgoing.state_remaining_ms as f32;
+                assert!(
+                    (advanced - DT * 1000.0).abs() < 1.0,
+                    "retarget advances the captured lower once, without restarting it"
+                );
+            }
+            break;
+        }
+        assert!(
+            retargeted,
+            "the real graph row must enter the third weapon's draw"
+        );
+
+        let mut parked = false;
+        for tick in 1..=30 {
+            assert!(scene.tick().projectile_spawns.is_empty());
+            assert_eq!(scene.state(enemy), "draw_c");
+            assert!(
+                (scene.brain(enemy).clip_clock.time - f64::from(tick as f32 * DT)).abs() < 1e-6,
+                "the new draw's clock starts on its entry"
+            );
+            assert_eq!(hand(&scene, enemy), if tick < 30 { FIRST } else { BUILTIN });
+            if tick < 30 {
+                let switch = scene.reg.npc_equipment(enemy).unwrap().switch().unwrap();
+                assert_eq!(switch.target.as_deref(), Some(BUILTIN));
+                assert_eq!(switch.source.as_ref().unwrap().event, "drawn_c");
+                let outgoing = scene.runtime.weapons.weapon(enemy, FIRST).unwrap();
+                parked |= outgoing.state_remaining_ms == 0;
+                assert_eq!(outgoing.state, WieldableState::Lowering);
+            }
+        }
+        assert!(
+            parked,
+            "the hand waits past lower expiry for the new clip event"
+        );
+        assert_eq!(phase(&scene, enemy), Some(NpcEquipmentSwitchPhase::Raising));
+        let incoming = scene.runtime.weapons.weapon(enemy, BUILTIN).unwrap();
+        assert_eq!(incoming.state, WieldableState::Raising);
+        assert_eq!(incoming.state_total_ms, 100);
+        assert_eq!(
+            incoming.state_remaining_ms, 100,
+            "the swap starts a full unadvanced raise"
+        );
+        for tick in 1..=6 {
+            scene.tick();
+            assert_eq!(hand(&scene, enemy), BUILTIN);
+            assert_eq!(
+                phase(&scene, enemy),
+                if tick < 6 {
+                    Some(NpcEquipmentSwitchPhase::Raising)
+                } else {
+                    None
+                }
+            );
+        }
+    }
+}
+
 #[test]
 fn npc_equipment_runtime_builtin_fires_while_other_hand_is_lowering() {
     let mut graph = switch_graph(Some("drawn"), true);

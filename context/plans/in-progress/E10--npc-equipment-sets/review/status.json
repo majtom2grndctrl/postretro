@@ -1,6 +1,6 @@
 {
   "target": "cfbcaad14..26a1227f8993f605ea940f555029eb9e88fbdd30",
-  "state": "paused_for_usage_reset",
+  "state": "review_in_progress",
   "source_frozen": true,
   "slices": [
     {
@@ -96,17 +96,50 @@
       "lenses": [
         {
           "lens": "tracer",
-          "status": "pending"
+          "status": "completed",
+          "agent": "/root/review_s03_tracer",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S04-tracer.md",
+          "context": "Retained complete required S03 reads; check updated handoff and read entire new S04 packet/diff.",
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "code_findings": 1,
+          "verdict": "approve_after_fixes"
         },
         {
           "lens": "adversarial",
-          "status": "pending"
+          "status": "completed",
+          "agent": "/root/review_s03_adversarial",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S04-adversarial.md",
+          "context": "Retained complete required S03 reads; check updated handoff and read entire new S04 packet/diff.",
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "code_findings": 0,
+          "verdict": "approve_within_lens"
         },
         {
           "lens": "hygiene_drift",
-          "status": "pending"
+          "status": "completed",
+          "agent": "/root/review_s03_breadth",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "medium",
+          "report": "S04-hygiene_drift.md",
+          "context": "Retained complete required S03 reads; check updated handoff and read entire new S04 packet/diff.",
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "code_findings": 0,
+          "verdict": "approve_within_lens"
         }
-      ]
+      ],
+      "summary": "S04-summary.md",
+      "review_complete": true,
+      "findings_status": "S04-CT-01 open; focused fix/regression required"
     },
     {
       "id": "S05",
@@ -626,7 +659,7 @@
         "crates/ai/src/weapon_controller.rs:4"
       ],
       "summary": "Header incorrectly puts all resource/timing transitions after apply validation.",
-      "status": "fixed_confirmed_pending_compile_check",
+      "status": "resolved",
       "report": "S03-hygiene_drift.md",
       "confirmation": "S03-hygiene_drift.md"
     },
@@ -640,7 +673,7 @@
         "crates/ai/src/brain_programs/projectile_attacks.rs:80"
       ],
       "summary": "Comment incorrectly assigns local resolved-attack descriptor identity to controller sync.",
-      "status": "fixed_confirmed_pending_compile_check",
+      "status": "resolved",
       "report": "S03-hygiene_drift.md",
       "confirmation": "S03-hygiene_drift.md"
     },
@@ -657,12 +690,30 @@
         "crates/ai/src/attack_turns/lifecycle.rs:84"
       ],
       "summary": "Skipped-holder paragraph omits switch-driven turn release and refresh accounting.",
-      "status": "fixed_confirmed_pending_compile_check",
+      "status": "resolved",
       "reports": [
         "S03-tracer.md",
         "S03-adversarial.md"
       ],
       "confirmation": "S03-tracer.md"
+    },
+    {
+      "id": "S04-CT-01",
+      "severity": "should_fix",
+      "lens": "tracer",
+      "category": "code",
+      "agreement": 1,
+      "locations": [
+        "crates/ai/src/npc_equipment.rs:104",
+        "crates/ai/src/weapon_controller/switching.rs:143"
+      ],
+      "summary": "Old draw-entry invalidation clears freshly accepted graph retarget clip owner, swapping on timer before new event.",
+      "status": "resolved",
+      "report": "S04-tracer.md",
+      "summary_report": "S04-summary.md",
+      "fix_agent": "/root/fix_s04_graph_retarget_owner",
+      "confirmation": "S04-tracer.md",
+      "validation": "S04-fix-validation.md"
     }
   ],
   "manual_gates": [
@@ -671,26 +722,31 @@
     "M03"
   ],
   "quota": {
-    "primary_used_percent": 95,
-    "weekly_used_percent": 30,
+    "primary_used_percent": 12,
+    "weekly_used_percent": 31,
     "ordinaryUsageAllowed": true
   },
   "brief_packets": "/private/tmp/e10-review-briefs",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Run CARGO_INCREMENTAL=0 cargo check -p postretro-ai --tests to finish S03 focused compile gate (comment-only fixes independently confirmed; fmt/diff passed). Then S04\u2013S28 panels plus three seam tracers. No full suite/preflight until review/fix loop complete.",
+  "next": "S04 complete after reproduced ownership defect, bounded fix, focused red/green and independent confirmation. Next S05\u2013S28 panels plus three seam tracers, then one final preflight.",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
     "comment_only_diff": "passed",
     "whitespace": "passed",
     "fmt": "passed",
-    "ai_check_tests": "not_run_quota_pause",
+    "ai_check_tests": "passed_2026-12-17_1m10s",
     "runtime_retest": "not_required_comment_only"
   },
-  "resume_timer": {
-    "id": "ea75d73e-10f4-411c-971b-a467e19645ac",
-    "local_time": "2026-12-17 06:25 America/Los_Angeles",
-    "reset_at": 1797517408,
-    "verified": true
+  "last_consumed_timer": "ea75d73e-10f4-411c-971b-a467e19645ac",
+  "s04_fix_gate": {
+    "report": "S04-fix-validation.md",
+    "regression_red": "expected_ownership_assertion_failure",
+    "ai_check_tests": "passed",
+    "runtime_module": "20_passed",
+    "fallback_control": "1_passed",
+    "fmt": "passed",
+    "whitespace": "passed",
+    "confirmation": "S04-tracer.md"
   }
 }

@@ -54,6 +54,7 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                     || outcome.brain.clip_clock.interruption != Interruption::None
             });
         if invalidated {
+            // Retire the old entry before a new request can own this switch.
             registry.clear_npc_wield_source(id);
         }
         let mut new_event = None;
@@ -101,7 +102,7 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
         weapons.settle_switch(
             registry,
             id,
-            invalidated || timing == Some(WieldEvent::Unavailable),
+            timing == Some(WieldEvent::Unavailable),
             timing == Some(WieldEvent::Reached),
         );
     }

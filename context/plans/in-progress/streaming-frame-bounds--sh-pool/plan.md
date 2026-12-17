@@ -119,6 +119,8 @@ Numbering follows the Acceptance list in order (Automated 1–58, Manual 59–65
 | 63 | Grown run with the SH seed: growths, worst frame, GPU copy and zeroing time, drains per growth, late frames | executor-run, both targets, new `dev-tools` seed | manual |
 | 64 | Lightmap + SH route with both seeds small: summed worst frames against the 4 ms ceiling | executor-run, both targets | manual |
 | 65 | Owner playtest: return inside and past hysteresis, a reveal, the grown run | owner, in-engine | manual |
+| 66 | Waiting budget steps up while a mandatory cluster waits past the trigger, capped by the cap and the lightmap drain's leftover; ceilings and landing bound scale; steps back to base | model tests, test clock and scripted lightmap spend (Task 8a) | achievable as stated |
+| 67 | Waiting-budget replay: longest mandatory wait, budget peak and duration, frames over 4 ms for both drains, SH GPU over 0.5 ms; stops for the owner past 24 drains at the cap | burst and far-point replays, both targets (Task 8a step 4, Task 14) | measure and report |
 
 ## Tasks
 

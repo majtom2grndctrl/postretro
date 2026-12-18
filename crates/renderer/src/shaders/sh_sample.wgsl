@@ -644,6 +644,10 @@ fn sample_sh_indirect_direct_corners(
 
 // Direct-only corner blend (the `.b` of the shared-weights pair). The shared
 // word-derived validity and renormalizing weight sum are retained.
+//
+// This is a full probe walk. A reader that also wants indirect takes both from
+// the pair above in one walk, never this beside an indirect read
+// (rendering_pipeline.md §9, One probe walk).
 fn sample_sh_direct_corners_depth_aware(
     direct_atlas: texture_2d_array<f32>,
     gi: vec3<u32>,

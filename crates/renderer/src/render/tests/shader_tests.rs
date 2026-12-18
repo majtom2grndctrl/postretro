@@ -444,7 +444,7 @@ fn skinned_shader_projects_and_shades_the_same_world_position() {
     assert!(mesh_src.contains("let world_pos = instance.model * skinned_pos;"));
     assert!(mesh_src.contains("out.clip_position = camera.view_proj * world_pos;"));
     assert!(mesh_src.contains("out.world_position = world_pos.xyz;"));
-    assert!(mesh_src.contains("sample_sh_indirect(in.world_position"));
+    assert!(mesh_src.contains("sample_sh_baked(in.world_position"));
     assert!(mesh_src.contains("accumulate_dynamic_direct(\n        in.world_position,"));
 }
 
@@ -1532,6 +1532,56 @@ fn wgsl_struct_has_member(source: &str, name: &str, member_name: &str, label: &s
         .any(|line| line.starts_with(&format!("{member_name}:")))
 }
 
+/// A reader of baked indirect and baked direct takes both from one probe walk.
+/// A second walk repeats the lookup setup, the corner weights and the depth
+/// visibility for a byte-identical frame: it cost 13% of the mesh pass and 22%
+/// of the mover pass. Each reader has one entry, declared once and called
+/// once; inside it the pair helper serves a level with baked direct and the
+/// indirect-only helper one without. The billboard's legacy vertex path is the
+/// one caller left of the direct-only walk.
+#[test]
+fn every_reader_of_baked_indirect_and_direct_walks_the_probes_once() {
+    for (name, source, entry) in [
+        (
+            "mesh",
+            include_str!("../../shaders/skinned_mesh.wgsl"),
+            "sample_sh_baked(",
+        ),
+        (
+            "mover",
+            include_str!("../../shaders/kinematic_brush.wgsl"),
+            "sample_sh_baked(",
+        ),
+        (
+            "fluid",
+            include_str!("../../shaders/fluid_surface.wgsl"),
+            "fluid_sample_sh(",
+        ),
+    ] {
+        let code = strip_line_comments(source);
+        assert_eq!(
+            code.matches(entry).count(),
+            2,
+            "{name} declares its baked-light walk once and calls it once"
+        );
+        assert_eq!(
+            code.matches("sample_sh_indirect_direct_corners(").count(),
+            1,
+            "{name} reads indirect and direct through the shared pair, once"
+        );
+        assert_eq!(
+            code.matches("sample_sh_indirect_corners_depth_aware(")
+                .count(),
+            1,
+            "{name} reads indirect alone only where no direct is baked"
+        );
+        assert!(
+            !code.contains("sample_sh_direct_corners_depth_aware("),
+            "{name} must not walk the probes a second time for direct"
+        );
+    }
+}
+
 // Regression: entities sampled unscaled SH while world and fluid used the slider.
 #[test]
 fn every_surface_sh_consumer_applies_its_renderer_indirect_scale_and_fog_ignores_it() {
@@ -1551,7 +1601,7 @@ fn every_surface_sh_consumer_applies_its_renderer_indirect_scale_and_fog_ignores
         (
             "mover",
             include_str!("../../shaders/kinematic_brush.wgsl"),
-            "sample_sh_indirect(in.world_position, n, n_bump, mesh_n)",
+            "baked.a",
             "kinematic_light_params.indirect_scale",
         ),
         (

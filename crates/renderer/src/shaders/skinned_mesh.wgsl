@@ -20,7 +20,7 @@
 // Lighting: SH-lit indirect + baked static direct. The fragment samples the
 // material base-color texture (group 1), multiplies it by the baked indirect
 // irradiance, and adds the baked static-direct term from the direct atlas at
-// group 4 binding 15. One probe walk (`sample_sh_indirect_and_direct`) reads
+// group 4 binding 15. One probe walk (`sample_sh_baked`) reads
 // both through the same grid/sampler from the group-4 superset. The depth-aware
 // octahedral helper from `sh_sample.wgsl` is appended to this source at
 // pipeline creation (render/mesh_pass.rs), mirroring how forward.wgsl is
@@ -32,7 +32,7 @@
 // Entities follow the BILLBOARD precedent, not forward's static-surface variant:
 // `SH_BACKFACE_NONE` (a moving skinned entity is not a static world
 // surface) with Chebyshev probe-occlusion on. Baked static direct is computed
-// here via `sample_sh_indirect_and_direct`; group 2 carries the live dynamic-direct loop
+// here via `sample_sh_baked`; group 2 carries the live dynamic-direct loop
 // (`accumulate_dynamic_direct`) plus the shadow-receipt bindings (b5–b8): the
 // per-fragment runtime records are evaluated with spot/point shadow attenuation
 // and summed into the SH composition: dynamic-tier records first, then the raw
@@ -403,44 +403,21 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
 // derives invalid (in-wall) probes from the depth-moment word, applies moment
 // visibility, and renormalizes survivors.
 
-// Normal-offset wrapper, mirrored from forward.wgsl's `sample_sh_indirect` but
-// with backface rejection OFF (entities are not static surfaces — matches the
-// billboard precedent). Biases the lookup toward the lit side by a fraction of a
-// cell along the surface normal, derives the grid index / sub-cell fraction
-// (clamped to the grid), then defers the corrected 8-corner blend to the shared
-// helper with Chebyshev probe-occlusion gated by `sh_grid.probe_occlusion`.
-fn sample_sh_indirect(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal: vec3<f32>) -> vec3<f32> {
-    if sh_grid.has_sh_volume == 0u {
-        return vec3<f32>(0.0);
-    }
-
-    const SH_NORMAL_OFFSET_M: f32 = 0.1;
-    let offset_world = world_pos + shading_normal * SH_NORMAL_OFFSET_M * sh_grid.cell_size;
-    let gdims_u = sh_grid.grid_dimensions;
-    let gdims_f = max(vec3<f32>(gdims_u) - vec3<f32>(1.0), vec3<f32>(0.0));
-    let cell_coord = (offset_world - sh_grid.grid_origin) /
-        max(sh_grid.cell_size, vec3<f32>(1.0e-6));
-    let gf = clamp(cell_coord, vec3<f32>(0.0), gdims_f);
-    let gi = vec3<u32>(floor(gf));
-    let gfrac = fract(gf);
-
-    return sample_sh_indirect_corners_depth_aware(
-        gi,
-        gfrac,
-        offset_world,
-        shading_normal,
-        geo_normal,
-        SH_BACKFACE_NONE,
-        sh_grid.probe_occlusion != 0u,
-    );
-}
-
-// Baked indirect (`.a`) and static direct (`.b`) in one probe walk: the
-// normal-offset bias and grid derivation of `sample_sh_indirect`, then the
-// shared-weights corner blend over both atlases. Backface rejection stays OFF
-// (entities are not static surfaces) and Chebyshev stays ON, reading the shared
-// `sh_depth_moments`.
-fn sample_sh_indirect_and_direct(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal: vec3<f32>) -> ShDirPair {
+// Baked indirect (`.a`) and, with `want_direct`, baked static direct (`.b`)
+// from ONE probe walk: one lookup setup, one set of corner weights, both
+// atlases. Without it only the indirect atlas is read and `.b` is 0.
+//
+// Backface rejection is OFF (entities are not static surfaces — the billboard
+// precedent). The lookup is biased toward the lit side by a fraction of a cell
+// along the shading normal and clamped to the grid, then the shared helper
+// blends the 8 corners with Chebyshev probe-occlusion gated by
+// `sh_grid.probe_occlusion`.
+fn sample_sh_baked(
+    world_pos: vec3<f32>,
+    shading_normal: vec3<f32>,
+    geo_normal: vec3<f32>,
+    want_direct: bool,
+) -> ShDirPair {
     if sh_grid.has_sh_volume == 0u {
         return ShDirPair(vec3<f32>(0.0), vec3<f32>(0.0));
     }
@@ -454,16 +431,19 @@ fn sample_sh_indirect_and_direct(world_pos: vec3<f32>, shading_normal: vec3<f32>
     let gf = clamp(cell_coord, vec3<f32>(0.0), gdims_f);
     let gi = vec3<u32>(floor(gf));
     let gfrac = fract(gf);
+    let probe_occlusion = sh_grid.probe_occlusion != 0u;
 
-    return sample_sh_indirect_direct_corners(
-        sh_direct_atlas,
-        gi,
-        gfrac,
-        offset_world,
-        shading_normal,
-        geo_normal,
-        SH_BACKFACE_NONE,
-        sh_grid.probe_occlusion != 0u,
+    if want_direct {
+        return sample_sh_indirect_direct_corners(
+            sh_direct_atlas, gi, gfrac, offset_world, shading_normal, geo_normal,
+            SH_BACKFACE_NONE, probe_occlusion,
+        );
+    }
+    return ShDirPair(
+        sample_sh_indirect_corners_depth_aware(
+            gi, gfrac, offset_world, shading_normal, geo_normal, SH_BACKFACE_NONE, probe_occlusion,
+        ),
+        vec3<f32>(0.0),
     );
 }
 
@@ -736,12 +716,7 @@ fn skinned_shade(in: VertexOutput) -> SkinnedShaded {
     // Baked indirect and static direct share one probe walk: same point, same
     // normal, same weights. Without a baked DIRECT section (`has_direct == 0`)
     // only the indirect atlas is read and the direct term is 0.
-    var baked: ShDirPair;
-    if dynamic_direct.has_direct != 0u {
-        baked = sample_sh_indirect_and_direct(in.world_position, m.n, n);
-    } else {
-        baked = ShDirPair(sample_sh_indirect(in.world_position, m.n, n), vec3<f32>(0.0));
-    }
+    let baked = sample_sh_baked(in.world_position, m.n, n, dynamic_direct.has_direct != 0u);
     let indirect = baked.a * mesh_light_params.indirect_scale;
     let direct = dynamic_direct.scale * baked.b;
     // SH indirect and baked-direct isolation happens in their respective atlas

@@ -13,7 +13,8 @@ use crate::render::{GpuDevice, GpuTexture};
 // specular point. Its argument-only helpers are
 // reusable by any world-material pass; `sample_normal` resolves the consumer's
 // group-1 `aniso_sampler` and per-consumer `sample_post_retro` by lexical name.
-// Skinned meshes stay diffuse-only and deliberately do not append this snippet.
+// The skinned mesh appends it too, with a `sample_post_retro` that reads at
+// the mesh UV: no texel-grid warp.
 //
 // `curve_eval.wgsl` reads `anim_samples`; `sh_sample.wgsl` reads
 // `sh_total_atlas`, `sh_depth_moments`, and `sh_grid`, all declared in

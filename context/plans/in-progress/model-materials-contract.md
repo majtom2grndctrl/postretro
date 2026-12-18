@@ -167,6 +167,19 @@ Outstanding manual proof:
   Capture excludes the viewmodel; only source tests and pass time cover it.
 - Planar-mirror eye for model highlights: read in source, not seen in a frame.
 - The Mac register screen in Open questions.
+- **Mover register screen, before this lands.** The one-probe-walk change
+  edits `kinematic_brush.wgsl`. `tools/metal_register_screen/screen_mover.sh`
+  must run on the RDNA1 Mac and hold each beauty entry's tier
+  (`rendering_pipeline.md` §7.3, Mover register cliff). The change is its own
+  commit, so a rise reverts cleanly.
+
+One probe walk, added after the first landing pass (same adapter, 1280×720,
+byte-identical frames):
+
+| View | Pass | Two walks | One walk |
+|---|---|---|---|
+| Character filling a third of the frame, SH-lit | skinned mesh | 0.84 ms | 0.74 ms |
+| Mover filling the frame, SH-lit | mover | 1.41 ms | 1.11 ms |
 
 ## Acceptance
 

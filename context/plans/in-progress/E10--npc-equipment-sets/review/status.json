@@ -741,7 +741,7 @@
   },
   "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Batch-4 gate passed (2026-12-18); owner answers Q1-Q11 implemented. Then: map new tests to proof-map/plan rows (A081/A082, A092/A105, A106, A109, A110, A044/E-22 launch, A015/A028/A070 whiff, batch 2-4 tests), landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
+  "next": "Preflight passed 2026-12-18. Waiting on owner: M01-M03 in-engine results, then 'land the plane' (landing step 1 updates context/lib: entity_model.md, networking.md, scripting.md, resource_management.md, index.md citations).",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
@@ -897,5 +897,15 @@
       "anchors": "0 unresolved after --fix"
     },
     "profile": "CARGO_INCREMENTAL=0 default dev"
+  },
+  "final_preflight": {
+    "date": "2026-12-18",
+    "result": "pass",
+    "fmt": "ok",
+    "clippy": "ok after 2 mechanical fixes",
+    "test": "20840 passed, 0 failed, 188 ignored (138 binaries)",
+    "release_check": "ok; pre-existing unused-dependency warning notify-debouncer-full in scripting-core",
+    "crate_graph": "up to date",
+    "reducers": "telemetry 25 ok; playback 96 ok"
   }
 }

@@ -1297,6 +1297,10 @@ fn sh_grid_info_consumer_shaders_match_cpu_layout() {
     const SKINNED_MESH_SHADER_SOURCE: &str = concat!(
         include_str!("../../shaders/skinned_mesh.wgsl"),
         "\n",
+        include_str!("../../shaders/material_shading.wgsl"),
+        "\n",
+        include_str!("../../shaders/skinned_mesh_material.wgsl"),
+        "\n",
         include_str!("../../shaders/sh_indirection.wgsl"),
         "\n",
         include_str!("../../shaders/sh_sample.wgsl"),
@@ -1553,7 +1557,7 @@ fn every_surface_sh_consumer_applies_its_renderer_indirect_scale_and_fog_ignores
         (
             "mesh",
             include_str!("../../shaders/skinned_mesh.wgsl"),
-            "sample_sh_indirect(in.world_position, n, n)",
+            "sample_sh_indirect(in.world_position, m.n, n)",
             "mesh_light_params.indirect_scale",
         ),
         (

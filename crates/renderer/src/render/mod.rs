@@ -135,6 +135,8 @@ mod shadowmask_union_harness;
 #[cfg(test)]
 mod shadowmask_union_test;
 #[cfg(test)]
+mod skinned_material_frame_test;
+#[cfg(test)]
 mod specular_slot_fixtures;
 #[cfg(test)]
 mod specular_style_frame_tests;

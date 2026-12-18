@@ -467,15 +467,54 @@ mod material_uniform_tests {
     }
 }
 
+/// Every skinned model material's uniform plan: `Material::Default`'s
+/// shininess (the fallback exponent where a texel has no `_p` smoothness),
+/// the submesh's baked glow strength, and no surface map. Models never march,
+/// so the bytes pack flat at every Surface Depth tier.
+pub fn model_material_uniform_plan(emissive_strength: f32) -> MaterialUniformPlan {
+    MaterialUniformPlan::new(
+        postretro_render_data::material::Material::Default,
+        emissive_strength,
+        false,
+        1,
+        crate::surface_depth::SurfaceReliefLevels::FLAT,
+    )
+}
+
+/// Whether the Surface Depth tier changes any byte a model material uploads.
+/// Derived from the model uniform plan itself, so a plan that starts reading
+/// a surface map flips it, and the model cache key starts carrying the tier.
+pub fn model_materials_shape_surface_depth() -> bool {
+    let plan = model_material_uniform_plan(1.0);
+    let off = plan.uniform_bytes(crate::surface_depth::SurfaceDepthQuality::Off);
+    crate::surface_depth::SurfaceDepthQuality::ALL
+        .iter()
+        .any(|&quality| plan.uniform_bytes(quality) != off)
+}
+
+/// One submesh draw: its index range and the material (bind group) it binds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubmeshDraw {
-    pub distinct: usize,
+    pub material: usize,
     pub indices: std::ops::Range<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One distinct model material: the texture bundle it binds (an index into
+/// [`SubmeshMaterialPlan::distinct_keys`]) and its glow strength.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubmeshMaterial {
+    pub texture: usize,
+    pub emissive_strength: f32,
+}
+
+/// A skinned model's materials. A material's identity is its (bundle key,
+/// glow strength) pair: one texture upload per distinct key, one bind group
+/// per distinct pair, so two submeshes sharing a bundle at different
+/// strengths share the textures and keep their own glow.
+#[derive(Debug, Clone, PartialEq)]
 pub struct SubmeshMaterialPlan {
     pub distinct_keys: Vec<String>,
+    pub materials: Vec<SubmeshMaterial>,
     pub draws: Vec<SubmeshDraw>,
 }
 
@@ -483,22 +522,40 @@ pub fn plan_submesh_materials(
     submeshes: &[postretro_model::gltf_loader::Submesh],
 ) -> SubmeshMaterialPlan {
     let mut distinct_keys: Vec<String> = Vec::new();
+    let mut materials: Vec<SubmeshMaterial> = Vec::new();
     let mut draws: Vec<SubmeshDraw> = Vec::with_capacity(submeshes.len());
     for sub in submeshes {
-        let distinct = match distinct_keys.iter().position(|k| k == &sub.material_key) {
+        let texture = match distinct_keys.iter().position(|k| k == &sub.material_key) {
             Some(idx) => idx,
             None => {
                 distinct_keys.push(sub.material_key.clone());
                 distinct_keys.len() - 1
             }
         };
+        // Bitwise on the strength: the pair keys a bind group, and two
+        // strengths that upload different bytes are different materials.
+        let strength_bits = sub.emissive_strength.to_bits();
+        let material = match materials
+            .iter()
+            .position(|m| m.texture == texture && m.emissive_strength.to_bits() == strength_bits)
+        {
+            Some(idx) => idx,
+            None => {
+                materials.push(SubmeshMaterial {
+                    texture,
+                    emissive_strength: sub.emissive_strength,
+                });
+                materials.len() - 1
+            }
+        };
         draws.push(SubmeshDraw {
-            distinct,
+            material,
             indices: sub.indices.clone(),
         });
     }
     SubmeshMaterialPlan {
         distinct_keys,
+        materials,
         draws,
     }
 }
@@ -544,11 +601,72 @@ mod tests {
     use postretro_model::gltf_loader::Submesh;
 
     fn submesh(key: &str, start: u32, end: u32) -> Submesh {
+        glowing(key, 0.0, start, end)
+    }
+
+    fn glowing(key: &str, emissive_strength: f32, start: u32, end: u32) -> Submesh {
         Submesh {
             material_key: key.to_string(),
-            emissive_strength: 0.0,
+            emissive_strength,
             indices: start..end,
         }
+    }
+
+    // A material is its (bundle key, glow strength) pair: one texture per
+    // key, one material per pair, each draw on its own pair.
+    #[test]
+    fn a_shared_bundle_at_two_strengths_is_two_materials_over_one_texture() {
+        let gun = "a".repeat(64);
+        let trim = "b".repeat(64);
+        let submeshes = vec![
+            glowing(&gun, 0.0, 0, 3),
+            glowing(&gun, 4.0, 3, 6),
+            glowing(&trim, 4.0, 6, 9),
+            glowing(&gun, 4.0, 9, 12),
+            glowing(&gun, 0.0, 12, 15),
+        ];
+        let plan = plan_submesh_materials(&submeshes);
+        assert_eq!(plan.distinct_keys, vec![gun, trim]);
+        assert_eq!(
+            plan.materials,
+            vec![
+                SubmeshMaterial {
+                    texture: 0,
+                    emissive_strength: 0.0
+                },
+                SubmeshMaterial {
+                    texture: 0,
+                    emissive_strength: 4.0
+                },
+                SubmeshMaterial {
+                    texture: 1,
+                    emissive_strength: 4.0
+                },
+            ]
+        );
+        assert_eq!(
+            plan.draws.iter().map(|d| d.material).collect::<Vec<_>>(),
+            vec![0, 1, 2, 1, 0],
+        );
+    }
+
+    // The model uniform: Default's shininess as the fallback exponent, the
+    // submesh's strength, and flat Surface Depth bytes at every tier.
+    #[test]
+    fn a_model_uniform_packs_default_shininess_its_strength_and_no_surface_depth() {
+        use crate::surface_depth::SurfaceDepthQuality;
+        use postretro_render_data::material::Material;
+        for strength in [0.0f32, 2.5] {
+            let plan = model_material_uniform_plan(strength);
+            for quality in SurfaceDepthQuality::ALL {
+                let bytes = plan.uniform_bytes(quality);
+                assert_eq!(bytes[0..4], Material::Default.shininess().to_le_bytes());
+                assert_eq!(bytes[4..8], strength.to_le_bytes());
+                assert!(bytes[8..].iter().all(|&byte| byte == 0), "{quality:?}");
+            }
+            assert!(!plan.can_march());
+        }
+        assert!(!model_materials_shape_surface_depth());
     }
 
     #[test]
@@ -609,7 +727,7 @@ mod tests {
         assert_eq!(plan.draws[1].indices, 6..12);
         assert_eq!(plan.draws[2].indices, 12..15);
         assert_eq!(
-            plan.draws.iter().map(|d| d.distinct).collect::<Vec<_>>(),
+            plan.draws.iter().map(|d| d.material).collect::<Vec<_>>(),
             vec![0, 1, 2],
         );
     }
@@ -627,7 +745,7 @@ mod tests {
 
         assert_eq!(plan.distinct_keys, vec![shared]);
         assert_eq!(plan.draws.len(), 3);
-        assert!(plan.draws.iter().all(|d| d.distinct == 0));
+        assert!(plan.draws.iter().all(|d| d.material == 0));
     }
 
     #[test]
@@ -646,7 +764,7 @@ mod tests {
 
         assert_eq!(plan.distinct_keys, vec![x, y, z]);
         assert_eq!(
-            plan.draws.iter().map(|d| d.distinct).collect::<Vec<_>>(),
+            plan.draws.iter().map(|d| d.material).collect::<Vec<_>>(),
             vec![0, 1, 0, 2],
         );
         assert_eq!(plan.draws.len(), 4);

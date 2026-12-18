@@ -57,6 +57,8 @@
 mod frame_upload;
 mod lighting;
 pub(in crate::render) use lighting::{LightGroupInputs, LightGroupLayout};
+#[cfg(test)]
+mod material_tests;
 mod models;
 mod pipeline;
 mod pose;
@@ -133,6 +135,11 @@ pub struct MeshPass {
     /// the dedicated viewmodel pass.
     viewmodel_uniform_buffer: GpuBuffer,
     viewmodel_uniform_bind_group: wgpu::BindGroup,
+    /// The two halves the viewmodel buffer is rebuilt from: the main frame's
+    /// group-0 bytes (eye, specular style, clock) and the viewmodel's own
+    /// view-projection, which replaces the leading `mat4x4`.
+    viewmodel_main_uniform: [u8; crate::render::UNIFORM_SIZE],
+    viewmodel_view_projection: glam::Mat4,
 
     /// Group 2 BGL (runtime direct lighting). Pinned binding map (see
     /// [`MeshPass::new`]): b0 dynamic prefix, raw animated-baked tail, then

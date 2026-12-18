@@ -53,13 +53,14 @@ pub struct PreparedWorldTextures {
 }
 
 /// The CPU half of one skinned model's materials: its submeshes grouped by
-/// material key, and each distinct key's diffuse sidecar read, parsed and
-/// planned, parallel to `plan.distinct_keys`. The renderer's GPU pass uploads
-/// one texture and builds one bind group per distinct key from it.
+/// (material key, glow strength), and each distinct key's bundle sidecar
+/// read, parsed and planned, parallel to `plan.distinct_keys`. The renderer's
+/// GPU pass uploads one texture bundle per distinct key and builds one bind
+/// group per distinct material (`plan.materials`) over it.
 #[derive(Debug)]
 pub struct PreparedModelMaterials {
     pub plan: SubmeshMaterialPlan,
-    pub diffuse: Vec<PreparedTexture>,
+    pub textures: Vec<PreparedTexture>,
 }
 
 // Compile-time guard: prepared products cross from load prep to the
@@ -78,7 +79,7 @@ pub fn d2_texture_slot_plan(
     slot_results: &[Result<PrmSlot, PrmReadError>; 4],
     policy: TextureSlotPolicy,
 ) -> Option<TextureSlotPlan> {
-    (header.layer_count == 1).then(|| texture_slot_plan(header.slot_mask, slot_results, policy))
+    (header.layer_count == 1).then(|| texture_slot_plan(slot_results, policy))
 }
 
 /// Read, parse and plan every world-material sidecar the PRL references.
@@ -167,20 +168,17 @@ pub fn prepare_world_textures(
     PreparedWorldTextures { entries, timing }
 }
 
-/// Read, parse and plan one model material from the shared diffuse-addressed
-/// `.prm` cache. Models consume only diffuse, even from a richer world bundle.
-pub fn prepare_model_diffuse_texture(
-    name: &str,
-    key: [u8; 32],
-    prm_cache_root: &Path,
-) -> PreparedTexture {
-    prepare_model_diffuse_texture_with(name, key, prm_cache_root, &mut |path| std::fs::read(path))
+/// Read, parse and plan one model material bundle from the shared `.prm`
+/// cache. A model binds every slot a world face does but never reads the
+/// specular slot's surface map: its `_h` sibling is ignored.
+pub fn prepare_model_texture(name: &str, key: [u8; 32], prm_cache_root: &Path) -> PreparedTexture {
+    prepare_model_texture_with(name, key, prm_cache_root, &mut |path| std::fs::read(path))
 }
 
-/// The sidecar a model material's diffuse reads: `<root>/<key>.prm`, or
+/// The sidecar a model material bundle reads: `<root>/<key>.prm`, or
 /// `None` for the zero key, whose texture is the placeholder and reads no
 /// file.
-pub fn model_diffuse_sidecar_path(key: [u8; 32], prm_cache_root: &Path) -> Option<PathBuf> {
+pub fn model_sidecar_path(key: [u8; 32], prm_cache_root: &Path) -> Option<PathBuf> {
     (key != [0u8; 32]).then(|| prm_cache_root.join(format!("{}.prm", cache_filename_for_key(&key))))
 }
 
@@ -201,7 +199,7 @@ pub fn model_material_sidecar_paths(
         .into_iter()
         .filter_map(|key_hex| {
             let key = parse_blake3_key(key_hex);
-            model_diffuse_sidecar_path(key, prm_cache_root).map(|path| (key, path))
+            model_sidecar_path(key, prm_cache_root).map(|path| (key, path))
         })
         .collect()
 }
@@ -272,17 +270,17 @@ impl ModelSidecars {
     }
 }
 
-/// [`prepare_model_diffuse_texture`] with the sidecar's bytes from
+/// [`prepare_model_texture`] with the sidecar's bytes from
 /// `read_sidecar` instead of the file system: a caller that already read
 /// them (to hash them) hands them over, and the same failures degrade the
 /// same way.
-pub fn prepare_model_diffuse_texture_with(
+pub fn prepare_model_texture_with(
     name: &str,
     key: [u8; 32],
     prm_cache_root: &Path,
     read_sidecar: &mut dyn FnMut(&Path) -> std::io::Result<Vec<u8>>,
 ) -> PreparedTexture {
-    let Some(prm_path) = model_diffuse_sidecar_path(key, prm_cache_root) else {
+    let Some(prm_path) = model_sidecar_path(key, prm_cache_root) else {
         return PreparedTexture::Placeholder;
     };
     let bytes = match read_sidecar(&prm_path) {
@@ -306,8 +304,7 @@ pub fn prepare_model_diffuse_texture_with(
             return PreparedTexture::Placeholder;
         }
     };
-    let Some(plan) = d2_texture_slot_plan(&header, &slots, TextureSlotPolicy::ModelDiffuseOnly)
-    else {
+    let Some(plan) = d2_texture_slot_plan(&header, &slots, TextureSlotPolicy::ModelBundle) else {
         log::warn!(
             "[Loader] model texture '{name}': .prm declares {} layers, but model textures require exactly 1 — using placeholders",
             header.layer_count,
@@ -322,7 +319,7 @@ pub fn prepare_model_diffuse_texture_with(
 }
 
 /// Plan one skinned model's submesh materials and prepare each distinct
-/// key's diffuse texture from the shared diffuse-addressed `.prm` cache. A
+/// key's texture bundle from the shared `.prm` cache. A
 /// key that is not 64 hex digits reads as the zero key, whose texture is the
 /// placeholder. Never fails: an unusable sidecar degrades to a placeholder
 /// with a warning.
@@ -342,11 +339,11 @@ pub fn prepare_model_materials_with(
     read_sidecar: &mut dyn FnMut(&Path) -> std::io::Result<Vec<u8>>,
 ) -> PreparedModelMaterials {
     let plan = plan_submesh_materials(submeshes);
-    let diffuse = plan
+    let textures = plan
         .distinct_keys
         .iter()
         .map(|key_hex| {
-            prepare_model_diffuse_texture_with(
+            prepare_model_texture_with(
                 key_hex,
                 parse_blake3_key(key_hex),
                 prm_cache_root,
@@ -354,7 +351,7 @@ pub fn prepare_model_materials_with(
             )
         })
         .collect();
-    PreparedModelMaterials { plan, diffuse }
+    PreparedModelMaterials { plan, textures }
 }
 
 #[cfg(test)]
@@ -437,8 +434,8 @@ mod tests {
         let from_disk = prepare_model_materials(&submeshes, dir.path());
         assert_eq!(from_bytes.plan, from_disk.plan);
         assert_eq!(
-            format!("{:?}", from_bytes.diffuse),
-            format!("{:?}", from_disk.diffuse)
+            format!("{:?}", from_bytes.textures),
+            format!("{:?}", from_disk.textures)
         );
     }
 
@@ -495,31 +492,31 @@ mod tests {
     }
 
     #[test]
-    fn prepare_model_diffuse_texture_consumes_only_the_diffuse_slot() {
+    fn prepare_model_texture_binds_the_whole_bundle_without_its_surface_map() {
         let dir = tempfile::tempdir().unwrap();
         let key = [7u8; 32];
         write_prm(dir.path(), key, &diffuse_prm(1));
 
-        let PreparedTexture::Bundle { plan, .. } =
-            prepare_model_diffuse_texture("model", key, dir.path())
+        let PreparedTexture::Bundle { plan, .. } = prepare_model_texture("model", key, dir.path())
         else {
             panic!("a valid sidecar must prepare a bundle");
         };
-        assert_eq!(plan.consume, [true, false, false, false]);
+        assert_eq!(plan.consume, [true; 4]);
+        assert!(!plan.reads_surface_map);
         assert!(matches!(
-            prepare_model_diffuse_texture("model", [0u8; 32], dir.path()),
+            prepare_model_texture("model", [0u8; 32], dir.path()),
             PreparedTexture::Placeholder
         ));
         assert!(matches!(
-            prepare_model_diffuse_texture("model", [8u8; 32], dir.path()),
+            prepare_model_texture("model", [8u8; 32], dir.path()),
             PreparedTexture::Placeholder
         ));
     }
 
-    // One prepared diffuse per distinct key, parallel to the plan, keyed by
+    // One prepared bundle per distinct key, parallel to the plan, keyed by
     // the hex the submesh carries; a malformed key reads as the placeholder.
     #[test]
-    fn prepare_model_materials_prepares_one_diffuse_per_distinct_key() {
+    fn prepare_model_materials_prepares_one_bundle_per_distinct_key() {
         use postretro_model::gltf_loader::Submesh;
         let dir = tempfile::tempdir().unwrap();
         let key = [7u8; 32];
@@ -533,12 +530,12 @@ mod tests {
         let submeshes = [submesh(&hex, 0), submesh("not-a-key", 3), submesh(&hex, 6)];
         let prepared = prepare_model_materials(&submeshes, dir.path());
         assert_eq!(prepared.plan, plan_submesh_materials(&submeshes));
-        assert_eq!(prepared.diffuse.len(), 2);
+        assert_eq!(prepared.textures.len(), 2);
         assert!(matches!(
-            &prepared.diffuse[0],
+            &prepared.textures[0],
             PreparedTexture::Bundle { name, .. } if *name == hex
         ));
-        assert!(matches!(prepared.diffuse[1], PreparedTexture::Placeholder));
+        assert!(matches!(prepared.textures[1], PreparedTexture::Placeholder));
     }
 
     // Regression: parsed multi-layer PRMs reached the legacy one-chain mip
@@ -558,7 +555,7 @@ mod tests {
             "world D2 upload must fall back before mip planning"
         );
         assert!(
-            d2_texture_slot_plan(&header, &slots, TextureSlotPolicy::ModelDiffuseOnly).is_none(),
+            d2_texture_slot_plan(&header, &slots, TextureSlotPolicy::ModelBundle).is_none(),
             "model D2 upload must fall back before mip planning"
         );
     }

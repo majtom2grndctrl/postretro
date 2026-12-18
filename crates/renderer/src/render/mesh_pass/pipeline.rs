@@ -42,8 +42,17 @@ use crate::render::UNIFORM_SIZE;
 // source runs through `render::strip_point_shadow_cube` (see
 // `skinned_mesh_shader_source`), which drops the `// CUBE_SHADOW_BINDING`-tagged b8
 // declaration and replaces `sample_point_shadow`'s body with `return 1.0;`.
+//
+// `material_shading.wgsl` supplies the world material vocabulary (Blinn-Phong,
+// the texel-centre specular point, the specular slot decode, the normal decode
+// and TBN); `skinned_mesh_material.wgsl` reads the model's slots through it and
+// adds selected-static specular and glow.
 pub(super) const SKINNED_MESH_SHADER_SOURCE: &str = concat!(
     include_str!("../../shaders/skinned_mesh.wgsl"),
+    "\n",
+    include_str!("../../shaders/material_shading.wgsl"),
+    "\n",
+    include_str!("../../shaders/skinned_mesh_material.wgsl"),
     "\n",
     include_str!("../../shaders/sh_indirection.wgsl"),
     "\n",
@@ -398,6 +407,8 @@ impl MeshPass {
             instance_bind_group,
             viewmodel_uniform_buffer,
             viewmodel_uniform_bind_group,
+            viewmodel_main_uniform: [0u8; UNIFORM_SIZE],
+            viewmodel_view_projection: glam::Mat4::IDENTITY,
             light_bind_group_layout,
             mirror_light_records: false,
             light_params_buffer,

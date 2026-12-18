@@ -297,9 +297,11 @@ fn the_mesh_reads_group_0_and_its_material_at_the_offsets_they_are_written() {
 fn a_reflecting_transform_flips_the_bitangent_sign() {
     let vertex = squashed(wgsl_fn(MESH_WGSL, "vs_main"));
     assert!(vertex.contains("letreflects=determinant(model3)*determinant(skin3)<0.0;"));
-    assert!(vertex.contains(
-        "out.bitangent_sign=select(-1.0,1.0,sign_bit!=0u)*select(1.0,-1.0,reflects);"
-    ));
+    assert!(
+        vertex.contains(
+            "out.bitangent_sign=select(-1.0,1.0,sign_bit!=0u)*select(1.0,-1.0,reflects);"
+        )
+    );
 }
 
 // The viewmodel's group 0 is the main frame's bytes, eye and style included,

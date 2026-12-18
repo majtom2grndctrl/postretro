@@ -1148,7 +1148,8 @@ mod tests {
             "self.record_cube_shadow_depth(",
             "self.record_depth_and_sdf_passes(",
             "render_pass_writes(",
-            "write_encoder_start(",
+            // Bloom writes its own encoder timestamps inside the helper.
+            "self.record_bloom(",
             "render_pass_writes(TIMING_PAIR_RESOLVE)",
             "timing.encode_resolve(encoder)",
         ] {

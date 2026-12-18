@@ -623,3 +623,22 @@ Before the stage that first significantly extends an oversized file, extract a c
 - Began S05's same independent Sol xhigh tracer with the remaining allowance. It retained completed governing context and read the entire current runtime file1–629, including the127-line overlay, verified all counts, then stopped at3% primary remaining. review/S05-tracer.md explicitly records PARTIAL coverage: reload1–482 and queue_resource1–433 remain unread, and full named-flow tracing/verdict remains open. No new finding, test execution or complete depth verdict inferred. Next resume this SAME agent/context and exact unread ranges, without rereading unchanged runtime/context, then aggregate S05 with completed breadth. S06–S28 and three seam tracers still pending.
 - All workers/Cargo stopped; checkout self-check/diff check and checkpoint preserve unique information outside scratch. No full suite/preflight/manual/landing claimed; M01–M03 and explicit landing approval remain blocking. Latest3%primary/54%weekly remaining, disk17GiB; no credits redeemed.
 - Consumed ea75d73e-10f4-411c-971b-a467e19645ac timer deleted. Created and verified active current-chat one-shot e011f91d-b74d-49ce-8da3-93456b143287 for2026-12-17 11:27Pacific, after reported reset1797535528 (11:25:28) plus margin. App view and persisted configuration confirm thread/schedule/status. Delete on consumption and check newer holds, account usage and disk before resuming.
+
+
+## Cloud session review, fixes and owner answers — 2026-12-18
+
+- Review panels finished for S05–S28 and the three seam tracers; reports and dedup sit in `review/` (`ledger.md` tracks routing, `status.json` the gates). Fix batches 2 and 3 landed with green gates: every touched crate's unit suite and the full engine binary suite pass (`status.json` `fix_batch_2`, `fix_batch_3`).
+- Owner answers to the review's open questions (owner, 2026-12-18), written into `index.md` Decisions and Acceptance and `research.md` pins E-8, E-22, E-25, E-31, E-32:
+  - Q1: a knockback launch mid-switch hands the swap to the lower's timer, as leaving the activity does (S06-CT-03; the "A `wield` activity left before its clip reaches `swap`" row and pin E-22).
+  - Q2: an exit forced by an unavailable attack ignores the engine's row gates (S07-OD-01). New row A109.
+  - Q3: a peer already showing an NPC keeps the old weapon drawn after an implicit repoint until it re-materializes the NPC; accepted for the debug-only reload.
+  - Q4: a reload that adds or removes `equipment` leaves a settled corpse as it is.
+  - Q5/Q5b: reload checks judge what new spawns run; a live NPC keeps its spawn-time graph, resolving attacks by name through the reloaded archetype with its spawn-time attack as fallback, and derives its implicit weapons from that graph. New row A110.
+  - Q6: the initial-descent check covers the root's descent only; a `wield` initial counts while its weapon is in hand, the target, or switchable.
+  - Q7: the deferred snapshot is judged at the next level load, which keeps the running descriptors on failure; the commit warns.
+  - Q8: a deleted weapon that was in hand leaves the hand empty for the reload's graph checks.
+  - Q9: a client draws a hand swap or equip when its render tick reaches the carrying snapshot's tick, not on receipt.
+  - Q10: E-32 is about the final hand; the wield's lower still cancels the kept weapon's burst.
+  - Q11: an NPC without life states dead at apply is skipped, including a kill after its tick's sweep.
+- New Acceptance rows take IDs after the `cfbcaad14` enumeration, so existing IDs keep their rows: A109 is the row opening "A hold whose release time has not passed" and A110 the row opening "A hot reload that renames an attack".
+- Next: implement the owner answers (batch 4), gate, map new tests into `proof-map.md` (A081/A082, A092/A105, A106, A109, A110 and batch 2–4 tests), landing doc pass, one final preflight. M01–M03 and landing approval remain the owner's.

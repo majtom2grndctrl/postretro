@@ -162,25 +162,3 @@ fn capture_mode_gate_defaults_to_sync_proof_and_refuses_a_named_other_mode() {
     assert!(late_off_error.to_string().contains("changed to off"));
     assert!(require_loaded_streaming_mode(ShStreamingMode::Async).is_ok());
 }
-
-#[test]
-fn session_submission_latch_defers_promotion_until_the_next_frame_boundary() {
-    let mut prior_compose_submitted = false;
-
-    // Frame N accepted an install, but a later acquire/scene failure did
-    // not submit compose work. Frame N+1 must retain it uncomposed.
-    assert!(!consume_prior_compose_submission(
-        &mut prior_compose_submitted
-    ));
-
-    // A successful Frame N+1 compose submission can only be consumed at
-    // the following pre-compose seam, and exactly once.
-    prior_compose_submitted = true;
-    assert!(consume_prior_compose_submission(
-        &mut prior_compose_submitted
-    ));
-    assert!(
-        !consume_prior_compose_submission(&mut prior_compose_submitted),
-        "one completed frame cannot publish more than once"
-    );
-}

@@ -67,6 +67,8 @@ impl ShResidencyState {
         // Every install whose batch landed this drain, placed in it or
         // earlier: its permit and ready charge go back now.
         outcome.installed = self.take_landed_installs();
+        // Every cluster whose promotion landed this drain: sampleable now.
+        outcome.sampleable = self.take_landed_promotions();
         // A cluster the limit stopped part-way leaves in a later drain.
         outcome.evicting = self.open_eviction_cluster().into_iter().collect();
         // The one placement open across drains, unless it holds room as

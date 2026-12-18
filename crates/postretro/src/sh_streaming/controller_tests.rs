@@ -141,7 +141,7 @@ pub(super) fn queue_ready(controller: &mut ShResidencyController, expected_clust
 }
 
 pub(super) fn mark_sampleable(controller: &mut ShResidencyController, cluster_id: u32) {
-    controller.states[cluster_id as usize].state = ClusterResidencyState::Sampleable;
+    controller.force_state(cluster_id, ClusterResidencyState::Sampleable);
 }
 
 /// The renderer's reply to a drain: every ready cluster installed, with room
@@ -666,8 +666,8 @@ fn seam_activation_unsuppresses_only_its_far_cluster_without_a_horizon_change() 
         controller.last_horizon,
         std::collections::BTreeSet::from([0, 1, 2])
     );
-    controller.states[1].suppressed = true;
-    controller.states[2].suppressed = true;
+    controller.force_suppressed(1, true);
+    controller.force_suppressed(2, true);
 
     controller
         .update_targets_two_hop(&VisibleCells::Culled(vec![0]), Some(0), 1.0)
@@ -706,7 +706,7 @@ fn optional_priority_orders_requests_and_pressure_before_seam_work() {
     assert_eq!(requests, vec![0, 3, 2, 1]);
 
     for cluster_id in [1, 2, 3] {
-        controller.states[cluster_id].state = ClusterResidencyState::Sampleable;
+        controller.force_state(cluster_id as u32, ClusterResidencyState::Sampleable);
     }
     assert_eq!(
         controller.admit_prepared(prepared(&controller, 0)).unwrap(),
@@ -1079,7 +1079,7 @@ fn ready_cluster_is_offered_with_no_other_cluster_resident() {
         .update_targets_two_hop(&VisibleCells::Culled(vec![1]), Some(1), 0.0)
         .unwrap();
 
-    controller.states[1].state = ClusterResidencyState::Ready;
+    controller.force_state(1, ClusterResidencyState::Ready);
     controller.ready.insert(
         1,
         ReadyCluster {
@@ -1310,25 +1310,25 @@ fn failure_warning_resets_when_hash_generation_or_content_tag_identity_changes()
     let first = controller.take_next_request().unwrap().unwrap();
     assert!(controller.admit_failed_request(first).unwrap());
 
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let repeated = controller.take_next_request().unwrap().unwrap();
     assert_eq!(repeated, first);
     assert!(!controller.admit_failed_request(repeated).unwrap());
 
     controller.topology.chunk_hashes[0] = [9; 32];
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let changed_hash = controller.take_next_request().unwrap().unwrap();
     assert_ne!(changed_hash.chunk_hash, first.chunk_hash);
     assert!(controller.admit_failed_request(changed_hash).unwrap());
 
     controller.generation += 1;
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let changed_generation = controller.take_next_request().unwrap().unwrap();
     assert_ne!(changed_generation.generation, changed_hash.generation);
     assert!(controller.admit_failed_request(changed_generation).unwrap());
 
     controller.content_tag = [7; 32];
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let changed_content_tag = controller.take_next_request().unwrap().unwrap();
     assert_ne!(
         changed_content_tag.content_tag,
@@ -1515,7 +1515,7 @@ fn a_just_installed_band_cluster_is_no_victim() {
         .unwrap();
     let _ = controller.take_async_drain_batch().unwrap();
     queue_ready(&mut controller, 0);
-    controller.states[1].state = ClusterResidencyState::InstalledUncomposed;
+    controller.force_state(1, ClusterResidencyState::InstalledUncomposed);
 
     let batch = controller.take_async_drain_batch().unwrap();
     assert!(controller.is_targeted(1));

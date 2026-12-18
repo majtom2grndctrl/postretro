@@ -327,6 +327,27 @@ impl ShAsyncWorkers {
         self.shared.targets.publish(targets);
     }
 
+    /// Applies target changes in place: each key takes its new class, or
+    /// leaves with `None`; no other key is touched. Same call point as
+    /// [`Self::publish_targets`].
+    pub(super) fn apply_target_changes(
+        &self,
+        changes: impl IntoIterator<Item = (u32, Option<DrainClass>)>,
+    ) {
+        for (key, class) in changes {
+            self.shared.targets.set(key, class);
+        }
+    }
+
+    /// Every key the table holds, with its class: what the issuer and the
+    /// decode pool read, for tests to compare with the controller's targets.
+    #[cfg(test)]
+    pub(super) fn published_targets(&self) -> Vec<(u32, DrainClass)> {
+        (0..self.source.cluster_count())
+            .filter_map(|key| self.shared.targets.class(key).map(|class| (key, class)))
+            .collect()
+    }
+
     /// Publishes membership only: each pending read and queued decode keeps
     /// the class it was requested at.
     #[cfg(test)]

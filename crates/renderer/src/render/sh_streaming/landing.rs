@@ -72,6 +72,9 @@ pub(super) struct ShStream {
     /// Clusters whose install landed since the drain's outcome last took
     /// them.
     landed_installs: Vec<u32>,
+    /// Clusters whose promotion landed since the drain's outcome last took
+    /// them: sampleable now.
+    landed_promotions: Vec<u32>,
     /// Install payload bytes sent and not yet dropped on the stream thread:
     /// the level's host row for them.
     payload_row: postretro_memory::HostRow,
@@ -89,6 +92,7 @@ impl Default for ShStream {
             next_words_serial: 0,
             out_texels: OutTexels::default(),
             landed_installs: Vec::new(),
+            landed_promotions: Vec::new(),
             payload_row: postretro_memory::HostRow::new("sh streaming", "stream payloads"),
             #[cfg(test)]
             installs_sent: 0,
@@ -127,6 +131,7 @@ impl ShResidencyState {
         let policy = self.stream.policy;
         let payload_row = self.stream.payload_row.clone();
         let landed_installs = std::mem::take(&mut self.stream.landed_installs);
+        let landed_promotions = std::mem::take(&mut self.stream.landed_promotions);
         #[cfg(test)]
         let installs_sent = self.stream.installs_sent;
         self.stream = ShStream {
@@ -134,6 +139,7 @@ impl ShResidencyState {
             policy,
             bound,
             landed_installs,
+            landed_promotions,
             payload_row,
             #[cfg(test)]
             installs_sent,
@@ -331,6 +337,12 @@ impl ShResidencyState {
         std::mem::take(&mut self.stream.landed_installs)
     }
 
+    /// Clusters whose promotion landed since the last call: the drain's
+    /// `sampleable`.
+    pub(super) fn take_landed_promotions(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.stream.landed_promotions)
+    }
+
     /// Send a batch the frame thread packed.
     pub(super) fn send_packed(
         &mut self,
@@ -421,6 +433,7 @@ impl ShResidencyState {
         drop(self.stream.landing.reset());
         self.stream.out_texels.clear();
         self.stream.landed_installs.clear();
+        self.stream.landed_promotions.clear();
     }
 
     /// The frame writes a probe's texel now: if a request out writes it
@@ -470,8 +483,9 @@ impl ShResidencyState {
                 .installed
                 .get(&cluster_id)
                 .is_some_and(|installed| installed.serial == serial)
+                && self.sampleable.insert(cluster_id)
             {
-                self.sampleable.insert(cluster_id);
+                self.stream.landed_promotions.push(cluster_id);
             }
         }
     }

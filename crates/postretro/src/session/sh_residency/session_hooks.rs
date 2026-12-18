@@ -1,4 +1,4 @@
-//! `Session` entry points for SH streaming outcomes and compose submission.
+//! `Session` entry point for SH streaming outcomes.
 //! See: context/lib/rendering_pipeline.md §4
 
 use anyhow::{Result, bail};
@@ -30,14 +30,5 @@ impl super::super::Session {
             );
         };
         streaming.apply_outcome(outcome, renderer)
-    }
-
-    /// Marks a windowed frame as having submitted its compose work. `false`
-    /// deliberately leaves accepted installs uncomposed after an occluded or
-    /// failed scene frame.
-    pub(crate) fn mark_sh_streaming_compose_submitted(&mut self, submitted: bool) {
-        if submitted && let Some(streaming) = self.sh_streaming.as_mut() {
-            streaming.mark_compose_submitted();
-        }
     }
 }

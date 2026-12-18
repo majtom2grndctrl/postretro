@@ -16,20 +16,40 @@ use super::topology::PlannerTopology;
 use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::drain_budget::DrainClass;
 
+#[path = "classes.rs"]
+mod classes;
 #[path = "drain.rs"]
 mod drain;
+#[path = "failure.rs"]
+mod failure;
 #[path = "hold.rs"]
 mod hold;
 #[path = "in_hand.rs"]
 mod in_hand;
 #[path = "lifecycle.rs"]
 mod lifecycle;
+#[path = "misses.rs"]
+mod misses;
+#[path = "outcome.rs"]
+mod outcome;
 #[path = "pressure.rs"]
 mod pressure;
+#[path = "report.rs"]
+mod report;
+#[path = "target_index.rs"]
+mod target_index;
 #[path = "targeting.rs"]
 mod targeting;
+#[cfg(test)]
+#[path = "targeting_reference.rs"]
+mod targeting_reference;
 #[path = "waits.rs"]
 mod waits;
+
+use classes::{TargetClass, TargetDirective};
+use failure::{FailureCause, FailureState};
+pub(crate) use report::{ShResidencyControllerSnapshot, ShResidencyCounters, ShStreamFacts};
+pub(crate) use target_index::WorkerTargets;
 
 pub(crate) const HYSTERESIS_SECONDS: f64 = 2.0;
 /// A permit covers one cluster from request until install, drop, or failure.
@@ -108,216 +128,17 @@ pub(crate) enum ShResidencyControllerError {
     SourceRead(#[source] PrlLoadError),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum TargetClass {
-    Visible,
-    Pinned,
-    /// In the level's id-51 reach within lead L: mandatory, protected from eviction.
-    Lead,
-    SeamWarm,
-    /// In the reach past L, up to the baked maximum: optional.
-    Band,
-    Hysteresis,
-    /// Drawn on a held frame with no other class: resident or on its way. A
-    /// target, so no departure takes it, but optional, and the last capacity
-    /// victim. Declared last, so every other class outranks it.
-    Held,
-}
-
-impl TargetClass {
-    const fn is_pressure_eligible(self) -> bool {
-        matches!(self, Self::SeamWarm | Self::Band)
-    }
-
-    /// The optional tier: what yields to mandatory work at real capacity.
-    /// Hysteresis goes last, because it is what stops doorway thrash.
-    const fn is_optional(self) -> bool {
-        !self.is_mandatory()
-    }
-
-    /// The mandatory tier: protected from eviction, read before optional work.
-    const fn is_mandatory(self) -> bool {
-        matches!(self, Self::Visible | Self::Pinned | Self::Lead)
-    }
-
-    /// In the set a level entry waits on before its first frame: the
-    /// mandatory tier.
-    const fn is_settle_target(self) -> bool {
-        self.is_mandatory()
-    }
-
-    /// The class on the shared drain scale. Order-preserving, so the shared
-    /// drain admits SH clusters in SH's own class order.
-    const fn drain_class(self) -> DrainClass {
-        match self {
-            Self::Visible => DrainClass::Visible,
-            Self::Pinned => DrainClass::Pinned,
-            Self::Lead => DrainClass::Lead,
-            Self::SeamWarm => DrainClass::SeamWarm,
-            Self::Band => DrainClass::Prefetch,
-            Self::Hysteresis | Self::Held => DrainClass::Hysteresis,
-        }
-    }
-}
-
-/// A target's class and priority. Priority only belongs to cold optional
-/// work; protected classes intentionally carry zero
-/// so authored policy cannot reorder visible, pinned, or retained work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TargetDirective {
-    class: TargetClass,
-    effective_priority: u32,
-}
-
-impl TargetDirective {
-    const fn new(class: TargetClass, authored_priority: u32) -> Self {
-        Self {
-            class,
-            effective_priority: if class.is_pressure_eligible() {
-                authored_priority
-            } else {
-                0
-            },
-        }
-    }
-
-    fn supersedes(self, current: Self) -> bool {
-        self.class < current.class
-            || (self.class == current.class
-                && self.class.is_pressure_eligible()
-                && self.effective_priority > current.effective_priority)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ShEvictionKey {
-    pub(crate) last_visible_time: f64,
-    pub(crate) last_target_time: f64,
-    pub(crate) cluster_id: u32,
-}
-
-/// Cumulative since controller creation, except `last_drain_decoded_bytes`
-/// (a gauge) and `max_drain_decoded_bytes` (a high-water mark).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ShResidencyCounters {
-    pub(crate) misses: u64,
-    /// `misses` by cause; the buckets sum to it.
-    pub(crate) miss_buckets: postretro_renderer::ShMissBuckets,
-    /// Requests issued for a cluster evicted earlier in the level, whatever
-    /// class requests it: a hysteresis-class read of a departing cluster
-    /// counts as well as one the view or reach waits on.
-    pub(crate) rereads: u64,
-    pub(crate) installs: u64,
-    pub(crate) evictions: u64,
-    pub(crate) retries: u64,
-    /// Completed reads that admission dropped as stale, not targeted, or
-    /// duplicate, and their decoded bytes.
-    pub(crate) discarded_reads: u64,
-    pub(crate) discarded_read_bytes: u64,
-    pub(crate) cancelled_requests: u64,
-    /// Decoded bytes handed to the renderer in drain batches. A chunk the
-    /// renderer defers is counted again when it is handed over again.
-    pub(crate) decoded_bytes_installed: u64,
-    /// Decoded bytes of the most recent drain that handed over any cluster.
-    pub(crate) last_drain_decoded_bytes: u64,
-    pub(crate) max_drain_decoded_bytes: u64,
-    /// Drains that left eligible ready work behind because of the byte budget.
-    pub(crate) budget_limited_drains: u64,
-    /// Clusters the latest frame drew while not Sampleable, whatever their
-    /// episode: a gauge in cluster-frames, where `misses` counts episodes.
-    /// Zero on a frame that counts no misses (full demand).
-    pub(crate) last_frame_drawn_not_resident: u32,
-}
-
-/// The renderer's write stream as the controller left it after its latest
-/// drain, one drain a frame: camera-route playback reads it per row.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ShStreamFacts {
-    /// Departures the drain requested that the renderer did not release:
-    /// still resident, requested again next drain.
-    pub(crate) carried_departures: u32,
-    /// Clusters in the stream wait, the `waiting on stream` miss bucket's
-    /// cause: placed with their writes out, or ready and held back by the
-    /// in-hand cap.
-    pub(crate) waiting_clusters: u32,
-    /// The longest of those waits so far, in drains, the drain that began it
-    /// counted; 0 with none waiting.
-    pub(crate) longest_wait_drains: u64,
-    /// The same over clusters of a mandatory class (Visible, Pinned, Lead):
-    /// the whole wait, drains spent as optional work included.
-    pub(crate) longest_mandatory_wait_drains: u64,
-    /// The longest wait a cluster has spent while mandatory, counted from
-    /// the drain it became mandatory in the wait: lateness as a player sees
-    /// it. 0 with no mandatory cluster waiting.
-    pub(crate) longest_wait_while_mandatory_drains: u64,
-    /// Placed payload bytes whose writes have not landed.
-    pub(crate) in_hand_bytes: u64,
-    /// The largest cluster the drain installed: its payload bytes, and the
-    /// drains after the one that placed it until its last slice landed (0:
-    /// placed and landed in one drain). Both 0 when the drain installed
-    /// nothing.
-    pub(crate) largest_landed_bytes: u64,
-    pub(crate) largest_landed_drains: u64,
-}
-
-/// Plain controller-owned state for the live SH report. GPU pool figures stay
-/// renderer-owned; this half owns permits, CPU payload phases, and policy
-/// counters so neither side has to borrow the other's lifetime state.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ShResidencyControllerSnapshot {
-    pub(crate) cpu: super::budget::CpuPhaseLedger,
-    pub(crate) permits_in_use: usize,
-    pub(crate) target_clusters: usize,
-    /// Clusters in the mandatory reach (id 51 within lead L).
-    pub(crate) lead_clusters: usize,
-    pub(crate) absent_clusters: usize,
-    pub(crate) queued_clusters: usize,
-    pub(crate) ready_clusters: usize,
-    /// Placed, their writes still out on the renderer's stream.
-    pub(crate) placed_clusters: usize,
-    pub(crate) installed_uncomposed_clusters: usize,
-    pub(crate) sampleable_clusters: usize,
-    pub(crate) failed_clusters: usize,
-    pub(crate) counters: ShResidencyCounters,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FailureIdentity {
-    generation: u64,
-    content_tag: [u8; 32],
-    cluster_id: u32,
-    chunk_hash: [u8; 32],
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum FailureCause {
-    Read,
-    DeviceLimit {
-        refused_at: f64,
-    },
-    /// Fragmentation left no room at the whole-map cap. The cluster is black
-    /// until victims open a range, so while it stays a target it retries one
-    /// hysteresis window after each refusal, with no need to leave first.
-    WholeMapCap {
-        refused_at: f64,
-    },
-}
-
-#[derive(Debug, Clone, Copy)]
-struct FailureState {
-    identity: FailureIdentity,
-    retry_spent: bool,
-    read_failed: bool,
-    cause: FailureCause,
-    left_target: bool,
-    left_target_horizon_revision: Option<u64>,
-}
-
 #[derive(Debug, Clone)]
 struct ClusterState {
     state: ClusterResidencyState,
-    last_visible_time: Option<f64>,
-    last_target_time: Option<f64>,
+    /// When it was last drawn as a target, and last targeted in a class other
+    /// than Hysteresis: `last_visible` and `last_target` hold the time of the
+    /// last target update that saw it, read only while it is not seen now
+    /// (`visible_live`, `target_live`). See `target_index::Seen`.
+    last_visible: target_index::Seen,
+    last_target: target_index::Seen,
+    visible_live: bool,
+    target_live: bool,
     hysteresis_started_at: Option<f64>,
     class: Option<TargetClass>,
     effective_priority: u32,
@@ -344,14 +165,18 @@ struct ClusterState {
     /// eviction part-way. It finishes leaving whatever its targets do, and
     /// is confirmed in a later drain.
     evicting: bool,
+    /// Its place in the per-drain orderings (`target_index.rs`).
+    indexed: target_index::Indexed,
 }
 
 impl Default for ClusterState {
     fn default() -> Self {
         Self {
             state: ClusterResidencyState::Absent,
-            last_visible_time: None,
-            last_target_time: None,
+            last_visible: target_index::Seen::Never,
+            last_target: target_index::Seen::Never,
+            visible_live: false,
+            target_live: false,
             hysteresis_started_at: None,
             class: None,
             effective_priority: 0,
@@ -363,6 +188,7 @@ impl Default for ClusterState {
             waiting_mandatory: false,
             placing: false,
             evicting: false,
+            indexed: target_index::Indexed::default(),
         }
     }
 }
@@ -429,6 +255,12 @@ pub(crate) struct ShResidencyController {
     horizon_revision: u64,
     last_time: Option<f64>,
     needs_target_reset: bool,
+    /// The per-drain orderings and what the target update reads to stay
+    /// bounded by change.
+    index: target_index::TargetIndex,
+    /// Tests: the targets the renderer was last told, to check the hand-off's
+    /// deltas.
+    #[cfg(test)]
     sent_targets: BTreeSet<u32>,
     ready: BTreeMap<u32, ReadyCluster>,
     /// Placed clusters whose writes are out: what the in-hand cap counts.
@@ -443,10 +275,12 @@ pub(crate) struct ShResidencyController {
     mandatory_waits: BTreeMap<u32, u64>,
     stream_facts: ShStreamFacts,
     in_drain: BTreeMap<u32, u64>,
-    in_drain_evictions: BTreeSet<u32>,
-    /// Capacity victims this drain named. Evicted ones yield until the
-    /// horizon changes; departures in `in_drain_evictions` have no such wait.
-    in_drain_victims: BTreeSet<u32>,
+    /// How many departures this drain's hand-off named, `None` when it
+    /// named none: each is the departure order's member at the hand-off.
+    departures_requested: Option<usize>,
+    /// This drain's hand-off named the victim order. Evicted victims yield
+    /// until the horizon changes; departures have no such wait.
+    victims_requested: bool,
     /// The latest outcome's report that every pool holds the whole map and
     /// has never released a range: the next drain evicts nothing.
     pool_holds_whole_map: bool,
@@ -455,7 +289,8 @@ pub(crate) struct ShResidencyController {
     /// The host row for `cpu.ready`: decoded chunks the controller holds
     /// until a drain installs or drops them. Moved wherever that phase moves.
     ready_row: postretro_memory::HostRow,
-    prior_visible_misses: BTreeSet<u32>,
+    /// Each drawn cluster's open miss episode, by the bucket it counts in.
+    open_misses: BTreeMap<u32, misses::MissCause>,
     /// Clusters this frame draws that its targets do not name: a mirror's, on
     /// a path whose `visible` leaves them out. No capacity victim comes from
     /// here, for the frame still draws them.
@@ -525,6 +360,7 @@ impl ShResidencyController {
         let content_tag = manifest
             .as_ref()
             .map_or([0; 32], |manifest| manifest.content_tag());
+        let index = target_index::TargetIndex::new(&topology);
         Ok(Self {
             manifest,
             topology,
@@ -538,6 +374,8 @@ impl ShResidencyController {
             horizon_revision: 0,
             last_time: None,
             needs_target_reset: true,
+            index,
+            #[cfg(test)]
             sent_targets: BTreeSet::new(),
             ready: BTreeMap::new(),
             placed: BTreeMap::new(),
@@ -546,13 +384,13 @@ impl ShResidencyController {
             mandatory_waits: BTreeMap::new(),
             stream_facts: ShStreamFacts::default(),
             in_drain: BTreeMap::new(),
-            in_drain_evictions: BTreeSet::new(),
-            in_drain_victims: BTreeSet::new(),
+            departures_requested: None,
+            victims_requested: false,
             pool_holds_whole_map: false,
             permits_in_use: 0,
             cpu: CpuPhaseLedger::default(),
             ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),
-            prior_visible_misses: BTreeSet::new(),
+            open_misses: BTreeMap::new(),
             drawn_outside_targets: BTreeSet::new(),
             demand_updated: false,
             full_demand: false,
@@ -672,50 +510,6 @@ impl ShResidencyController {
         self.permits_in_use
     }
 
-    #[cfg(test)]
-    pub(crate) fn counters(&self) -> ShResidencyCounters {
-        self.counters
-    }
-
-    /// Clusters the latest frame drew while not Sampleable.
-    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
-    pub(crate) fn last_frame_drawn_not_resident(&self) -> u32 {
-        self.counters.last_frame_drawn_not_resident
-    }
-
-    /// The latest target update's drawn, not-Sampleable clusters by cause,
-    /// each counted on that update whatever its episode: one frame's
-    /// cluster-frames when read once per frame.
-    #[cfg(test)]
-    pub(crate) fn latest_update_miss_frames(&self) -> postretro_renderer::ShMissBuckets {
-        self.latest_update_miss_frames
-    }
-
-    pub(crate) fn report_snapshot(&self) -> ShResidencyControllerSnapshot {
-        let mut snapshot = ShResidencyControllerSnapshot {
-            cpu: self.cpu,
-            permits_in_use: self.permits_in_use,
-            target_clusters: self.targets.len(),
-            lead_clusters: self.reach.lead_count(),
-            counters: self.counters,
-            ..ShResidencyControllerSnapshot::default()
-        };
-        for state in &self.states {
-            match state.state {
-                ClusterResidencyState::Absent => snapshot.absent_clusters += 1,
-                ClusterResidencyState::Queued => snapshot.queued_clusters += 1,
-                ClusterResidencyState::Ready => snapshot.ready_clusters += 1,
-                ClusterResidencyState::Placed => snapshot.placed_clusters += 1,
-                ClusterResidencyState::InstalledUncomposed => {
-                    snapshot.installed_uncomposed_clusters += 1
-                }
-                ClusterResidencyState::Sampleable => snapshot.sampleable_clusters += 1,
-                ClusterResidencyState::Failed => snapshot.failed_clusters += 1,
-            }
-        }
-        snapshot
-    }
-
     fn increment_counter(
         counter: &mut u64,
         label: &'static str,
@@ -750,43 +544,6 @@ impl ShResidencyController {
         }
     }
 
-    fn mark_failed(&mut self, cluster_id: u32) -> Result<bool, ShResidencyControllerError> {
-        self.mark_failure(cluster_id, FailureCause::Read)
-    }
-
-    fn mark_failure(
-        &mut self,
-        cluster_id: u32,
-        cause: FailureCause,
-    ) -> Result<bool, ShResidencyControllerError> {
-        let identity = FailureIdentity {
-            generation: self.generation,
-            content_tag: self.content_tag,
-            cluster_id,
-            chunk_hash: self.topology.chunk_hashes[cluster_id as usize],
-        };
-        self.release_permit()?;
-        let state = &mut self.states[cluster_id as usize];
-        let same_identity = state
-            .failure
-            .is_some_and(|failure| failure.identity == identity);
-        let retry_spent = same_identity && state.failure.is_some_and(|failure| failure.retry_spent);
-        // Device refusals retain the independent read retry and warning history.
-        let prior_read_failed =
-            same_identity && state.failure.is_some_and(|failure| failure.read_failed);
-        let should_warn = cause == FailureCause::Read && !prior_read_failed;
-        state.state = ClusterResidencyState::Failed;
-        state.failure = Some(FailureState {
-            identity,
-            retry_spent,
-            read_failed: prior_read_failed || cause == FailureCause::Read,
-            cause,
-            left_target: false,
-            left_target_horizon_revision: None,
-        });
-        Ok(should_warn)
-    }
-
     fn release_ready_charge(&mut self, bytes: u64) -> Result<(), ShResidencyControllerError> {
         self.cpu.ready.remove(bytes, "ready bytes")?;
         self.ready_row.set_reserved(self.cpu.ready.current_bytes);
@@ -809,74 +566,6 @@ impl ShResidencyController {
     ) -> Result<Self, ShResidencyControllerError> {
         Self::from_parts(None, topology, clock)
     }
-}
-
-fn target_bitset(
-    cluster_count: usize,
-    targets: &BTreeSet<u32>,
-) -> Result<Vec<u64>, ShResidencyControllerError> {
-    let words = cluster_count.div_ceil(64);
-    let mut bitset = vec![0; words];
-    for &cluster_id in targets {
-        let index = usize::try_from(cluster_id).map_err(|_| {
-            ShResidencyControllerError::InvalidTopology("cluster id exceeds usize".into())
-        })?;
-        let word = bitset.get_mut(index / 64).ok_or_else(|| {
-            ShResidencyControllerError::InvalidTopology("target cluster is out of range".into())
-        })?;
-        *word |= 1u64 << (index % 64);
-    }
-    Ok(bitset)
-}
-
-fn validate_outcome_lists(outcome: &ShDrainOutcome) -> Result<(), ShResidencyControllerError> {
-    let mut ids = BTreeSet::new();
-    for &cluster_id in outcome
-        .placed
-        .iter()
-        .chain(&outcome.dropped)
-        .chain(&outcome.refused)
-        .chain(&outcome.whole_map_refused)
-        .chain(&outcome.pool_refused)
-        .chain(&outcome.evicted)
-        .chain(&outcome.evicting)
-    {
-        if !ids.insert(cluster_id) {
-            return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "placed, dropped, refused, and evicted ids must not overlap or repeat".into(),
-            ));
-        }
-    }
-    for prepared in outcome.deferred.iter().chain(&outcome.waiting) {
-        if !ids.insert(prepared.chunk.cluster_id) {
-            return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "deferred id overlaps another outcome".into(),
-            ));
-        }
-    }
-    if let Some(open) = outcome.open_placement
-        && !outcome
-            .waiting
-            .iter()
-            .any(|prepared| prepared.chunk.cluster_id == open)
-    {
-        return Err(ShResidencyControllerError::InvalidDrainOutcome(
-            "the open placement is not among the waiting clusters".into(),
-        ));
-    }
-    // An install lands in the drain that placed it, or a later one; it can
-    // be in `placed` too, never in another list, and never twice.
-    let mut installed = BTreeSet::new();
-    for &cluster_id in &outcome.installed {
-        if !installed.insert(cluster_id)
-            || (ids.contains(&cluster_id) && !outcome.placed.contains(&cluster_id))
-        {
-            return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "an installed id repeats or overlaps another outcome".into(),
-            ));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -911,3 +600,11 @@ mod stream_tests;
 #[cfg(test)]
 #[path = "controller_limit_tests.rs"]
 mod limit_tests;
+
+#[cfg(test)]
+#[path = "controller_bucket_tests.rs"]
+mod bucket_tests;
+
+#[cfg(test)]
+#[path = "controller_walk_tests.rs"]
+mod walk_tests;

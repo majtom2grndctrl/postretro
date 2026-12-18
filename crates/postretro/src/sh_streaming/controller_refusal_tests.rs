@@ -180,7 +180,7 @@ fn refusal_outcome_validation_rejects_all_invalid_partitions_before_mutation() {
         }
         let before = c.report_snapshot();
         let in_drain = c.in_drain.clone();
-        let evictions = c.in_drain_evictions.clone();
+        let evictions = c.requested_departures();
         assert!(
             matches!(
                 c.apply_drain_outcome(outcome),
@@ -190,7 +190,7 @@ fn refusal_outcome_validation_rejects_all_invalid_partitions_before_mutation() {
         );
         assert_eq!(c.report_snapshot(), before, "case {case}");
         assert_eq!(c.in_drain, in_drain);
-        assert_eq!(c.in_drain_evictions, evictions);
+        assert_eq!(c.requested_departures(), evictions);
         assert!(c.states[0].failure.is_none());
         assert_ledger(&c);
     }
@@ -631,7 +631,7 @@ fn refusal_preflight_rejects_the_whole_outcome_before_evictions_and_other_change
         ));
         assert_eq!(c.report_snapshot(), before);
         assert_eq!(c.in_drain, in_drain);
-        assert_eq!(c.in_drain_evictions, BTreeSet::from([5]));
+        assert_eq!(c.requested_departures(), BTreeSet::from([5]));
         assert!(c.states[0].failure.is_none());
 
         c.permits_in_use = 3;

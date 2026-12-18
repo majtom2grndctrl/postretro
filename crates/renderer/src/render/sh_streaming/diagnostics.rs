@@ -66,7 +66,11 @@ fn duration_micros(elapsed: Duration) -> u64 {
 
 /// Visible SH misses by cause, each pointing at the lever a later change
 /// would pull. Every miss lands in exactly one bucket, read from the cluster's
-/// own state: no cluster waits on another.
+/// own state: no cluster waits on another. A bucket counts episodes, each in
+/// its first missing frame's bucket, except that an episode with any drawn
+/// frame in a wait counts in `waiting_on_stream` and in no other: an episode
+/// another bucket counted first moves there, so between two readings that
+/// bucket can fall while the wait's rises.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ShMissBuckets {
     /// Not targeted before it became visible: outside the reach.
@@ -80,11 +84,11 @@ pub struct ShMissBuckets {
     /// defers while a pool growth waits on a retiring generation counts
     /// here too.
     pub held_by_drain_budget: u64,
-    /// Read and handed to the write stream, or held back from it: its
-    /// install batch is out (placed, not yet landed), or the in-hand cap kept
-    /// it from being offered. Counted by the controller; the surfaces name
-    /// it once `streaming-frame-bounds--sh-pool` Task 9 lands. Not built
-    /// yet: waits on the eviction limit, a replacement clear or a growth.
+    /// The wait's bucket: read and waiting on the write stream or the
+    /// renderer's per-drain limits. Its install batch is out (placed, not
+    /// yet landed), the in-hand cap kept it from being offered, its
+    /// placement or room is being made across drains, or a limit stopped its
+    /// eviction part-way.
     pub waiting_on_stream: u64,
     /// Installed, waiting for its compose to be submitted.
     pub awaiting_compose: u64,

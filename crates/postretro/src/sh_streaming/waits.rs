@@ -54,11 +54,11 @@ impl ShResidencyController {
                 },
             );
             let state = &mut self.states[cluster_id as usize];
-            state.state = ClusterResidencyState::Ready;
             state.waiting = true;
             state.waiting_mandatory = mandatory;
             state.placing = open_placement == Some(cluster_id);
             state.cap_held = false;
+            self.set_state(cluster_id, ClusterResidencyState::Ready);
         }
     }
 
@@ -67,12 +67,10 @@ impl ShResidencyController {
     /// now, its room already going to the install that asked for it.
     pub(super) fn apply_evicting(&mut self, evicting: &[u32]) {
         for &cluster_id in evicting {
-            if !self.states[cluster_id as usize].evicting
-                && self.in_drain_victims.contains(&cluster_id)
-            {
+            if !self.states[cluster_id as usize].evicting && self.requested_victim(cluster_id) {
                 self.yield_capacity_victim(cluster_id);
             }
-            self.states[cluster_id as usize].evicting = true;
+            self.set_evicting(cluster_id, true);
         }
     }
 

@@ -170,6 +170,10 @@ pub struct ShDrainOutcome {
     /// this drain: installed now. Their permit and ready charge go back. A
     /// cluster may have left the targets since its placement.
     pub installed: Vec<u32>,
+    /// Installed clusters whose promotion landed this drain: sampleable from
+    /// it, and from no earlier drain. The renderer names each once, no
+    /// earlier than one drain after the compose that covered its install.
+    pub sampleable: Vec<u32>,
     pub dropped: Vec<u32>,
     /// Device-limit refusals release their payload and fail only this cluster.
     /// Disjoint from the other lists; no permit is retained.

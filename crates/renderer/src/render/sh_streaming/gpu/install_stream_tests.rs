@@ -91,26 +91,31 @@ fn a_placement_drain_submits_nothing_and_the_landing_drain_installs() {
     assert!(!rig.f.state.indirect_dirty_rows.is_empty());
     assert!(!rig.f.state.compose_membership_touched.rows().is_empty());
 
+    assert!(outcome.sampleable.is_empty());
+
     // No compose yet: no promotion.
     rig.wait_idle();
-    rig.drain(&[]).unwrap();
+    assert!(rig.drain(&[]).unwrap().sampleable.is_empty());
     rig.wait_idle();
-    rig.drain(&[]).unwrap();
+    assert!(rig.drain(&[]).unwrap().sampleable.is_empty());
     assert!(!rig.f.state.sampleable.contains(&0));
     assert!(rig.f.state.pending_promotion.contains(&0));
 
     // The drain after compose asks; the one that lands its request makes
-    // it sampleable.
+    // it sampleable, and its outcome tells the controller so, once.
     rig.f.compose(&rig.device, &rig.queue);
-    rig.drain(&[]).unwrap();
+    let asking = rig.drain(&[]).unwrap();
     assert!(!rig.f.state.pending_promotion.contains(&0), "promoted");
     assert!(
-        !rig.f.state.sampleable.contains(&0),
+        !rig.f.state.sampleable.contains(&0) && asking.sampleable.is_empty(),
         "not in the drain that asks"
     );
     rig.wait_idle();
-    rig.drain(&[]).unwrap();
+    let landing = rig.drain(&[]).unwrap();
     assert!(rig.f.state.sampleable.contains(&0));
+    assert_eq!(landing.sampleable, [0], "the drain that lands it names it");
+    rig.wait_idle();
+    assert!(rig.drain(&[]).unwrap().sampleable.is_empty(), "named once");
     rig.assert_gpu_matches_mirror();
     eprintln!("[ShInstallProof] placed, landed, then promoted at its landing; GPU");
 }

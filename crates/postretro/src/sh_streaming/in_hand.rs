@@ -153,11 +153,11 @@ impl ShResidencyController {
                 },
             );
             let state = &mut self.states[cluster_id as usize];
-            state.state = ClusterResidencyState::Placed;
             state.cap_held = false;
             state.waiting = false;
             state.waiting_mandatory = false;
             state.placing = false;
+            self.set_state(cluster_id, ClusterResidencyState::Placed);
         }
     }
 
@@ -179,7 +179,7 @@ impl ShResidencyController {
                 .expect("preflight validated installed ready bytes");
             self.release_permit()
                 .expect("preflight validated installed permit");
-            self.states[cluster_id as usize].state = ClusterResidencyState::InstalledUncomposed;
+            self.set_state(cluster_id, ClusterResidencyState::InstalledUncomposed);
             Self::increment_counter(&mut self.counters.installs, "stream installs")
                 .expect("preflight validated install counter");
         }

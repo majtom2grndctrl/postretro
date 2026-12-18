@@ -122,7 +122,6 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
     session
         .apply_sh_streaming_outcome(result.outcome, renderer)
         .expect("the outcome applies");
-    session.mark_sh_streaming_compose_submitted(composed);
     let pixels = result.frame.expect("the frame records");
     let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)

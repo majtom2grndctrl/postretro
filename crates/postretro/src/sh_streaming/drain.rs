@@ -76,8 +76,8 @@ impl ShResidencyController {
         drain: &mut SharedDrain,
     ) -> Result<ShDrainBatch, ShResidencyControllerError> {
         if !self.in_drain.is_empty()
-            || !self.in_drain_evictions.is_empty()
-            || !self.in_drain_victims.is_empty()
+            || self.departures_requested.is_some()
+            || self.victims_requested
         {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
                 "previous drain outcome was not applied before preparing another batch".into(),
@@ -91,22 +91,41 @@ impl ShResidencyController {
         if self.needs_target_reset {
             batch.target_reset = Some(target_bitset(self.topology.cluster_count(), &self.targets)?);
             self.needs_target_reset = false;
-            self.sent_targets = self.targets.clone();
+            self.index.unsent.clear();
         } else {
-            batch.target_add = self
-                .targets
-                .difference(&self.sent_targets)
-                .copied()
-                .collect();
-            batch.target_remove = self
-                .sent_targets
-                .difference(&self.targets)
-                .copied()
-                .collect();
+            // Only what changed since the last hand-off.
+            for cluster_id in std::mem::take(&mut self.index.unsent) {
+                if self.targets.contains(&cluster_id) {
+                    batch.target_add.push(cluster_id);
+                } else {
+                    batch.target_remove.push(cluster_id);
+                }
+            }
+        }
+        #[cfg(test)]
+        {
+            if batch.target_reset.is_none() {
+                let add: Vec<u32> = self
+                    .targets
+                    .difference(&self.sent_targets)
+                    .copied()
+                    .collect();
+                let remove: Vec<u32> = self
+                    .sent_targets
+                    .difference(&self.targets)
+                    .copied()
+                    .collect();
+                assert_eq!(
+                    (&batch.target_add, &batch.target_remove),
+                    (&add, &remove),
+                    "the hand-off's target deltas are what changed"
+                );
+            }
             self.sent_targets = self.targets.clone();
         }
-        self.drop_departed_ready(&self.targets.clone())?;
+        self.drop_departed_ready()?;
         self.release_demoted_waiters();
+        self.refresh_index();
         batch.mandatory_wait_past_trigger = self.mandatory_wait_past_trigger();
 
         // Eviction is what fragments first-fit. A pool that holds the whole map
@@ -116,14 +135,14 @@ impl ShResidencyController {
         if evicts {
             batch.evictions = self.departed_eviction_order();
         }
-        self.in_drain_evictions = batch.evictions.iter().copied().collect();
+        self.departures_requested = (!batch.evictions.is_empty()).then_some(batch.evictions.len());
         // Everything here allocates, so it runs only when mandatory work is
         // waiting: an idle drain names no capacity policy at all.
         if self.mandatory_work_ready() {
             batch.mandatory = self.mandatory_targets();
             if evicts {
                 batch.victims = self.capacity_victims();
-                self.in_drain_victims = batch.victims.iter().copied().collect();
+                self.victims_requested = !batch.victims.is_empty();
             }
         }
         // `drop_departed_ready` above left only targeted payloads, and no
@@ -167,4 +186,22 @@ impl ShResidencyController {
         }
         Ok(())
     }
+}
+
+pub(super) fn target_bitset(
+    cluster_count: usize,
+    targets: &BTreeSet<u32>,
+) -> Result<Vec<u64>, ShResidencyControllerError> {
+    let words = cluster_count.div_ceil(64);
+    let mut bitset = vec![0; words];
+    for &cluster_id in targets {
+        let index = usize::try_from(cluster_id).map_err(|_| {
+            ShResidencyControllerError::InvalidTopology("cluster id exceeds usize".into())
+        })?;
+        let word = bitset.get_mut(index / 64).ok_or_else(|| {
+            ShResidencyControllerError::InvalidTopology("target cluster is out of range".into())
+        })?;
+        *word |= 1u64 << (index % 64);
+    }
+    Ok(bitset)
 }

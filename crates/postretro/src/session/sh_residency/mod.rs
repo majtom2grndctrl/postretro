@@ -49,9 +49,6 @@ pub(crate) struct ShStreamingSession {
     mode: ShStreamingMode,
     controller: ShResidencyController,
     workers: Option<ShAsyncWorkers>,
-    /// Set only after a frame actually submitted all compose work. Its next
-    /// pre-compose batch may promote the corresponding accepted clusters.
-    prior_compose_submitted: bool,
     /// Monotonic render time of the latest target update; paces the log.
     monotonic_seconds: f64,
     live: ShStreamingLiveDiagnostics,
@@ -137,7 +134,6 @@ impl ShStreamingSession {
             mode: ShStreamingMode::SyncProof,
             controller,
             workers: None,
-            prior_compose_submitted: false,
             monotonic_seconds: 0.0,
             live: ShStreamingLiveDiagnostics::default(),
             log_window: ShStreamingLogWindow::default(),
@@ -165,6 +161,7 @@ impl ShStreamingSession {
     fn start_async_workers(&mut self) -> Result<()> {
         if self.mode == ShStreamingMode::Async && self.workers.is_none() {
             self.workers = Some(ShAsyncWorkers::new(self.manifest.clone())?);
+            self.controller.republish_worker_targets();
         }
         Ok(())
     }
@@ -194,6 +191,8 @@ impl ShStreamingSession {
     pub(in crate::session) fn attach_workers(&mut self, workers: ShAsyncWorkers) {
         debug_assert!(self.workers.is_none(), "one worker set per SH session");
         self.workers = Some(workers);
+        // A new table: its first publish sends every target, once.
+        self.controller.republish_worker_targets();
     }
 
     /// The controller's residency generation: a recreated session gets a new
@@ -246,11 +245,10 @@ impl ShStreamingSession {
     }
 
     /// Prepares the bounded loader-to-renderer handoff after target/read work.
-    /// A prior successful compose submission is promoted at this next drain;
-    /// a failed or skipped frame leaves its installs uncomposed.
+    /// A cluster becomes sampleable only when a drain's outcome says its
+    /// promotion landed.
     #[cfg(feature = "capture")]
     pub(crate) fn prepare_batch(&mut self) -> Result<ShDrainBatch> {
-        self.promote_composed_clusters();
         match self.mode {
             ShStreamingMode::SyncProof => self.controller.take_drain_batch().map_err(Into::into),
             ShStreamingMode::Async => self.controller.take_async_drain_batch().map_err(Into::into),
@@ -318,19 +316,11 @@ impl ShStreamingSession {
         &self.live
     }
 
-    /// Records that the preceding renderer call submitted its compose work.
-    /// The controller will not make newly installed clusters sampleable until a
-    /// later [`Self::prepare_batch`] consumes this latch.
-    pub(crate) fn mark_compose_submitted(&mut self) {
-        self.prior_compose_submitted = true;
-    }
-
-    /// Frame N can only publish a cluster for sampling at Frame N+1's
-    /// pre-compose seam, and only after the caller marked Frame N as submitted.
-    pub(crate) fn promote_composed_clusters(&mut self) {
-        if consume_prior_compose_submission(&mut self.prior_compose_submitted) {
-            self.controller.promote_composed_clusters();
-        }
+    /// Tests and the residency walk, standing in for the renderer: every
+    /// installed cluster's promotion has landed.
+    #[cfg(test)]
+    pub(crate) fn promote_composed_for_test(&mut self) {
+        self.controller.promote_composed_clusters();
     }
 
     /// Every current target, optional classes included, is sampleable.
@@ -407,7 +397,7 @@ impl ShStreamingSession {
         self.mode = mode;
     }
 
-    /// A renderer that accepts every ready cluster and submits compose.
+    /// A renderer that accepts every ready cluster, composes and promotes it.
     #[cfg(test)]
     pub(in crate::session) fn accept_drain_for_test(&mut self, batch: &ShDrainBatch) -> Result<()> {
         // Placed and landed at once.
@@ -421,7 +411,8 @@ impl ShStreamingSession {
             installed: placed,
             ..ShDrainOutcome::default()
         })?;
-        self.mark_compose_submitted();
+        // Its compose ran and its promotion landed at once.
+        self.controller.promote_composed_clusters();
         Ok(())
     }
 }
@@ -495,11 +486,4 @@ pub(in crate::session) fn require_loaded_streaming_mode(mode: ShStreamingMode) -
         );
     }
     Ok(())
-}
-
-/// Consumes the renderer-submission proof at the following frame boundary.
-/// Keeping the `take` explicit makes it impossible for one submission to
-/// promote a later unrelated install more than once.
-fn consume_prior_compose_submission(prior_compose_submitted: &mut bool) -> bool {
-    std::mem::take(prior_compose_submitted)
 }

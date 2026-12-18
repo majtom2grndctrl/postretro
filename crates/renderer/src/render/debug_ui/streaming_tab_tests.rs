@@ -127,6 +127,7 @@ fn sections_group_gauges_io_installs_growth_and_compose() {
     let diagnostics = ShStreamingLiveDiagnostics {
         miss_buckets: crate::render::ShMissBuckets {
             device_limited: 5,
+            waiting_on_stream: 7,
             ..Default::default()
         },
         reads_issued: 8,
@@ -194,12 +195,13 @@ fn sections_group_gauges_io_installs_growth_and_compose() {
             .all(|(label, value)| !label.contains("ogical") && !value.contains('%')),
         "{residency:?}"
     );
+    // The wait's bucket beside the others (AC 35).
     assert_eq!(
         value(
             "Installs",
-            "Miss episodes: budget / compose / failed / device limit / map cap"
+            "Miss episodes: budget / stream / compose / failed / device limit / map cap"
         ),
-        "0 / 0 / 0 / 5 / 0"
+        "0 / 7 / 0 / 0 / 5 / 0"
     );
     assert_eq!(value("I/O", "Coalesced reads"), "2 (25% of reads)");
     assert_eq!(

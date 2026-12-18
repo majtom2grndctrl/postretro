@@ -47,7 +47,15 @@ pub(crate) fn equip_at_spawn(
             .as_ref()
             .is_some_and(|mesh| mesh.is_builtin_weapon(weapon))
     };
-    let key = entity.key_values.get("equipment").cloned();
+    // The FGD documents a blank key as a weighted draw, and an editor keeps a
+    // cleared value as "". The stored key is the trimmed one, so a reload
+    // re-derives from the same input.
+    let key = entity
+        .key_values
+        .get("equipment")
+        .map(|key| key.trim())
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned);
     let owner = descriptor
         .canonical_name
         .as_deref()

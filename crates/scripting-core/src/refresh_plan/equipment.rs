@@ -12,8 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// reach only the next spawn or `equip`. A reload that adds or removes
 /// `equipment` re-derives the items at once from the retained spawn key and
 /// draw seed, as spawn would under the new rule. An archetype without
-/// `equipment` repoints to its graph's attack weapons, so an edited attack
-/// weapon is carried and wielded with no switch.
+/// `equipment` repoints to the reloaded graph's attack weapons, so an edited
+/// weapon on an attack that keeps its name is carried and wielded with no
+/// switch; the live NPC still fires its spawn-time graph, which reads each
+/// attack by name. A reload that drops `behavior` leaves the items alone.
 pub(super) fn plan_equipment(
     entity: EntityId,
     descriptor: &EntityTypeDescriptor,
@@ -25,6 +27,12 @@ pub(super) fn plan_equipment(
         return;
     };
     if !registry.is_npc(entity) {
+        return;
+    }
+    // The spawner keeps arming new copies from its level entry until the next
+    // level load (`refresh_npc_descriptors`, crates/sim/src/spawner.rs), so
+    // live copies keep their items too rather than being disarmed.
+    if descriptor.behavior.is_none() {
         return;
     }
     let declared = descriptor.equipment.is_some();

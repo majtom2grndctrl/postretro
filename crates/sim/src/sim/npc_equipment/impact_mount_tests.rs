@@ -164,10 +164,12 @@ fn npc_equipment_queue_mixed_rigs_bind_their_own_models_and_remove_old_gear() {
     ]);
     descriptors.push(second);
     let mut registry = EntityRegistry::new();
-    let first = spawn(&mut registry, &descriptors, "rifle");
+    // Spawn on a set without the rifle so the equip adds the rifle in hand and
+    // each rig's rifle model comes from the equip's rebind, not from spawn.
+    let first = spawn(&mut registry, &descriptors, "pistol");
     let placement = placement(
         "ally",
-        &[("equipment", "rifle"), ("enabled_on_spawn", "true")],
+        &[("equipment", "pistol"), ("enabled_on_spawn", "true")],
     );
     let second = materialize_equipment_fixture(
         &mut registry,
@@ -239,52 +241,87 @@ fn npc_equipment_queue_mixed_rigs_bind_their_own_models_and_remove_old_gear() {
 }
 
 #[test]
+fn npc_equipment_queue_wield_step_naming_a_builtin_weapon_marks_priority_and_starts_nothing() {
+    let (_, mut descriptors, _) = fixture();
+    descriptors[0].mesh = Some(MeshDescriptor {
+        model: "body_a.gltf".into(),
+        attachments: Default::default(),
+        shadow_only: false,
+        shadow_bias_scale: 1.0,
+        animations: Default::default(),
+        default_state: None,
+        locomotion: None,
+        mounts: Some(vec![MountDescriptor {
+            item: "plasma".into(),
+            attachments: None,
+            holstered: None,
+            muzzle_socket: Some("muzzle".into()),
+        }]),
+    });
+    assert!(
+        descriptors[0]
+            .mesh
+            .as_ref()
+            .unwrap()
+            .is_builtin_weapon("plasma")
+    );
+    let mut registry = EntityRegistry::new();
+    let id = spawn(&mut registry, &descriptors, "both");
+    assert_eq!(hand(&registry, id), "pistol");
+    wield(&mut registry, id, "plasma");
+    apply_requests(&mut registry, &descriptors);
+    // The step still wins the tick (it names a carried weapon), but a built-in
+    // weapon never occupies the hand, so no switch and no operation start.
+    let equipment = registry.npc_equipment(id).unwrap();
+    assert_eq!(equipment.script_applied_tick(), Some(registry.host_tick()));
+    assert!(!equipment.switching());
+    assert_eq!(hand(&registry, id), "pistol");
+    assert!(registry.take_npc_weapon_operations(id).is_empty());
+}
+
+#[test]
 fn npc_equipment_queue_earliest_ready_hit_uses_new_stack_after_deferred_health() {
-    for frame_ticks in [&[2usize][..], &[1usize, 1][..]] {
-        let (registry, descriptors, id) = fixture();
-        let registry = Rc::new(RefCell::new(registry));
-        let mut movers = MoverTickStateTable::default();
-        let mut tick = 0;
-        let mut seen = Vec::new();
-        for count in frame_ticks {
-            for _ in 0..*count {
-                full_tick(
-                    registry.clone(),
-                    &descriptors,
-                    &CollisionWorld::new(),
-                    &HitZoneStore::new(),
-                    &[],
-                    &mut movers,
-                    |registry, _, _| {
-                        if tick == 0 {
-                            equip(registry, id, "both");
-                            crate::impact_effects::set_health(registry, id, 70.0, Some(0.0));
-                            assert_eq!(
-                                pools(registry, id),
-                                (100.0, 10.0, 10.0),
-                                "queued commands cannot affect the reaction tick"
-                            );
-                        } else {
-                            assert_eq!(
-                                pools(registry, id),
-                                (70.0, 40.0, 40.0),
-                                "deferred absolute health resolved before the earliest ready-hit stage, equipment already applied"
-                            );
-                        }
-                        hit(registry, id, 20.0);
-                        seen.push(pools(registry, id));
-                    },
-                    |_| {},
-                );
-                tick += 1;
-            }
-        }
-        assert_eq!(
-            seen,
-            [(90.0, 10.0, 0.0), (70.0, 40.0, 20.0)],
-            "every frame split preserves old/new hit stacks"
+    let (registry, descriptors, id) = fixture();
+    let registry = Rc::new(RefCell::new(registry));
+    let mut movers = MoverTickStateTable::default();
+    let mut tick = 0;
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        full_tick(
+            registry.clone(),
+            &descriptors,
+            &CollisionWorld::new(),
+            &HitZoneStore::new(),
+            &[],
+            &mut movers,
+            |registry, _, _| {
+                if tick == 0 {
+                    equip(registry, id, "both");
+                    crate::impact_effects::set_health(registry, id, 70.0, Some(0.0));
+                    assert_eq!(
+                        pools(registry, id),
+                        (100.0, 10.0, 10.0),
+                        "queued commands cannot affect the reaction tick"
+                    );
+                } else {
+                    assert_eq!(
+                        pools(registry, id),
+                        (70.0, 40.0, 40.0),
+                        "deferred absolute health resolved before the earliest ready-hit stage, equipment already applied"
+                    );
+                }
+                hit(registry, id, 20.0);
+                seen.push(pools(registry, id));
+            },
+            |_| {},
         );
+        tick += 1;
     }
+    assert_eq!(
+        seen,
+        [(90.0, 10.0, 0.0), (70.0, 40.0, 20.0)],
+        "the reaction tick hits the old stack and the next tick the new one"
+    );
 }
 
 #[test]

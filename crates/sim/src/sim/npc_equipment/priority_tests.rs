@@ -1,5 +1,7 @@
-// Actual fixed-tick queue → AI decision boundary, with a control that proves
-// the wield row would otherwise enter.
+// Queue apply → AI decide and switch-timing proofs: the script step wins the
+// apply tick (each with a no-step control that proves the graph row would
+// otherwise enter), plus the retarget lower/raise tick matrix and the
+// zero-lower two-step case.
 use super::*;
 use crate::sim::*;
 use postretro_entities::components::brain::BrainComponent;
@@ -69,10 +71,8 @@ fn npc_equipment_queue_noop_script_wield_skips_graph_row_on_the_apply_tick() {
                 Some(registry.host_tick())
             );
         } else {
-            assert!(
-                hand(&registry, id) == "pistol"
-                    || registry.npc_equipment(id).unwrap().switch_target() == Some("pistol")
-            );
+            // `lower_ms` is 0 here, so the graph's wield swaps on its start tick.
+            assert_eq!(hand(&registry, id), "pistol");
         }
     }
 }
@@ -348,12 +348,18 @@ fn npc_equipment_queue_two_steps_zero_lower_never_swap_before_later_step() {
 
 #[test]
 fn npc_equipment_queue_script_priority_survives_a_graph_started_switch_and_equip_cancellation() {
-    for case in ["retarget", "target-noop", "equip"] {
-        let next = if case == "target-noop" {
-            "plasma"
-        } else {
-            "pistol"
-        };
+    for (case, script) in [
+        ("retarget", false),
+        ("retarget", true),
+        ("target-noop", false),
+        ("target-noop", true),
+        ("equip", false),
+        ("equip", true),
+    ] {
+        // `again` names a weapon the graph would switch to, never the running
+        // target: a row naming the target is skipped as a no-op on its own,
+        // which would hide whether the step displaced it.
+        let next = "plasma";
         let graph = serde_json::from_value(json!({"initial":"idle","moveSpeed":1,
             "activities":{"idle":{"animation":"idle","motion":"hold"},
                 "draw":{"animation":"draw","motion":"hold","action":{"wield":"pistol"}},
@@ -377,7 +383,7 @@ fn npc_equipment_queue_script_priority_survives_a_graph_started_switch_and_equip
             registry.borrow().npc_equipment(id).unwrap().switch_target(),
             Some("pistol")
         );
-        {
+        if script {
             let mut registry = registry.borrow_mut();
             match case {
                 "retarget" => wield(&mut registry, id, "plasma"),
@@ -388,13 +394,26 @@ fn npc_equipment_queue_script_priority_survives_a_graph_started_switch_and_equip
         }
         tick(registry.clone(), &descriptors, &mut ai);
         let registry = registry.borrow();
+        if !script {
+            // Control: without the step the graph's own `again` row is entered,
+            // so the script case below shows the step displacing it.
+            assert_eq!(
+                registry
+                    .get_component::<BrainComponent>(id)
+                    .unwrap()
+                    .state_name(),
+                Some("again"),
+                "{case}: control enters the graph row"
+            );
+            continue;
+        }
         assert_eq!(
             registry
                 .get_component::<BrainComponent>(id)
                 .unwrap()
                 .state_name(),
             Some("fallback"),
-            "{case}: next row runs on the apply decide"
+            "{case}: the step wins the apply tick and the next row runs"
         );
         assert_eq!(
             registry.npc_equipment(id).unwrap().switch_target(),

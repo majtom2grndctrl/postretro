@@ -88,7 +88,7 @@ fn an_entry_naming_no_weapon_warns_once_per_level_load() {
             entry("retired_rifle", "models/rifle/player.gltf"),
         ]),
     );
-    let unknown = "[Weapon mounts] entity `player` has a mounts entry for `retired_rifle`, which names no weapon; the entry never mounts";
+    let unknown = "[Weapon mounts] entity `player` has a mounts entry for `retired_rifle`, which names no weapon or gear; the entry never mounts";
 
     check_weapon_mount_tables(&descriptors, &store);
     check_weapon_mount_tables(&descriptors, &store);

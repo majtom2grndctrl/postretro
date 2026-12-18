@@ -741,7 +741,7 @@
   },
   "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Batch-2 gate passed (2026-12-18). Next: dispatch batch 3 (ledger 'Queued' entries) with fewer, crate-grouped fixers under the global budget; post owner questions Q1-Q11 (+Q5b); then batch-3 gate, map new tests to proof-map rows (A081/A082 refresh_plan, A106 attachments, FX10 integration tests), landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
+  "next": "Batch-3 gate passed (2026-12-18). Waiting on owner answers Q1-Q11 (+Q5b), posted 2026-12-18. Then: owner-dependent fixes (Q1 S06-CT-03, Q2 S07/S08 tests, Q4, Q5/Q5b, Q6, Q7, Q8, Q11 + its pinned test), their gate, map new tests to proof-map rows (A081/A082 refresh_plan, A092/A105 mount warnings, A106 attachments L275, FX10/FX11/FX12/FX13/FX14 new tests), landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
@@ -838,5 +838,35 @@
       "defineGear({}) sugar negative case",
       "proof-map A042 prose"
     ]
+  },
+  "fix_batch_3": {
+    "fixers": [
+      "FX11 sim behaviour (Opus)",
+      "FX12 sim tests/drift (Sonnet)",
+      "FX13 scripting-core/entities/SDK (Opus)",
+      "FX14 AI tests (Sonnet)",
+      "coordinator leftovers"
+    ],
+    "gate": {
+      "result": "pass",
+      "fmt": "ok",
+      "gen-script-types": "regenerated; fixtures copied",
+      "entities --lib": "391 passed",
+      "scripting-core --lib": "1273 passed",
+      "script-compiler --lib": "59 passed",
+      "ai --lib": "705 passed, 4 ignored",
+      "sim --lib": "2438 passed, 4 ignored",
+      "netcode --lib": "1446 passed, 6 ignored",
+      "net --lib": "375 passed",
+      "postretro-engine --bin (full unit suite)": "3231 passed, 21 ignored",
+      "tsc": "sdk/type-tests clean; E10 content clean; same 5 pre-existing errors in non-E10 scripts",
+      "gate_fixes": [
+        "FX12 trigger test: a bare-tag step is not a sequence step form; moved to a top-level reaction",
+        "FX12 named-group zero-warning assert scoped to the apply's own warnings",
+        "FX12 priority control exposed that `again` named the running target, which the graph skips on its own; `again` now names plasma so each step case proves displacement (S28-AT-04 confirmed)",
+        "netcode weapon_mounts_tests pin: 'names no weapon or gear'",
+        "content/dev equipment-surface (.ts/.luau): weapons declare `ballistic` (e16 dev-weapon damage-type test) and the plasma hand mount uses the AR-4 bake with a muzzle socket (zero-warning install tests); surface test copies and registers damage-types. First full engine-suite run of the review; not checked whether these four failures predate batch 3."
+      ]
+    }
   }
 }

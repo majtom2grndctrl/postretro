@@ -1,10 +1,11 @@
 // Apply the reaction-ordered host equipment queue before deferred effects,
 // mover crush and every other impact on the next fixed tick.
-// See: context/lib/entity_model.md §5, §7c; scripting.md §12.
+// See: context/lib/scripting.md §12 (Equipment steps) · entity_model.md §7c
 use crate::scripting::builtins::{
     data_archetype::find_descriptor,
     npc_equipment::{layer_capacity, resolved_weapon_names},
 };
+use postretro_entities::components::defense_layers::{DefenseLayersComponent, LayerRefill};
 use postretro_entities::data_descriptors::EquipmentSetDescriptor;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{
@@ -27,6 +28,8 @@ pub(super) fn apply_requests(registry: &mut EntityRegistry, descriptors: &[Entit
                     .get_component::<DescriptorProvenance>(id)
                     .ok()
                     .and_then(|source| find_descriptor(descriptors, &source.canonical_name));
+                // Silent on purpose: a reload that deletes the archetype strips
+                // its Brain, so a subject still here has no set to equip.
                 let Some(descriptor) = descriptor else {
                     continue;
                 };
@@ -98,6 +101,7 @@ fn equip(
     let Some(equipment) = registry.npc_equipment(id) else {
         return;
     };
+    let worn_before: Vec<String> = equipment.items().layer_capacities.keys().cloned().collect();
     let builtin = |name: &str| {
         descriptor
             .mesh
@@ -132,43 +136,70 @@ fn equip(
             .map(|layer| (layer.layer.clone(), layer.capacity))
             .collect(),
     };
+    // A worn override a reload kept over a now-expression base: dropping it
+    // leaves a capacity only the expression knows, evaluated once the new
+    // items no longer carry the override.
+    let mut evaluate = Vec::new();
     if let Some(health) = descriptor.health.as_ref()
         && let Ok(ComponentValue::DefenseLayers(layers)) =
             registry.get_component_value_mut(id, ComponentKind::DefenseLayers)
     {
-        for layer in &mut layers.layers {
+        for (index, layer) in layers.layers.iter_mut().enumerate() {
+            let base = health
+                .layers
+                .iter()
+                .find(|entry| {
+                    entry
+                        .layer
+                        .handle("layer")
+                        .is_ok_and(|name| name.name() == layer.name)
+                })
+                .map(|entry| &entry.capacity);
             let capacity = items
                 .layer_capacities
                 .get(&layer.name)
                 .map(|capacity| layer_capacity(*capacity))
-                .or_else(|| {
-                    health
-                        .layers
-                        .iter()
-                        .find(|entry| {
-                            entry
-                                .layer
-                                .handle("layer")
-                                .is_ok_and(|name| name.name() == layer.name)
-                        })
-                        .and_then(|entry| match &entry.capacity {
-                            NumberOrIr::Literal(capacity) => Some(*capacity),
-                            NumberOrIr::Ir(_) => None,
-                        })
+                .or(match base {
+                    Some(NumberOrIr::Literal(capacity)) => Some(*capacity),
+                    _ => None,
                 });
-            if let Some(capacity) = capacity
-                && layer.capacity != capacity
-            {
-                layer.capacity = capacity;
-                layer.value = capacity;
-                layer.refill = Default::default();
+            if let Some(capacity) = capacity {
+                if layer.capacity != capacity {
+                    layer.capacity = capacity;
+                    layer.value = capacity;
+                    layer.refill = LayerRefill::None;
+                }
+            } else if matches!(base, Some(NumberOrIr::Ir(_))) && worn_before.contains(&layer.name) {
+                evaluate.push(index);
             }
         }
     }
     registry.mark_npc_equipment_script_step(id);
     registry.cancel_npc_equipment_switch(id);
     registry.replace_npc_equipment_items(id, items);
+    // Like the literal layers above, a capacity the equip changes arrives full
+    // before any hit on the apply tick.
+    if !evaluate.is_empty()
+        && let Some(source) = registry.defense_parameters().cloned()
+        && let Ok(mut layers) = registry
+            .get_component::<DefenseLayersComponent>(id)
+            .cloned()
+    {
+        for index in evaluate {
+            let before = layers.layers[index].capacity;
+            source.evaluate_capacity(registry, id, &mut layers, index);
+            let layer = &mut layers.layers[index];
+            if layer.capacity != before {
+                layer.value = layer.capacity;
+                layer.refill = LayerRefill::None;
+            }
+        }
+        let _ = registry.set_component(id, layers);
+    }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod capacity_tests;

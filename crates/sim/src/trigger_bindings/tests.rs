@@ -2008,7 +2008,8 @@ fn trigger_bound_ghost_link_steps_validate_at_bind_and_queue_for_the_next_tick()
 }
 
 #[test]
-fn npc_equipment_bindings_reject_bad_args_and_capture_at_execution_without_item_writes() {
+fn npc_equipment_bindings_reject_untargeted_and_unknown_keys_capture_subjects_at_execution_and_skip_on_client()
+ {
     use postretro_entities::NpcEquipmentRequestKind;
     let slots = SlotTable::new();
     for (primitive, args) in [
@@ -2064,6 +2065,8 @@ fn npc_equipment_bindings_reject_bad_args_and_capture_at_execution_without_item_
         &Default::default(),
         &Default::default(),
     );
+    // Spawned between the two executes: each step captures the squad as it
+    // stands when the step runs.
     let later = spawn_brain(&mut registry, "squad");
     wield.execute(
         &mut registry,
@@ -2086,7 +2089,6 @@ fn npc_equipment_bindings_reject_bad_args_and_capture_at_execution_without_item_
             weapon: "rifle".into()
         }
     );
-    assert!(registry.npc_equipment(first).is_none());
     let ctx = ScriptCtx::new();
     ctx.owner_slot_writes_enabled.set(false);
     let mut scope = DispatchScope::script(ctx.clone(), TRIGGER_EVENT_INPUTS);

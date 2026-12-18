@@ -1,4 +1,5 @@
-// Component-only switches compared with the real local-pawn equip path.
+// Component-only switches compared with the client equip pass
+// (`commands::run_client_weapon_equip`, the equip-only machine phases).
 // See: context/lib/entity_model.md §2 (Weapon state, Equipment sets)
 
 use super::tests::{fire_command, spawn_switch_pair};
@@ -124,7 +125,7 @@ fn compare_switch(lower_ms: u32, raise_ms: u32, requests: &[(usize, usize)]) {
 }
 
 #[test]
-fn component_switch_swap_and_ready_ticks_match_the_local_pawn_without_inventory() {
+fn component_switch_swap_and_ready_ticks_match_the_client_equip_pass_without_inventory() {
     for lower_ms in [0, 1, 16, 17, 50, 51] {
         for raise_ms in [0, 1, 16, 17, 50, 51] {
             compare_switch(lower_ms, raise_ms, &[(0, 1)]);
@@ -133,7 +134,7 @@ fn component_switch_swap_and_ready_ticks_match_the_local_pawn_without_inventory(
 }
 
 #[test]
-fn component_switch_retargets_and_refuses_the_same_requests_as_the_local_pawn() {
+fn component_switch_retargets_and_refuses_the_same_requests_as_the_client_equip_pass() {
     for (lower_ms, raise_ms) in [(0, 200), (200, 0), (50, 100)] {
         for requests in [
             vec![(0, 1), (1, 2), (2, 0)],
@@ -175,5 +176,41 @@ fn component_switch_cancel_keeps_resources_and_recovery_then_starts_a_full_lower
         assert_eq!(weapon.state_total_ms, 200);
         cancel_wieldable_switch(&mut weapon);
         assert!(!advance_wieldable_switch(&mut weapon, DT));
+    }
+}
+
+#[test]
+fn component_switch_raise_keeps_the_larger_of_owed_recovery_and_the_raise_duration() {
+    let mut registry = EntityRegistry::new();
+    let (_, outgoing, _) = spawn_switch_pair(&mut registry, 200, 150, 0, 0);
+    for (owed, expected) in [(300.0, 300.0), (10.0, 150.0)] {
+        let mut weapon = registry
+            .get_component::<WeaponComponent>(outgoing)
+            .unwrap()
+            .clone();
+        weapon.cooldown_remaining_ms = owed;
+        begin_wieldable_raise(&mut weapon);
+        assert_eq!(weapon.state, WieldableState::Raising);
+        assert_eq!(weapon.cooldown_remaining_ms, expected, "owed {owed}");
+    }
+}
+
+#[test]
+fn component_switch_expired_lower_stays_parked_and_keeps_reporting_expiry() {
+    let mut registry = EntityRegistry::new();
+    let (_, outgoing, _) = spawn_switch_pair(&mut registry, 50, 150, 0, 0);
+    let mut weapon = registry
+        .get_component::<WeaponComponent>(outgoing)
+        .unwrap()
+        .clone();
+    begin_wieldable_lower(&mut weapon);
+    let mut ticks = 0;
+    while !advance_wieldable_switch(&mut weapon, DT) {
+        ticks += 1;
+        assert!(ticks < 10, "a 50 ms lower expires within a few ticks");
+    }
+    for _ in 0..3 {
+        assert_eq!(weapon.state, WieldableState::Lowering);
+        assert!(advance_wieldable_switch(&mut weapon, DT));
     }
 }

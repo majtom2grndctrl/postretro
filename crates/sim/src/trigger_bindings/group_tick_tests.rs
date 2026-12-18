@@ -1061,3 +1061,67 @@ fn trigger_tick_npc_group_step_after_a_spawner_member_step_reaches_the_just_spaw
         "every NPC spawned earlier in this tick is in the npc group"
     );
 }
+
+// Trigger tick: bound `equipNpc` / `wieldNpc` steps reach the host command
+// path (`execute_with_script_ctx`) and queue one request each, in authored
+// order, for the NPCs the target names when the step runs. A group target and a
+// raw tag target both exclude a same-tagged prop and the same-tagged player
+// pawn (which carries a brain). Nothing is applied until the next tick's start.
+#[test]
+fn trigger_tick_equip_and_wield_steps_queue_ordered_npc_subjects_for_group_and_tag_targets() {
+    use postretro_entities::{NpcEquipmentRequest, NpcEquipmentRequestKind};
+    let mut level = Level::new();
+    let first = level.spawn_npc(&["squad"]);
+    let prop = level.spawn_with_health(&["squad"], OUTSIDE);
+    let second = level.spawn_npc(&["squad"]);
+    let pawn = level.spawn_pawn(&["squad"]);
+    attach_brain(&mut level.registry, pawn);
+    level.registry.mark_local_player_pawn(pawn).unwrap();
+
+    let install_logs = level.install(
+        r#"({
+            reactions: [
+                {
+                    name: "rearm",
+                    sequence: [
+                        { primitive: "equipNpc", kind: "npc", tag: "squad", args: { set: "both" } },
+                    ],
+                },
+                // A bare tag is a top-level reaction form; a sequence step
+                // needs an `id`, `kind` or `target`.
+                { name: "arm", primitive: "wieldNpc", tag: "squad", args: { weapon: "plasma" } },
+            ],
+            triggerEvents: [{ trigger: PLATE_ID, event: "enter", fire: ["rearm", "arm"] }],
+        })"#,
+    );
+    assert!(warnings(&install_logs).is_empty(), "{install_logs:?}");
+
+    level.move_to(pawn, INSIDE);
+    let entered = level.tick(&[local(pawn)]);
+    assert!(warnings(&entered.logs).is_empty(), "{:?}", entered.logs);
+    assert_eq!(
+        entered.commands,
+        vec![
+            BoundTriggerCommandKind::NpcEquipment,
+            BoundTriggerCommandKind::NpcEquipment,
+        ],
+        "both steps bind as in-tick commands and run on the enter tick"
+    );
+    let queued = level.registry.take_npc_equipment_requests();
+    assert_eq!(
+        queued,
+        vec![
+            NpcEquipmentRequest {
+                subjects: vec![first, second],
+                kind: NpcEquipmentRequestKind::Equip { set: "both".into() },
+            },
+            NpcEquipmentRequest {
+                subjects: vec![first, second],
+                kind: NpcEquipmentRequestKind::Wield {
+                    weapon: "plasma".into()
+                },
+            },
+        ],
+        "group and raw-tag targets queue only the NPCs, in authored order (prop {prop:?} and pawn {pawn:?} excluded)"
+    );
+}

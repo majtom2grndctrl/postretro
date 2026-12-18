@@ -133,9 +133,13 @@ impl SpawnContext {
                 Some(active) if descriptor_materializes_ai_enemy(active) => {
                     *cached = active.clone();
                 }
-                _ => {
-                    // Retain the level-resolved spawn entry until the next
-                    // level load; only its stale lifecycle table stops applying.
+                // Retain the level-resolved spawn entry until the next level
+                // load. A still-registered archetype keeps supplying its
+                // lifecycle table; a removed one's table stops applying.
+                Some(active) => {
+                    cached.life_states = active.life_states.clone();
+                }
+                None => {
                     cached.life_states = None;
                 }
             }
@@ -932,6 +936,19 @@ mod tests {
         let context = context();
         let mut brainless = behavior_enemy_descriptor("cultist");
         brainless.behavior = None;
+        let life_states = postretro_entities::LifeStatesDescriptor {
+            initial: "ready".to_owned(),
+            states: Default::default(),
+            npc_states: std::collections::BTreeMap::from([(
+                "ready".to_owned(),
+                postretro_entities::NpcLifeStateProfile::default(),
+            )])
+            .into(),
+            state_ids: std::collections::BTreeMap::from([("ready".to_owned(), 3_u8)]).into(),
+            rejoin: Default::default(),
+            table_revision: 0,
+        };
+        brainless.life_states = Some(life_states.clone());
 
         context.refresh_npc_descriptors(&[brainless]);
         spawn_from_spawner_member(&mut registry, spawner, &context);
@@ -940,6 +957,12 @@ mod tests {
         assert_eq!(enemies.len(), 1, "the spawner still releases its AI enemy");
         let cached = context.resolved_enemy_descriptors_for_test();
         assert!(cached["cultist"].behavior.is_some());
+        assert_eq!(
+            cached["cultist"].life_states,
+            Some(life_states),
+            "a still-registered archetype keeps supplying its lifecycle table"
+        );
+        assert_eq!(registry.npc_life_state_id(enemies[0]), Some(3));
     }
 
     // A spawner tagged `x` with no `spawned_tags` spawns untagged NPCs; its

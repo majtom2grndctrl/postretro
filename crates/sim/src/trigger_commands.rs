@@ -109,6 +109,9 @@ pub(crate) enum BoundTriggerCommand {
         target: BoundTarget,
         aggro: Option<bool>,
     },
+    /// `equipNpc` / `wieldNpc`: host-only. Subjects are captured when the
+    /// command executes; the request applies at the next tick's start, in
+    /// reaction order, whatever source issued it.
     NpcEquipment {
         target: BoundTarget,
         request: postretro_entities::NpcEquipmentRequestKind,
@@ -276,9 +279,6 @@ impl BoundTriggerCommand {
         spawn_context: &SpawnContext,
         fire_context: &TriggerFireContext,
     ) {
-        if matches!(self, Self::NpcEquipment { .. }) && !group_commands_apply_here(script_ctx) {
-            return;
-        }
         if let Some(group) = self.group_target()
             && !group_commands_apply_here(script_ctx)
         {
@@ -322,11 +322,11 @@ impl BoundTriggerCommand {
                     state.as_deref(),
                 );
             }
-            Self::Trap { .. } | Self::AttackPool { .. }
+            Self::Trap { .. } | Self::AttackPool { .. } | Self::NpcEquipment { .. }
                 if !group_commands_apply_here(script_ctx) =>
             {
-                // Every trap and attack-pool step is host-only; a client
-                // latches nothing.
+                // Every trap, attack-pool and equipment step is host-only; a
+                // client latches and queues nothing.
             }
             Self::TeleporterArmed { target, armed } => {
                 let targets = target.resolve(registry, fire_context);

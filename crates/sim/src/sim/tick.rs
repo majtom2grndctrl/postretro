@@ -72,7 +72,8 @@ where
     // This is the fixed-tick queue boundary. Producers run later in this tick
     // (ready remote-hit ingest, AI, and local weapon fire), so every newly
     // queued effect keeps its full authored delay until the next fixed tick,
-    // including in headless simulation.
+    // including in headless simulation. The equip and wield queue applies
+    // first, ahead of deferred effects and every impact phase.
     {
         let mut registry = registry.borrow_mut();
         super::npc_equipment::apply_requests(&mut registry, descriptors);

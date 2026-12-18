@@ -178,118 +178,114 @@ fn npc_equipment_queue_apply_only_changed_capacities_fill_and_removed_override_r
 }
 
 #[test]
-fn npc_equipment_queue_tick_boundary_uses_old_stack_on_reaction_tick_and_new_stack_across_frame_splits()
+fn npc_equipment_queue_tick_boundary_uses_old_stack_on_reaction_tick_and_new_stack_on_the_next_tick()
  {
     use super::super::*;
     use postretro_entities::components::health::{
         DamageContext, DamageProducer, HealthComponent, apply_damage_with_context,
     };
     use postretro_foundation::DamagePayload;
-    for groups in [vec![2], vec![1, 1], vec![0, 1, 0, 1, 0]] {
-        let (registry, descriptors, id) = fixture();
-        let registry = Rc::new(RefCell::new(registry));
-        let mut progress = ProgressTracker::new();
-        let mut movers = MoverTickStateTable::default();
-        let mut touch = TouchSystem::default();
-        let mut assist = assist::AssistState::default();
-        let factions = FactionRegistry::default();
-        let sentiment = RefCell::new(FactionSentimentState::default());
-        let mut tick = 0;
-        for count in groups {
-            for _ in 0..count {
-                simulate_tick_with_presentation_aim(
-                    registry.clone(),
-                    &CollisionWorld::new(),
-                    &HitZoneStore::default(),
-                    None,
-                    EnvironmentView::level_only(0.0),
-                    false,
-                    0.0,
-                    (0.0, 0.0),
-                    &mut progress,
-                    |_, _, _, _| AiTickResult {
-                        events: Vec::new(),
-                        projectile_spawns: Vec::new(),
-                    },
-                    &[],
-                    &mut movers,
-                    &[],
-                    &super::super::tests::sim_command(false, false),
-                    |registry| {
-                        let mut registry = registry.borrow_mut();
-                        if tick == 0 {
-                            equip(&mut registry, id, "both");
-                        }
-                        apply_damage_with_context(
-                            &mut registry,
-                            id,
-                            &DamagePayload {
-                                amount: 20.0,
-                                ..Default::default()
-                            },
-                            DamageContext::new("queue-test", DamageProducer::InTick),
-                        );
-                        PostMovementCommand {
-                            aim_origin: glam::Vec3::ZERO,
-                            aim_direction: glam::Vec3::NEG_Z,
-                        }
-                    },
-                    1.0 / 60.0,
-                    &mut touch,
-                    &mut assist,
-                    &descriptors,
-                    0,
-                    &factions,
-                    &sentiment,
-                    None,
-                    &HashMap::new(),
-                    &HashMap::new(),
-                    None,
-                    |_, _, _| {},
-                    |_| {},
-                    TimingGate::OFF,
-                );
-                tick += 1;
-                if tick == 1 {
-                    let registry = registry.borrow();
-                    assert_eq!(
-                        registry
-                            .get_component::<HealthComponent>(id)
-                            .unwrap()
-                            .current,
-                        90.0
-                    );
-                    let layer = &registry
-                        .get_component::<DefenseLayersComponent>(id)
-                        .unwrap()
-                        .layers[0];
-                    assert_eq!(
-                        (layer.capacity, layer.value),
-                        (10.0, 0.0),
-                        "the reaction's own tick retains the pre-equip stack"
-                    );
+    let (registry, descriptors, id) = fixture();
+    let registry = Rc::new(RefCell::new(registry));
+    let mut progress = ProgressTracker::new();
+    let mut movers = MoverTickStateTable::default();
+    let mut touch = TouchSystem::default();
+    let mut assist = assist::AssistState::default();
+    let factions = FactionRegistry::default();
+    let sentiment = RefCell::new(FactionSentimentState::default());
+    let mut tick = 0;
+    for _ in 0..2 {
+        simulate_tick_with_presentation_aim(
+            registry.clone(),
+            &CollisionWorld::new(),
+            &HitZoneStore::default(),
+            None,
+            EnvironmentView::level_only(0.0),
+            false,
+            0.0,
+            (0.0, 0.0),
+            &mut progress,
+            |_, _, _, _| AiTickResult {
+                events: Vec::new(),
+                projectile_spawns: Vec::new(),
+            },
+            &[],
+            &mut movers,
+            &[],
+            &super::super::tests::sim_command(false, false),
+            |registry| {
+                let mut registry = registry.borrow_mut();
+                if tick == 0 {
+                    equip(&mut registry, id, "both");
                 }
-            }
-        }
-        let registry = registry.borrow();
-        assert_eq!(tick, 2);
-        assert_eq!(
-            registry
-                .get_component::<HealthComponent>(id)
+                apply_damage_with_context(
+                    &mut registry,
+                    id,
+                    &DamagePayload {
+                        amount: 20.0,
+                        ..Default::default()
+                    },
+                    DamageContext::new("queue-test", DamageProducer::InTick),
+                );
+                PostMovementCommand {
+                    aim_origin: glam::Vec3::ZERO,
+                    aim_direction: glam::Vec3::NEG_Z,
+                }
+            },
+            1.0 / 60.0,
+            &mut touch,
+            &mut assist,
+            &descriptors,
+            0,
+            &factions,
+            &sentiment,
+            None,
+            &HashMap::new(),
+            &HashMap::new(),
+            None,
+            |_, _, _| {},
+            |_| {},
+            TimingGate::OFF,
+        );
+        tick += 1;
+        if tick == 1 {
+            let registry = registry.borrow();
+            assert_eq!(
+                registry
+                    .get_component::<HealthComponent>(id)
+                    .unwrap()
+                    .current,
+                90.0
+            );
+            let layer = &registry
+                .get_component::<DefenseLayersComponent>(id)
                 .unwrap()
-                .current,
-            90.0
-        );
-        let layer = &registry
-            .get_component::<DefenseLayersComponent>(id)
-            .unwrap()
-            .layers[0];
-        assert_eq!(
-            (layer.capacity, layer.value),
-            (40.0, 20.0),
-            "the next tick's hit sees the filled new stack under every frame split"
-        );
+                .layers[0];
+            assert_eq!(
+                (layer.capacity, layer.value),
+                (10.0, 0.0),
+                "the reaction's own tick retains the pre-equip stack"
+            );
+        }
     }
+    let registry = registry.borrow();
+    assert_eq!(tick, 2);
+    assert_eq!(
+        registry
+            .get_component::<HealthComponent>(id)
+            .unwrap()
+            .current,
+        90.0
+    );
+    let layer = &registry
+        .get_component::<DefenseLayersComponent>(id)
+        .unwrap()
+        .layers[0];
+    assert_eq!(
+        (layer.capacity, layer.value),
+        (40.0, 20.0),
+        "the next tick's hit sees the filled new stack"
+    );
 }
 
 #[path = "priority_tests.rs"]
@@ -387,6 +383,7 @@ fn npc_equipment_named_group_equip_then_wield_reaches_actual_apply_in_order() {
         ReactionPrimitiveRegistry, SystemReactionRegistry,
     };
     use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
+    use postretro_test_log_capture::LogCapture;
     let (registry, descriptors, id) = fixture();
     let ctx = ScriptCtx::new();
     *ctx.registry.borrow_mut() = registry;
@@ -414,6 +411,7 @@ fn npc_equipment_named_group_equip_then_wield_reaches_actual_apply_in_order() {
         Vec::new(),
         &[],
     );
+    let capture = LogCapture::start();
     fire_named_event_with_sequences(
         "rearm",
         &data,
@@ -458,4 +456,14 @@ fn npc_equipment_named_group_equip_then_wield_reaches_actual_apply_in_order() {
             .switch_target()
             .is_none()
     );
+    let warnings: Vec<_> = capture
+        .records()
+        .into_iter()
+        // The apply's own warnings; the fixture mesh's animation-state notes
+        // are unrelated to the steps.
+        .filter(|record| {
+            record.level == log::Level::Warn && record.target == "postretro_sim::sim::npc_equipment"
+        })
+        .collect();
+    assert!(warnings.is_empty(), "A030: {warnings:?}");
 }

@@ -643,6 +643,7 @@ pub fn apply_data_archetype_dispatch(
     let mut collision_warned: HashSet<String> = HashSet::new();
     let mut unknown_warned: HashSet<String> = HashSet::new();
     let mut handled: HashSet<String> = HashSet::new();
+    let known_weapons = super::npc_equipment::resolved_weapon_names(descriptors);
 
     for entity in entities {
         let Some(descriptor) = find_descriptor(descriptors, &entity.classname) else {
@@ -691,7 +692,7 @@ pub fn apply_data_archetype_dispatch(
             descriptor.touchable.is_some(),
             DescriptorSpawnPath::MapPlacement,
             agent_params,
-            &super::npc_equipment::resolved_weapon_names(descriptors),
+            &known_weapons,
         ) else {
             log::warn!(
                 "[Loader] {origin}: entity registry exhausted; dropping descriptor-spawned `{cls}`",
@@ -777,6 +778,7 @@ pub fn spawn_from_player_starts_with_carried_loadout(
     agent_params: Option<NavAgentParams>,
     carried_loadout: Option<&CarriedState>,
 ) -> Option<PlayerSpawned> {
+    let known_weapons = super::npc_equipment::resolved_weapon_names(descriptors);
     for (placement, coop_only) in player_spawn::first_player_spawn_order(spawn_points) {
         let entity = &spawn_points[placement];
         let entity_class = player_spawn_entity_class(entity);
@@ -796,7 +798,7 @@ pub fn spawn_from_player_starts_with_carried_loadout(
             true,
             DescriptorSpawnPath::PlayerSpawn,
             agent_params,
-            &super::npc_equipment::resolved_weapon_names(descriptors),
+            &known_weapons,
         ) else {
             log::warn!(
                 "[Loader] {origin}: entity registry exhausted; dropping player spawn `{entity_class}`",

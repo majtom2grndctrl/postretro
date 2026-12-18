@@ -1,5 +1,6 @@
 // NPC weapon mounts: composition of an NPC's attachments from `mesh.mounts`,
-// the muzzle a fired weapon resolves to, and the load-time diagnostics for both.
+// the muzzle a fired weapon resolves to, and the load-time diagnostics for
+// both: hand, holstered and gear sockets and models, and muzzles.
 // See: context/lib/entity_model.md §2 (Weapon mounts) · context/lib/resource_management.md §7
 
 use std::collections::BTreeMap;
@@ -11,7 +12,8 @@ use postretro_model::gltf_loader::SocketBinding;
 use crate::scripting_systems::hit_zones::{HitZoneStore, ModelHitZones};
 use crate::scripting_systems::muzzle_pose::{BAKE_MUZZLE_SOCKET, MuzzleMount};
 use crate::scripting_systems::weapon_mounts::{
-    warn_weapon_mount_model_missing, warn_weapon_mount_socket_missing,
+    warn_gear_mount_model_missing, warn_gear_mount_socket_missing, warn_weapon_mount_model_missing,
+    warn_weapon_mount_socket_missing,
 };
 
 /// The canonical weapon names an NPC descriptor's attacks name, sorted. Empty
@@ -41,8 +43,11 @@ fn sorted_attachments<'a>(mesh: &'a MeshDescriptor, weapon: &str) -> Vec<(&'a st
     pairs
 }
 
-/// Descriptor-only fallback for old archetypes. Equipment-declaring rigs
-/// wait for instance identities; a set is never inferred for presentation.
+/// Test and content-check helper: compose from the descriptor alone. An
+/// equipment-declaring rig mounts only its base here, since a set is never
+/// inferred. Production materialize passes absent instance metadata to
+/// [`compose_carried_attachments`] instead, which mounts the legacy
+/// attack-weapon list until the carried items arrive.
 pub fn compose_attachments(
     descriptor: &EntityTypeDescriptor,
     mesh: &MeshDescriptor,
@@ -168,8 +173,9 @@ pub fn drain_equipment_changes(
     registry.restore_npc_equipment_mount_changes(changes);
 }
 
-/// Recompose from canonical host state only when equipment changes. Existing
-/// bindings survive on unchanged socket/model pairs; no resources upload here.
+/// Recompose from canonical host state only when equipment changes. Unchanged
+/// socket/model pairs carry their bindings into the rebind, which resolves the
+/// entity again; no resources upload here.
 pub fn recompose_attachments(
     registry: &mut postretro_entities::EntityRegistry,
     id: postretro_entities::EntityId,
@@ -264,10 +270,16 @@ fn apply_attachments(
 ) -> bool {
     use postretro_entities::components::mesh::{MeshAttachment, MeshComponent};
     let owner = descriptor.canonical_name.as_deref().unwrap_or("<unnamed>");
-    desired.retain(|(_,model)| {
-        if store.get_by_name(model).is_some() { return true; }
-        if store.mark_attachment_resolution_warning(format!("npc-mount-model:{owner}:{model}")) {
-            log::warn!("[NPC mounts] archetype `{owner}` model `{model}` is not loaded; skipping attachment");
+    // The install check marks this key for every model it already named, so
+    // only a model it never saw warns here.
+    desired.retain(|(_, model)| {
+        if store.get_by_name(model).is_some() {
+            return true;
+        }
+        if store.mark_attachment_resolution_warning(unloaded_model_key(owner, model)) {
+            log::warn!(
+                "[Weapon mounts] entity `{owner}` mount model `{model}` is not loaded; skipping attachment"
+            );
         }
         false
     });
@@ -297,6 +309,11 @@ fn apply_attachments(
     let _ = registry.set_component(id, updated);
     crate::sim::resolve_mesh_entity_bindings_for_entities(registry, tables, store, [id]);
     true
+}
+
+/// The rebind's warn-once key for an unloaded mount model.
+fn unloaded_model_key(character: &str, model: &str) -> String {
+    format!("npc-mount-model:{character}:{model}")
 }
 
 /// Whether `model` is loaded and carries a rigid `muzzle` node socket.
@@ -340,10 +357,13 @@ pub fn npc_muzzle_mount<'a>(
         })
 }
 
-/// Level-install check of every NPC's mounts against the loaded models, run
-/// right after the model sweep. Each warning fires once per level load and
-/// judges only loaded models: a body that never loaded logs no body-socket
-/// warning (its own load failure is reported where it fails).
+/// Level-install check of NPC mount entries against the loaded models, run
+/// right after the model sweep: each carried weapon's hand attachments or
+/// muzzle socket and its `holstered` map, and each worn gear item's
+/// attachments. With sets, every item a set lists; without, each weapon the
+/// attacks name. Each warning fires once per level load and judges only
+/// loaded models: a body that never loaded logs no body-socket warning (its
+/// own load failure is reported where it fails).
 pub fn check_npc_mount_models(descriptors: &[EntityTypeDescriptor], store: &HitZoneStore) {
     for descriptor in descriptors {
         let (Some(character), Some(mesh)) = (
@@ -390,6 +410,63 @@ pub fn check_npc_mount_models(descriptors: &[EntityTypeDescriptor], store: &HitZ
                 continue;
             }
             check_attachment_entry(store, character, weapon, mesh, body);
+            if let Some(holstered) = entry.holstered.as_ref() {
+                check_item_models(store, character, weapon, false, holstered, mesh, body);
+            }
+        }
+        let gear: std::collections::BTreeSet<&str> = descriptor
+            .equipment
+            .iter()
+            .flatten()
+            .flat_map(|entry| entry.set.gear.iter().map(String::as_str))
+            .collect();
+        for item in gear {
+            if let Some(attachments) = mesh
+                .mount(item)
+                .and_then(|entry| entry.attachments.as_ref())
+            {
+                check_item_models(store, character, item, true, attachments, mesh, body);
+            }
+        }
+    }
+}
+
+/// A holstered map or a gear item's attachments: each socket against the body
+/// and each model against the loaded set. A socket the body lacks also marks
+/// the binding resolver's key, and an unloaded model the rebind's, so each
+/// fact warns once.
+fn check_item_models(
+    store: &HitZoneStore,
+    character: &str,
+    item: &str,
+    gear: bool,
+    pairs: &std::collections::HashMap<String, String>,
+    mesh: &MeshDescriptor,
+    body: Option<&ModelHitZones>,
+) {
+    let mut pairs: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(socket, model)| (socket.as_str(), model.as_str()))
+        .collect();
+    pairs.sort_unstable();
+    for (socket, model) in pairs {
+        if body.is_some_and(|body| !body.has_socket(socket)) {
+            if gear {
+                warn_gear_mount_socket_missing(store, character, item, socket, &mesh.model);
+            } else {
+                warn_weapon_mount_socket_missing(store, character, item, socket, &mesh.model);
+            }
+            store.mark_attachment_resolution_warning(format!(
+                "attachment-socket:{}:{socket}:{model}",
+                mesh.model
+            ));
+        } else if store.get_by_name(model).is_none() {
+            if gear {
+                warn_gear_mount_model_missing(store, character, item, socket, model);
+            } else {
+                warn_weapon_mount_model_missing(store, character, item, socket, model);
+            }
+            store.mark_attachment_resolution_warning(unloaded_model_key(character, model));
         }
     }
 }
@@ -427,6 +504,7 @@ fn check_attachment_entry(
             ));
         } else if bake_model.is_none() {
             warn_weapon_mount_model_missing(store, character, weapon, socket, bake);
+            store.mark_attachment_resolution_warning(unloaded_model_key(character, bake));
         }
     }
     if loaded_bakes > 0 && muzzle_bakes.is_empty() {

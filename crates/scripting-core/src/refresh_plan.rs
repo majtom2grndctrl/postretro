@@ -2380,6 +2380,30 @@ mod tests {
         assert_eq!(state.spawn(), before.spawn());
     }
 
+    // The spawner keeps arming new copies from its level entry when a reload
+    // drops `behavior`; live copies must not be disarmed beside them.
+    #[test]
+    fn npc_equipment_reload_that_drops_behavior_keeps_live_items() {
+        for declared in [false, true] {
+            let (mut registry, old, id) = npc_reload_fixture(declared);
+            let before = registry.npc_equipment(id).unwrap().clone();
+            let mut new = old.clone();
+            new.behavior = None;
+            // The readers drop `equipment` beside no `behavior`.
+            new.equipment = None;
+            let weapon = weapon_descriptor("rifle", 1.0);
+
+            let plan = plan_descriptor_refresh(&[old, weapon.clone()], &[new, weapon], &registry);
+            apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+            assert_eq!(
+                registry.npc_equipment(id).unwrap(),
+                &before,
+                "declared: {declared}"
+            );
+        }
+    }
+
     #[test]
     fn npc_equipment_reload_new_expression_layer_retains_deferred_fill_when_equipment_is_added() {
         let (mut registry, old, id) = npc_reload_fixture(false);

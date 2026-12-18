@@ -154,6 +154,7 @@ fn compose_wieldable_inventory_slots<'a>(
     let mut inventory = Inventory::default();
     let mut seeded_ammo_types = HashSet::new();
     let mut reserve_descriptors = Vec::new();
+    let known_weapons = super::npc_equipment::resolved_weapon_names(descriptors);
 
     for (slot, canonical_name) in slots {
         let Some(canonical_name) = canonical_name else {
@@ -188,7 +189,7 @@ fn compose_wieldable_inventory_slots<'a>(
             true,
             DescriptorSpawnPath::DefaultWeapon,
             None,
-            &super::npc_equipment::resolved_weapon_names(descriptors),
+            &known_weapons,
         ) else {
             log::warn!(
                 "[Loader] {}: entity registry exhausted; dropping inventory loadout `{canonical_name}`",

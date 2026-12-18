@@ -2,7 +2,7 @@
 // vocabulary both descriptor readers enforce.
 // See: context/lib/entity_model.md §2 (MeshComponent, Weapon vocabulary)
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use crate::data_descriptors::{DescriptorError, is_portable_content_relative_asset_path};
 
@@ -35,8 +35,8 @@ pub struct MountDescriptor {
     /// validation resolves the role; an unresolved item is a load warning.
     pub item: String,
     /// Holder socket → content-relative prop model path, the same shape as
-    /// [`MeshDescriptor::attachments`]. `None` for a `muzzleSocket` entry;
-    /// present, it is never empty.
+    /// [`MeshDescriptor::attachments`]. `None` for a `muzzleSocket` or a
+    /// holstered-only entry; present, it is never empty.
     pub attachments: Option<HashMap<String, String>>,
     /// Socket → model path while a carried weapon is holstered. Present maps
     /// are nonempty; a gear role ignores this beside attachments with a warning.
@@ -54,7 +54,7 @@ impl MeshDescriptor {
             .is_some_and(|entry| entry.muzzle_socket.is_some() && entry.attachments.is_none())
     }
 
-    /// The table entry for `item` (a canonical weapon name), if this
+    /// The table entry for `item` (a canonical weapon or gear name), if this
     /// character declares one.
     pub fn mount(&self, item: &str) -> Option<&MountDescriptor> {
         self.mounts
@@ -198,47 +198,6 @@ pub fn validate_mounts(owner: &str, entries: &[MountDescriptor]) -> Result<(), D
                             "`{path}.{field}.{socket}` must be a non-empty, content-relative model path using forward slashes with no parent traversal"
                         ),
                     ));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The shared-socket rule for an NPC without equipment: two weapons its
-/// attacks name may put the same model on a socket but never different
-/// models. Entries for weapons no attack names are ignored. The one-wieldable
-/// rule runs first and leaves at most one attack weapon with attachments (a
-/// built-in has none), so this check cannot reject today.
-pub fn validate_shared_attack_sockets(
-    owner: &str,
-    mesh: &MeshDescriptor,
-    attack_weapons: &[&str],
-) -> Result<(), DescriptorError> {
-    // socket -> (weapon, model) of the first entry that claimed it.
-    let mut claimed: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
-    for weapon in attack_weapons {
-        let Some(attachments) = mesh
-            .mount(weapon)
-            .and_then(|entry| entry.attachments.as_ref())
-        else {
-            continue;
-        };
-        let mut sockets: Vec<_> = attachments.iter().collect();
-        sockets.sort();
-        for (socket, model) in sockets {
-            match claimed.get(socket.as_str()) {
-                Some((first, first_model)) if first_model != model => {
-                    return Err(mount_shape_error(
-                        owner,
-                        format_args!(
-                            "attack weapons `{first}` and `{weapon}` mount different models on socket `{socket}` (`{first_model}`, `{model}`); weapons an NPC's attacks name share a socket only with one model"
-                        ),
-                    ));
-                }
-                Some(_) => {}
-                None => {
-                    claimed.insert(socket.as_str(), (weapon, model.as_str()));
                 }
             }
         }

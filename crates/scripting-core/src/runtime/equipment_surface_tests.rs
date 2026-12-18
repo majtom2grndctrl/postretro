@@ -16,7 +16,7 @@ fn npc_equipment_file_backed_surface_has_equal_twin_ir_and_valid_mod_graphs() {
         NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&directory).unwrap();
-    for name in ["equipment-surface.ts", "defenses.ts"] {
+    for name in ["equipment-surface.ts", "defenses.ts", "damage-types.ts"] {
         std::fs::copy(root.join("scripts").join(name), directory.join(name)).unwrap();
     }
     let entry = directory.join("start-script.ts");
@@ -25,9 +25,10 @@ fn npc_equipment_file_backed_surface_has_equal_twin_ir_and_valid_mod_graphs() {
         r#"
 import { defineMod, defineFaction } from "postretro";
 import { armor } from "./defenses";
+import { ballistic } from "./damage-types";
 import { equipmentSurfaceEntities, equipmentSurfaceReactions } from "./equipment-surface";
 export default defineMod({ name: "EquipmentSurface", id: "equipment-surface", version: "1",
-  factions: [defineFaction("rifle.troopers")], defenseLayers: [armor],
+  factions: [defineFaction("rifle.troopers")], defenseLayers: [armor], damageTypes: [ballistic],
   entities: equipmentSurfaceEntities, reactions: equipmentSurfaceReactions });
 "#,
     )
@@ -45,8 +46,10 @@ export default defineMod({ name: "EquipmentSurface", id: "equipment-surface", ve
 local sdk = require("postretro")
 local fixture = require("./scripts/equipment-surface.luau")
 local defenses = require("./scripts/defenses.luau")
+local damageTypes = require("./scripts/damage-types.luau")
 return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", version = "1",
   factions = { sdk.defineFaction("rifle.troopers") }, defenseLayers = { defenses.armor },
+  damageTypes = { damageTypes.ballistic },
   entities = fixture.equipmentSurfaceEntities, reactions = fixture.equipmentSurfaceReactions })
 "#,
         "equipment-surface.luau",

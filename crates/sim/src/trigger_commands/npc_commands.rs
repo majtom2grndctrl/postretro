@@ -1,4 +1,4 @@
-//! NPC commands executed at the fixed-tick seam.
+//! `updateNpcState` execution at the fixed-tick seam; `equipNpc` / `wieldNpc` queue inline in `trigger_commands.rs`.
 //! See: context/lib/scripting.md §12.
 
 use super::*;

@@ -1051,7 +1051,7 @@ fn an_entry_naming_no_weapon_never_mounts_and_the_other_entries_still_mount() {
     );
     logs.assert_logged_once(
         Level::Warn,
-        "[Weapon mounts] entity `player` has a mounts entry for `retired_rifle`, which names no weapon; the entry never mounts",
+        "[Weapon mounts] entity `player` has a mounts entry for `retired_rifle`, which names no weapon or gear; the entry never mounts",
     );
 }
 

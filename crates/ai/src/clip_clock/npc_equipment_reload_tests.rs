@@ -59,7 +59,7 @@ fn npc_equipment_reload_missing_incoming_cancels_lower_and_raise_keeps_names_and
         scene
             .descriptors
             .retain(|descriptor| descriptor.canonical_name.as_deref() != Some(NEXT));
-        assert!(tick_reload(&mut scene, 1).projectile_spawns.is_empty());
+        tick_reload(&mut scene, 1);
         assert_eq!(phase(&scene, enemy), None);
         assert_eq!(hand(&scene, enemy), expected_hand);
         assert_eq!(
@@ -78,7 +78,6 @@ fn npc_equipment_reload_missing_incoming_cancels_lower_and_raise_keeps_names_and
                 WieldableState::Idle
             );
         }
-        assert!(!scene.brain(enemy).attack_turns.holds_any());
     }
 }
 

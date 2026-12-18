@@ -237,7 +237,9 @@ pub fn repeating_release_graph(state: &str) -> BehaviorGraphDescriptor {
 }
 
 /// Share the production materializer with fixed-tick equipment tests without
-/// widening the runtime factory's module visibility.
+/// widening the runtime factory's module visibility. Only this crate's tests
+/// call it, so a `test-support` build leaves it out.
+#[cfg(test)]
 pub(crate) fn materialize_equipment_fixture(
     registry: &mut postretro_entities::EntityRegistry,
     descriptor: &postretro_entities::EntityTypeDescriptor,

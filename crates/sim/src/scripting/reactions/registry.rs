@@ -99,10 +99,12 @@ mod tests {
     }
 
     #[test]
-    fn npc_state_registrar_exposes_update_npc_state() {
+    fn npc_state_registrar_exposes_update_npc_state_and_equipment_steps() {
         let mut r = ReactionPrimitiveRegistry::new();
         register_npc_state_reaction_primitives(&mut r);
         assert!(r.contains("updateNpcState"));
+        assert!(r.contains("equipNpc"));
+        assert!(r.contains("wieldNpc"));
     }
 
     #[test]

@@ -38,7 +38,9 @@ pub fn begin_wieldable_raise(component: &mut WeaponComponent) {
 /// Advance the shared equip countdown and dispatch its expiry through the
 /// canonical machine. A completed lower stays parked until the caller swaps
 /// the hand and explicitly finishes it; a completed raise becomes ready.
-/// Returns true when the lower has expired, never advances a newly begun raise.
+/// Returns true when a lower has expired (it stays parked, so it keeps
+/// returning true until the caller finishes it). It advances any `Raising` it
+/// is given: a caller must not call it on the tick it began the raise.
 pub fn advance_wieldable_switch(component: &mut WeaponComponent, tick_dt: f32) -> bool {
     use super::state::{StateTransition, WieldableStateEvent, transition_wieldable_state};
     use postretro_entities::components::wieldable_state::WieldableState;

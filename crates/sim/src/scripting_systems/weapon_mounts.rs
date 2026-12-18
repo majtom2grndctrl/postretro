@@ -37,11 +37,35 @@ pub fn warn_weapon_mount_socket_missing(
     socket: &str,
     holder_model: &str,
 ) {
+    warn_mount_socket_missing(store, character, "weapon", weapon, socket, holder_model);
+}
+
+/// [`warn_weapon_mount_socket_missing`] for an NPC's worn gear item.
+pub fn warn_gear_mount_socket_missing(
+    store: &HitZoneStore,
+    character: &str,
+    gear: &str,
+    socket: &str,
+    holder_model: &str,
+) {
+    warn_mount_socket_missing(store, character, "gear", gear, socket, holder_model);
+}
+
+/// One key per character, item and socket, whichever of the item's maps names
+/// the socket.
+fn warn_mount_socket_missing(
+    store: &HitZoneStore,
+    character: &str,
+    kind: &str,
+    item: &str,
+    socket: &str,
+    holder_model: &str,
+) {
     if store.mark_attachment_resolution_warning(format!(
-        "weapon-mount-socket:{character}:{weapon}:{socket}"
+        "weapon-mount-socket:{character}:{item}:{socket}"
     )) {
         log::warn!(
-            "[Weapon mounts] entity `{character}` mounts weapon `{weapon}` on socket `{socket}`, which its model `{holder_model}` lacks; nothing mounts there"
+            "[Weapon mounts] entity `{character}` mounts {kind} `{item}` on socket `{socket}`, which its model `{holder_model}` lacks; nothing mounts there"
         );
     }
 }
@@ -73,11 +97,33 @@ pub fn warn_weapon_mount_model_missing(
     socket: &str,
     model: &str,
 ) {
+    warn_mount_model_missing(store, character, "weapon", weapon, socket, model);
+}
+
+/// [`warn_weapon_mount_model_missing`] for an NPC's worn gear item.
+pub fn warn_gear_mount_model_missing(
+    store: &HitZoneStore,
+    character: &str,
+    gear: &str,
+    socket: &str,
+    model: &str,
+) {
+    warn_mount_model_missing(store, character, "gear", gear, socket, model);
+}
+
+fn warn_mount_model_missing(
+    store: &HitZoneStore,
+    character: &str,
+    kind: &str,
+    item: &str,
+    socket: &str,
+    model: &str,
+) {
     if store.mark_attachment_resolution_warning(format!(
-        "weapon-mount-model:{character}:{weapon}:{socket}:{model}"
+        "weapon-mount-model:{character}:{item}:{socket}:{model}"
     )) {
         log::warn!(
-            "[Weapon mounts] entity `{character}` mounts model `{model}` on socket `{socket}` for weapon `{weapon}`, but the model is not loaded; nothing mounts there"
+            "[Weapon mounts] entity `{character}` mounts model `{model}` on socket `{socket}` for {kind} `{item}`, but the model is not loaded; nothing mounts there"
         );
     }
 }
@@ -121,7 +167,7 @@ pub fn check_weapon_mount_tables(descriptors: &[EntityTypeDescriptor], store: &H
                 ))
             {
                 log::warn!(
-                    "[Weapon mounts] entity `{character}` has a mounts entry for `{}`, which names no weapon; the entry never mounts",
+                    "[Weapon mounts] entity `{character}` has a mounts entry for `{}`, which names no weapon or gear; the entry never mounts",
                     entry.item
                 );
             }

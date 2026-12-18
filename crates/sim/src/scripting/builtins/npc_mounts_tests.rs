@@ -652,7 +652,7 @@ fn npc_equipment_mounts_holstered_only_and_unlisted_items_never_supply_a_hand_mu
 }
 
 #[test]
-fn npc_equipment_mounts_recompose_binds_changes_preserves_body_and_skips_repeated_work() {
+fn npc_equipment_mounts_recompose_binds_changes_keeps_origin_offset_and_skips_repeated_work() {
     use postretro_entities::components::mesh::{AttachmentBinding, MeshComponent};
     use postretro_entities::{EntityRegistry, NpcEquipmentSpawn, Transform};
     let mut descriptor = carried_fixture();
@@ -735,13 +735,8 @@ fn npc_equipment_mounts_recompose_binds_changes_preserves_body_and_skips_repeate
             },
         )
         .unwrap();
-    drain_equipment_changes(
-        &mut registry,
-        std::slice::from_ref(&descriptor),
-        &tables,
-        &store,
-    );
-    assert!(registry.take_npc_equipment_mount_changes().is_empty());
+    // Only a drain that rebinds can move the hand back: the list it empties
+    // would be empty whether it processed `id` or dropped it.
     items.wielded_weapon = Some("rifle".into());
     registry.replace_npc_equipment_items(id, items);
     drain_equipment_changes(
@@ -750,6 +745,7 @@ fn npc_equipment_mounts_recompose_binds_changes_preserves_body_and_skips_repeate
         &tables,
         &store,
     );
+    assert!(registry.take_npc_equipment_mount_changes().is_empty());
     let mesh = registry.get_component::<MeshComponent>(id).unwrap();
     assert!(
         mesh.attachments
@@ -801,6 +797,166 @@ fn npc_equipment_mounts_client_missing_models_and_entries_warn_once_and_skip() {
     );
     assert_eq!(warns(&logs, "has no mounts entry"), 2);
     assert_eq!(warns(&logs, "is not loaded; skipping attachment"), 3);
+}
+
+/// `carried_fixture` without base attachments, beside the weapon descriptors
+/// its set names, so the install check visits its set items.
+fn carried_descriptors() -> [EntityTypeDescriptor; 3] {
+    let mut descriptor = carried_fixture();
+    descriptor.mesh.as_mut().unwrap().attachments.clear();
+    let mut rifle = mesh_descriptor("rifle", false);
+    rifle.weapon=Some(serde_json::from_value(serde_json::json!({"damage":1,"range":20,"resolution":"hitscan","primary":{"trigger":"press","recoveryMs":100,"steps":[{"kind":"shot"}]}})).unwrap());
+    let mut pistol = rifle.clone();
+    pistol.canonical_name = Some("pistol".into());
+    [descriptor, rifle, pistol]
+}
+
+// A092: gear and holstered sockets the rig lacks warn at install, naming the
+// archetype, item and socket; the entry's other sockets still mount.
+#[test]
+fn npc_equipment_mounts_install_check_warns_once_for_gear_and_holstered_sockets_the_rig_lacks() {
+    use crate::scripting::builtins::data_archetype::descriptor_mesh_component;
+    use postretro_entities::components::mesh::{AttachmentBinding, MeshComponent};
+    use postretro_entities::{EntityRegistry, Transform};
+    let logs = LogCapture::start();
+    let descriptors = carried_descriptors();
+    let store = store_with(&[
+        (BODY, &["hand_r", "back"]),
+        (BAKE, &["muzzle"]),
+        (BAKE_B, &["muzzle"]),
+        ("rifle_back.gltf", &[]),
+        ("pistol_hip.gltf", &[]),
+        ("visor.gltf", &[]),
+        ("visor_head.gltf", &[]),
+    ]);
+    for _ in 0..2 {
+        check_npc_mount_models(&descriptors, &store);
+    }
+    assert_eq!(
+        warns(
+            &logs,
+            "entity `trooper` mounts gear `visor` on socket `head`, which its model"
+        ),
+        1
+    );
+    assert_eq!(
+        warns(
+            &logs,
+            "entity `trooper` mounts weapon `pistol` on socket `hip`, which its model"
+        ),
+        1
+    );
+    assert_eq!(warns(&logs, "which its model"), 2);
+
+    let descriptor = &descriptors[0];
+    let mut registry = EntityRegistry::new();
+    let id = registry.spawn(Transform::default());
+    registry
+        .set_component(id, descriptor_mesh_component(descriptor, None).unwrap())
+        .unwrap();
+    let tables = crate::scripting_systems::mesh_anim::MeshClipTables::default();
+    assert!(recompose_attachments_from_items(
+        &mut registry,
+        id,
+        descriptor,
+        Some(&carried_items()),
+        &tables,
+        &store,
+    ));
+    let mesh = registry.get_component::<MeshComponent>(id).unwrap();
+    let bound = |socket: &str| {
+        mesh.attachments
+            .iter()
+            .find(|attachment| attachment.socket == socket)
+            .map(|attachment| matches!(attachment.binding, AttachmentBinding::Rigid(_)))
+    };
+    assert_eq!(bound("hand_r"), Some(true), "the other socket mounts");
+    assert_eq!(bound("head"), Some(false));
+    assert_eq!(bound("hip"), Some(false));
+    assert_eq!(
+        warns(&logs, "has no socket"),
+        0,
+        "the install warning already named each socket"
+    );
+}
+
+// Regression: an unloaded mount model warned at install and again, under
+// another key, at the first rebind; a holstered or gear model warned only at
+// a rebind.
+#[test]
+fn npc_equipment_mounts_unloaded_models_warn_once_at_install_and_not_again_at_rebind() {
+    use crate::scripting::builtins::data_archetype::descriptor_mesh_component;
+    use postretro_entities::{EntityRegistry, Transform};
+    let logs = LogCapture::start();
+    let descriptors = carried_descriptors();
+    let store = store_with(&[(BODY, &["hand_r", "back", "head", "hip"])]);
+    for _ in 0..2 {
+        check_npc_mount_models(&descriptors, &store);
+    }
+    let descriptor = &descriptors[0];
+    let mut registry = EntityRegistry::new();
+    let id = registry.spawn(Transform::default());
+    registry
+        .set_component(id, descriptor_mesh_component(descriptor, None).unwrap())
+        .unwrap();
+    let mut items = carried_items();
+    items.worn_gear.clear();
+    let tables = crate::scripting_systems::mesh_anim::MeshClipTables::default();
+    for wielded in ["pistol", "rifle"] {
+        items.wielded_weapon = Some(wielded.into());
+        recompose_attachments_from_items(
+            &mut registry,
+            id,
+            descriptor,
+            Some(&items),
+            &tables,
+            &store,
+        );
+    }
+    assert_eq!(warns(&logs, BAKE), 1, "the hand bake warns once");
+    assert_eq!(warns(&logs, "on socket `hip` for weapon `pistol`"), 1);
+    assert_eq!(warns(&logs, "for gear `visor`"), 2);
+    assert_eq!(warns(&logs, "skipping attachment"), 0);
+}
+
+// Regression: each mount rebind reruns the binding resolver, which logged a
+// state's missing clip again on every hand swap.
+#[test]
+fn npc_equipment_mounts_repeated_hand_swaps_log_a_missing_clip_once() {
+    use crate::scripting::builtins::data_archetype::descriptor_mesh_component;
+    use postretro_entities::{EntityRegistry, Transform};
+    let logs = LogCapture::start();
+    let descriptors = carried_descriptors();
+    let descriptor = &descriptors[0];
+    let store = store_with(&[
+        (BODY, &["hand_r", "back", "hip"]),
+        (BAKE, &["muzzle"]),
+        (BAKE_B, &["muzzle"]),
+        ("rifle_back.gltf", &[]),
+        ("pistol_hip.gltf", &[]),
+    ]);
+    // The body uploaded without the clips its `idle` and `attack` states name.
+    let mut tables = crate::scripting_systems::mesh_anim::MeshClipTables::default();
+    tables.insert_with_bounds(ModelHandle::from(BODY), &[], Default::default());
+    let mut registry = EntityRegistry::new();
+    let id = registry.spawn(Transform::default());
+    registry
+        .set_component(id, descriptor_mesh_component(descriptor, None).unwrap())
+        .unwrap();
+    let mut items = carried_items();
+    items.worn_gear.clear();
+    for wielded in ["rifle", "pistol", "rifle", "pistol"] {
+        items.wielded_weapon = Some(wielded.into());
+        recompose_attachments_from_items(
+            &mut registry,
+            id,
+            descriptor,
+            Some(&items),
+            &tables,
+            &store,
+        );
+    }
+    assert_eq!(warns(&logs, "absent from the model"), 2, "one per state");
 }
 
 #[test]

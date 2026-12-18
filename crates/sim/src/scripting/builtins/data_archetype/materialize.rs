@@ -248,7 +248,7 @@ pub(crate) fn attach_descriptor_components(
         // effects — the return value (unmapped state names) is not consumed; the
         // tick handles `UnknownState` at tick time. It also reconciles the
         // graph's rest animation with the mesh's `defaultState`, which is why it
-        // runs AFTER `descriptor_mesh_component` has attached the mesh.
+        // runs AFTER the mesh block above has attached the mesh.
         let _ = validate_brain_animation_states(registry, id);
     }
 
@@ -284,6 +284,16 @@ fn placement_draw_salt(id: EntityId, entity: &MapEntity) -> BehaviorDrawSalt {
     )
 }
 
+/// [`descriptor_mesh_component_with_equipment`] with no instance items: the
+/// connected client's materialize, before the carried items arrive, and
+/// non-NPC callers. A local NPC spawn passes its canonical items instead.
+pub(crate) fn descriptor_mesh_component(
+    descriptor: &EntityTypeDescriptor,
+    agent_params: Option<NavAgentParams>,
+) -> Option<MeshComponent> {
+    descriptor_mesh_component_with_equipment(descriptor, agent_params, None)
+}
+
 /// Materialize the descriptor-owned mesh presentation shared by local spawns
 /// and connected-client remote enemies. Descriptor state maps already carry
 /// validated `travelSpeed` overrides; this seam also applies the shared
@@ -292,13 +302,11 @@ fn placement_draw_salt(id: EntityId, entity: &MapEntity) -> BehaviorDrawSalt {
 /// descriptor alone cannot tell a pawn from a world copy, so the step that
 /// knows the body is a pawn sets the frame ([`descriptor_body_frame`] on the
 /// host, the viewer-role step on a client).
-pub(crate) fn descriptor_mesh_component(
-    descriptor: &EntityTypeDescriptor,
-    agent_params: Option<NavAgentParams>,
-) -> Option<MeshComponent> {
-    descriptor_mesh_component_with_equipment(descriptor, agent_params, None)
-}
-
+///
+/// `equipment` is the instance's carried items, and its mounts compose from
+/// them. `None` means no instance metadata: an NPC then mounts the legacy
+/// attack-weapon list, even when its descriptor declares `equipment`
+/// (`npc_mounts::compose_carried_attachments`).
 pub(crate) fn descriptor_mesh_component_with_equipment(
     descriptor: &EntityTypeDescriptor,
     agent_params: Option<NavAgentParams>,

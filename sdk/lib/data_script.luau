@@ -701,6 +701,10 @@ local lowerAssistableReferences = dataScriptParts.entityReferences.lowerAssistab
 local lowerDefenseLayerReferences = dataScriptParts.entityReferences.lowerDefenseLayerReferences
 
 
+--- Identity builder for an entity type. Validates each behavior `action.wield`
+--- and leaves its handle for the engine to lower; lowers loadout weapons and
+--- mount `item` weapons or gear to canonical names; lowers fluent refs in life
+--- states and health to IR.
 function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
   dataScriptParts.entityReferences.validateWieldReferences(descriptor)
   lowerLoadoutReferences(descriptor)

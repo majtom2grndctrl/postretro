@@ -3317,7 +3317,7 @@ declare module "postretro" {
   export type PresentationOverlays = PresentationOverlay | readonly PresentationOverlay[];
   /** An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout or from `mesh.mounts[].item`. */
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
-  /** Lowers `components.inventory.loadout` and `components.mesh.mounts[].item` weapon descriptor references to their canonical names after validating each reference by value. */
+  /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
   /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
   export function defineMod(config: ModManifestInput): ModManifest;
@@ -3610,8 +3610,8 @@ declare module "postretro" {
 
   /** Rig-independent worn prop identity; each rig supplies its own mount. */
   export type Gear = { readonly kind: "gear"; readonly name: string };
-  /** A capacity selection for a literal layer already declared by the archetype. */
-  export type EquipmentLayerOverride = { readonly layer: DefenseLayer; readonly capacity: number };
+  /** A capacity selection for a literal layer already declared by the archetype. `layer` takes a `defineDefenseLayer` handle; the built set keeps only its `kind` and `name`, so it reads no player layer. */
+  export type EquipmentLayerOverride = { readonly layer: { readonly kind: "defenseLayer"; readonly name: string }; readonly capacity: number };
   /** The set definer's options. Every key is optional. */
   export type EquipmentOptions = {
     /** Carried weapons this set lists; each is carried holstered until wielded. Built-in weapons are always ready and never wielded. */

@@ -3396,9 +3396,11 @@ declare function scopeReactions<S>(tags: {string}, list: {Reaction<S>}): {Reacti
 
 --- An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout or from `mesh.mounts[].item`.
 export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } }
---- Lowers `components.inventory.loadout` and
---- `components.mesh.mounts[].item` weapon descriptor references to
---- their canonical names after validating each reference by value.
+--- Lowers `components.inventory.loadout` weapon references and
+--- `components.mesh.mounts[].item` weapon or gear references to their
+--- canonical names after validating each reference by value. Validates
+--- each behavior `action.wield` (closed keys, a weapon descriptor); the
+--- engine lowers that handle and rejects a non-string `at`.
 declare function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
 --- Pure identity builder for the mod manifest consumed from the chunk return.
 --- `config.name`, `config.id`, and `config.version` are required. Peers must
@@ -4323,7 +4325,9 @@ export type NavIntent = "nav.up" | "nav.down" | "nav.left" | "nav.right" | "nav.
 --- Rig-independent worn prop identity; each rig supplies its own mount.
 export type Gear = { kind: "gear", name: string }
 --- A capacity selection for a literal layer already declared by the archetype.
-export type EquipmentLayerOverride = { layer: DefenseLayer, capacity: number }
+--- `layer` takes a `defineDefenseLayer` handle; the built set keeps only its
+--- `kind` and `name`, so it reads no player layer.
+export type EquipmentLayerOverride = { layer: { kind: "defenseLayer", name: string }, capacity: number }
 --- The set definer's options. Every key is optional. `weapons`: carried weapons this set lists, each holstered until wielded; built-in weapons are always ready and never wielded. `wield`: the weapon raised at spawn, listed in `weapons`; omitted, the first listed weapon that is not built in. `gear`: worn gear, each needing a mount on the rig. `layers`: capacity selections for defense layers the archetype already declares, literal layers only.
 export type EquipmentOptions = {
   weapons: {WeaponEntityDescriptor}?, wield: WeaponEntityDescriptor?,

@@ -382,6 +382,12 @@ export type Reaction<S = {}> = NamedReactionDescriptor<S> & {
 // builders can lower them into manifest data.
 const storeDeclarations = new WeakMap<object, StoreDeclaration>();
 
+/**
+ * Identity builder for an entity type. Validates each behavior `action.wield`
+ * and leaves its handle for the engine to lower; lowers loadout weapons and
+ * mount `item` weapons or gear to canonical names; lowers fluent refs in life
+ * states and health to IR.
+ */
 export function defineEntity<T>(
   descriptor: T & import("postretro").EntityTypeDescriptor,
 ): T {

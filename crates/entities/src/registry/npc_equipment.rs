@@ -114,6 +114,9 @@ impl EntityRegistry {
 
     /// Install spawn state on a live actor, without creating item entities or
     /// an Inventory. The materializer owns descriptor and actor-kind checks.
+    /// Installing over a live entry starts its weapons fresh: the bumped life
+    /// revision makes the AI drop the old resources, a running switch among
+    /// them, as it does for a raised corpse.
     pub fn install_npc_equipment(
         &mut self,
         id: EntityId,
@@ -121,11 +124,9 @@ impl EntityRegistry {
         spawn: NpcEquipmentSpawn,
     ) -> Result<(), RegistryError> {
         self.validate(id)?;
-        let revision = self
-            .npc_equipment
-            .entries
-            .get(&id)
-            .map_or(1, |old| old.revision.wrapping_add(1));
+        let old = self.npc_equipment.entries.get(&id);
+        let revision = old.map_or(1, |old| old.revision.wrapping_add(1));
+        let life_revision = old.map_or(0, |old| old.life_revision.wrapping_add(1));
         let incarnations = items
             .carried_weapons
             .iter()
@@ -143,7 +144,7 @@ impl EntityRegistry {
                 switch: None,
                 operations: Vec::new(),
                 script_applied_tick: None,
-                life_revision: 0,
+                life_revision,
                 incarnations,
                 next_incarnation,
             },
@@ -269,6 +270,27 @@ mod tests {
         assert_eq!(carried.items(), &changed);
         assert_eq!(carried.spawn(), &source());
         assert_eq!(carried.revision(), 2);
+    }
+
+    // The AI keeps a weapon's resources while its instance number and the
+    // life revision match, and drives a running switch from them.
+    #[test]
+    fn npc_equipment_reinstall_over_a_live_entry_starts_its_weapons_fresh() {
+        let mut registry = EntityRegistry::new();
+        let actor = registry.spawn(Transform::default());
+        registry
+            .install_npc_equipment(actor, items(), source())
+            .unwrap();
+        assert!(registry.begin_npc_equipment_switch(actor, "pistol", None));
+        let before = registry.npc_equipment(actor).unwrap().clone();
+        registry
+            .install_npc_equipment(actor, items(), source())
+            .unwrap();
+        let carried = registry.npc_equipment(actor).unwrap();
+        assert_ne!(carried.life_revision(), before.life_revision());
+        assert!(carried.revision() > before.revision());
+        assert!(!carried.switching());
+        assert!(registry.take_npc_weapon_operations(actor).is_empty());
     }
 
     #[test]

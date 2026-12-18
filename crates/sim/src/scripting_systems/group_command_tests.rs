@@ -1044,6 +1044,52 @@ fn npc_equipment_named_and_wait_steps_capture_live_subjects_in_issue_order() {
 }
 
 #[test]
+fn npc_equipment_equip_then_wield_fired_in_one_drain_queue_in_fire_order() {
+    use postretro_entities::NpcEquipmentRequestKind;
+    let mut fx = Fixture::new();
+    let npc = fx.spawn_npc(&["squad"]);
+    fx.install(vec![
+        group_primitive(
+            "equip",
+            GroupKind::Npc,
+            Some("squad"),
+            "equipNpc",
+            serde_json::json!({"set":"kit"}),
+        ),
+        group_primitive(
+            "wield",
+            GroupKind::Npc,
+            Some("squad"),
+            "wieldNpc",
+            serde_json::json!({"weapon":"rifle"}),
+        ),
+    ]);
+    fx.fire("equip");
+    fx.fire("wield");
+    let queued = fx.ctx.registry.borrow_mut().take_npc_equipment_requests();
+    let issued: Vec<_> = queued
+        .iter()
+        .map(|request| (request.subjects.clone(), request.kind.clone()))
+        .collect();
+    assert_eq!(
+        issued,
+        [
+            (
+                vec![npc],
+                NpcEquipmentRequestKind::Equip { set: "kit".into() }
+            ),
+            (
+                vec![npc],
+                NpcEquipmentRequestKind::Wield {
+                    weapon: "rifle".into()
+                }
+            ),
+        ],
+        "a wield after an equip applies against the equipped set"
+    );
+}
+
+#[test]
 fn npc_equipment_group_and_raw_tag_steps_are_host_only() {
     let mut fx = Fixture::new();
     fx.spawn_npc(&["squad"]);

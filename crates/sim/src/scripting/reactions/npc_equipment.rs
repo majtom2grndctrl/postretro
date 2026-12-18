@@ -1,5 +1,5 @@
 //! Host reaction steps capture NPC subjects now and apply named equipment next tick.
-//! See: context/lib/scripting.md §12 (NPC equipment).
+//! See: context/lib/scripting.md §12 (Equipment steps).
 
 use postretro_entities::{EntityId, EntityRegistry, NpcEquipmentRequest, NpcEquipmentRequestKind};
 use postretro_scripting_core::group_resolution::is_player_pawn;

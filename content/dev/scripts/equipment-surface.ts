@@ -1,10 +1,12 @@
 // E10 equipment surface, hand-authored beside equipment-surface.luau.
-// Props reuse existing bakes: the rifle's hand bake is also the back placeholder;
-// the attachment marker stands in for both a plasma rifle and a visor.
+// Props reuse existing bakes: the rifle's hand bake is also the back placeholder
+// and the plasma rifle's hand prop, so both fire from its muzzle socket; the
+// attachment marker stands in for a visor.
 import {
   activation, brain, carries, defineAttack, defineAttackMode, defineEntity,
   defineEquipment, defineGear, defineReaction, npcs, wields,
 } from "postretro";
+import { ballistic } from "./damage-types";
 import { armor } from "./defenses";
 
 export const equipmentBurst = defineAttackMode({
@@ -21,7 +23,7 @@ export const equipmentSurfaceRifle = defineEntity({
   canonicalName: "equipment_surface_rifle",
   components: {
     weapon: {
-      damage: 10, range: 20, resolution: "projectile", lowerMs: 350, raiseMs: 180,
+      damage: 10, damageType: ballistic, range: 20, resolution: "projectile", lowerMs: 350, raiseMs: 180,
       primary: { trigger: "press", recoveryMs: 750, steps: [activation.shot()] },
       projectile: {
         speed: 20, radius: 0.15, lifetimeMs: 2000,
@@ -35,7 +37,7 @@ export const equipmentSurfacePlasma = defineEntity({
   canonicalName: "equipment_surface_plasma",
   components: {
     weapon: {
-      damage: 14, range: 30, resolution: "projectile", lowerMs: 350, raiseMs: 180,
+      damage: 14, damageType: ballistic, range: 30, resolution: "projectile", lowerMs: 350, raiseMs: 180,
       primary: { trigger: "press", recoveryMs: 500, steps: [activation.shot()] },
       projectile: {
         speed: 25, radius: 0.15, lifetimeMs: 2000,
@@ -86,7 +88,7 @@ export const equipmentSurfaceGrunt = defineEntity({
           attachments: { hand_r: "models/ar_4/limitator.gltf" },
           holstered: { spine_upper: "models/ar_4/limitator.gltf" },
         },
-        { item: equipmentSurfacePlasma, attachments: { hand_r: "models/attachment-marker/hand-prop.gltf" } },
+        { item: equipmentSurfacePlasma, attachments: { hand_r: "models/ar_4/limitator.gltf" } },
         { item: visor, attachments: { head: "models/attachment-marker/hand-prop.gltf" } },
       ],
       animations: {

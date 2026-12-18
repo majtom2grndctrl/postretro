@@ -2,7 +2,6 @@
 // See: context/lib/entity_model.md §7c (Equipment and switching)
 
 use postretro_entities::EntityTypeDescriptor;
-use postretro_entities::data_descriptors::validate_equipment_entries;
 use postretro_foundation::{
     ActionVerb, AttackParams, BehaviorActivityDescriptor, BehaviorGraphEnvelope,
     BehaviorLayerDescriptor,
@@ -107,7 +106,7 @@ fn check_graph(
             .as_ref()
             .is_some_and(|mesh| mesh.is_builtin_weapon(weapon))
     };
-    check_hand_rules(descriptor, owner, &builtin)?;
+    check_hand_rules(descriptor)?;
     references::check_equipment_references(descriptor)?;
     // A contact attack names no weapon, so nothing can make it unfireable.
     let fireable = |attack: &AttackParams| {
@@ -193,30 +192,10 @@ fn check_graph(
 /// Presentation pair checks, such as a repeating release's looping state,
 /// stay with the readers: the deferred rig would judge new behavior against
 /// an old mesh the same reload already fixed.
-fn check_hand_rules(
-    descriptor: &EntityTypeDescriptor,
-    owner: &str,
-    builtin: &impl Fn(&str) -> bool,
-) -> Result<(), String> {
-    if let Some(entries) = descriptor.equipment.as_deref() {
-        return validate_equipment_entries(owner, entries, descriptor.health.as_ref())
-            .map_err(|error| error.to_string());
-    }
-    let Some(graph) = descriptor.behavior.as_ref() else {
-        return Ok(());
-    };
-    let held: Vec<&str> = graph
-        .attack_weapons()
-        .into_iter()
-        .filter(|&weapon| !builtin(weapon))
-        .collect();
-    if held.len() > 1 {
-        return Err(format!(
-            "archetype `{owner}` without equipment names multiple weapons not built into its rig: {}; only one may be wieldable",
-            held.join(", ")
-        ));
-    }
-    Ok(())
+fn check_hand_rules(descriptor: &EntityTypeDescriptor) -> Result<(), String> {
+    descriptor
+        .validate_wieldable_weapons()
+        .map_err(|error| error.to_string())
 }
 
 fn activity_available(

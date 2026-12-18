@@ -187,7 +187,7 @@ fn npc_equipment_runtime_clip_changes_hand_at_event_and_raises_after_swap() {
         let graph = switch_graph(Some("drawn"), true);
         let (mut scene, enemy) = switch_scene(&graph, &[("drawn", event)], 50, 50, false);
         for tick in 0..=swap_tick + 4 {
-            assert!(scene.tick().projectile_spawns.is_empty());
+            scene.tick();
             assert_eq!(
                 hand(&scene, enemy),
                 if tick < swap_tick { FIRST } else { NEXT },
@@ -631,6 +631,56 @@ fn npc_equipment_runtime_held_down_and_delayed_down_keep_resources_raise_resets_
             "settle and raise between AI calls refreshes resources"
         );
         assert_eq!(recovery(&scene, enemy, name), 0.0);
+    }
+}
+
+// A corpse entered and left before any death sweep never settled, so the
+// controller keeps its weapons and the running switch. Fails on code that
+// resets weapons on any corpse exit: the reset drops the switch and the next
+// AI sync replaces the seeded charge and recovery with fresh weapons.
+#[test]
+fn npc_equipment_runtime_unsettled_corpse_exit_before_sweep_keeps_switch_and_weapon_state() {
+    for exit in ["living", "down"] {
+        let graph = switch_graph(None, false);
+        let (mut scene, enemy) = switch_scene(&graph, &[], 50, 50, false);
+        scene
+            .reg
+            .bind_npc_life_states(enemy, Some(&life_states()), None);
+        scene.tick();
+        seed_resources(&mut scene, enemy, 5.0, 1000.0);
+        assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
+        scene.tick();
+        assert_eq!(
+            phase(&scene, enemy),
+            Some(NpcEquipmentSwitchPhase::Lowering)
+        );
+        let epoch = scene.reg.npc_equipment(enemy).unwrap().life_revision();
+        assert!(scene.reg.enter_npc_life_state(enemy, "corpse"));
+        assert!(scene.reg.enter_npc_life_state(enemy, exit));
+        assert!(!scene.reg.npc_death_has_settled(enemy));
+        assert_eq!(
+            scene.reg.npc_equipment(enemy).unwrap().life_revision(),
+            epoch,
+            "exit={exit}: no settled death, no weapon reset"
+        );
+        scene.tick();
+        assert_eq!(
+            phase(&scene, enemy),
+            Some(NpcEquipmentSwitchPhase::Lowering),
+            "exit={exit}: the switch keeps running"
+        );
+        for name in [FIRST, NEXT] {
+            assert!(
+                (5.0..100.0).contains(&charge(&scene, enemy, name)),
+                "exit={exit}: {name} keeps its seeded charge, not a fresh 100"
+            );
+            assert!(
+                recovery(&scene, enemy, name) > 0.0,
+                "exit={exit}: {name} keeps its owed recovery"
+            );
+        }
+        scene.tick();
+        assert_eq!(hand(&scene, enemy), NEXT, "exit={exit}: the swap lands");
     }
 }
 

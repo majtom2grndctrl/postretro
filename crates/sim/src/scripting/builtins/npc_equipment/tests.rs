@@ -292,7 +292,14 @@ fn npc_equipment_spawner_bad_key_warns_once_per_owner_and_resets_next_level() {
             assert_eq!(equipment.spawn().key.as_deref(), Some("missingKit"));
             assert_eq!(equipment.items().wielded_weapon.as_deref(), Some("rifle"));
         }
+        assert!(!registry.mark_npc_equipment_key_warning(spawner, "grunt", "missingKit", true));
         registry.clear_for_level_unload();
+        // The next level's spawner gets a new id, so the second warning alone
+        // cannot show the reset: probe this spawner's own mark.
+        assert!(
+            registry.mark_npc_equipment_key_warning(spawner, "grunt", "missingKit", true),
+            "level unload clears the warning mark"
+        );
     }
     let warnings: Vec<_> = capture
         .records()
@@ -305,6 +312,75 @@ fn npc_equipment_spawner_bad_key_warns_once_per_owner_and_resets_next_level() {
             assert!(warning.message.contains(text), "{}", warning.message);
         }
     }
+}
+
+// Regression: a blank key was read as a set name, so it warned that the set
+// was unknown before drawing; a padded key missed its set and drew instead.
+#[test]
+fn npc_equipment_spawn_blank_key_draws_without_warning_and_padded_key_selects_its_set() {
+    let capture = LogCapture::start();
+    let declared = descriptors(guard(kit()));
+    let mut registry = EntityRegistry::new();
+    for (ordinal, key) in [(1, ""), (2, "  ")] {
+        let id = spawn(&mut registry, &declared, ordinal, Some(key));
+        let equipment = registry.npc_equipment(id).unwrap();
+        assert_eq!(equipment.spawn().key, None);
+        assert_eq!(
+            equipment.items().carried_weapons,
+            ["rifle"],
+            "the draw skips the weight-0 set"
+        );
+    }
+    let id = spawn(&mut registry, &declared, 3, Some(" kit "));
+    let equipment = registry.npc_equipment(id).unwrap();
+    assert_eq!(equipment.spawn().key.as_deref(), Some("kit"));
+    assert_eq!(equipment.items().carried_weapons, ["rifle", "pistol"]);
+    let mut legacy = guard(kit());
+    legacy.equipment = None;
+    spawn(&mut registry, &descriptors(legacy), 4, Some(""));
+    assert!(
+        capture
+            .records()
+            .iter()
+            .all(|record| !record.message.contains("equipment key")),
+        "a blank or padded key logs no selection warning"
+    );
+}
+
+#[test]
+fn npc_equipment_spawner_blank_key_draws_per_npc_without_warning() {
+    let capture = LogCapture::start();
+    let descriptors = descriptors(guard(
+        json!([{"set":{"name":"rifle","weapons":["rifle"]}},{"set":{"name":"pistol","weapons":["pistol"]}}]),
+    ));
+    let mut registry = EntityRegistry::new();
+    let context = context(&descriptors);
+    let spawner = spawner(&mut registry, 3, Some(""));
+    spawn_from_spawner_member(&mut registry, spawner, &context);
+    for (count, id) in actors(&registry).into_iter().enumerate() {
+        let equipment = registry.npc_equipment(id).unwrap();
+        assert_eq!(equipment.spawn().key, None);
+        let seed = behavior_draw_seed(
+            "grunt",
+            BehaviorDrawSalt::Spawned {
+                spawner: 9,
+                count: count as u32,
+            },
+        );
+        let index = equipment_draw_index(seed, &[1.0, 1.0]).unwrap();
+        assert_eq!(
+            equipment.items().wielded_weapon.as_deref(),
+            Some(["rifle", "pistol"][index]),
+            "each copy draws from its own seed"
+        );
+    }
+    assert_eq!(actors(&registry).len(), 3);
+    assert!(
+        capture
+            .records()
+            .iter()
+            .all(|record| !record.message.contains("equipment key"))
+    );
 }
 
 #[test]

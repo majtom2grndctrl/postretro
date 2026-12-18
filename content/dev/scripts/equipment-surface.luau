@@ -1,6 +1,7 @@
 --!strict
 -- Hand-authored twin of equipment-surface.ts; all props reuse shipped bakes.
 local P = require("postretro")
+local ballistic = require("./scripts/damage-types.luau").ballistic
 local Defenses = require("./scripts/defenses.luau")
 local M = {}
 
@@ -18,7 +19,7 @@ M.equipmentSurfaceRifle = P.defineEntity({
   canonicalName = "equipment_surface_rifle",
   components = {
     weapon = {
-      damage = 10, range = 20, resolution = "projectile", lowerMs = 350, raiseMs = 180,
+      damage = 10, damageType = ballistic, range = 20, resolution = "projectile", lowerMs = 350, raiseMs = 180,
       primary = { trigger = "press", recoveryMs = 750, steps = { P.activation.shot() } },
       projectile = {
         speed = 20, radius = 0.15, lifetimeMs = 2000,
@@ -32,7 +33,7 @@ M.equipmentSurfacePlasma = P.defineEntity({
   canonicalName = "equipment_surface_plasma",
   components = {
     weapon = {
-      damage = 14, range = 30, resolution = "projectile", lowerMs = 350, raiseMs = 180,
+      damage = 14, damageType = ballistic, range = 30, resolution = "projectile", lowerMs = 350, raiseMs = 180,
       primary = { trigger = "press", recoveryMs = 500, steps = { P.activation.shot() } },
       projectile = {
         speed = 25, radius = 0.15, lifetimeMs = 2000,
@@ -92,7 +93,7 @@ M.equipmentSurfaceGrunt = P.defineEntity({
           attachments = { hand_r = "models/ar_4/limitator.gltf" },
           holstered = { spine_upper = "models/ar_4/limitator.gltf" },
         },
-        { item = M.equipmentSurfacePlasma, attachments = { hand_r = "models/attachment-marker/hand-prop.gltf" } },
+        { item = M.equipmentSurfacePlasma, attachments = { hand_r = "models/ar_4/limitator.gltf" } },
         { item = M.visor, attachments = { head = "models/attachment-marker/hand-prop.gltf" } },
       },
       animations = {

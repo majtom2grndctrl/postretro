@@ -709,7 +709,9 @@ fn clamp_tuning_nonnegative(value: f32) -> f32 {
 ///
 /// This attaches ONLY the descriptor's mesh block (`MeshComponent`, including its
 /// declared animation states + default state and any descriptor-driven render-origin
-/// offset, via the same path `attach_descriptor_components` uses). It deliberately
+/// offset, via `descriptor_mesh_component`, the item-less form of the builder
+/// `attach_descriptor_components` uses; an NPC's mounts are recomposed from its
+/// received carried items in the same snapshot apply). It deliberately
 /// attaches NONE of `Brain`, `Agent`, `Health`, `Weapon`, or `PlayerMovement`: those
 /// are host-authoritative and a client carries no shadow copy.
 ///

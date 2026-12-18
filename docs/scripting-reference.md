@@ -663,9 +663,13 @@ mode. A row to an unavailable attack is skipped before animation, turn or token
 requests, including offense selectors and a compound target's initial descent.
 The next row runs on that decide. An active attack that becomes unavailable
 leaves on the next decide through its first enabled row, else the graph's
-initial activity, and frees its turn. Contact attacks remain available.
+initial activity, and frees its turn, even before a hold's release time or a
+release's moment. Contact attacks remain available.
 Load and hot reload check each set and possible wielded weapon: every reached
-stance rest needs a way out, and every initial descent must be available.
+stance rest needs a way out, and the graph's initial descent from its root must
+be available, since that is where an active attack falls back to. A compound
+activity off that descent may start in an attack activity; a row into it is
+skipped while that attack is unavailable.
 
 An attack never switches automatically. Use an activity's own
 `action: { wield: rifle }`, optionally with `at: "eventName"`, or a group
@@ -677,7 +681,8 @@ leaves on the next decide if its weapon is neither in hand nor the switch target
 Switching uses the outgoing weapon's `lowerMs`, swaps the hand, then uses the
 incoming weapon's `raiseMs`. The swap follows `swap` (or `at`) in the clip of
 the activity whose entry started or retargeted that switch, while still in that
-activity and neither down nor held. Otherwise the lower's timer ends it. Leaving
+activity, not thrown into the air by a knockback since the switch began, and
+neither down nor held. Otherwise the lower's timer ends it. Leaving
 the activity cannot strand the weapon lowered. A missing explicit event warns;
 a missing default `swap` silently uses the timer. Group switches use timers only.
 Timers advance every game tick, even in dormant AI tiers; clip events wait for
@@ -735,19 +740,32 @@ Adding `equipment` equips live instances by their original placement/spawner key
 or draw. Removing it restores attack weapons and base layer capacities, dropping
 gear/overrides and clamping values. Both cancel a switch. Removal rejects if the
 implicit loadout would have two wieldable weapons or the graph retains `wield`.
+A settled corpse keeps what it carried and wore through either reload.
 Without sets, changing attack weapons repoints the live loadout immediately.
+A co-op client already showing such an NPC keeps drawing the old weapon until
+the NPC next appears to it. Dropping `behavior` leaves live NPCs' weapons as they are.
+
+A live NPC keeps the behavior graph it spawned with. It resolves each attack by
+name through the reloaded archetype, so an edited attack's weapon or mode
+applies at once, and falls back to the attack it spawned with when the name is
+gone. Edits to activities and rows reach an NPC when it next spawns.
 
 Removing a descriptor with `mesh`, `viewmodel` or a base weapon `projectile` is
 deferred until the next level load; its weapon remains available. Removing a
 descriptor without those fields takes effect immediately: its name stays carried
 and replicated, but its attacks are unavailable and wield requests start nothing.
-A switch toward it cancels, keeping the current hand; a missing weapon already
-in hand stays there until a later equip/wield. A switch away from it skips lowering
+A switch toward it cancels, keeping the current hand. A deleted weapon already
+in hand stays there by name but counts as an empty hand until a later
+equip/wield. A switch away from it skips lowering
 and raises the new weapon on its own timing. A mode's removed projectile takes
 effect immediately and cancels its burst; other fireable modes remain usable.
 Removing a mode an attack names rejects reload. Graph checks reject any reload
-that leaves an initial descent unavailable or a reached rest with no way out,
-judging the descriptors that remain after visual deferral.
+that leaves the initial descent unavailable or a reached rest with no way out,
+judging the descriptors new spawns will run after visual deferral, an empty
+hand included where the reload deletes the weapon in hand. The descriptors kept
+for the next level load are judged at that load: a failure there logs an error
+naming the archetype, set and activity, and the level keeps the running
+descriptors. The reload warns with the same names when it commits.
 
 ---
 

@@ -546,6 +546,7 @@ mod tests {
     fn submesh(key: &str, start: u32, end: u32) -> Submesh {
         Submesh {
             material_key: key.to_string(),
+            emissive_strength: 0.0,
             indices: start..end,
         }
     }

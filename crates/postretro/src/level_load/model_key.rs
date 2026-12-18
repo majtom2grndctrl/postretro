@@ -14,7 +14,7 @@ use crate::render::ModelContentKey;
 /// it whenever what the key covers, or how the parse and upload turn those
 /// inputs into a model (the glTF loader, the material plan, the uniform
 /// packing, `Material::Default`), changes: every older entry then misses.
-pub(crate) const MODEL_CONTENT_KEY_VERSION: u32 = 2;
+pub(crate) const MODEL_CONTENT_KEY_VERSION: u32 = 3;
 
 /// Every install-time parameter that shapes a model upload beyond its files.
 ///
@@ -95,8 +95,9 @@ impl ModelInstallParams {
 ///   every buffer it references, likewise. A static model's named library is
 ///   neither read nor keyed;
 /// - each primitive's material key of the mesh the loader selects, in
-///   primitive order: blake3 of that material's base-color PNG, which names
-///   the sidecar the material reads (the PNG shapes nothing else);
+///   primitive order: the bundle key over that material's base-color PNG and
+///   every sibling beside it, which names the sidecar the material reads (the
+///   PNGs shape nothing else), so an added, removed or edited sibling misses;
 /// - each distinct material sidecar the upload reads (`<key>.prm`): its key,
 ///   whether it could be read, and its bytes;
 /// - `params`.

@@ -1,9 +1,11 @@
-//! `bake-model-textures`: the model base-color `.prm` bake, standalone.
+//! `bake-model-textures`: the model material-bundle `.prm` bake, standalone.
 //!
 //! `prl-build` bakes model sidecars only for `prop_mesh` placements, so a rig,
 //! viewmodel, or enemy declared in script reaches a payload with no sidecar and
 //! renders placeholders without failing. This runs the same bake against one
 //! glTF, and the distribution's stage 4 runs it across the mod's `models/` tree.
+//! Each base-color PNG bakes with the siblings beside it, as a world texture's
+//! bundle does.
 //!
 //! See: context/lib/build_pipeline.md §Baked texture mips (Model textures)
 
@@ -100,7 +102,7 @@ pub(crate) fn bake_model_textures_for_gltf(
         gltf_path,
         prm_root,
         postretro_level_format::gltf_resolve::resolve_document_base_color_paths,
-        postretro_level_compiler::texture_mips::bake_diffuse_texture,
+        postretro_level_compiler::texture_mips::bake_model_texture,
     )
 }
 
@@ -108,7 +110,7 @@ fn bake_model_textures_for_gltf_with<Resolve, ResolveError, Bake, BakeError>(
     gltf_path: &Path,
     prm_root: &Path,
     mut resolve_base_color_paths: Resolve,
-    mut bake_diffuse: Bake,
+    mut bake_bundle: Bake,
 ) -> Result<Vec<BakedModelTexture>, String>
 where
     Resolve: FnMut(&Path) -> Result<Vec<PathBuf>, ResolveError>,
@@ -130,7 +132,7 @@ where
             continue;
         }
 
-        let key = bake_diffuse(&texture_path, prm_root)
+        let key = bake_bundle(&texture_path, prm_root)
             .map_err(|error| format!("bake model texture {}: {error}", texture_path.display()))?;
         let key_hex = cache_filename_for_key(&key);
         baked.push(BakedModelTexture {
@@ -231,5 +233,93 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// An 8×8 RGBA PNG with no colour-space chunk, varied by `seed`.
+    fn png_bytes(seed: u8) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 8, 8);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let texels: Vec<u8> = (0..8 * 8 * 4)
+            .map(|i| (i as u8).wrapping_mul(7).wrapping_add(seed))
+            .collect();
+        writer.write_image_data(&texels).unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    /// A one-triangle glTF whose single material's base color is `rifle.png`,
+    /// readable by the model loader.
+    fn write_model(dir: &Path) -> PathBuf {
+        let mut buffer = Vec::new();
+        for value in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            buffer.extend_from_slice(&value.to_le_bytes());
+        }
+        std::fs::write(dir.join("rifle.bin"), &buffer).unwrap();
+        let gltf = dir.join("rifle.gltf");
+        std::fs::write(
+            &gltf,
+            r#"{
+                "asset": {"version": "2.0"},
+                "buffers": [{"uri": "rifle.bin", "byteLength": 36}],
+                "bufferViews": [{"buffer": 0, "byteLength": 36}],
+                "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+                    "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}],
+                "images": [{"uri": "rifle.png"}],
+                "textures": [{"source": 0}],
+                "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+                "nodes": [{"mesh": 0}],
+                "scenes": [{"nodes": [0]}]
+            }"#,
+        )
+        .unwrap();
+        gltf
+    }
+
+    /// A model with all six siblings bakes its complete bundle: a key apart
+    /// from the diffuse-only one, all four slots declared, and the model
+    /// loader deriving the same key from the same files.
+    #[test]
+    fn model_textures_bake_the_full_sibling_bundle_the_loader_keys() {
+        use postretro_level_format::bundle_key::BUNDLE_SIBLING_SUFFIXES;
+        use postretro_level_format::prm::{PrmFile, PrmSlots};
+
+        let dir = tempfile::tempdir().unwrap();
+        let gltf = write_model(dir.path());
+        let diffuse = png_bytes(0);
+        std::fs::write(dir.path().join("rifle.png"), &diffuse).unwrap();
+        let prm_root = dir.path().join("baked/materials");
+
+        let diffuse_only = bake_model_textures_for_gltf(&gltf, &prm_root).unwrap();
+        assert_eq!(
+            diffuse_only[0].key_hex,
+            blake3::hash(&diffuse).to_hex().to_string()
+        );
+
+        for (index, suffix) in BUNDLE_SIBLING_SUFFIXES.iter().enumerate() {
+            std::fs::write(
+                dir.path().join(format!("rifle{suffix}.png")),
+                png_bytes(index as u8 + 1),
+            )
+            .unwrap();
+        }
+        let baked = bake_model_textures_for_gltf(&gltf, &prm_root).unwrap();
+        assert_eq!(baked.len(), 1);
+        assert_ne!(baked[0].key_hex, diffuse_only[0].key_hex);
+
+        let (header, slots) =
+            PrmFile::from_bytes_partial(&std::fs::read(&baked[0].prm_path).unwrap());
+        assert_eq!(
+            header.unwrap().slot_mask,
+            PrmSlots::DIFFUSE | PrmSlots::SPECULAR | PrmSlots::NORMAL | PrmSlots::EMISSIVE
+        );
+        assert!(slots.iter().all(Result::is_ok));
+
+        let sources = postretro_model::gltf_loader::read_model_sources(&gltf).unwrap();
+        assert_eq!(sources.material_keys(), [baked[0].key_hex.clone()]);
+        assert_eq!(sources.material_emissive_strengths(), [1.0]);
     }
 }

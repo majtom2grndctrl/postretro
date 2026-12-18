@@ -340,6 +340,7 @@ pub(super) fn install_skinned_model(renderer: &mut Renderer, handle: &str, quads
         // The all-zero key resolves to the placeholder checkerboard.
         submeshes: vec![Submesh {
             material_key: "0".repeat(64),
+            emissive_strength: 0.0,
             indices: 0..index_count,
         }],
         joint_zones: vec![None],

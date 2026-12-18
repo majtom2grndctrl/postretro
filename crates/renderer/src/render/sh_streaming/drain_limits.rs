@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 
 /// The frame-thread time a play drain's promotion, eviction and placement
 /// share, out of SH's 1 ms CPU share; targets, send, landing and release
-/// take the rest. Provisional (`streaming-frame-bounds--sh-pool` Task 7),
-/// the owner's to change.
+/// take the rest. The base: while a mandatory cluster waits, the waiting
+/// budget raises it, and scales [`DrainCeilings`] with it
+/// (`waiting_budget.rs`). Provisional (`streaming-frame-bounds--sh-pool`
+/// Task 7), the owner's to change.
 pub(super) const SH_DRAIN_TIME_BUDGET: Duration = Duration::from_micros(600);
 
 /// How often a step that works in cheap records (probe patches, promoted

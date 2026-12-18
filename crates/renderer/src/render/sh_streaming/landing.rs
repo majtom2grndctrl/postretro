@@ -17,8 +17,10 @@ use crate::render::uploads::{MarkSite, SliceBound, UploadQueue};
 /// commands, at least one slice a drain. Against SH's 0.5 ms GPU share: on
 /// the GTX 1660 Super a 4 MiB / 2,048-copy slice cost 1.4–1.9 ms of GPU
 /// (`streaming-frame-bounds--sh-pool` Task 7), so a quarter of it, 1 MiB /
-/// 512 copies, lands in about 0.35–0.48 ms. Provisional, the owner's to
-/// change.
+/// 512 copies, lands in about 0.35–0.48 ms. The base, and the size the
+/// stream thread cuts slices to: the waiting budget raises a drain's bound
+/// in proportion to its time budget (`waiting_budget.rs`). Provisional, the
+/// owner's to change.
 pub(in crate::render) const SH_LANDING_BOUND: SliceBound = SliceBound {
     bytes: 1024 * 1024,
     copies: 512,
@@ -374,16 +376,17 @@ impl ShResidencyState {
         Ok(())
     }
 
-    /// The drain's landing: built slices in request order, under the landing
-    /// bound unless `settling`, then what each landed request makes true.
+    /// The drain's landing: built slices in request order, under `bound`
+    /// (`None`: a Settling drain, unbounded), then what each landed request
+    /// makes true.
     pub(super) fn land_stream(
         &mut self,
         queue: &UploadQueue,
-        settling: bool,
+        bound: Option<SliceBound>,
     ) -> Result<(), ShResidencyDrainError> {
         let resume = self.meter.enter(ShDrainPhase::Submit);
         let policy = self.stream.policy;
-        let landed = self.stream.landing.land(Some(queue), policy, settling);
+        let landed = self.stream.landing.land_within(Some(queue), policy, bound);
         self.meter.enter(ShDrainPhase::StreamLand);
         let applied = self.apply_landed(landed);
         self.meter.enter(resume);

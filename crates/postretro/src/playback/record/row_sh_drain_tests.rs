@@ -5,7 +5,7 @@
 //! See: context/lib/testing_guide.md
 
 use postretro_renderer::cpu_stages::RenderStage;
-use postretro_renderer::{ShDrainCounters, ShDrainPhase};
+use postretro_renderer::{ShBudgetInForce, ShDrainCounters, ShDrainPhase};
 
 use super::*;
 use crate::sh_streaming::controller::ShStreamFacts;
@@ -252,5 +252,54 @@ fn a_row_carries_its_frames_sh_stream_facts() {
         "sh_largest_landed_drains",
     ] {
         assert!(json[key].is_null(), "{key} absent, never zero");
+    }
+}
+
+// The waiting budget's columns: the time budget, whether it was raised and
+// the landing bound the frame's drain ran under, the latest drain's rather
+// than a difference. A drain that ran unlimited, and a level whose SH does
+// not stream, read null.
+#[test]
+fn a_row_carries_the_budget_its_sh_drain_ran_under() {
+    let raised = ShBudgetInForce {
+        time_ns: 1_400_000,
+        raised: true,
+        landing_bytes: 2_446_677,
+    };
+    let counters = |scale: u64, budget| ShDrainCounters {
+        budget,
+        ..sh_counters(scale)
+    };
+    let base = ShBudgetInForce {
+        time_ns: 600_000,
+        raised: false,
+        landing_bytes: 1 << 20,
+    };
+    let row = RowDrain::new(
+        DrainAdmission::default(),
+        with_sh(Some(counters(1, Some(base)))),
+        with_sh(Some(counters(2, Some(raised)))),
+        (None, Some(0)),
+    );
+    assert_eq!(row.sh_budget_ns, Some(1_400_000));
+    let json = serde_json::to_value(row).unwrap();
+    assert_eq!(json["sh_budget_ns"], 1_400_000);
+    assert_eq!(json["sh_budget_raised"], true);
+    assert_eq!(json["sh_landing_bound_bytes"], 2_446_677);
+
+    for (before, after) in [
+        (Some(counters(1, Some(raised))), Some(counters(2, None))),
+        (None, None),
+    ] {
+        let json = serde_json::to_value(RowDrain::new(
+            DrainAdmission::default(),
+            with_sh(before),
+            with_sh(after),
+            (None, None),
+        ))
+        .unwrap();
+        for key in ["sh_budget_ns", "sh_budget_raised", "sh_landing_bound_bytes"] {
+            assert!(json[key].is_null(), "{key} absent, never zero");
+        }
     }
 }

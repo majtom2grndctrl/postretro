@@ -13,6 +13,15 @@ use crate::streaming::drain_budget::DrainRank;
 /// Task 7).
 pub(crate) const SH_WAIT_CEILING_DRAINS: u64 = 24;
 
+/// How many drains a mandatory cluster may wait on the stream before the
+/// renderer's drain budget starts to step up (the waiting budget,
+/// `ShDrainBatch::mandatory_wait_past_trigger`): from the drain after its
+/// wait passes this count, until no mandatory wait does. A quarter of the
+/// wait ceiling, so a raise of a few steps can clear the wait inside it.
+/// Provisional: the burst and far-point replays that follow Task 8a set it
+/// (`streaming-frame-bounds--sh-pool` AC 67).
+pub(crate) const SH_WAIT_BUDGET_TRIGGER_DRAINS: u64 = 6;
+
 impl ShResidencyController {
     /// The renderer's waiting clusters return to the ready set, keeping
     /// their permit and ready charge, flagged to wait: offered to no
@@ -107,6 +116,20 @@ impl ShResidencyController {
             self.in_drain.insert(cluster_id, ready.byte_charge);
             batch.ready.push(ready.prepared);
         }
+    }
+
+    /// Whether a mandatory cluster's stream wait has passed
+    /// [`SH_WAIT_BUDGET_TRIGGER_DRAINS`], read before a drain: the waits the
+    /// last outcome left, each counted to that drain as the stream facts
+    /// count it, over clusters still waiting and of a mandatory class now.
+    /// Walks the stream waits, which the stream permits bound.
+    pub(super) fn mandatory_wait_past_trigger(&self) -> bool {
+        self.stream_waits.iter().any(|(&cluster_id, &since)| {
+            let state = &self.states[cluster_id as usize];
+            Self::waits_on_stream(state)
+                && state.class.is_some_and(TargetClass::is_mandatory)
+                && self.drains - since + 1 > SH_WAIT_BUDGET_TRIGGER_DRAINS
+        })
     }
 
     /// A stream wait has just passed [`SH_WAIT_CEILING_DRAINS`]: logged once

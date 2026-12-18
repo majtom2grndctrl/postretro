@@ -714,6 +714,116 @@ class ShStreamTests(unittest.TestCase):
         self.assertIn("record row 3: `drain.sh_batch_out` is not a boolean", err)
 
 
+BUDGET = dict(sh_budget_ns=600_000, sh_budget_raised=False, sh_landing_bound_bytes=MIB)
+
+
+class WaitingBudgetTests(unittest.TestCase):
+    """The waiting budget's replay figures (AC 67): the longest mandatory
+    wait with the budget then, the budget's peak and how long it stayed
+    raised, frames where both streaming drains together passed 4 ms with how
+    far over, and frames where SH's GPU upload passed 0.5 ms with the
+    worst."""
+
+    def rows(self):
+        rows = [row(k, **STREAM, **BUDGET) for k in range(0, 16)]
+        for r in rows:
+            with_cpu(r, render_sh_drain=500_000)
+        # A raise over frames 3-7 to the 3.0 ms cap, then back down over 8-9;
+        # a second, one-drain raise at frame 12.
+        for k, budget in zip(range(3, 10), (1_000, 1_400, 1_800, 3_000, 3_000, 2_600, 2_200)):
+            rows[k]["drain"].update(sh_budget_ns=budget * 1_000, sh_budget_raised=True,
+                                    sh_landing_bound_bytes=min(budget * MIB // 600, 4 * MIB))
+        rows[12]["drain"].update(sh_budget_ns=1_000_000, sh_budget_raised=True)
+        rows[7]["drain"].update(sh_longest_mandatory_wait_drains=30)
+        # Frames 5 and 6 pass the drains' shared 4 ms, by 0.5 and 1.2 ms.
+        with_cpu(rows[5], lightmap_drain=1_500_000, render_sh_drain=3_000_000)
+        with_cpu(rows[6], lightmap_drain=2_000_000, render_sh_drain=3_200_000)
+        # GPU spans on frames 4-6: 6 passes SH's 0.5 ms share.
+        for k, us in ((4, 400.0), (5, 500.0), (6, 1_600.0)):
+            rows[k]["gpu"] = {"frame_us": 9_000.0, "lightmap_drain_us": None,
+                              "sh_upload_us": us}
+        return rows
+
+    def setUp(self):
+        self.summary = S.summarize_stages(record(self.rows()))
+        self.budget = self.summary["sh_waiting_budget"]
+
+    def test_the_longest_mandatory_wait_reads_the_budget_then(self):
+        wait = self.budget["budget"]["longest_mandatory_wait"]
+        self.assertEqual(wait, {"value": 30, "frame": 7, "budget_ns": 3_000_000,
+                                "budget_raised": True})
+
+    def test_the_budget_peak_and_how_long_it_stayed_raised(self):
+        budget = self.budget["budget"]
+        self.assertEqual(budget["peak"], {"value": 3_000_000, "frame": 6})
+        self.assertEqual(budget["landing_peak"], {"value": 4 * MIB, "frame": 6})
+        self.assertEqual(budget["drains"], 16)
+        self.assertEqual(budget["raised"], {
+            "runs": 2, "raised_drains": 8,
+            "longest": {"first_frame": 3, "last_frame": 9, "drains": 7}})
+
+    def test_a_marked_row_ends_a_raised_run(self):
+        rows = self.rows()
+        rows[6]["gap"] = True
+        budget = S.summarize_stages(record(rows))["sh_waiting_budget"]["budget"]
+        self.assertEqual(budget["raised"]["runs"], 3)
+        self.assertEqual(budget["raised"]["longest"],
+                         {"first_frame": 3, "last_frame": 5, "drains": 3})
+
+    def test_frames_where_both_drains_pass_four_ms_and_by_how_much(self):
+        cpu = self.budget["drains_over_cpu_ceiling"]
+        self.assertEqual((cpu["over"], cpu["carried"]), (2, 16))
+        self.assertEqual(cpu["max_over"], 1_200_000)
+        self.assertEqual(cpu["median_over"], 500_000)
+        self.assertEqual([entry["frame"] for entry in cpu["worst"]], [6, 5])
+        self.assertEqual(cpu["worst"][0], {"frame": 6, "value": 5_200_000, "over": 1_200_000})
+
+    def test_frames_where_shs_gpu_upload_passes_its_share_with_the_worst(self):
+        gpu = self.budget["sh_gpu_over_share"]
+        self.assertEqual((gpu["over"], gpu["carried"]), (1, 3), "0.5 ms itself is not over")
+        self.assertEqual(gpu["worst"], [{"frame": 6, "value": 1_600.0, "over": 1_100.0}])
+
+    def test_the_text_reads_each_figure(self):
+        rendered = SR.render_stages_text(self.summary)
+        for line in ("SH waiting budget over unmarked route rows",
+                     "longest mandatory wait: 30 drains (frame 7), budget 3.000 ms raised then",
+                     "budget peak: 3.000 ms (frame 6); landing bound peak: 4.0 MiB (frame 6)",
+                     "raised: 8 of 16 drains in 2 runs; longest 7 drains (frames 3..9)",
+                     "lightmap_drain + render_sh_drain over 4.000 ms: 2 of 16 frames, over by "
+                     "median 0.500 ms, max 1.200 ms; worst: frame 6 5.200 ms, frame 5 4.500 ms",
+                     "SH GPU upload over 0.500 ms: 1 of 3 frames, over by median 1.100 ms, max "
+                     "1.100 ms; worst: frame 6 1.600 ms"):
+            self.assertIn(line, rendered)
+        text = SR.facts_text(S.drain_facts(self.rows()[4]))
+        self.assertIn("budget raised to 1.4 ms, landing 2.3 MiB", text)
+
+    def test_timing_off_and_a_record_from_before_the_budget_read_unavailable(self):
+        rows = [row(k, **STREAM) for k in range(0, 4)]
+        for r in rows:
+            r["cpu_ns"] = None
+        summary = S.summarize_stages(record(rows, cpu_timing="disabled"))
+        budget = summary["sh_waiting_budget"]
+        self.assertIsNone(budget["budget"])
+        self.assertIsNone(budget["drains_over_cpu_ceiling"])
+        self.assertIsNone(budget["sh_gpu_over_share"])
+        rendered = SR.render_stages_text(summary)
+        for line in ("budget: unrecorded (a record from before the budget's fields)",
+                     "over its ceiling: unavailable: CPU timing was off",
+                     "SH GPU upload over its ceiling: unavailable: no unmarked route row "
+                     "carries an SH upload GPU span"):
+            self.assertIn(line, rendered)
+
+    def test_a_malformed_budget_field_exits_2(self):
+        bad = record(self.rows())
+        bad["rows"][4]["drain"]["sh_budget_raised"] = 1
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.playback.json"
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            code, _, err = run_cli("stages", "--record", str(path))
+        self.assertEqual(code, 2)
+        self.assertIn("record row 4: `drain.sh_budget_raised` is not a boolean", err)
+
+
 class CliTests(unittest.TestCase):
     def write(self, tmp, data):
         path = Path(tmp) / "run.playback.json"

@@ -158,3 +158,46 @@ fn a_timed_drain_with_installs_and_evictions_fills_facts_and_phases() {
     assert_eq!(f.state.meter.counters().phase_ns, closed.phase_ns);
     eprintln!("[ShDrainMeter] timed install and eviction drain split on GPU");
 }
+
+// SH's fixed work is measured whether or not CPU timing is on: the drain's
+// time outside promotion, eviction and placement. A budgeted step's time is
+// left out; a pinned fixed phase keeps what nests inside it. Lower bounds
+// only, since sleeps can run long.
+#[test]
+fn an_untimed_drain_measures_its_fixed_work_without_its_budgeted_steps() {
+    use std::time::Duration;
+    let ms = Duration::from_millis;
+    let mut meter = ShDrainMeter::default();
+    let outside = Instant::now();
+    meter.open(false);
+    meter.enter(ShDrainPhase::Targets);
+    std::thread::sleep(ms(2));
+    meter.enter(ShDrainPhase::Promotion);
+    std::thread::sleep(ms(3));
+    meter.enter(ShDrainPhase::EvictionBookkeeping);
+    std::thread::sleep(ms(1));
+    meter.enter(ShDrainPhase::StreamSend);
+    std::thread::sleep(ms(1));
+    meter.enter(ShDrainPhase::InstallPlacement);
+    std::thread::sleep(ms(2));
+    let resume = meter.pin(ShDrainPhase::MoverDepthTiles);
+    meter.enter(ShDrainPhase::Promotion);
+    std::thread::sleep(ms(1));
+    meter.unpin(resume);
+    meter.close();
+    let total = outside.elapsed();
+    let fixed = meter.fixed.last_fixed();
+    assert_eq!(
+        meter.counters().phase_ns,
+        [0; ShDrainPhase::COUNT],
+        "untimed"
+    );
+    assert!(
+        fixed >= ms(4),
+        "targets, send and the pinned flush: {fixed:?}"
+    );
+    assert!(
+        fixed + ms(6) <= total,
+        "promotion, eviction and placement are left out: {fixed:?} of {total:?}"
+    );
+}

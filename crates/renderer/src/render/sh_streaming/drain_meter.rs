@@ -5,6 +5,7 @@
 use std::time::Instant;
 
 use super::placement_split::PlacementSplit;
+use super::waiting_budget::{FixedWorkClock, ShBudgetInForce};
 
 /// Where an SH drain's frame-thread CPU goes. The phases are exclusive: the
 /// meter charges every moment of an open drain to exactly one of them.
@@ -109,6 +110,18 @@ impl ShDrainPhase {
             Self::Other => "other",
         }
     }
+
+    /// One of the steps the drain's time budget bounds: promotion, eviction
+    /// and placement. The rest of the drain is SH's fixed work.
+    pub const fn is_budgeted(self) -> bool {
+        matches!(
+            self,
+            Self::Promotion
+                | Self::EvictionBookkeeping
+                | Self::EvictionPacking
+                | Self::InstallPlacement
+        )
+    }
 }
 
 /// Cumulative SH drain facts of one streamed level: what its drains evicted,
@@ -155,6 +168,10 @@ pub struct ShDrainCounters {
     /// built during it.
     pub stream_busy_ns: u64,
     pub phase_ns: [u64; ShDrainPhase::COUNT],
+    /// What the latest drain ran under (the waiting budget); `None` before
+    /// the first drain and when the latest drain ran unlimited (Settling,
+    /// capture's synchronous path). A gauge: a difference keeps the later.
+    pub budget: Option<ShBudgetInForce>,
 }
 
 impl ShDrainCounters {
@@ -184,6 +201,7 @@ impl ShDrainCounters {
             phase_ns: std::array::from_fn(|phase| {
                 self.phase_ns[phase].saturating_sub(before.phase_ns[phase])
             }),
+            budget: self.budget,
         }
     }
 
@@ -193,9 +211,11 @@ impl ShDrainCounters {
 }
 
 /// The drain's phase clock and fact counters. Counts accumulate in every
-/// drain. Time accumulates only between `open(true)` and `close`: closed or
-/// untimed, `enter` reads no clock of its own (with `dev-tools`, the
-/// placement split reads one as `install_placement` starts and stops).
+/// drain. Phase time accumulates only between `open(true)` and `close`.
+/// Untimed, the meter reads the clock only for SH's fixed work: as a drain
+/// opens and closes, and as a budgeted step starts or stops running (with
+/// `dev-tools`, the placement split reads one as `install_placement` starts
+/// and stops).
 #[derive(Debug)]
 pub(in crate::render) struct ShDrainMeter {
     /// When the running phase's segment began; `None` while closed or untimed.
@@ -209,6 +229,9 @@ pub(in crate::render) struct ShDrainMeter {
     /// meter starts and stops its clock as that phase starts and stops
     /// running. Empty without `dev-tools`.
     pub(super) placement: PlacementSplit,
+    /// SH's fixed work per drain, timed whether or not CPU timing is on: the
+    /// waiting budget reads it (`waiting_budget.rs`).
+    pub(super) fixed: FixedWorkClock,
 }
 
 impl Default for ShDrainMeter {
@@ -219,6 +242,7 @@ impl Default for ShDrainMeter {
             pins: 0,
             counters: ShDrainCounters::default(),
             placement: PlacementSplit::default(),
+            fixed: FixedWorkClock::default(),
         }
     }
 }
@@ -227,15 +251,18 @@ impl ShDrainMeter {
     /// Begin one drain's split; `timed` is the CPU timing gate.
     pub(in crate::render) fn open(&mut self, timed: bool) {
         let previous = self.current;
-        self.since = timed.then(Instant::now);
+        let now = Instant::now();
+        self.since = timed.then_some(now);
         self.current = ShDrainPhase::Other;
         self.pins = 0;
+        self.fixed.open(now);
         self.switch_placement(previous, self.since);
     }
 
     /// Charge the running segment and stop the clock.
     pub(in crate::render) fn close(&mut self) {
         let now = self.charge();
+        self.fixed.close(now.unwrap_or_else(Instant::now));
         self.since = None;
         self.pins = 0;
         #[cfg(feature = "dev-tools")]
@@ -254,6 +281,9 @@ impl ShDrainMeter {
         if self.pins == 0 {
             self.current = phase;
         }
+        self.fixed.switch(self.current.is_budgeted(), || {
+            now.unwrap_or_else(Instant::now)
+        });
         self.switch_placement(previous, now);
         previous
     }
@@ -341,6 +371,11 @@ impl ShDrainMeter {
     pub(in crate::render) fn count_install(&mut self, payload_bytes: u64) {
         self.counters.installed_clusters += 1;
         self.counters.installed_bytes = self.counters.installed_bytes.saturating_add(payload_bytes);
+    }
+
+    /// What this drain runs under, for the playback row.
+    pub(in crate::render) fn set_budget(&mut self, budget: Option<ShBudgetInForce>) {
+        self.counters.budget = budget;
     }
 
     #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]

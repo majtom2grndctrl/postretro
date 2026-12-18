@@ -3,6 +3,7 @@ a playback record alone."""
 
 from .common import ReduceError, is_int, is_number, nearest_rank
 from .record import validate_record
+from .stages_budget import waiting_budget
 from .stages_sh import (phase_summary, sh_facts, stream_summary, summed_worst_frames,
                         validate_sh)
 
@@ -227,6 +228,7 @@ def summarize_stages(record, path=None):
                                             interval_of, drain_facts),
         "sh_phases": phase_summary(route) if cpu_on else None,
         "sh_stream": stream_summary(route, kept_frames(route), cpu_on),
+        "sh_waiting_budget": waiting_budget(route, cpu_on),
     }
 
 

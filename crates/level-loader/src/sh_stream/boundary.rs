@@ -71,6 +71,10 @@ pub struct ShDrainBatch {
     /// The drain is a Settling drain: it draws no world frame, so the
     /// renderer lands its streamed writes with no per-drain bound.
     pub settling: bool,
+    /// A mandatory cluster has waited on the write stream past the
+    /// controller's trigger count of drains: the renderer steps its drain
+    /// budget up while this holds, and back down once it does not.
+    pub mandatory_wait_past_trigger: bool,
 }
 
 impl ShDrainBatch {

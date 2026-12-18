@@ -107,6 +107,7 @@ impl ShResidencyController {
         }
         self.drop_departed_ready(&self.targets.clone())?;
         self.release_demoted_waiters();
+        batch.mandatory_wait_past_trigger = self.mandatory_wait_past_trigger();
 
         // Eviction is what fragments first-fit. A pool that holds the whole map
         // and has never released a range has no need of it: residents stay, and

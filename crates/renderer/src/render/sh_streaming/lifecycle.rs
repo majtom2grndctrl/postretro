@@ -31,15 +31,16 @@ impl ShResidencyState {
         self.apply_targets(device, queue, &batch, references, &mut sh.mover_channel)?;
         self.meter.enter(ShDrainPhase::Other);
         self.release_retired_generations();
+        // Promotion, eviction and placement share one budget, and landing has
+        // a bound; a Settling drain and capture's synchronous path have
+        // neither. A play drain's both follow the waiting budget.
+        let in_force = self.budget_in_force(&batch);
         // What the stream thread built since the last drain lands first, in
         // request order: a Settling drain draws no world, so it lands all.
-        self.land_stream(queue, batch.settling)?;
-        // Promotion, eviction and placement share one budget; a Settling
-        // drain and capture's synchronous path have none.
-        self.budget = if batch.settling || self.limits_off {
-            DrainBudget::unlimited()
-        } else {
-            DrainBudget::play(&self.limits)
+        self.land_stream(queue, in_force.as_ref().map(|limits| limits.1))?;
+        self.budget = match &in_force {
+            None => DrainBudget::unlimited(),
+            Some((limits, _)) => DrainBudget::play(limits),
         };
         let drained = self.drain_limited(device, queue, sh, selection_weights, batch);
         #[cfg(test)]

@@ -194,11 +194,25 @@ impl<N> StreamLanding<N> {
     /// One drain's landing under `policy`; `unbounded` (a Settling drain)
     /// lifts the bound. Returns the notes of the batches that landed, in
     /// order.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn land(
         &mut self,
         queue: Option<&UploadQueue>,
         policy: LandingPolicy,
         unbounded: bool,
+    ) -> Result<Vec<N>, StreamFailed> {
+        let bound = (!unbounded).then_some(self.bound);
+        self.land_within(queue, policy, bound)
+    }
+
+    /// [`Self::land`] under this drain's own bound, `None` unbounded: a
+    /// bounded landing submits up to `bound`, which may exceed the slice
+    /// size the lane cuts to (a raised drain budget lands more slices).
+    pub(crate) fn land_within(
+        &mut self,
+        queue: Option<&UploadQueue>,
+        policy: LandingPolicy,
+        bound: Option<SliceBound>,
     ) -> Result<Vec<N>, StreamFailed> {
         self.drains += 1;
         self.pump()?;
@@ -215,10 +229,7 @@ impl<N> StreamLanding<N> {
                 }
                 self.take_and_submit(queue, due, None)
             }
-            LandingPolicy::Bounded => {
-                let bound = (!unbounded).then_some(self.bound);
-                self.take_and_submit(queue, self.pending.len(), bound)
-            }
+            LandingPolicy::Bounded => self.take_and_submit(queue, self.pending.len(), bound),
         }
     }
 

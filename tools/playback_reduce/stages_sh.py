@@ -11,15 +11,18 @@ from .common import is_int, nearest_rank
 # thread's busy time and the staging it created over the frame's interval,
 # and the controller's view after the drain (carried departures, clusters in
 # the stream wait and the longest waits in drains, bytes in hand, and the
-# largest cluster installed with the drains it took to land).
+# largest cluster installed with the drains it took to land); and the
+# waiting budget the drain ran under (its time budget and landing bound).
 SH_FACTS = ("evicted_clusters", "released_words", "released_rows", "staged_bytes",
             "copy_commands", "placed_clusters", "placed_bytes", "installed_clusters",
             "installed_bytes", "slices_landed", "stream_batches", "stream_build_ns",
             "stream_busy_ns", "stream_staging_created", "carried_clusters",
             "waiting_clusters", "longest_wait_drains", "longest_mandatory_wait_drains",
-            "in_hand_bytes", "largest_landed_bytes", "largest_landed_drains")
-# Flags, `drain.sh_<name>`: a request was out after the drain.
-SH_FLAGS = ("batch_out",)
+            "in_hand_bytes", "largest_landed_bytes", "largest_landed_drains", "budget_ns",
+            "landing_bound_bytes")
+# Flags, `drain.sh_<name>`: a request was out after the drain; the budget was
+# raised above its base.
+SH_FLAGS = ("batch_out", "budget_raised")
 MIB = 1 << 20
 # SH's share of a frame's CPU on the frame thread (the owner's split with the
 # lightmap drain, `streaming-frame-bounds--sh-pool`).
@@ -392,6 +395,10 @@ def sh_facts_text(sh, size_text):
         parts.append(f"in hand {size_text(sh['in_hand_bytes'])}")
     if sh["batch_out"]:
         parts.append("batch out")
+    if sh["budget_raised"]:
+        parts.append(f"budget raised to {sh['budget_ns'] / 1e6:.1f} ms, landing "
+                     + ("?" if sh["landing_bound_bytes"] is None
+                        else size_text(sh["landing_bound_bytes"])))
     return "sh " + ", ".join(parts) if parts else None
 
 

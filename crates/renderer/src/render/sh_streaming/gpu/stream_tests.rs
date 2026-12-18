@@ -774,6 +774,101 @@ fn each_drain_lands_whole_records_under_the_bound_at_n_and_4n() {
     }
 }
 
+// AC 66 over real slices: while the controller names a mandatory wait past
+// the trigger, each drain lands up to the landing bound the waiting budget
+// raised in proportion to its time budget, more than the base bound, and
+// never past the landing cap; once the wait clears, the bound steps back.
+#[test]
+fn a_raised_budget_lands_more_a_drain_up_to_the_landing_cap() {
+    use crate::render::sh_streaming::drain_limits::{
+        DrainCeilings, DrainLimits, SH_DRAIN_TIME_BUDGET,
+    };
+    use crate::render::sh_streaming::waiting_budget::{WaitingBudget, WaitingBudgetConfig};
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH raised landing bound") else {
+        return;
+    };
+    let base = SliceBound {
+        bytes: 2048,
+        copies: 6,
+    };
+    let cap = SliceBound {
+        bytes: 3 * 2048,
+        copies: 18,
+    };
+    let mut rig = Rig::new(
+        &device,
+        raw.clone(),
+        eight_clusters(),
+        LandingPolicy::Bounded,
+        base,
+    );
+    // Both caps at three times base.
+    rig.f.state.waiting_budget = WaitingBudget::with_config(WaitingBudgetConfig {
+        cap: Duration::from_micros(1_800),
+        landing_cap: cap,
+        ..WaitingBudgetConfig::PLAY
+    });
+    // Placed unlimited, every batch built before the bounded drains begin.
+    let all: Vec<u32> = (0..8).collect();
+    assert_eq!(rig.drain(&all).unwrap().placed, all);
+    rig.wait_idle();
+    rig.f.state.limits = DrainLimits {
+        ceilings: DrainCeilings::UNLIMITED,
+        time: Some(SH_DRAIN_TIME_BUDGET),
+        clock: Default::default(),
+    };
+    let waiting = |waiting| ShDrainBatch {
+        mandatory_wait_past_trigger: waiting,
+        ..ShDrainBatch::default()
+    };
+    // 1.0, 1.4 and 1.8 ms, then the cap.
+    let expected = [3413u64, 4778, 6144];
+    let mut raised_past_base = false;
+    let mut drains = 0;
+    while rig.f.state.stream_out() > 0 {
+        assert!(drains < 512, "the batches land");
+        let before = rig.log().len();
+        rig.drain_batch(waiting(true), &[]).unwrap();
+        let bound = rig.f.state.meter.counters().budget.expect("a play drain");
+        assert_eq!(
+            bound.landing_bytes,
+            expected[drains.min(2)],
+            "drain {drains}"
+        );
+        let copies = u32::try_from(u64::from(base.copies) * bound.time_ns / 600_000)
+            .unwrap()
+            .min(cap.copies);
+        let log = rig.log();
+        let slices = &log[before..];
+        let bytes: u64 = slices.iter().map(|slice| slice.bytes).sum();
+        let landed_copies: u32 = slices.iter().map(|slice| slice.copies).sum();
+        assert!(
+            slices.len() <= 1 || (bytes <= bound.landing_bytes && landed_copies <= copies),
+            "drain {drains} lands {bytes} B, {landed_copies} copies in {} slices",
+            slices.len()
+        );
+        assert!(
+            bytes <= cap.bytes || slices.len() == 1,
+            "the landing cap holds"
+        );
+        raised_past_base |= bytes > base.bytes || landed_copies > base.copies;
+        drains += 1;
+    }
+    assert!(
+        raised_past_base,
+        "a raised drain landed more than the base bound"
+    );
+    for _ in 0..3 {
+        rig.drain_batch(waiting(true), &[]).unwrap();
+    }
+    // The wait clears: back a step a drain from the cap.
+    for expected in [4778u64, 3413, 2048, 2048] {
+        rig.drain_batch(waiting(false), &[]).unwrap();
+        let bound = rig.f.state.meter.counters().budget.unwrap();
+        assert_eq!(bound.landing_bytes, expected);
+    }
+}
+
 // Regression: each row-pair clear was a record of its own, so adjacent
 // clears an eviction cohort freed no longer merged into one write. With the
 // span fill, adjacent clears are one list entry of one fill; on the copy

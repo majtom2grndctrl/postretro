@@ -107,6 +107,57 @@ fn a_waiting_cluster_rides_each_hand_off_first_and_uncharged() {
     assert_eq!(c.state(0), Some(ClusterResidencyState::InstalledUncomposed));
 }
 
+// AC 66 at the controller seam: the hand-off names a mandatory wait past the
+// trigger from the drain after the wait passes it, counted as the stream
+// facts count it, and stops naming it once the cluster is placed. A waiter
+// that is not mandatory, or one that stops being mandatory, never names it.
+#[test]
+fn the_hand_off_names_a_mandatory_wait_past_the_trigger_until_it_ends() {
+    use super::waits::SH_WAIT_BUDGET_TRIGGER_DRAINS as TRIGGER;
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    let mut flags = Vec::new();
+    for _ in 0..=TRIGGER + 1 {
+        let (batch, _) = hand_off(&mut c);
+        flags.push(batch.mandatory_wait_past_trigger);
+        reply(&mut c, batch, &[0]);
+    }
+    let waited = c.stream_facts().longest_mandatory_wait_drains;
+    assert_eq!(waited, TRIGGER + 2);
+    let mut expected = vec![false; TRIGGER as usize + 1];
+    expected.push(true);
+    assert_eq!(
+        flags, expected,
+        "named once the wait has passed the trigger"
+    );
+    let (batch, _) = hand_off(&mut c);
+    assert!(batch.mandatory_wait_past_trigger);
+    reply(&mut c, batch, &[]);
+    let (batch, _) = hand_off(&mut c);
+    assert!(!batch.mandatory_wait_past_trigger, "placed: the wait ended");
+    reply(&mut c, batch, &[]);
+
+    // Out of view, the waiter is optional (hysteresis): never named.
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    for _ in 0..=TRIGGER {
+        let (batch, _) = hand_off(&mut c);
+        reply(&mut c, batch, &[0]);
+    }
+    view(&mut c, &[], 0.5);
+    for _ in 0..3 {
+        let (batch, _) = hand_off(&mut c);
+        assert!(
+            !batch.mandatory_wait_past_trigger,
+            "optional waits name nothing"
+        );
+        reply(&mut c, batch, &[0]);
+    }
+    assert!(c.stream_facts().longest_wait_drains > TRIGGER);
+}
+
 // AC 34 (P48): a mandatory waiter that stops being mandatory leaves the
 // wait: it is offered and charged as optional work, as today's deferral is.
 #[test]

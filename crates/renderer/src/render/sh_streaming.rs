@@ -105,6 +105,9 @@ mod storage_refs_tests;
 mod stored_nodes;
 #[cfg(test)]
 mod tests;
+mod waiting_budget;
+#[cfg(test)]
+mod waiting_budget_tests;
 mod word_changes;
 #[cfg(test)]
 mod word_changes_tests;
@@ -143,6 +146,7 @@ use row_refs::{RowRefTable, RowSet};
 use sample_region_index::SampleRegionIndex;
 use storage_refs::StorageRefs;
 use stored_nodes::{StoredNode, StoredNodeLayout, rewrite_slot};
+pub use waiting_budget::ShBudgetInForce;
 use word_changes::DrainWordChanges;
 
 const PROBE_PATCH_BLOCK: u32 = 0;
@@ -403,6 +407,13 @@ pub(super) struct ShResidencyState {
     limits: drain_limits::DrainLimits,
     /// Capture's synchronous path drains with no limit, as Settling does.
     limits_off: bool,
+    /// The waiting budget's level, carried from one play drain to the next
+    /// (`waiting_budget.rs`).
+    waiting_budget: waiting_budget::WaitingBudget,
+    /// The lightmap drain's frame-thread time this frame, set before each
+    /// drain: what it leaves of the two drains' shared ceiling bounds a
+    /// raised budget.
+    lightmap_spend: std::time::Duration,
     /// The running drain's budget; unlimited outside a drain.
     budget: drain_limits::DrainBudget,
     /// The last drain's limited work (tests).
@@ -531,7 +542,9 @@ impl Renderer {
         batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let timed = self.cpu_frame.gate().is_enabled();
-        let outcome = self.drain_streamed_sh(batch, timed)?;
+        // Taken on every entry, so a frame with no lightmap drain reads none.
+        let lightmap_spend = std::mem::take(&mut self.lightmap_drain_spend);
+        let outcome = self.drain_streamed_sh(batch, timed, lightmap_spend)?;
         // The mover flush is frame work, apart from the streaming phases.
         if let Some(meter) = self.sh_drain_meter() {
             meter.pin(ShDrainPhase::MoverDepthTiles);
@@ -553,6 +566,7 @@ impl Renderer {
         &mut self,
         batch: ShDrainBatch,
         timed: bool,
+        lightmap_spend: std::time::Duration,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let Self {
             device,
@@ -589,6 +603,7 @@ impl Renderer {
         };
         state.attach_stream(stream_thread);
         state.meter.open(timed);
+        state.set_lightmap_spend(lightmap_spend);
         state.drain(device, queue, level.0, level.1, batch)
     }
 

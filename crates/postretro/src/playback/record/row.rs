@@ -214,6 +214,14 @@ pub(crate) struct RowDrain {
     /// Both 0 when it installed none.
     pub(crate) sh_largest_landed_bytes: Option<u64>,
     pub(crate) sh_largest_landed_drains: Option<u64>,
+    /// The waiting budget the SH drain ran under: its time budget for
+    /// promotion, eviction and placement, whether that was raised above the
+    /// base, and its landing bound in staged bytes. `null` for a drain that
+    /// ran unlimited (Settling, capture) and when the level's SH does not
+    /// stream.
+    pub(crate) sh_budget_ns: Option<u64>,
+    pub(crate) sh_budget_raised: Option<bool>,
+    pub(crate) sh_landing_bound_bytes: Option<u64>,
     /// The SH drain's CPU time per phase; `null` with CPU timing off, on a
     /// frame whose `render_sh_drain` did not run, and when the level's SH
     /// does not stream.
@@ -282,6 +290,8 @@ impl RowDrain {
         let mask_pool_grew = mask.growths > 0;
         let sh = after.sh_drain.zip(before.sh_drain).map(|(a, b)| a.since(b));
         let sh_counts = sh.unwrap_or_default();
+        // A gauge: the latest drain's, kept through the difference.
+        let budget = sh.and_then(|counts| counts.budget);
         Self {
             lightmap_admitted_items: admission[StreamResource::LightmapBlock].admitted,
             lightmap_admitted_bytes: admission[StreamResource::LightmapBlock].bytes,
@@ -343,6 +353,9 @@ impl RowDrain {
             sh_in_hand_bytes: None,
             sh_largest_landed_bytes: None,
             sh_largest_landed_drains: None,
+            sh_budget_ns: budget.map(|budget| budget.time_ns),
+            sh_budget_raised: budget.map(|budget| budget.raised),
+            sh_landing_bound_bytes: budget.map(|budget| budget.landing_bytes),
             sh_phases_ns: sh.map(|counts: ShDrainCounters| RowShPhases(counts.phase_ns)),
         }
     }

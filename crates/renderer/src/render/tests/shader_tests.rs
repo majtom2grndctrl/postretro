@@ -1557,7 +1557,7 @@ fn every_surface_sh_consumer_applies_its_renderer_indirect_scale_and_fog_ignores
         (
             "mesh",
             include_str!("../../shaders/skinned_mesh.wgsl"),
-            "sample_sh_indirect(in.world_position, m.n, n)",
+            "baked.a",
             "mesh_light_params.indirect_scale",
         ),
         (

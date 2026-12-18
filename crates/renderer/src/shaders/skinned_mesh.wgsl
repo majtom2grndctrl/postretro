@@ -19,9 +19,9 @@
 //
 // Lighting: SH-lit indirect + baked static direct. The fragment samples the
 // material base-color texture (group 1), multiplies it by the baked indirect
-// irradiance (`sample_sh_indirect`), and adds the baked static-direct term
-// (`sample_sh_direct`) from the direct atlas at group 4 binding 15. Both SH
-// reads use the same grid/sampler from the group-4 superset. The depth-aware
+// irradiance, and adds the baked static-direct term from the direct atlas at
+// group 4 binding 15. One probe walk (`sample_sh_indirect_and_direct`) reads
+// both through the same grid/sampler from the group-4 superset. The depth-aware
 // octahedral helper from `sh_sample.wgsl` is appended to this source at
 // pipeline creation (render/mesh_pass.rs), mirroring how forward.wgsl is
 // assembled (render/mod.rs `SHADER_SOURCE`). Group 4 is the `mesh_bind_group`
@@ -32,7 +32,7 @@
 // Entities follow the BILLBOARD precedent, not forward's static-surface variant:
 // `SH_BACKFACE_NONE` (a moving skinned entity is not a static world
 // surface) with Chebyshev probe-occlusion on. Baked static direct is computed
-// here via `sample_sh_direct`; group 2 carries the live dynamic-direct loop
+// here via `sample_sh_indirect_and_direct`; group 2 carries the live dynamic-direct loop
 // (`accumulate_dynamic_direct`) plus the shadow-receipt bindings (b5–b8): the
 // per-fragment runtime records are evaluated with spot/point shadow attenuation
 // and summed into the SH composition: dynamic-tier records first, then the raw
@@ -435,14 +435,14 @@ fn sample_sh_indirect(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_norma
     );
 }
 
-// Baked static direct SH read, the sibling of `sample_sh_indirect` against the
-// direct atlas. Same normal-offset bias and grid derivation (so the direct term
-// lines up with the indirect one), then defers to the shared-weights direct
-// corner blend. Backface rejection stays OFF (entities are not static surfaces)
-// and Chebyshev stays ON, reading the shared `sh_depth_moments`.
-fn sample_sh_direct(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal: vec3<f32>) -> vec3<f32> {
+// Baked indirect (`.a`) and static direct (`.b`) in one probe walk: the
+// normal-offset bias and grid derivation of `sample_sh_indirect`, then the
+// shared-weights corner blend over both atlases. Backface rejection stays OFF
+// (entities are not static surfaces) and Chebyshev stays ON, reading the shared
+// `sh_depth_moments`.
+fn sample_sh_indirect_and_direct(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal: vec3<f32>) -> ShDirPair {
     if sh_grid.has_sh_volume == 0u {
-        return vec3<f32>(0.0);
+        return ShDirPair(vec3<f32>(0.0), vec3<f32>(0.0));
     }
 
     const SH_NORMAL_OFFSET_M: f32 = 0.1;
@@ -455,7 +455,7 @@ fn sample_sh_direct(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal:
     let gi = vec3<u32>(floor(gf));
     let gfrac = fract(gf);
 
-    return sample_sh_direct_corners_depth_aware(
+    return sample_sh_indirect_direct_corners(
         sh_direct_atlas,
         gi,
         gfrac,
@@ -733,16 +733,17 @@ fn skinned_shade(in: VertexOutput) -> SkinnedShaded {
         dpdx(in.world_position),
         dpdy(in.world_position),
     );
-    let indirect = sample_sh_indirect(in.world_position, m.n, n)
-        * mesh_light_params.indirect_scale;
-    // Baked static direct SH term, sampled with the same normal/grid as the
-    // indirect read (corners-depth-aware, backface rejection off). The direct
-    // term is gated off (0) when the baked DIRECT section is absent
-    // (`has_direct == 0`) — the absent-section fallback to indirect-only.
-    var direct = vec3<f32>(0.0);
+    // Baked indirect and static direct share one probe walk: same point, same
+    // normal, same weights. Without a baked DIRECT section (`has_direct == 0`)
+    // only the indirect atlas is read and the direct term is 0.
+    var baked: ShDirPair;
     if dynamic_direct.has_direct != 0u {
-        direct = dynamic_direct.scale * sample_sh_direct(in.world_position, m.n, n);
+        baked = sample_sh_indirect_and_direct(in.world_position, m.n, n);
+    } else {
+        baked = ShDirPair(sample_sh_indirect(in.world_position, m.n, n), vec3<f32>(0.0));
     }
+    let indirect = baked.a * mesh_light_params.indirect_scale;
+    let direct = dynamic_direct.scale * baked.b;
     // SH indirect and baked-direct isolation happens in their respective atlas
     // compose passes. The mesh only gates its in-shader ambient and runtime-direct
     // terms with the per-frame snapshot it receives at group 2.

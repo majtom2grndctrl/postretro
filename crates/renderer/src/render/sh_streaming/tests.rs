@@ -516,6 +516,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         last_drain_work: Default::default(),
         open_eviction: None,
         open_placement: None,
+        open_undos: Default::default(),
         promotion_cursor: None,
         place_undo: Vec::new(),
         #[cfg(test)]

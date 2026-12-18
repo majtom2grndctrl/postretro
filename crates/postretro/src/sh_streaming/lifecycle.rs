@@ -204,6 +204,7 @@ impl ShResidencyController {
         state.state = ClusterResidencyState::Ready;
         // Held back by the in-hand cap only once an offer leaves it out.
         state.cap_held = false;
+        state.placing = false;
         Ok(ShDrainAdmission::Ready)
     }
 
@@ -361,8 +362,9 @@ impl ShResidencyController {
             // Parked behind a retirement: charged as today's deferral is.
             state.waiting = false;
             state.waiting_mandatory = false;
+            state.placing = false;
         }
-        self.apply_waiting(outcome.waiting);
+        self.apply_waiting(outcome.waiting, outcome.open_placement);
         self.refresh_stream_facts(carried);
         Ok(())
     }

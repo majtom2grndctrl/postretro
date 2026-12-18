@@ -18,7 +18,7 @@ SH_FACTS = ("evicted_clusters", "released_words", "released_rows", "staged_bytes
             "installed_bytes", "slices_landed", "stream_batches", "stream_build_ns",
             "stream_busy_ns", "stream_staging_created", "carried_clusters",
             "waiting_clusters", "longest_wait_drains", "longest_mandatory_wait_drains",
-            "in_hand_bytes", "largest_landed_bytes", "largest_landed_drains", "budget_ns",
+            "longest_wait_while_mandatory_drains", "in_hand_bytes", "largest_landed_bytes", "largest_landed_drains", "budget_ns",
             "landing_bound_bytes")
 # Flags, `drain.sh_<name>`: a request was out after the drain; the budget was
 # raised above its base.

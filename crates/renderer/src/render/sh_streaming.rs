@@ -99,6 +99,8 @@ pub(in crate::render) use setup::gate_direct_compose;
 #[cfg(test)]
 pub(in crate::render) use setup::{residency_plan_summary, whole_map_bound_for_test};
 mod sparse_install;
+#[cfg(feature = "dev-tools")]
+mod split_log;
 mod storage_refs;
 #[cfg(test)]
 mod storage_refs_tests;
@@ -424,6 +426,10 @@ pub(super) struct ShResidencyState {
     open_eviction: Option<eviction::OpenEviction>,
     /// The one placement open across drains (`placement.rs`).
     open_placement: Option<placement::OpenPlacement>,
+    /// Undone placements' journals still unwinding, oldest first: each undo
+    /// runs under the drain's placement limit and resumes next drain, and
+    /// no placement takes a record while one is open (`install_journal.rs`).
+    open_undos: std::collections::VecDeque<install_journal::InstallJournal>,
     /// The promotion a limit stopped part-way (`rows.rs`).
     promotion_cursor: Option<rows::PromotionCursor>,
     /// `place`'s undo list, kept so a placement check allocates nothing.

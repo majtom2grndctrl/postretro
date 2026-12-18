@@ -30,7 +30,17 @@ impl ShResidencyState {
         let references = sh.depth_tiles.references();
         self.apply_targets(device, queue, &batch, references, &mut sh.mover_channel)?;
         self.meter.enter(ShDrainPhase::Other);
-        self.release_retired_generations();
+        // A growth's retired generation, dropped once its work is done: the
+        // growth's work.
+        if self
+            .gpu
+            .as_ref()
+            .is_some_and(|gpu| gpu.retiring_capacity_bytes() > 0)
+        {
+            self.meter.enter(ShDrainPhase::PoolGrowth);
+            self.release_retired_generations();
+            self.meter.enter(ShDrainPhase::Other);
+        }
         // Promotion, eviction and placement share one budget, and landing has
         // a bound; a Settling drain and capture's synchronous path have
         // neither. A play drain's both follow the waiting budget.
@@ -53,20 +63,32 @@ impl ShResidencyState {
         // After eviction, growth and every install: a growth's retiring
         // generation is still held here, so the footprint peak keeps it.
         self.observe_pool_high_water();
-        #[cfg(feature = "dev-tools")]
-        self.probe_readback
-            .reconcile(self.grid_dimensions, &self.sampled_words);
         outcome.pool_holds_whole_map = self.pool_holds_whole_map();
         // Every install whose batch landed this drain, placed in it or
         // earlier: its permit and ready charge go back now.
         outcome.installed = self.take_landed_installs();
         // A cluster the limit stopped part-way leaves in a later drain.
         outcome.evicting = self.open_eviction_cluster().into_iter().collect();
+        // The one placement open across drains, unless it holds room as
+        // mandatory work: its cluster rides every hand-off while it stays a
+        // target, whatever its class.
+        outcome.open_placement = self
+            .open_placement
+            .as_ref()
+            .filter(|open| !open.holds_mandatory_room())
+            .map(|open| open.cluster_id);
         self.meter.count_drain_end(self.stream_has_out());
+        #[cfg(feature = "dev-tools")]
+        {
+            self.meter.enter(ShDrainPhase::Diagnostics);
+            self.probe_readback
+                .reconcile(self.grid_dimensions, &self.sampled_words);
+        }
         self.eviction_split.finish_drain();
         self.meter
             .placement
             .finish_drain(self.open_placement.is_some());
+        self.meter.enter(ShDrainPhase::Other);
         Ok(outcome)
     }
 
@@ -194,6 +216,9 @@ impl ShResidencyState {
         departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
+        // An undo a limit stopped goes on first: until it is done nothing
+        // places.
+        self.continue_undos(gpu.as_deref_mut())?;
         self.release_unheld_placement(gpu.as_deref_mut(), &ready, &admission)?;
         if let Some(open) = self.open_placement_cluster()
             && let Some(at) = ready
@@ -294,10 +319,14 @@ impl ShResidencyState {
         result
     }
 
-    /// The open placement ends here, undone whole, when its cluster rides
-    /// no hand-off this drain (it left the targets or the controller dropped
+    /// The open placement ends here, undone, when its cluster rides no
+    /// hand-off this drain (it left the targets or the controller dropped
     /// it), or when it was making room as mandatory work and is mandatory no
-    /// more: the room it made returns to the pool.
+    /// more: the room it made returns to the pool, and its journal, at the
+    /// fit, holds nothing to undo. (The controller keeps any other open
+    /// placement's cluster riding while it stays a target, whatever its
+    /// class, so it is never undone and begun again for being left out of an
+    /// offer: `ShDrainOutcome::open_placement`.)
     fn release_unheld_placement(
         &mut self,
         gpu: Option<&mut InstallGpu<'_>>,
@@ -311,13 +340,10 @@ impl ShResidencyState {
         let rides = ready
             .iter()
             .any(|prepared| prepared.chunk.cluster_id == cluster_id);
-        let demoted = open.walked_mandatory
-            && open.phase == super::placement::PlacePhase::Fit
-            && !admission.is_mandatory(cluster_id);
-        if (!rides || demoted)
-            && let Some(open) = self.open_placement.take()
-        {
-            self.abandon_placement(open, gpu)?;
+        let demoted = open.holds_mandatory_room() && !admission.is_mandatory(cluster_id);
+        if !rides || demoted {
+            let open = self.open_placement.take().expect("checked open");
+            return self.abandon_placement(open, gpu);
         }
         Ok(())
     }
@@ -352,6 +378,7 @@ impl ShResidencyState {
             self.reset_stream();
             self.open_eviction = None;
             self.open_placement = None;
+            self.open_undos.clear();
             self.promotion_cursor = None;
             self.clear_session(device, queue, references)?;
             if self.gpu.is_some() {
@@ -490,6 +517,7 @@ impl ShResidencyState {
         self.probe_readback.invalidate();
         self.open_eviction = None;
         self.open_placement = None;
+        self.open_undos.clear();
         self.promotion_cursor = None;
         self.targets.clear();
         self.node_slots.clear();

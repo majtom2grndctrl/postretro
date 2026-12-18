@@ -511,6 +511,7 @@ fn an_abandoned_placement_undoes_what_the_reference_undoes() {
         state.targets.remove(&0);
         drain_state(state, &twins.map, &twins.references, &[], &[]).unwrap();
         assert!(state.open_placement.is_none());
+        finish_undos(state, &twins.map, &twins.references);
         assert_eq!(PlacementSnapshot::of(state), before);
         state.targets.insert(0);
     }
@@ -528,6 +529,7 @@ fn an_abandoned_placement_undoes_what_the_reference_undoes() {
         state.targets.remove(&0);
         drain_state(state, &twins.map, &twins.references, &[], &[]).unwrap();
         assert!(state.open_placement.is_none());
+        finish_undos(state, &twins.map, &twins.references);
         assert!(state.storage_refs.is_empty());
     }
     for (state, epoch) in twins.states.iter().zip(epochs) {
@@ -653,6 +655,7 @@ fn an_abandoned_placement_frees_what_a_departed_resident_shared_with_it() {
         let released = state.meter.counters().released_words;
         state.targets.remove(&0);
         drain_state(state, &twins.map, &twins.references, &[], &[]).unwrap();
+        finish_undos(state, &twins.map, &twins.references);
         assert_eq!(
             state.meter.counters().released_words - released,
             shared_probes.len() as u64,
@@ -794,4 +797,19 @@ fn placement_cost_per_run_against_the_reference() {
             ns / 1e6 / (bytes as f64 / 1_048_576.0),
         );
     }
+}
+
+/// Drain with nothing ready until no undo the limits stopped stays open.
+fn finish_undos(
+    state: &mut ShResidencyState,
+    map: &SyntheticMap,
+    references: &ProbeDepthTileReferences,
+) {
+    for _ in 0..10_000 {
+        if state.open_undos.is_empty() {
+            return;
+        }
+        drain_state(state, map, references, &[], &[]).unwrap();
+    }
+    panic!("the undo finishes");
 }

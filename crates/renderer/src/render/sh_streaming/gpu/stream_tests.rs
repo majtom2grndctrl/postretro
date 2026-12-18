@@ -802,8 +802,9 @@ fn a_raised_budget_lands_more_a_drain_up_to_the_landing_cap() {
         LandingPolicy::Bounded,
         base,
     );
-    // Both caps at three times base.
+    // Both caps at three times base, a 0.4 ms step to reach them in three.
     rig.f.state.waiting_budget = WaitingBudget::with_config(WaitingBudgetConfig {
+        step: Duration::from_micros(400),
         cap: Duration::from_micros(1_800),
         landing_cap: cap,
         ..WaitingBudgetConfig::PLAY

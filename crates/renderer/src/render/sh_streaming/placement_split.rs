@@ -1,10 +1,11 @@
 //! Placement's frame-thread CPU split into its loops, totalled over a drain
-//! and logged once when the drain placed for long: a measurement aid. The
-//! drain meter runs the clock: it is live only while `install_placement` is
-//! the meter's running phase, so the steps sum to that phase's time however
-//! a placement interleaves with victims, growth and sends, and wherever a
-//! limit stops it. In a build without `dev-tools` the split is empty and
-//! reads no clock.
+//! and logged once when the drain placed for long or undid a placement: a
+//! measurement aid. The line is written off the frame thread
+//! (`split_log.rs`). The drain meter runs the clock: it is live only while
+//! `install_placement` is the meter's running phase, so the steps sum to
+//! that phase's time however a placement interleaves with victims, growth
+//! and sends, and wherever a limit stops it. In a build without `dev-tools`
+//! the split is empty and reads no clock.
 //! See: context/lib/rendering_pipeline.md §12 (CPU Stage Timing)
 
 #[cfg(feature = "dev-tools")]
@@ -48,7 +49,9 @@ pub(super) enum PlacementStep {
     /// The staged placement committed: its compose words captured and the
     /// cluster installed. Its mover cells are payload packing.
     Commit,
-    /// A placement undone: abandoned, or rolled back to the fit at its end.
+    /// A placement undone: abandoned, or rolled back to the fit at its end;
+    /// either resumes across drains under the placement limit. Charged
+    /// wherever the undo runs, `install_placement` running for it.
     Undo,
     /// The rest: each ready cluster's admission checks, the outcome's
     /// bookkeeping and pool high-water after each, and the pass's tail.
@@ -138,6 +141,14 @@ pub(super) struct PlacementSplit {
     /// Nodes referenced.
     #[cfg(feature = "dev-tools")]
     nodes: u64,
+    /// Open placements undone: their cluster left the targets or the
+    /// hand-off, or a check refused them.
+    #[cfg(feature = "dev-tools")]
+    abandons: u64,
+    /// Undo records taken (`roll_back_within`): a node, a run of probe
+    /// words or a sparse row each, an abandoned placement's or a restart's.
+    #[cfg(feature = "dev-tools")]
+    undo_records: u64,
 }
 
 impl PlacementSplit {
@@ -233,6 +244,24 @@ impl PlacementSplit {
         }
     }
 
+    /// An open placement was undone.
+    pub(super) fn count_abandon(&mut self) {
+        #[cfg(feature = "dev-tools")]
+        {
+            self.abandons += 1;
+        }
+    }
+
+    /// `records` undo records taken.
+    pub(super) fn count_undo_records(&mut self, records: u64) {
+        #[cfg(feature = "dev-tools")]
+        {
+            self.undo_records += records;
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        let _ = records;
+    }
+
     /// Placement time so far this drain, every step summed.
     #[cfg(all(test, feature = "dev-tools"))]
     pub(super) fn total_ns(&self) -> u64 {
@@ -248,6 +277,12 @@ impl PlacementSplit {
             .collect()
     }
 
+    /// Placements undone and undo records taken so far this drain.
+    #[cfg(all(test, feature = "dev-tools"))]
+    pub(super) fn undo_totals(&self) -> (u64, u64) {
+        (self.abandons, self.undo_records)
+    }
+
     /// Patches and patch runs so far this drain.
     #[cfg(all(test, feature = "dev-tools"))]
     pub(super) fn patch_totals(&self) -> (u64, u64) {
@@ -255,13 +290,16 @@ impl PlacementSplit {
     }
 
     /// A drain ended, `open` when a placement stays open: log its split if
-    /// it placed for long, then start over. The step and the clock carry
+    /// it placed for long or undid a placement, then start over. The step and the clock carry
     /// over.
     pub(super) fn finish_drain(&mut self, open: bool) {
         #[cfg(feature = "dev-tools")]
         {
-            if self.ns.iter().sum::<u64>() > LOG_NS {
-                log::info!("[SH placement split] {}", self.line(open));
+            if self.ns.iter().sum::<u64>() > LOG_NS || self.abandons > 0 {
+                super::split_log::info(
+                    module_path!(),
+                    format!("[SH placement split] {}", self.line(open)),
+                );
             }
             *self = Self {
                 at: self.at,
@@ -287,7 +325,7 @@ impl PlacementSplit {
         let mut line = format!(
             "placed={} open={} payload_bytes={} patch_records={} patch_runs={} \
              patches_per_run={:.1} affinity_rows={} sparse_rows={} entries={} nodes={} \
-             place_ms={:.3}",
+             abandons={} undo_records={} place_ms={:.3}",
             self.placed,
             u8::from(open),
             self.payload_bytes,
@@ -298,6 +336,8 @@ impl PlacementSplit {
             self.sparse_rows,
             self.entries,
             self.nodes,
+            self.abandons,
+            self.undo_records,
             ms(self.ns.iter().sum()),
         );
         for step in PlacementStep::ALL {
@@ -335,11 +375,14 @@ mod tests {
         split.count_placed(1_000);
         split.count_sparse_row(7);
         split.count_node();
+        split.count_abandon();
+        split.count_undo_records(5);
         let line = split.line(true);
         assert!(
             line.starts_with(
                 "placed=1 open=1 payload_bytes=1000 patch_records=6 patch_runs=3 \
-             patches_per_run=2.0 affinity_rows=0 sparse_rows=1 entries=7 nodes=1"
+             patches_per_run=2.0 affinity_rows=0 sparse_rows=1 entries=7 nodes=1 \
+             abandons=1 undo_records=5 place_ms="
             ),
             "{line}"
         );

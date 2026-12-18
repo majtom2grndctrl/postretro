@@ -16,17 +16,27 @@ pub(crate) const SH_WAIT_CEILING_DRAINS: u64 = 24;
 /// How many drains a mandatory cluster may wait on the stream before the
 /// renderer's drain budget starts to step up (the waiting budget,
 /// `ShDrainBatch::mandatory_wait_past_trigger`): from the drain after its
-/// wait passes this count, until no mandatory wait does. A quarter of the
-/// wait ceiling, so a raise of a few steps can clear the wait inside it.
-/// Provisional: the burst and far-point replays that follow Task 8a set it
-/// (`streaming-frame-bounds--sh-pool` AC 67).
-pub(crate) const SH_WAIT_BUDGET_TRIGGER_DRAINS: u64 = 6;
+/// wait passes this count, until no mandatory wait does. Two drains: a
+/// cluster that places within its first two drains at base never raises the
+/// budget, and one that will not reaches the cap three drains later, well
+/// inside the wait ceiling. Task 8a's Mac replay at six drains spent a
+/// quarter of the ceiling at base before the first step. The count is the
+/// whole stream wait, so a cluster that waited long as optional raises the
+/// budget the drain it turns mandatory. Provisional
+/// (`streaming-frame-bounds--sh-pool` Task 8a, AC 67): the 1660's replay may
+/// move it.
+pub(crate) const SH_WAIT_BUDGET_TRIGGER_DRAINS: u64 = 2;
 
 impl ShResidencyController {
     /// The renderer's waiting clusters return to the ready set, keeping
     /// their permit and ready charge, flagged to wait: offered to no
     /// admission, they ride each hand-off until placed, dropped or refused.
-    pub(super) fn apply_waiting(&mut self, waiting: Vec<PreparedShCluster>) {
+    /// `open_placement` names the one whose placement is open.
+    pub(super) fn apply_waiting(
+        &mut self,
+        waiting: Vec<PreparedShCluster>,
+        open_placement: Option<u32>,
+    ) {
         for prepared in waiting {
             let cluster_id = prepared.chunk.cluster_id;
             let byte_charge = self
@@ -47,6 +57,7 @@ impl ShResidencyController {
             state.state = ClusterResidencyState::Ready;
             state.waiting = true;
             state.waiting_mandatory = mandatory;
+            state.placing = open_placement == Some(cluster_id);
             state.cap_held = false;
         }
     }
@@ -66,8 +77,12 @@ impl ShResidencyController {
     }
 
     /// Before a drain: a mandatory waiter that is mandatory no more leaves
-    /// the wait, to be offered and charged as optional work. Walks the ready
-    /// set, which the stream permits bound.
+    /// the wait, to be offered and charged as optional work; except the one
+    /// whose placement is open past its room, which keeps riding uncharged,
+    /// charged once already, so its records are not undone and taken again
+    /// (the renderer names no open placement that still holds mandatory
+    /// room: that one's room returns to the pool). Walks the ready set,
+    /// which the stream permits bound.
     pub(super) fn release_demoted_waiters(&mut self) {
         let demoted: Vec<u32> = self
             .ready
@@ -82,7 +97,7 @@ impl ShResidencyController {
             .collect();
         for cluster_id in demoted {
             let state = &mut self.states[cluster_id as usize];
-            state.waiting = false;
+            state.waiting = state.placing;
             state.waiting_mandatory = false;
         }
     }

@@ -1,5 +1,6 @@
 //! Eviction's frame-thread CPU split into its loops, totalled over a drain
-//! and logged once when the drain evicted many words: a measurement aid. In
+//! and logged once, off the frame thread (`split_log.rs`), when the drain
+//! evicted many words: a measurement aid. In
 //! a build without `dev-tools` both types are empty and read no clock.
 //! See: context/lib/rendering_pipeline.md §12 (CPU Stage Timing)
 
@@ -229,7 +230,10 @@ impl EvictionSplit {
         #[cfg(feature = "dev-tools")]
         {
             if self.words > LOG_WORDS {
-                log::info!("[SH eviction split] {}", self.line());
+                super::split_log::info(
+                    module_path!(),
+                    format!("[SH eviction split] {}", self.line()),
+                );
             }
             *self = Self::default();
         }

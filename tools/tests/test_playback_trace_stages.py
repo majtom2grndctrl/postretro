@@ -584,7 +584,8 @@ STREAM = dict(
     sh_slices_landed=0, sh_batch_out=False, sh_stream_batches=0, sh_stream_build_ns=0,
     sh_stream_busy_ns=0, sh_stream_staging_created=0, sh_carried_clusters=0,
     sh_waiting_clusters=0, sh_longest_wait_drains=0, sh_longest_mandatory_wait_drains=0,
-    sh_in_hand_bytes=0, sh_largest_landed_bytes=0, sh_largest_landed_drains=0)
+    sh_longest_wait_while_mandatory_drains=0, sh_in_hand_bytes=0, sh_largest_landed_bytes=0,
+    sh_largest_landed_drains=0)
 MIB = 1 << 20
 
 
@@ -718,11 +719,13 @@ BUDGET = dict(sh_budget_ns=600_000, sh_budget_raised=False, sh_landing_bound_byt
 
 
 class WaitingBudgetTests(unittest.TestCase):
-    """The waiting budget's replay figures (AC 67): the longest mandatory
-    wait with the budget then, the budget's peak and how long it stayed
-    raised, frames where both streaming drains together passed 4 ms with how
-    far over, and frames where SH's GPU upload passed 0.5 ms with the
-    worst."""
+    """The waiting budget's replay figures (AC 67): lateness as a player
+    sees it (the longest wait while mandatory with the budget then, late
+    cluster-frames in total and the longest unbroken late run), the longest
+    mandatory wait with the budget then, the budget's peak and how long it
+    stayed raised, frames where both streaming drains together passed 4 ms
+    with how far over, and frames where SH's GPU upload passed 0.5 ms with
+    the worst."""
 
     def rows(self):
         rows = [row(k, **STREAM, **BUDGET) for k in range(0, 16)]
@@ -735,6 +738,11 @@ class WaitingBudgetTests(unittest.TestCase):
                                     sh_landing_bound_bytes=min(budget * MIB // 600, 4 * MIB))
         rows[12]["drain"].update(sh_budget_ns=1_000_000, sh_budget_raised=True)
         rows[7]["drain"].update(sh_longest_mandatory_wait_drains=30)
+        # Waited 30 drains in all, 12 of them while mandatory, at frame 5.
+        rows[5]["drain"].update(sh_longest_wait_while_mandatory_drains=12)
+        # Late cluster-frames: a run of three from frame 2, one of two from 10.
+        for k, late in ((2, 1), (3, 2), (4, 3), (10, 5), (11, 1)):
+            rows[k]["drain"].update(sh_late_cluster_frames=late)
         # Frames 5 and 6 pass the drains' shared 4 ms, by 0.5 and 1.2 ms.
         with_cpu(rows[5], lightmap_drain=1_500_000, render_sh_drain=3_000_000)
         with_cpu(rows[6], lightmap_drain=2_000_000, render_sh_drain=3_200_000)
@@ -752,6 +760,27 @@ class WaitingBudgetTests(unittest.TestCase):
         wait = self.budget["budget"]["longest_mandatory_wait"]
         self.assertEqual(wait, {"value": 30, "frame": 7, "budget_ns": 3_000_000,
                                 "budget_raised": True})
+
+    def test_the_longest_wait_while_mandatory_reads_the_budget_then(self):
+        wait = self.budget["budget"]["longest_wait_while_mandatory"]
+        self.assertEqual(wait, {"value": 12, "frame": 5, "budget_ns": 1_800_000,
+                                "budget_raised": True})
+
+    def test_late_cluster_frames_and_the_longest_unbroken_late_run(self):
+        self.assertEqual(self.budget["lateness"], {
+            "late_cluster_frames": 12, "longest_run": {"first_frame": 2, "frames": 3}})
+        # A marked row is left out: it ends the run, and its frames count not.
+        rows = self.rows()
+        rows[3]["gap"] = True
+        late = S.summarize_stages(record(rows))["sh_waiting_budget"]["lateness"]
+        self.assertEqual(late, {"late_cluster_frames": 10,
+                                "longest_run": {"first_frame": 10, "frames": 2}})
+        # No late frame at all: a total of zero and no run.
+        rows = self.rows()
+        for r in rows:
+            r["drain"]["sh_late_cluster_frames"] = 0
+        late = S.summarize_stages(record(rows))["sh_waiting_budget"]["lateness"]
+        self.assertEqual(late, {"late_cluster_frames": 0, "longest_run": None})
 
     def test_the_budget_peak_and_how_long_it_stayed_raised(self):
         budget = self.budget["budget"]
@@ -786,6 +815,10 @@ class WaitingBudgetTests(unittest.TestCase):
     def test_the_text_reads_each_figure(self):
         rendered = SR.render_stages_text(self.summary)
         for line in ("SH waiting budget over unmarked route rows",
+                     "longest wait while mandatory: 12 drains (frame 5), budget 1.800 ms "
+                     "raised then",
+                     "late cluster-frames: 12",
+                     "longest late run: 3 frames (from frame 2)",
                      "longest mandatory wait: 30 drains (frame 7), budget 3.000 ms raised then",
                      "budget peak: 3.000 ms (frame 6); landing bound peak: 4.0 MiB (frame 6)",
                      "raised: 8 of 16 drains in 2 runs; longest 7 drains (frames 3..9)",

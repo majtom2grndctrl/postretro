@@ -207,6 +207,10 @@ pub(crate) struct RowDrain {
     pub(crate) sh_waiting_clusters: Option<u32>,
     pub(crate) sh_longest_wait_drains: Option<u64>,
     pub(crate) sh_longest_mandatory_wait_drains: Option<u64>,
+    /// The longest wait a mandatory cluster has spent while mandatory,
+    /// counted from the drain it became mandatory: lateness as a player sees
+    /// it, without the drains it waited as optional work.
+    pub(crate) sh_longest_wait_while_mandatory_drains: Option<u64>,
     /// Placed payload bytes whose writes have not landed: in hand.
     pub(crate) sh_in_hand_bytes: Option<u64>,
     /// The largest cluster the drain installed: its payload bytes, and the
@@ -350,6 +354,7 @@ impl RowDrain {
             sh_waiting_clusters: None,
             sh_longest_wait_drains: None,
             sh_longest_mandatory_wait_drains: None,
+            sh_longest_wait_while_mandatory_drains: None,
             sh_in_hand_bytes: None,
             sh_largest_landed_bytes: None,
             sh_largest_landed_drains: None,
@@ -368,6 +373,8 @@ impl RowDrain {
         self.sh_longest_wait_drains = facts.map(|facts| facts.longest_wait_drains);
         self.sh_longest_mandatory_wait_drains =
             facts.map(|facts| facts.longest_mandatory_wait_drains);
+        self.sh_longest_wait_while_mandatory_drains =
+            facts.map(|facts| facts.longest_wait_while_mandatory_drains);
         self.sh_in_hand_bytes = facts.map(|facts| facts.in_hand_bytes);
         self.sh_largest_landed_bytes = facts.map(|facts| facts.largest_landed_bytes);
         self.sh_largest_landed_drains = facts.map(|facts| facts.largest_landed_drains);

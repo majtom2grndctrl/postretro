@@ -190,6 +190,14 @@ pub struct ShDrainOutcome {
     /// every later hand-off ahead of admitted work, uncharged, until it is
     /// placed, dropped or refused. Disjoint from the other lists.
     pub waiting: Vec<PreparedShCluster>,
+    /// The one placement open after the drain, a cluster of `waiting`: its
+    /// records part-taken under its journal. It rides every later hand-off
+    /// while it stays a target, whatever its class, so it is never undone
+    /// and begun again merely for being left out of an offer. `None` while
+    /// the open placement holds room as mandatory work: should it stop being
+    /// mandatory, its room returns to the pool and it is offered and charged
+    /// as optional work.
+    pub open_placement: Option<u32>,
     /// Clusters actually released by the renderer, not merely requested for
     /// eviction. Capacity victims are listed here too. A cluster named in an
     /// earlier drain's `evicting` is confirmed here in the drain it finishes,

@@ -4,21 +4,25 @@
 //!
 //! Placement mutates the storage mirrors in place (references, allocations,
 //! compose words) and records the exact inverse of each mutation, one entry
-//! per run of probe words rather than per word. A failed placement replays
-//! those inverses newest-first, so rollback costs time proportional to the
-//! work the install did, never to the map or to how much of it is resident. What compose reads (row references, resident and dirty
-//! rows) placement only records: the install's landing applies it, so no
+//! per run of probe words rather than per word. A failed or abandoned
+//! placement replays those inverses newest-first, so rollback costs time
+//! proportional to the work the install did, never to the map or to how much
+//! of it is resident; and it runs under the drain's placement limit, a
+//! record at a time, resuming next drain where a limit stopped it
+//! (`roll_back_within`). What compose reads (row references, resident and
+//! dirty rows) placement only records: the install's landing applies it, so no
 //! compose plan names an install whose writes are still out, and a rollback
 //! never touches a mark a landing made.
 //!
 //! A placement open across drains can outlive a resident it shares storage
 //! with: that resident's departure releases its references but frees nothing
 //! the placement still references. An undo that then takes such a reference
-//! to zero performs the release the departure skipped (`roll_back`): the
+//! to zero performs the release the departure skipped (`roll_back_within`): the
 //! node's range, the words and the sparse row free, and their zeros join the
 //! request the caller sends before any later install can reuse them.
 
 use super::allocator::{AllocationUndo, SparseInstallUndo};
+use super::drain_limits::LimitedStep;
 use super::eviction_split::SplitLap;
 use super::requests::WordRequest;
 use super::*;
@@ -88,6 +92,15 @@ pub(super) struct InstallJournal {
     effects: ComposeEffects,
 }
 
+/// How far one call's rollback got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RollBack {
+    /// The journal is empty: every mirror it touched is restored.
+    pub(super) done: bool,
+    /// It freed storage a departed resident shared with it.
+    pub(super) freed: bool,
+}
+
 /// What an undo released whose freeing a departure skipped: storage this
 /// install shared with a cluster that has left since.
 #[derive(Debug, Default)]
@@ -116,6 +129,11 @@ pub(super) struct ComposeEffects {
 }
 
 impl InstallJournal {
+    /// Every mutation is undone, or none was made.
+    pub(super) fn is_empty(&self) -> bool {
+        self.undo.is_empty()
+    }
+
     /// The last `count` first-written runs, ascending within their run.
     pub(super) fn last_firsts(&self, count: usize) -> &[(u32, u32)] {
         &self.firsts[self.firsts.len() - count..]
@@ -326,140 +344,212 @@ impl ShResidencyState {
         Ok((entry_range, tile_range))
     }
 
-    /// Restore every mirror the journal touched to its pre-install value.
-    /// A placement open across drains may meet evictions between its
-    /// allocations and this: an allocation whose allocator has released a
-    /// range since cannot be undone exactly, so its range goes back as a
-    /// return instead, counting no release (`FirstFitRanges::return_range`).
-    ///
-    /// A reference this install took on storage another cluster held, and
-    /// whose holder has left since, is the last one: its release frees the
-    /// storage as that departure's would have, after every exact undo, with
-    /// its zeros recorded for the next capture and its row pairs cleared in
-    /// `request`. The caller sends `request` before any later install can
-    /// reuse what it freed. Returns whether it freed any such storage.
+    /// Restore every mirror the journal touched to its pre-install value,
+    /// newest entry first, on whatever budget the state has: a test's whole
+    /// rollback. Returns whether it freed storage a departed resident shared
+    /// (`roll_back_within`).
+    #[cfg(test)]
     pub(super) fn roll_back(
         &mut self,
-        journal: InstallJournal,
+        mut journal: InstallJournal,
         request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
     ) -> Result<bool, ShResidencyDrainError> {
-        let InstallJournal {
-            undo,
-            mut dense,
-            mut sparse,
-            mut firsts,
-            mut previous,
-            mut shared_moments,
-            effects: _,
-        } = journal;
+        let rolled = self.roll_back_within(&mut journal, request, references)?;
+        assert!(rolled.done, "a rollback outside a drain runs whole");
+        Ok(rolled.freed)
+    }
+
+    /// Restore the mirrors the journal touched to their pre-install values,
+    /// newest entry first, until the drain's placement limit stops it at a
+    /// record boundary, having taken at least one record. A record is a node
+    /// with its slot and range, a run of probe words, or a sparse row with
+    /// its allocation, so no stop leaves a referenced node or row half
+    /// undone. The journal keeps what is left, for the next drain.
+    ///
+    /// A placement open across drains, or an undo that spans them, may meet
+    /// evictions between its allocations and their undo: an allocation whose
+    /// allocator has released a range since cannot be undone exactly, so its
+    /// range goes back as a return instead, counting no release
+    /// (`FirstFitRanges::return_range`).
+    ///
+    /// A reference this install took on storage another cluster held, and
+    /// whose holder has left since, is the last one: its release frees the
+    /// storage as that departure's would have, at the end of this call's
+    /// records, with its zeros recorded for the next capture and its row
+    /// pairs cleared in `request`. The caller sends `request` before any
+    /// later install can reuse what it freed.
+    pub(super) fn roll_back_within(
+        &mut self,
+        journal: &mut InstallJournal,
+        request: &mut WordRequest,
+        references: &ProbeDepthTileReferences,
+    ) -> Result<RollBack, ShResidencyDrainError> {
         let mut orphans = Orphans::default();
         let mut released = Vec::new();
-        for undo in undo.into_iter().rev() {
-            match undo {
-                Undo::DenseAllocation => {
-                    let DenseUndo { undo, range, epoch } =
-                        dense.pop().expect("a dense undo per allocation");
-                    if self.dense_slots.epoch() == epoch {
-                        self.dense_slots.undo_allocation(undo);
-                    } else {
-                        self.dense_slots
-                            .return_range(range)
-                            .expect("an install journal returns only ranges it took");
-                    }
-                }
-                Undo::NodeSlot(node) => {
-                    self.node_slots.remove(node);
-                }
-                Undo::NodeRef { node, first } => {
-                    let last = self
-                        .storage_refs
-                        .release_node(node)
-                        .expect("an install journal only releases node refs it added");
-                    // A first reference's slot and range, if it allocated
-                    // them, undo with it.
-                    if last
-                        && !first
-                        && let Some(range) = self.node_slots.remove(node)
-                    {
-                        orphans.node_ranges.push(range);
-                    }
-                }
-                Undo::WordRun {
-                    start,
-                    len,
-                    firsts: count,
-                } => {
-                    let own = firsts.len() - count as usize;
-                    for &(first, end) in firsts[own..].iter().rev() {
-                        let at = previous.len() - (end - first) as usize;
-                        self.compose_words[first as usize..end as usize]
-                            .copy_from_slice(&previous[at..]);
-                        previous.truncate(at);
-                    }
-                    let first_words: u32 = firsts[own..].iter().map(|&(a, b)| b - a).sum();
-                    let moments_at = shared_moments.len() - (len - first_words) as usize;
-                    released.clear();
-                    self.storage_refs
-                        .release_word_run(start, len, &mut released)
-                        .expect("an install journal only releases word refs it added");
-                    orphan_word_runs(
-                        start,
-                        &firsts[own..],
-                        &released,
-                        &shared_moments[moments_at..],
-                        &mut orphans,
-                    );
-                    shared_moments.truncate(moments_at);
-                    firsts.truncate(own);
-                }
-                #[cfg(test)]
-                Undo::WordRef {
-                    dense,
-                    first,
-                    moment,
-                } => {
-                    let last = self
-                        .storage_refs
-                        .release_word(dense)
-                        .expect("an install journal only releases word refs it added");
-                    if last && !first {
-                        orphans.words.push((dense, dense + 1));
-                        orphans.moments.push(moment);
-                    }
-                }
-                Undo::SparseRowRef { key, first } => {
-                    let last = self
-                        .storage_refs
-                        .release_sparse_row(&key)
-                        .expect("an install journal only releases row refs it added");
-                    if last && !first {
-                        orphans.sparse_rows.push(key);
-                    }
-                }
-                #[cfg(test)]
-                Undo::ComposeWord { dense, previous } => {
-                    self.compose_words[dense as usize] = previous;
-                }
-                Undo::SparseRow => {
-                    let SparseUndo {
-                        section_id,
-                        undo,
-                        ranges,
-                        epochs,
-                    } = sparse.pop().expect("a sparse undo per row");
-                    self.sparse_pools
-                        .get_mut(&section_id)
-                        .expect("an install journal only names pools it allocated from")
-                        .undo_install_since(undo, ranges, epochs);
-                }
+        let mut records = 0u64;
+        let done = loop {
+            if journal.undo.is_empty() {
+                break true;
             }
-        }
+            if !self.budget.may_continue_cheap(LimitedStep::Placement) {
+                break false;
+            }
+            let head = journal.undo.pop().expect("checked non-empty");
+            self.undo_entry(head, journal, &mut orphans, &mut released);
+            match head {
+                // A first writer's node: its slot, then its range, undo with
+                // its reference.
+                Undo::NodeRef { node, .. } => {
+                    if matches!(journal.undo.last(), Some(Undo::NodeSlot(slot)) if *slot == node) {
+                        for _ in 0..2 {
+                            let partner = journal.undo.pop().expect("a slot has its range");
+                            self.undo_entry(partner, journal, &mut orphans, &mut released);
+                        }
+                    }
+                    self.budget.work.place_nodes += 1;
+                }
+                // A first writer's row: its reference undoes with it.
+                Undo::SparseRow => {
+                    let partner = journal
+                        .undo
+                        .pop()
+                        .expect("an allocated row has its reference");
+                    debug_assert!(matches!(partner, Undo::SparseRowRef { .. }));
+                    self.undo_entry(partner, journal, &mut orphans, &mut released);
+                    self.budget.work.place_rows += 1;
+                }
+                Undo::SparseRowRef { .. } => self.budget.work.place_rows += 1,
+                Undo::WordRun { len, .. } => self.budget.work.place_patches += u64::from(len),
+                #[cfg(test)]
+                Undo::WordRef { .. } | Undo::ComposeWord { .. } => {
+                    self.budget.work.place_patches += 1;
+                }
+                Undo::NodeSlot(_) | Undo::DenseAllocation => {}
+            }
+            self.budget.record(LimitedStep::Placement);
+            records += 1;
+        };
+        self.meter.placement.count_undo_records(records);
         if orphans.is_empty() {
-            return Ok(false);
+            return Ok(RollBack { done, freed: false });
         }
         self.free_orphans(orphans, request, references)?;
-        Ok(true)
+        Ok(RollBack { done, freed: true })
+    }
+
+    /// Undo one journal entry, its side records taken from `journal`.
+    fn undo_entry(
+        &mut self,
+        undo: Undo,
+        journal: &mut InstallJournal,
+        orphans: &mut Orphans,
+        released: &mut Vec<(u32, u32)>,
+    ) {
+        match undo {
+            Undo::DenseAllocation => {
+                let DenseUndo { undo, range, epoch } =
+                    journal.dense.pop().expect("a dense undo per allocation");
+                if self.dense_slots.epoch() == epoch {
+                    self.dense_slots.undo_allocation(undo);
+                } else {
+                    self.dense_slots
+                        .return_range(range)
+                        .expect("an install journal returns only ranges it took");
+                }
+            }
+            Undo::NodeSlot(node) => {
+                self.node_slots.remove(node);
+            }
+            Undo::NodeRef { node, first } => {
+                let last = self
+                    .storage_refs
+                    .release_node(node)
+                    .expect("an install journal only releases node refs it added");
+                // A first reference's slot and range, if it allocated
+                // them, undo with it.
+                if last
+                    && !first
+                    && let Some(range) = self.node_slots.remove(node)
+                {
+                    orphans.node_ranges.push(range);
+                }
+            }
+            Undo::WordRun {
+                start,
+                len,
+                firsts: count,
+            } => {
+                let InstallJournal {
+                    firsts,
+                    previous,
+                    shared_moments,
+                    ..
+                } = journal;
+                let own = firsts.len() - count as usize;
+                for &(first, end) in firsts[own..].iter().rev() {
+                    let at = previous.len() - (end - first) as usize;
+                    self.compose_words[first as usize..end as usize]
+                        .copy_from_slice(&previous[at..]);
+                    previous.truncate(at);
+                }
+                let first_words: u32 = firsts[own..].iter().map(|&(a, b)| b - a).sum();
+                let moments_at = shared_moments.len() - (len - first_words) as usize;
+                released.clear();
+                self.storage_refs
+                    .release_word_run(start, len, released)
+                    .expect("an install journal only releases word refs it added");
+                orphan_word_runs(
+                    start,
+                    &firsts[own..],
+                    released,
+                    &shared_moments[moments_at..],
+                    orphans,
+                );
+                shared_moments.truncate(moments_at);
+                firsts.truncate(own);
+            }
+            #[cfg(test)]
+            Undo::WordRef {
+                dense,
+                first,
+                moment,
+            } => {
+                let last = self
+                    .storage_refs
+                    .release_word(dense)
+                    .expect("an install journal only releases word refs it added");
+                if last && !first {
+                    orphans.words.push((dense, dense + 1));
+                    orphans.moments.push(moment);
+                }
+            }
+            Undo::SparseRowRef { key, first } => {
+                let last = self
+                    .storage_refs
+                    .release_sparse_row(&key)
+                    .expect("an install journal only releases row refs it added");
+                if last && !first {
+                    orphans.sparse_rows.push(key);
+                }
+            }
+            #[cfg(test)]
+            Undo::ComposeWord { dense, previous } => {
+                self.compose_words[dense as usize] = previous;
+            }
+            Undo::SparseRow => {
+                let SparseUndo {
+                    section_id,
+                    undo,
+                    ranges,
+                    epochs,
+                } = journal.sparse.pop().expect("a sparse undo per row");
+                self.sparse_pools
+                    .get_mut(&section_id)
+                    .expect("an install journal only names pools it allocated from")
+                    .undo_install_since(undo, ranges, epochs);
+            }
+        }
     }
 
     /// Free what an undo released last, as the departure that skipped it

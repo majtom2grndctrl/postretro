@@ -179,6 +179,100 @@ fn a_demoted_waiter_is_offered_and_charged_as_optional() {
     reply(&mut c, batch, &[]);
 }
 
+// The renderer's open placement is never undone for being left out of an
+// offer: a demoted waiter whose placement is open keeps riding every
+// hand-off, uncharged and outside admission, while it stays a target; once
+// its placement closes, the next demotion offers and charges it again.
+#[test]
+fn a_demoted_waiter_whose_placement_is_open_keeps_riding_uncharged() {
+    let reply_open = |c: &mut ShResidencyController, mut batch: ShDrainBatch| {
+        c.apply_drain_outcome(ShDrainOutcome {
+            waiting: std::mem::take(&mut batch.ready),
+            open_placement: Some(0),
+            ..ShDrainOutcome::default()
+        })
+        .unwrap();
+    };
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply_open(&mut c, batch);
+    // Out of view: optional now, its placement still open.
+    view(&mut c, &[], 0.5);
+    for _ in 0..3 {
+        let (batch, charged) = hand_off(&mut c);
+        assert_eq!((ids(&batch), charged), (vec![0], 0), "rides, uncharged");
+        assert!(batch.mandatory.is_empty(), "its room is held no more");
+        reply_open(&mut c, batch);
+    }
+    // An outcome naming an open placement it did not return is refused.
+    let (batch, _) = hand_off(&mut c);
+    let refused = c.apply_drain_outcome(ShDrainOutcome {
+        placed: ids(&batch),
+        installed: ids(&batch),
+        open_placement: Some(0),
+        ..ShDrainOutcome::default()
+    });
+    assert!(refused.is_err());
+}
+
+// AC 67's player-side lateness: the wait while mandatory counts from the
+// drain a cluster became mandatory, never the drains it waited as optional
+// work, and starts again if it turns optional and back. The trigger keeps
+// the whole wait, so a long optional wait raises the budget the drain it
+// turns mandatory.
+#[test]
+fn the_wait_while_mandatory_counts_from_the_drain_it_became_mandatory() {
+    use super::waits::SH_WAIT_BUDGET_TRIGGER_DRAINS as TRIGGER;
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[0]);
+    let facts = c.stream_facts();
+    assert_eq!(
+        (
+            facts.longest_mandatory_wait_drains,
+            facts.longest_wait_while_mandatory_drains
+        ),
+        (1, 1)
+    );
+    // Optional for longer than the trigger: no wait while mandatory.
+    view(&mut c, &[], 0.5);
+    for _ in 0..=TRIGGER + 1 {
+        let (batch, _) = hand_off(&mut c);
+        reply(&mut c, batch, &[0]);
+        let facts = c.stream_facts();
+        assert_eq!(facts.longest_mandatory_wait_drains, 0);
+        assert_eq!(facts.longest_wait_while_mandatory_drains, 0);
+    }
+    let waited = c.stream_facts().longest_wait_drains;
+    assert_eq!(waited, TRIGGER + 3);
+    // Mandatory again: the trigger fires at once on the whole wait, while
+    // the wait while mandatory starts from this drain.
+    view(&mut c, &[0], 0.6);
+    for k in 1..=3 {
+        let (batch, _) = hand_off(&mut c);
+        assert!(batch.mandatory_wait_past_trigger, "drain {k}");
+        reply(&mut c, batch, &[0]);
+        let facts = c.stream_facts();
+        assert_eq!(facts.longest_wait_while_mandatory_drains, k, "drain {k}");
+        assert_eq!(facts.longest_mandatory_wait_drains, waited + k);
+    }
+    // Placed: both end.
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[]);
+    let facts = c.stream_facts();
+    assert_eq!(
+        (
+            facts.longest_mandatory_wait_drains,
+            facts.longest_wait_while_mandatory_drains
+        ),
+        (0, 0)
+    );
+}
+
 // AC 27 (P92) at the controller: a departure the renderer stopped part-way
 // is no longer Sampleable, is requested by nobody, and is confirmed in a
 // later drain that did not request it; re-targeted meanwhile, it is read

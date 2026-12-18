@@ -1,8 +1,11 @@
 """Stages mode's waiting-budget view, what a replay of the SH drain's waiting
-budget reports (AC 67 of `streaming-frame-bounds--sh-pool`): the longest
-mandatory wait, how high the drain's time budget peaked and how long it stayed
-raised, frames where the two streaming drains together passed their shared
-4 ms, and frames where SH's GPU upload passed its 0.5 ms share."""
+budget reports (AC 67 of `streaming-frame-bounds--sh-pool`): lateness as a
+player sees it (the longest wait while mandatory, late cluster-frames in
+total and the longest unbroken run of frames drawing a late cluster), the
+longest mandatory wait counted whole, how high the drain's time budget peaked
+and how long it stayed raised, frames where the two streaming drains together
+passed their shared 4 ms, and frames where SH's GPU upload passed its 0.5 ms
+share."""
 
 from .common import nearest_rank
 from .stages_sh import cpu_value, peak, sh_value
@@ -38,22 +41,57 @@ def raised_runs(route):
             "longest": longest}
 
 
-def budget_summary(route):
-    """The budget's peak and landing peak, how long it stayed raised, and the
-    longest mandatory wait with the budget in force on its frame. None for a
-    record from before the budget's row fields."""
-    if not any(sh_value(row, "budget_ns") is not None for row in route):
-        return None
-    wait = peak(route, "longest_mandatory_wait_drains")
+def wait_peak(route, name):
+    """The largest `drain.sh_<name>` wait with the budget in force on its
+    frame; None when no row carries it."""
+    wait = peak(route, name)
     if wait is not None:
         row = next(row for row in route if row["frame"] == wait["frame"])
         wait["budget_ns"] = sh_value(row, "budget_ns")
         wait["budget_raised"] = sh_value(row, "budget_raised")
+    return wait
+
+
+def budget_summary(route):
+    """The budget's peak and landing peak, how long it stayed raised, and the
+    longest mandatory wait, whole and while mandatory, each with the budget
+    in force on its frame. None for a record from before the budget's row
+    fields; the wait while mandatory reads None for one from before its
+    field."""
+    if not any(sh_value(row, "budget_ns") is not None for row in route):
+        return None
     return {"drains": sum(1 for row in route if sh_value(row, "budget_ns") is not None),
             "peak": peak(route, "budget_ns"),
             "landing_peak": peak(route, "landing_bound_bytes"),
             "raised": raised_runs(route),
-            "longest_mandatory_wait": wait}
+            "longest_mandatory_wait": wait_peak(route, "longest_mandatory_wait_drains"),
+            "longest_wait_while_mandatory":
+                wait_peak(route, "longest_wait_while_mandatory_drains")}
+
+
+def lateness(route):
+    """Late cluster-frames as a player sees them: their total over the route
+    (`drain.sh_late_cluster_frames` summed), and the longest unbroken run of
+    frames with any, its length and first frame. A frame with none, or a gap
+    in the frame numbers (a marked row left out), ends a run. None when no
+    row carries the field."""
+    if not any(sh_value(row, "late_cluster_frames") is not None for row in route):
+        return None
+    total, longest, current, previous = 0, None, None, None
+    for row in route:
+        late = sh_value(row, "late_cluster_frames") or 0
+        total += late
+        contiguous = previous is not None and row["frame"] == previous + 1
+        if late > 0 and current is not None and contiguous:
+            current["frames"] += 1
+        elif late > 0:
+            current = {"first_frame": row["frame"], "frames": 1}
+        else:
+            current = None
+        if current is not None and (longest is None or current["frames"] > longest["frames"]):
+            longest = dict(current)
+        previous = row["frame"]
+    return {"late_cluster_frames": total, "longest_run": longest}
 
 
 def over(rows, value, ceiling):
@@ -89,6 +127,7 @@ def waiting_budget(route, cpu_on):
     gpu = over(route, sh_gpu, SH_GPU_SHARE_US)
     return {
         "budget": budget_summary(route),
+        "lateness": lateness(route),
         "drains_over_cpu_ceiling": over(route, drains_cpu, DRAINS_CPU_CEILING_NS)
         if cpu_on else None,
         "sh_gpu_over_share": gpu if gpu["carried"] else None,
@@ -98,20 +137,37 @@ def waiting_budget(route, cpu_on):
     }
 
 
+def render_wait(name, wait, ns_ms):
+    if wait is None:
+        return f"  {name}: -"
+    state = ("raised" if wait["budget_raised"] else "base") \
+        if wait["budget_ns"] is not None else "unlimited"
+    return (f"  {name}: {wait['value']} drains (frame {wait['frame']}),"
+            f" budget {ns_ms(wait['budget_ns'])} ms {state} then")
+
+
+def render_lateness(late):
+    if late is None:
+        return ["  late cluster-frames: unrecorded",
+                "  longest late run: unrecorded"]
+    run = late["longest_run"]
+    return [f"  late cluster-frames: {late['late_cluster_frames']}",
+            "  longest late run: " + ("-" if run is None else
+                                      f"{run['frames']} frames (from frame {run['first_frame']})")]
+
+
 def render_waiting_budget(summary, ns_ms, us_ms, size_text):
     out = ["SH waiting budget over unmarked route rows"]
     budget = summary["budget"]
     if budget is None:
         out.append("  budget: unrecorded (a record from before the budget's fields)")
     else:
-        wait = budget["longest_mandatory_wait"]
-        if wait is None:
-            out.append("  longest mandatory wait: -")
-        else:
-            state = ("raised" if wait["budget_raised"] else "base") \
-                if wait["budget_ns"] is not None else "unlimited"
-            out.append(f"  longest mandatory wait: {wait['value']} drains (frame {wait['frame']}),"
-                       f" budget {ns_ms(wait['budget_ns'])} ms {state} then")
+        out.append(render_wait("longest wait while mandatory",
+                               budget["longest_wait_while_mandatory"], ns_ms))
+    out.extend(render_lateness(summary["lateness"]))
+    if budget is not None:
+        out.append(render_wait("longest mandatory wait", budget["longest_mandatory_wait"],
+                               ns_ms))
         top, landing = budget["peak"], budget["landing_peak"]
         out.append(f"  budget peak: {ns_ms(top['value'])} ms (frame {top['frame']}); landing "
                    "bound peak: " + ("-" if landing is None else

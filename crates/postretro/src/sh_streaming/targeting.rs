@@ -441,6 +441,7 @@ impl ShResidencyController {
             state.state = ClusterResidencyState::Absent;
             state.waiting = false;
             state.waiting_mandatory = false;
+            state.placing = false;
         }
         Ok(())
     }

@@ -193,6 +193,13 @@ impl OpenPlacement {
         }
     }
 
+    /// Room is being made for it as mandatory work, at the fit: the room
+    /// is held for it until it places, leaves the hand-off or stops being
+    /// mandatory, and then returns to the pool.
+    pub(super) fn holds_mandatory_room(&self) -> bool {
+        self.walked_mandatory && self.phase == PlacePhase::Fit
+    }
+
     /// Back to the fit check with nothing allocated, the walk kept: what a
     /// shortfall found at the end leaves (its journal already rolled back).
     pub(super) fn restart_allocation(&mut self) {
@@ -463,14 +470,14 @@ impl ShResidencyState {
         }
     }
 
-    /// Undo an open placement whole: every reference and allocation it took
+    /// Undo an open placement: every reference and allocation it took
     /// ([`Self::undo_journal`]).
     pub(super) fn abandon_placement(
         &mut self,
         open: OpenPlacement,
         gpu: Option<&mut InstallGpu<'_>>,
     ) -> Result<(), ShResidencyDrainError> {
-        self.meter.placement.step(PlacementStep::Undo);
+        self.meter.placement.count_abandon();
         #[cfg(test)]
         {
             self.placement_churn.abandons += 1;
@@ -478,30 +485,65 @@ impl ShResidencyState {
         self.undo_journal(open.journal, gpu)
     }
 
-    /// Undo `journal` (`roll_back`). Storage the undo freed, because the
-    /// residents it shared it with left while the placement was open, has
-    /// its zeros and row clears sent here as one request, so they land
-    /// before any later install that reuses it. A state without GPU pools
-    /// stages nothing: its zeros stay recorded for the next capture.
+    /// Undo `journal`: it joins the open undos, behind any still unwinding,
+    /// and they unwind as far as the drain's placement limit allows
+    /// ([`Self::continue_undos`]). Outside a drain the budget is unlimited,
+    /// so the undo completes here.
     pub(super) fn undo_journal(
         &mut self,
         journal: InstallJournal,
         gpu: Option<&mut InstallGpu<'_>>,
     ) -> Result<(), ShResidencyDrainError> {
+        if !journal.is_empty() {
+            self.open_undos.push_back(journal);
+        }
+        self.continue_undos(gpu).map(|_| ())
+    }
+
+    /// Unwind the open undos, oldest first, a record at a time under the
+    /// drain's placement limit (`roll_back_within`), metered as
+    /// `install_placement`'s undo step. Storage an undo freed, because the
+    /// residents it shared it with left while the placement was open, has
+    /// its zeros and row clears sent here as one request, so they land
+    /// before any later install that reuses it. A state without GPU pools
+    /// stages nothing: its zeros stay recorded for the next capture. Returns
+    /// whether every undo is done: until then no placement takes a record,
+    /// so nothing references storage a part-undone journal still holds.
+    pub(super) fn continue_undos(
+        &mut self,
+        gpu: Option<&mut InstallGpu<'_>>,
+    ) -> Result<bool, ShResidencyDrainError> {
+        if self.open_undos.is_empty() {
+            return Ok(true);
+        }
+        let resume = self.meter.enter(ShDrainPhase::InstallPlacement);
+        self.meter.placement.step(PlacementStep::Undo);
+        let done = self.continue_undos_metered(gpu);
+        self.meter.placement.step(PlacementStep::Other);
+        self.meter.enter(resume);
+        done
+    }
+
+    fn continue_undos_metered(
+        &mut self,
+        gpu: Option<&mut InstallGpu<'_>>,
+    ) -> Result<bool, ShResidencyDrainError> {
         let mut request = WordRequest::default();
         let Some(gpu) = gpu else {
             let none = ProbeDepthTileReferences::default();
-            if self.roll_back(journal, &mut request, &none)? && self.gpu.is_some() {
+            let (done, freed) = self.unwind_undos(&mut request, &none)?;
+            if freed && self.gpu.is_some() {
                 // Its zeros and clears could not be sent ahead of a reuse.
                 return Err(ShResidencyDrainError::GpuCapacity {
                     reason: "an undo freeing streamed storage requires device handles",
                 });
             }
-            return Ok(());
+            return Ok(done);
         };
         let references = gpu.sh.depth_tiles.references();
-        if !self.roll_back(journal, &mut request, references)? {
-            return Ok(());
+        let (done, freed) = self.unwind_undos(&mut request, references)?;
+        if !freed {
+            return Ok(done);
         }
         let resume = self.meter.enter(ShDrainPhase::EvictionBookkeeping);
         let staged = self
@@ -516,7 +558,27 @@ impl ShResidencyState {
             request,
         );
         staged?;
-        sent
+        sent?;
+        Ok(done)
+    }
+
+    /// Roll the open undos back, oldest first, until one stops at the
+    /// limit. Returns whether all are done, and whether any freed storage.
+    fn unwind_undos(
+        &mut self,
+        request: &mut WordRequest,
+        references: &ProbeDepthTileReferences,
+    ) -> Result<(bool, bool), ShResidencyDrainError> {
+        let mut freed = false;
+        while let Some(mut journal) = self.open_undos.pop_front() {
+            let rolled = self.roll_back_within(&mut journal, request, references)?;
+            freed |= rolled.freed;
+            if !rolled.done {
+                self.open_undos.push_front(journal);
+                return Ok((false, freed));
+            }
+        }
+        Ok((true, freed))
     }
 
     /// The open placement's cluster, if one is open.

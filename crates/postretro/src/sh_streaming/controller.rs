@@ -243,8 +243,13 @@ pub(crate) struct ShStreamFacts {
     /// The longest of those waits so far, in drains, the drain that began it
     /// counted; 0 with none waiting.
     pub(crate) longest_wait_drains: u64,
-    /// The same over clusters of a mandatory class (Visible, Pinned, Lead).
+    /// The same over clusters of a mandatory class (Visible, Pinned, Lead):
+    /// the whole wait, drains spent as optional work included.
     pub(crate) longest_mandatory_wait_drains: u64,
+    /// The longest wait a cluster has spent while mandatory, counted from
+    /// the drain it became mandatory in the wait: lateness as a player sees
+    /// it. 0 with no mandatory cluster waiting.
+    pub(crate) longest_wait_while_mandatory_drains: u64,
     /// Placed payload bytes whose writes have not landed.
     pub(crate) in_hand_bytes: u64,
     /// The largest cluster the drain installed: its payload bytes, and the
@@ -330,6 +335,11 @@ struct ClusterState {
     /// It waited as mandatory work: should it stop being mandatory, it
     /// leaves the wait and is offered and charged as optional work.
     waiting_mandatory: bool,
+    /// Waiting, and the renderer's one open placement is its: it rides
+    /// every hand-off while it stays a target, whatever its class, so its
+    /// part-taken records are never undone and begun again for being left
+    /// out of an offer.
+    placing: bool,
     /// Sampleable no more: the renderer's eviction limit stopped its
     /// eviction part-way. It finishes leaving whatever its targets do, and
     /// is confirmed in a later drain.
@@ -351,6 +361,7 @@ impl Default for ClusterState {
             cap_held: false,
             waiting: false,
             waiting_mandatory: false,
+            placing: false,
             evicting: false,
         }
     }
@@ -427,6 +438,9 @@ pub(crate) struct ShResidencyController {
     /// Clusters in the stream wait, by the drain whose outcome first found
     /// them there.
     stream_waits: BTreeMap<u32, u64>,
+    /// Those of a mandatory class now, by the drain whose outcome first
+    /// found them mandatory in the wait: a turn optional ends the entry.
+    mandatory_waits: BTreeMap<u32, u64>,
     stream_facts: ShStreamFacts,
     in_drain: BTreeMap<u32, u64>,
     in_drain_evictions: BTreeSet<u32>,
@@ -529,6 +543,7 @@ impl ShResidencyController {
             placed: BTreeMap::new(),
             drains: 0,
             stream_waits: BTreeMap::new(),
+            mandatory_waits: BTreeMap::new(),
             stream_facts: ShStreamFacts::default(),
             in_drain: BTreeMap::new(),
             in_drain_evictions: BTreeSet::new(),
@@ -838,6 +853,16 @@ fn validate_outcome_lists(outcome: &ShDrainOutcome) -> Result<(), ShResidencyCon
                 "deferred id overlaps another outcome".into(),
             ));
         }
+    }
+    if let Some(open) = outcome.open_placement
+        && !outcome
+            .waiting
+            .iter()
+            .any(|prepared| prepared.chunk.cluster_id == open)
+    {
+        return Err(ShResidencyControllerError::InvalidDrainOutcome(
+            "the open placement is not among the waiting clusters".into(),
+        ));
     }
     // An install lands in the drain that placed it, or a later one; it can
     // be in `placed` too, never in another list, and never twice.

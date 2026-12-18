@@ -118,6 +118,11 @@ impl ShResidencyState {
                 reason: "streamed install requires device handles while GPU pools exist",
             });
         }
+        // A part-undone journal still holds storage: nothing places until
+        // its undo is done.
+        if !self.continue_undos(gpu.as_deref_mut())? {
+            return Ok(Admit::Waiting);
+        }
         let mut open = match self.open_placement.take() {
             Some(open) if open.cluster_id == cluster_id => open,
             Some(other) => {
@@ -195,13 +200,17 @@ impl ShResidencyState {
                 Err(ShResidencyDrainError::PoolShortfall)
                     if open.phase == PlacePhase::Finish && self.gpu.is_some() =>
                 {
-                    self.meter.placement.step(PlacementStep::Undo);
                     let journal = std::mem::take(&mut open.journal);
                     self.undo_journal(journal, gpu.as_deref_mut())?;
                     open.restart_allocation();
                     #[cfg(test)]
                     {
                         self.placement_churn.restarts += 1;
+                    }
+                    // An undo the limit stopped finishes next drain, before
+                    // the fit runs again.
+                    if !self.open_undos.is_empty() {
+                        return Ok(None);
                     }
                 }
                 Err(error) => return Err(error),

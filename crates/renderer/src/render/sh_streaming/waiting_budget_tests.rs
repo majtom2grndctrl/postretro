@@ -75,7 +75,7 @@ fn steps(from_us: u64, step_us: i64, count: usize) -> Vec<Duration> {
 
 #[test]
 fn the_provisional_constants_fit_the_shared_ceiling() {
-    assert_eq!(SH_WAIT_BUDGET_STEP, us(400));
+    assert_eq!(SH_WAIT_BUDGET_STEP, us(800));
     assert_eq!(SH_WAIT_BUDGET_CAP, us(3_000));
     assert_eq!(STREAMING_DRAINS_CPU_CEILING, us(4_000));
     assert_eq!(
@@ -86,7 +86,7 @@ fn the_provisional_constants_fit_the_shared_ceiling() {
         }
     );
     // The cap is a whole number of steps above base.
-    assert_eq!((SH_WAIT_BUDGET_CAP - BASE).as_micros() % 400, 0);
+    assert_eq!((SH_WAIT_BUDGET_CAP - BASE).as_micros() % 800, 0);
 }
 
 // Quiet play: whatever the lightmap drain spends, every drain runs at the
@@ -116,9 +116,9 @@ fn quiet_play_keeps_the_base_budget_ceilings_and_landing_bound() {
 #[test]
 fn a_mandatory_wait_steps_the_budget_up_a_step_a_drain_to_the_cap() {
     let mut state = play_state();
-    let mut expected = steps(1_000, 400, 6);
+    let mut expected = steps(1_400, 800, 3);
     expected.extend([us(3_000); 3]);
-    assert_eq!(run(&mut state, true, 9), expected);
+    assert_eq!(run(&mut state, true, 6), expected);
     let budget = state.meter.counters().budget.expect("a play drain");
     assert!(budget.raised);
     assert_eq!(budget.time_ns, 3_000_000);
@@ -133,14 +133,14 @@ fn a_raised_budget_never_passes_the_lightmap_drains_leftover() {
     let mut state = play_state();
     // (lightmap spend, fixed work, budget in force)
     let script = [
-        (0, 500, 1_000),     // a step up; 3.5 ms left
-        (2_500, 500, 1_000), // 1.4 stepped, 1.0 left
-        (0, 500, 1_400),     // a step above the clamped 1.0
+        (0, 500, 1_400),     // a step up; 3.5 ms left
+        (2_500, 500, 1_000), // 2.2 stepped, 1.0 left
+        (0, 500, 1_800),     // a step above the clamped 1.0
         (4_000, 500, 600),   // the lightmap drain spent all 4 ms
         (3_900, 0, 600),     // 0.1 ms left: base all the same
-        (1_000, 0, 1_000),   // a step above base again
+        (1_000, 0, 1_400),   // a step above base again
         (0, 3_200, 800),     // SH's own fixed work leaves 0.8 ms
-        (0, 0, 1_200),
+        (0, 0, 1_600),
     ];
     for (k, (lightmap, fixed, expected)) in script.into_iter().enumerate() {
         let budget = time(&drain(&mut state, true, us(lightmap), us(fixed)));
@@ -160,23 +160,26 @@ fn ceilings_and_the_landing_bound_scale_with_the_budget_up_to_the_landing_cap() 
         let (limits, landing) = drain(&mut state, true, Duration::ZERO, Duration::ZERO).unwrap();
         seen.push((limits, landing));
     }
-    // 1.0 ms: 5/3 of base.
+    // 1.4 ms: 7/3 of base.
     let (limits, landing) = &seen[0];
-    assert_eq!(limits.ceilings.evict_released_words, 18_432 * 5 / 3);
-    assert_eq!(limits.ceilings.place_patches, 65_536 * 5 / 3);
-    assert_eq!(landing.bytes, (1 << 20) * 5 / 3);
-    assert_eq!(landing.copies, 512 * 5 / 3);
-    // 1.8 ms: three times base, under the landing cap.
-    let (limits, landing) = &seen[2];
-    assert_eq!(limits.time, Some(us(1_800)));
+    assert_eq!(limits.ceilings.evict_released_words, 18_432 * 7 / 3);
+    assert_eq!(limits.ceilings.place_patches, 65_536 * 7 / 3);
+    assert_eq!(landing.bytes, (1 << 20) * 7 / 3);
+    assert_eq!(landing.copies, 512 * 7 / 3);
+    // 2.2 ms: 11/3 of base, under the landing cap.
+    let (limits, landing) = &seen[1];
+    assert_eq!(limits.time, Some(us(2_200)));
     assert_eq!(
         limits.ceilings,
-        scaled_ceilings(DrainCeilings::PLAY, BASE, us(1_800))
+        scaled_ceilings(DrainCeilings::PLAY, BASE, us(2_200))
     );
-    assert_eq!(limits.ceilings.promote_words, 18_432 * 3);
-    assert_eq!((landing.bytes, landing.copies), (3 << 20, 1_536));
+    assert_eq!(limits.ceilings.promote_words, 18_432 * 11 / 3);
+    assert_eq!(
+        (landing.bytes, landing.copies),
+        ((1 << 20) * 11 / 3, 512 * 11 / 3)
+    );
     // 3.0 ms: five times base, the landing bound at its cap.
-    let (limits, landing) = &seen[5];
+    let (limits, landing) = &seen[2];
     assert_eq!(limits.time, Some(SH_WAIT_BUDGET_CAP));
     assert_eq!(limits.ceilings.evict_cleared_rows, 352 * 5);
     assert_eq!(limits.ceilings.place_rows, 8_192 * 5);
@@ -199,8 +202,8 @@ fn ceilings_and_the_landing_bound_scale_with_the_budget_up_to_the_landing_cap() 
 fn once_no_wait_passes_the_trigger_the_budget_steps_back_a_step_a_drain() {
     let mut state = play_state();
     run(&mut state, true, 8);
-    let mut expected = steps(2_600, -400, 6);
-    expected.extend([BASE; 2]);
+    let mut expected = steps(2_200, -800, 3);
+    expected.extend([BASE; 5]);
     assert_eq!(run(&mut state, false, 8), expected);
     let (limits, landing) = drain(&mut state, false, Duration::ZERO, Duration::ZERO).unwrap();
     assert_eq!(limits.ceilings, DrainCeilings::PLAY);
@@ -214,7 +217,7 @@ fn once_no_wait_passes_the_trigger_the_budget_steps_back_a_step_a_drain() {
 // high the budget stood before.
 #[test]
 fn the_first_play_drain_steps_from_base() {
-    assert_eq!(run(&mut play_state(), true, 1), [us(1_000)]);
+    assert_eq!(run(&mut play_state(), true, 1), [us(1_400)]);
     assert_eq!(run(&mut play_state(), false, 1), [BASE]);
 
     let mut state = play_state();
@@ -225,7 +228,7 @@ fn the_first_play_drain_steps_from_base() {
         ..ShDrainBatch::default()
     });
     assert!(settling.is_none());
-    assert_eq!(run(&mut state, true, 2), [us(1_000), us(1_400)]);
+    assert_eq!(run(&mut state, true, 2), [us(1_400), us(2_200)]);
 
     run(&mut state, true, 8);
     state.limits_off = true;
@@ -240,25 +243,22 @@ fn the_first_play_drain_steps_from_base() {
 #[test]
 fn a_wait_that_clears_mid_step_falls_back_from_where_it_stood() {
     let mut state = play_state();
-    assert_eq!(run(&mut state, true, 3), steps(1_000, 400, 3));
+    assert_eq!(run(&mut state, true, 2), steps(1_400, 800, 2));
     assert_eq!(run(&mut state, false, 1), [us(1_400)]);
     assert_eq!(
         run(&mut state, true, 1),
-        [us(1_800)],
+        [us(2_200)],
         "a wait returns mid-fall"
     );
-    assert_eq!(
-        run(&mut state, false, 4),
-        [us(1_400), us(1_000), BASE, BASE]
-    );
+    assert_eq!(run(&mut state, false, 4), [us(1_400), BASE, BASE, BASE]);
 
-    // Clamped to 1.3 ms by the lightmap drain's 2.7 ms, then cleared.
+    // Clamped to 2.0 ms by the lightmap drain's 2.0 ms, then cleared.
     let mut state = play_state();
-    for expected in [1_000, 1_300, 1_300] {
-        let budget = time(&drain(&mut state, true, us(2_700), Duration::ZERO));
+    for expected in [1_400, 2_000, 2_000] {
+        let budget = time(&drain(&mut state, true, us(2_000), Duration::ZERO));
         assert_eq!(budget, us(expected));
     }
-    assert_eq!(run(&mut state, false, 2), [us(900), BASE]);
+    assert_eq!(run(&mut state, false, 2), [us(1_200), BASE]);
 }
 
 // Settling drains, and capture's synchronous path, run with no time budget,
@@ -297,9 +297,9 @@ fn the_raised_budget_is_the_deadline_the_limited_steps_stop_at() {
     // The first record, then one a microsecond until the clock passes it.
     assert_eq!(records(&base), 601);
     let (raised, _) = drain(&mut state, true, Duration::ZERO, Duration::ZERO).unwrap();
-    assert_eq!(raised.time, Some(us(1_000)));
-    assert_eq!(records(&raised), 1_001);
+    assert_eq!(raised.time, Some(us(1_400)));
+    assert_eq!(records(&raised), 1_401);
     let (raised, _) = drain(&mut state, true, us(3_000), Duration::ZERO).unwrap();
-    assert_eq!(raised.time, Some(us(1_000)), "the leftover clamps 1.4 ms");
+    assert_eq!(raised.time, Some(us(1_000)), "the leftover clamps 2.2 ms");
     assert_eq!(records(&raised), 1_001);
 }

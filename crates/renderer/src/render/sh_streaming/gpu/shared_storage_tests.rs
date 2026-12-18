@@ -367,6 +367,15 @@ fn an_abandoned_placement_frees_shared_storage_before_the_same_drains_install() 
     f.drain_many(&device, &queue, &[]).unwrap();
     f.drain_many(&device, &queue, &[]).unwrap();
     assert_eq!(f.state.open_placement_cluster(), None);
+    // The undo runs under the row limit, a row a drain.
+    for _ in 0..1_000 {
+        if f.state.open_undos.is_empty() {
+            break;
+        }
+        f.drain_many(&device, &queue, &[]).unwrap();
+    }
+    assert!(f.state.open_undos.is_empty(), "the undo finishes");
+    f.drain_many(&device, &queue, &[]).unwrap();
     assert!(f.state.storage_refs.is_empty());
     assert!(f.state.node_slots.is_empty());
     let words = gpu_compose_words(&f, &device, &queue);

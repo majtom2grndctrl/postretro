@@ -107,6 +107,16 @@ impl Model {
         (outcome, work)
     }
 
+    /// Drain `ready` until no undo is open, each drain's work returned.
+    fn finish_undos(&mut self, ready: &[u32]) -> Vec<(ShDrainOutcome, DrainWork)> {
+        let mut drains = Vec::new();
+        while !self.state.open_undos.is_empty() {
+            assert!(drains.len() < 10_000, "the undo finishes");
+            drains.push(self.drain(ready, &[]));
+        }
+        drains
+    }
+
     /// Drain `departures` (in that order) until every one has left, as the
     /// controller re-requests what a drain did not confirm. Returns each
     /// drain's outcome and work.
@@ -409,8 +419,9 @@ fn play_ceilings_leave_the_clock_to_end_each_placement_drain() {
     assert!(drains.len() >= 2, "the clock spreads it: {}", drains.len());
 }
 
-// AC 26 (P88): a cluster that leaves the targets mid-placement is undone
-// whole, every mirror and reference as before; a session end drops it.
+// AC 26 (P88): a cluster that leaves the targets mid-placement is undone,
+// under the placement limit, every mirror and reference as before once the
+// undo is done; a session end drops it.
 #[test]
 fn leaving_the_targets_undoes_an_open_placement_and_a_reset_drops_it() {
     let map = SyntheticMap::new([32, 16, 4], [4, 4, 1]);
@@ -431,6 +442,7 @@ fn leaving_the_targets_undoes_an_open_placement_and_a_reset_drops_it() {
     model.state.targets.remove(&0);
     model.drain(&[], &[]);
     assert_eq!(model.state.open_placement_cluster(), None);
+    model.finish_undos(&[]);
     assert_eq!(EvictionSnapshot::of(&model.state), before);
 
     model.state.targets.insert(0);
@@ -438,6 +450,96 @@ fn leaving_the_targets_undoes_an_open_placement_and_a_reset_drops_it() {
     assert_eq!(model.state.open_placement_cluster(), Some(0));
     model.state.clear_session_mirrors();
     assert_eq!(model.state.open_placement_cluster(), None);
+}
+
+// The Task 8 interim gap closed: an abandoned placement's undo is bounded
+// like the placement it undoes. A cluster that leaves the targets deep in
+// its writes is undone across drains, each drain under the placement
+// ceilings (past them by at most one record) and taking at least one record;
+// while the undo is open no other cluster places, so nothing references
+// storage a part-undone journal holds; once it is done every mirror and
+// reference is as before, and the waiting cluster places. On a spent clock
+// each undo drain takes at least one record and at most one clock group.
+#[test]
+fn an_abandoned_placements_undo_spans_drains_under_the_placement_limit() {
+    let map = || SyntheticMap::new([32, 16, 4], [4, 4, 1]);
+    let probes = map().cluster_probes(0).len() as u64;
+    let run_into_writes = |model: &mut Model| {
+        model.limit(DrainCeilings {
+            place_patches: probes / 3,
+            ..DrainCeilings::UNLIMITED
+        });
+        for _ in 0..40 {
+            model.drain(&[0], &[]);
+            let open = model.state.open_placement.as_ref().expect("still open");
+            if open.phase == super::placement::PlacePhase::Writes && open.run > 0 {
+                return;
+            }
+        }
+        panic!("the placement reaches its writes");
+    };
+    let mut model = Model::new(map());
+    let before = EvictionSnapshot::of(&model.state);
+    run_into_writes(&mut model);
+    let ceilings = DrainCeilings {
+        place_patches: probes / 12,
+        ..DrainCeilings::UNLIMITED
+    };
+    model.limit(ceilings);
+    model.state.targets.remove(&0);
+    let mut drains = vec![model.drain(&[1], &[])];
+    assert_eq!(model.state.open_placement_cluster(), None);
+    assert!(!model.state.open_undos.is_empty(), "the undo spans drains");
+    drains.extend(model.finish_undos(&[1]));
+    assert!(drains.len() >= 3, "{} drains", drains.len());
+    let largest_run = probes;
+    for (k, (outcome, work)) in drains.iter().enumerate() {
+        let records = work.records[LimitedStep::Placement as usize];
+        assert!(records >= 1, "drain {k} took a record");
+        assert!(
+            work.place_patches <= ceilings.place_patches + largest_run,
+            "drain {k}: {work:?}"
+        );
+        if k + 1 < drains.len() {
+            assert!(outcome.placed.is_empty(), "drain {k}: nothing places");
+            assert_eq!(model.state.installs_sent(), 0);
+        }
+    }
+    // Its undo done, the waiting cluster places.
+    model.limit(DrainCeilings::UNLIMITED);
+    let (outcome, _) = model.drain(&[1], &[]);
+    let placed = drains.last().unwrap().0.placed.clone();
+    assert_eq!([placed, outcome.placed].concat(), [1]);
+
+    // Undone alone: every mirror and reference as before.
+    let mut model = Model::new(map());
+    run_into_writes(&mut model);
+    model.limit(ceilings);
+    model.state.targets.remove(&0);
+    model.drain(&[], &[]);
+    model.finish_undos(&[]);
+    assert_eq!(EvictionSnapshot::of(&model.state), before);
+    let churn = model.state.placement_churn;
+    assert_eq!(churn.abandons, 1, "undone once, never begun again");
+
+    // A spent clock: one record, at most one clock group, a drain.
+    let mut model = Model::new(map());
+    run_into_writes(&mut model);
+    let (limits, _clock) =
+        DrainLimits::on_test_clock(DrainCeilings::UNLIMITED, Duration::from_nanos(1), 1_000);
+    model.state.limits = limits;
+    model.state.targets.remove(&0);
+    let mut drains = vec![model.drain(&[], &[])];
+    drains.extend(model.finish_undos(&[]));
+    assert!(drains.len() > 2, "{}", drains.len());
+    for (_, work) in &drains {
+        let records = work.records[LimitedStep::Placement as usize];
+        assert!(
+            (1..=CHEAP_RECORDS_PER_CLOCK_READ).contains(&records),
+            "{records}"
+        );
+    }
+    assert_eq!(EvictionSnapshot::of(&model.state), before);
 }
 
 // AC 27 (P92): a cluster of four times the eviction limit leaves across
@@ -590,6 +692,7 @@ fn an_open_placement_undone_after_releases_leaves_the_pools_whole() {
     model.state.targets.remove(&0);
     model.drain(&[], &[]);
     assert_eq!(model.state.open_placement_cluster(), None);
+    model.finish_undos(&[]);
     let live = model.state.node_slots.live_slots() as u32;
     assert_eq!(model.state.dense_slots.live_units(), live);
     assert!(model.state.storage_refs.is_empty());
@@ -684,4 +787,74 @@ fn the_placement_split_sums_to_install_placement_across_drains() {
         "{stopped_open} drains left a placement open"
     );
     assert_eq!(patches, probes, "each patch placed counts once");
+}
+
+// An undo is placement work, metered so: an abandoned placement's undo,
+// spread over drains, runs while `install_placement` is the meter's phase,
+// the split's steps still sum to that phase, its time goes to the split's
+// `undo` step, and the split counts the abandon once and every undo record.
+#[cfg(feature = "dev-tools")]
+#[test]
+fn an_undo_is_metered_as_install_placement_and_counted_in_the_split() {
+    let map = SyntheticMap::new([32, 16, 4], [4, 4, 1]);
+    let probes = map.cluster_probes(0).len() as u64;
+    let mut model = Model::new(map);
+    model.limit(DrainCeilings {
+        place_patches: probes / 3,
+        ..DrainCeilings::UNLIMITED
+    });
+    for _ in 0..5 {
+        model.state.meter.open(false);
+        model.drain(&[0], &[]);
+        model.state.meter.close();
+    }
+    assert_eq!(model.state.open_placement_cluster(), Some(0));
+    model.state.meter.placement.finish_drain(true);
+    model.limit(DrainCeilings {
+        place_patches: probes / 12,
+        ..DrainCeilings::UNLIMITED
+    });
+    model.state.targets.remove(&0);
+    let (mut abandons, mut records, mut drains) = (0, 0, 0);
+    loop {
+        let before = model.state.meter.counters();
+        model.state.meter.open(true);
+        let (_, work) = model.drain(&[], &[]);
+        model.state.meter.close();
+        let placing = model
+            .state
+            .meter
+            .counters()
+            .since(before)
+            .phase(ShDrainPhase::InstallPlacement);
+        let split = &model.state.meter.placement;
+        assert!(
+            placing > 0,
+            "drain {drains}: the undo is install_placement's"
+        );
+        assert!(
+            split.total_ns().abs_diff(placing) <= 1_000,
+            "drain {drains}: split {} ns, install_placement {placing} ns",
+            split.total_ns()
+        );
+        let undo = split
+            .step_totals()
+            .into_iter()
+            .find(|(label, _)| *label == "undo")
+            .map(|(_, ns)| ns)
+            .unwrap();
+        assert!(undo > 0, "drain {drains}");
+        let (drain_abandons, drain_records) = split.undo_totals();
+        assert_eq!(drain_records, work.records[LimitedStep::Placement as usize]);
+        abandons += drain_abandons;
+        records += drain_records;
+        model.state.meter.placement.finish_drain(false);
+        drains += 1;
+        if model.state.open_undos.is_empty() {
+            break;
+        }
+    }
+    assert!(drains >= 3, "{drains}");
+    assert_eq!(abandons, 1);
+    assert!(records >= drains);
 }

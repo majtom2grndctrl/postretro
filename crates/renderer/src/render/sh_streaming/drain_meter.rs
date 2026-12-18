@@ -62,13 +62,18 @@ pub enum ShDrainPhase {
     /// The mover depth live tiles and every tile-reference texel they queue,
     /// with the flush's own upload batch.
     MoverDepthTiles,
-    /// The rest of an open drain: retired generations, pool high-water and
-    /// the whole-map check.
+    /// Dev-tools diagnostics the drain runs on the frame thread: the
+    /// `[SH placement split]` and `[SH eviction split]` log lines, written
+    /// synchronously to the log, and the probe readback's reconcile. Absent
+    /// without `dev-tools`.
+    Diagnostics,
+    /// The rest of an open drain: budget and landing bookkeeping, the pool
+    /// high-water and the whole-map check.
     Other,
 }
 
 impl ShDrainPhase {
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 18;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Targets,
         Self::Promotion,
@@ -86,6 +91,7 @@ impl ShDrainPhase {
         Self::Release,
         Self::PoolGrowth,
         Self::MoverDepthTiles,
+        Self::Diagnostics,
         Self::Other,
     ];
 
@@ -107,6 +113,7 @@ impl ShDrainPhase {
             Self::Release => "release",
             Self::PoolGrowth => "pool_growth",
             Self::MoverDepthTiles => "mover_depth_tiles",
+            Self::Diagnostics => "diagnostics",
             Self::Other => "other",
         }
     }

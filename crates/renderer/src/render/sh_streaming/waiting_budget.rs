@@ -14,22 +14,27 @@ use super::*;
 use crate::render::uploads::SliceBound;
 
 /// How far one drain's budget rises above the previous drain's while a
-/// mandatory cluster waits past the trigger, and falls back once none does.
-/// Two-thirds of the 0.6 ms base, so the cap is six steps up. Provisional:
-/// the burst and far-point replays that follow Task 8a set it
-/// (`streaming-frame-bounds--sh-pool` AC 67).
-pub(super) const SH_WAIT_BUDGET_STEP: Duration = Duration::from_micros(400);
+/// mandatory cluster waits past the trigger, and falls back once none does:
+/// 0.8 ms, so the cap is three steps above the 0.6 ms base (1.4, 2.2, 3.0
+/// ms). Task 8a's Mac replay at 0.4 ms took six drains to reach the cap
+/// while the longest mandatory waits ran 15–59 drains; at Task 8a's 1.0 ms
+/// per placed MiB, the first raised drain places about 1.4 MiB. Provisional
+/// (`streaming-frame-bounds--sh-pool` Task 8a, AC 67): the 1660's replay
+/// may move it.
+pub(super) const SH_WAIT_BUDGET_STEP: Duration = Duration::from_micros(800);
 
 /// The most a raised budget reaches: five times the base, leaving 1 ms of the
-/// two drains' 4 ms to SH's fixed work and the lightmap drain. Provisional:
-/// the replays set it. Task 8's Mac burst replay placed about 0.2 MiB in a
-/// 0.6 ms drain, so the cap places about 1 MiB a drain.
+/// two drains' 4 ms to SH's fixed work and the lightmap drain. Task 8a's Mac
+/// replay placed about 1.0 ms per MiB once placement worked per run, so the
+/// cap places about 3 MiB a drain. Provisional: kept at Task 8a's replay,
+/// the 1660's may move it.
 pub(super) const SH_WAIT_BUDGET_CAP: Duration = Duration::from_millis(3);
 
 /// The most a raised landing bound reaches, its own GPU cap: on the GTX 1660
 /// Super a 4 MiB / 2,048-copy slice cost 1.4–1.9 ms of GPU
 /// (`streaming-frame-bounds--sh-pool` Task 7), against the base bound's
-/// 0.35–0.48 ms. Provisional: the replays set it.
+/// 0.35–0.48 ms. Provisional: kept at Task 8a's replay, the 1660's may move
+/// it.
 pub(super) const SH_LANDING_GPU_CAP: SliceBound = SliceBound {
     bytes: 4 * 1024 * 1024,
     copies: 2_048,

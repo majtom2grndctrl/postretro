@@ -44,9 +44,10 @@ impl ShResidencyController {
     }
 
     /// After a drain's outcome: each cluster in the stream wait keeps the
-    /// drain its wait began, and the facts read the longest. Walks only the
-    /// ready and placed clusters, each holding a stream permit, so the walk
-    /// is bounded by the permits.
+    /// drain its wait began, and each of a mandatory class the drain it was
+    /// first found mandatory there, and the facts read the longest of each.
+    /// Walks only the ready and placed clusters, each holding a stream
+    /// permit, so the walk is bounded by the permits.
     pub(super) fn refresh_stream_facts(&mut self, carried: usize) {
         let drain = self.drains;
         let states = &self.states;
@@ -57,23 +58,36 @@ impl ShResidencyController {
                 self.stream_waits.entry(cluster_id).or_insert(drain);
             }
         }
+        let is_mandatory = |cluster_id: u32| {
+            states[cluster_id as usize]
+                .class
+                .is_some_and(TargetClass::is_mandatory)
+        };
+        let waits = &self.stream_waits;
+        self.mandatory_waits
+            .retain(|&cluster_id, _| waits.contains_key(&cluster_id) && is_mandatory(cluster_id));
         let (mut longest, mut mandatory) = (0, 0);
         for (&cluster_id, &since) in &self.stream_waits {
             let wait = drain - since + 1;
             self.report_wait_past_ceiling(cluster_id, wait);
             longest = longest.max(wait);
-            if states[cluster_id as usize]
-                .class
-                .is_some_and(TargetClass::is_mandatory)
-            {
+            if is_mandatory(cluster_id) {
                 mandatory = mandatory.max(wait);
+                self.mandatory_waits.entry(cluster_id).or_insert(drain);
             }
         }
+        let while_mandatory = self
+            .mandatory_waits
+            .values()
+            .map(|&since| drain - since + 1)
+            .max()
+            .unwrap_or(0);
         self.stream_facts = ShStreamFacts {
             carried_departures: u32::try_from(carried).unwrap_or(u32::MAX),
             waiting_clusters: u32::try_from(self.stream_waits.len()).unwrap_or(u32::MAX),
             longest_wait_drains: longest,
             longest_mandatory_wait_drains: mandatory,
+            longest_wait_while_mandatory_drains: while_mandatory,
             in_hand_bytes: self.in_hand_bytes(),
             ..self.stream_facts
         };
@@ -143,6 +157,7 @@ impl ShResidencyController {
             state.cap_held = false;
             state.waiting = false;
             state.waiting_mandatory = false;
+            state.placing = false;
         }
     }
 

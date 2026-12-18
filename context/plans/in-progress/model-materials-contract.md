@@ -130,6 +130,44 @@ Compile-forced edits outside a track's rows are allowed and must be reported.
 `crates/model/src/gltf_loader.rs` is past the size threshold: new loader
 work lands in new modules.
 
+## Status
+
+Tracks 1–3 landed and passed review and preflight on 2026-12-18. Track 4
+waits on the owner's read of the proof slice. The contract stays here until
+Track 4 lands.
+
+Results, GTX 1660 Super, Vulkan:
+
+| Row | Result |
+|---|---|
+| Track 1 tests | level-format `bundle` 15, level-compiler `texture_mips` 65, model `tangent` 9, model `material` 6, cli `model_textures` 4, layering 1 — all pass |
+| Track 1 keys | no-sibling rifle key identical before and after; six-sibling key differs, slot mask `0b1111`; cache key tracks a sibling edit |
+| Track 2 tests | render-cpu lib 1060, renderer `mesh` 69, `skinned_material` 4, `pipeline_budget` 14, `dx12_fxc` 1 — all pass |
+| Track 2 frames | proof capture shows relief, highlight and glow; no-sibling capture byte-identical before and after |
+| Track 3 | proof map `content/dev/maps/model-materials.map`; `exo_red` and `shotgun` carry sibling sets; weapon seam normal kept |
+| Preflight | fmt, clippy, release check, crate graph, both reducers pass; workspace tests 20804 pass, 17 fail, none from this branch |
+
+The 17 failures: `world_specular_test::smooth_specular_matches_the_frozen_pre_change_function`
+(few-ULP float difference, fails on `main`), two xtask `mover_shot_gates`
+tests and 14 `postretro-cli` tests (`trenchbroom::install_tests`,
+`sdk_dist::readme`, `measure_memory`) in files this branch does not touch.
+
+GPU pass time, before → after:
+
+| View | Pass | Before | After |
+|---|---|---|---|
+| Proof scene, 1280×720 | skinned mesh | 0.200 ms | 0.258 ms |
+| Character filling a third of the frame, 1280×720 | skinned mesh | 0.84 ms | 1.10 ms |
+| Windowed, 1600×900 | skinned mesh | 0.39 ms | 0.47 ms |
+| Windowed, 1600×900, held weapon with no maps | viewmodel | 0.84 ms | 1.01 ms |
+
+Outstanding manual proof:
+
+- First-person weapon highlight, glow and bloom, by eye in a windowed run.
+  Capture excludes the viewmodel; only source tests and pass time cover it.
+- Planar-mirror eye for model highlights: read in source, not seen in a frame.
+- The Mac register screen in Open questions.
+
 ## Acceptance
 
 Record the test count beside each result. A filter matching nothing prints

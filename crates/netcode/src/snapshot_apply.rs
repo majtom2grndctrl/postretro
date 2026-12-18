@@ -78,6 +78,7 @@ pub(super) fn materialize_snapshot_presentation(
     changed
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn materialize_remote_entities(
     remotes: &[client::RemoteEntityMaterialize],
     descriptors: &[EntityTypeDescriptor],

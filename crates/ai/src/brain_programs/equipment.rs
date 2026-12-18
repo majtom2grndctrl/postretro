@@ -36,9 +36,8 @@ impl EquipmentSnapshot {
         }
         let resolved: BTreeSet<String> = table
             .iter()
-            .filter_map(|(name, descriptor)| {
-                descriptor.weapon.is_some().then(|| (*name).to_string())
-            })
+            .filter(|(_, descriptor)| descriptor.weapon.is_some())
+            .map(|(name, _)| (*name).to_string())
             .collect();
         let builtin: BTreeSet<String> = rig
             .and_then(|rig| rig.mesh.as_ref())

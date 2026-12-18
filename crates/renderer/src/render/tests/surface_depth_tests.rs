@@ -539,9 +539,20 @@ fn surface_depth_honors_the_hard_renderer_constraints() {
 /// therefore stay separate arguments.
 #[test]
 fn the_sh_lookup_bias_never_uses_the_dda_face_normal() {
-    for (label, consumer, shading, bias) in [
-        ("forward", FORWARD, "N_shade", "N_bump"),
-        ("kinematic brush", KINEMATIC, "n", "n_bump"),
+    // Each call's arguments: the shaded point, the shading normal, the bias
+    // normal, the geometric normal. The mover's one walk also takes the
+    // direct flag.
+    for (label, consumer, call) in [
+        (
+            "forward",
+            FORWARD,
+            "sample_sh_indirect(in.world_position, N_shade, N_bump, mesh_n)",
+        ),
+        (
+            "kinematic brush",
+            KINEMATIC,
+            "sample_sh_baked(in.world_position, n, n_bump, mesh_n, ",
+        ),
     ] {
         let code = strip_line_comments(consumer);
         assert!(
@@ -549,9 +560,7 @@ fn the_sh_lookup_bias_never_uses_the_dda_face_normal() {
             "{label}: the SH lookup must bias along its own offset normal",
         );
         assert!(
-            code.contains(&format!(
-                "sample_sh_indirect(in.world_position, {shading}, {bias}, mesh_n)"
-            )),
+            code.contains(call),
             "{label}: SH indirect must evaluate for the DDA face normal but bias along \
              the bumped surface normal",
         );

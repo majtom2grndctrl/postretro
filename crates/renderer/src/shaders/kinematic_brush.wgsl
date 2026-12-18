@@ -239,18 +239,23 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
 // ALONG the surface (perpendicular to the surface NORMAL), so biasing along it
 // would slide the lookup sideways instead of lifting it off the surface.
 //
-// Both reads lift the lookup SH_MOVER_LOOKUP_OFFSET_CELLS (0.4) cell off the
-// face, not the world's 0.1, and record the lift above the geometric plane so
-// the smooth backface form measures each probe from the surface point itself
+// Baked indirect (`.a`) and, with `want_direct`, baked static direct (`.b`)
+// from ONE probe walk: one lookup setup, one set of corner weights, both
+// atlases. Without it only the indirect atlas is read and `.b` is 0.
+//
+// The lookup lifts SH_MOVER_LOOKUP_OFFSET_CELLS (0.4) cell off the face, not
+// the world's 0.1, and records the lift above the geometric plane so the
+// smooth backface form measures each probe from the surface point itself
 // (`sh_sample.wgsl` SH_BACKFACE_SMOOTH, owner Ruling A).
-fn sample_sh_indirect(
+fn sample_sh_baked(
     world_pos: vec3<f32>,
     shading_normal: vec3<f32>,
     offset_normal: vec3<f32>,
     geo_normal: vec3<f32>,
-) -> vec3<f32> {
+    want_direct: bool,
+) -> ShDirPair {
     if sh_grid.has_sh_volume == 0u {
-        return vec3<f32>(0.0);
+        return ShDirPair(vec3<f32>(0.0), vec3<f32>(0.0));
     }
     const SH_NORMAL_OFFSET_M: f32 = SH_MOVER_LOOKUP_OFFSET_CELLS;
     let offset_world = world_pos + offset_normal * SH_NORMAL_OFFSET_M * sh_grid.cell_size;
@@ -261,31 +266,16 @@ fn sample_sh_indirect(
     let gf = clamp(cell_coord, vec3<f32>(0.0), gdims_f);
     let gi = vec3<u32>(floor(gf));
     let gfrac = fract(gf);
-    return sample_sh_indirect_corners_depth_aware(
-        gi, gfrac, offset_world, shading_normal, geo_normal, SH_BACKFACE_SMOOTH, sh_grid.probe_occlusion != 0u
-    );
-}
-
-fn sample_sh_direct(
-    world_pos: vec3<f32>,
-    shading_normal: vec3<f32>,
-    offset_normal: vec3<f32>,
-    geo_normal: vec3<f32>,
-) -> vec3<f32> {
-    if sh_grid.has_sh_volume == 0u {
-        return vec3<f32>(0.0);
+    if want_direct {
+        return sample_sh_indirect_direct_corners(
+            sh_direct_atlas, gi, gfrac, offset_world, shading_normal, geo_normal, SH_BACKFACE_SMOOTH, sh_grid.probe_occlusion != 0u
+        );
     }
-    const SH_NORMAL_OFFSET_M: f32 = SH_MOVER_LOOKUP_OFFSET_CELLS;
-    let offset_world = world_pos + offset_normal * SH_NORMAL_OFFSET_M * sh_grid.cell_size;
-    sh_receiver_lookup_lift = dot(offset_world - world_pos, geo_normal);
-    let gdims_u = sh_grid.grid_dimensions;
-    let gdims_f = max(vec3<f32>(gdims_u) - vec3<f32>(1.0), vec3<f32>(0.0));
-    let cell_coord = (offset_world - sh_grid.grid_origin) / max(sh_grid.cell_size, vec3<f32>(1.0e-6));
-    let gf = clamp(cell_coord, vec3<f32>(0.0), gdims_f);
-    let gi = vec3<u32>(floor(gf));
-    let gfrac = fract(gf);
-    return sample_sh_direct_corners_depth_aware(
-        sh_direct_atlas, gi, gfrac, offset_world, shading_normal, geo_normal, SH_BACKFACE_SMOOTH, sh_grid.probe_occlusion != 0u
+    return ShDirPair(
+        sample_sh_indirect_corners_depth_aware(
+            gi, gfrac, offset_world, shading_normal, geo_normal, SH_BACKFACE_SMOOTH, sh_grid.probe_occlusion != 0u
+        ),
+        vec3<f32>(0.0),
     );
 }
 
@@ -819,12 +809,10 @@ fn mover_surface(in: VertexOutput) -> MoverSurface {
     // The normal map still applies on TOP faces; a side wall uses the exact
     // axis normal. `mesh_n` stays geometric for shadow-map receiver bias.
     let n = select(depth.normal, n_bump, depth.hit_top);
-    var indirect = sample_sh_indirect(in.world_position, n, n_bump, mesh_n)
-        * kinematic_light_params.indirect_scale;
-    var direct = vec3<f32>(0.0);
-    if dynamic_direct.has_direct != 0u {
-        direct = dynamic_direct.scale * sample_sh_direct(in.world_position, n, n_bump, mesh_n);
-    }
+    // Without a baked DIRECT section (`has_direct == 0`) the direct term is 0.
+    let baked = sample_sh_baked(in.world_position, n, n_bump, mesh_n, dynamic_direct.has_direct != 0u);
+    var indirect = baked.a * kinematic_light_params.indirect_scale;
+    let direct = dynamic_direct.scale * baked.b;
 
     // SH indirect and baked-direct isolation happens in their respective atlas
     // compose passes. The mover only gates its in-shader ambient, runtime diffuse,

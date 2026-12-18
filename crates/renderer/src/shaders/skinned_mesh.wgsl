@@ -274,10 +274,9 @@ struct ShGridInfo {
 // samples through the shared `sh_sample.wgsl` chain with the same grid/sampler.
 @group(4) @binding(15) var sh_direct_atlas: texture_2d_array<f32>;
 
-// Mesh-only dynamic-direct params (binding 16). The mesh path reads a trimmed
-// group-0 camera uniform (only `view_proj`), so direct scale and `has_direct`
-// reach it through this dedicated uniform instead of the group-0 `Uniforms` tail
-// that billboard.wgsl uses. std140: padded to 16 bytes.
+// Mesh-only dynamic-direct params (binding 16). Direct scale and `has_direct`
+// reach the mesh through this dedicated uniform; of group 0 the mesh reads
+// only the camera fields and the specular style. std140: padded to 16 bytes.
 //   scale      — multiplies the baked direct term (0..1).
 //   has_direct — 0 when the baked DIRECT SH section is absent; the direct term
 //                is forced to 0 (fall back to indirect-only) with no error.
@@ -373,9 +372,8 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
     out.uv = in.base_uv;
 
     // Decoded bind-pose normal, transformed by the skin + model upper-3x3. The
-    // SH-lit fragment uses it as both the shading normal (octahedral irradiance
-    // direction lookup) and the geometric normal (the backface test, which the
-    // entity path disables — see `sample_sh_indirect`).
+    // fragment's geometric normal, and its shading normal where the material
+    // has no normal map.
     let n_bind = oct_decode(in.normal_oct);
     let skin3 = mat3x3<f32>(skin[0].xyz, skin[1].xyz, skin[2].xyz);
     let model3 = mat3x3<f32>(instance.model[0].xyz, instance.model[1].xyz, instance.model[2].xyz);
@@ -385,12 +383,15 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
     // non-uniform scale on skinned instances.
     out.world_normal = normalize(model3 * (skin3 * n_bind));
     // Tangent: forward's decode (15-bit v, sign in the top bit), then the same
-    // skin + model upper-3×3. The fragment re-orthogonalizes it.
+    // skin + model upper-3×3. The fragment re-orthogonalizes it. A reflecting
+    // transform (negative determinant) reverses cross(N, T) against the
+    // transformed bitangent, so it flips the sign to keep relief the right way.
     let sign_bit = in.tangent_packed.y & 0x8000u;
     let v_16bit = (in.tangent_packed.y & 0x7FFFu) * 65535u / 32767u;
     let t_bind = oct_decode(vec2<u32>(in.tangent_packed.x, v_16bit));
     out.world_tangent = model3 * (skin3 * t_bind);
-    out.bitangent_sign = select(-1.0, 1.0, sign_bit != 0u);
+    let reflects = determinant(model3) * determinant(skin3) < 0.0;
+    out.bitangent_sign = select(-1.0, 1.0, sign_bit != 0u) * select(1.0, -1.0, reflects);
 
     return out;
 }

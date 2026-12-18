@@ -1194,8 +1194,9 @@ Three rules keep that total meaningful:
   name to reach a key owns its report line, and because world bundles bake
   first, a shared address reports under its world material name.
 - **A model is charged every slot its bundle declares,** as a world material
-  is. A base-color PNG with no siblings bakes to the diffuse-only address, and
-  the model bake keeps a richer bundle already parked there.
+  is. A base-color PNG with no siblings bakes to the diffuse-only address; a
+  richer bundle found parked there is not its own, and the model bake
+  rebakes it diffuse-only.
 - **Every way a bundle can drop out of the report warns.** An unreadable
   `.prm`, an unparseable header, and a declared slot whose payload does not
   parse each log a `warn!` naming the material and the file — a byte total that

@@ -287,7 +287,10 @@ pub fn prepare_model_texture_with(
         Ok(bytes) => bytes,
         Err(err) => {
             log::warn!(
-                "[Loader] model texture '{name}': cannot read {} : {err} — using placeholders",
+                "[Loader] model texture '{name}': cannot read {} : {err} — using placeholders. \
+                 A model's sidecar is named for its base-color PNG and every sibling map \
+                 beside it: run `postretro bake-model-textures <model.gltf>` after adding, \
+                 changing or removing one",
                 prm_path.display(),
             );
             return PreparedTexture::Placeholder;

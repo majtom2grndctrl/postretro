@@ -308,8 +308,8 @@ impl Renderer {
         // recomputed at the mesh draw.
         full.mesh_dynamic_time = time;
 
-        // Mesh dynamic-direct uniform (group 4 binding 16). The mesh path reads
-        // a trimmed camera uniform (no group-0 tail), so its direct scale and
+        // Mesh dynamic-direct uniform (group 4 binding 16). The mesh reads only
+        // group 0's camera fields and specular style, so its direct scale and
         // level-fixed `has_direct` flag reach it through this dedicated uniform.
         let Some(level) = level.as_mut() else {
             return;

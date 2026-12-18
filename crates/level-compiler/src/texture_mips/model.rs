@@ -53,19 +53,14 @@ pub fn bake_model_texture_served(
     if prm_path.exists()
         && let Ok(bytes) = std::fs::read(&prm_path)
     {
+        // Only this bundle's own bake is a hit. A model binds every slot its
+        // sidecar declares, so a richer bundle parked at a diffuse-only
+        // address would shade a model that has no siblings; it is rebaked.
         let (header, slots) = PrmFile::from_bytes_partial(&bytes);
-        if let Ok(header) = header {
-            // A legacy richer world bundle may still occupy the diffuse-only
-            // address, from before complete-bundle addressing. Keep a
-            // structurally valid one intact.
-            let legacy_richer_bundle = !bundle.has_siblings()
-                && header.layer_count == 1
-                && header.slot_mask.contains(PrmSlots::DIFFUSE)
-                && header.slot_mask != PrmSlots::DIFFUSE
-                && cache_entry_has_valid_declared_slots(&header, &slots);
-            if stored_sidecar_matches(&header, &slots, &bundle_hash) || legacy_richer_bundle {
-                return Ok((filename_key, true));
-            }
+        if let Ok(header) = header
+            && stored_sidecar_matches(&header, &slots, &bundle_hash)
+        {
+            return Ok((filename_key, true));
         }
     }
 

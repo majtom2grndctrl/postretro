@@ -1586,8 +1586,7 @@ mod tests {
     }
 
     // Regression: world baking must also reject a matching bundle hash when a
-    // declared slot failed partial parsing, so the model preservation pass
-    // cannot retain a corrupt richer bundle.
+    // declared slot failed partial parsing, so a corrupt bundle is rebaked.
     #[test]
     fn world_bake_rebuilds_matching_header_with_truncated_declared_slot() {
         let root = unique_temp_dir("world-repairs-truncated-slot");
@@ -3070,11 +3069,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A model bake with no siblings keeps a richer world bundle that already
-    /// occupies the diffuse-only address. Model rendering binds every slot a
-    /// bundle declares, so the report charges the model all of them.
+    /// A model bake with no siblings rebakes a richer world bundle parked at
+    /// its diffuse-only address: model rendering binds every slot a sidecar
+    /// declares, so keeping it would shade the model with another texture's
+    /// maps. The report charges the model the slots its own bundle declares.
     #[test]
-    fn model_sidecar_is_charged_every_slot_its_bundle_declares() {
+    fn model_bake_rebakes_a_richer_bundle_parked_at_its_diffuse_only_address() {
         let root = unique_temp_dir("byte-accounting-model-slots");
         let texture_root = root.join("textures");
         let world_dir = texture_root.join("stone");
@@ -3105,8 +3105,18 @@ mod tests {
             cache_root.join(format!("{}.prm", cache_filename_for_key(&diffuse_only_key)));
         std::fs::copy(&rich_path, &legacy_path).unwrap();
 
-        let key = bake_model_texture(&model_png, &cache_root).unwrap();
-        assert_eq!(key, diffuse_only_key, "the richer bundle is kept in place");
+        let (parked, _) = PrmFile::from_bytes_partial(&std::fs::read(&legacy_path).unwrap());
+        assert!(
+            parked.unwrap().slot_mask.contains(PrmSlots::SPECULAR),
+            "the parked bundle really does carry a specular slot"
+        );
+
+        let (key, served) = bake_model_texture_served(&model_png, &cache_root).unwrap();
+        assert_eq!(key, diffuse_only_key);
+        assert!(!served, "the parked bundle is not this model's");
+        let (header, slots) = PrmFile::from_bytes_partial(&std::fs::read(&legacy_path).unwrap());
+        assert_eq!(header.unwrap().slot_mask, PrmSlots::DIFFUSE);
+        assert!(slots[1..].iter().all(Result::is_err));
 
         let mut stage_bytes = StageTextureBytes::new();
         stage_bytes.account_baked_sidecar("model:base-color.png", &cache_root, &key);
@@ -3116,11 +3126,6 @@ mod tests {
             .entries()
             .find(|(name, _)| *name == "model:base-color.png")
             .expect("the model sidecar is reported");
-        let (_, slots) = PrmFile::from_bytes_partial(&std::fs::read(&legacy_path).unwrap());
-        assert!(
-            slots[1].is_ok(),
-            "the parked bundle really does carry a specular slot"
-        );
         assert_eq!(
             model_bytes.total_bytes(),
             prm_payload_bytes_on_disk(&cache_root, &[key]),

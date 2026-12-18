@@ -1137,7 +1137,7 @@ Do what a pixel artist does with a line thinner than a pixel: let the texel show
 2. Make the normal map at that size.
 3. Scale it down to the texture's resolution with area averaging (a box filter), never nearest-neighbour.
 
-Each texel ends up with the average tilt of everything inside it. A seam half a texel wide becomes a tilt of about 12° on the texels beside it, where a full bevel would be 45°. Keep those pale texels: sharpening the map, or raising its contrast after scaling down, undoes the effect.
+Each texel ends up with the average tilt of everything inside it. A seam half a texel wide, lying along the line between two texels, becomes a tilt of 10–15° on each of them, where a full bevel would be 45°. Keep those pale texels: sharpening the map, or raising its contrast after scaling down, undoes the effect.
 
 ### Highlight Sharpness and Tint
 
@@ -1393,7 +1393,7 @@ Each map follows the rules in its section above: the same resolution as the base
 
 **How models differ from walls:**
 
-- **No tangents needed.** The engine works out each model's normal-map directions from its UVs, so export without tangents.
+- **No tangents needed.** The engine works out each model's normal-map directions from its UVs, so export without tangents. One case needs care: where a model mirrors its UVs, so its left and right halves share one part of the texture, split the UVs along the mirror seam. An unsplit seam leaves the relief skewed on the row of triangles that touch it.
 - **Highlight size without `_p.png`** is the default material's. A model's texture name carries no material prefix.
 - **No Surface Depth.** A model ignores an `_h.png`.
 - **Which lights glint.** A model shows a highlight only from a static light that is also casting the model's real-time shadow, as a door or platform does. At most ten lights do that at once, the nearest and most relevant first. A `_dynamic 1` light, an animated light and an area light light a model but never glint on it.
@@ -1426,7 +1426,7 @@ The engine reads a model's maps from baked `.prm` sidecars, never from the PNGs.
 bin/postretro bake-model-textures <scene.gltf>
 ```
 
-**Bake again after you add, change or remove a sibling map.** The sidecar is named for the content of the whole set, so a changed set looks for a file that does not exist yet, and the model draws with a placeholder texture until you bake.
+**Bake again after you add, change or remove a sibling map.** The sidecar is named for the content of the whole set, so a changed set looks for a file that does not exist yet, and the model draws with a placeholder texture until you bake. A sibling the bake rejects does the same to its whole material, base color included: one whose size differs from the base color's, or a linear map saved with an sRGB tag. The bake names the file and what to change.
 
 The helper writes `.prm` sidecars under your project's `baked/materials/`. Those files are runtime-required output, but they are regenerable and safe to delete whenever the source model or texture changes.
 

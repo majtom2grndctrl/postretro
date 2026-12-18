@@ -229,6 +229,79 @@ fn windowed_bloom_follows_the_viewmodel_and_capture_keeps_its_order() {
     );
 }
 
+/// `struct_name`'s span and each named member's byte offset, from naga.
+fn struct_layout(source: &str, struct_name: &str, members: &[&str]) -> (u32, Vec<u32>) {
+    let module = naga::front::wgsl::parse_str(source).expect("the shader parses");
+    let (span, declared) = module
+        .types
+        .iter()
+        .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
+            (Some(name), naga::TypeInner::Struct { members, span }) if name == struct_name => {
+                Some((*span, members.clone()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("declares struct {struct_name}"));
+    let offsets = members
+        .iter()
+        .map(|member| {
+            declared
+                .iter()
+                .find(|m| m.name.as_deref() == Some(*member))
+                .unwrap_or_else(|| panic!("{struct_name} declares {member}"))
+                .offset
+        })
+        .collect();
+    (span, offsets)
+}
+
+// The mesh reads the eye and the specular style at forward's group-0 offsets,
+// and its material uniform's shininess and glow where the CPU packer writes
+// them. Matching names alone would not catch a reordered declaration.
+#[test]
+fn the_mesh_reads_group_0_and_its_material_at_the_offsets_they_are_written() {
+    let camera_fields = ["view_proj", "camera_position", "spec_shadowmask_flags"];
+    let (forward_span, forward) = struct_layout(
+        crate::render::pipeline_layout::SHADER_SOURCE,
+        "Uniforms",
+        &camera_fields,
+    );
+    let (mesh_span, mesh) =
+        struct_layout(SKINNED_MESH_SHADER_SOURCE, "CameraUniforms", &camera_fields);
+    assert_eq!(mesh, forward, "{camera_fields:?}");
+    assert_eq!(mesh_span, forward_span);
+    assert_eq!(mesh_span as usize, crate::render::UNIFORM_SIZE);
+
+    let (material_span, material) = struct_layout(
+        SKINNED_MESH_SHADER_SOURCE,
+        "SkinnedMaterialUniform",
+        &["shininess", "emissive_strength"],
+    );
+    let bytes = postretro_render_cpu::material_plan::model_material_uniform_plan(2.5)
+        .uniform_bytes(postretro_render_cpu::surface_depth::SurfaceDepthQuality::Off);
+    assert_eq!(material_span as usize, bytes.len());
+    let word = |offset: u32| {
+        let at = offset as usize;
+        f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+    };
+    assert_eq!(
+        word(material[0]),
+        postretro_render_data::material::Material::Default.shininess()
+    );
+    assert_eq!(word(material[1]), 2.5);
+}
+
+// A reflecting instance or skin transform flips the bitangent sign, so a
+// mirrored model keeps its relief the right way up.
+#[test]
+fn a_reflecting_transform_flips_the_bitangent_sign() {
+    let vertex = squashed(wgsl_fn(MESH_WGSL, "vs_main"));
+    assert!(vertex.contains("letreflects=determinant(model3)*determinant(skin3)<0.0;"));
+    assert!(vertex.contains(
+        "out.bitangent_sign=select(-1.0,1.0,sign_bit!=0u)*select(1.0,-1.0,reflects);"
+    ));
+}
+
 // The viewmodel's group 0 is the main frame's bytes, eye and style included,
 // with only the view-projection replaced.
 #[test]

@@ -199,3 +199,12 @@ Starts only after the owner has seen the proof slice.
   `tools/metal_register_screen/` is the method.
 - **Promotion reach for the viewmodel.** A mod with no player body mesh gets
   no highlight on its weapon. Revisit if it bites.
+- **Tangents at unsplit mirror seams.** A vertex shared by triangles of
+  opposite UV handedness gets a cancelled derived tangent and falls back to
+  an arbitrary perpendicular, skewing relief on the triangles that touch the
+  seam. The fix splits such vertices, which changes the loader's vertex
+  count; held until a dev model shows it. `docs/` tells authors to split
+  UVs at mirror seams.
+- **Authored `TANGENT` against a real export.** No dev model ships one; the
+  handedness conversion is unit-tested and matches the glTF spec, not yet
+  seen in a frame.

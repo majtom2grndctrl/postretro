@@ -1117,6 +1117,28 @@ uv venv && source .venv/bin/activate && uv pip install Pillow
 python3 tools/gen_specular.py --input <content-root>/textures --recursive
 ```
 
+### Normal Maps
+
+A normal map tilts the surface texel by texel, so light catches seams, rivets and grooves the geometry does not have. Name it `{diffuse}_n.png`, at the diffuse's resolution.
+
+- **Format:** RGB PNG, linear color space. Each texel is a direction; mid-gray red and green with full blue, `(128, 128, 255)`, is flat.
+- **Red** tilts the surface toward the texture's right edge. **Green** tilts it toward the texture's **bottom** edge.
+- **Check which way green points.** Many tools, and every glTF export, point green toward the top of the image ("OpenGL" style). Invert the green channel of such a map before you use it. A "DirectX" style map is already right. With green the wrong way, relief looks lit from below: bumps read as dents.
+
+The same map gives the same relief on a brush face and on a model (see Model Materials below). `tools/texture-tool` writes a normal map alongside the other maps it generates (see Surface Depth below).
+
+#### Relief on chunky textures
+
+On a low-resolution texture, a panel seam or a bevel is narrower than one texel, and a normal map can only tilt whole texels. Tilt a texel fully for a seam that covers a third of it and the seam draws as wide as the texel. Leave it flat and the seam is gone.
+
+Do what a pixel artist does with a line thinner than a pixel: let the texel show it faintly.
+
+1. Draw the relief on a canvas several times the texture's resolution; 8× works well. Give each seam and bevel its true width, a fraction of a texel.
+2. Make the normal map at that size.
+3. Scale it down to the texture's resolution with area averaging (a box filter), never nearest-neighbour.
+
+Each texel ends up with the average tilt of everything inside it. A seam half a texel wide becomes a tilt of about 12° on the texels beside it, where a full bevel would be 45°. Keep those pale texels: sharpening the map, or raising its contrast after scaling down, undoes the effect.
+
 ### Highlight Sharpness and Tint
 
 Two more optional siblings shape the highlight texel by texel, so one texture can mix matte stone with polished inlay, or white-glinting marble with bronze trim:
@@ -1342,13 +1364,69 @@ python3 tools/migrate_neon_prefix.py content/<mod>
 python3 tools/migrate_neon_prefix.py content/<mod> --apply
 ```
 
-### Model Texture Sidecars
+### Model Materials
 
-Map compilation bakes texture sidecars for any `prop_mesh` glTF models placed in the map. If you want to prepare a model's textures without compiling a map, run:
+A model takes the same sibling maps a world texture does, so a character, a weapon and a wall painted from the same files look alike. Put each map beside the model's base-color PNG, named after it:
+
+```
+models/guard/
+  scene.gltf
+  body.png        base color, named by the glTF material
+  body_n.png      normal map
+  body_s.png      highlight brightness
+  body_p.png      highlight sharpness
+  body_t.png      highlight tint
+  body_e.png      glow
+```
+
+Each map follows the rules in its section above: the same resolution as the base color, and linear color space for every map but `_e`. Use any subset. As on a wall, a material with no `_s.png` draws no highlight at all.
+
+**Only sibling files count.** The engine does not read the normal, metallic-roughness, emissive or specular textures a glTF material names. To use a map that came with a model, save it as a sibling:
+
+| The model's map | Sibling | Change |
+|---|---|---|
+| Normal | `_n.png` | Invert the green channel (see Normal Maps above) |
+| Roughness | `_p.png` | Invert it (see Converting from PBR roughness and metallic above) |
+| Metallic | `_t.png` | None |
+| Emissive | `_e.png` | None |
+| Specular | `_s.png` | Keep one channel, as grayscale |
+
+**How models differ from walls:**
+
+- **No tangents needed.** The engine works out each model's normal-map directions from its UVs, so export without tangents.
+- **Highlight size without `_p.png`** is the default material's. A model's texture name carries no material prefix.
+- **No Surface Depth.** A model ignores an `_h.png`.
+- **Which lights glint.** A model shows a highlight only from a static light that is also casting the model's real-time shadow, as a door or platform does. At most ten lights do that at once, the nearest and most relevant first. A `_dynamic 1` light, an animated light and an area light light a model but never glint on it.
+- **The weapon in the player's hand** takes its highlights from the lights that reach the player, and its glow blooms like any other.
+
+#### Glow strength
+
+A model's glow strength is a number named `emissive` in its glTF material's `extras`, the model's counterpart to `materials.toml`:
+
+```json
+"materials": [
+  {
+    "name": "Visor",
+    "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+    "extras": { "emissive": 4.0 }
+  }
+]
+```
+
+In Blender, add a custom property named `emissive` to the material and export with custom properties included.
+
+- **Defaults:** a material with an `_e` map and no value glows at `1.0`. A material with no `_e` map glows at `0`, whatever its value says.
+- **Values:** a negative value reads `0`; a value above `64` reads `64`; a value that is not a number reads the default. Each logs a warning naming the model and the material.
+
+#### Baking model textures
+
+The engine reads a model's maps from baked `.prm` sidecars, never from the PNGs. Map compilation bakes them for every `prop_mesh` model placed in the map. For any other model (a weapon, an enemy a script spawns), or to prepare a model without compiling a map, run:
 
 ```bash
 bin/postretro bake-model-textures <scene.gltf>
 ```
+
+**Bake again after you add, change or remove a sibling map.** The sidecar is named for the content of the whole set, so a changed set looks for a file that does not exist yet, and the model draws with a placeholder texture until you bake.
 
 The helper writes `.prm` sidecars under your project's `baked/materials/`. Those files are runtime-required output, but they are regenerable and safe to delete whenever the source model or texture changes.
 

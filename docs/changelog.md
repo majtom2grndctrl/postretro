@@ -24,6 +24,11 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- Models take the material maps world textures take. Put `_n`, `_s`, `_p`,
+  `_t` and `_e` PNGs beside a model's base-color texture and the character,
+  weapon or prop shows relief, highlights and glow; a glowing weapon in the
+  player's hand blooms. Glow strength is `emissive` in the glTF material's
+  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it

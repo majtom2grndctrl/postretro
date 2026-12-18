@@ -78,6 +78,7 @@
 - **Surface Depth / height maps / `_h.png` / texel-space parallax / per-texel surface carve / two-channel surface map** → `resource_management.md` §4.6 · `rendering_pipeline.md` §7.3 · bake and `.prm` format: `build_pipeline.md` §Baked texture mips
 - **Texture memory accounting / per-slot or per-mip byte cost / what a level's textures cost** → `build_pipeline.md` §Baked texture mips (Byte accounting)
 - **3D model / glTF import (scale, pivot, material format, shared clip libraries, Mixamo licence)** → `resource_management.md` §7
+- **Model materials / normal, specular, smoothness, tint and emissive maps on characters, weapons and props / model sibling bundle / `extras.emissive` / model tangents and normal-map convention / highlights on models and the viewmodel / viewmodel bloom** → `resource_management.md` §7 · shading and frame order: `rendering_pipeline.md` §9 (Material, First-person viewmodels), §7.8 · bake and key recipe: `build_pipeline.md` §Baked texture mips (Model textures) · modder rules: `docs/level_design.md` Model Materials, Normal Maps
 - **Scripting / primitives / SDK types / scripting crate boundaries / VM compile firewall** → `scripting.md`
 - **SDK API style / typed handles vs strings / naming authoring options** → `scripting.md` §1 (Authoring API style)
 - **Session players / player counts and statuses / `session.players` display list / per-tag occupancy (`occupancy.tag`) / all-players condition** → `scripting.md` §5 (Session players, Occupancy) · roster: `networking.md` §Session-state ledger · repeated rows: `ui.md` §1.1

@@ -126,6 +126,7 @@ Optional per-texture normal maps for fine surface detail.
 - **Naming:** `{name}_n.png` suffix alongside the diffuse texture.
 - **Format:** `Rgba8Unorm` (linear). Must not be sRGB-tagged — prl-build rejects sRGB-tagged siblings at compile time.
 - **Encoding:** Tangent-space RGB. Decode: `n = sample.rgb * 2.0 - 1.0`. Dimensions must match the diffuse texture.
+- **Axes:** +X runs along increasing U and +Y along increasing V, down the image. That is the "DirectX" convention; a glTF or "OpenGL" map has +Y up the image and needs its green channel inverted. World faces and models share the convention (§7).
 - **Baking:** Filtered linearly in `f32`; per output texel the result is renormalized to unit length (degenerate normals below `1e-4` substitute `(0, 0, 1)`).
 - **Placeholder:** Shared 1×1 neutral-normal texture encoding `(127, 127, 255)` — decodes to approximately `(0, 0, 1)` (tangent-space +Z). Engine-lifetime; survives level unload. Used when `_n.png` is absent or baking fails.
 - **Fallback:** Missing sibling bakes to `NotPresent`; the runtime substitutes the placeholder silently. Flat mesh-normal shading is preserved — the placeholder is a true no-op through the TBN path.
@@ -509,7 +510,7 @@ Weapon `viewmodel` assets and `mesh.mounts` models resolve through the same cont
 
 **Glow strength is the glTF material's `extras.emissive`.** It is a number with `materials.toml`'s name, range and warnings (§4.5): `1.0` by default when the bundle has an `_e` map, `0` without one, whatever the value says. Strength stays outside the bundle, so two materials sharing files and differing in strength share a sidecar. A model material's identity is the pair (bundle key, glow strength).
 
-**Materials must be metallic-roughness glTF.** Model loading consumes the diffuse slot only (§1.2, §8.1). The loader rejects any glTF that lists an unsupported extension in `extensionsRequired` — notably `KHR_materials_pbrSpecularGlossiness` (common in Sketchfab exports). Convert spec-gloss materials to metallic-roughness (base color = diffuse) before import.
+**Materials must be metallic-roughness glTF.** The loader reads one thing from a glTF material's textures: which PNG is its base color. The loader rejects any glTF that lists an unsupported extension in `extensionsRequired` — notably `KHR_materials_pbrSpecularGlossiness` (common in Sketchfab exports). Convert spec-gloss materials to metallic-roughness (base color = diffuse) before import.
 
 **Unreadable accessors fail the load.** A mesh or skin accessor must be readable before it is read: a short stride, a zero count, a sparse count outside its elements, or a range past its view or buffer is a load error, for optional vertex streams too. A sparse accessor with no buffer view is refused despite being valid glTF, because its `count` sizes an allocation whatever the file's size. Animation samplers take the same check but skip the channel, so that one track holds rest.
 
@@ -554,7 +555,7 @@ The renderer owns all GPU-side resources: wgpu buffers, textures, samplers. CPU-
 | Type | Location | Description |
 |------|----------|-------------|
 | `postretro_ui::UiTexture` | `crates/ui/src/ui_texture.rs` (`postretro-ui`) | CPU-side `{ data, width, height }`. RGBA8 decoded from PNG. Used for splash and HUD blits. No wgpu handles. |
-| `LoadedTexture` | `crates/renderer/src/render/loaded_texture.rs` | World- and model-material GPU resources: wgpu handles for diffuse, specular, normal, and emissive slots plus `mip_count`. World loading consumes all available slots; model loading consumes diffuse only and binds neutral/black placeholders for the rest. Lives inside the renderer module to preserve the "Renderer owns GPU" invariant. |
+| `LoadedTexture` | `crates/renderer/src/render/loaded_texture.rs` | World- and model-material GPU resources: wgpu handles for diffuse, specular, normal, and emissive slots plus `mip_count`. World and model loading consume every slot the sidecar declares and bind neutral or black placeholders for the rest. A model never reads the surface map's relief or reflection channels. Model textures dedupe by bundle key and model materials by (bundle key, glow strength). Lives inside the renderer module to preserve the "Renderer owns GPU" invariant. |
 
 ### 8.2 Lifecycle
 

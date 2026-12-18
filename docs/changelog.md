@@ -63,6 +63,10 @@ someone holding the previous version's bundle takes.
   match, in every command that reads it. `postretro map refs` refuses a
   project whose `postretro.toml` does not read, where it skipped the project's
   scripts before.
+- Sprites (smoke, sparks) have one lighting path. A map compiled without
+  their baked direct light, which `prl-build` warns about when it withholds
+  it, shows them under ambient and dynamic lights only; a second, older path
+  stood in before.
 
 ## 0.3.0 — 2026-12-12
 

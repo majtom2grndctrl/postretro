@@ -205,6 +205,8 @@ impl Default for LightTermMask {
 
 /// Level-load-fixed interpretation of the `has_scatter` ABI word. Both real
 /// resource modes stay nonzero so existing availability checks remain valid.
+/// `Unavailable` billboards take no baked direct light: scatter is their only
+/// baked direct, with no second path behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum BillboardScatterMode {

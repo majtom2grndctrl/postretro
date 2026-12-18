@@ -21,7 +21,7 @@ use crate::render::{GpuDevice, GpuTexture};
 // `forward.wgsl`. WGSL resolves module-scope names regardless of textual order,
 // so appending after is safe. `sh_sample.wgsl` owns the SH reconstruction +
 // 8-corner blend symbols (`sample_sh_indirect_corners_pair`,
-// `sample_sh_indirect_direct_corners`, `sample_sh_direct_corners_depth_aware`,
+// `sample_sh_indirect_direct_corners`,
 // `sample_sh_indirect_corners_depth_aware`, `sample_sh_indirect_corners_without_depth`,
 // `sample_sh_indirect_corners_two_without_depth`) — forward must not redeclare them.
 //
@@ -515,8 +515,9 @@ pub(crate) fn billboard_pipeline_fragment_storage_buffer_count() -> u32 {
 }
 
 /// Layout-derived billboard VERTEX sampled-texture inventory. Group 3 owns the
-/// indirect atlas, depth moments, legacy direct atlas, and normal-free scatter
-/// volume; the latter is VERTEX-only so forward's fragment budget stays fixed.
+/// indirect atlas, depth moments, the direct atlas (bound for fluid; a
+/// billboard never reads it), and the normal-free scatter volume; the latter
+/// is VERTEX-only so forward's fragment budget stays fixed.
 #[cfg(debug_assertions)]
 pub(crate) fn billboard_pipeline_vertex_sampled_texture_count() -> u32 {
     vertex_sampled_textures(&uniform_bind_group_layout_entries())

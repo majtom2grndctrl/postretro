@@ -182,6 +182,13 @@ byte-identical frames):
 | Character filling a third of the frame, SH-lit | skinned mesh | 0.84 ms | 0.74 ms |
 | Mover filling the frame, SH-lit | mover | 1.41 ms | 1.11 ms |
 
+Billboard fallback removed, at the owner's ask after the one-walk work. A
+billboard has one lighting path: baked direct comes from scatter alone, and a
+level without a usable scatter volume gives its billboards none
+(`rendering_pipeline.md` §4, Billboard direct scatter). The direct-only probe
+walk went with it. Not seen in a frame: no baked dev map carries billboards,
+and no GPU test draws them with scatter on. The scatter branch's statements
+are unchanged; the source tests pin them.
 ## Acceptance
 
 Record the test count beside each result. A filter matching nothing prints
@@ -236,7 +243,8 @@ Starts only after the owner has seen the proof slice.
 
 - Reading glTF material slots. A later converter writes sibling files; it
   never becomes a second runtime path.
-- Billboard changes. They already carry their material path.
+- Billboard material changes. They already carry their material path. The
+  fallback removal in Status is lighting, taken on later.
 - Probe or screen-space reflections on models.
 - Specular from dynamic or animated-baked lights, or from area lights.
 - The viewmodel as a promotion receiver. It reads the records promoted for

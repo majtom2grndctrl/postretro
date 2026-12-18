@@ -170,8 +170,9 @@ Outstanding manual proof:
 - **Mover register screen, before this lands.** The one-probe-walk change
   edits `kinematic_brush.wgsl`. `tools/metal_register_screen/screen_mover.sh`
   must run on the RDNA1 Mac and hold each beauty entry's tier
-  (`rendering_pipeline.md` §7.3, Mover register cliff). The change is its own
-  commit, so a rise reverts cleanly.
+  (`rendering_pipeline.md` §7.3, Mover register cliff). The shader change is
+  its own commit. Reverting it also takes the mover rows out of two source
+  tests in `shader_tests.rs`: the single-walk pin and the indirect-scale pin.
 
 One probe walk, added after the first landing pass (same adapter, 1280×720,
 byte-identical frames):

@@ -267,8 +267,8 @@ impl DirectShResources {
 /// extension here makes the direct-resource seam the sole owner of future
 /// billboard direct textures while preserving the shared builder's callers.
 ///
-/// VERTEX only here: billboard and fluid read the direct atlas from `vs_main`,
-/// and forward and fog never declare it, so no fragment stage sharing this
+/// VERTEX only here: fluid reads the direct atlas from `vs_main`, and forward,
+/// billboard and fog never declare it, so no fragment stage sharing this
 /// layout samples it. That frees forward's fragment slot for the depth tiles
 /// (binding 18). Movers (both beauty entries, through `mover_surface`) and
 /// skinned meshes (`fs_main`) sample it in their fragment stage, and their

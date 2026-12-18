@@ -223,8 +223,8 @@ fn count_split_shader_consumers_use_expected_loop_bounds() {
         "forward world lighting must not evaluate promoted static records",
     );
 
-    // Billboards (both paths) and fluid read the promotion-free direct atlas,
-    // so a promoted record in their runtime loop would count its light twice.
+    // Billboard scatter and fluid's direct atlas are promotion-free, so a
+    // promoted record in their runtime loop would count its light twice.
     for (label, src) in [
         ("billboard", include_str!("../../shaders/billboard.wgsl")),
         (
@@ -1540,7 +1540,7 @@ fn wgsl_struct_has_member(source: &str, name: &str, member_name: &str, label: &s
 
 /// A reader of baked indirect and baked direct takes both from one probe walk.
 /// A second walk repeats the lookup setup, the corner weights and the depth
-/// visibility for a byte-identical frame: it cost 13% of the mesh pass and 22%
+/// visibility for a byte-identical frame: it cost 12% of the mesh pass and 21%
 /// of the mover pass. Each reader has one entry, declared once and called
 /// once; inside it the pair helper serves a level with baked direct and the
 /// indirect-only helper one without. No direct-only walk exists to pair with

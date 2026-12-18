@@ -189,6 +189,7 @@ level without a usable scatter volume gives its billboards none
 walk went with it. Not seen in a frame: no baked dev map carries billboards,
 and no GPU test draws them with scatter on. The scatter branch's statements
 are unchanged; the source tests pin them.
+
 ## Acceptance
 
 Record the test count beside each result. A filter matching nothing prints

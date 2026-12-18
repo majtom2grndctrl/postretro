@@ -176,8 +176,8 @@ struct VertexOutput {
     @location(0) uv: vec2<f32>,
     @location(1) world_position: vec3<f32>,
     @location(2) opacity: f32,
-    // Per-vertex lighting: ambient floor + pre-composed indirect/direct SH +
-    // isotropic multi-source static-specular + dynamic-direct diffuse. Shimmer
+    // Per-vertex lighting: ambient floor + SH indirect + baked direct scatter +
+    // isotropic SDF static specular + dynamic-direct diffuse. Shimmer
     // adds its normal-mapped static-specular lobe in `fs_main` instead.
     // Every lighting input derives from the sprite center
     // (`world_position`, identical at all four quad corners) and the

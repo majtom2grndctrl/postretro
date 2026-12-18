@@ -176,9 +176,7 @@ fn npc_equipment_readers_reject_non_numeric_override_capacity_naming_set_and_lay
 
 #[test]
 fn npc_equipment_readers_report_the_first_sorted_bad_key_in_both_runtimes() {
-    let source = source(
-        r#"[{set: {kind: "equipment", name: "kit", wield: WIELD, typo: TYPO}}]"#,
-    );
+    let source = source(r#"[{set: {kind: "equipment", name: "kit", wield: WIELD, typo: TYPO}}]"#);
     let js_source = source.replace("WIELD", "NaN").replace("TYPO", "() => 1");
     let lua_source = luau(&source)
         .replace("WIELD", "0/0")

@@ -74,7 +74,7 @@ declare module "postretro" {
     locomotion?: LocomotionDescriptor;
   };
 
-  /** One rig-specific weapon or gear mount. Each supplied attachments/holstered map is nonempty and contains portable content-relative model paths. NPCs draw the wielded hand, carried holsters, then worn gear (gear wins). Players draw active attachments only and ignore holstered. A built-in muzzleSocket excludes both maps. Gear requires attachments; its holstered map warns and is ignored. Shot origin reads the weapon table even if gear hides the gun. Unknown keys reject. */
+  /** One rig-specific weapon or gear mount. `item` is the weapon or gear the entry mounts. `attachments` is the socket-name to model map drawn while the weapon is wielded (or the gear is worn); `holstered` is the map drawn while the weapon is carried but not wielded. Each supplied map is nonempty and contains portable content-relative model paths. NPCs draw base attachments, carried holsters, the wielded hand, then worn gear (later wins a shared socket). Players draw active attachments only and ignore holstered. `muzzleSocket` names a socket on the character's own body model that this weapon's shots leave from, for a weapon built into the body; the entry mounts nothing and excludes both maps. A built-in weapon is always ready and never wielded or holstered. Gear requires attachments; its holstered map warns and is ignored. Shot origin reads the weapon table even if gear hides the gun. Unknown keys reject. */
   export type MountDescriptor = { item: WeaponEntityDescriptor | Gear } & ({ attachments: Record<string, string>; holstered?: Record<string, string>; muzzleSocket?: never } | { holstered: Record<string, string>; attachments?: Record<string, string>; muzzleSocket?: never } | { muzzleSocket: string; attachments?: never; holstered?: never });
 
   /** Authored per-archetype locomotion calibration attached to `MeshDescriptor.locomotion`. Sibling to the per-state `travelSpeed` override. */
@@ -859,7 +859,7 @@ declare module "postretro" {
     minTravel?: number;
   };
 
-  /** An attack handle or a carried weapon to wield. Wield belongs only to an activity's own action and never implies a turn. Optional at names a clip event; Wield defaults to swap (silent timer fallback when absent from the clip). */
+  /** An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, the attack fires on the tick the activity's clip reaches the event, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand. */
   export type ActionVerb = { attack: Attack; wield?: never; at?: string } | { wield: WeaponEntityDescriptor; attack?: never; at?: string };
 
   /** An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once. */
@@ -2881,9 +2881,9 @@ declare module "postretro" {
   export type NpcStateUpdateArgs = { aggro?: boolean };
   /** Brain-driven characters that are not players, whatever their faction sentiment. Opaque: no members, no length. Commands run on the host and in single player only. */
   export interface NpcGroup {
-    /** Queue a declared set for the next authoritative tick. */
+    /** Queue a declared set for the next authoritative tick; the matching NPCs are captured when the step runs. */
     equip(set: Equipment): GroupCommand;
-    /** Queue an explicit carried-weapon switch. */
+    /** Queue an explicit carried-weapon switch for the next authoritative tick; the matching NPCs are captured when the step runs. */
     wield(weapon: WeaponEntityDescriptor): GroupCommand;
     /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
     on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
@@ -3612,23 +3612,34 @@ declare module "postretro" {
   export type Gear = { readonly kind: "gear"; readonly name: string };
   /** A capacity selection for a literal layer already declared by the archetype. */
   export type EquipmentLayerOverride = { readonly layer: DefenseLayer; readonly capacity: number };
+  /** The set definer's options. Every key is optional. */
   export type EquipmentOptions = {
+    /** Carried weapons this set lists; each is carried holstered until wielded. Built-in weapons are always ready and never wielded. */
     readonly weapons?: readonly WeaponEntityDescriptor[];
+    /** The weapon raised at spawn; it must be listed in `weapons`. Omitted, the first listed weapon that is not built in is wielded. */
     readonly wield?: WeaponEntityDescriptor;
+    /** Worn gear this set puts on; each needs a mount on the rig. */
     readonly gear?: readonly Gear[];
+    /** Capacity selections for defense layers the archetype already declares. Literal layers only. */
     readonly layers?: readonly EquipmentLayerOverride[];
   };
   /** Inlined authoring bundle, never retained as per-instance runtime state. */
   export type Equipment = { readonly kind: "equipment"; readonly name: string } & EquipmentOptions;
-  export type EquipmentEntry = { readonly set: Equipment; readonly weight?: number };
-  /** Direct TypeScript bindings derive names; explicit names work in both VMs. */
+  /** One weighted entry in an archetype's equipment list. */
+  export type EquipmentEntry = {
+    /** The set this entry may draw. */
+    readonly set: Equipment;
+    /** Relative draw weight. Defaults to 1; 0 is never drawn at random and is chosen only by an explicit `equip`. */
+    readonly weight?: number;
+  };
+  /** Direct TypeScript bindings derive names. Omit `name` only in a TypeScript direct top-level binding declaration whose first argument is an object literal; otherwise pass an explicit name, which works in both VMs. Applies to every overload. */
   export function defineGear(): Gear;
   export function defineGear(name: string): Gear;
   export function defineEquipment(options?: EquipmentOptions): Equipment;
   export function defineEquipment(name: string, options?: EquipmentOptions): Equipment;
-  /** Current carried identity, wielded or holstered. */
+  /** `true` while the brain entity currently carries `weapon`, wielded or holstered. A weapon no set of the archetype lists fails load; without `equipment`, it reads true for every weapon an attack of the archetype names. */
   export function carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode;
-  /** Fully raised hand identity, or a carried built-in. */
+  /** `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried. A weapon no set of the archetype lists fails load; without `equipment`, it follows the same rule as `carries`. */
   export function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode;
 }
 

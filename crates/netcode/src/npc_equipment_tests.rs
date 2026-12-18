@@ -21,7 +21,14 @@ fn descriptors() -> Vec<EntityTypeDescriptor> {
     // from the wrong archetype's table draws a different model.
     for (name, rig, rifle, pistol, holster, visor) in [
         ("grunt", EXO_RIG, RIFLE_EXO, PISTOL_EXO, SLING, BACKPACK),
-        ("trooper", TROOPER_RIG, RIFLE_TROOPER, PISTOL_TROOPER, GRIP_TAPE, TRIMMER),
+        (
+            "trooper",
+            TROOPER_RIG,
+            RIFLE_TROOPER,
+            PISTOL_TROOPER,
+            GRIP_TAPE,
+            TRIMMER,
+        ),
     ] {
         let mut rifle_entry = entry("rifle", &[("hand_r", rifle)]);
         rifle_entry.holstered = Some([("back".into(), holster.into())].into());

@@ -247,19 +247,13 @@ pub const BRAIN_INPUTS: [(&str, IrType); 26] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrainInputRef<'a> {
     /// A fixed engine fact: the index into [`BRAIN_INPUTS`] and its type.
-    Fixed {
-        index: usize,
-        ir_type: IrType,
-    },
+    Fixed { index: usize, ir_type: IrType },
     /// A per-entity numeric state leaf; carries the field name after the
     /// [`ENTITY_STATE_INPUT_PREFIX`]. Always projects as a number.
     State(&'a str),
     /// The brain entity's own layer, `@defense.<layer>[.capacity]`. The layer
     /// name is checked against the registered vocabulary at load.
-    Defense {
-        layer: &'a str,
-        capacity: bool,
-    },
+    Defense { layer: &'a str, capacity: bool },
     /// `@attackTurnHeld.<attack>`: one of the brain archetype's attacks, checked
     /// at load. Projects as a boolean.
     AttackTurnHeld(&'a str),

@@ -73,7 +73,7 @@ export type MeshDescriptor = {
   locomotion: LocomotionDescriptor?,
 }
 
---- One rig-specific weapon or gear mount. Each supplied attachments/holstered map is nonempty and contains portable content-relative model paths. NPCs draw the wielded hand, carried holsters, then worn gear (gear wins). Players draw active attachments only and ignore holstered. A built-in muzzleSocket excludes both maps. Gear requires attachments; its holstered map warns and is ignored. Shot origin reads the weapon table even if gear hides the gun. Unknown keys reject.
+--- One rig-specific weapon or gear mount. `item` is the weapon or gear the entry mounts. `attachments` is the socket-name to model map drawn while the weapon is wielded (or the gear is worn); `holstered` is the map drawn while the weapon is carried but not wielded. Each supplied map is nonempty and contains portable content-relative model paths. NPCs draw base attachments, carried holsters, the wielded hand, then worn gear (later wins a shared socket). Players draw active attachments only and ignore holstered. `muzzleSocket` names a socket on the character's own body model that this weapon's shots leave from, for a weapon built into the body; the entry mounts nothing and excludes both maps. A built-in weapon is always ready and never wielded or holstered. Gear requires attachments; its holstered map warns and is ignored. Shot origin reads the weapon table even if gear hides the gun. Unknown keys reject.
 export type MountDescriptor = { item: WeaponEntityDescriptor | Gear } & ({ attachments: { [string]: string }, holstered: { [string]: string }?, muzzleSocket: nil? } | { holstered: { [string]: string }, attachments: { [string]: string }?, muzzleSocket: nil? } | { muzzleSocket: string, attachments: nil?, holstered: nil? })
 
 --- Authored per-archetype locomotion calibration attached to `MeshDescriptor.locomotion`. Sibling to the per-state `travelSpeed` override.
@@ -858,7 +858,7 @@ export type RepositionParams = {
   minTravel: number?,
 }
 
---- An attack handle or a carried weapon to wield. Wield belongs only to an activity's own action and never implies a turn. Optional at names a clip event; Wield defaults to swap (silent timer fallback when absent from the clip).
+--- An attack handle or a carried weapon to wield. `attack` is an attack handle; the behavior has every attack its actions, marks and rows reference, unless its `attacks` list says otherwise. `wield` is a carried weapon to switch to; it belongs only to an activity's own action and never implies a turn, and it defaults to the `swap` clip event (a silent timer fallback when the clip has none). `at` names a clip event, matching `[A-Za-z_][A-Za-z0-9_]*`; a selector row's `at` rejects at load. On an attack, the attack fires on the tick the activity's clip reaches the event, once per entry, instead of on entry, and `at` implies its turn mark. On a `wield`, the switch still starts on entry and `at` names the clip event that swaps the hand.
 export type ActionVerb = { attack: Attack, wield: nil?, at: string? } | { wield: WeaponEntityDescriptor, attack: nil?, at: string? }
 
 --- An enemy attack's engine fields, declared with `defineAttack`. A contact attack supplies all three inline combat stats and may name a `damageType` handle. A weapon attack takes the weapon's `defineEntity` value as `weapon`, never its name, and must omit those stats; its effective combat stats resolve later from that descriptor. Its optional `mode`, an attack-mode handle the weapon lists, is the mode it fires; omitted, the weapon's default mode. Positioning fields are valid on either shape. A contact attack's optional `queueRange` (finite, at least `maxRange`, default `maxRange`) is how far out a row into it waits in line and requests its turn; `maxRange` stays how far it hits, and its combat slot (`engagementRadius`, `standoffDistance`) still defaults from `maxRange`. Optional `sound` is a sound key played at the enemy when the attack fires; a weapon attack also plays the weapon's own sounds. Optional `draws` lists the attack tokens the attack draws, each a token handle (cost 1) or the token's `with({ cost })` (`melee.with(...)` in TypeScript, `melee:with(...)` in Luau); omitted, it draws `defaultToken`, and `[]` opts out of the attack budget. At most 8 tokens, each drawn once.
@@ -3272,7 +3272,9 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 --- sentiment. Opaque: no members, no length; `#group`, `group[1]` and any
 --- name but a verb raise. Commands run on the host and in single player only.
 export type NpcGroup = {
+  --- Queue a declared set for the next authoritative tick; the matching NPCs are captured when the step runs.
   equip: (self: NpcGroup, set: Equipment) -> GroupCommand,
+  --- Queue an explicit carried-weapon switch for the next authoritative tick; the matching NPCs are captured when the step runs.
   wield: (self: NpcGroup, weapon: WeaponEntityDescriptor) -> GroupCommand,
   --- Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`.
   on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,
@@ -4320,17 +4322,24 @@ export type NavIntent = "nav.up" | "nav.down" | "nav.left" | "nav.right" | "nav.
 
 --- Rig-independent worn prop identity; each rig supplies its own mount.
 export type Gear = { kind: "gear", name: string }
+--- A capacity selection for a literal layer already declared by the archetype.
 export type EquipmentLayerOverride = { layer: DefenseLayer, capacity: number }
+--- The set definer's options. Every key is optional. `weapons`: carried weapons this set lists, each holstered until wielded; built-in weapons are always ready and never wielded. `wield`: the weapon raised at spawn, listed in `weapons`; omitted, the first listed weapon that is not built in. `gear`: worn gear, each needing a mount on the rig. `layers`: capacity selections for defense layers the archetype already declares, literal layers only.
 export type EquipmentOptions = {
   weapons: {WeaponEntityDescriptor}?, wield: WeaponEntityDescriptor?,
   gear: {Gear}?, layers: {EquipmentLayerOverride}?,
 }
+--- Inlined authoring bundle, never retained as per-instance runtime state.
 export type Equipment = { kind: "equipment", name: string } & EquipmentOptions
+--- One weighted entry in an archetype's equipment list. `set`: the set this entry may draw. `weight`: relative draw weight, default 1; 0 is never drawn at random and is chosen only by an explicit `equip`.
 export type EquipmentEntry = { set: Equipment, weight: number? }
 --- Luau passes binding identities explicitly, as for defineDefenseLayer.
 declare function defineGear(name: string): Gear
+--- Declare an equipment set. Luau passes the binding identity explicitly, as for defineGear.
 declare function defineEquipment(name: string, options: EquipmentOptions?): Equipment
+--- `true` while the brain entity currently carries `weapon`, wielded or holstered. A weapon no set of the archetype lists fails load; without `equipment`, it reads true for every weapon an attack of the archetype names.
 declare function carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode
+--- `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried. A weapon no set of the archetype lists fails load; without `equipment`, it follows the same rule as `carries`.
 declare function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode
 
 
@@ -4605,7 +4614,9 @@ export type PostretroModule = {
   attackTurnHeld: typeof(attackTurnHeld),
   --- Build an `@attackTurnFree.<attack>` guard input leaf from one of the archetype's attack handles.
   attackTurnFree: typeof(attackTurnFree),
+  --- `true` while the brain entity currently carries `weapon`, wielded or holstered.
   carries: typeof(carries),
+  --- `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried.
   wields: typeof(wields),
   emitter: typeof(emitter),
   smokeEmitter: typeof(smokeEmitter),

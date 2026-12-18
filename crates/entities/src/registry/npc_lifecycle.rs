@@ -448,7 +448,13 @@ mod tests {
         (registry, id)
     }
 
-    fn assert_switch_kept(registry: &mut EntityRegistry, id: EntityId) {
+    /// `queued` is what the registry still owes the controller: the switch's
+    /// lower on the first check, nothing new (no cancel) after that.
+    fn assert_switch_kept(
+        registry: &mut EntityRegistry,
+        id: EntityId,
+        queued: &[NpcWeaponOperation],
+    ) {
         let equipment = registry.npc_equipment(id).unwrap();
         assert_eq!(equipment.life_revision(), 0, "weapon resources stay");
         assert_eq!(
@@ -456,11 +462,8 @@ mod tests {
             Some(NpcEquipmentSwitchPhase::Lowering)
         );
         assert_eq!(equipment.switch_target(), Some("pistol"));
-        let lower = NpcWeaponOperation::BeginLower {
-            origin: "rifle".into(),
-        };
         let mut operations = registry.take_npc_weapon_operations(id);
-        assert_eq!(operations, [lower], "the queued lower stays");
+        assert_eq!(operations, queued, "the exit queues no cancel");
         operations.clear();
         registry.restore_npc_weapon_operations(id, operations);
     }
@@ -480,11 +483,14 @@ mod tests {
         assert!(registry.enter_npc_life_state(id, "corpse"));
         assert!(!registry.npc_death_has_settled(id));
         assert!(registry.enter_npc_life_state(id, "down"));
-        assert_switch_kept(&mut registry, id);
+        let lower = NpcWeaponOperation::BeginLower {
+            origin: "rifle".into(),
+        };
+        assert_switch_kept(&mut registry, id, &[lower]);
 
         assert!(registry.enter_npc_life_state(id, "corpse"));
         assert!(registry.enter_npc_life_state(id, "living"));
-        assert_switch_kept(&mut registry, id);
+        assert_switch_kept(&mut registry, id, &[]);
     }
 
     #[test]

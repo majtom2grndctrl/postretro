@@ -429,7 +429,7 @@ fn commit_reload(
 fn npc_availability_staged_reload_adding_repeat_and_its_looping_state_commits() {
     for lua in [false, true] {
         let mut original = manifest(true, false, 100);
-        original["entities"][1]["components"]["mesh"] = json!({"model": "guard.gltf",
+        original["entities"][1]["components"]["mesh"] = json!({"model": "guard.gltf", "defaultState": "idle",
             "animations": {"idle": {"clip": "idle", "loop": true}, "fire": {"clip": "fire", "loop": false}}});
         let mut incoming = original.clone();
         let components = &mut incoming["entities"][1]["components"];

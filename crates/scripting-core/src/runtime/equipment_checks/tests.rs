@@ -336,8 +336,8 @@ fn npc_equipment_mounts_reject_slung_only_gear_and_warn_once_when_hand_map_exist
 #[test]
 fn npc_equipment_mounts_unused_warning_names_only_known_roles_and_only_declared_sets() {
     let capture = LogCapture::start();
-    let mut guard = guard("grunt", &["rifle"]);
-    guard.mesh = Some(mesh(vec![
+    let mut grunt = guard("grunt", &["rifle"]);
+    grunt.mesh = Some(mesh(vec![
         mount("pistol", "hand", "pistol.gltf"),
         mount("helmet", "head", "helmet.gltf"),
         slung("unknown", "head", "unknown.gltf"),
@@ -346,12 +346,12 @@ fn npc_equipment_mounts_unused_warning_names_only_known_roles_and_only_declared_
     teacher.equipment.as_mut().unwrap()[0].set.name = "teacherKit".into();
     teacher.equipment.as_mut().unwrap()[0].set.gear = vec!["helmet".into()];
     // Another set does not multiply the unused-item warning.
-    add_set(&mut guard, "other", &["rifle"], &[]);
-    let mut unconfigured = guard.clone();
+    add_set(&mut grunt, "other", &["rifle"], &[]);
+    let mut unconfigured = grunt.clone();
     unconfigured.canonical_name = Some("unconfigured".into());
     unconfigured.equipment = None;
     check(&[
-        guard,
+        grunt,
         unconfigured,
         teacher,
         rifle("rifle"),

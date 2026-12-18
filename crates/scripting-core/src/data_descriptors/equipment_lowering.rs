@@ -68,7 +68,10 @@ pub fn equipment_entries_from_json(
         if entry.get("set").is_none()
             && entry.get("kind").and_then(Value::as_str) == Some("equipment")
         {
-            let handle = entry.get("name").and_then(Value::as_str).unwrap_or("<unnamed>");
+            let handle = entry
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("<unnamed>");
             return Err(invalid(format!(
                 "{path}[{index}]: set `{handle}` is a bare defineEquipment handle; wrap it as `{{ set: handle, weight? }}`"
             )));

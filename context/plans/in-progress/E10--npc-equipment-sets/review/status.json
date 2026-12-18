@@ -741,7 +741,7 @@
   },
   "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "PAUSED by owner (2026-12-17). Reviews complete S05-S28 (all lenses saved). SEAM1-3 complete and saved. Fix batch 2 (FX1-FX10) edits are committed UNGATED in the pause checkpoint: next run the batch-2 gate (ledger.md 'FX* done' entries list filters): fmt --check; gen-script-types then copy sdk/types/postretro.d.ts/.d.luau to crates/sim/src/scripting/typedef/tests/fixtures/expected.d.ts/.d.luau; focused tests; review/check-anchors.py --fix; TS SDK type-check. Then dispatch batch 3 (ledger 'Queued' entries), post owner questions Q1-Q11 (ledger), fix/retest loop, landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
+  "next": "Batch-2 gate passed (2026-12-18). Next: dispatch batch 3 (ledger 'Queued' entries) with fewer, crate-grouped fixers under the global budget; post owner questions Q1-Q11 (+Q5b); then batch-3 gate, map new tests to proof-map rows (A081/A082 refresh_plan, A106 attachments, FX10 integration tests), landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
@@ -810,7 +810,27 @@
       "FX9 S13/S14 netcode proofs",
       "FX10 runtime load/reload validation"
     ],
-    "gate": "not run (paused)",
+    "gate": {
+      "result": "pass",
+      "fmt": "applied (fix agents' hand formatting), then --check ok",
+      "gen-script-types": "regenerated sdk/types; copied to typedef fixtures (byte-identical)",
+      "script-compiler --lib": "59 passed",
+      "scripting-core --lib": "1272 passed",
+      "entities --lib": "390 passed",
+      "foundation --lib": "249 passed",
+      "sim --lib": "2427 passed, 4 ignored",
+      "ai --lib": "704 passed, 4 ignored",
+      "net --lib": "375 passed",
+      "netcode --lib": "1446 passed, 6 ignored",
+      "postretro-engine focused": "13 passed (defense_layer_write_gate, weapon_mount_content, digest lanes, staged_commit_rebinds_marked_npc_mounts)",
+      "tsc": "sdk/type-tests clean; content/dev E10 scripts clean; 5 errors in non-E10 scripts untouched by the branch (pre-existing)",
+      "gate_fixes": [
+        "equipment_checks/tests.rs: local `guard` shadowed the `guard()` fixture (FX10 inline)",
+        "integration_tests.rs: repeat regression mesh lacked required defaultState (fixture)",
+        "npc_lifecycle.rs: FX6 helper drained the queued lower before the second check; now asserts the exact queue per check",
+        "typedef surface.rs: MountDescriptor became an alias earlier in E10; drift test now reads alias keys in TS and Luau (pre-existing failure, not batch 2)"
+      ]
+    },
     "coordinator_edits": [
       "defense_layer_write_gate NAMED_CALL_SITES",
       "ActionVerb at doc scope",

@@ -553,10 +553,9 @@ fn npc_equipment_full_tick_touch_pickup_and_drop_reconstruct_current_host_and_cl
     assert_eq!(s.net.host.npc_equipment(id).unwrap().items(), &held);
     let raw = s.receive();
     assert!(
-        raw.records
-            .iter()
-            .any(|record| record.has_npc_equipment
-                && record.npc_equipment.wielded_weapon == "rifle")
+        raw.records.iter().any(
+            |record| record.has_npc_equipment && record.npc_equipment.wielded_weapon == "rifle"
+        )
     );
     s.assert_mirror(id);
     assert_eq!(s.net.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));

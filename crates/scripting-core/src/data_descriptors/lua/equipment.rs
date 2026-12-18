@@ -77,7 +77,11 @@ fn raw_json(raw: LuaValue, path: &str, depth: usize) -> Result<Value, Descriptor
                 }
                 let mut values = Vec::with_capacity(indices.len());
                 for (index, value) in indices {
-                    values.push(raw_json(value, &format!("{path}[{}]", index - 1), depth + 1)?);
+                    values.push(raw_json(
+                        value,
+                        &format!("{path}[{}]", index - 1),
+                        depth + 1,
+                    )?);
                 }
                 Ok(Value::Array(values))
             } else {

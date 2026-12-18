@@ -368,7 +368,11 @@ fn materialized_pawn(
 fn descriptors_with_pawn_holsters() -> Vec<EntityTypeDescriptor> {
     let mut result = descriptors();
     for descriptor in &mut result {
-        if let Some(mesh) = descriptor.mesh.as_mut().filter(|mesh| mesh.model == EXO_RIG) {
+        if let Some(mesh) = descriptor
+            .mesh
+            .as_mut()
+            .filter(|mesh| mesh.model == EXO_RIG)
+        {
             for entry in mesh.mounts.iter_mut().flatten() {
                 if entry.muzzle_socket.is_none() {
                     entry.holstered = Some([("hand_l".into(), BACKPACK.into())].into());

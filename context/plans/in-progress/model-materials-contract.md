@@ -1,0 +1,188 @@
+# Model materials — design contract
+
+Every track reads this first. Then `context/lib/context_style_guide.md` and
+`context/lib/development_guide.md` §2.
+
+## Goal
+
+World faces, movers and billboards shade with normal maps, specular
+highlights, per-texel smoothness and tint, and emissive glow that blooms.
+Models (characters, weapons, props, the first-person viewmodel) load only
+their diffuse slot and shade Lambert. This work brings models onto the same
+closed material vocabulary: same sibling files, same `.prm` bundle, same
+shared shading snippets. No new vocabulary, no PBR.
+
+## Decisions
+
+Each line: the decision, then the consequence that makes it load-bearing.
+
+1. **A model texture's bundle is the world's bundle.** Siblings sit beside
+   the base-color PNG with the world suffixes: `_s`, `_n`, `_e`, `_h`, `_p`,
+   `_t`. Same validation, same slot encodings, same content address.
+   Consequence: one texture has one look on a brush and on a model, and the
+   shared sidecar address stays coherent. The glTF material's own
+   `normalTexture`, `metallicRoughnessTexture`, `emissiveTexture` and
+   `KHR_materials_specular` stay unread.
+2. **One key recipe, one owner.** The bundle digest and filename key move to
+   `postretro-level-format`. The compiler, the CLI and the model loader all
+   call it. Consequence: the model loader can no longer derive a different
+   address than the baker wrote. Today it re-implements the diffuse-only arm
+   inline.
+3. **Models never march.** Surface Depth stays world- and mover-only. A model
+   bundle may carry `_h` (rule 1), and the model ignores it. Consequence: the
+   Surface Depth tier still shapes no model upload, so it stays out of the
+   shared model cache key.
+4. **Highlights follow the mover rule.** A model's specular comes only from
+   promoted selected-static light records, shadowed by the pool, fading with
+   the promotion weight. The dynamic prefix and the animated-baked tail stay
+   diffuse-only, as on every receiver. Consequence: no unshadowed glint
+   through a wall, no double count against baked direct SH. Not the billboard
+   rule (every static chunk light, unshadowed).
+5. **Highlight shape follows the mod's specular style.** `pixel` takes one
+   point per albedo texel through the shared specular-point function;
+   `smooth` evaluates per fragment. Consequence: a model and the wall behind
+   it glint in one style.
+6. **Exponent fallback is the Default material's shininess.** Models have no
+   texture-name prefix. `_p` overrides per texel as on world faces.
+7. **Glow strength lives on the glTF material: `extras.emissive`.** A number,
+   same name and range as a `materials.toml` entry. Default 1.0 when the
+   bundle has `_e`; 0 without. Consequence: strength stays outside the
+   bundle, as PRL id 60 keeps it for world textures, so a strength edit
+   rebakes nothing.
+8. **The viewmodel blooms.** In the windowed frame, bloom runs after the
+   viewmodel pass. Consequence: the weapon in hand glows like every other
+   model. Dev-tools wireframe and debug lines now precede bloom too. The
+   capture path keeps fog → bloom → stop and still excludes the viewmodel.
+9. **Tangents are per vertex.** The loader derives them from UVs when the
+   glTF has no `TANGENT`. Consequence: a normal map works on any export; none
+   of the dev models ship tangents.
+
+## Invariants
+
+Hard constraints. Each one wants a test that binds later changes.
+
+- **Existing addresses hold.** A diffuse-only model texture keeps
+  `blake3(PNG bytes)`. Every world bundle keeps its key and its sidecar
+  bytes. No `STAGE_VERSION` bump, no `.prm` wire change. The two existing
+  digest-replay tests move with the recipe and pass with their assertions
+  unedited.
+- **Sibling lookup for models.** Directory of the base-color PNG; name is the
+  base file's stem plus suffix plus `.png`; ASCII case-insensitive, as world
+  lookup is. Two files matching one slot: sorted-first wins, with a warning.
+- **Normal-map convention is the world's.** Tangent-space +X runs along
+  increasing U, +Y along increasing V (image down, UV origin top-left). The
+  vertex carries T and a sign with B = cross(N, T) × sign. One `_n.png`
+  gives the same relief on a brush and on a model. glTF's own convention is
+  +Y image-up: an authored `TANGENT` keeps its direction, and its handedness
+  converts to the engine's (believed: sign = −w; verify against the glTF
+  spec). Authored and derived tangents must agree on relief for one map.
+- **`TANGENT` validation is unchanged.** Present and degenerate still rejects
+  the model. Absent derives. A degenerate derived tangent (zero UV area)
+  falls back to a unit vector perpendicular to the normal, never an error.
+- **`extras.emissive` validation mirrors `materials.toml`.** Negative reads
+  0; non-finite or non-number reads the default; above 64 reads 64; each
+  warns. A value on a material whose bundle has no `_e` warns and reads 0.
+- **Material identity is (bundle key, glow strength).** Two submeshes sharing
+  a key and a strength share one bind group; a different strength gets its
+  own.
+- **A diffuse-only model is unchanged.** No specular term (placeholder R is
+  0), no emissive sample (strength 0 skips it), normal within placeholder
+  rounding. The zero-key placeholder path still renders silently.
+- **Geometric normal for shadow bias.** The perturbed normal feeds SH
+  indirect, baked direct SH, runtime Lambert and specular. The interpolated
+  vertex normal feeds the pool-shadow receiver offset.
+- **Samples sit outside the light loop.** Every material texture read happens
+  before the runtime light loop (FXC, `rendering_pipeline.md` §8). No
+  dynamically indexed write into an array nested in a struct.
+- **No new bindings.** The mesh pipeline keeps its bind-group layouts. The
+  material group already carries all four slots. Fragment storage buffers
+  stay at their current count.
+- **Eye and style ride group 0.** The mesh shader reads the eye position and
+  the specular-style bit at forward's group-0 offsets. The viewmodel's
+  group-0 buffer is the main frame's bytes with only the view-projection
+  replaced. The planar mirror's group 0 then gives its own eye for free.
+- **Highlight-free colour excludes specular.** The mesh's second colour
+  target, at glossy-floor tiers, is its colour without the highlight.
+- **Shared snippets, no copies.** The mesh shader composes
+  `material_shading.wgsl` for Blinn-Phong, the specular point, the slot
+  decode and TBN. It redeclares none of them.
+- **Layering.** No upward crate edge: `layering_invariants_hold` enforces it.
+  `postretro-model` stays wgpu-free.
+- **Emissive is unconditional.** Outside `LightTermMask`, as on world faces.
+  Specular follows the mask bit the mover's specular follows.
+- **Slot sampling.** Every slot samples through the character sampler at the
+  mesh UV: no texel-grid warp, no anisotropy change.
+
+## Tracks
+
+Sequential, on this branch, one build at a time (the machine is disk-bound).
+
+| Track | Owns | Model |
+|---|---|---|
+| 1. Bundle | `crates/level-format` (key recipe, model sibling resolution), `crates/level-compiler/src/texture_mips/` and its model-bake callers, `crates/tool` (`bake-model-textures`, `dist` stage 4), `crates/model` (material key, tangents, `extras.emissive`), the shared model cache key's derivation | opus |
+| 2. Shading | `crates/render-cpu` (slot policy, material prep, uniform plan), `crates/renderer` (mesh shader and pass, viewmodel group 0, bloom order) | opus |
+| 3. Proof and prose | `content/dev/models/` proof assets, `docs/`, `context/lib/` | orchestrator |
+
+Compile-forced edits outside a track's rows are allowed and must be reported.
+`crates/model/src/gltf_loader.rs` is past the size threshold: new loader
+work lands in new modules.
+
+## Acceptance
+
+Record the test count beside each result. A filter matching nothing prints
+`0 passed` and still exits `ok`.
+
+### Track 1
+
+| Check | Expected |
+|---|---|
+| `cargo test -p postretro-level-format --lib bundle` | pass; includes the two moved digest-replay tests and the model sibling-lookup cases |
+| `cargo test -p postretro-level-compiler --lib texture_mips` | pass; count not below the count on the starting commit |
+| `cargo test -p postretro-model --lib tangent` | pass; covers derived basis on a mirrored-UV pair, authored-versus-derived agreement, zero-area fallback |
+| `cargo test -p postretro-model --lib material` | pass; covers key with siblings, `extras.emissive` validation |
+| `cargo test -p postretro-cli model_textures` | pass |
+| `cargo test -p xtask layering_invariants_hold` | pass |
+| Bake a dev model with no siblings, before and after | printed key identical |
+| Bake a scratch model with all siblings | key differs from its diffuse-only key; the sidecar declares all four slots; the model loader derives the same key from the same files |
+| Edit or add one sibling, reload | shared model cache misses |
+
+### Track 2
+
+| Check | Expected |
+|---|---|
+| `cargo test -p postretro-render-cpu --lib` | pass |
+| `cargo test -p postretro-renderer --lib mesh` | pass; source tests pin the shared-snippet and sample-outside-loop invariants |
+| `cargo test -p postretro-renderer --lib pipeline_budget` | pass, unedited limits |
+| GPU frame test, model under a promoted static light | specular slot R = 0 draws no highlight, R > 0 draws one; emissive adds strength × texel; a normal slot changes the lit result; highlight-free target excludes the highlight |
+| `cargo test -p postretro-renderer dx12_fxc -- --ignored` | pass (Windows only) |
+| One rendered frame of a full-bundle model, opened and looked at | highlight, relief and glow all visible; described in the report |
+| Windowed frame order | bloom records after the viewmodel pass; capture output byte-identical to before |
+
+### Track 3
+
+| Check | Expected |
+|---|---|
+| One dev model carries a full sibling set | renders with relief, highlight and glow in a capture |
+| `docs/` | model material section; every command runs from an SDK bundle; no `content/dev` path |
+| `context/lib/` | `resource_management.md` §3, §4.5, §7, §8; `rendering_pipeline.md` §7.8, §9; `build_pipeline.md` §Baked texture mips; `index.md` router |
+| Mesh and viewmodel GPU pass time, before and after, GTX 1660 Super | recorded in the PR body |
+
+## Non-goals
+
+- Reading glTF material slots. A later converter writes sibling files; it
+  never becomes a second runtime path.
+- Billboard changes. They already carry their material path.
+- Probe or screen-space reflections on models.
+- Specular from dynamic or animated-baked lights, or from area lights.
+- The viewmodel as a promotion receiver. It reads the records promoted for
+  world receivers, in practice the player's own body.
+- Alpha-blended model materials.
+- Per-material bloom tiers.
+
+## Open questions
+
+- **Mac register tier.** The mover shader has a register cliff on the RDNA1
+  Metal target. The mesh shader may have one. Unverified until a Mac run;
+  `tools/metal_register_screen/` is the method.
+- **Promotion reach for the viewmodel.** A mod with no player body mesh gets
+  no highlight on its weapon. Revisit if it bites.

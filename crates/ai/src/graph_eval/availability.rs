@@ -1,4 +1,4 @@
-// Entry eligibility for activities and their complete initial descents.
+// Whether an active activity may stay, and a row may enter an initial descent.
 // See: context/lib/entity_model.md §7c (Equipment and switching)
 
 use crate::brain_programs::BrainEntityPrograms;

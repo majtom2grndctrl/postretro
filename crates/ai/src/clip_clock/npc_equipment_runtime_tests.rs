@@ -317,6 +317,128 @@ fn npc_equipment_runtime_reenter_same_owner_after_lower_expiry_uses_timer_not_ol
     );
 }
 
+// A knockback launch hands a clip-owned swap to the lower's timer for the
+// rest of the switch, though the NPC stays in `draw` (pin E-22). The 100 ms
+// lower expires on tick 5; `drawn` sits at 0.8 s. Regression: the launch
+// cleared nothing, so the expired lower waited on the clip.
+#[test]
+fn npc_equipment_runtime_launch_mid_lower_swaps_on_lower_timer_and_landing_keeps_timer() {
+    // (launched, landed): no launch; a landing before the lower expires; a
+    // body airborne past it, its knockback spent by drag on tick 3.
+    for (launch, land) in [(None, None), (Some(2), Some(4)), (Some(2), Some(30))] {
+        let graph = switch_graph(Some("drawn"), true);
+        let (mut scene, enemy) = switch_scene(&graph, &[("drawn", 0.8)], 100, 50, false);
+        for tick in 0..40 {
+            if Some(tick) == launch {
+                scene.set_agent(enemy, |agent| {
+                    agent.knockback_velocity = Vec3::new(2.0, 0.0, 0.0);
+                    agent.ground = postretro_foundation::GroundRef::Airborne;
+                });
+            }
+            if launch.is_some() && tick == 3 {
+                scene.set_agent(enemy, |agent| agent.knockback_velocity = Vec3::ZERO);
+            }
+            if Some(tick) == land {
+                scene.set_agent(enemy, |agent| {
+                    agent.ground = postretro_foundation::GroundRef::World;
+                });
+            }
+            scene.tick();
+            assert_eq!(scene.state(enemy), "draw", "{launch:?}: tick {tick}");
+            let source = scene
+                .reg
+                .npc_equipment(enemy)
+                .unwrap()
+                .switch()
+                .and_then(|switch| switch.source.as_ref())
+                .is_some();
+            if launch.is_none() {
+                assert_eq!(hand(&scene, enemy), FIRST, "tick {tick}: the clip owns");
+                assert!(source, "tick {tick}: fixture: the clip owns the swap");
+                continue;
+            }
+            assert_eq!(
+                source,
+                tick < 2,
+                "{launch:?}/{land:?}: tick {tick}: the launch retires the clip owner"
+            );
+            assert_eq!(
+                hand(&scene, enemy),
+                if tick < 5 { FIRST } else { NEXT },
+                "{launch:?}/{land:?}: tick {tick}: the lower's timer swaps"
+            );
+            if tick == 5 {
+                assert_eq!(phase(&scene, enemy), Some(NpcEquipmentSwitchPhase::Raising));
+            }
+        }
+        if launch.is_some() {
+            assert_eq!(phase(&scene, enemy), None, "the raise ends; never lowered");
+        }
+    }
+}
+
+// A release whose attack a switch makes unavailable has struck nothing when
+// its moment passes on a non-decide. The next decide leaves it, and the whiff
+// starts the attack's cooldown as a hit would (entity_model.md §7c, Release
+// exit). Fails on code that spares an unavailable release its whiff cooldown.
+#[test]
+fn npc_equipment_runtime_release_whiffed_while_switching_starts_cooldown_when_left() {
+    const RELEASE: &str = "release";
+    let mut exit = edge(
+        "retreat",
+        IrNode::Const {
+            value: IrValue::Bool(true),
+        },
+    );
+    exit.after_moment = true;
+    let graph = clip_graph(
+        "idle",
+        vec![
+            ("idle", act("idle", None)),
+            ("fire", act("draw", Some(timed(RELEASE, "hit")))),
+            ("retreat", act("idle", None)),
+        ],
+        vec![("fire", vec![exit])],
+        vec![(
+            RELEASE,
+            AttackParams {
+                weapon: Some(FIRST.to_string()),
+                ..contact_attack(1000.0)
+            },
+        )],
+    );
+    let (mut scene, enemy) = switch_scene(&graph, &[("hit", 0.3)], 50, 50, false);
+    scene.enter(enemy, "fire");
+    tick_run(&mut scene, AiRun::Run);
+    assert_eq!(scene.state(enemy), "fire");
+    assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
+    // `hit` at 0.3 s passes about 18 ticks in, all of them non-decides.
+    for tick in 1..=40 {
+        tick_run(&mut scene, AiRun::RunDormant { decide: false });
+        assert_eq!(
+            scene.state(enemy),
+            "fire",
+            "tick {tick}: waits for a decide"
+        );
+    }
+    let brain = scene.brain(enemy);
+    assert!(
+        brain.clip_clock.release_resolved,
+        "fixture: the moment passed with the attack unavailable"
+    );
+    assert!(!brain.attack_cooldown_remaining_ms.contains_key(RELEASE));
+    tick_run(&mut scene, AiRun::RunDormant { decide: true });
+    assert_eq!(scene.state(enemy), "retreat");
+    assert!(
+        scene
+            .brain(enemy)
+            .attack_cooldown_remaining_ms
+            .get(RELEASE)
+            .is_some_and(|remaining| *remaining > 0.0),
+        "the whiff starts the cooldown"
+    );
+}
+
 // Regression: leaving the old draw erased an accepted third weapon's new clip owner.
 #[test]
 fn npc_equipment_runtime_graph_retarget_keeps_new_clip_owner_and_captured_lower() {

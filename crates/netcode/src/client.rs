@@ -1571,6 +1571,7 @@ impl ClientReplication {
                         );
                         self.maybe_surface_npc_equipment(
                             NetworkId(*network_id),
+                            snapshot.server_tick,
                             entity_class.as_deref(),
                             npc_equipment.as_ref(),
                             &mut outcome,
@@ -1692,6 +1693,7 @@ impl ClientReplication {
                     );
                     self.maybe_surface_npc_equipment(
                         nid,
+                        snapshot.server_tick,
                         entity_class.as_deref(),
                         npc_equipment.as_ref(),
                         &mut outcome,

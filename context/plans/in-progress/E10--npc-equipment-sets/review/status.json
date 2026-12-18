@@ -153,7 +153,7 @@
           "agent": "/root/review_s03_tracer",
           "model": "gpt-6.1-sol",
           "reasoning_effort": "xhigh",
-          "coverage": "Complete runtime file1–629 including127-line overlay; reload1–482 and queue_resource1–433 unread; named-flow trace incomplete.",
+          "coverage": "Complete runtime file1\u2013629 including127-line overlay; reload1\u2013482 and queue_resource1\u2013433 unread; named-flow trace incomplete.",
           "gap": "Finish two unread files and necessary consumers, then complete lens self-check/verdict."
         },
         {
@@ -741,7 +741,7 @@
   },
   "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Batch-3 gate passed (2026-12-18). Waiting on owner answers Q1-Q11 (+Q5b), posted 2026-12-18. Then: owner-dependent fixes (Q1 S06-CT-03, Q2 S07/S08 tests, Q4, Q5/Q5b, Q6, Q7, Q8, Q11 + its pinned test), their gate, map new tests to proof-map rows (A081/A082 refresh_plan, A092/A105 mount warnings, A106 attachments L275, FX10/FX11/FX12/FX13/FX14 new tests), landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
+  "next": "Batch-4 gate passed (2026-12-18); owner answers Q1-Q11 implemented. Then: map new tests to proof-map/plan rows (A081/A082, A092/A105, A106, A109, A110, A044/E-22 launch, A015/A028/A070 whiff, batch 2-4 tests), landing doc pass, single final preflight. M01-M03 and 'land the plane' stay with the owner.",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
@@ -868,5 +868,34 @@
         "content/dev equipment-surface (.ts/.luau): weapons declare `ballistic` (e16 dev-weapon damage-type test) and the plasma hand mount uses the AR-4 bake with a muzzle socket (zero-warning install tests); surface test copies and registers damage-types. First full engine-suite run of the review; not checked whether these four failures predate batch 3."
       ]
     }
+  },
+  "fix_batch_4": {
+    "fixers": [
+      "FX15 AI (Opus)",
+      "FX16 scripting-core (Opus)",
+      "FX17 sim (Sonnet)",
+      "FX18 netcode (Opus)",
+      "coordinator: main.rs client_present_due_npc_equipment wiring"
+    ],
+    "gate": {
+      "result": "pass",
+      "fmt": "applied",
+      "gen-script-types": "regenerated; matches typedef fixtures",
+      "ai --lib": "708 passed, 4 ignored",
+      "scripting-core --lib": "1276 passed",
+      "entities --lib": "391 passed",
+      "sim --lib": "2439 passed, 4 ignored",
+      "netcode --lib": "1449 passed, 6 ignored",
+      "net --lib": "375 passed",
+      "foundation --lib": "249 passed",
+      "script-compiler --lib": "59 passed",
+      "postretro-engine --bin (full unit suite)": "3231 passed, 21 ignored",
+      "tsc": "sdk/type-tests clean; E10 content clean; same 5 pre-existing errors in non-E10 scripts",
+      "gate_fixes": [
+        "FX15 run_active_exit: releaseAfter/afterMoment on a \"*\" row is an invalid shape; \"*\" rows close by guard, Q2 test covers local rows only"
+      ],
+      "anchors": "0 unresolved after --fix"
+    },
+    "profile": "CARGO_INCREMENTAL=0 default dev"
   }
 }

@@ -28,8 +28,9 @@ pub(crate) enum WieldEvent {
 /// share its clip. This never mutates attack moments, turn marks or release
 /// state. The caller retains this exact activity entry as source until the
 /// swap, clearing it on exit/re-entry, graph reseat, step retarget, down/held,
-/// a flinch or any foreign interruption, or an `Unavailable` read. Clearing
-/// that source at swap supplies the once-only latch, even on loops.
+/// a flinch, a knockback throwing the NPC into the air, any foreign
+/// interruption, or an `Unavailable` read. Clearing that source at swap
+/// supplies the once-only latch, even on loops.
 pub(crate) fn wield_event(
     brain: &BrainComponent,
     source: &ClipSource<'_>,

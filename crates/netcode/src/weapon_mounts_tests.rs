@@ -1136,7 +1136,9 @@ fn a_complete_remote_npc_equipment_update_binds_its_mounts_without_the_registry_
         let raw = server.encode_for_client(1, tick).unwrap();
         let snapshot = crate::decode_snapshot(&postretro_net::wire::encode(&raw)).unwrap();
         let outcome = replication.apply_snapshot(&mut client, &snapshot);
-        assert_eq!(outcome.remote_entities.len(), 1);
+        // Only the spawn asks for a materialize; the change to the now complete
+        // NPC queues for the render tick.
+        assert_eq!(outcome.remote_entities.len(), usize::from(hand.is_none()));
         flagged.push(crate::snapshot_apply::materialize_remote_entities(
             &outcome.remote_entities,
             &descriptors,
@@ -1147,6 +1149,13 @@ fn a_complete_remote_npc_equipment_update_binds_its_mounts_without_the_registry_
             &store,
             &tables,
         ));
+        crate::snapshot_apply::present_due_npc_equipment(
+            &mut client,
+            &mut replication,
+            &descriptors,
+            &store,
+            &tables,
+        );
         if let Some(ack) = &outcome.ack {
             server.apply_ack(
                 1,

@@ -313,6 +313,7 @@ fn npc_equipment_queue_group_skips_only_settled_dead_and_warns_only_for_missing_
         health.current = 0.0;
     }
     assert!(!registry.npc_death_has_settled(zero));
+    assert!(registry.npc_life_state_id(zero).is_none() && registry.npc_is_dead(zero));
     let held = spawn(&mut registry, &descriptors, "rifle");
     let holder = registry.spawn(postretro_entities::Transform::default());
     let mut inventory = Inventory::default();
@@ -348,7 +349,12 @@ fn npc_equipment_queue_group_skips_only_settled_dead_and_warns_only_for_missing_
             .script_applied_tick(),
         None
     );
-    for id in [alive, zero, held] {
+    // An NPC without life states is skipped once dead, though the sweep has
+    // not settled it: unlike a settled corpse it never reached the latch.
+    let zero_equipment = registry.npc_equipment(zero).unwrap();
+    assert_ne!(zero_equipment.items().carried_weapons.len(), 3);
+    assert_eq!(zero_equipment.script_applied_tick(), None);
+    for id in [alive, held] {
         let equipment = registry.npc_equipment(id).unwrap();
         assert_eq!(equipment.items().carried_weapons.len(), 3);
         assert_eq!(equipment.items().worn_gear, ["visor"]);
@@ -368,6 +374,39 @@ fn npc_equipment_queue_group_skips_only_settled_dead_and_warns_only_for_missing_
         .collect();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].message.contains("other") && warnings[0].message.contains("both"));
+}
+
+#[test]
+fn npc_equipment_queue_wield_skips_unsettled_dead_npc_without_life_states() {
+    let (mut registry, descriptors, alive) = fixture();
+    let zero = spawn(&mut registry, &descriptors, "both");
+    if let ComponentValue::Health(health) = registry
+        .get_component_value_mut(zero, ComponentKind::Health)
+        .unwrap()
+    {
+        health.current = 0.0;
+    }
+    assert!(!registry.npc_death_has_settled(zero));
+    registry.advance_host_tick();
+    let before = registry.npc_equipment(zero).unwrap().items().clone();
+    registry.queue_npc_equipment_request(NpcEquipmentRequest {
+        subjects: vec![zero, alive],
+        kind: NpcEquipmentRequestKind::Wield {
+            weapon: "plasma".into(),
+        },
+    });
+    apply_requests(&mut registry, &descriptors);
+    let equipment = registry.npc_equipment(zero).unwrap();
+    assert_eq!(equipment.items(), &before);
+    assert_eq!(equipment.script_applied_tick(), None);
+    assert!(!equipment.switching());
+    assert!(registry.take_npc_weapon_operations(zero).is_empty());
+    // `alive` carries only the rifle, so it warns and skips: the dead subject
+    // must not have been the one that reached the carry check.
+    assert_eq!(
+        registry.npc_equipment(alive).unwrap().script_applied_tick(),
+        None
+    );
 }
 
 #[path = "impact_mount_tests.rs"]

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use postretro_entities::ScriptCtx;
+use postretro_test_log_capture::LogCapture;
 use serde_json::{Value, json};
 
 use crate::primitives_registry::PrimitiveRegistry;
@@ -104,6 +105,45 @@ fn config() -> ScriptRuntimeConfig {
     ScriptRuntimeConfig {
         skip_identity_enforcement: true,
         ..Default::default()
+    }
+}
+fn logged(capture: &LogCapture, level: log::Level, needle: &str) -> Vec<String> {
+    capture
+        .records()
+        .into_iter()
+        .filter(|record| record.level == level && record.message.contains(needle))
+        .map(|record| record.message)
+        .collect()
+}
+/// After a commit that deferred a snapshot whose graphs a load rejects: the
+/// commit warned once, and the next level install keeps the running
+/// descriptors and logs one error, both naming `names`.
+fn assert_next_level_keeps_running_descriptors(
+    capture: &LogCapture,
+    runtime: &mut ScriptRuntime,
+    ctx: &ScriptCtx,
+    names: &[&str],
+) {
+    let warnings = logged(
+        capture,
+        log::Level::Warn,
+        "next level load will keep the running descriptors",
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let running = ctx.data_registry.borrow().entities.clone();
+    assert!(!runtime.install_deferred_mesh_descriptors(ctx));
+    assert_eq!(ctx.data_registry.borrow().entities, running);
+    assert!(runtime.deferred_mesh_descriptors.is_none());
+    let errors = logged(
+        capture,
+        log::Level::Error,
+        "rejected at level load; keeping the running descriptors",
+    );
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    for message in warnings.iter().chain(&errors) {
+        for name in names {
+            assert!(message.contains(name), "{message}");
+        }
     }
 }
 
@@ -209,6 +249,7 @@ fn npc_availability_staged_rejection_leaves_live_descriptors_and_stores_unchange
 #[test]
 fn npc_availability_staged_checks_use_the_retained_projectile_not_raw_incoming() {
     for lua in [false, true] {
+        let capture = LogCapture::start();
         let fixture = Fixture::new();
         fixture.write(lua, manifest(false, true, 100), 100);
         let ctx = ScriptCtx::new();
@@ -245,6 +286,12 @@ fn npc_availability_staged_checks_use_the_retained_projectile_not_raw_incoming()
         );
         let deferred = runtime.deferred_mesh_descriptors.as_ref().unwrap();
         assert!(super::check_attack_availability(deferred).is_err());
+        assert_next_level_keeps_running_descriptors(
+            &capture,
+            &mut runtime,
+            &ctx,
+            &["guard", "rest"],
+        );
     }
 }
 
@@ -437,12 +484,19 @@ fn npc_availability_staged_reload_adding_repeat_and_its_looping_state_commits() 
         let shot = &mut components["behavior"]["transitions"]["rest"][0]["to"];
         shot["release"]["repeat"] = json!(3);
         shot["recover"] = json!({"animation": "idle"});
-        let (outcome, runtime, _ctx) = commit_reload(lua, original, incoming);
+        let capture = LogCapture::start();
+        let (outcome, mut runtime, ctx) = commit_reload(lua, original, incoming);
         assert!(
             matches!(outcome, StagedManifestCommitOutcome::Committed { .. }),
             "{outcome:?}"
         );
         assert!(runtime.deferred_mesh_descriptors.is_some());
+        // The deferred snapshot's graphs pass, so it installs unannounced.
+        assert!(runtime.install_deferred_mesh_descriptors(&ctx));
+        capture.assert_not_logged(
+            log::Level::Warn,
+            "next level load will keep the running descriptors",
+        );
     }
 }
 
@@ -753,6 +807,7 @@ fn npc_equipment_staged_named_mode_removal_fails_build_without_live_mutation() {
 #[test]
 fn npc_equipment_staged_removed_projectile_descriptor_keeps_the_rest_exit_after_deferral() {
     for lua in [false, true] {
+        let capture = LogCapture::start();
         let fixture = Fixture::new();
         let mut original = equipment_manifest(false, false, false, 100);
         // This removal must be deferred: its base projectile owns installed
@@ -817,6 +872,13 @@ fn npc_equipment_staged_removed_projectile_descriptor_keeps_the_rest_exit_after_
                 .all(|entity| entity.canonical_name.as_deref() != Some("rifle"))
         );
         assert!(ctx.slot_table.borrow().get("reload250.score").is_some());
+        drop(data);
+        assert_next_level_keeps_running_descriptors(
+            &capture,
+            &mut runtime,
+            &ctx,
+            &["guard", "kit", "rest"],
+        );
     }
 }
 
@@ -830,6 +892,36 @@ fn npc_equipment_staged_immediate_descriptor_deletion_rejects_the_only_rest_exit
                 .is_none()
         );
         let mut incoming = original.clone();
+        incoming["entities"].as_array_mut().unwrap().remove(0);
+        assert_equipment_reload_rejected(
+            lua,
+            original,
+            incoming,
+            250,
+            &["guard", "kit", "rest", "<none>"],
+            false,
+        );
+    }
+}
+
+// Regression: a reload deleting the in-hand weapon at once was judged only
+// with each surviving weapon in hand, never the empty hand it leaves.
+#[test]
+fn npc_equipment_staged_deletion_of_the_in_hand_weapon_judges_the_empty_hand() {
+    for lua in [false, true] {
+        let mut original = equipment_manifest(true, false, false, 100);
+        let pistol = original["entities"][2].clone();
+        let behavior = &mut original["entities"][1]["components"]["behavior"];
+        // Each weapon's shot is a way out of the rest while it is in hand.
+        let mut second = behavior["transitions"]["rest"][0]["to"].clone();
+        second["name"] = json!("pistolShot");
+        second["weapon"] = pistol;
+        behavior["transitions"]["rest"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"to": second}));
+        let mut incoming = original.clone();
+        // The rifle's only projectile is on a mode, so it deletes at once.
         incoming["entities"].as_array_mut().unwrap().remove(0);
         assert_equipment_reload_rejected(
             lua,

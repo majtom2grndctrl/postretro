@@ -6,6 +6,7 @@ use crate::{
     EnemyOutcome,
     ai_host::AiHost,
     clip_clock::{self, ClipSource, WieldEvent},
+    launch,
     weapon_controller::AiWeaponControllers,
 };
 use postretro_entities::components::brain::{BrainComponent, Interruption};
@@ -40,6 +41,10 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
         if registry.is_inventory_owned(id) || host.is_quiescent(registry, id) {
             continue;
         }
+        // A knockback that throws the NPC into the air counts as leaving the
+        // activity, though the brain stays in it: the lower's timer owns the
+        // swap for the rest of the switch, so a landing never hands it back.
+        let thrown = launch::thrown(&outcome.brain.launch);
         // Leaving and re-entering the same named activity is a new entry too.
         let invalidated = registry
             .npc_equipment(id)
@@ -51,6 +56,7 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                         .entry_depth
                         .is_some_and(|entry| entry <= source.depth)
                     || outcome.flinched
+                    || thrown
                     || outcome.brain.clip_clock.interruption != Interruption::None
             });
         if invalidated {
@@ -83,7 +89,12 @@ pub(crate) fn apply_switches<H: AiHost + ?Sized>(
                 },
                 tick_dt.max(0.0) * 1000.0,
             ) {
-                new_event = Some(timing);
+                // An entry made while thrown is timed by the lower's timer.
+                new_event = Some(if thrown {
+                    WieldEvent::Unavailable
+                } else {
+                    timing
+                });
             }
         }
         let timing = new_event.or_else(|| {

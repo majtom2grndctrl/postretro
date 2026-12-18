@@ -25,7 +25,8 @@ pub(crate) const NPC_FALL_DELAY_TICKS: u32 = 9;
 /// before the AI tick reads it. An airborne stretch a launch began keeps
 /// counting until the body lands, even if drag spends the knockback in the
 /// air; either keeps the enemy launched, which cancels a clip-timed attack's
-/// pending moment ([`launched`]).
+/// pending moment ([`launched`]). The airborne stretch alone hands a `wield`
+/// switch's swap to the lower's timer ([`thrown`]).
 ///
 /// `span` is the ticks since the enemy's last run: an airborne stretch counts
 /// every one of them.
@@ -58,6 +59,12 @@ pub(super) fn advance(
 /// knockback.
 pub(super) fn launched(launch: &LaunchState) -> bool {
     launch.impact_yaw.is_some() || launch.air_ticks > 0
+}
+
+/// Whether a knockback has thrown the body into the air: the airborne stretch
+/// a launch began, until the body lands.
+pub(super) fn thrown(launch: &LaunchState) -> bool {
+    launch.air_ticks > 0
 }
 
 /// The clip an airborne launch presents this tick: `jump_loop` once the stretch

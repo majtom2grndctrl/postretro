@@ -154,6 +154,14 @@ impl Session {
             &self.store,
             &self.tables,
         );
+        // No render clock here: a queued equipment change draws on arrival.
+        crate::snapshot_apply::present_due_npc_equipment(
+            &mut self.client,
+            &mut self.replication,
+            descriptors,
+            &self.store,
+            &self.tables,
+        );
         if let Some(ack) = &outcome.ack {
             self.server.apply_ack(
                 self.recipient,
@@ -166,6 +174,19 @@ impl Session {
     }
     fn receive(&mut self, raw: &RawSnapshotMessage) -> crate::client::ApplyOutcome {
         self.receive_with(raw, &self.descriptors.clone())
+    }
+    /// Sample remotes at `render_tick`, which names the render clock, then
+    /// redraw the equipment changes it reached, as a client frame does.
+    fn present_at(&mut self, render_tick: f64) {
+        self.replication
+            .sample_into_registry(&mut self.client, render_tick, 0.0, 1.0);
+        crate::client_present_due_npc_equipment(
+            &mut self.client,
+            &mut self.replication,
+            &self.descriptors,
+            &self.store,
+            &self.tables,
+        );
     }
     fn copy(&mut self, id: EntityId) -> EntityId {
         let nid = self.allocator.stamp(id);
@@ -352,6 +373,86 @@ fn npc_equipment_missing_client_entries_and_models_warn_once_and_skip() {
             .filter(|r| r.level == log::Level::Warn && r.message.contains("no-entry"))
             .count(),
         1
+    );
+}
+
+// A hand swap draws when the render tick reaches the tick of the snapshot
+// carrying it, on the clip's timeline, never on receipt (index.md "Replication
+// carries…"; networking.md §Time sync, Enemy animation).
+#[test]
+fn npc_equipment_swap_received_ahead_of_the_render_tick_draws_when_the_render_tick_reaches_it() {
+    let mut s = Session::new();
+    let id = s.spawn("grunt");
+    let spawn = s.packet(0);
+    s.receive(&spawn);
+    s.present_at(0.0);
+    let kit = pairs(&[("back", BACKPACK), ("hand_r", PISTOL_EXO)]);
+    assert_eq!(s.mounts(id), kit);
+    s.change(id, Some("rifle"), &["rifle", "pistol"], &[]);
+    let swap = s.packet(10);
+    s.receive(&swap);
+    assert_eq!(s.mounts(id), kit, "not on receipt");
+    s.present_at(9.5);
+    assert_eq!(s.mounts(id), kit, "the render tick trails the swap");
+    s.present_at(10.0);
+    assert_eq!(s.mounts(id), pairs(&[("hand_r", RIFLE_EXO)]));
+}
+
+// A peer that materializes an NPC draws its current lists at once, though its
+// render tick trails the snapshot that carried them.
+#[test]
+fn npc_equipment_materialize_draws_the_current_lists_at_once_while_the_render_tick_trails() {
+    let mut s = Session::new();
+    let first = s.spawn("grunt");
+    let spawn = s.packet(0);
+    s.receive(&spawn);
+    s.present_at(5.0);
+    let late = s.spawn("grunt");
+    s.change(late, Some("rifle"), &["rifle", "pistol"], &[]);
+    let arrival = s.packet(10);
+    s.receive(&arrival);
+    assert_eq!(s.mounts(late), pairs(&[("hand_r", RIFLE_EXO)]));
+    assert_eq!(
+        s.mounts(first),
+        pairs(&[("back", BACKPACK), ("hand_r", PISTOL_EXO)])
+    );
+    s.present_at(10.0);
+    assert_eq!(s.mounts(late), pairs(&[("hand_r", RIFLE_EXO)]));
+}
+
+// An equip and a later swap, both received before the render tick reaches
+// either, draw in snapshot order, each on its own tick.
+#[test]
+fn npc_equipment_equip_then_swap_queued_ahead_of_the_render_tick_draw_in_order() {
+    let mut s = Session::new();
+    let id = s.spawn("grunt");
+    let spawn = s.packet(0);
+    s.receive(&spawn);
+    s.present_at(0.0);
+    let kit = pairs(&[("back", BACKPACK), ("hand_r", PISTOL_EXO)]);
+    s.change(id, Some("pistol"), &["rifle", "pistol"], &[]);
+    let equip = s.packet(10);
+    s.receive(&equip);
+    s.change(id, Some("rifle"), &["rifle", "pistol"], &[]);
+    let swap = s.packet(20);
+    s.receive(&swap);
+    assert_eq!(s.mounts(id), kit, "neither draws on receipt");
+    s.present_at(10.0);
+    assert_eq!(
+        s.mounts(id),
+        pairs(&[("back", SLING), ("hand_r", PISTOL_EXO)]),
+        "the equip first"
+    );
+    s.present_at(19.0);
+    assert_eq!(
+        s.mounts(id),
+        pairs(&[("back", SLING), ("hand_r", PISTOL_EXO)])
+    );
+    s.present_at(20.0);
+    assert_eq!(
+        s.mounts(id),
+        pairs(&[("hand_r", RIFLE_EXO)]),
+        "then the swap"
     );
 }
 

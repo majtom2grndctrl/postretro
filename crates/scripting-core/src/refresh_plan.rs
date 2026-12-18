@@ -2380,6 +2380,86 @@ mod tests {
         assert_eq!(state.spawn(), before.spawn());
     }
 
+    // Regression: the implicit repoint read the reloaded graph's attacks, but
+    // a live NPC runs the graph it spawned with, so a renamed attack left it
+    // carrying a weapon it never fires and dropped the one it does.
+    #[test]
+    fn npc_equipment_reload_implicit_repoint_resolves_the_running_graph_by_attack_name() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let before = registry.npc_equipment(id).unwrap().clone();
+        let mut renamed = old.clone();
+        let attacks = &mut renamed.behavior.as_mut().unwrap().attacks;
+        let mut blast = attacks.remove("shot").unwrap();
+        blast.weapon = Some("plasma".into());
+        attacks.insert("blast".into(), blast);
+        let plan = plan_descriptor_refresh(&[old.clone()], &[renamed], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        assert_eq!(
+            registry.npc_equipment(id).unwrap(),
+            &before,
+            "the running `shot` keeps its spawn-time rifle"
+        );
+
+        // A same-name repoint still moves the hand (pin E-31); an attack only
+        // the reloaded graph declares adds nothing.
+        let mut repointed = old.clone();
+        let attacks = &mut repointed.behavior.as_mut().unwrap().attacks;
+        attacks.get_mut("shot").unwrap().weapon = Some("pistol".into());
+        let mut blast = attacks["shot"].clone();
+        blast.weapon = Some("plasma".into());
+        attacks.insert("blast".into(), blast);
+        let plan = plan_descriptor_refresh(&[old], &[repointed], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert_eq!(state.items().carried_weapons, ["pistol"]);
+        assert_eq!(state.items().wielded_weapon.as_deref(), Some("pistol"));
+        assert!(!state.switching());
+    }
+
+    // A settled corpse is not a live instance: a reload that adds or removes
+    // `equipment` leaves what it carried and wore.
+    #[test]
+    fn npc_equipment_reload_adding_or_removing_equipment_leaves_a_settled_corpse_as_it_was() {
+        for declared in [false, true] {
+            let (mut registry, old, id) = npc_reload_fixture(declared);
+            let mut health = registry
+                .get_component::<HealthComponent>(id)
+                .unwrap()
+                .clone();
+            health.current = 0.0;
+            health.death_handled = true;
+            registry.set_component(id, health).unwrap();
+            assert!(registry.npc_death_has_settled(id));
+            let before = registry.npc_equipment(id).unwrap().clone();
+            let mut new = old.clone();
+            new.equipment = if declared {
+                None
+            } else {
+                Some(
+                    serde_json::from_value(serde_json::json!([
+                        {"set": {"name": "kit", "weapons": ["pistol"], "gear": ["visor"]}}
+                    ]))
+                    .unwrap(),
+                )
+            };
+            let weapons = [
+                weapon_descriptor("rifle", 1.0),
+                weapon_descriptor("pistol", 1.0),
+            ];
+            let previous = [old, weapons[0].clone(), weapons[1].clone()];
+            let next = [new, weapons[0].clone(), weapons[1].clone()];
+
+            let plan = plan_descriptor_refresh(&previous, &next, &registry);
+            apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+            assert_eq!(
+                registry.npc_equipment(id).unwrap(),
+                &before,
+                "declared: {declared}"
+            );
+        }
+    }
+
     // The spawner keeps arming new copies from its level entry when a reload
     // drops `behavior`; live copies must not be disarmed beside them.
     #[test]

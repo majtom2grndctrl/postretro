@@ -1,35 +1,46 @@
-// Host AI enemies on the render tick: their animation states apply when the
-// render tick reaches the server tick that selected them, and their removal
-// presents when the render tick reaches their tombstone.
+// Host AI enemies on the render tick: their animation states and equipment
+// redraws apply when the render tick reaches the server tick that selected
+// them, and their removal presents when the render tick reaches their tombstone.
 // See: context/lib/networking.md §Time sync (Remote entities live on the render
 // tick: Enemy animation, Enemy removal)
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry};
-use postretro_net::wire::NetworkId;
+use postretro_net::wire::{NetworkId, WireNpcEquipment};
 
 use super::ClientReplication;
 
-/// Host states queued per enemy. Snapshots outpace presentation by the
-/// interpolation delay, and a resend of the newest queued state is not queued
+/// Host values queued per enemy. Snapshots outpace presentation by the
+/// interpolation delay, and a resend of the newest queued value is not queued
 /// again, so the bound is reached only when the delay overruns; the oldest
-/// state, superseded by the rest, is dropped first.
+/// value, superseded by the rest, is dropped first.
 const MAX_QUEUED_ENEMY_STATES: usize = 16;
 
-/// One host animation state awaiting presentation.
+/// One host value awaiting presentation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct QueuedState {
+struct Queued<T> {
     server_tick: u32,
-    state: String,
+    value: T,
 }
 
 /// Per-enemy queue, in server-tick order.
-#[derive(Debug, Default)]
-struct StateQueue(VecDeque<QueuedState>);
+#[derive(Debug)]
+struct TickQueue<T>(VecDeque<Queued<T>>);
 
-impl StateQueue {
-    fn queue(&mut self, server_tick: u32, state: &str) {
+impl<T> Default for TickQueue<T> {
+    fn default() -> Self {
+        Self(VecDeque::new())
+    }
+}
+
+impl<T> TickQueue<T> {
+    fn queue<Q>(&mut self, server_tick: u32, value: &Q)
+    where
+        Q: ?Sized + PartialEq + ToOwned<Owned = T>,
+        T: Borrow<Q>,
+    {
         let queue = &mut self.0;
         // Accepted snapshot ticks only advance; one at or before the newest
         // queued tick supersedes it.
@@ -39,66 +50,111 @@ impl StateQueue {
         {
             queue.pop_back();
         }
-        // The host resends an unchanged state with every delta; the earliest
+        // The host resends an unchanged value with every delta; the earliest
         // tick naming it is when it began.
-        if queue.back().is_some_and(|queued| queued.state == state) {
+        if queue
+            .back()
+            .is_some_and(|queued| value == queued.value.borrow())
+        {
             return;
         }
         if queue.len() == MAX_QUEUED_ENEMY_STATES {
             queue.pop_front();
         }
-        queue.push_back(QueuedState {
+        queue.push_back(Queued {
             server_tick,
-            state: state.to_string(),
+            value: value.to_owned(),
         });
     }
 
-    /// The newest state the presentation has reached, dropping it and every
+    /// The newest value the presentation has reached, dropping it and every
     /// older one it supersedes: a pain and a death due on one frame apply only
     /// the death. `None` releases the whole queue (no render tick yet).
-    fn take_due(&mut self, presented_tick: Option<f64>) -> Option<String> {
+    fn take_due(&mut self, presented_tick: Option<f64>) -> Option<T> {
         let mut due = None;
         while let Some(queued) = self.0.front() {
             if presented_tick.is_some_and(|tick| f64::from(queued.server_tick) > tick) {
                 break;
             }
-            due = self.0.pop_front().map(|queued| queued.state);
+            due = self.0.pop_front().map(|queued| queued.value);
         }
         due
     }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
-/// Host AI enemy presentation timing, cleared by both replication resets.
+/// An NPC's carried identities as the wire gives them: `None` is an NPC without
+/// an `equipment` block.
+type NpcEquipmentIdentities = Option<WireNpcEquipment>;
+
+/// An equipment change the render tick reached, for the descriptor-aware caller
+/// to redraw.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DueNpcEquipment {
+    pub(crate) network_id: NetworkId,
+    pub(crate) entity_id: EntityId,
+    pub(crate) equipment: NpcEquipmentIdentities,
+}
+
+/// Host AI enemy presentation timing. Both replication resets clear all of it
+/// but the render tick.
 #[derive(Debug, Default)]
 pub(crate) struct EnemyPresentation {
     /// Remote entities materialized from a behavior-bearing descriptor.
     ai_enemies: HashSet<NetworkId>,
-    queues: HashMap<NetworkId, StateQueue>,
+    queues: HashMap<NetworkId, TickQueue<String>>,
+    /// Equipment changes to complete NPC presentations; an entry leaves once
+    /// its queue drains.
+    equipment: HashMap<NetworkId, TickQueue<NpcEquipmentIdentities>>,
     /// Tombstoned enemies drawn until the render tick reaches the tombstone's
     /// tick, keyed to that tick.
     retiring: HashMap<NetworkId, u32>,
+    /// The render tick remote sampling last reached; `None` until the render
+    /// clock names one. The equipment redraw needs the descriptor table, which
+    /// sampling lacks, so it runs apart and reads this. Time sync survives a
+    /// reset, so this does too.
+    presented_tick: Option<f64>,
 }
 
 impl EnemyPresentation {
     pub(crate) fn clear(&mut self) {
         self.ai_enemies.clear();
         self.queues.clear();
+        self.equipment.clear();
         self.retiring.clear();
     }
 
     fn forget(&mut self, network_id: NetworkId) {
         self.ai_enemies.remove(&network_id);
         self.queues.remove(&network_id);
+        self.equipment.remove(&network_id);
         self.retiring.remove(&network_id);
+    }
+
+    /// Queue a complete NPC's equipment change with its snapshot's server tick.
+    pub(super) fn queue_equipment(
+        &mut self,
+        network_id: NetworkId,
+        server_tick: u32,
+        equipment: &NpcEquipmentIdentities,
+    ) {
+        self.equipment
+            .entry(network_id)
+            .or_default()
+            .queue(server_tick, equipment);
     }
 
     /// Entries held, for the resource-bound tests.
     #[cfg(test)]
-    pub(crate) fn len(&self) -> (usize, usize, usize) {
+    pub(crate) fn len(&self) -> (usize, usize, usize, usize) {
         (
             self.ai_enemies.len(),
             self.queues.len(),
             self.retiring.len(),
+            self.equipment.len(),
         )
     }
 }
@@ -183,6 +239,40 @@ impl ClientReplication {
         for (network_id, entity_id) in due {
             self.apply_due_enemy_state(registry, network_id, entity_id, None);
         }
+    }
+
+    /// The render tick remote sampling reached this frame, or `None` while the
+    /// render clock names none.
+    pub(crate) fn note_presented_tick(&mut self, presented_tick: Option<f64>) {
+        self.enemy_presentation.presented_tick = presented_tick;
+    }
+
+    /// Take the newest equipment change per NPC that the render tick has
+    /// reached; before the render clock names a tick, every queued change.
+    pub(crate) fn take_due_npc_equipment(&mut self) -> Vec<DueNpcEquipment> {
+        let presentation = &mut self.enemy_presentation;
+        let presented_tick = presentation.presented_tick;
+        let map = &self.map;
+        let mut due = Vec::new();
+        presentation.equipment.retain(|network_id, queue| {
+            if let Some(equipment) = queue.take_due(presented_tick)
+                && let Some(&entity_id) = map.get(network_id)
+            {
+                due.push(DueNpcEquipment {
+                    network_id: *network_id,
+                    entity_id,
+                    equipment,
+                });
+            }
+            !queue.is_empty()
+        });
+        due
+    }
+
+    /// A new presentation draws the current identities at once, so nothing
+    /// queued before it redraws afterwards.
+    pub(crate) fn drop_queued_npc_equipment(&mut self, network_id: NetworkId) {
+        self.enemy_presentation.equipment.remove(&network_id);
     }
 
     /// A host enemy's tombstone: acked on receipt by the caller. The enemy stays

@@ -149,12 +149,15 @@ pub(crate) fn snapshot_has_valid_npc_equipment_classes(snapshot: &SnapshotMessag
 
 impl ClientReplication {
     /// Cache an applied descriptor record's carried identities, keeping absent
-    /// (`None`) distinct from present and empty, and request a recompose when
-    /// they change. A new or recovered presentation in this outcome takes the
-    /// current identities even when unchanged.
+    /// (`None`) distinct from present and empty. A new or recovered
+    /// presentation in this outcome takes the current identities even when
+    /// unchanged. A complete NPC's change queues with `server_tick`, the tick
+    /// its snapshot is stamped with, and redraws when the render tick reaches
+    /// it; any other change asks for a materialize, the retry path.
     pub(super) fn maybe_surface_npc_equipment(
         &mut self,
         network_id: NetworkId,
+        server_tick: u32,
         class: Option<&str>,
         equipment: Option<&postretro_net::wire::WireNpcEquipment>,
         outcome: &mut ApplyOutcome,
@@ -177,6 +180,14 @@ impl ClientReplication {
             // New/recovered presentation needs the current identities even when unchanged.
             remote.npc_equipment = equipment.cloned();
             remote.npc_equipment_changed = true;
+        } else if changed
+            && self.is_ai_enemy(network_id)
+            && self.remote_presentation_complete.contains(&network_id)
+        {
+            if let Some(current) = self.npc_equipment.get(&network_id) {
+                self.enemy_presentation
+                    .queue_equipment(network_id, server_tick, current);
+            }
         } else if changed {
             outcome.remote_entities.push(RemoteEntityMaterialize {
                 network_id,

@@ -20,32 +20,58 @@ mod references;
 pub(super) fn check_attack_availability(entities: &[EntityTypeDescriptor]) -> Result<(), String> {
     let table = descriptor_table(entities);
     check_equipment_declarations(entities, &table)?;
-    check_graphs(entities, &table, |_| String::new())
+    check_graphs(entities, &table, &BTreeSet::new(), |_| String::new())
 }
 
 /// Judge a staged reload. The declaration and mount rules read `incoming`, the
 /// authored mod the next level load installs. Graph availability reads
 /// `active`, the union the reload deferral leaves running, its kept
-/// descriptors and deferred `mesh` blocks included.
+/// descriptors and deferred `mesh` blocks included. A weapon that resolved in
+/// `old` and does not in `active` is deleted at once, which empties a hand
+/// that held it, so each set listing it is judged empty-handed too.
 #[cfg(debug_assertions)]
 pub(super) fn check_staged_attack_availability(
+    old: &[EntityTypeDescriptor],
     incoming: &[EntityTypeDescriptor],
     active: &[EntityTypeDescriptor],
 ) -> Result<(), String> {
     check_equipment_declarations(incoming, &descriptor_table(incoming))?;
     let table = descriptor_table(active);
-    check_graphs(active, &table, |descriptor| {
+    let previous = descriptor_table(old);
+    let deleted: BTreeSet<&str> = previous
+        .keys()
+        .copied()
+        .filter(|name| weapon(&previous, name).is_some() && weapon(&table, name).is_none())
+        .collect();
+    check_graphs(active, &table, &deleted, |descriptor| {
         deferral_note(descriptor, &table, incoming)
     })
+}
+
+/// Judge the graphs of the snapshot a staged reload deferred to the next
+/// level load, as a load judges them. The commit judged its declaration and
+/// mount rules, and the snapshot is not edited before the install.
+#[cfg(debug_assertions)]
+pub(super) fn check_deferred_attack_availability(
+    deferred: &[EntityTypeDescriptor],
+) -> Result<(), String> {
+    check_graphs(
+        deferred,
+        &descriptor_table(deferred),
+        &BTreeSet::new(),
+        |_| String::new(),
+    )
 }
 
 fn check_graphs(
     entities: &[EntityTypeDescriptor],
     table: &DescriptorTable<'_>,
+    deleted: &BTreeSet<&str>,
     note: impl Fn(&EntityTypeDescriptor) -> String,
 ) -> Result<(), String> {
     for descriptor in entities {
-        check_graph(descriptor, table).map_err(|reason| format!("{reason}{}", note(descriptor)))?;
+        check_graph(descriptor, table, deleted)
+            .map_err(|reason| format!("{reason}{}", note(descriptor)))?;
     }
     Ok(())
 }
@@ -95,6 +121,7 @@ fn deferral_note(
 fn check_graph(
     descriptor: &EntityTypeDescriptor,
     table: &DescriptorTable<'_>,
+    deleted: &BTreeSet<&str>,
 ) -> Result<(), String> {
     let Some(graph) = descriptor.behavior.as_ref() else {
         return Ok(());
@@ -127,15 +154,13 @@ fn check_graph(
         let wielded = graph
             .attack_weapons()
             .into_iter()
-            .find(|weapon| !builtin(weapon))
-            .unwrap_or("<none>");
-        return check_envelope(
+            .find(|weapon| !builtin(weapon));
+        return check_carried_state(
             &graph.envelope,
             &available,
             &BTreeSet::new(),
-            false,
-            owner,
             wielded,
+            owner,
         );
     };
     for entry in entries {
@@ -151,9 +176,16 @@ fn check_graph(
             .copied()
             .filter(|name| !builtin(name))
             .collect();
-        // A set with no hand-held weapon is still judged once, empty-handed.
+        // A set with no hand-held weapon is still judged once, empty-handed,
+        // as is one whose hand-held weapon the reload deletes at once.
+        let empty_hand = hand_candidates.is_empty()
+            || entry
+                .set
+                .weapons
+                .iter()
+                .any(|name| deleted.contains(name.as_str()) && !builtin(name));
         for wielded in std::iter::once(None)
-            .filter(|_| hand_candidates.is_empty())
+            .filter(|_| empty_hand)
             .chain(hand_candidates.iter().copied().map(Some))
         {
             let available: BTreeSet<&str> = graph
@@ -172,15 +204,8 @@ fn check_graph(
                 .copied()
                 .filter(|weapon| !builtin(weapon) && wielded != Some(*weapon))
                 .collect();
-            check_envelope(
-                &graph.envelope,
-                &available,
-                &switch_targets,
-                false,
-                owner,
-                wielded.unwrap_or("<none>"),
-            )
-            .map_err(|reason| format!("{reason} in equipment set `{}`", entry.set.name))?;
+            check_carried_state(&graph.envelope, &available, &switch_targets, wielded, owner)
+                .map_err(|reason| format!("{reason} in equipment set `{}`", entry.set.name))?;
         }
     }
     Ok(())
@@ -294,6 +319,30 @@ fn has_row_exit(
         })
 }
 
+/// Judge one carried state. The active-path fallback ends at the root's
+/// initial descent, so each activity it seats must stay enterable; a
+/// compound activity off that descent needs no check, since a row into it is
+/// skipped while its descent is unavailable. Then every reached rest needs a
+/// way out.
+fn check_carried_state(
+    envelope: &BehaviorGraphEnvelope,
+    available: &BTreeSet<&str>,
+    switch_targets: &BTreeSet<&str>,
+    wielded: Option<&str>,
+    owner: &str,
+) -> Result<(), String> {
+    let label = wielded.unwrap_or("<none>");
+    // A seated `wield` stays while its weapon is in hand, so the descent may
+    // wield the weapon in hand as well as one the NPC can switch to.
+    let seated: BTreeSet<&str> = switch_targets.iter().copied().chain(wielded).collect();
+    if let Some(activity) = unavailable_descent(envelope, &envelope.initial, available, &seated) {
+        return Err(format!(
+            "archetype `{owner}` initial descent activity `{activity}` is unavailable while wielding `{label}`"
+        ));
+    }
+    check_envelope(envelope, available, switch_targets, false, owner, label)
+}
+
 fn check_envelope(
     envelope: &BehaviorGraphEnvelope,
     available: &BTreeSet<&str>,
@@ -302,13 +351,6 @@ fn check_envelope(
     owner: &str,
     wielded: &str,
 ) -> Result<(), String> {
-    if let Some(activity) =
-        unavailable_descent(envelope, &envelope.initial, available, switch_targets)
-    {
-        return Err(format!(
-            "archetype `{owner}` initial descent activity `{activity}` is unavailable while wielding `{wielded}`"
-        ));
-    }
     for (rest, targets) in &envelope.rest_exits {
         // The saved targets are authored rest rows only. A generated breakOn
         // must not let an enemy that nobody shoots hold a stuck stance forever.
@@ -412,7 +454,7 @@ mod tests {
         check(fallback).unwrap();
     }
     #[test]
-    fn npc_availability_load_rejects_root_and_nested_initial_attacks() {
+    fn npc_availability_load_rejects_unavailable_attacks_on_the_root_initial_descent_only() {
         let mut root = graph();
         root["initial"] = json!("shot");
         let error = check(root).unwrap_err();
@@ -421,8 +463,18 @@ mod tests {
         nested["initial"] = json!("outer");
         nested["activities"]["outer"] = json!({"layers": {"offense": {"initial": "nestedShot", "activities": {
             "nestedShot": {"animation": "fire", "motion": "hold", "action": {"attack": "shot"}}}, "transitions": {}}}});
-        let error = check(nested).unwrap_err();
+        let error = check(nested.clone()).unwrap_err();
         assert!(error.contains("nestedShot"), "{error}");
+        // Off the root descent, a row into `outer` is skipped while its
+        // descent is unavailable, so its initial never strands the NPC.
+        nested["initial"] = json!("idle");
+        nested["restExits"]["rest"] = json!(["hold", "idle"]);
+        nested["transitions"]["rest"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"to": "idle"}));
+        nested["transitions"]["idle"] = json!([{"to": "outer"}]);
+        check(nested).unwrap();
     }
     #[test]
     fn npc_availability_load_rejects_an_unfireable_rest_exit_beside_a_fireable_sibling_attack() {

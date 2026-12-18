@@ -2,6 +2,7 @@
 //! See: context/lib/entity_model.md §7c; context/lib/scripting.md §2.
 
 use super::*;
+use crate::components::brain::BrainComponent;
 use crate::registry::NpcEquipmentItems;
 use postretro_foundation::equipment_draw_index;
 use std::borrow::Cow;
@@ -12,10 +13,13 @@ use std::collections::{BTreeMap, BTreeSet};
 /// reach only the next spawn or `equip`. A reload that adds or removes
 /// `equipment` re-derives the items at once from the retained spawn key and
 /// draw seed, as spawn would under the new rule. An archetype without
-/// `equipment` repoints to the reloaded graph's attack weapons, so an edited
-/// weapon on an attack that keeps its name is carried and wielded with no
-/// switch; the live NPC still fires its spawn-time graph, which reads each
-/// attack by name. A reload that drops `behavior` leaves the items alone.
+/// `equipment` carries the weapons of the graph the NPC spawned with and
+/// still runs, each attack resolved by name through the reloaded graph, else
+/// the spawn-time attack when the name is gone. So an edited weapon on an
+/// attack that keeps its name is carried and wielded with no switch, and a
+/// renamed attack keeps the weapon it fires. A reload that drops `behavior`
+/// leaves the items alone, and a settled corpse, not a live instance, keeps
+/// what it carried and wore.
 pub(super) fn plan_equipment(
     entity: EntityId,
     descriptor: &EntityTypeDescriptor,
@@ -26,7 +30,7 @@ pub(super) fn plan_equipment(
     let Some(current) = registry.npc_equipment(entity) else {
         return;
     };
-    if !registry.is_npc(entity) {
+    if !registry.is_npc(entity) || registry.npc_death_has_settled(entity) {
         return;
     }
     // The spawner keeps arming new copies from its level entry until the next
@@ -108,17 +112,27 @@ pub(super) fn plan_equipment(
         }
     } else {
         warning = current.spawn().key.clone();
-        let carried_weapons: Vec<_> = descriptor
-            .behavior
-            .as_ref()
-            .map(|graph| {
-                graph
-                    .attack_weapons()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect()
+        let Ok(brain) = registry.get_component::<BrainComponent>(entity) else {
+            return;
+        };
+        // The AI resolves the running graph's attacks the same way
+        // (`effective_attack` in crates/ai/src/brain_programs/projectile_attacks.rs,
+        // used by `EquipmentSnapshot::bind`). Change both together.
+        let reloaded = descriptor.behavior.as_ref();
+        let carried_weapons: Vec<_> = brain
+            .graph
+            .attacks
+            .iter()
+            .filter_map(|(name, spawned)| {
+                reloaded
+                    .and_then(|graph| graph.attacks.get(name))
+                    .unwrap_or(spawned)
+                    .weapon
+                    .clone()
             })
-            .unwrap_or_default();
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let wielded_weapon = carried_weapons.iter().find(|name| !builtin(name)).cloned();
         NpcEquipmentItems {
             carried_weapons,

@@ -215,13 +215,24 @@ impl ScriptRuntime {
     /// Promote presentation descriptor changes deferred by a staged hot reload
     /// before the next level's model, attachment, and projectile-visual preload
     /// sweeps read descriptors. Live components intentionally keep their existing
-    /// bindings until then.
+    /// bindings until then. The snapshot's graphs are judged as a load judges
+    /// them; on a failure the level keeps the running descriptors, the error
+    /// names the archetype, the set and the rest or activity, and the snapshot
+    /// is dropped. Returns whether the snapshot was installed.
     pub fn install_deferred_mesh_descriptors(&mut self, ctx: &ScriptCtx) -> bool {
         #[cfg(debug_assertions)]
         {
             let Some(descriptors) = self.deferred_mesh_descriptors.take() else {
                 return false;
             };
+            if let Err(reason) =
+                super::attack_availability::check_deferred_attack_availability(&descriptors)
+            {
+                log::error!(
+                    "[Scripting] deferred descriptor snapshot rejected at level load; keeping the running descriptors: {reason}"
+                );
+                return false;
+            }
             let mut data = ctx.data_registry.borrow_mut();
             data.replace_entity_types(descriptors);
             ctx.registry

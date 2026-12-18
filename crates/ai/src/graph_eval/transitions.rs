@@ -38,7 +38,9 @@ pub(crate) struct TransitionPass {
 /// Evaluate each active envelope outer-to-inner. At a level, `"*"` rows run
 /// before the active activity's own rows. A winning edge seats its target and
 /// complete initial descent immediately, then ends this pass so an entered
-/// node cannot evaluate its own row until the following tick.
+/// node cannot evaluate its own row until the following tick. A level whose
+/// active activity is unavailable, with no enabled row, reseats the root's
+/// initial descent and queues nothing.
 ///
 /// The pass also reports the queued request the standing path makes. Compute
 /// hands that request to arbitration: the row walk is the one place that
@@ -91,7 +93,8 @@ pub(crate) fn select_transitions(
         // row to the current activity; the level's own rows between a rest
         // and its holds still pass. A release row also waits out the pose's
         // drawn release time and its turn on the current target, a queued
-        // row its attack's turn, and a release's own rows its moment.
+        // row its attack's turn, and a release's own rows its moment. Neither
+        // a release row's waits nor a moment holds an unavailable activity.
         let unavailable = !activity_available(bound, current);
         let wildcard_rows = RowSelection {
             bound,
@@ -190,10 +193,12 @@ struct RowSelection<'e> {
 }
 
 impl RowSelection<'_> {
-    /// A row the walk passes over without evaluating its guard: one to the
+    /// A row the walk passes over without evaluating its guard: one whose
+    /// target's initial descent or queued attack is unavailable, one to the
     /// current activity, one into the pose being skipped, a hold's release
     /// row before its time or without its turn on the current target, or a
-    /// release's own row before its moment.
+    /// release's own row before its moment. Those last two gates do not
+    /// apply while leaving an unavailable activity.
     fn skips(&self, row: &postretro_foundation::GuardedRow) -> bool {
         if !self
             .envelope

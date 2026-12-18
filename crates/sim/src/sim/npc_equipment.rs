@@ -21,7 +21,13 @@ pub(super) fn apply_requests(registry: &mut EntityRegistry, descriptors: &[Entit
         let weapons = resolved_weapon_names(descriptors);
         for request in requests.drain(..) {
             for id in request.subjects {
-                if !registry.is_npc(id) || registry.npc_death_has_settled(id) {
+                // An NPC without life states has no down or held state to
+                // reach: dead means skipped, even before the sweep settles it.
+                // One with life states keeps the settled-corpse rule.
+                if !registry.is_npc(id)
+                    || registry.npc_death_has_settled(id)
+                    || (registry.npc_life_state_id(id).is_none() && registry.npc_is_dead(id))
+                {
                     continue;
                 }
                 let descriptor = registry

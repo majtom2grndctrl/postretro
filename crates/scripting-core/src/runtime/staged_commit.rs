@@ -310,6 +310,7 @@ impl ScriptRuntime {
             // next-level snapshot's life-state names and equipment declarations,
             // and the active union's life-state names and graph availability.
             if let Err(reason) = super::staged_preflight::validate_descriptor_snapshots(
+                &old_descriptors,
                 &incoming_descriptors,
                 &next_descriptors,
             )
@@ -385,7 +386,20 @@ impl ScriptRuntime {
 
             // Keep the authored next-level snapshot only after every preflight
             // and the live refresh have succeeded. A reverted reload
-            // clears any older deferred snapshot.
+            // clears any older deferred snapshot. The next level install
+            // judges its graphs as a load does and keeps the running
+            // descriptors if they fail, so warn the author now.
+            if deferred {
+                let verdict = super::attack_availability::check_deferred_attack_availability(
+                    &incoming_descriptors,
+                );
+                if let Err(reason) = verdict {
+                    log::warn!(
+                        "[Scripting] staged mod-init generation {} commits, but the next level load will keep the running descriptors instead of the deferred ones: {reason}",
+                        result.generation,
+                    );
+                }
+            }
             self.deferred_mesh_descriptors = deferred.then_some(incoming_descriptors);
             ctx.slot_table.borrow_mut().apply_reconcile_plan(store_plan);
             if self.cfg.skip_identity_enforcement {

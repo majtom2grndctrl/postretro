@@ -225,7 +225,7 @@ fn npc_equipment_load_checks_shared_set_bodies_in_the_effective_union() {
 }
 
 #[test]
-fn npc_equipment_load_unavailable_ancestor_fallback_frees_its_rest_but_not_an_initial() {
+fn npc_equipment_load_unavailable_ancestor_frees_its_rest_and_its_initial_off_the_root_descent() {
     let mut guard = guard("grunt", &["rifle", "pistol"]);
     graph(&mut guard, |graph| {
         graph["activities"]["outer"] = json!({"attackTurn":"shot", "layers":{"offense":{
@@ -253,11 +253,9 @@ fn npc_equipment_load_unavailable_ancestor_fallback_frees_its_rest_but_not_an_in
         graph["activities"]["outer"]["layers"]["offense"]["initial"] = json!("childShot")
     });
     guard.behavior = Some(guard.behavior.take().unwrap().validate().unwrap());
-    let reason = check(&[guard, rifle("rifle"), rifle("pistol")]).unwrap_err();
-    assert!(
-        reason.contains("initial descent activity `childShot`"),
-        "{reason}"
-    );
+    // `outer` is off the root's initial descent: under the pistol its row is
+    // skipped, so its rifle initial never strands the NPC.
+    check(&[guard, rifle("rifle"), rifle("pistol")]).unwrap();
 }
 
 fn slung(item: &str, socket: &str, model: &str) -> MountDescriptor {
@@ -495,7 +493,7 @@ fn npc_equipment_wield_load_rest_and_initial_checks_each_hand_and_builtin() {
     graph(&mut stuck, |graph| {
         graph["restExits"]["rest"] = json!(["draw"]);
     });
-    let error = check(&[stuck.clone(), rifle("rifle"), rifle("pistol")]).unwrap_err();
+    let error = check(&[stuck, rifle("rifle"), rifle("pistol")]).unwrap_err();
     for name in ["grunt", "kit", "rest", "rifle"] {
         assert!(error.contains(name), "{error}");
     }
@@ -506,21 +504,26 @@ fn npc_equipment_wield_load_rest_and_initial_checks_each_hand_and_builtin() {
         muzzle_socket: Some("tip".into()),
     }]));
     check(&[actor.clone(), rifle("rifle"), rifle("pistol")]).unwrap();
+    // A built-in weapon is never in hand nor a switch's target, so a `wield`
+    // of it on the root's initial descent can never stay seated.
     graph(&mut actor, |graph| graph["initial"] = json!("draw"));
     let error = check(&[actor.clone(), rifle("rifle"), rifle("pistol")]).unwrap_err();
     assert!(error.contains("initial descent activity `draw`"), "{error}");
-    actor.mesh = None;
-    let error = check(&[actor, rifle("rifle"), rifle("pistol")]).unwrap_err();
-    assert!(error.contains("while wielding `rifle`"), "{error}");
-    graph(&mut stuck, |graph| {
+    graph(&mut actor, |graph| {
         graph["initial"] = json!("outer");
         graph["activities"]["outer"] = json!({"layers":{"offense":{"initial":"nestedDraw","activities":{"nestedDraw":{"animation":"draw","action":{"wield":"rifle"}}},"transitions":{}}}});
     });
+    let error = check(&[actor.clone(), rifle("rifle"), rifle("pistol")]).unwrap_err();
     assert!(
-        check(&[stuck, rifle("rifle"), rifle("pistol")])
-            .unwrap_err()
-            .contains("nestedDraw")
+        error.contains("initial descent activity `nestedDraw`"),
+        "{error}"
     );
+    // Held, the rifle keeps that `wield` seated while in hand, and the
+    // pistol hand can switch to it.
+    actor.mesh = None;
+    check(&[actor.clone(), rifle("rifle"), rifle("pistol")]).unwrap();
+    graph(&mut actor, |graph| graph["initial"] = json!("draw"));
+    check(&[actor, rifle("rifle"), rifle("pistol")]).unwrap();
 }
 
 #[test]

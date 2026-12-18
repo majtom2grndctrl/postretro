@@ -211,29 +211,21 @@ pub(super) fn materialize_remote_entities(
             );
         }
         let attachment_changed = if npc {
-            // An NPC composes from the wire identities, never a pawn's active
-            // weapon. Absent equipment composes the attack weapons, as for an NPC
-            // without an `equipment` block; a present empty list carries nothing.
-            // Layer capacities and the availability gate stay host-only. A new
-            // presentation replays the cached identities, so it recomposes too.
+            // A new presentation draws the current identities at once; a later
+            // change to a complete one waits for the render tick
+            // (`present_due_npc_equipment`).
+            if materialized && !was_complete {
+                replication.drop_queued_npc_equipment(remote.network_id);
+            }
             (materialized || remote.npc_equipment_changed)
                 && descriptor.is_some_and(|descriptor| {
-                    let items = remote.npc_equipment.as_ref().map(|equipment| {
-                        postretro_entities::NpcEquipmentItems {
-                            carried_weapons: equipment.carried_weapons.clone(),
-                            wielded_weapon: (!equipment.wielded_weapon.is_empty())
-                                .then(|| equipment.wielded_weapon.clone()),
-                            worn_gear: equipment.worn_gear.clone(),
-                            layer_capacities: Default::default(),
-                        }
-                    });
-                    crate::scripting::builtins::npc_mounts::recompose_attachments_from_items(
+                    recompose_npc_mounts(
                         registry,
                         remote.entity_id,
                         descriptor,
-                        items.as_ref(),
-                        mesh_clip_tables,
+                        remote.npc_equipment.as_ref(),
                         hit_zone_store,
+                        mesh_clip_tables,
                     )
                 })
         } else {
@@ -257,6 +249,67 @@ pub(super) fn materialize_remote_entities(
         };
     }
     changed
+}
+
+/// Redraw each NPC equipment change the render tick has reached, as a host
+/// enemy's animation states apply; before the render clock names a tick, every
+/// queued change applies on arrival. Each recompose binds its own entity.
+/// See: context/lib/networking.md §Time sync (Enemy animation, Before the clock)
+pub(super) fn present_due_npc_equipment(
+    registry: &mut EntityRegistry,
+    replication: &mut ClientReplication,
+    descriptors: &[EntityTypeDescriptor],
+    hit_zone_store: &HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) {
+    for due in replication.take_due_npc_equipment() {
+        let Some(class) = replication.remote_entity_class(due.network_id) else {
+            continue;
+        };
+        let Some(descriptor) = descriptors
+            .iter()
+            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(class))
+        else {
+            continue;
+        };
+        recompose_npc_mounts(
+            registry,
+            due.entity_id,
+            descriptor,
+            due.equipment.as_ref(),
+            hit_zone_store,
+            mesh_clip_tables,
+        );
+    }
+}
+
+/// Compose an NPC's mounts from its wire identities, never a pawn's active
+/// weapon. Absent equipment composes the attack weapons, as for an NPC without
+/// an `equipment` block; a present empty list carries nothing. Layer capacities
+/// and the availability gate stay host-only.
+fn recompose_npc_mounts(
+    registry: &mut EntityRegistry,
+    entity_id: postretro_entities::EntityId,
+    descriptor: &EntityTypeDescriptor,
+    equipment: Option<&postretro_net::wire::WireNpcEquipment>,
+    hit_zone_store: &HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) -> bool {
+    let items = equipment.map(|equipment| postretro_entities::NpcEquipmentItems {
+        carried_weapons: equipment.carried_weapons.clone(),
+        wielded_weapon: (!equipment.wielded_weapon.is_empty())
+            .then(|| equipment.wielded_weapon.clone()),
+        worn_gear: equipment.worn_gear.clone(),
+        layer_capacities: Default::default(),
+    });
+    crate::scripting::builtins::npc_mounts::recompose_attachments_from_items(
+        registry,
+        entity_id,
+        descriptor,
+        items.as_ref(),
+        mesh_clip_tables,
+        hit_zone_store,
+    )
 }
 
 /// A remote enemy's stride-rate reference from the shared descriptor: its base

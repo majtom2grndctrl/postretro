@@ -32,6 +32,8 @@ impl ClientReplication {
     /// until the render tick reaches its first sample and its pose there is not a
     /// starvation hold, a remote projectile clamps at and retires on its drawn end,
     /// and host enemy states and removals apply when the render tick reaches them.
+    /// NPC equipment redraws need the descriptor table, so this only records the
+    /// render tick for them (`crate::client_present_due_npc_equipment`).
     /// Returns presentation stats for diagnostics and adaptive delay feedback.
     ///
     /// A rider whose bracketing samples stand on one mover is placed relative to
@@ -59,6 +61,7 @@ impl ClientReplication {
             .observe_render_tick(render_server_tick);
         self.sweep_retired_tombstoned(registry);
         self.remove_due_enemies(registry, render_server_tick);
+        self.note_presented_tick(Some(render_server_tick));
         // Collect (network_id, entity_id) first to avoid borrowing `self.map` while
         // writing back through the registry.
         let mapped: Vec<(NetworkId, EntityId)> = self.map.iter().map(|(&n, &e)| (n, e)).collect();

@@ -1294,6 +1294,17 @@ pub fn client_receive_and_apply(
 
     replication.set_movers_land_whole(false);
 
+    // NPC equipment redraws on the render tick. Remote sampling runs later in
+    // the frame, so this pass reads the tick the previous frame reached;
+    // `client_present_due_npc_equipment` after sampling draws on the frame itself.
+    snapshot_apply::present_due_npc_equipment(
+        registry,
+        replication,
+        descriptors,
+        hit_zone_store,
+        mesh_clip_tables,
+    );
+
     // Apply once after every drained snapshot has materialized, using the newest
     // accepted header clock. Empty drains still release pre-sync deferred state.
     replication.apply_presentation_batch(
@@ -1891,6 +1902,7 @@ pub fn client_sample_interpolation(
     // No estimate yet: retain the last-applied pose until the clock initializes,
     // while deriving walk playback from that held (zero-speed) presentation.
     let Some(estimated_tick) = time_sync.estimated_server_tick() else {
+        replication.note_presented_tick(None);
         replication.apply_all_enemy_states(registry);
         replication.end_pending_presentation_without_clock(registry);
         replication.apply_held_remote_enemy_walk_playback_rates(registry, frame_anim_time);
@@ -1932,6 +1944,28 @@ pub fn client_sample_interpolation(
         render_server_tick: Some(render_server_tick),
         ..replication.presented_player_inputs().clone()
     }
+}
+
+/// Redraw each remote NPC's equipment change the render tick has reached, so
+/// its hand and holsters change on the frame its clip reaches the swap. Call
+/// after [`client_sample_interpolation`], which records that tick; before the
+/// render clock names one, every queued change draws. `client_receive_and_apply`
+/// also redraws, a frame late, what this call has not.
+/// See: context/lib/networking.md §Time sync (Enemy animation)
+pub fn client_present_due_npc_equipment(
+    registry: &mut EntityRegistry,
+    replication: &mut ClientReplication,
+    descriptors: &[EntityTypeDescriptor],
+    hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) {
+    snapshot_apply::present_due_npc_equipment(
+        registry,
+        replication,
+        descriptors,
+        hit_zone_store,
+        mesh_clip_tables,
+    );
 }
 
 /// Sample every remote at a caller-chosen render tick, as

@@ -63,9 +63,10 @@ Hard constraints. Each one wants a test that binds later changes.
 
 - **Existing addresses hold.** A diffuse-only model texture keeps
   `blake3(PNG bytes)`. Every world bundle keeps its key and its sidecar
-  bytes. No `STAGE_VERSION` bump, no `.prm` wire change. The two existing
-  digest-replay tests move with the recipe and pass with their assertions
-  unedited.
+  bytes. No `STAGE_VERSION` bump, no `.prm` wire change. The recipe's
+  digest-replay tests moved to `postretro-level-format` with it, assertions
+  unedited; `bundle_without_smoothness_or_tint_is_a_cache_hit_and_is_not_rewritten`
+  drives the world bake and stays in the compiler, unedited.
 - **Sibling lookup for models.** Directory of the base-color PNG; name is the
   base file's stem plus suffix plus `.png`; ASCII case-insensitive, as world
   lookup is. Two files matching one slot: sorted-first wins, with a warning.
@@ -74,8 +75,9 @@ Hard constraints. Each one wants a test that binds later changes.
   vertex carries T and a sign with B = cross(N, T) × sign. One `_n.png`
   gives the same relief on a brush and on a model. glTF's own convention is
   +Y image-up: an authored `TANGENT` keeps its direction, and its handedness
-  converts to the engine's (believed: sign = −w; verify against the glTF
-  spec). Authored and derived tangents must agree on relief for one map.
+  converts to the engine's: sign = −w, since glTF defines the bitangent as
+  cross(N, T) × w and its normal maps run +Y up the image. Authored and
+  derived tangents must agree on relief for one map.
 - **`TANGENT` validation is unchanged.** Present and degenerate still rejects
   the model. Absent derives. A degenerate derived tangent (zero UV area)
   falls back to a unit vector perpendicular to the normal, never an error.
@@ -121,7 +123,8 @@ Sequential, on this branch, one build at a time (the machine is disk-bound).
 |---|---|---|
 | 1. Bundle | `crates/level-format` (key recipe, model sibling resolution), `crates/level-compiler/src/texture_mips/` and its model-bake callers, `crates/tool` (`bake-model-textures`, `dist` stage 4), `crates/model` (material key, tangents, `extras.emissive`), the shared model cache key's derivation | opus |
 | 2. Shading | `crates/render-cpu` (slot policy, material prep, uniform plan), `crates/renderer` (mesh shader and pass, viewmodel group 0, bloom order) | opus |
-| 3. Proof and prose | `content/dev/models/` proof assets, `docs/`, `context/lib/` | orchestrator |
+| 3. Proof and prose | `content/dev/models/` proof assets, a proof map, `tools/` map generators, `docs/`, `context/lib/` | orchestrator |
+| 4. Rollout | sibling maps for every dev weapon and character, after the proof slice holds | orchestrator |
 
 Compile-forced edits outside a track's rows are allowed and must be reported.
 `crates/model/src/gltf_loader.rs` is past the size threshold: new loader
@@ -136,7 +139,7 @@ Record the test count beside each result. A filter matching nothing prints
 
 | Check | Expected |
 |---|---|
-| `cargo test -p postretro-level-format --lib bundle` | pass; includes the two moved digest-replay tests and the model sibling-lookup cases |
+| `cargo test -p postretro-level-format --lib bundle` | pass; includes the moved recipe tests and the model sibling-lookup cases |
 | `cargo test -p postretro-level-compiler --lib texture_mips` | pass; count not below the count on the starting commit |
 | `cargo test -p postretro-model --lib tangent` | pass; covers derived basis on a mirrored-UV pair, authored-versus-derived agreement, zero-area fallback |
 | `cargo test -p postretro-model --lib material` | pass; covers key with siblings, `extras.emissive` validation |
@@ -162,10 +165,20 @@ Record the test count beside each result. A filter matching nothing prints
 
 | Check | Expected |
 |---|---|
-| One dev model carries a full sibling set | renders with relief, highlight and glow in a capture |
+| Proof slice: one character (`exo_red`) and one weapon (`shotgun`) carry sibling sets | each renders with relief, highlight and glow in a capture of a proof map |
+| Weapon normal map | drawn finer than the texel grid and area-averaged, so a seam arrives as a pale tilt; judged in the capture, dropped if it reads as traced paint |
 | `docs/` | model material section; every command runs from an SDK bundle; no `content/dev` path |
 | `context/lib/` | `resource_management.md` §3, §4.5, §7, §8; `rendering_pipeline.md` §7.8, §9; `build_pipeline.md` §Baked texture mips; `index.md` router |
 | Mesh and viewmodel GPU pass time, before and after, GTX 1660 Super | recorded in the PR body |
+
+### Track 4
+
+Starts only after the owner has seen the proof slice.
+
+| Check | Expected |
+|---|---|
+| Every dev weapon and character with a suitable source carries sibling maps | each bakes; `bake-model-textures` prints no warning |
+| One capture per rolled-out family | looked at; no model reads worse than its diffuse-only frame |
 
 ## Non-goals
 

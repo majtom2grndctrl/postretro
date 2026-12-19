@@ -8,8 +8,10 @@ Usage:
                                [--preview out.png]
 
 Writes `<stem>_s.png`, `_p.png`, `_t.png` beside the texture, `_e.png` when
-some texel glows, and `_n.png` when some texel tilts. A stale `_e` or `_n`
-from an earlier run is removed, so the files on disk are always this run's.
+some texel glows, and `_n.png` when some texel tilts. Every sibling it does
+not write is deleted, a hand-painted one included, so the files on disk are
+always this run's: `_e` when nothing glows, `_n` when nothing tilts or with
+`--no-normal`, `_t` with `--shaded`.
 
 The texture is read as flat painted material classes: black furniture, grey
 metal, white casing, warm paint, green and blue parts. Each class takes one
@@ -307,17 +309,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("texture", type=Path)
     parser.add_argument("--no-normal", action="store_true",
-                        help="write no _n: for a texture too fine for drawn seams")
+                        help="write no _n, and delete one already there: for a texture "
+                             "too fine for drawn seams")
     parser.add_argument("--glow-classes", default="green,blue",
                         help="classes that may glow (default: green,blue)")
     parser.add_argument("--glow-max-area", type=float, default=GLOW_MAX_AREA,
-                        help="largest glowing region, as a fraction of the texture (default: 0.0025)")
+                        help="largest glowing region, as a fraction of the texture "
+                             "(default: %(default)s)")
     parser.add_argument("--glow-peak", type=int, default=GLOW_PEAK,
-                        help="a glowing texel's brightest channel, 0-255 (default: 200)")
+                        help="a glowing texel's brightest channel, 0-255 (default: %(default)s)")
     parser.add_argument("--glow-saturation", type=float, default=GLOW_SATURATION,
-                        help="a glowing texel's least saturation, 0-1 (default: 0.5)")
+                        help="a glowing texel's least saturation, 0-1 (default: %(default)s)")
     parser.add_argument("--shaded", action="store_true",
-                        help="highlight from brightness, not classes: for shaded or photo textures")
+                        help="highlight from brightness, not classes, and delete any _t: "
+                             "for shaded or photo textures")
     parser.add_argument("--preview", type=Path, default=None)
     args = parser.parse_args()
     generate(args.texture, not args.no_normal, parse_classes(args.glow_classes),

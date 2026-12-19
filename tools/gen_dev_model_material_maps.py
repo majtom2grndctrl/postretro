@@ -3,7 +3,8 @@
 
 Usage: gen_dev_model_material_maps.py [--only <name>] [--previews <dir>]
 
-Run from the workspace root. Three sources, by what the model shipped with:
+Paths resolve from this file, so it runs from any directory. Three sources,
+by what the model shipped with:
 
   painted   A flat-painted texture and nothing else: every map comes from its
             material classes (gen_model_material_maps.py). Weapons take drawn
@@ -24,7 +25,7 @@ from PIL import Image
 
 import gen_model_material_maps as painted
 
-MODELS = Path("content/dev/models")
+MODELS = Path(__file__).resolve().parents[1] / "content" / "dev" / "models"
 
 # Painted textures that take relief: drawn at a texel scale where a panel
 # seam is a line or a step, never grain.
@@ -142,7 +143,8 @@ def gen_exo_red() -> None:
     save(src / "EXO_diffuse_s.png", spec * np.where(metal, 0.6, 0.3), "L")
     # Metal polished, fabric satin.
     save(src / "EXO_diffuse_p.png", np.where(metal, 170.0, 100.0), "L")
-    # Metal takes its glint colour from the albedo's hue; fabric glints white.
+    # Metal's glint is half white, half the albedo's hue; fabric's is mostly
+    # the albedo's hue, like the painted blue class.
     save(src / "EXO_diffuse_t.png", np.where(metal, 120.0, 220.0), "L")
 
 

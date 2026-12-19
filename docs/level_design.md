@@ -1394,10 +1394,11 @@ Each map follows the rules in its section above: the same resolution as the base
 **Starting from a painted texture.** For a model with only a flat-painted base color, `tools/gen_model_material_maps.py` writes a starting set: highlight maps from the paint's colors, glow from its small bright details, and relief along its panel lines.
 
 ```bash
+uv venv && source .venv/bin/activate && uv pip install numpy Pillow
 python3 tools/gen_model_material_maps.py <content-root>/models/guard/body.png
 ```
 
-Pass `--no-normal` for a texture too detailed for drawn panel lines, and `--shaded` for one with painted shading or photo detail. Repaint any map it gets wrong, then bake.
+Pass `--no-normal` for a texture too detailed for drawn panel lines, and `--shaded` for one with painted shading or photo detail. Each run replaces the texture's whole set: it overwrites `_s`, `_p` and `_t`, and deletes any sibling it does not write — an `_e` when nothing glows, an `_n` with `--no-normal`, a `_t` with `--shaded` — even one you painted by hand. Run it first, then repaint any map it gets wrong, then bake.
 
 **How models differ from walls:**
 

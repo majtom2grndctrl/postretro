@@ -61,6 +61,55 @@ class DrawnLineRelief(unittest.TestCase):
         self.assertLess(2, maps.LINE_MIN_TEXELS)
         self.assertFalse(tilted(rgba).any())
 
+    def test_a_line_on_the_border_has_no_wrapped_neighbour(self):
+        # Neighbours are found by rolling the image, which wraps. A border
+        # row or column has one neighbour across it, so it is never a line.
+        mapped = np.ones((32, 32), dtype=bool)
+        for edge in (0, -1):
+            for border in (np.s_[4:28, edge], np.s_[edge, 4:28]):
+                rgb = np.full((32, 32, 3), 235 / 255.0, dtype=np.float32)
+                rgb[border] = 195 / 255.0
+                self.assertFalse(maps.line_texels(rgb, mapped).any(), str(border))
+
+
+class SeamDistance(unittest.TestCase):
+    def test_relaxation_matches_the_converged_chamfer_within_the_groove(self):
+        # distance_to_seam stops after a fixed number of rounds. Inside the
+        # groove's half width it must equal the chamfer run to convergence.
+        half = maps.GROOVE_WIDTH / 2.0
+        for seed in range(8):
+            rng = np.random.default_rng(seed)
+            step_x = rng.random((16, 15)) < 0.2
+            step_y = rng.random((15, 16)) < 0.2
+            fast = maps.distance_to_seam(step_x, step_y, (16, 16))
+            exact = converged_chamfer(step_x, step_y, (16, 16))
+            np.testing.assert_array_equal(np.minimum(fast, half), np.minimum(exact, half))
+
+
+def converged_chamfer(step_x: np.ndarray, step_y: np.ndarray, shape) -> np.ndarray:
+    """Reference: the same seeds and weights as distance_to_seam, relaxed
+    until nothing changes."""
+    ss = maps.SS
+    th, tw = shape
+    seam = np.zeros((th * ss, tw * ss), dtype=bool)
+    for y, x in zip(*np.nonzero(step_x)):
+        seam[y * ss:(y + 1) * ss, x * ss + ss - 1:x * ss + ss + 1] = True
+    for y, x in zip(*np.nonzero(step_y)):
+        seam[y * ss + ss - 1:y * ss + ss + 1, x * ss:(x + 1) * ss] = True
+    dist = np.where(seam, np.float32(0.5), np.float32(1e6))
+    while True:
+        padded = np.pad(dist, 1, constant_values=1e6)
+        orth = np.minimum.reduce([
+            padded[:-2, 1:-1], padded[2:, 1:-1], padded[1:-1, :-2], padded[1:-1, 2:],
+        ]) + np.float32(1.0)
+        diag = np.minimum.reduce([
+            padded[:-2, :-2], padded[:-2, 2:], padded[2:, :-2], padded[2:, 2:],
+        ]) + np.float32(1.4142)
+        relaxed = np.minimum.reduce([dist, orth, diag])
+        if np.array_equal(relaxed, dist):
+            return dist / ss
+        dist = relaxed
+
 
 class Glow(unittest.TestCase):
     def test_a_large_bright_region_is_paint_not_light(self):

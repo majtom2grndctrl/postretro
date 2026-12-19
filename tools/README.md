@@ -37,7 +37,8 @@ smoothness and tint. Small bright saturated regions glow; a large one is a
 painted panel and does not. Relief is a groove narrower than a texel along
 hard paint steps and along drawn linework, averaged per texel. `--no-normal`
 suits a texture too fine for drawn seams, `--shaded` one with painted shading
-or photo detail. Bake the model afterwards with
+or photo detail. Each run replaces the whole set: a sibling it does not
+write, hand-painted or not, is deleted. Bake the model afterwards with
 `postretro bake-model-textures`. Its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_model_material_maps.py`.
 
@@ -45,8 +46,8 @@ or photo detail. Bake the model afterwards with
 
 Regenerates the sibling maps of every model under `content/dev/models`, and
 records how each was made: painted weapons, flat or shaded characters, a
-glTF normal and metallic-roughness set, and `exo_red`'s authored maps. Run it
-from the workspace root.
+glTF normal and metallic-roughness set, and `exo_red`'s authored maps. It
+runs from any directory.
 
 ### `migrate_neon_prefix.py`
 

@@ -1,0 +1,122 @@
+# streaming-frame-bounds--lightmap-and-probes — plan of record
+
+mode: resumable
+status: proposed
+read at: 5e66af400
+
+Worktree: `.claude/worktrees/streaming-frame-bounds--lightmap-and-probes`, branch of the same name, cut from 5e66af400. The symbols that Decisions and Path cite were read there. Since the brief's read (c54f2e35d) one file among them changed: `sh_streaming/payload.rs`, an SH row-count refusal, not relevant here. No Decision premise is false.
+
+## For the owner at the skim
+
+1. **Order of the budgeted steps.** The *time budget* Decision lists the steps "in order": placing admitted pairs, room holding, clearing. Today's code and §4 *Hold* run room holding before the first try (`plan_drain_inner`: `seat_waiters` → `demand_pass` → `place_never_refused` → `place_band`), and `lightmap-pool` landed that order as an acceptance row. The brief does not name the change. The order matters when the clock is spent: room-first spends a teleport's budget on hundreds of changed targets and then places one pair. Placing everything first lets band pairs take room that changed mandatory targets would have reserved.
+   - **Recommended:** waiters, then cut pairs and other mandatory and visible pairs, then room holding, then band pairs, then clearing. It keeps the Decision's priority and §4's rule that band pairs take room clear of reservations. Band placement then keeps its own one unit on a spent clock.
+   - Alternatives: the Decision's literal order, band included; or today's room-first order.
+   - Task 10 waits on this answer. Nothing before it does.
+
+## Corrections
+
+- "The Mac, via the Mac agent" → this session runs on the Mac; planning around it by running Mac measurements here and sending only the 1660's to the Windows agent.
+- Path: probes land in `drain_probe_streaming` → it reaches the renderer only on a frame with a parked batch (`drain_to_renderer` returns `None` otherwise), so a landing would wait for the next plan; planning around it by a landing call every frame, with that frame's scene clock.
+- Path: the lightmap drain "adds to `lightmap_drain_spend`, which the SH drain takes" → only an SH drain clears it, so a frame without one carries its time into the next frame, which P45 forbids; planning around it by resetting the spend at the start of each frame's streaming step.
+- Path: `record_block_copy` and `record_slice` move to the stream → `StagedUploads`' texture-to-texture copy moves a region to the same place in another texture, and a repack copy moves within one texture between two origins; planning around it by giving that copy a source and a target origin.
+- Path: slices as batches → one held drain can carry a repack slice and growth layers together (`plan_held_drain`). A reset must submit no growth layer after it drops the generation (P24), yet the repack slice in the same batch must still land, because the old-entry mirror already counts it; planning around it by building growth layers as a separate command buffer in the batch, which a reset drops alone.
+- Path: the outcome gains a stream wait → the model evicts at request, so a block untargeted while its batch is out is evicted before its install lands, and `apply_outcome` applies evictions before installs and refuses one of a block not installed; planning around it by the renderer holding that eviction back to the landing drain and the controller applying installed, then evicted (P21).
+- Path: target slices → `LightmapDrainBatch::validate_contract` requires sets sorted by block id, and `apply_deltas` applies sets before removes; both change with P40.
+- Path: placement and landing seams are the renderer's → the model also runs in the compiler's residency dry run, the walk's `PoolMirror` and the controller tests' mirrors; planning around it by keeping placed-until-landed, holds to the landing and withheld evictions in wgpu-free `render-cpu`, shared by all. The time budget is opt-in on the model, as `plan_off_thread` is, so the dry run and the bake-gap gate stay unbudgeted.
+- `LightmapResidencyDrainError::Upload` (roll back, eight in a row decline) → no staging write is left to fail; the variant goes. `GpuCapacity` still rolls back before any request. A failed build or a gone thread is a new fatal variant.
+
+## Delegated answers
+
+- **Landing limit** — `StreamLanding` gains a limit in batches. Lightmap and probe lanes cut no slice: a batch is one submission, at most one a play drain, every ready one while settling, all of them on capture's synchronous path.
+- **Old batches at a new controller's reset** — they land in order ahead of the reset's; their notes carry the old generation, so their outcomes reach no one (P35).
+- **Decline with batches out** — every batch out is dropped. Batches land in order, so what landed is a prefix and every entry still addresses its own texels or tiles.
+- **Probe evictions** — each eviction's entry clear and row free is a request with nothing to build in the probe queue, so it lands in its turn (P36). It does not count as the drain's one batch.
+- **Same probe installed twice** — each install carries a serial, and a landing writes an entry only if its serial still holds the slot (P28, P34).
+- **Departures under the probe budget** — a departure past hysteresis is also a probe the plan reaches: one not reached stays resident and leaves in a later drain, at least one a class a drain.
+- **Target slice count** — starts at 256, today's reset slice. The stress map's reset and teleport confirm it (AC 43).
+- **Reset-clearing ceiling** — the entries whose writes fill one warmed staging buffer (4 MiB, 32 B an entry). It is a memory guard no level approaches.
+- **Budget and clock type** — one small wgpu-free budget in `render-cpu` (deadline, counted ceiling, one unit a step, test clock), used by the lightmap model and the probe plan. SH's `DrainBudget` is left as it is.
+- **Where measured costs go** — the walk's fixed cost per unit comes from Task 8's runs and is recorded beside the constant with its run.
+
+## Risks
+
+- **GPU cost of clearing more than 256 entries a drain.** The Decision lets the clock bound clearing. Each scattered entry write is a GPU copy, about 0.74 µs on the 1660 (`sh-pool`), so about 2,000 of them would fill lightmap's 1.5 ms GPU share. Task 10 writes entries in block order and bridges small gaps with the entries' current values, so clearing is a few long copies. AC 43 reports the GPU time; if it passes the share, that goes to the owner.
+- **Two seams moving at once with E25.** E25 has an open draft PR (#751). If it lands first, the queues are keyed by load here and AC 14 applies.
+
+## AC-to-proof
+
+Numbered in the brief's order.
+
+| AC | Proof | Status |
+|---|---|---|
+| 1 | Frame thread does no lightmap or probe upload work (P1): per-thread work counters with the stream parked, lightmap and probe | achievable as stated |
+| 2 | Placed pair is a stream-wait miss until landing, never sampled earlier (P3): GPU pool-sample harness with a held stream; controller bucket test | achievable as stated |
+| 3 | Slices land in planned order, own texels after each landing, upload before the copy that moves it (P4): GPU pool-sample harness | achievable as stated |
+| 4 | Request order within a resource, one batch a drain, no resource holds another (P5): three-lane handshake stream test | achievable as stated |
+| 5 | Failed drain sends nothing; refusals before any request; failed build or gone thread fatal (P6): stream tests with injected failure and a dropped thread | achievable as stated |
+| 6 | Reset with batches out leaves no entry on a rect a newer pair took (P7): model invariant per submission + GPU harness | achievable as stated |
+| 7 | Hold ends at the landing; past the ceiling logged and counted (P8): stream + controller test | achievable as stated |
+| 8 | New generation live only in its last copy's landing drain (P20): stream test with a held stream, rebind counted | achievable as stated |
+| 9 | Controller replaced with batches out (P35): stream + controller test, GPU harness for texels | achievable as stated |
+| 10 | Untargeted while out: installed, then freed, once each (P21): controller + stream test | achievable as stated |
+| 11 | Permit and charge to landing; stream bytes bounded at N and 4N and back to start (P22): handshake test reading ledger rows, lightmap and probe | achievable as stated |
+| 12 | Unload, level change and decline (P23): session lifecycle tests with a held stream | achievable as stated |
+| 13 | Reset drops a growth's unsubmitted copies; its drop waits on submitted work only (P24): stream test on the growth ledger | achievable as stated |
+| 14 | Queues keyed by load (P44): applies only if E25 lands first, then a two-load stream test | achievable as stated; not applicable unless E25 lands first |
+| 15 | Each batch submitted once; fixed landing count in tests (P32): stream test + repeat-run test | achievable as stated |
+| 16 | Budget edge, shared across steps, one unit each, waiters spend it (P9): model tests on a test clock | achievable as stated |
+| 17 | Ceilings hold on a frozen clock; GPU counts on a frozen and a spent one (P10): model tests | achievable as stated |
+| 18 | Cut pair's return, order, buckets and charges (P11): model + controller tests | achievable as stated |
+| 19 | Pair cut at a hold's start rides the first batch after it, counted as a hold wait (P25, P38): controller + model tests | achievable as stated |
+| 20 | Waiters processed whole on a spent clock (P38): model test | achievable as stated |
+| 21 | SH's raised budget takes what all the frame's drains left (P45): waiting-budget tests with scripted times, and a frame with no SH drain | achievable as stated |
+| 22 | Harnesses repeat (P37): dry run, bake-gap gate and completed-reads walk each run twice and compared per drain (the walk and gate `#[ignore]`-gated, on demand) | achievable as stated |
+| 23 | Cut pair's wait bound; past the ceiling logged and counted (P39): model + controller test | achievable as stated |
+| 24 | Target slices (P40): controller + model tests | achievable as stated |
+| 25 | Pair against an unsent target (P43): controller tests, reset and unload included | achievable as stated |
+| 26 | Untried target goes before older retries (P12): model test | achievable as stated |
+| 27 | Two slices ready, one lands (P30): handshake stream test | achievable as stated |
+| 28 | Settling lifts budgets and landing limit, not probe capacity; capture's preload returns installed (P13): session + capture tests | achievable as stated |
+| 29 | Lightmap settle waits for landings (P26): session test | achievable as stated |
+| 30 | Entry and fade start at landing (P14): slot-map test + fade frame test | achievable as stated |
+| 31 | Probe that left its slot gets no entry (P15): slot-map test + pool frame test | achievable as stated |
+| 32 | Probe budget (P41): controller tests on a test clock | achievable as stated |
+| 33 | Refused batch rolls back; eighth declines (P16): existing session tests kept, with a batch out | achievable as stated |
+| 34 | Probe settle reads landed (P17): session test + reveal frame test | achievable as stated |
+| 35 | Planned settling, landed in play: fades in (P27): session test | achievable as stated |
+| 36 | Eviction against an out batch (P28): slot-map test, both orders | achievable as stated |
+| 37 | Same probe installed twice (P34): slot-map test | achievable as stated |
+| 38 | Eviction never ahead of an earlier batch (P36): stream test | achievable as stated |
+| 39 | Consecutive probe batches land one a drain with their own clocks (P29): handshake test | achievable as stated |
+| 40 | Report (P18): row-field tests, reducer unittests over a fixture record, one test per bucket surface | achievable as stated |
+| 41 | Grep gates (P19): source-scan tests | achievable as stated |
+| 42 | Baseline, after the stream move, after the time budget: playback on both targets, and the completed-reads walk | manual (executor-run; stops listed in the brief) |
+| 43 | Mid-level reset and teleport on the stress map, both targets | manual (executor-run) |
+| 44 | CPU-loaded run on the 1660 | manual (Windows agent) |
+| 45 | Probe burst at the largest tile, permits full, both targets; gives the probe share | manual (executor-run) |
+| 46 | Playtest: stress map and burst route | manual, owner in-engine |
+
+No row needs restatement.
+
+## Tasks
+
+Task 1 is not the first slice. The riskiest premise, that one arrival-order stream thread starves no resource, can only be judged against a baseline from code that reports these facts, so reporting lands first and is small. Task 2's runs can go while Task 3 is written.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | **Report facts on today's code.** Split `playback/record/row.rs` and any file the task takes past ~800 lines first, in its own commit. CPU stage for the probe drain (plan and renderer drain); `lightmap_drain`'s budgeted steps timed apart from the rest; GPU frame mark for probe writes; lightmap pairs installed a frame; per budgeted step, the drains its ceiling stopped before the clock, SH's included; worst sum over three drains in `stages`; `docs/camera-routes.md`. The commit is the baseline binary. AC 40 (its baseline part). | integrating executor | — | |
+| 2 | **Baseline (checkpoint 1).** Stress map seeded `2,2` on both routes, showcase far-point, burst route ×3; production routes ×3 for medians; completed-reads walk; mid-level reset and teleport; a largest-tile probe burst (fixture baked at `--reflection-probe-tile 512`, parameters recorded here); the CPU-loaded 1660 run. One pilot run per config first. AC 42–45, baseline parts. | integrating executor, Windows agent | 1 | |
+| 3 | **First slice: lightmap installs on the stream.** `StreamLanding`'s batch limit; a lane per lightmap stream state with the warmed pool moved to it; an install request (payloads, placements, table writes) as plain data with a build job writing staging directly; outcome gains placed apart from installed; the frame thread only places. Repack and growth stay whole behind a drained stream until Task 4. GPU pool-sample harness green. AC 2; parts of 1, 5, 15. | integrating executor | 1 | |
+| 4 | **Slices, growth and reset on the stream.** Copies with two origins; repack slices and table writes as requests; growth layers in their own command buffer; swap, hold end and retirement at landing; reset, decline, unload and level change with batches out. The shared landing tracker in `render-cpu`. AC 1, 3, 5–10, 12, 13, 15, 27. | integrating executor | 3 | |
+| 5 | **Controller and harnesses: placed until landed.** Placed phase, permit and charge to landing, installed-then-evicted order, stream-wait bucket on every surface, settle and capture's preload on landings, `PoolMirror` and the test mirrors landing a fixed count after the request. AC 2, 10, 11, 15, 28, 29, 40. | worker (controller, walk, diagnostics), then integrating executor | 4 | |
+| 6 | **Probes on the stream.** Split `reflection_probe_streaming.rs` if it grows past ~800 lines. `ProbeSlotMap` plans requests and writes entries at landing with serials; evictions ride the queue; a landing call every frame with the scene clock; controller states planned and landed; permits held to landing; settle and preload read landed. AC 1, 4, 11, 12, 30, 31, 33–39. | worker in its own worktree (probe files do not overlap 4 and 5), merged by the integrating executor | 3 | |
+| 7 | **One ceiling over every drain.** Each streaming drain reports its time, probe planning included; SH's leftover reads the sum; spend reset each frame. Three-resource order test. AC 4, 21. | integrating executor | 5, 6 | |
+| 8 | **Stream replay (checkpoint 2).** Task 2's set again on both targets. Judge starvation from each resource's stream-wait count. Report the probe share, lightmap's reduced share, the probes' GPU share, both time budgets and the budgeted steps' p99 on the slower target. Any stop in AC 42, or a budget its steps' p99 does not fit, waits for the owner. | integrating executor, Windows agent | 7 | |
+| 9 | **Target slices.** Deltas and reset targets in slices of one count, removes first, then by rank; the wire contract's order; pairs, waiters and cut pairs held for an unsent delta. AC 24, 25. | worker (controller), integrating executor (model) | 8 | |
+| 10 | **Lightmap time budget.** The shared budget type; the steps in the order the owner answers; cut pairs returned by identity with their own mark and bucket; ceilings from structural bounds; clearing in long copies; the wait ceiling. AC 16–20, 23, 26, 28. | integrating executor | 9, the owner's answer | |
+| 11 | **Probe time budget.** The plan stops between probes, commits what it reached, keeps the rest. AC 32. | worker | 10 | |
+| 12 | **Repeatable harnesses and gates.** Fixed-cost clock for the completed-reads walk; dry run and bake-gap gate shown unbudgeted; grep gates; report completion. AC 22, 40, 41. | integrating executor | 10, 11 | |
+| 13 | **Preflight and review loop.** `/preflight`, `/review-panel`, `/fix-review-findings` until clean; the full gate once with `dev-tools` and `capture`, GPU required. | integrating executor | 12 | |
+| 14 | **Measurements and playtest (checkpoint 3).** Task 2's set on both targets, AC 43–45 after figures, the walk against Task 8's count, the owner's playtest. AC 42–46. | integrating executor, Windows agent, owner | 13 | |
+
+Retires at landing (§4): probe streaming "not yet held to these rules", the three *Not built yet* passages this brief builds, the two-drain wording of Shares and Drain limits, and *Hold*'s whole delta after a hold. `roadmap.md`'s link still names `ready/`; it changes when the brief moves to `done/`.

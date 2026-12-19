@@ -17,6 +17,7 @@ fn counters(stream: &Stream) -> PlaybackDrainCounters {
             stream.state.counters(),
         )),
         None,
+        None,
     )
 }
 
@@ -266,8 +267,8 @@ fn a_compaction_with_no_copy_order_reads_through_to_its_pools_playback_counters(
         },
         ..LightmapStreamCounters::default()
     };
-    let before = PlaybackDrainCounters::of_parts(Some((0, stream(1, 0))), None);
-    let after = PlaybackDrainCounters::of_parts(Some((0, stream(1, 1))), None);
+    let before = PlaybackDrainCounters::of_parts(Some((0, stream(1, 0))), None, None);
+    let after = PlaybackDrainCounters::of_parts(Some((0, stream(1, 1))), None, None);
     assert_eq!(after.mask_pool.compaction_rollbacks, 1);
     assert_eq!(after.lightmap_pool.compaction_rollbacks, 1);
     assert_eq!(after.lightmap_pool.compactions, 2);

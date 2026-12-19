@@ -9,7 +9,10 @@ mod positional_io;
 mod projection;
 
 pub use boundary::ShStreamingMode;
-pub use boundary::{PreparedShCluster, ShDrainBatch, ShDrainOutcome, ShStorage};
+pub use boundary::{
+    PreparedShCluster, ShChunkChecker, ShChunkVerdict, ShDrainBatch, ShDrainOutcome, ShStorage,
+    check_sh_chunk,
+};
 pub(crate) use manifest::load_manifest_positionally;
 pub use manifest::{ShStreamManifest, ShStreamSeamPortal};
 #[cfg(test)]

@@ -34,6 +34,9 @@ pub struct PlaybackDrainCounters {
     /// from its request to its landing.
     pub lightmap_plans_landed: u64,
     pub lightmap_last_plan_drains: u64,
+    /// The SH drain's facts and phase times; `None` when the level's SH
+    /// does not stream.
+    pub sh_drain: Option<ShDrainCounters>,
 }
 
 /// One lightmap-family pool's cumulative repack and growth work, read from
@@ -99,11 +102,12 @@ impl PlaybackPoolCounters {
 
 impl PlaybackDrainCounters {
     /// From the lightmap drain's staging-pool count and counters, and the SH
-    /// residency uploads' staging-pool count; a resource that does not
-    /// stream reads zero.
+    /// residency uploads' staging-pool count and drain counters; a resource
+    /// that does not stream reads zero, and its SH drain counters `None`.
     pub(crate) fn of_parts(
         lightmap: Option<(u64, LightmapStreamCounters)>,
         sh_staging_created: Option<u64>,
+        sh_drain: Option<ShDrainCounters>,
     ) -> Self {
         let (lightmap_staging_created, counters) = lightmap.unwrap_or_default();
         Self {
@@ -117,6 +121,7 @@ impl PlaybackDrainCounters {
             lightmap_plan_in_flight_drains: counters.plan_in_flight_drains,
             lightmap_plans_landed: counters.plans_landed,
             lightmap_last_plan_drains: counters.last_plan_drains,
+            sh_drain,
         }
     }
 
@@ -136,16 +141,16 @@ impl Renderer {
     /// not stream.
     pub fn playback_drain_counters(&self) -> PlaybackDrainCounters {
         let level = self.full.as_ref().and_then(|full| full.level.as_ref());
-        let sh_staging = level
-            .and_then(|level| level.sh_streaming.as_ref())
-            .and_then(|streaming| streaming.staging_buffers_created());
+        let sh = level.and_then(|level| level.sh_streaming.as_ref());
+        let sh_staging = sh.and_then(|streaming| streaming.staging_buffers_created());
+        let sh_drain = sh.map(|streaming| streaming.drain_counters());
         let lightmap = level.and_then(|level| {
             let resources = &level.lightmap_resources;
             resources
                 .stream_staging_buffers_created()
                 .zip(resources.stream_counters())
         });
-        PlaybackDrainCounters::of_parts(lightmap, sh_staging)
+        PlaybackDrainCounters::of_parts(lightmap, sh_staging, sh_drain)
     }
 
     /// Enables the playback timestamp ring when per-pass GPU timing runs on

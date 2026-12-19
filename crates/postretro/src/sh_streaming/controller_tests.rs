@@ -119,6 +119,7 @@ pub(super) fn controller(topology: PlannerTopology) -> ShResidencyController {
 
 pub(super) fn prepared(controller: &ShResidencyController, cluster_id: u32) -> PreparedShCluster {
     PreparedShCluster {
+        verdict: Default::default(),
         generation: controller.generation(),
         content_tag: controller.content_tag(),
         chunk: DecodedClusterShPayload {
@@ -141,7 +142,7 @@ pub(super) fn queue_ready(controller: &mut ShResidencyController, expected_clust
 }
 
 pub(super) fn mark_sampleable(controller: &mut ShResidencyController, cluster_id: u32) {
-    controller.states[cluster_id as usize].state = ClusterResidencyState::Sampleable;
+    controller.force_state(cluster_id, ClusterResidencyState::Sampleable);
 }
 
 /// The renderer's reply to a drain: every ready cluster installed, with room
@@ -153,11 +154,8 @@ pub(super) fn accept_evicting(
 ) {
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: batch
-                .ready
-                .iter()
-                .map(|prepared| prepared.chunk.cluster_id)
-                .collect(),
+            placed: placed_ids(batch),
+            installed: placed_ids(batch),
             evicted,
             ..ShDrainOutcome::default()
         })
@@ -474,9 +472,9 @@ fn open_portal_beside_closed_seam_keeps_its_cells_visible_and_seam_far_side_out(
     );
 }
 
-/// Cross-crate fixture proof: this PRL was baked from Task 4's committed
-/// doorway source, then loaded through the public loader before the planner
-/// sees its validated seam endpoints. The blocked door exercises the same
+/// Cross-crate fixture proof: this PRL was baked from the committed doorway
+/// source, then loaded through the public loader before the planner sees its
+/// validated seam endpoints. The blocked door exercises the same
 /// render-preparation visibility path used by the app.
 #[test]
 fn compiled_hinted_doorway_keeps_closed_visibility_and_far_cluster_resident_before_door_opens() {
@@ -525,7 +523,7 @@ fn compiled_hinted_doorway_keeps_closed_visibility_and_far_cluster_resident_befo
             .cluster_hints
             .iter()
             .any(|hint| hint.flags != 0),
-        "fixture keeps Task 4 pin coverage while leaving the seam far side unpinned"
+        "fixture keeps pin coverage while leaving the seam far side unpinned"
     );
     assert!(
         manifest
@@ -533,7 +531,7 @@ fn compiled_hinted_doorway_keeps_closed_visibility_and_far_cluster_resident_befo
             .cluster_hints
             .iter()
             .any(|hint| hint.priority == 3),
-        "fixture keeps Task 4 priority coverage"
+        "fixture keeps priority coverage"
     );
 
     let portal = &world.portals[seam.portal_id as usize];
@@ -669,8 +667,8 @@ fn seam_activation_unsuppresses_only_its_far_cluster_without_a_horizon_change() 
         controller.last_horizon,
         std::collections::BTreeSet::from([0, 1, 2])
     );
-    controller.states[1].suppressed = true;
-    controller.states[2].suppressed = true;
+    controller.force_suppressed(1, true);
+    controller.force_suppressed(2, true);
 
     controller
         .update_targets_two_hop(&VisibleCells::Culled(vec![0]), Some(0), 1.0)
@@ -709,7 +707,7 @@ fn optional_priority_orders_requests_and_pressure_before_seam_work() {
     assert_eq!(requests, vec![0, 3, 2, 1]);
 
     for cluster_id in [1, 2, 3] {
-        controller.states[cluster_id].state = ClusterResidencyState::Sampleable;
+        controller.force_state(cluster_id as u32, ClusterResidencyState::Sampleable);
     }
     assert_eq!(
         controller.admit_prepared(prepared(&controller, 0)).unwrap(),
@@ -782,14 +780,15 @@ fn async_completion_identity_rejects_changed_hash_and_returns_departed_permit() 
 
 fn accept_ready(controller: &mut ShResidencyController) {
     let batch = controller.take_drain_batch().unwrap();
-    let accepted = batch
+    let accepted: Vec<u32> = batch
         .ready
         .iter()
         .map(|prepared| prepared.chunk.cluster_id)
         .collect();
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted,
+            placed: accepted.clone(),
+            installed: accepted,
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -862,7 +861,7 @@ fn sync_proof_reads_retained_manifest_and_releases_cpu_phases_after_install() {
         .update_targets_two_hop(&VisibleCells::Culled(vec![0]), Some(0), 0.0)
         .unwrap();
     assert_eq!(
-        controller.read_one_sync_at_target_time().unwrap(),
+        controller.read_one_sync_at_target_time(None).unwrap(),
         SyncReadResult::Prepared(0)
     );
     assert_eq!(controller.state(0), Some(ClusterResidencyState::Ready));
@@ -884,7 +883,8 @@ fn sync_proof_reads_retained_manifest_and_releases_cpu_phases_after_install() {
     assert_eq!(batch.ready[0].chunk.bytes.len() as u64, payload_len);
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -897,7 +897,7 @@ fn sync_proof_reads_retained_manifest_and_releases_cpu_phases_after_install() {
     controller.promote_composed_clusters();
     assert_eq!(controller.state(0), Some(ClusterResidencyState::Sampleable));
     assert_eq!(
-        controller.read_one_sync_at_target_time().unwrap(),
+        controller.read_one_sync_at_target_time(None).unwrap(),
         SyncReadResult::NoTargetReady
     );
 }
@@ -936,7 +936,8 @@ fn real_visibility_zero_one_many_targets_and_next_frame_promotion() {
     );
     one_controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -981,7 +982,8 @@ fn real_visibility_zero_one_many_targets_and_next_frame_promotion() {
     );
     many_controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: frame_n_accepted.clone(),
+            placed: frame_n_accepted.clone(),
+            installed: frame_n_accepted.clone(),
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -1053,7 +1055,8 @@ fn halo_cluster_installs_and_promotes_with_no_other_cluster_resident() {
     );
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![1],
+            placed: vec![1],
+            installed: vec![1],
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -1077,7 +1080,7 @@ fn ready_cluster_is_offered_with_no_other_cluster_resident() {
         .update_targets_two_hop(&VisibleCells::Culled(vec![1]), Some(1), 0.0)
         .unwrap();
 
-    controller.states[1].state = ClusterResidencyState::Ready;
+    controller.force_state(1, ClusterResidencyState::Ready);
     controller.ready.insert(
         1,
         ReadyCluster {
@@ -1308,25 +1311,25 @@ fn failure_warning_resets_when_hash_generation_or_content_tag_identity_changes()
     let first = controller.take_next_request().unwrap().unwrap();
     assert!(controller.admit_failed_request(first).unwrap());
 
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let repeated = controller.take_next_request().unwrap().unwrap();
     assert_eq!(repeated, first);
     assert!(!controller.admit_failed_request(repeated).unwrap());
 
     controller.topology.chunk_hashes[0] = [9; 32];
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let changed_hash = controller.take_next_request().unwrap().unwrap();
     assert_ne!(changed_hash.chunk_hash, first.chunk_hash);
     assert!(controller.admit_failed_request(changed_hash).unwrap());
 
     controller.generation += 1;
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let changed_generation = controller.take_next_request().unwrap().unwrap();
     assert_ne!(changed_generation.generation, changed_hash.generation);
     assert!(controller.admit_failed_request(changed_generation).unwrap());
 
     controller.content_tag = [7; 32];
-    controller.states[0].state = ClusterResidencyState::Absent;
+    controller.force_state(0, ClusterResidencyState::Absent);
     let changed_content_tag = controller.take_next_request().unwrap().unwrap();
     assert_ne!(
         changed_content_tag.content_tag,
@@ -1513,7 +1516,7 @@ fn a_just_installed_band_cluster_is_no_victim() {
         .unwrap();
     let _ = controller.take_async_drain_batch().unwrap();
     queue_ready(&mut controller, 0);
-    controller.states[1].state = ClusterResidencyState::InstalledUncomposed;
+    controller.force_state(1, ClusterResidencyState::InstalledUncomposed);
 
     let batch = controller.take_async_drain_batch().unwrap();
     assert!(controller.is_targeted(1));
@@ -1551,7 +1554,8 @@ fn outcome_preflight_does_not_evict_before_later_install_counter_overflow() {
 
     assert!(matches!(
         controller.apply_drain_outcome(ShDrainOutcome {
-            accepted: vec![1],
+            placed: vec![1],
+            installed: vec![1],
             evicted: vec![0],
             ..ShDrainOutcome::default()
         }),
@@ -1609,4 +1613,14 @@ fn settle_check_waits_on_each_sh_settle_tier_and_ignores_optional_targets() {
         Some(ClusterResidencyState::Sampleable),
         "the band target is still cold, and the set settles anyway"
     );
+}
+
+/// Every ready cluster of `batch`, as a renderer that places and lands them
+/// in the drain reports them.
+fn placed_ids(batch: &ShDrainBatch) -> Vec<u32> {
+    batch
+        .ready
+        .iter()
+        .map(|prepared| prepared.chunk.cluster_id)
+        .collect()
 }

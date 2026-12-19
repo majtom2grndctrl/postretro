@@ -35,7 +35,7 @@ fn install(state: &mut ShResidencyState, map: &SyntheticMap, cluster_id: u32) {
 fn evict(state: &mut ShResidencyState, cluster_id: u32) {
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             cluster_id,
         )
@@ -54,16 +54,21 @@ fn drain(
     assert!(!new_generation, "these drains stay in one generation");
     state.targets = targets;
     let mut outcome = ShDrainOutcome::default();
+    let mut request = super::requests::WordRequest::default();
+    let references = ProbeDepthTileReferences::default();
     state
-        .promote_and_evict(
-            &mut StagedUploads::default(),
-            &ProbeDepthTileReferences::default(),
-            batch.evictions,
+        .promote_and_evict(&mut request, &references, batch.evictions, &mut outcome)
+        .unwrap();
+    // Lands at once: the synchronous test policy and no GPU.
+    state.send_words_without_gpu(&references, request).unwrap();
+    state
+        .install_ready(
+            None,
+            batch.ready,
+            PoolAdmission::default(),
+            &mut super::pool_admission::Departures::default(),
             &mut outcome,
         )
-        .unwrap();
-    state
-        .install_ready(None, batch.ready, PoolAdmission::default(), &mut outcome)
         .unwrap();
     outcome
 }
@@ -87,12 +92,11 @@ fn compose(state: &mut ShResidencyState) {
 }
 
 fn promote(state: &mut ShResidencyState) {
-    state
-        .promote_completed(
-            &mut StagedUploads::default(),
-            &ProbeDepthTileReferences::default(),
-        )
-        .unwrap();
+    let mut request = super::requests::WordRequest::default();
+    let references = ProbeDepthTileReferences::default();
+    state.promote_completed(&mut request, &references).unwrap();
+    state.stage_word_changes(&mut request, &references).unwrap();
+    state.send_words_without_gpu(&references, request).unwrap();
 }
 
 fn assert_nothing_held(state: &ShResidencyState) {
@@ -122,23 +126,27 @@ fn shared_node_survives_either_eviction_and_frees_with_the_last() {
         install(&mut state, &map, 0);
         install(&mut state, &map, 1);
         let node = shared_node(&map, &state);
-        let slots = state.node_slots[&node];
+        let slots = state.node_slot(&node).unwrap();
         let high_water = state.dense_slots.capacity;
-        assert_eq!(state.storage_refs.node_refs(&node), 2);
+        assert_eq!(state.node_refs(&node), 2);
 
         evict(&mut state, first);
-        assert_eq!(state.node_slots[&node], slots, "evicted {first} first");
-        assert_eq!(state.storage_refs.node_refs(&node), 1);
+        assert_eq!(
+            state.node_slot(&node).unwrap(),
+            slots,
+            "evicted {first} first"
+        );
+        assert_eq!(state.node_refs(&node), 1);
 
         evict(&mut state, second);
-        assert!(!state.node_slots.contains_key(&node));
+        assert!(state.node_slot(&node).is_none());
         assert_nothing_held(&state);
 
         // Freed slots are reusable: a full reinstall fits the old high water.
         install(&mut state, &map, second);
         install(&mut state, &map, first);
         assert_eq!(state.dense_slots.capacity, high_water);
-        assert_eq!(state.storage_refs.node_refs(&node), 2);
+        assert_eq!(state.node_refs(&node), 2);
     }
 }
 
@@ -151,10 +159,11 @@ fn both_clusters_of_a_shared_node_can_leave_in_one_batch() {
         install(&mut state, &map, 1);
         let outcome = drain(&mut state, |state| ShDrainBatch {
             target_remove: vec![0, 1],
-            evictions,
+            evictions: evictions.clone(),
             ..batch(state)
         });
-        assert_eq!(outcome.evicted, [0, 1]);
+        // Confirmed in the request's order.
+        assert_eq!(outcome.evicted, evictions);
         assert_nothing_held(&state);
     }
 }
@@ -199,7 +208,7 @@ fn two_clusters_one_drain_write_a_shared_node_once() {
             staged.local_slots.iter().map(|run| run.len).sum::<u32>(),
             staged.sparse_plan.len(),
         ));
-        state.commit_install(prepared.chunk.cluster_id, staged);
+        state.commit_install(prepared, staged, &mut journal);
     }
 
     // Each chunk carries the shared brick; only the first uploads it.
@@ -211,7 +220,7 @@ fn two_clusters_one_drain_write_a_shared_node_once() {
     assert_eq!(staged_writes[1].1, 2 * row_families);
     // Two nodes plus three, one in common: the pool holds four.
     assert_eq!(state.node_slots.len(), 4);
-    assert_eq!(state.storage_refs.node_refs(&shared_node(&map, &state)), 2);
+    assert_eq!(state.node_refs(&shared_node(&map, &state)), 2);
 
     // The drain path lands on the same mirrors as the staged walk above.
     let mut drained = map.state();
@@ -219,7 +228,7 @@ fn two_clusters_one_drain_write_a_shared_node_once() {
         ready: vec![map.prepared(state, 0), map.prepared(state, 1)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [0, 1]);
+    assert_eq!(outcome.placed, [0, 1]);
     assert_eq!(mirror(&drained), mirror(&state));
 }
 
@@ -234,19 +243,19 @@ fn a_second_cluster_writes_only_its_own_words_into_a_shared_node() {
     assert_eq!(state.compose_words[0], 0);
     install(&mut state, &map, 1);
 
-    assert_eq!(state.storage_refs.node_refs(&node), 2);
+    assert_eq!(state.node_refs(&node), 2);
     assert_ne!(state.compose_words[0], 0);
     assert_eq!(state.storage_refs.word_refs(0), 1);
     let tile_of = |state: &ShResidencyState, dense: u32| {
         state.compose_words[dense as usize] >> PROBE_INDIRECTION_SLOT_SHIFT
     };
-    let slots = state.node_slots[&node];
+    let slots = state.node_slot(&node).unwrap();
     assert!((slots.start..slots.start + slots.len).contains(&tile_of(&state, 0)));
 
     // Cluster 1's words leave with it; the node stays for cluster 0.
     evict(&mut state, 1);
     assert_eq!(state.compose_words[0], 0);
-    assert_eq!(state.node_slots[&node], slots);
+    assert_eq!(state.node_slot(&node).unwrap(), slots);
     assert_ne!(state.compose_words[map.cluster_probes(0)[0] as usize], 0);
 }
 
@@ -269,7 +278,7 @@ fn last_reference_clears_before_reuse_and_live_reference_clears_nothing() {
         .map(|section_id| state.sparse_pools[section_id].row_pairs[SHARED_ROW as usize])
         .collect();
     let node = shared_node(&map, &state);
-    let slots = state.node_slots[&node];
+    let slots = state.node_slot(&node).unwrap();
 
     // A live reference: the shared brick keeps every word, pair and slot,
     // and nothing asks compose to look at it again.
@@ -286,7 +295,7 @@ fn last_reference_clears_before_reuse_and_live_reference_clears_nothing() {
         assert!(!state.dirty_rows.contains(&(*section_id, SHARED_ROW)));
     }
     assert!(!state.indirect_dirty_rows.contains(&SHARED_ROW));
-    assert_eq!(state.node_slots[&node], slots);
+    assert_eq!(state.node_slot(&node).unwrap(), slots);
 
     // The last reference, with a cluster taking those slots in the same
     // drain: words and pair are gone before the install addresses them.
@@ -297,10 +306,10 @@ fn last_reference_clears_before_reuse_and_live_reference_clears_nothing() {
         ..batch(state)
     });
     assert_eq!(outcome.evicted, [1]);
-    assert_eq!(outcome.accepted, [0]);
+    assert_eq!(outcome.placed, [0]);
     // Cluster 0 re-wrote the shared brick into a slot it now holds alone, and
     // the sampled mirror stays a miss until that compose lands.
-    assert_eq!(state.storage_refs.node_refs(&node), 1);
+    assert_eq!(state.node_refs(&node), 1);
     for &dense in &shared {
         assert_ne!(state.compose_words[dense as usize], 0);
         assert_eq!(state.sampled_words[dense as usize], 0);
@@ -324,7 +333,7 @@ fn halo_cluster_samples_alone() {
         ready: vec![map.prepared(state, 1)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [1]);
+    assert_eq!(outcome.placed, [1]);
     assert!(outcome.deferred.is_empty());
 
     compose(&mut state);
@@ -360,16 +369,16 @@ fn assert_failure_restores_every_count(
         .cluster_probes(1)
         .iter()
         .map(|&dense| state.dense_node[dense as usize].unwrap())
-        .find(|node| !state.node_slots.contains_key(node))
+        .find(|node| state.node_slot(node).is_none())
         .expect("cluster 1 writes a node of its own");
     let before = mirror(&state);
 
     assert_eq!(state.install(None, &prepared), Err(expected), "{label}");
 
     assert_eq!(mirror(&state), before, "{label}");
-    assert_eq!(state.storage_refs.node_refs(&node), 1, "{label}");
-    assert_eq!(state.storage_refs.node_refs(&first_written), 0, "{label}");
-    assert!(!state.node_slots.contains_key(&first_written), "{label}");
+    assert_eq!(state.node_refs(&node), 1, "{label}");
+    assert_eq!(state.node_refs(&first_written), 0, "{label}");
+    assert!(state.node_slot(&first_written).is_none(), "{label}");
 }
 
 #[test]
@@ -437,7 +446,14 @@ fn a_fully_staged_install_rolls_back_as_a_failed_upload_does() {
     let mut journal = InstallJournal::default();
     state.stage_install(&mut journal, &prepared, true).unwrap();
     assert_ne!(mirror(&state), before);
-    state.roll_back(journal);
+    let freed = state
+        .roll_back(
+            journal,
+            &mut super::requests::WordRequest::default(),
+            &ProbeDepthTileReferences::default(),
+        )
+        .unwrap();
+    assert!(!freed, "nothing it shared has left");
     assert_eq!(mirror(&state), before);
 }
 
@@ -451,9 +467,9 @@ fn shared_light_accumulates_once_in_either_order() {
         }
         // Row refs count stored rows, so a shared light's row counts once in
         // the table compose reads, however many clusters name it.
-        assert_eq!(state.indirect_delta_row_refs[&SHARED_ROW], 1);
-        assert_eq!(state.direct_promotion_row_refs[&SHARED_ROW], 1);
-        assert_eq!(state.direct_animated_row_refs[&SHARED_ROW], 1);
+        assert_eq!(state.indirect_delta_row_refs.get(SHARED_ROW), Some(1));
+        assert_eq!(state.direct_promotion_row_refs.get(SHARED_ROW), Some(1));
+        assert_eq!(state.direct_animated_row_refs.get(SHARED_ROW), Some(1));
         assert_eq!(
             state
                 .storage_refs
@@ -487,10 +503,10 @@ fn evict_and_install_one_drain_keep_one_live_copy() {
             ..batch(state)
         });
         assert_eq!(outcome.evicted, [leaving]);
-        assert_eq!(outcome.accepted, [arriving]);
+        assert_eq!(outcome.placed, [arriving]);
 
-        assert_eq!(state.storage_refs.node_refs(&node), 1);
-        assert!(state.node_slots.contains_key(&node));
+        assert_eq!(state.node_refs(&node), 1);
+        assert!(state.node_slot(&node).is_some());
         for section_id in SECTIONS {
             assert_eq!(
                 state
@@ -506,7 +522,9 @@ fn evict_and_install_one_drain_keep_one_live_copy() {
         for dense in map.cluster_probes(arriving) {
             let word = state.sampled_words[dense as usize];
             assert_ne!(word, 0, "probe {dense} has a stale zero word");
-            let live = state.node_slots[&state.dense_node[dense as usize].unwrap()];
+            let live = state
+                .node_slot(&state.dense_node[dense as usize].unwrap())
+                .unwrap();
             let slot = word >> PROBE_INDIRECTION_SLOT_SHIFT;
             assert!((live.start..live.start + live.len).contains(&slot));
         }
@@ -549,8 +567,8 @@ fn evict_and_rerequest_counts_references_once() {
         ready: vec![map.prepared(state, 0)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [0]);
-    assert_eq!(state.storage_refs.node_refs(&node), 2);
+    assert_eq!(outcome.placed, [0]);
+    assert_eq!(state.node_refs(&node), 2);
     for dense in shared_probes(&map) {
         assert_eq!(state.storage_refs.word_refs(dense), 2);
     }
@@ -575,7 +593,7 @@ fn read_finishing_after_eviction_is_dropped() {
         ..batch(state)
     });
     assert_eq!(outcome.dropped, [0]);
-    assert!(outcome.accepted.is_empty());
+    assert!(outcome.placed.is_empty());
     assert_eq!(mirror(&state), before);
 }
 
@@ -591,7 +609,7 @@ fn shared_reference_waits_for_first_writers_compose() {
         ready: vec![map.prepared(state, 0), map.prepared(state, 1)],
         ..batch(state)
     });
-    assert_eq!(outcome.accepted, [0, 1]);
+    assert_eq!(outcome.placed, [0, 1]);
     assert_eq!(state.installed[&1].required_indirect_epoch, 1);
     assert_eq!(state.installed[&1].required_direct_epoch, 1);
 

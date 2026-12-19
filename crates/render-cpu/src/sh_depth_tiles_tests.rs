@@ -34,6 +34,31 @@ fn references_pack_tiled_probes_as_flagged_tile_and_untiled_as_their_mean_square
     );
 }
 
+// The run-walking reader the eviction capture uses answers as the search
+// does, whatever order probes come in: ascending runs, gaps, repeats, a step
+// back, and probes before the first and past the last entry.
+#[test]
+fn cursor_answers_as_the_search_does_in_any_probe_order() {
+    let mut references =
+        ProbeDepthTileReferences::from_section(Some(&section(&[3, 4, 5, 9, 40])), 2);
+    references.set_reference(41, Some(5)).unwrap();
+    let probes: Vec<u32> = (0..12)
+        .chain(38..44)
+        .chain([4, 4, 5, 2, 9, 10, 41, 0, 1, 50, 51, 3])
+        .collect();
+    let mut cursor = references.cursor();
+    for probe in probes {
+        let mean_sq = 0x4000 | probe as u16;
+        assert_eq!(
+            cursor.second_channel(probe, mean_sq),
+            references.second_channel(probe, mean_sq),
+            "probe {probe}"
+        );
+    }
+    let empty = ProbeDepthTileReferences::default();
+    assert_eq!(empty.cursor().second_channel(7, 0x1234), 0x1234);
+}
+
 #[test]
 fn absent_and_zero_tile_sections_give_identical_references_words_and_texture() {
     let absent = ProbeDepthTileReferences::from_section(None, 0);

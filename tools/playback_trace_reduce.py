@@ -246,8 +246,31 @@ mark, no gap.
   compaction that found no copy order; growth, and the layers copied and
   zeroed; cold staging; and the lightmap hold: held, plan in flight, the
   drains a landed plan took, the post-hold delta and the uncharged bytes the
-  first batch after a hold carried. A drain field the record lacks reads
-  `?` in text and `null` in JSON, never zero.
+  first batch after a hold carried; and the SH drain's evicted, installed,
+  released, staged and copied counts with its phase times, and its write
+  stream: slices landed, batches built and their build time, carried
+  departures, clusters waiting with the longest wait, bytes in hand and
+  whether a batch was out. A drain field the
+  record lacks reads `?` in text and `null` in JSON, never zero.
+* SH phases: `render_sh_drain`'s worst frame, and its worst without
+  window-close rows, by phase, with `unattributed` the drain's time outside
+  every phase. Over the run, each phase's median and worst over the drains
+  that ran it, its time per installed MiB over install drains, and the phase
+  that dominates install drains and eviction drains (evicted, installed
+  nothing).
+* SH write stream: the in-hand peak; the longest stream wait in drains, over
+  all and for mandatory clusters; carried departures; the slowest and the
+  largest landing (drains from placement), and landings of clusters of 4 MiB
+  or more; the stream thread's build time per landed MiB with the staging it
+  created. With CPU timing: frames whose `render_sh_drain` passed SH's 1 ms
+  share, the worst `render_sh_drain` that admitted no SH cluster, and `work`
+  less both streaming drains, and each other stage, median and p99 on frames
+  the stream thread built during (`sh_stream_busy_ns` above zero) against
+  frames it idled, window-close rows left out. A record from before the
+  stream's fields reads it unavailable.
+* Summed worst frames: by `lightmap_drain` + `render_sh_drain` CPU time, and
+  by `gpu.lightmap_drain_us` + `gpu.sh_upload_us` when rows carry GPU times;
+  a drain that did not run adds nothing to its frame's sum.
 * Absent is not zero. With CPU timing off the stages read unavailable with the
   header's reason; a column that ran on no unmarked route frame says so.
 * The ten worst intervals, each with its charged frame's CPU split and drain

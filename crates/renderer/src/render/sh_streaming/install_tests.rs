@@ -38,6 +38,9 @@ pub(super) struct SyntheticMap {
     /// Probes named by another cluster instead of their brick's home, so one
     /// stored node serves two clusters with distinct probe words.
     moved_probes: BTreeMap<u32, u32>,
+    /// CSR entries each non-empty sparse row carries: the payload's bytes at
+    /// equal node, patch and row counts.
+    entries_per_row: u32,
 }
 
 impl SyntheticMap {
@@ -62,7 +65,14 @@ impl SyntheticMap {
             sparse_row_homes: BTreeMap::new(),
             halo_bricks: BTreeMap::new(),
             moved_probes: BTreeMap::new(),
+            entries_per_row: 1,
         }
+    }
+
+    /// The same map with `entries` CSR entries in each non-empty sparse row.
+    pub(super) fn with_entries_per_row(mut self, entries: u32) -> Self {
+        self.entries_per_row = entries;
+        self
     }
 
     /// The same map with `row`'s sparse rows homed on `cluster_id`.
@@ -102,7 +112,7 @@ impl SyntheticMap {
     }
 
     pub(super) fn entry_count(&self, section_id: u32, row: u32) -> u32 {
-        u32::from(!self.empty_rows.contains(&(section_id, row)))
+        self.entries_per_row * u32::from(!self.empty_rows.contains(&(section_id, row)))
     }
 
     /// The same map with an id-35 base but no id-41 or id-45 data, as a level
@@ -459,7 +469,8 @@ impl SyntheticMap {
                 .iter()
                 .map(|&row| self.entry_count(section_id, row))
                 .sum();
-            let mut words = vec![row_count, entry_total, entry_total * ENTRY_TILE_F16, 0];
+            let halves = ENTRY_TILE_F16;
+            let mut words = vec![row_count, entry_total, entry_total * halves, 0];
             let mut first_entry = 0;
             for &row in &rows {
                 let count = self.entry_count(section_id, row);
@@ -467,18 +478,16 @@ impl SyntheticMap {
                 first_entry += count;
             }
             for index in 0..entry_total {
-                words.extend_from_slice(&[0, index * ENTRY_TILE_F16, ENTRY_TILE_F16, 0]);
+                words.extend_from_slice(&[0, index * halves, halves, 0]);
             }
             // Two f16 halves per u32 word. Every payload is zero, as a
             // retained zero-payload record's is.
-            words.extend(std::iter::repeat_n(
-                0,
-                (entry_total * ENTRY_TILE_F16 / 2) as usize,
-            ));
+            words.extend(std::iter::repeat_n(0, (entry_total * halves / 2) as usize));
             push_block(section_id, SPARSE_ROWS_BLOCK, row_count, &words);
         }
 
         PreparedShCluster {
+            verdict: Default::default(),
             generation: state.generation,
             content_tag: state.content_tag,
             chunk: DecodedClusterShPayload {
@@ -526,7 +535,7 @@ pub(super) fn corrupt_last_probe_patch(prepared: &mut PreparedShCluster) {
 /// Every residency mirror an install may touch, compared field by field.
 #[derive(Debug, PartialEq)]
 pub(super) struct ResidencyMirror {
-    node_slots: BTreeMap<StoredNode, PoolRange>,
+    node_slots: NodeSlots,
     storage_refs: StorageRefs,
     dense_slots: FirstFitRanges,
     compose_words: Vec<u32>,
@@ -535,15 +544,15 @@ pub(super) struct ResidencyMirror {
     dirty_rows: BTreeSet<(u32, u32)>,
     indirect_dirty_rows: BTreeSet<u32>,
     indirect_resident_rows: RowBitSet,
-    indirect_base_row_refs: BTreeMap<u32, u32>,
-    indirect_delta_row_refs: BTreeMap<u32, u32>,
+    indirect_base_row_refs: RowRefCounts,
+    indirect_delta_row_refs: RowRefCounts,
     direct_promotion_dirty_rows: BTreeSet<u32>,
     direct_animated_dirty_rows: BTreeSet<u32>,
     direct_promotion_resident_rows: RowBitSet,
     direct_animated_resident_rows: RowBitSet,
-    direct_base_row_refs: BTreeMap<u32, u32>,
-    direct_promotion_row_refs: BTreeMap<u32, u32>,
-    direct_animated_row_refs: BTreeMap<u32, u32>,
+    direct_base_row_refs: RowRefCounts,
+    direct_promotion_row_refs: RowRefCounts,
+    direct_animated_row_refs: RowRefCounts,
     installed: Vec<InstalledMirror>,
     pending_promotion: BTreeSet<u32>,
     sampleable: BTreeSet<u32>,
@@ -553,7 +562,7 @@ pub(super) struct ResidencyMirror {
 struct InstalledMirror {
     cluster_id: u32,
     patched_dense: Vec<u32>,
-    referenced_nodes: Vec<StoredNode>,
+    referenced_nodes: Vec<u32>,
     sparse_rows: Vec<(u32, u32)>,
     required_indirect_epoch: u64,
     required_direct_epoch: u64,
@@ -561,12 +570,12 @@ struct InstalledMirror {
 
 pub(super) fn mirror(state: &ShResidencyState) -> ResidencyMirror {
     ResidencyMirror {
-        node_slots: state.node_slots.clone(),
-        storage_refs: state.storage_refs.clone(),
-        dense_slots: state.dense_slots.clone(),
+        node_slots: (*state.node_slots).clone(),
+        storage_refs: (*state.storage_refs).clone(),
+        dense_slots: (*state.dense_slots).clone(),
         compose_words: state.compose_words.clone(),
         sampled_words: state.sampled_words.clone(),
-        sparse_pools: state.sparse_pools.clone(),
+        sparse_pools: (*state.sparse_pools).clone(),
         dirty_rows: state.dirty_rows.clone(),
         indirect_dirty_rows: state.indirect_dirty_rows.clone(),
         indirect_resident_rows: state.indirect_resident_rows.clone(),
@@ -584,7 +593,7 @@ pub(super) fn mirror(state: &ShResidencyState) -> ResidencyMirror {
             .iter()
             .map(|(&cluster_id, installed)| InstalledMirror {
                 cluster_id,
-                patched_dense: installed.patches.iter().map(|patch| patch.dense).collect(),
+                patched_dense: installed.probes.dense().collect(),
                 referenced_nodes: installed.referenced_nodes.clone(),
                 sparse_rows: installed.sparse_rows.clone(),
                 required_indirect_epoch: installed.required_indirect_epoch,
@@ -633,6 +642,8 @@ fn incremental_resident_rows_match_a_full_rebuild_from_row_refs() {
     assert_eq!(state.indirect_resident_rows, BTreeSet::from([0, 1, 2, 3]));
 }
 
+/// AC 8 (P80), malformed payloads: refused before placement completes, with
+/// every mirror and reference as before and nothing sent to the stream.
 #[test]
 fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
     let map = two_cluster_map();
@@ -645,6 +656,7 @@ fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
     let before = mirror(&state);
     let mut bad_patch = map.prepared(&state, 1);
     corrupt_last_probe_patch(&mut bad_patch);
+    let sent = state.installs_sent();
     assert_eq!(
         state.install(None, &bad_patch),
         Err(malformed(
@@ -653,6 +665,7 @@ fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
         ))
     );
     assert_eq!(mirror(&state), before);
+    assert_eq!(state.installs_sent(), sent, "nothing reaches the stream");
 
     // Failure 2: the id-45 pool refuses cluster 1's first row. A stale live
     // row stands in for the allocator refusal. Dense nodes, compose words,
@@ -668,11 +681,13 @@ fn failed_install_after_partial_allocation_restores_every_residency_mirror() {
         .install(blocked_row, 1, ENTRY_TILE_F16)
         .unwrap();
     let before = mirror(&state);
+    let sent = state.installs_sent();
     assert_eq!(
         state.install(None, &map.prepared(&state, 1)),
         Err(malformed(1, "sparse row cannot allocate pool range"))
     );
     assert_eq!(mirror(&state), before);
+    assert_eq!(state.installs_sent(), sent, "nothing reaches the stream");
 }
 
 #[test]
@@ -711,7 +726,7 @@ fn eviction_releases_rows_incrementally_to_what_a_full_rebuild_produces() {
     // rebuilt unions.
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             1,
         )
@@ -769,7 +784,7 @@ fn eviction_releases_rows_incrementally_to_what_a_full_rebuild_produces() {
 
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             0,
         )
@@ -860,9 +875,10 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
         &|state| state.install(None, &map.prepared(state, 0)).unwrap(),
         &|state| assert!(state.install(None, &bad_patch).is_err()),
         // Fails inside sparse allocation. Cluster 1's id-27 and id-41 rows
-        // and its first id-45 row already hold provisional refs and row
-        // pairs when a stale live row refuses its last id-45 row, so the
-        // rollback releases refs it added.
+        // and its first id-45 row already hold provisional row pairs when a
+        // stale live row refuses its last id-45 row, so the rollback
+        // releases them. Row refs and membership apply only at landing, so
+        // the refused placement touched no row.
         &|state| {
             let blocked = *map.cluster_rows(1).last().unwrap();
             let pool = state
@@ -875,7 +891,7 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
                 state.install(None, &prepared),
                 Err(malformed(1, "sparse row cannot allocate pool range"))
             );
-            assert!(!state.compose_membership_touched.rows().is_empty());
+            assert!(state.compose_membership_touched.rows().is_empty());
             let pool = state
                 .sparse_pools
                 .get_mut(&ANIMATED_DIRECT_DELTA_ID)
@@ -886,7 +902,7 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
         &|state| {
             state
                 .evict(
-                    &mut StagedUploads::default(),
+                    &mut super::requests::WordRequest::default(),
                     &ProbeDepthTileReferences::default(),
                     1,
                 )
@@ -895,7 +911,7 @@ fn touched_rows_cover_membership_changes_on(map: SyntheticMap) {
         &|state| {
             state
                 .evict(
-                    &mut StagedUploads::default(),
+                    &mut super::requests::WordRequest::default(),
                     &ProbeDepthTileReferences::default(),
                     0,
                 )
@@ -945,7 +961,7 @@ fn direct_base_without_direct_deltas_leaves_direct_passes_idle() {
     state.install(None, &map.prepared(&state, 1)).unwrap();
     state
         .evict(
-            &mut StagedUploads::default(),
+            &mut super::requests::WordRequest::default(),
             &ProbeDepthTileReferences::default(),
             1,
         )

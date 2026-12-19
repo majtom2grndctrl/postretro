@@ -47,6 +47,39 @@ pub struct PreparedShCluster {
     pub generation: u64,
     pub content_tag: [u8; 32],
     pub chunk: DecodedClusterShPayload,
+    /// What the renderer's content checks found in `chunk`, run where it was
+    /// decoded (`ShChunkChecker`).
+    pub verdict: ShChunkVerdict,
+}
+
+/// The renderer's content checks of one decoded chunk, run beside its
+/// decode on a read/decode worker, so no check that grows with a chunk's
+/// bytes runs on the frame thread. The renderer makes the refusal from it in
+/// the drain that admits the chunk.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ShChunkVerdict {
+    /// No checker ran: the level's renderer names none, as one whose chunks
+    /// carry nothing it checks.
+    #[default]
+    Unchecked,
+    Valid,
+    /// The chunk is malformed: the reason, for the refusal's log.
+    Refused(String),
+}
+
+/// A level's content checks, which the renderer builds at load and the
+/// session hands to whatever decodes the level's chunks. Pure: one chunk's
+/// verdict depends on the chunk and the level alone, never on residency.
+pub trait ShChunkChecker: Send + Sync + std::fmt::Debug {
+    fn check(&self, chunk: &DecodedClusterShPayload) -> ShChunkVerdict;
+}
+
+/// [`ShChunkChecker::check`] through an optional checker.
+pub fn check_sh_chunk(
+    checker: Option<&dyn ShChunkChecker>,
+    chunk: &DecodedClusterShPayload,
+) -> ShChunkVerdict {
+    checker.map_or(ShChunkVerdict::Unchecked, |checker| checker.check(chunk))
 }
 
 /// Bounded renderer handoff. The controller owns policy and permits; the
@@ -68,6 +101,20 @@ pub struct ShDrainBatch {
     /// the order they should go. Only the renderer knows what each one frees,
     /// so it walks as far as its real shortfall takes it.
     pub victims: Vec<u32>,
+    /// The drain is a Settling drain: it draws no world frame, so the
+    /// renderer lands its streamed writes with no per-drain bound.
+    pub settling: bool,
+    /// A mandatory cluster has waited on the write stream past the
+    /// controller's trigger count of drains: the renderer steps its drain
+    /// budget up while this holds, and back down once it does not.
+    pub mandatory_wait_past_trigger: bool,
+    /// A ready mandatory cluster was held back by the in-hand cap this
+    /// drain only because an optional rider whose placement is open counts
+    /// against its room: it would fit without that rider. The renderer
+    /// yields that optional placement (undone, its cluster returned to
+    /// wait, no longer placing), so the next hand-off carries the
+    /// mandatory cluster.
+    pub mandatory_cap_held: bool,
 }
 
 impl ShDrainBatch {
@@ -155,7 +202,18 @@ impl ShDrainBatch {
 /// the controller can keep their permit and ready-byte accounting exactly once.
 #[derive(Debug, Default)]
 pub struct ShDrainOutcome {
-    pub accepted: Vec<u32>,
+    /// Ready clusters placed this drain: every check passed, their writes
+    /// sent to the renderer's stream. Each keeps its permit and ready-byte
+    /// charge until it is named in `installed`; none is offered again.
+    pub placed: Vec<u32>,
+    /// Placed clusters, this drain's or earlier ones', whose writes landed
+    /// this drain: installed now. Their permit and ready charge go back. A
+    /// cluster may have left the targets since its placement.
+    pub installed: Vec<u32>,
+    /// Installed clusters whose promotion landed this drain: sampleable from
+    /// it, and from no earlier drain. The renderer names each once, no
+    /// earlier than one drain after the compose that covered its install.
+    pub sampleable: Vec<u32>,
     pub dropped: Vec<u32>,
     /// Device-limit refusals release their payload and fail only this cluster.
     /// Disjoint from the other lists; no permit is retained.
@@ -170,14 +228,118 @@ pub struct ShDrainOutcome {
     /// yields until the horizon changes. Unlike `refused`, this is no failure.
     pub pool_refused: Vec<u32>,
     pub deferred: Vec<PreparedShCluster>,
+    /// Ready clusters the drain's limits left unplaced: the one placement
+    /// open across drains, its room still being made, or an install waiting
+    /// on it. Each returns with its payload, keeps its permit, and rides
+    /// every later hand-off ahead of admitted work, uncharged, until it is
+    /// placed, dropped or refused. Disjoint from the other lists.
+    pub waiting: Vec<PreparedShCluster>,
+    /// Clusters of `waiting` the drain never tried to place: another
+    /// cluster's open placement went first, a growth asked earlier in the
+    /// drain or not yet swapped held them, or a replacement clear is out.
+    /// A growth's charged waiter named here keeps its charge; one in
+    /// `waiting` and not here failed to place itself and leaves the charged
+    /// set. Never the open placement.
+    pub waiting_blocked: Vec<u32>,
+    /// Clusters of `waiting_blocked` whose own try ran as a growth's charged
+    /// waiter and asked a growth the drain deferred (another waiter had yet
+    /// to try): their charge is spent. Each leaves the charged set and waits
+    /// as a blocked cluster does, so the waiters still untried go first.
+    pub charge_spent: Vec<u32>,
+    /// The one placement open after the drain, a cluster of `waiting`: its
+    /// records part-taken under its journal. It rides every later hand-off
+    /// while it stays a target, whatever its class, so it is never undone
+    /// and begun again merely for being left out of an offer. `None` while
+    /// the open placement holds room as mandatory work: should it stop being
+    /// mandatory, its room returns to the pool and it is offered and charged
+    /// as optional work.
+    pub open_placement: Option<u32>,
     /// Clusters actually released by the renderer, not merely requested for
-    /// eviction. Capacity victims are listed here too.
+    /// eviction. Capacity victims are listed here too. A cluster named in an
+    /// earlier drain's `evicting` is confirmed here in the drain it finishes,
+    /// whether or not this drain requested it.
     pub evicted: Vec<u32>,
+    /// A cluster whose eviction the drain's limit stopped part-way: it has
+    /// stopped being sampleable, finishes leaving in a later drain whatever
+    /// its targets do, and is confirmed in that drain's `evicted`.
+    pub evicting: Vec<u32>,
+    /// A replacement clear is still out: the renderer clears a pool the
+    /// previous controller left, a range a drain, and places nothing of this
+    /// generation until the clear's last batch lands. Every ready cluster
+    /// returns in `waiting` meanwhile. A level's first generation, its pool
+    /// created clean at load, never clears.
+    pub clearing: bool,
     /// Every family's capacity is the whole map and nothing has ever left any
     /// pool, so first-fit has left no hole and nothing need leave now. A fact
     /// of this drain, not a latch: a level reaching the cap any other way
     /// reports false and keeps evicting, so fragmentation stays recoverable.
     pub pool_holds_whole_map: bool,
+    /// The renderer holds its pool while the stream thread sizes a growth:
+    /// nothing places, evicts or grows. The next hand-off carries no ready
+    /// cluster, and every ready cluster counts in the wait's bucket.
+    pub pool_held: bool,
+    /// A growth swapped this drain: the clusters that waited on it, still
+    /// targeted. Charged from the next drain until each is placed, ahead of
+    /// other SH items of their class; none placed in this drain.
+    pub growth_waiters: Vec<u32>,
+    /// Ready clusters that waited on a growth the device limit refused, or
+    /// whose creation failed, and that this drain's hand-off did not carry:
+    /// failed as `refused` is.
+    pub growth_refused: Vec<u32>,
+    /// As `growth_refused`, a growth past the whole map: failed as
+    /// `whole_map_refused` is.
+    pub growth_whole_map_refused: Vec<u32>,
+}
+
+impl ShDrainOutcome {
+    /// Names no cluster in any list. A renderer with no streaming session
+    /// returns only such an outcome. Every field is named, so a new list
+    /// cannot slip past this check.
+    pub fn names_no_cluster(&self) -> bool {
+        let Self {
+            placed,
+            installed,
+            sampleable,
+            dropped,
+            refused,
+            whole_map_refused,
+            pool_refused,
+            deferred,
+            waiting,
+            waiting_blocked,
+            charge_spent,
+            open_placement,
+            evicted,
+            evicting,
+            clearing: _,
+            pool_holds_whole_map: _,
+            pool_held: _,
+            growth_waiters,
+            growth_refused,
+            growth_whole_map_refused,
+        } = self;
+        [
+            placed,
+            installed,
+            sampleable,
+            dropped,
+            refused,
+            whole_map_refused,
+            pool_refused,
+            waiting_blocked,
+            charge_spent,
+            evicted,
+            evicting,
+            growth_waiters,
+            growth_refused,
+            growth_whole_map_refused,
+        ]
+        .iter()
+        .all(|ids| ids.is_empty())
+            && deferred.is_empty()
+            && waiting.is_empty()
+            && open_placement.is_none()
+    }
 }
 
 pub(super) fn validate_sorted_cluster_ids(
@@ -230,4 +392,67 @@ pub(super) fn sorted_lists_intersect(left: &[u32], right: &[u32]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::*;
+
+    #[test]
+    fn an_outcome_naming_any_cluster_is_not_empty() {
+        assert!(ShDrainOutcome::default().names_no_cluster());
+        let flags = ShDrainOutcome {
+            clearing: true,
+            pool_holds_whole_map: true,
+            pool_held: true,
+            ..ShDrainOutcome::default()
+        };
+        assert!(flags.names_no_cluster(), "flags name no cluster");
+        let lists: [fn(&mut ShDrainOutcome) -> &mut Vec<u32>; 14] = [
+            |o| &mut o.placed,
+            |o| &mut o.installed,
+            |o| &mut o.sampleable,
+            |o| &mut o.dropped,
+            |o| &mut o.refused,
+            |o| &mut o.whole_map_refused,
+            |o| &mut o.pool_refused,
+            |o| &mut o.waiting_blocked,
+            |o| &mut o.charge_spent,
+            |o| &mut o.evicted,
+            |o| &mut o.evicting,
+            |o| &mut o.growth_waiters,
+            |o| &mut o.growth_refused,
+            |o| &mut o.growth_whole_map_refused,
+        ];
+        for (index, list) in lists.into_iter().enumerate() {
+            let mut outcome = ShDrainOutcome::default();
+            list(&mut outcome).push(3);
+            assert!(!outcome.names_no_cluster(), "list {index}");
+        }
+        let prepared = || PreparedShCluster {
+            verdict: ShChunkVerdict::default(),
+            generation: 1,
+            content_tag: [0; 32],
+            chunk: DecodedClusterShPayload {
+                cluster_id: 3,
+                bytes: Vec::new(),
+                blocks: Vec::new(),
+            },
+        };
+        let deferred = ShDrainOutcome {
+            deferred: vec![prepared()],
+            ..ShDrainOutcome::default()
+        };
+        assert!(!deferred.names_no_cluster());
+        let waiting = ShDrainOutcome {
+            waiting: vec![prepared()],
+            ..ShDrainOutcome::default()
+        };
+        assert!(!waiting.names_no_cluster());
+        let open = ShDrainOutcome {
+            open_placement: Some(3),
+            ..ShDrainOutcome::default()
+        };
+        assert!(!open.names_no_cluster());
+    }
 }

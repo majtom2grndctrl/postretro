@@ -4,9 +4,12 @@
 //! helpers. The resulting active pool owns dense textures, fixed indirection,
 //! and independently growable compose carriers.
 
+use super::upload::stack_moment_texels;
 use super::*;
 use crate::render::GpuDevice;
 use crate::render::gpu_create::GpuCreate;
+use crate::render::sh_streaming::requests::MomentTexel;
+use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 
 impl StreamingGpuPools {
     #[allow(clippy::too_many_arguments)]
@@ -69,6 +72,9 @@ impl StreamingGpuPools {
         pipelines: &super::super::StreamingShPipelines,
         selection_weights: &wgpu::Buffer,
     ) -> Result<Self, ShResidencyDrainError> {
+        // The first generation's creation, clean (`write_clean_moments`
+        // included): the load line reports it.
+        let started = std::time::Instant::now();
         let extent = shape.extent();
         let dense = DenseTextures::new(
             device,
@@ -106,6 +112,18 @@ impl StreamingGpuPools {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
+
+        // Created clean: what a session clear leaves, so the level's first
+        // generation needs none (`session_clear.rs`).
+        let moments_started = std::time::Instant::now();
+        write_clean_moments(
+            queue,
+            &depth_moments,
+            base.probes.len(),
+            base.grid_dimensions,
+            sh.depth_tiles.references(),
+        )?;
+        let clean_moments_ms = moments_started.elapsed().as_secs_f64() * 1000.0;
 
         let indirection_len = u64::try_from(base.probes.len())
             .ok()
@@ -229,10 +247,11 @@ impl StreamingGpuPools {
             })
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
         log::info!(
-            "[Renderer] streamed SH initial dense pool: bytes={dense_capacity_bytes} tiles_per_layer={} layers={} slots={}",
+            "[Renderer] streamed SH initial dense pool: bytes={dense_capacity_bytes} tiles_per_layer={} layers={} slots={} clean_create_ms={:.2} clean_moments_ms={clean_moments_ms:.2}",
             shape.tiles_per_layer,
             shape.layers,
-            shape.slots
+            shape.slots,
+            started.elapsed().as_secs_f64() * 1000.0,
         );
         Ok(Self {
             sparse_compose,
@@ -271,9 +290,15 @@ impl StreamingGpuPools {
             probe_occlusion_enabled,
             sparse_capacities: sparse_capacities.clone(),
             growth: PoolGrowthCounters::default(),
-            staging: StagingPool::default(),
+            staging: Some(StagingPool::default()),
             upload_scratch: Vec::new(),
             upload_scratch_row: postretro_memory::HostRow::new("sh streaming", "upload scratch"),
+            span_fill: Some(crate::render::uploads::span_fill::SpanFill::new(
+                device,
+                &pipelines.span_fill,
+            )),
+            span_fill_min_spans: super::stream_job::DEFAULT_SPAN_FILL_MIN_SPANS,
+            spread: None,
         })
     }
 }
@@ -289,4 +314,57 @@ fn log_streamed_direct_pool_bytes(extent: wgpu::Extent3d, has_intermediate: bool
         extent.height,
         extent.depth_or_array_layers,
     );
+}
+
+/// The depth-moment texels a session clear leaves, written at creation: zero
+/// moments under the invalid word, G the tile reference for each probe that
+/// has one (`capture_moment_texels`). Every other texel, and every buffer
+/// the pool creates, is wgpu's zero already, which is what a clear leaves
+/// there. Writes only the tiled probes' texels.
+pub(super) fn write_clean_moments(
+    queue: &dyn crate::render::queue_writes::QueueWrites,
+    depth_moments: &wgpu::Texture,
+    dense_probes: usize,
+    grid: [u32; 3],
+    references: &ProbeDepthTileReferences,
+) -> Result<(), ShResidencyDrainError> {
+    if references.entry_count() == 0 {
+        return Ok(());
+    }
+    let total = grid
+        .iter()
+        .try_fold(1u32, |count, &axis| count.checked_mul(axis))
+        .ok_or(ShResidencyDrainError::SlotOverflow)?;
+    let probes = u32::try_from(dense_probes).unwrap_or(u32::MAX).min(total);
+    let mut cursor = references.cursor();
+    let texels: Vec<MomentTexel> = (0..probes)
+        .filter_map(|dense| {
+            let second = cursor.second_channel(dense, 0);
+            (second != 0).then_some((dense, [0, second, 0, 0]))
+        })
+        .collect();
+    for span in stack_moment_texels(&texels, grid)? {
+        let row_bytes =
+            u32::try_from(span.row_bytes()).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: depth_moments,
+                mip_level: 0,
+                origin: span.origin,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &span.bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes),
+                rows_per_image: Some(span.rows),
+            },
+            wgpu::Extent3d {
+                width: row_bytes / 8,
+                height: span.rows,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    Ok(())
 }

@@ -4,6 +4,7 @@
 use crate::render::GpuDevice;
 use crate::render::install_pipelines::new_install_compute_pipeline;
 use crate::render::sh_indirection::WGSL_DECODE_HELPER;
+use crate::render::uploads::span_fill::SpanFillKernel;
 
 /// One compose pass's group layout and pipeline.
 #[derive(Clone)]
@@ -62,14 +63,16 @@ impl ComposeKernel {
     }
 }
 
-/// The streamed indirect compose and the streamed direct promotion and
-/// animated-add passes. Each level's pools keep a clone, so in-play sparse
+/// The streamed indirect compose, the streamed direct promotion and
+/// animated-add passes, and the span fill an eviction zeroes with. Each level's pools keep a clone, so in-play sparse
 /// growth rebinds against these instead of rebuilding a pipeline.
 #[derive(Clone)]
 pub(crate) struct StreamingShPipelines {
     pub(in crate::render::sh_streaming) indirect: ComposeKernel,
     pub(in crate::render::sh_streaming) promotion: ComposeKernel,
     pub(in crate::render::sh_streaming) animated: ComposeKernel,
+    /// An eviction's zeroing: one dispatch over its word spans.
+    pub(in crate::render::sh_streaming) span_fill: SpanFillKernel,
 }
 
 impl StreamingShPipelines {
@@ -136,6 +139,7 @@ impl StreamingShPipelines {
             indirect,
             promotion,
             animated,
+            span_fill: SpanFillKernel::new(device),
         }
     }
 }

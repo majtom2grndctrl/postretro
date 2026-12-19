@@ -89,7 +89,7 @@ pub(super) fn leaks(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let mut tested = 0;
     for record in seeds {
         let seed = match (record["entity"].as_u64(), record["from"].as_u64()) {
-            (Some(entity), _) => entity_seed(&index, entity, record).map_err(&failure)?,
+            (Some(entity), _) => entity_seed(&index, entity, record).map_err(failure)?,
             (None, Some(argument)) => Seed::From(
                 *from
                     .get(argument as usize)

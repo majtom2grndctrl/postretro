@@ -6,6 +6,7 @@
 use postretro_renderer::cpu_stages::RenderStage;
 use postretro_renderer::{
     PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan, PlaybackPoolCounters,
+    ShDrainCounters, ShDrainPhase,
 };
 use postretro_stage_timing::{FrameRecord, StageKind, StageSet};
 use serde::Serialize;
@@ -13,6 +14,7 @@ use serde::ser::SerializeMap;
 
 use crate::cpu_timing::{FrameStage, StreamingStage, derived};
 use crate::session::level_streaming::DrainAdmission;
+use crate::sh_streaming::controller::ShStreamFacts;
 use crate::streaming::request::StreamResource;
 
 /// The derived frame split, every top-level time stage but `ticks`, and the
@@ -88,7 +90,10 @@ impl Serialize for RowCpu {
 
 /// What a frame's drains did: per-resource admission against the shared
 /// budget, whether a drain's staging pool created a buffer (cold), what each
-/// lightmap-family pool's repack and growth did, and the frame's late counts.
+/// lightmap-family pool's repack and growth did, the frame's late counts,
+/// what the SH drain evicted, released, staged and installed, with its CPU
+/// time per phase, and its write stream: what landed, what waits, and the
+/// stream thread's work.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct RowDrain {
     pub(crate) lightmap_admitted_items: usize,
@@ -98,8 +103,10 @@ pub(crate) struct RowDrain {
     /// Either drain's staging pool created a buffer.
     pub(crate) cold: bool,
     pub(crate) cold_lightmap: bool,
-    /// The SH drain's staging pool created a buffer, the mover depth-tile
-    /// flushes made at the SH drain included.
+    /// The SH write stream's staging pool created a buffer during the
+    /// frame's interval, on the stream thread: `sh_stream_staging_created`
+    /// above zero. Mover depth-tile texels stage in the per-frame upload
+    /// pool, which never counts.
     pub(crate) cold_sh: bool,
     /// A lightmap drain grew the lightmap or the mask pool.
     pub(crate) pool_grew: bool,
@@ -152,6 +159,124 @@ pub(crate) struct RowDrain {
     /// SH clusters the frame drew while not Sampleable; `null` when the
     /// level's SH does not stream.
     pub(crate) sh_late_cluster_frames: Option<u32>,
+    /// Clusters the SH drain evicted: departures and capacity victims.
+    pub(crate) sh_evicted_clusters: u64,
+    /// Probe words whose last reference those evictions released.
+    pub(crate) sh_released_words: u64,
+    /// Sparse rows whose last reference they released, each clearing its
+    /// row pair.
+    pub(crate) sh_released_rows: u64,
+    /// Bytes the SH write stream's slices staged, each slice counted in the
+    /// drain that submits it, a batch's last or not. Mover depth-tile texels
+    /// are frame work in the per-frame upload and are not counted.
+    pub(crate) sh_staged_bytes: u64,
+    /// Copy commands those slices recorded, counted likewise.
+    pub(crate) sh_copy_commands: u64,
+    /// Ready clusters the SH drain placed, and their payload bytes: the
+    /// placement work this frame did. An admitted cluster may instead be
+    /// dropped, deferred or refused.
+    pub(crate) sh_placed_clusters: u64,
+    pub(crate) sh_placed_bytes: u64,
+    /// Placed clusters whose writes landed in this frame's drain, placed in
+    /// it or earlier, and their payload bytes.
+    pub(crate) sh_installed_clusters: u64,
+    pub(crate) sh_installed_bytes: u64,
+    /// Slices with GPU work the SH drain submitted, each counted in the
+    /// drain it lands in, a batch's last or not.
+    pub(crate) sh_slices_landed: u64,
+    /// The SH drain ended with a request out: sent by it or an earlier drain,
+    /// its batch building, waiting to build, or built with slices still to
+    /// land.
+    pub(crate) sh_batch_out: bool,
+    /// Batches whose last slice landed this frame, their build time on the
+    /// stream thread, and their staged bytes, each batch whole: all three
+    /// counted when the batch lands, so the reducer's build time per MiB
+    /// divides like by like.
+    pub(crate) sh_stream_batches: u64,
+    pub(crate) sh_stream_build_ns: u64,
+    pub(crate) sh_stream_batch_bytes: u64,
+    /// The stream thread's time building SH batches during the frame's
+    /// interval (its two counter reads), a build still running at the
+    /// second read counted to it. Non-zero: the stream thread built while
+    /// the frame ran.
+    pub(crate) sh_stream_busy_ns: u64,
+    /// Staging buffers the SH stream's pool created during the frame's
+    /// interval, on the stream thread.
+    pub(crate) sh_stream_staging_created: u64,
+    /// The SH drain asked a pool growth: a mandatory cluster found room
+    /// only past the pool's size, with no growth open.
+    pub(crate) sh_growth_asked: bool,
+    /// An SH pool growth swapped its new generation in this frame. A growth
+    /// spreads: its slices copy and the upload thread zeroes on the frames
+    /// before.
+    pub(crate) sh_grew: bool,
+    /// Dense slots and sparse rows the growth's slices copied into its new
+    /// generation, counted in the drain each slice lands.
+    pub(crate) sh_growth_slots_copied: u64,
+    pub(crate) sh_growth_rows_copied: u64,
+    /// Bytes of the new generation the upload thread zeroed, counted on the
+    /// frame whose drain took its report.
+    pub(crate) sh_growth_zeroed_bytes: u64,
+    /// The SH controller's view after the frame's drain (`null` when the
+    /// level's SH does not stream): departures requested and not yet
+    /// evicted, still resident or with their eviction stopped part-way,
+    /// carried to the next drain.
+    pub(crate) sh_carried_clusters: Option<u32>,
+    /// Clusters in the stream wait, the wait miss bucket's causes, and the
+    /// longest of their waits so far in drains, over all and over
+    /// mandatory-class clusters alone. A cluster waits while placed with its
+    /// writes out; while ready and held back by the in-hand cap, held out of
+    /// the hand-off by a growth's sizing, or returned to wait (its placement
+    /// open, its room being made under the eviction limit, behind another's
+    /// open placement, on a growth, or under a replacement clear); or, as a
+    /// target, while its own eviction finishes.
+    pub(crate) sh_waiting_clusters: Option<u32>,
+    pub(crate) sh_longest_wait_drains: Option<u64>,
+    pub(crate) sh_longest_mandatory_wait_drains: Option<u64>,
+    /// The longest wait a mandatory cluster has spent while mandatory,
+    /// counted from the drain it became mandatory: lateness as a player sees
+    /// it, without the drains it waited as optional work.
+    pub(crate) sh_longest_wait_while_mandatory_drains: Option<u64>,
+    /// Placed payload bytes whose writes have not landed: in hand.
+    pub(crate) sh_in_hand_bytes: Option<u64>,
+    /// The largest cluster the drain installed: its payload bytes, and the
+    /// drains from the one that placed it to this one (0: the same drain).
+    /// Both 0 when it installed none.
+    pub(crate) sh_largest_landed_bytes: Option<u64>,
+    pub(crate) sh_largest_landed_drains: Option<u64>,
+    /// The waiting budget the SH drain ran under: its time budget for
+    /// promotion, eviction and placement, whether that was raised above the
+    /// base, and its landing bound in staged bytes. `null` for a drain that
+    /// ran unlimited (Settling, capture) and when the level's SH does not
+    /// stream.
+    pub(crate) sh_budget_ns: Option<u64>,
+    pub(crate) sh_budget_raised: Option<bool>,
+    pub(crate) sh_landing_bound_bytes: Option<u64>,
+    /// The SH drain's CPU time per phase; `null` with CPU timing off, on a
+    /// frame whose `render_sh_drain` did not run, and when the level's SH
+    /// does not stream.
+    pub(crate) sh_phases_ns: Option<RowShPhases>,
+}
+
+/// One SH drain's CPU nanoseconds per phase, keyed by phase label in phase
+/// order. A phase the drain never entered reads zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RowShPhases([u64; ShDrainPhase::COUNT]);
+
+impl RowShPhases {
+    pub(crate) fn value(&self, phase: ShDrainPhase) -> u64 {
+        self.0[phase as usize]
+    }
+}
+
+impl Serialize for RowShPhases {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(ShDrainPhase::COUNT))?;
+        for phase in ShDrainPhase::ALL {
+            map.serialize_entry(phase.label(), &self.value(phase))?;
+        }
+        map.end()
+    }
 }
 
 /// The repack whose plan a frame's lightmap drain applied on one pool: the
@@ -193,6 +318,10 @@ impl RowDrain {
         let mask = after.mask_pool.since(before.mask_pool);
         let lightmap_pool_grew = lightmap.growths > 0;
         let mask_pool_grew = mask.growths > 0;
+        let sh = after.sh_drain.zip(before.sh_drain).map(|(a, b)| a.since(b));
+        let sh_counts = sh.unwrap_or_default();
+        // A gauge: the latest drain's, kept through the difference.
+        let budget = sh.and_then(|counts| counts.budget);
         Self {
             lightmap_admitted_items: admission[StreamResource::LightmapBlock].admitted,
             lightmap_admitted_bytes: admission[StreamResource::LightmapBlock].bytes,
@@ -230,7 +359,58 @@ impl RowDrain {
             },
             lightmap_late_block_frames: late.0,
             sh_late_cluster_frames: late.1,
+            sh_evicted_clusters: sh_counts.evicted_clusters,
+            sh_released_words: sh_counts.released_words,
+            sh_released_rows: sh_counts.released_rows,
+            sh_staged_bytes: sh_counts.staged_bytes,
+            sh_copy_commands: sh_counts.copy_commands,
+            sh_placed_clusters: sh_counts.placed_clusters,
+            sh_placed_bytes: sh_counts.placed_bytes,
+            sh_installed_clusters: sh_counts.installed_clusters,
+            sh_installed_bytes: sh_counts.installed_bytes,
+            sh_slices_landed: sh_counts.slices_landed,
+            sh_batch_out: sh_counts.drains_with_batch_out > 0,
+            sh_stream_batches: sh_counts.stream_batches,
+            sh_stream_build_ns: sh_counts.stream_build_ns,
+            sh_stream_batch_bytes: sh_counts.stream_batch_bytes,
+            sh_stream_busy_ns: sh_counts.stream_busy_ns,
+            sh_stream_staging_created: after
+                .sh_staging_created
+                .saturating_sub(before.sh_staging_created),
+            sh_growth_asked: sh_counts.growths_asked > 0,
+            sh_grew: sh_counts.growths_swapped > 0,
+            sh_growth_slots_copied: sh_counts.growth_slots_copied,
+            sh_growth_rows_copied: sh_counts.growth_rows_copied,
+            sh_growth_zeroed_bytes: sh_counts.growth_zeroed_bytes,
+            sh_carried_clusters: None,
+            sh_waiting_clusters: None,
+            sh_longest_wait_drains: None,
+            sh_longest_mandatory_wait_drains: None,
+            sh_longest_wait_while_mandatory_drains: None,
+            sh_in_hand_bytes: None,
+            sh_largest_landed_bytes: None,
+            sh_largest_landed_drains: None,
+            sh_budget_ns: budget.map(|budget| budget.time_ns),
+            sh_budget_raised: budget.map(|budget| budget.raised),
+            sh_landing_bound_bytes: budget.map(|budget| budget.landing_bytes),
+            sh_phases_ns: sh.map(|counts: ShDrainCounters| RowShPhases(counts.phase_ns)),
         }
+    }
+
+    /// The SH controller's stream facts after the frame's drain; `None`
+    /// when the level's SH does not stream.
+    pub(crate) fn with_sh_stream(mut self, facts: Option<ShStreamFacts>) -> Self {
+        self.sh_carried_clusters = facts.map(|facts| facts.carried_departures);
+        self.sh_waiting_clusters = facts.map(|facts| facts.waiting_clusters);
+        self.sh_longest_wait_drains = facts.map(|facts| facts.longest_wait_drains);
+        self.sh_longest_mandatory_wait_drains =
+            facts.map(|facts| facts.longest_mandatory_wait_drains);
+        self.sh_longest_wait_while_mandatory_drains =
+            facts.map(|facts| facts.longest_wait_while_mandatory_drains);
+        self.sh_in_hand_bytes = facts.map(|facts| facts.in_hand_bytes);
+        self.sh_largest_landed_bytes = facts.map(|facts| facts.largest_landed_bytes);
+        self.sh_largest_landed_drains = facts.map(|facts| facts.largest_landed_drains);
+        self
     }
 }
 
@@ -247,7 +427,14 @@ pub(crate) struct RowFill {
 }
 
 impl RowFill {
-    pub(crate) fn new(record: Option<&FrameRecord>, drain: RowDrain) -> Self {
+    pub(crate) fn new(record: Option<&FrameRecord>, mut drain: RowDrain) -> Self {
+        // Phase times exist only where the drain stage was timed.
+        let sh_drain_timed = record
+            .and_then(|record| record.value(RenderStage::ShDrain.label()))
+            .is_some();
+        if !sh_drain_timed {
+            drain.sh_phases_ns = None;
+        }
         Self {
             cpu_ns: record.map(RowCpu::from_record),
             ticks: record.and_then(|record| record.value(FrameStage::Ticks.label())),
@@ -270,8 +457,9 @@ pub(crate) struct RowGpu {
     /// The lightmap drain's span: its first command to its last, idle gaps
     /// between its submissions included.
     pub(crate) lightmap_drain_us: Option<f64>,
-    /// The SH upload copies' span, likewise, the mover depth-tile flushes
-    /// made at the SH drain included.
+    /// The SH write stream's landed slices' span, likewise, a pool growth's
+    /// copies included. Mover depth-tile texels ride the per-frame upload
+    /// copies, recorded ahead of the span's mark, so they fall outside it.
     pub(crate) sh_upload_us: Option<f64>,
     /// Spans that decoded malformed.
     #[serde(skip)]

@@ -37,30 +37,28 @@ impl StreamingAnimatedPass {
         self.bind_group = replacement;
     }
 
-    pub(in crate::render::sh_streaming::direct_compose) fn upload_sparse_rows(
+    pub(in crate::render::sh_streaming::direct_compose) fn sparse_targets(
         &self,
-        uploads: &mut StagedUploads,
-        rows: &[DirectSparseRowUpload<'_>],
-    ) -> Result<(), ShResidencyDrainError> {
-        self.sparse.upload_rows(uploads, rows)
+    ) -> super::DirectSparseTargets {
+        self.sparse.stream_targets()
     }
 
     pub(in crate::render::sh_streaming::direct_compose) fn validate_sparse_rows(
         &self,
-        rows: &[DirectSparseRowUpload<'_>],
+        rows: &[super::super::DirectRowPlacement],
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         self.sparse.validate_rows(rows, capacity)
     }
 
-    pub(in crate::render::sh_streaming::direct_compose) fn clear_row_pair(
+    pub(in crate::render::sh_streaming::direct_compose) fn row_pair_target(
         &self,
-        uploads: &mut StagedUploads,
         row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.sparse.clear_row_pair(uploads, row)
+    ) -> Result<&crate::render::GpuBuffer, ShResidencyDrainError> {
+        self.sparse.row_pair_target(row)
     }
 
+    #[cfg(test)]
     pub(in crate::render::sh_streaming::direct_compose) fn clear_all_row_pairs(
         &self,
         queue: &crate::render::uploads::UploadQueue,
@@ -92,7 +90,7 @@ impl StreamingAnimatedPass {
             encoder,
             "Streamed Animated Direct SH",
             &self.pipeline,
-            &self.bind_group,
+            (&self.bind_group, self.spread_bind_group.as_ref()),
             Some(uniform_bind_group),
             self.grid,
             &self.grid_buffer,

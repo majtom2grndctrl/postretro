@@ -86,6 +86,7 @@ impl PassStaleness {
 
     /// Forget all staleness and pending work while keeping observed
     /// membership, so every resident row starts current.
+    #[cfg(test)]
     pub(super) fn reset_generation(&mut self) {
         self.generation = 0;
         self.resident_epoch = 0;
@@ -104,6 +105,7 @@ impl PassStaleness {
     }
 
     /// Drop all observed membership (the residency mirrors were cleared).
+    #[cfg(test)]
     pub(super) fn clear_membership(&mut self) {
         self.flags.fill(0);
         self.pending_rows.clear();

@@ -52,7 +52,7 @@ fn settle(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue, cluste
     let outcome = f
         .drain_batch(device, queue, ShDrainBatch::default(), clusters)
         .unwrap();
-    assert_eq!(outcome.accepted, clusters);
+    assert_eq!(outcome.placed, clusters);
 }
 
 fn pools(f: &UploadOrderSh, mandatory: Option<&[u32]>, read: HighWaterRead) -> Vec<Pool> {
@@ -218,7 +218,7 @@ fn sh_pool_rows_sum_to_active_capacity() {
             &[2, 3],
         )
         .unwrap();
-    assert_eq!(outcome.accepted, [2, 3]);
+    assert_eq!(outcome.placed, [2, 3]);
     assert!(f.growth_events() >= 1);
     let grown = pools(&f, None, HighWaterRead::Peek);
     sh_capacity(&f, &grown);
@@ -327,7 +327,7 @@ fn window_peak_holds_retired_growth() {
             &[2, 3],
         )
         .unwrap();
-    assert_eq!(outcome.accepted, [2, 3]);
+    assert_eq!(outcome.placed, [2, 3]);
     let held = hold_dense_retirement(&mut f);
     let grown = pools(&f, None, HighWaterRead::Peek);
     let dense = pool(&grown, PoolId::ShDense);

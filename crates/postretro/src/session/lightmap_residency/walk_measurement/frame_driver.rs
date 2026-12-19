@@ -257,8 +257,10 @@ impl FrameDriver {
             out.drains += 1;
         }
         if let Some(sh) = &mut self.sh {
-            // The renderer submits compose once per frame, after its drains.
-            sh.mark_compose_submitted();
+            // The renderer composes once per frame, after its drains; the
+            // stand-in lands every promotion then, so a cluster accepted in
+            // frame N samples from frame N+1.
+            sh.promote_composed_for_test();
         }
         let session = self.level.lightmap_mut().expect("installed");
         let part = Instant::now();

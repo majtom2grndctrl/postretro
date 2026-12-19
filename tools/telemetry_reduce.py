@@ -55,9 +55,12 @@ PLAYBACK_ROW_COUNTS = ("rows", "route_rows", "measured_rows", "excluded_rows")
 PLAYBACK_MAXES = ("frame_time_p99_ms", "lightmap_drain_cpu_max_ms", "sh_drain_cpu_max_ms")
 PLAYBACK_SUMS = ("frames_over_33ms", "lightmap_late_block_frames", "sh_late_cluster_frames")
 
+# Episodes. A bucket's window delta can be negative: an episode an earlier
+# window counted elsewhere moves into the wait's bucket (`miss_stream`), so
+# the windows' sum is the session's total.
 SH_MISS_BUCKETS = (
     "misses", "miss_reach", "miss_pressure", "miss_in_flight", "miss_budget",
-    "miss_compose", "miss_failed", "miss_device_limit", "miss_map_cap",
+    "miss_stream", "miss_compose", "miss_failed", "miss_device_limit", "miss_map_cap",
 )
 # Block-frames. The `miss_*` causes split `missed_not_resident`; SH's miss
 # buckets count episodes, so the two never sum together.

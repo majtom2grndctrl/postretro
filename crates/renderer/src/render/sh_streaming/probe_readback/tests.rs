@@ -681,7 +681,7 @@ fn probe_overlay_composes_rounded_probe_positions_when_world_bounds_collapse() {
         .expect("commit initial repair");
     state
         .promote_completed(
-            &mut super::super::StagedUploads::default(),
+            &mut super::super::requests::WordRequest::default(),
             &postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences::default(),
         )
         .expect("promote probes");

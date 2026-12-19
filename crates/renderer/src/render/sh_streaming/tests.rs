@@ -195,6 +195,7 @@ fn gated_direct_records_plan_the_direct_passes_without_ids_41_and_45() {
 
 fn prepared(cluster_id: u32, generation: u64, content_tag: [u8; 32]) -> PreparedShCluster {
     PreparedShCluster {
+        verdict: Default::default(),
         generation,
         content_tag,
         chunk: DecodedClusterShPayload {
@@ -302,7 +303,7 @@ fn sparse_halo_ranges_price_every_family_from_each_clusters_own_rows() {
 
     // A halo-only cluster installs alone, so it names the row in every family
     // and growth can price it with nothing else resident.
-    for storage in &state.cluster_storage {
+    for storage in state.cluster_storage.iter() {
         for section_id in [INDIRECT_DELTA_ID, DIRECT_DELTA_ID, ANIMATED_DIRECT_DELTA_ID] {
             assert!(
                 storage
@@ -441,12 +442,14 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         dense_node: Vec::new(),
         dense_node_local_slot: Vec::new(),
         node_layouts: NodeMap::default(),
+        node_index: Default::default(),
         dense_spans: DenseSpans::default(),
-        cluster_storage: Vec::new(),
-        node_slots: BTreeMap::new(),
-        storage_refs: StorageRefs::with_probe_count(0),
-        dense_slots: FirstFitRanges::default(),
-        sparse_pools: BTreeMap::new(),
+        cluster_storage: Default::default(),
+        node_slots: Default::default(),
+        walk_bases: Default::default(),
+        storage_refs: Held::new(StorageRefs::with_counts(0, 0)),
+        dense_slots: Default::default(),
+        sparse_pools: Default::default(),
         pool_high_water: ShPoolHighWater::default(),
         compose_words: Vec::new(),
         sampled_words: Vec::new(),
@@ -454,18 +457,22 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         sampleable: BTreeSet::new(),
         pending_promotion: BTreeSet::new(),
         pending_depth_tile_texels: BTreeSet::new(),
+        word_changes: DrainWordChanges::default(),
+        stream: super::landing::ShStream::default(),
+        session_clear: Default::default(),
+        install_serial: 0,
         dirty_rows: BTreeSet::new(),
         indirect_dirty_rows: BTreeSet::new(),
         indirect_resident_rows: RowBitSet::with_row_capacity(ROW_SPACE),
-        indirect_base_row_refs: BTreeMap::from([(2, 1)]),
-        indirect_delta_row_refs: BTreeMap::from([(2, 1)]),
+        indirect_base_row_refs: RowRefCounts::from_pairs([(2, 1)]),
+        indirect_delta_row_refs: RowRefCounts::from_pairs([(2, 1)]),
         direct_promotion_dirty_rows: BTreeSet::new(),
         direct_animated_dirty_rows: BTreeSet::new(),
         direct_promotion_resident_rows: RowBitSet::with_row_capacity(ROW_SPACE),
         direct_animated_resident_rows: RowBitSet::with_row_capacity(ROW_SPACE),
-        direct_base_row_refs: BTreeMap::new(),
-        direct_promotion_row_refs: BTreeMap::new(),
-        direct_animated_row_refs: BTreeMap::new(),
+        direct_base_row_refs: RowRefCounts::default(),
+        direct_promotion_row_refs: RowRefCounts::default(),
+        direct_animated_row_refs: RowRefCounts::default(),
         direct_required: false,
         direct_compose_required: false,
         animated_direct_compose_required: false,
@@ -499,11 +506,36 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         indirect_compose_epoch: 0,
         direct_compose_epoch: 0,
         install_cpu: InstallCpuCounters::default(),
+        meter: ShDrainMeter::default(),
+        eviction_split: Default::default(),
+        eviction_scratch: Default::default(),
+        limits: Default::default(),
+        limits_off: false,
+        waiting_budget: Default::default(),
+        lightmap_spend: std::time::Duration::ZERO,
+        budget: Default::default(),
+        #[cfg(test)]
+        last_drain_work: Default::default(),
+        open_eviction: None,
+        open_placement: None,
+        open_undos: Default::default(),
+        promotion_cursor: None,
+        place_undo: Vec::new(),
+        #[cfg(test)]
+        place_items: 0,
+        #[cfg(test)]
+        placement_churn: Default::default(),
+        #[cfg(test)]
+        placement_reference: false,
+        #[cfg(test)]
+        placed_log: Vec::new(),
         pool_bound: Default::default(),
         whole_dense_slots: 0,
         whole_map_refusal_warned: false,
         sparse_compose: Default::default(),
         gpu: None,
+        growth: Default::default(),
+        first_generation_dense_slots: None,
     };
     state.indirect_resident_rows = state.rebuilt_resident_rows()[0].iter().copied().collect();
     assert_eq!(state.indirect_resident_rows, BTreeSet::from([2]));
@@ -702,11 +734,13 @@ fn all_family_writes_wait_for_both_next_compose_epochs_before_sampleability() {
     assert_eq!((required_indirect_epoch, required_direct_epoch), (42, 72));
 
     let installed = InstalledCluster {
-        patches: Vec::new(),
+        probes: Default::default(),
         referenced_nodes: Vec::new(),
         sparse_rows: Vec::new(),
         required_indirect_epoch,
         required_direct_epoch,
+        serial: 1,
+        landed: true,
     };
 
     // The installation drain starts at 41/71. A later drain can sample only
@@ -726,28 +760,4 @@ fn promotion_sweep_defers_clusters_installed_after_its_drain_snapshot() {
 
     assert_eq!(this_drain, vec![3]);
     assert_eq!(rows::promotion_sweep_candidates(&pending), vec![3, 4]);
-}
-
-#[test]
-fn dense_eviction_clears_compose_and_sampled_words_before_slot_reuse() {
-    let mut slots = FirstFitRanges::default();
-    let released = slots.allocate(1).unwrap();
-    let stale_word = PROBE_INDIRECTION_VALID_BIT | (released.start << PROBE_INDIRECTION_SLOT_SHIFT);
-    let mut compose_words = vec![0, stale_word];
-    let mut sampled_words = compose_words.clone();
-    assert_eq!(
-        compose_words[1] >> PROBE_INDIRECTION_SLOT_SHIFT,
-        released.start
-    );
-
-    // This is the same ordering used by `ShResidencyState::evict`: clear both
-    // reachable words first, then return the slot for a later ready cluster.
-    rows::invalidate_dense_words(&mut compose_words, &mut sampled_words, 1).unwrap();
-    assert_eq!(compose_words[1], 0);
-    assert_eq!(sampled_words[1], 0);
-    slots.release(released).unwrap();
-
-    assert_eq!(slots.allocate(1).unwrap(), released);
-    assert_eq!(compose_words[1], 0);
-    assert_eq!(sampled_words[1], 0);
 }

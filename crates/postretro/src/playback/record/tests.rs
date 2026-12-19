@@ -24,6 +24,8 @@ use crate::streaming::shared_drain::ResourceAdmission;
 mod gpu_rows;
 #[path = "row_drain_tests.rs"]
 mod row_drain;
+#[path = "row_sh_drain_tests.rs"]
+mod row_sh_drain;
 #[path = "write_tests.rs"]
 mod write;
 
@@ -327,7 +329,10 @@ fn playback_record_fills_its_rows_without_allocating() {
         admission(2, 8_192),
         Default::default(),
     ]);
-    let counters = PlaybackDrainCounters::default();
+    let counters = PlaybackDrainCounters {
+        sh_drain: Some(Default::default()),
+        ..PlaybackDrainCounters::default()
+    };
 
     let control = AllocSnapshot::arm();
     std::hint::black_box(Box::new(7_u64));

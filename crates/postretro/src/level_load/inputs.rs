@@ -52,6 +52,10 @@ pub(crate) struct LevelPrepInputs {
     /// own sizing: --lightmap-first-generation, in a dev-tools build.
     /// None keeps the level's.
     pub(crate) lightmap_first_generation: PerPool<Option<u32>>,
+    /// Each streamed level's first SH dense generation, in slots, in place
+    /// of the level's own sizing: --sh-first-generation, in a dev-tools
+    /// build. None keeps the level's.
+    pub(crate) sh_first_generation: Option<u32>,
     /// Test-only failure injection and parse holds.
     #[cfg(test)]
     pub(crate) hooks: super::test_support::PrepTestHooks,
@@ -112,6 +116,10 @@ impl App {
             lightmap_first_generation: self.playback.lightmap_first_generation(),
             #[cfg(not(feature = "dev-tools"))]
             lightmap_first_generation: PerPool::default(),
+            #[cfg(feature = "dev-tools")]
+            sh_first_generation: self.playback.sh_first_generation(),
+            #[cfg(not(feature = "dev-tools"))]
+            sh_first_generation: None,
             #[cfg(test)]
             hooks: Default::default(),
         })

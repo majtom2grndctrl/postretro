@@ -9,40 +9,45 @@ use super::*;
 /// question, answered by `RowRefTable` over what is stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct StorageRefs {
-    nodes: BTreeMap<StoredNode, u32>,
+    /// Indexed by node ordinal (`node_index.rs`).
+    nodes: Vec<u32>,
     /// Indexed by dense probe, so a chunk's patch walk never searches.
     words: Vec<u32>,
     sparse_rows: BTreeMap<(u32, u32), u32>,
 }
 
 impl StorageRefs {
-    pub(super) fn with_probe_count(probes: usize) -> Self {
+    pub(super) fn with_counts(probes: usize, nodes: usize) -> Self {
         Self {
-            nodes: BTreeMap::new(),
+            nodes: vec![0; nodes],
             words: vec![0; probes],
             sparse_rows: BTreeMap::new(),
         }
     }
 
-    pub(super) fn clear(&mut self) {
-        self.nodes.clear();
-        self.words.fill(0);
-        self.sparse_rows.clear();
-    }
-
-    pub(super) fn add_node(&mut self, node: StoredNode) -> Result<(), ShResidencyDrainError> {
-        add_ref(self.nodes.entry(node).or_insert(0)).map(|_| ())
+    /// Returns whether this is the node's first reference.
+    pub(super) fn add_node(&mut self, node: u32) -> Result<bool, ShResidencyDrainError> {
+        let count = self
+            .nodes
+            .get_mut(node as usize)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        add_ref(count)
     }
 
     /// Returns whether that was the last reference.
-    pub(super) fn release_node(
-        &mut self,
-        node: &StoredNode,
-    ) -> Result<bool, ShResidencyDrainError> {
-        release_keyed_ref(&mut self.nodes, node)
+    pub(super) fn release_node(&mut self, node: u32) -> Result<bool, ShResidencyDrainError> {
+        let count = self
+            .nodes
+            .get_mut(node as usize)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        *count = count
+            .checked_sub(1)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        Ok(*count == 0)
     }
 
     /// Returns whether this is the word's first reference.
+    #[cfg(test)]
     pub(super) fn add_word(&mut self, dense: u32) -> Result<bool, ShResidencyDrainError> {
         let count = self
             .words
@@ -52,6 +57,7 @@ impl StorageRefs {
     }
 
     /// Returns whether that was the last reference.
+    #[cfg(test)]
     pub(super) fn release_word(&mut self, dense: u32) -> Result<bool, ShResidencyDrainError> {
         let count = self
             .words
@@ -61,6 +67,81 @@ impl StorageRefs {
             .checked_sub(1)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
         Ok(*count == 0)
+    }
+
+    /// Release one reference on each of the `len` words from `start`, and
+    /// append to `released` the half-open runs of those whose last reference
+    /// left, ascending. A word another cluster still holds splits a run.
+    pub(super) fn release_word_run(
+        &mut self,
+        start: u32,
+        len: u32,
+        released: &mut Vec<(u32, u32)>,
+    ) -> Result<(), ShResidencyDrainError> {
+        let end = start
+            .checked_add(len)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let counts = self
+            .words
+            .get_mut(start as usize..end as usize)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let mut open: Option<u32> = None;
+        for (dense, count) in (start..).zip(counts) {
+            *count = count
+                .checked_sub(1)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            match (*count == 0, open) {
+                (true, None) => open = Some(dense),
+                (false, Some(from)) => {
+                    released.push((from, dense));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(from) = open {
+            released.push((from, end));
+        }
+        Ok(())
+    }
+
+    /// Add one reference to each of the `len` words from `start`, and
+    /// append to `first` the half-open runs of those this reference is the
+    /// first on, ascending: a word another cluster already holds splits a
+    /// run. Placement's counterpart of [`Self::release_word_run`], which
+    /// also undoes it.
+    pub(super) fn add_word_run(
+        &mut self,
+        start: u32,
+        len: u32,
+        first: &mut Vec<(u32, u32)>,
+    ) -> Result<(), ShResidencyDrainError> {
+        let end = start
+            .checked_add(len)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let counts = self
+            .words
+            .get_mut(start as usize..end as usize)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        let mut open: Option<u32> = None;
+        for (dense, count) in (start..).zip(counts) {
+            let was_free = *count == 0;
+            *count = count
+                .checked_add(1)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+            match (was_free, open) {
+                (true, None) => open = Some(dense),
+                (false, Some(from)) => {
+                    first.push((from, dense));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(from) = open {
+            first.push((from, end));
+        }
+        Ok(())
     }
 
     /// Returns whether this is the row's first reference.
@@ -84,8 +165,8 @@ impl StorageRefs {
     }
 
     #[cfg(test)]
-    pub(super) fn node_refs(&self, node: &StoredNode) -> u32 {
-        self.nodes.get(node).copied().unwrap_or(0)
+    pub(super) fn node_refs(&self, node: u32) -> u32 {
+        self.nodes.get(node as usize).copied().unwrap_or(0)
     }
 
     #[cfg(test)]
@@ -100,7 +181,9 @@ impl StorageRefs {
 
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
-        self.nodes.is_empty() && self.sparse_rows.is_empty() && self.words.iter().all(|&n| n == 0)
+        self.nodes.iter().all(|&n| n == 0)
+            && self.sparse_rows.is_empty()
+            && self.words.iter().all(|&n| n == 0)
     }
 }
 
@@ -112,17 +195,18 @@ fn add_ref(count: &mut u32) -> Result<bool, ShResidencyDrainError> {
     Ok(first)
 }
 
-fn release_keyed_ref<K: Ord>(
+/// One search: the entry found is the one removed.
+fn release_keyed_ref<K: Ord + Clone>(
     refs: &mut BTreeMap<K, u32>,
     key: &K,
 ) -> Result<bool, ShResidencyDrainError> {
-    let count = refs
-        .get_mut(key)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    *count -= 1;
-    let last = *count == 0;
+    let std::collections::btree_map::Entry::Occupied(mut entry) = refs.entry(key.clone()) else {
+        return Err(ShResidencyDrainError::SlotOverflow);
+    };
+    *entry.get_mut() -= 1;
+    let last = *entry.get() == 0;
     if last {
-        refs.remove(key);
+        entry.remove();
     }
     Ok(last)
 }
@@ -131,17 +215,13 @@ fn release_keyed_ref<K: Ord>(
 mod tests {
     use super::*;
 
-    const NODE: StoredNode = StoredNode {
-        brick_origin: [1, 2, 3],
-        scale: 0,
-        level: 0,
-    };
+    const NODE: u32 = 0;
 
     #[test]
     fn a_reference_count_cannot_underflow() {
-        let mut refs = StorageRefs::with_probe_count(1);
+        let mut refs = StorageRefs::with_counts(1, 1);
         assert_eq!(
-            refs.release_node(&NODE),
+            refs.release_node(NODE),
             Err(ShResidencyDrainError::SlotOverflow)
         );
         assert_eq!(
@@ -154,9 +234,69 @@ mod tests {
         );
     }
 
+    // A run releases each word once; a word still held splits the released
+    // runs, and an underflow anywhere in the run is refused.
+    #[test]
+    fn a_word_run_releases_the_runs_whose_last_reference_left() {
+        let mut refs = StorageRefs::with_counts(8, 0);
+        for dense in 1..7 {
+            refs.add_word(dense).unwrap();
+        }
+        refs.add_word(3).unwrap();
+        let mut released = Vec::new();
+        refs.release_word_run(1, 6, &mut released).unwrap();
+        assert_eq!(released, [(1, 3), (4, 7)]);
+        assert_eq!(refs.word_refs(3), 1);
+        released.clear();
+        refs.release_word_run(3, 1, &mut released).unwrap();
+        assert_eq!(released, [(3, 4)]);
+        assert!(refs.is_empty());
+        assert_eq!(
+            refs.release_word_run(2, 1, &mut released),
+            Err(ShResidencyDrainError::SlotOverflow)
+        );
+        assert_eq!(
+            refs.release_word_run(7, 2, &mut released),
+            Err(ShResidencyDrainError::SlotOverflow)
+        );
+    }
+
+    // A run's first references come out as the runs no one held, the
+    // counts rise by one each, and releasing the run takes back exactly
+    // that.
+    #[test]
+    fn a_word_run_reports_the_runs_it_writes_first() {
+        let mut refs = StorageRefs::with_counts(8, 0);
+        refs.add_word(3).unwrap();
+        refs.add_word(5).unwrap();
+        let mut first = Vec::new();
+        refs.add_word_run(2, 5, &mut first).unwrap();
+        assert_eq!(first, [(2, 3), (4, 5), (6, 7)]);
+        assert_eq!(
+            (2..7)
+                .map(|dense| refs.word_refs(dense))
+                .collect::<Vec<_>>(),
+            [1, 2, 1, 2, 1]
+        );
+        // The undo's release: what it wrote first is what comes back free.
+        let mut released = Vec::new();
+        refs.release_word_run(2, 5, &mut released).unwrap();
+        assert_eq!(released, first);
+        assert_eq!(
+            (0..8)
+                .map(|dense| refs.word_refs(dense))
+                .collect::<Vec<_>>(),
+            [0, 0, 0, 1, 0, 1, 0, 0]
+        );
+        assert_eq!(
+            refs.add_word_run(7, 2, &mut first),
+            Err(ShResidencyDrainError::SlotOverflow)
+        );
+    }
+
     #[test]
     fn first_and_last_are_reported_once_per_lifetime() {
-        let mut refs = StorageRefs::with_probe_count(1);
+        let mut refs = StorageRefs::with_counts(1, 1);
         assert_eq!(refs.add_word(0), Ok(true));
         assert_eq!(refs.add_word(0), Ok(false));
         assert_eq!(refs.release_word(0), Ok(false));
@@ -169,8 +309,8 @@ mod tests {
 
         refs.add_node(NODE).unwrap();
         refs.add_node(NODE).unwrap();
-        assert_eq!(refs.release_node(&NODE), Ok(false));
-        assert_eq!(refs.release_node(&NODE), Ok(true));
+        assert_eq!(refs.release_node(NODE), Ok(false));
+        assert_eq!(refs.release_node(NODE), Ok(true));
         assert!(refs.is_empty());
     }
 }

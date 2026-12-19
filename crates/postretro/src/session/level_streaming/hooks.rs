@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use postretro_level_loader::{
-    LevelWorld, ShDrainBatch, ShStreamManifest, requested_streaming_mode,
+    LevelWorld, ShChunkChecker, ShDrainBatch, ShStreamManifest, requested_streaming_mode,
 };
 use postretro_memory::HighWaterRead;
 use postretro_renderer::{LevelSetId, Renderer, ShResidencySnapshot};
@@ -105,6 +105,7 @@ impl crate::session::Session {
         let prepared = prepare_level_streaming(
             level,
             renderer.sh_residency_snapshot(),
+            renderer.sh_chunk_checker(),
             data,
             renderer.active_level_set(),
         )?;
@@ -247,7 +248,8 @@ pub(crate) struct PreparedLevelStreaming {
 
 /// Build `level`'s streaming sessions from its decoded streaming data (`data`,
 /// from this `level`, every level-data check passed) and `snapshot`, the SH
-/// residency snapshot of the renderer set built for it, published or not.
+/// residency snapshot of the renderer set built for it, published or not,
+/// with `checker`, that set's content checks for the level's SH chunks.
 /// `set` is that renderer set's key: a probe session's drains fill that
 /// load's pools and no other.
 ///
@@ -261,6 +263,7 @@ pub(crate) struct PreparedLevelStreaming {
 pub(crate) fn prepare_level_streaming(
     level: &LevelWorld,
     snapshot: Option<ShResidencySnapshot>,
+    checker: Option<Arc<dyn ShChunkChecker>>,
     data: StreamingLevelData,
     set: Option<LevelSetId>,
 ) -> Result<PreparedLevelStreaming> {
@@ -281,6 +284,7 @@ pub(crate) fn prepare_level_streaming(
             Some(ShStreamingSession::from_snapshot_with_topology(
                 sh.manifest,
                 snapshot,
+                checker,
                 sh.mode,
                 sh.topology,
             )?)

@@ -7,7 +7,7 @@ use postretro_visibility::VisibleCells;
 
 use super::super::sh_async_workers::ShWorkerResult;
 use super::ShStreamingSession;
-use crate::sh_streaming::controller::SyncReadResult;
+use crate::sh_streaming::controller::{SyncReadResult, WorkerTargets};
 use crate::streaming::cell_demand::DemandFrame;
 use crate::streaming::shared_drain::SharedDrain;
 
@@ -40,15 +40,15 @@ impl ShStreamingSession {
         self.finish_drain(pending, &drain)
     }
 
-    /// First half of this frame's drain in the loaded mode: last frame's
-    /// submitted composes promoted, target update, reads (sync-proof) or
-    /// completion admission (async), then SH's ready clusters offered to
-    /// `drain`.
+    /// First half of this frame's drain in the loaded mode: target update,
+    /// reads (sync-proof) or completion admission (async), then SH's ready
+    /// clusters offered to `drain`.
     ///
-    /// Promotion runs before the target update, so a cluster composed last
-    /// frame is Sampleable when this frame's visible misses are counted: the
-    /// frame draws it lit. A settling frame demands in full on every path
-    /// and counts no visible miss.
+    /// A cluster is Sampleable from the drain whose outcome names its
+    /// promotion landed, so a frame's visible misses, counted at its target
+    /// update before its drain, still count it in compose on the frame that
+    /// drain draws. A settling frame demands in full on every path and
+    /// counts no visible miss.
     pub(in crate::session) fn begin_drain(
         &mut self,
         visible_cells: &VisibleCells,
@@ -60,7 +60,6 @@ impl ShStreamingSession {
         self.set_full_demand(settling);
         match self.mode {
             ShStreamingMode::SyncProof => {
-                self.promote_composed_clusters();
                 self.update_targets(visible_cells, reach, monotonic_seconds)?;
                 while matches!(self.read_one_sync()?, SyncReadResult::Prepared(_)) {}
                 Ok(PendingShDrain {
@@ -82,7 +81,6 @@ impl ShStreamingSession {
         monotonic_seconds: f64,
         drain: &mut SharedDrain,
     ) -> Result<PendingShDrain> {
-        self.promote_composed_clusters();
         self.update_targets(visible_cells, reach, monotonic_seconds)?;
         let Some(workers) = self.workers.as_ref() else {
             // A prior generation may still be finishing an uncancellable OS
@@ -94,8 +92,18 @@ impl ShStreamingSession {
             });
         };
         // Publish before admitting or submitting, so the issuer never reads a
-        // cluster this frame's target update dropped.
-        workers.publish_targets(self.controller.target_classes());
+        // cluster this frame's target update dropped. Only what changed since
+        // the last publish, unless the workers' table is new.
+        match self.controller.take_worker_target_changes() {
+            WorkerTargets::Whole => workers.publish_targets(self.controller.target_classes()),
+            WorkerTargets::Changes(changes) => workers.apply_target_changes(changes),
+        }
+        #[cfg(test)]
+        assert_eq!(
+            workers.published_targets(),
+            self.controller.target_classes().collect::<Vec<_>>(),
+            "the workers' table holds exactly this frame's targets"
+        );
         while let Some(completion) = workers.try_completion().map_err(anyhow::Error::msg)? {
             if !self
                 .controller
@@ -120,14 +128,16 @@ impl ShStreamingSession {
                     }
                     continue;
                 }
-                ShWorkerResult::Prepared(chunk) => chunk,
+                ShWorkerResult::Prepared(chunk, verdict) => (chunk, verdict),
             };
             // Admission drops stale or departed work and releases its permit;
             // foreign generations never reach it.
+            let (chunk, verdict) = chunk;
             self.controller.admit_prepared(PreparedShCluster {
                 generation: completion.request.generation,
                 content_tag: completion.request.content_tag,
                 chunk,
+                verdict,
             })?;
         }
         // Requests are taken only after the drain, in `finish_drain`.

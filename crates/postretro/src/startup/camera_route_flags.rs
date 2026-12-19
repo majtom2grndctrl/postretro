@@ -14,6 +14,9 @@ pub(crate) const PRESENT_MODE_FLAG: &str = "--present-mode";
 /// `<lightmap>,<mask>` layers: each streamed lightmap pool's first generation
 /// for the session's levels, seeded small so a playback walk grows a pool.
 pub(crate) const LIGHTMAP_FIRST_GENERATION_FLAG: &str = "--lightmap-first-generation";
+/// `<slots>`: each streamed level's first SH dense generation, seeded small
+/// so a playback walk grows it.
+pub(crate) const SH_FIRST_GENERATION_FLAG: &str = "--sh-first-generation";
 
 /// The feature playback and recording build behind. It must match the
 /// feature gating `mod playback;` in `main.rs` and the feature the SDK's
@@ -35,6 +38,7 @@ pub(crate) fn warn_camera_route_flags_without_feature(args: &[String], feature_e
         RECORD_CAMERA_ROUTE_FLAG,
         PRESENT_MODE_FLAG,
         LIGHTMAP_FIRST_GENERATION_FLAG,
+        SH_FIRST_GENERATION_FLAG,
     ] {
         if names_flag(args, flag) {
             log::warn!(

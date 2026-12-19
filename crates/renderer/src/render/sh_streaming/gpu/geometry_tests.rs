@@ -163,10 +163,13 @@ const WARREN_HALLWAY: &[u32] = &[
 ];
 
 /// First-fit's address high-water over seeded churn. With `residents_stay` a
-/// departure keeps its range, as a pool holding the whole map does.
+/// departure keeps its range, as a pool holding the whole map does. The
+/// high-water falls when a range at the top comes back, so the peak is
+/// taken over the churn.
 fn churn_peak(sizes: &[u32], seed: u64, residents_stay: bool) -> u32 {
     let mut rng = ChurnRng(seed);
     let mut pool = FirstFitRanges::default();
+    let mut peak = 0;
     let mut live = vec![None; sizes.len()];
     let mut order = (0..sizes.len()).collect::<Vec<_>>();
     let whole: u32 = sizes.iter().sum();
@@ -177,6 +180,7 @@ fn churn_peak(sizes: &[u32], seed: u64, residents_stay: bool) -> u32 {
             for &i in &order {
                 if live[i].is_none() {
                     live[i] = Some(pool.allocate(sizes[i]).unwrap());
+                    peak = peak.max(pool.capacity);
                 }
             }
             assert_eq!(live.iter().flatten().map(|r| r.len).sum::<u32>(), whole);
@@ -186,13 +190,14 @@ fn churn_peak(sizes: &[u32], seed: u64, residents_stay: bool) -> u32 {
             let i = rng.index(sizes.len());
             if live[i].is_none() {
                 live[i] = Some(pool.allocate(sizes[i]).unwrap());
+                peak = peak.max(pool.capacity);
             } else if !residents_stay {
                 pool.release(live[i].take().unwrap()).unwrap();
             }
         }
     }
     assert!(full_demand_steps >= 79);
-    pool.capacity
+    peak
 }
 
 #[test]

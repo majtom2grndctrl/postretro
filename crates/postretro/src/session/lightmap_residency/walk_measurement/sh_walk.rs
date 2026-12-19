@@ -53,12 +53,15 @@ pub(super) fn sh_session(world: &LevelWorld) -> Option<ShStreamingSession> {
 /// The renderer's SH drain, stood in: every ready cluster accepted. Compose
 /// submission is the caller's, once per frame.
 pub(super) fn accept_all(session: &mut ShStreamingSession, batch: &ShDrainBatch) -> Result<()> {
+    // Placed and landed at once: the walk lands every batch in its drain.
+    let placed: Vec<u32> = batch
+        .ready
+        .iter()
+        .map(|prepared| prepared.chunk.cluster_id)
+        .collect();
     session.apply_controller_outcome(ShDrainOutcome {
-        accepted: batch
-            .ready
-            .iter()
-            .map(|prepared| prepared.chunk.cluster_id)
-            .collect(),
+        placed: placed.clone(),
+        installed: placed,
         ..ShDrainOutcome::default()
     })
 }
@@ -146,8 +149,9 @@ impl ShRunStats {
         );
         format!(
             "late chunks (visible-miss episodes) spawn step {}, after spawn {}; by cause (whole \
-             run): outside reach {}, read in flight {}, held by drain budget {}, awaiting \
-             compose {}, trimmed {}, failed {}; installs {}, evictions {}, re-reads {}, \
+             run): outside reach {}, read in flight {}, held by drain budget {}, waiting on \
+             stream {}, awaiting compose {}, trimmed {}, failed {}; installs {}, evictions {}, \
+             re-reads {}, \
              retries {}, cancelled {}, discarded {}; budget-limited drains {}; max drain \
              decoded {:.2} MiB; {timings}",
             self.spawn_misses,
@@ -155,6 +159,7 @@ impl ShRunStats {
             b.outside_reach,
             b.read_in_flight,
             b.held_by_drain_budget,
+            b.waiting_on_stream,
             b.awaiting_compose,
             b.trimmed_by_pressure,
             b.failed,

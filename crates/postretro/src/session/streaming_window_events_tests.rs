@@ -444,3 +444,40 @@ fn telemetry_sample_streaming_windows_match_the_events() {
 fn written<T: serde::Serialize>(event: &T) -> Value {
     serde_json::from_str(&serde_json::to_string(event).unwrap()).unwrap()
 }
+
+// AC 35 (P69): the SH window names the wait's bucket beside the others, and
+// an episode moving into it after an earlier window counted it elsewhere
+// shows as a signed fall there, so every window's deltas sum to the totals.
+#[test]
+fn sh_window_names_the_wait_bucket_and_a_moved_episode_falls_where_it_was() {
+    let first = ShStreamingLiveDiagnostics {
+        misses: 2,
+        miss_buckets: postretro_renderer::ShMissBuckets {
+            read_in_flight: 2,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut second = first.clone();
+    second.miss_buckets.read_in_flight = 1;
+    second.miss_buckets.waiting_on_stream = 1;
+    let start = ShStreamingLiveDiagnostics::default();
+    let opened = ShWindowEvent::new(close(false), &start, &first, None);
+    let moved = ShWindowEvent::new(close(false), &first, &second, None);
+    assert_eq!(
+        (
+            moved.delta.misses,
+            moved.delta.miss_in_flight,
+            moved.delta.miss_stream
+        ),
+        (0, -1, 1)
+    );
+    assert_eq!(
+        opened.delta.miss_in_flight + moved.delta.miss_in_flight,
+        moved.total.miss_in_flight
+    );
+    assert_eq!(moved.total.miss_stream, 1);
+    let value = serde_json::to_value(&moved).unwrap();
+    assert_eq!(value["delta"]["miss_stream"], 1);
+    assert_eq!(value["delta"]["miss_in_flight"], -1);
+}

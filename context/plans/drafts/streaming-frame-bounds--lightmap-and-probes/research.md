@@ -1,12 +1,14 @@
 # Research: streaming-frame-bounds--lightmap-and-probes
 
-Read at a1d3dda2b; `streaming-frame-bounds--sh-pool` at origin c62232219. Symbols cite source on main unless marked.
+Read at a1d3dda2b, with `streaming-frame-bounds--sh-pool` at c62232219; checked again at c54f2e35d, after it landed. No file changed in the lightmap or probe controllers or the lightmap pool policy.
 
 ## 1. Basis
 
 **Owner, 2026-12-16.** While `sh-pool` was building, the owner set its frame-thread limits in time rather than counts (`sh-pool` index, *Frame streaming work is bounded*, amended at c62232219). Reason recorded there: a time budget adapts to a slower or loaded machine, which counts cannot, and needs no per-target calibration. The amendment leaves lightmap's counted limits to "its own change". The owner asked whether lightmaps and reflection probes need the same, and on 2026-12-16 approved drafting this brief on the proposed shape: lightmap's frame-thread bookkeeping on a time budget with counted ceilings, lightmap and probe writes on the stream thread, probes included, `drafts/streaming-drain-time-budget` retired.
 
 **Owner, 2026-12-16, after the second direction review.** The byte rule's `sh-pool` text, the frame thread recording no copy and finishing no encoder, holds for lightmap and probes; the rival in §2 row 13 stays rejected. A hitch is worse than pop-in: PostRetro is built for online co-op, where play goes on while one player hitches, so pop-in is a last resort and the no-pop-in rule (`plans/large-map-spatial-residency.md`, 2026-09-28) is overturned. The rule landed in `rendering_pipeline.md` §4, *A late surface beats a hitch*, and in that plan, as its own change.
+
+**Owner, 2026-12-19, after `sh-pool` landed.** SH gained a waiting budget (owner, 2026-12-17): while a mandatory cluster waits, its 0.6 ms budget steps up to at most 3.0 ms, within what the lightmap drain left of the two drains' 4 ms. It subtracts no probe time. `sh-pool` Task 14 measured both drains together over 4 ms on about 1% of Mac frames and 0.4% on the 1660, accepted as occasional, on a route whose pools were seeded small. Its burst replay's longest wait while mandatory was 10–12 drains and its longest late run 37 frames, with the owner judging teleports right. This brief measures its own baseline for each.
 
 **Lightmap frame-thread cost** (`plans/done/streaming-frame-bounds--lightmap-pool/plan.md`, Task 12):
 
@@ -18,7 +20,7 @@ Read at a1d3dda2b; `streaming-frame-bounds--sh-pool` at origin c62232219. Symbol
 
 Install-only drains: median 239 µs on the 1660; worst cases were model placement (up to 1.8 ms) and staging (up to 0.9 ms). The Mac's 3.6–6.4 ms overruns were staging buffers created on the frame thread, fixed by warming the pool at install. Moving recording and finish off the frame thread saves about four-fifths of a slice (Task 12's reading).
 
-**Admission never held a lightmap** on the showcase or campaign-test walks at any budget from 3 to 8 ms or at the 8 MiB byte cap; late lightmaps were reads in flight (`drafts/streaming-drain-time-budget/findings.md`). So the shared admission budget is not this brief's lever.
+**Admission never held a lightmap** on the showcase or campaign-test walks at any budget from 3 to 8 ms or at the 8 MiB byte cap; late lightmaps were reads in flight (`context/plans/drafts/streaming-drain-time-budget/findings.md` at c54f2e35d; removed at promotion). So the shared admission budget is not this brief's lever.
 
 **Probe record sizes** (`reflection_probe_colour_chain_bytes`, level-format), at the default 128 tile: water 49,152 B (16,384 colour + 32,768 distance), world 13,648 B (5,456 colour chain + 8,192 distance). Water at a 512 tile is 786,432 B. At most `MAX_PROBE_STREAM_PERMITS` (16) records install a drain, so about 0.8 MiB at 128; at 512 the 8 MiB admission budget binds. The probe streaming brief's CPU stand-in measured up to 7.86 MB per play drain at 512 on env-volumes (`plans/done/reflection-probe-streaming/plan.md`). No probe drain time has ever been measured: no CPU stage scopes `drain_probe_streaming`, so it falls in `render_prep`.
 
@@ -61,7 +63,10 @@ Install-only drains: median 239 µs on the 1660; worst cases were model placemen
 | 34 | A probe the plan did not reach returns to ready | No (owner, 2026-12-16) | It would be offered and charged again each drain against the shared admission budget; it stays with the controller uncharged, as a cut lightmap pair does |
 | 35 | The probe budget's one unit per drain | No (owner, 2026-12-16) | Water plans first, so world could starve while water demand lasts; at least one per class |
 | 36 | A separate count for target deltas | No (owner, 2026-12-16) | Deltas and reset targets are the same unit to the renderer; one count, starting from today's reset slice |
-| 12 | Measured deadline cutting admission in the controller (`drafts/streaming-drain-time-budget`'s rejected rival) | No | The cut belongs where the work runs, in the renderer's loops; admission stays bytes |
+| 37 | The probe share outside the 4 ms, or a probe exception in SH's leftover | No (owner, 2026-12-19) | A ceiling that leaves out one drain fails when all three are busy; every streaming drain reports its time, so a later resource needs no exception |
+| 38 | Combined stop at `sh-pool`'s accepted rates, 1% and 0.4% | No (owner, 2026-12-19) | They come from pools seeded small and would turn accepted hitches into an allowance; the stop compares with this brief's own baseline |
+| 39 | Make SH's ceilings structural here | No (owner, 2026-12-19) | It reopens SH just after its measurements; this brief reports how often they stop a drain before the clock, which decides the follow-up |
+| 12 | Measured deadline cutting admission in the controller (the retired `streaming-drain-time-budget` draft's rejected rival) | No | The cut belongs where the work runs, in the renderer's loops; admission stays bytes |
 
 ## 3. Seams found
 
@@ -118,7 +123,7 @@ Waiters seated after a hold are not counted against admission and have no per-dr
 | P15 | Probe left its slot | Evicted, or slot reused, before landing | No entry for it; the slot's next probe draws its own tiles |
 | P16 | Probe rollback | Refused batch; eight in a row | Rolls back in its drain; eighth declines |
 | P17 | Probe settle | Probe batches out at settle; probes planned, not landed | Unanswered until they are landed; full weight on reveal |
-| P18 | Report | Playback row, `stages`, from the baseline run | Probe drain stage; `lightmap_drain`'s budgeted steps timed apart; stream-wait and batches-out per resource; lightmap pairs installed per frame beside late block-frames; the stream-wait and frame-budget buckets wherever lightmap's other buckets appear; probes' stream-wait count from the renderer's batches out, never the landed state |
+| P18 | Report | Playback row, `stages`, from the baseline run | Probe drain stage; `lightmap_drain`'s budgeted steps timed apart; stream-wait and batches-out per resource; lightmap pairs installed per frame beside late block-frames; the stream-wait and frame-budget buckets wherever lightmap's other buckets appear; probes' stream-wait count from the renderer's batches out, never the landed state; the worst sum over all three drains; per budgeted step, SH's included, drains its ceiling stopped before the clock |
 | P19 | Gates | Grep | Requests name no wgpu type; stream never calls the queue; no player setting names a budget |
 | P20 | Swap on the stream | A growth's last layer-copy batch is requested in drain k and lands in k+1 or later | The new generation goes live in the landing drain. No frame binds it before every layer copy has landed. The old generation serves every frame until then |
 | P21 | Placed, then untargeted | A pair placed in drain k leaves the targets, or drops to band and is evicted, before its batch lands | Its batch lands and the pair is reported installed, then freed: once each, in that order. Its permit and in-hand charge release once. No contract error |
@@ -142,3 +147,4 @@ Waiters seated after a hold are not counted against admission and have no per-dr
 | P41 | Probe budget | Spent probe budget mid-plan, water and world ready; an unreached probe that leaves demand; clock never advances | Plan stops at the next probe, at least one planned per class with a ready probe; unreached probes keep permits, are not charged again, plan later, and get no committed eviction, capacity victims included; one leaving demand is dropped, its permit released; permit count and slot ceilings hold |
 | P43 | Pair against an unsent target | A pair, waiter or cut pair whose block's delta waits on a later slice; its block leaves the targets first; a newer reset or unload with such pairs held | Held by the controller, uncharged, never sent ahead of its delta, rides the batch that carries it, no contract error; released once, permit and charge returned, if its block leaves or on reset or unload |
 | P44 | Two loads on the stream | Only if E25 has landed: two loads' requests in one resource's queues; one load released with its batches out | Each load's batches land in its own request order into its own pools; releasing one load drops only its requests and batches; the other's land unchanged |
+| P45 | One ceiling, three drains | SH's waiting budget raised; scripted lightmap and probe times, each also absent; a frame whose SH drain did not run | Budget above base at most 4 ms less both times and SH's fixed work, never below base; probe planning counted; an absent drain counts nothing; no frame's times carry into another's budget |

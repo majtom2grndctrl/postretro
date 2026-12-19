@@ -206,8 +206,11 @@ class SampleSummaryTests(unittest.TestCase):
             "misses": 14 + 4 + 3,
             "miss_reach": 6 + 1,
             "miss_pressure": 2,
-            "miss_in_flight": 5 + 2,
+            # An episode moved into the wait's bucket in each later window:
+            # in flight falls by one in the partial, and the sum still holds.
+            "miss_in_flight": 5 + 1 - 1,
             "miss_budget": 2 + 1,
+            "miss_stream": 0 + 1 + 1,
             "miss_compose": 1,
             "miss_failed": 0,
             "miss_device_limit": 0,

@@ -179,7 +179,8 @@ impl SimulatedPool {
             }
             if self.residents.len() < self.capacity {
                 self.residents.insert(cluster_id);
-                outcome.accepted.push(cluster_id);
+                outcome.placed.push(cluster_id);
+                outcome.installed.push(cluster_id);
             } else {
                 outcome.pool_refused.push(cluster_id);
             }
@@ -216,6 +217,7 @@ fn ids(ids: impl IntoIterator<Item = u32>) -> String {
 
 fn decoded_chunk(controller: &ShResidencyController, cluster_id: u32) -> PreparedShCluster {
     PreparedShCluster {
+        verdict: Default::default(),
         generation: controller.generation(),
         content_tag: controller.content_tag(),
         chunk: DecodedClusterShPayload {

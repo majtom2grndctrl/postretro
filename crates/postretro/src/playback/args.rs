@@ -11,7 +11,7 @@ use postretro_renderer::PresentChoice;
 use crate::startup::camera_route_flags::{
     CAMERA_ROUTE_FLAG, CAMERA_ROUTE_HOLD_FLAG, CAMERA_ROUTE_PACING_FLAG, CAMERA_ROUTE_REPORT_FLAG,
     CAMERA_ROUTE_STALL_TIMEOUT_FLAG, LIGHTMAP_FIRST_GENERATION_FLAG, PRESENT_MODE_FLAG,
-    RECORD_CAMERA_ROUTE_FLAG,
+    RECORD_CAMERA_ROUTE_FLAG, SH_FIRST_GENERATION_FLAG,
 };
 use crate::startup::cli_flags::CONNECT_FLAG;
 
@@ -196,6 +196,23 @@ pub(crate) fn lightmap_first_generation(args: &[String]) -> Result<PerPool<Optio
         _ => Err(format!(
             "{LIGHTMAP_FIRST_GENERATION_FLAG} {value:?} is not two whole numbers of layers from 1, \
              lightmap then mask, as in 2,2"
+        )),
+    }
+}
+
+/// `--sh-first-generation <slots>`: each streamed level's first SH dense
+/// generation, a whole number of slots from 1, in place of the level's own
+/// sizing: a growth test, so a walk grows the pool. The device's limits and
+/// the level's own sizing still bound it.
+pub(crate) fn sh_first_generation(args: &[String]) -> Result<Option<u32>, String> {
+    let Some(value) = flag_value(args, SH_FIRST_GENERATION_FLAG)? else {
+        return Ok(None);
+    };
+    match value.parse::<u32>() {
+        Ok(slots) if slots >= 1 => Ok(Some(slots)),
+        _ => Err(format!(
+            "{SH_FIRST_GENERATION_FLAG} {value:?} is not a whole number of dense slots from 1, \
+             as in 64"
         )),
     }
 }
@@ -587,6 +604,23 @@ mod tests {
                 Ok(seeded),
                 "{list:?}"
             );
+        }
+    }
+
+    #[test]
+    fn sh_first_generation_reads_slots_in_either_form_and_refuses_a_bad_value() {
+        assert_eq!(sh_first_generation(&args(&["map.prl"])), Ok(None));
+        for list in [
+            &["map.prl", "--sh-first-generation", "64"][..],
+            &["map.prl", "--sh-first-generation=64"][..],
+        ] {
+            assert_eq!(sh_first_generation(&args(list)), Ok(Some(64)));
+        }
+        for bad in ["0", "-1", "x", ""] {
+            let error =
+                sh_first_generation(&args(&["map.prl", &format!("--sh-first-generation={bad}")]))
+                    .unwrap_err();
+            assert!(error.contains(SH_FIRST_GENERATION_FLAG), "{error}");
         }
     }
 

@@ -1,7 +1,21 @@
-//! Dirty-row unions, deferred promotion, and eviction invalidation.
+//! Affinity rows, deferred promotion and its compose epochs.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
+use super::drain_limits::LimitedStep;
+use super::requests::WordRequest;
 use super::*;
+
+/// Where the promotion a limit stopped part-way resumes: its cluster, which
+/// install of it, the next run with the moments of every run before it, and
+/// the probes of that run already promoted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PromotionCursor {
+    pub(super) cluster_id: u32,
+    pub(super) serial: u64,
+    run: usize,
+    moment_at: usize,
+    offset: u32,
+}
 
 impl ShResidencyState {
     pub(super) fn affinity_row_for_dense(&self, dense: u32) -> Result<u32, ShResidencyDrainError> {
@@ -37,50 +51,113 @@ impl ShResidencyState {
         Ok(row)
     }
 
+    /// Publish every install whose compose has run, a probe at a time under
+    /// the drain's promotion limit: the cluster a limit stopped part-way
+    /// resumes first. A cluster's promoted note goes with the request that
+    /// holds its last word, so it is sampleable once that lands.
     pub(super) fn promote_completed(
         &mut self,
-        uploads: &mut StagedUploads,
+        request: &mut WordRequest,
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
-        let ready = promotion_sweep_candidates(&self.pending_promotion);
+        let mut ready = promotion_sweep_candidates(&self.pending_promotion);
+        // The part-promoted cluster goes first, if it is still the same
+        // install; otherwise its cursor is stale.
+        if let Some(cursor) = self.promotion_cursor.take()
+            && self.pending_promotion.contains(&cursor.cluster_id)
+            && self
+                .installed
+                .get(&cursor.cluster_id)
+                .is_some_and(|installed| installed.serial == cursor.serial)
+        {
+            ready.retain(|&cluster_id| cluster_id != cursor.cluster_id);
+            ready.insert(0, cursor.cluster_id);
+            self.promotion_cursor = Some(cursor);
+        }
         for cluster_id in ready {
-            if let Some(installed) = self.installed.get(&cluster_id)
-                && installed_cluster_is_sampleable(
+            let Some(installed) = self.installed.get(&cluster_id) else {
+                continue;
+            };
+            let resuming = self
+                .promotion_cursor
+                .is_some_and(|cursor| cursor.cluster_id == cluster_id);
+            if !resuming
+                && !installed_cluster_is_sampleable(
                     installed,
                     self.indirect_compose_epoch,
                     self.direct_compose_epoch,
                 )
             {
-                // A shared word another cluster promoted is already published.
-                let updates: Vec<_> = installed
-                    .patches
-                    .iter()
-                    .filter_map(|patch| {
-                        let dense = patch.dense as usize;
-                        (self.sampled_words[dense] != self.compose_words[dense]).then(|| {
-                            self.sampled_words[dense] = self.compose_words[dense];
-                            (patch.dense, patch.mean_distance, patch.mean_sq_distance)
-                        })
-                    })
-                    .collect();
-                #[cfg(feature = "dev-tools")]
-                if !updates.is_empty() {
-                    self.probe_readback.sample_words_changed();
-                }
-                if let Some(gpu) = self.gpu.as_ref() {
-                    gpu.upload_sample_words_and_moments(
-                        uploads,
-                        &self.sampled_words,
-                        &updates,
-                        self.grid_dimensions(),
-                        references,
-                    )?;
-                }
-                self.pending_promotion.remove(&cluster_id);
-                self.sampleable.insert(cluster_id);
+                continue;
             }
+            if !self.budget.may_continue(LimitedStep::Promotion) {
+                break;
+            }
+            let mut cursor = self.promotion_cursor.take().unwrap_or(PromotionCursor {
+                cluster_id,
+                serial: installed.serial,
+                run: 0,
+                moment_at: 0,
+                offset: 0,
+            });
+            if !self.promote_records(request, references, &mut cursor)? {
+                self.promotion_cursor = Some(cursor);
+                break;
+            }
+            self.pending_promotion.remove(&cluster_id);
+            // Sampleable once this request lands (`land_promotions`).
+            self.word_changes.promoted(cluster_id, cursor.serial);
         }
         Ok(())
+    }
+
+    /// Promote the cursor's cluster from where it stopped while the budget
+    /// allows. Returns whether its last probe is done.
+    fn promote_records(
+        &mut self,
+        request: &mut WordRequest,
+        references: &ProbeDepthTileReferences,
+        cursor: &mut PromotionCursor,
+    ) -> Result<bool, ShResidencyDrainError> {
+        let installed = self
+            .installed
+            .get(&cursor.cluster_id)
+            .expect("the promotion cursor names an installed cluster");
+        // A shared word another cluster promoted is already published.
+        let mut priors = Vec::new();
+        let mut updates = Vec::new();
+        let mut finished = true;
+        'runs: while cursor.run < installed.probes.run_count() {
+            let (start, moments) = installed.probes.run_at(cursor.run, cursor.moment_at);
+            while (cursor.offset as usize) < moments.len() {
+                if !self.budget.may_continue_cheap(LimitedStep::Promotion) {
+                    finished = false;
+                    break 'runs;
+                }
+                let at = cursor.offset as usize;
+                let dense = (start + cursor.offset) as usize;
+                if self.sampled_words[dense] != self.compose_words[dense] {
+                    priors.push(std::mem::replace(
+                        &mut self.sampled_words[dense],
+                        self.compose_words[dense],
+                    ));
+                    let (mean, mean_sq) = moments[at];
+                    updates.push((dense as u32, mean, mean_sq));
+                }
+                self.budget.work.promote_words += 1;
+                self.budget.record(LimitedStep::Promotion);
+                cursor.offset += 1;
+            }
+            cursor.moment_at += moments.len();
+            cursor.run += 1;
+            cursor.offset = 0;
+        }
+        #[cfg(feature = "dev-tools")]
+        if !updates.is_empty() {
+            self.probe_readback.sample_words_changed();
+        }
+        self.record_word_changes(request, references, &updates, &priors, false)?;
+        Ok(finished)
     }
 
     /// The highest compose epochs any install still awaiting promotion needs.
@@ -97,160 +174,6 @@ impl ShResidencyState {
                     )
                 },
             )
-    }
-
-    /// Release this cluster's references and free what it alone held. Storage
-    /// another reference keeps is left exactly as it is: nothing is zeroed,
-    /// cleared or marked dirty for it. Returns whether any pool range came
-    /// free: a cluster sharing everything it names frees nothing.
-    pub(super) fn evict(
-        &mut self,
-        uploads: &mut StagedUploads,
-        references: &ProbeDepthTileReferences,
-        cluster_id: u32,
-    ) -> Result<bool, ShResidencyDrainError> {
-        self.validate_cluster_id(cluster_id)?;
-        let Some(installed) = self.installed.remove(&cluster_id) else {
-            return Ok(false);
-        };
-        let mut freed = false;
-        let mut sample_updates = Vec::with_capacity(installed.patches.len());
-        let mut dense_rows = Vec::with_capacity(installed.patches.len());
-        for patch in installed.patches {
-            if !self.storage_refs.release_word(patch.dense)? {
-                continue;
-            }
-            invalidate_dense_words(
-                &mut self.compose_words,
-                &mut self.sampled_words,
-                patch.dense,
-            )?;
-            dense_rows.push(self.affinity_row_for_dense(patch.dense)?);
-            sample_updates.push((patch.dense, patch.mean_distance, patch.mean_sq_distance));
-        }
-        #[cfg(feature = "dev-tools")]
-        if !sample_updates.is_empty() {
-            self.probe_readback.sample_words_changed();
-        }
-        // Release per affinity row, not per probe; each release keeps the
-        // resident unions in step without rebuilding them.
-        for (row, count) in row_counts(dense_rows) {
-            self.indirect_dirty_rows.insert(row);
-            self.release_row_refs(RowRefTable::IndirectBase, row, count)?;
-            if self.direct_required {
-                // Without id-41/id-45 no direct pass consumes dirty rows.
-                if self.direct_compose_required {
-                    self.direct_promotion_dirty_rows.insert(row);
-                    self.direct_animated_dirty_rows.insert(row);
-                }
-                self.release_row_refs(RowRefTable::DirectBase, row, count)?;
-            }
-        }
-        for node in installed.referenced_nodes {
-            if !self.storage_refs.release_node(&node)? {
-                continue;
-            }
-            if let Some(range) = self.node_slots.remove(&node) {
-                #[cfg(feature = "dev-tools")]
-                self.probe_readback
-                    .retire_slots(range.start..range.start + range.len);
-                self.dense_slots.release(range)?;
-                freed = true;
-            }
-        }
-        for (section_id, row) in installed.sparse_rows {
-            if !self.storage_refs.release_sparse_row(&(section_id, row))? {
-                continue;
-            }
-            if section_id == MOVER_CHANNEL_ID {
-                // The last cluster carrying this channel cell left: its pooled
-                // payload frees in the same batch (`flush_mover_releases`),
-                // and the rows it fed are dirty with the cluster's own.
-                if self.gpu.is_some() {
-                    self.released_mover_cells.push(row);
-                }
-                continue;
-            }
-            // A CPU-only state installed its rows without GPU pools, so it
-            // has no CSR pair to clear.
-            if let Some(gpu) = self.gpu.as_ref() {
-                if section_id == INDIRECT_DELTA_ID {
-                    gpu.clear_indirect_sparse_row(uploads, row)?;
-                } else {
-                    gpu.clear_direct_sparse_row(uploads, section_id, row)?;
-                }
-            }
-            if let Some(pool) = self.sparse_pools.get_mut(&section_id) {
-                freed |= pool.evict(row)?.is_some();
-            }
-            self.dirty_rows.insert((section_id, row));
-            match section_id {
-                INDIRECT_DELTA_ID => {
-                    self.indirect_dirty_rows.insert(row);
-                    self.release_row_refs(RowRefTable::IndirectDelta, row, 1)?;
-                }
-                DIRECT_DELTA_ID => {
-                    self.direct_promotion_dirty_rows.insert(row);
-                    self.direct_animated_dirty_rows.insert(row);
-                    self.release_row_refs(RowRefTable::DirectPromotion, row, 1)?;
-                }
-                ANIMATED_DIRECT_DELTA_ID => {
-                    self.direct_animated_dirty_rows.insert(row);
-                    self.release_row_refs(RowRefTable::DirectAnimated, row, 1)?;
-                }
-                _ => {}
-            }
-        }
-        self.pending_promotion.remove(&cluster_id);
-        self.sampleable.remove(&cluster_id);
-        self.release_unbacked_compose_waits();
-        if let Some(gpu) = self.gpu.as_ref() {
-            // Publish zeros before freed ranges can be reused by a later ready
-            // item in the same drain. The texture moments retain their baked
-            // values, but their indirection word is invalid so sampling uses
-            // the miss policy.
-            gpu.upload_changed_compose_words(
-                uploads,
-                &self.compose_words,
-                sample_updates.iter().map(|&(dense, _, _)| dense),
-            )?;
-            gpu.upload_sample_words_and_moments(
-                uploads,
-                &self.sampled_words,
-                &sample_updates,
-                self.grid_dimensions(),
-                references,
-            )?;
-        }
-        Ok(freed)
-    }
-
-    /// A cluster that wrote nothing waits on a compose epoch another install
-    /// asked for. If that install left with the last dirty row, no pass will
-    /// run to reach the epoch, and whatever was shared is composed or freed,
-    /// so the wait is over. Any eviction can take that row, promoted or not,
-    /// so this runs after each one.
-    fn release_unbacked_compose_waits(&mut self) {
-        let indirect_idle = !self
-            .indirect_dirty_rows
-            .iter()
-            .any(|row| self.indirect_resident_rows.contains(row));
-        let direct_idle = !self
-            .direct_promotion_dirty_rows
-            .iter()
-            .chain(&self.direct_animated_dirty_rows)
-            .any(|&row| self.direct_compose_resident(row));
-        for cluster_id in &self.pending_promotion {
-            let Some(installed) = self.installed.get_mut(cluster_id) else {
-                continue;
-            };
-            if indirect_idle {
-                installed.required_indirect_epoch = self.indirect_compose_epoch;
-            }
-            if direct_idle {
-                installed.required_direct_epoch = self.direct_compose_epoch;
-            }
-        }
     }
 }
 
@@ -272,24 +195,4 @@ pub(super) fn installed_cluster_is_sampleable(
 /// chance to encode.
 pub(super) fn promotion_sweep_candidates(pending: &BTreeSet<u32>) -> Vec<u32> {
     pending.iter().copied().collect()
-}
-
-/// Invalidate both publicly reachable indirection mirrors before returning a
-/// dense slot to the first-fit allocator. The physical tile can retain stale
-/// texels, but neither sampling nor compose may address it after this step.
-pub(super) fn invalidate_dense_words(
-    compose_words: &mut [u32],
-    sampled_words: &mut [u32],
-    dense: u32,
-) -> Result<(), ShResidencyDrainError> {
-    let index = usize::try_from(dense).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
-    let compose = compose_words
-        .get_mut(index)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    let sampled = sampled_words
-        .get_mut(index)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    *compose = 0;
-    *sampled = 0;
-    Ok(())
 }

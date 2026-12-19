@@ -79,12 +79,29 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             Some("install/commit/tuning refresh (drift re-resolve; never batched)")
         }
         ("lighting/lightmap/pool.rs", "", "upload_static_pool") => Some("install"),
+        // A streamed SH pool's first generation is created in the state a
+        // session clear leaves: its tiled probes' moment texels, written at
+        // load in the set build (upload thread).
+        ("render/sh_streaming/gpu/setup.rs", "", "write_clean_moments")
+            if site.receiver == Receiver::Named(QUEUE_WRITES.into()) =>
+        {
+            Some("load (clean first generation)")
+        }
         // A growing lightmap pool's layers no slice copies, zeroed by an
         // upload-thread job through its metered writer, a bounded count a
         // drain, before the generation is offered to the frame thread.
         ("lighting/lightmap/stream/textures.rs", "PoolTextures", "zero_layers")
             if site.receiver == Receiver::Named(QUEUE_WRITES.into())
                 && site.method == "write_texture" =>
+        {
+            Some("off-main growth zeroing (upload thread, metered)")
+        }
+        // A growing SH generation's every dense layer and sparse range,
+        // zeroed by upload-thread jobs through their metered writer, at most
+        // the zero bound a job, before the generation reaches the frame
+        // thread (`sh_streaming/growth/lane.rs`).
+        ("render/sh_streaming/gpu/growth/generation.rs", "ZeroItem", "zero")
+            if site.receiver == Receiver::Named(QUEUE_WRITES.into()) =>
         {
             Some("off-main growth zeroing (upload thread, metered)")
         }
@@ -105,9 +122,11 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         ("render/splash_pass.rs", "BootSplashPass", "install_logo" | "encode") => {
             Some("boot splash")
         }
-        ("render/sh_streaming/gpu/upload.rs", "StreamingGpuPools", "upload_compose_words") => {
-            Some("drain-internal")
-        }
+        (
+            "render/sh_streaming/gpu/upload/probe_words.rs",
+            "StreamingGpuPools",
+            "upload_compose_words",
+        ) => Some("drain-internal"),
         (
             "render/sh_streaming/gpu/indirect/runtime.rs",
             "StreamingIndirectCompose",
@@ -118,9 +137,6 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             "StreamingSparseBuffers",
             "clear_all_row_pairs",
         ) => Some("drain-internal"),
-        ("render/mover_channel/gpu.rs", "MoverChannelResources", "clear_pools") => {
-            Some("drain-internal")
-        }
         _ => None,
     }
 }

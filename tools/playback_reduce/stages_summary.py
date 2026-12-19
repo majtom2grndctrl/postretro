@@ -3,6 +3,10 @@ a playback record alone."""
 
 from .common import ReduceError, is_int, is_number, nearest_rank
 from .record import validate_record
+from .stages_budget import waiting_budget
+from .stages_growth import growth_summary
+from .stages_sh import phase_summary, sh_facts, stream_summary, validate_sh
+from .stages_summed import summed_worst_frames
 
 RECORD_SCHEMA = "postretro.camera_route_playback.v2"
 SUMMARY_SCHEMA = "postretro.playback_stages.v1"
@@ -67,6 +71,11 @@ def drain_facts(row):
             "post_hold_delta": drain.get("lightmap_post_hold_delta"),
             "uncharged_bytes": drain.get("lightmap_uncharged_bytes"),
         },
+        # The SH drain: what it evicted, released, staged and installed, its
+        # write stream (slices landed, batches built, carried, waiting, in
+        # hand, batch out), a pool growth's ask, copies, zeroing and swap, and
+        # its CPU time per phase with the time outside them.
+        "sh": sh_facts(row),
     }
 
 
@@ -167,6 +176,7 @@ def validate_cpu(rows):
             value = drain.get(key)
             if value is not None and not is_int(value):
                 raise ReduceError(f"{where}: `drain.{key}` is not an integer")
+        validate_sh(row, where, ReduceError)
         cpu = row.get("cpu_ns")
         if cpu is None:
             continue
@@ -191,7 +201,8 @@ def summarize_stages(record, path=None):
     kept = [row for row in route if not is_window_close(row["frame"])]
 
     timing = header.get("cpu_timing") or {}
-    if timing.get("state") != "enabled":
+    cpu_on = timing.get("state") == "enabled"
+    if not cpu_on:
         why = timing.get("reason") or f"CPU timing reads `{timing.get('state')}`"
         stages, unavailable = [], f"CPU timing was off ({why})"
     elif not any(row.get("cpu_ns") for row in route):
@@ -214,4 +225,15 @@ def summarize_stages(record, path=None):
         "stages_unavailable": unavailable,
         "worst_rows": worst_rows(route, by_frame),
         "worst_rows_without_window_close": worst_rows(kept, by_frame),
+        "summed_worst": summed_worst_frames(route, kept_frames(route), cpu_on, by_frame,
+                                            interval_of, drain_facts),
+        "sh_phases": phase_summary(route) if cpu_on else None,
+        "sh_stream": stream_summary(route, kept_frames(route), cpu_on),
+        "sh_waiting_budget": waiting_budget(route, cpu_on),
+        "sh_growth": growth_summary(route),
     }
+
+
+def kept_frames(route):
+    """Route frames whose own interval row closes no playback window."""
+    return [row for row in route if not is_window_close(row["frame"] + 1)]

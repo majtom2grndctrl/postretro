@@ -354,11 +354,15 @@ struct ShStreamingLifecycleSummaryJson {
     /// The unit of `misses` and its buckets.
     miss_unit: Cow<'static, str>,
     /// `misses` by cause: outside reach, trimmed by pressure, read in flight,
-    /// held by the drain budget, awaiting compose, failed, device limited.
+    /// held by the drain budget, waiting on the stream (the wait's bucket:
+    /// an episode with any drawn frame in a wait counts there and in no
+    /// other), awaiting compose, device limited, at the whole-map cap,
+    /// failed.
     miss_outside_reach: u64,
     miss_trimmed_by_pressure: u64,
     miss_read_in_flight: u64,
     miss_held_by_drain_budget: u64,
+    miss_waiting_on_stream: u64,
     miss_awaiting_compose: u64,
     miss_device_limited: u64,
     miss_at_whole_map_cap: u64,
@@ -440,6 +444,7 @@ impl From<ShStreamingLifecycleSummary> for ShStreamingLifecycleSummaryJson {
             miss_trimmed_by_pressure: summary.miss_buckets.trimmed_by_pressure,
             miss_read_in_flight: summary.miss_buckets.read_in_flight,
             miss_held_by_drain_budget: summary.miss_buckets.held_by_drain_budget,
+            miss_waiting_on_stream: summary.miss_buckets.waiting_on_stream,
             miss_awaiting_compose: summary.miss_buckets.awaiting_compose,
             miss_device_limited: summary.miss_buckets.device_limited,
             miss_at_whole_map_cap: summary.miss_buckets.at_whole_map_cap,

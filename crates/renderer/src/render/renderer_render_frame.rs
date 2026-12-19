@@ -15,8 +15,8 @@ use postretro_level_loader::{ShDrainBatch, ShDrainOutcome};
 pub struct ShDrainFrameResult<T> {
     pub outcome: ShDrainOutcome,
     /// True only after all streamed compose encodes succeeded and their
-    /// command buffer was submitted. The application uses this renderer fact,
-    /// not surface acquisition or later readback success, to gate promotion.
+    /// command buffer was submitted. Promotion does not read it: the drain
+    /// that lands a promotion names the cluster sampleable in its outcome.
     pub compose_submitted: bool,
     pub frame: std::result::Result<T, anyhow::Error>,
     /// Time spent in the surface texture request, when CPU timing is on and a
@@ -1074,7 +1074,7 @@ mod tests {
     fn drain_outcome_survives_a_later_frame_failure() {
         let result: ShDrainFrameResult<()> = ShDrainFrameResult {
             outcome: ShDrainOutcome {
-                accepted: vec![4],
+                placed: vec![4],
                 dropped: vec![9],
                 refused: vec![12],
                 ..ShDrainOutcome::default()
@@ -1084,7 +1084,7 @@ mod tests {
             acquire_nanos: None,
         };
 
-        assert_eq!(result.outcome.accepted, vec![4]);
+        assert_eq!(result.outcome.placed, vec![4]);
         assert_eq!(result.outcome.dropped, vec![9]);
         assert_eq!(result.outcome.refused, vec![12]);
         assert!(!result.compose_submitted);

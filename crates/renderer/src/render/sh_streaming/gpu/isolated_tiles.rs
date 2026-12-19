@@ -25,20 +25,45 @@ pub(super) struct IsolatedUploadPlan {
     locals: Vec<u32>,
 }
 
+#[cfg(test)]
 pub(super) fn plan_isolated_uploads(
     runs: &[SlotRun],
     live_tiles_per_row: u32,
 ) -> IsolatedUploadPlan {
+    plan_isolated_records(runs, live_tiles_per_row, u32::MAX, u32::MAX).0
+}
+
+/// [`plan_isolated_uploads`] in records of whole nodes: a record closes
+/// before a node that would carry it past `cap_tiles` tiles or `cap_spans`
+/// spans, and no span crosses a record. Returns the plan and the span index
+/// each record after the first starts at.
+pub(super) fn plan_isolated_records(
+    runs: &[SlotRun],
+    live_tiles_per_row: u32,
+    cap_tiles: u32,
+    cap_spans: u32,
+) -> (IsolatedUploadPlan, Vec<usize>) {
     let mut ordered = runs.to_vec();
     ordered.sort_unstable_by_key(|run| run.live);
     let mut spans: Vec<IsolatedUploadSpan> = Vec::new();
     let mut locals = Vec::with_capacity(ordered.iter().map(|run| run.len as usize).sum());
+    let mut record_starts = Vec::new();
+    let (mut record_tiles, mut record_first_span) = (0u32, 0usize);
     for run in ordered {
+        let record_spans = (spans.len() - record_first_span) as u32;
+        let cut = record_tiles > 0
+            && (record_tiles.saturating_add(run.len) > cap_tiles || record_spans >= cap_spans);
+        if cut {
+            record_starts.push(spans.len());
+            record_first_span = spans.len();
+            record_tiles = 0;
+        }
         for offset in 0..run.len {
             let live = run.live + offset;
             match spans.last_mut() {
                 Some(span)
-                    if span.live_slot + span.tiles == live
+                    if !(cut && offset == 0)
+                        && span.live_slot + span.tiles == live
                         && span.live_slot / live_tiles_per_row == live / live_tiles_per_row =>
                 {
                     span.tiles += 1;
@@ -51,8 +76,9 @@ pub(super) fn plan_isolated_uploads(
             }
             locals.push(run.local + offset);
         }
+        record_tiles = record_tiles.saturating_add(run.len);
     }
-    IsolatedUploadPlan { spans, locals }
+    (IsolatedUploadPlan { spans, locals }, record_starts)
 }
 
 /// Byte geometry of one isolated atlas block's payload.
@@ -197,6 +223,28 @@ mod tests {
             [(0, 4), (4, 1)]
         );
         assert_eq!(plan.locals, [0, 1, 5, 6, 7]);
+    }
+
+    /// Records hold whole nodes: one closes before a node that would pass
+    /// the tile cap, a node larger than the cap is a record of its own, and
+    /// no span crosses a record even where the live slots run on.
+    #[test]
+    fn records_cut_at_node_boundaries_under_the_caps() {
+        let runs = [run(0, 0, 2), run(2, 2, 3), run(5, 5, 1), run(6, 6, 6)];
+        let (plan, starts) = plan_isolated_records(&runs, 64, 4, u32::MAX);
+        assert_eq!(starts, [1, 2]);
+        assert_eq!(
+            plan.spans
+                .iter()
+                .map(|span| (span.live_slot, span.tiles))
+                .collect::<Vec<_>>(),
+            [(0, 2), (2, 4), (6, 6)]
+        );
+        // The span cap closes a record of scattered nodes.
+        let scattered = [run(0, 0, 1), run(1, 5, 1), run(2, 9, 1)];
+        let (plan, starts) = plan_isolated_records(&scattered, 64, u32::MAX, 2);
+        assert_eq!(starts, [2]);
+        assert_eq!(plan.spans.len(), 3);
     }
 
     #[test]

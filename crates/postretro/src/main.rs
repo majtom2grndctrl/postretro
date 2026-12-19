@@ -6694,37 +6694,35 @@ mod tests {
 
     // Regression: a streamed compose encode failure used to be hidden behind
     // a successful surface acquisition and incorrectly published the install.
+    // The renderer now names each cluster sampleable in its drain outcome,
+    // once its promotion lands, so no frame path publishes SH residency from
+    // a frame signal of its own.
     #[test]
-    fn windowed_app_uses_renderer_compose_submission_not_present_success() {
+    fn windowed_app_publishes_sh_residency_only_through_the_drain_outcome() {
         let source = include_str!("main.rs");
         let production = source
             .split_once("#[cfg(test)]\nmod tests")
             .expect("main test module marker remains present")
             .0;
-        // The gameplay frame lives in `App::redraw`.
+        // The gameplay frame lives in `App::redraw`; frontend,
+        // first-launch-hold, and Loading frames share the world-less
+        // presenter.
         let frame_loop = include_str!("frame_loop/mod.rs");
-        for source in [production, frame_loop] {
+        let world_less = include_str!("app/world_less_frame.rs");
+        for source in [production, frame_loop, world_less] {
             assert!(
-                !source.contains("mark_sh_streaming_compose_submitted(present_handle.is_some())"),
-                "surface acquisition/presentation is not proof that SH compose encoded"
+                !source.contains("compose_submitted"),
+                "SH residency follows the drain outcome, not a frame's compose signal"
             );
         }
-        // Frontend, first-launch-hold, and Loading frames share the
-        // world-less presenter.
-        let world_less = include_str!("app/world_less_frame.rs");
         assert_eq!(
-            [production, frame_loop, world_less]
+            [frame_loop, world_less]
                 .iter()
-                .map(|source| {
-                    source
-                        .matches("mark_sh_streaming_compose_submitted(compose_submitted)")
-                        .count()
-                })
+                .map(|source| source.matches("apply_sh_streaming_outcome(").count())
                 .sum::<usize>(),
             2,
-            "gameplay and world-less paths must consume the renderer-owned signal"
+            "gameplay and world-less paths apply the renderer's outcome"
         );
-        assert!(!world_less.contains("present_handle.is_some())"));
     }
 
     #[test]

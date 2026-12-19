@@ -63,6 +63,10 @@ pub struct ShResidencyPlan {
     /// The level's id-34 stored-node prefix total: the dense unique union,
     /// which no sum of per-cluster figures can give.
     pub whole_dense_slots: u32,
+    /// The first generation's dense slots in place of the bound's sizing:
+    /// `--sh-first-generation`, in a dev-tools build, for growth tests. `None`
+    /// keeps the level's own.
+    pub first_generation_dense_slots: Option<u32>,
 }
 
 // Compile-time guard: the plan is built on a load-pool thread.
@@ -169,6 +173,7 @@ pub fn plan_sh_residency_parts(
         sample_regions,
         sparse_compose,
         whole_dense_slots,
+        first_generation_dense_slots: None,
     })
 }
 

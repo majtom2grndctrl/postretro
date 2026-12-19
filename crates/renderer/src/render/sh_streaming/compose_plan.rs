@@ -206,6 +206,7 @@ impl StreamedComposePlanner {
     /// Forget trigger history, staleness, and pending work. Observed
     /// membership survives; `clear_membership` drops it with the residency
     /// mirrors.
+    #[cfg(test)]
     pub(super) fn reset_generation(&mut self) {
         self.indirect.reset_generation();
         self.static_direct.reset_generation();
@@ -217,6 +218,7 @@ impl StreamedComposePlanner {
         self.controls = None;
     }
 
+    #[cfg(test)]
     pub(super) fn clear_membership(&mut self) {
         self.indirect.clear_membership();
         self.static_direct.clear_membership();

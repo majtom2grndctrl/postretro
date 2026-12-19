@@ -513,9 +513,6 @@ impl PreparedCapture {
         )?;
         if let Some(streaming) = self.sh_streaming.as_mut() {
             streaming.apply_outcome(result.outcome, &self.renderer)?;
-            if result.compose_submitted {
-                streaming.mark_compose_submitted();
-            }
         }
         result.frame
     }
@@ -575,9 +572,6 @@ impl PreparedCapture {
         )?;
         if let Some(streaming) = self.sh_streaming.as_mut() {
             streaming.apply_outcome(result.outcome, &self.renderer)?;
-            if result.compose_submitted {
-                streaming.mark_compose_submitted();
-            }
         }
         result.frame
     }

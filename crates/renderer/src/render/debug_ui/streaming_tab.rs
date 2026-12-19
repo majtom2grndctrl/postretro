@@ -203,10 +203,11 @@ fn streaming_sections(d: &ShStreamingLiveDiagnostics) -> [StreamingSection; 5] {
                     ),
                 ),
                 (
-                    "Miss episodes: budget / compose / failed / device limit / map cap",
+                    "Miss episodes: budget / stream / compose / failed / device limit / map cap",
                     format!(
-                        "{} / {} / {} / {} / {}",
+                        "{} / {} / {} / {} / {} / {}",
                         d.miss_buckets.held_by_drain_budget,
+                        d.miss_buckets.waiting_on_stream,
                         d.miss_buckets.awaiting_compose,
                         d.miss_buckets.failed,
                         d.miss_buckets.device_limited,

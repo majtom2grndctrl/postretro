@@ -31,6 +31,7 @@ mod glossy_overlay;
 pub(crate) mod gpu_create;
 pub(crate) mod gpu_device;
 pub(crate) mod gpu_tracked;
+pub(crate) mod growth_lane;
 pub(crate) mod install_pipelines;
 mod install_prep;
 #[cfg(test)]
@@ -86,6 +87,7 @@ mod shadow_tier;
 mod shadowmask;
 mod smoke;
 mod splash_pass;
+pub(crate) mod stream_thread;
 pub(crate) mod texture_bytes;
 mod ui;
 mod upload_thread;
@@ -381,8 +383,8 @@ pub use sh_residency::{
 };
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
-    ShComposePassDiagnostics, ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot,
-    ShStreamingLiveDiagnostics,
+    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShMissBuckets,
+    ShResidencyDrainError, ShResidencySnapshot, ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;

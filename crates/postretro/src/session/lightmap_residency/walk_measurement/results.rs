@@ -12,8 +12,9 @@
 // `late_blocks` is the after-spawn total of drawn blocks still not resident
 // after each frame's last drain, in block-frames (deferred + left behind);
 // `late_blocks_spawn` is the spawn step's. `sh_late` counts SH visible-miss
-// episodes after the spawn step; `sh_late_read_in_flight` and
-// `sh_late_held_by_drain_budget` are whole-run episode buckets.
+// episodes after the spawn step; `sh_late_read_in_flight`,
+// `sh_late_held_by_drain_budget` and `sh_late_waiting_on_stream` (the wait's
+// bucket) are whole-run episode buckets.
 //
 // The drain-budget tallies (`budget_tallies`, `drain_tally`) are after the
 // spawn step, each with a `_spawn` twin for the spawn step alone:
@@ -25,7 +26,9 @@
 // - `sh_frames_<cause>`: drawn SH clusters not Sampleable, in cluster-frames,
 //   classified on every frame at the frame's first target update.
 //   `sh_episodes_<cause>`: SH's episode buckets, each episode filed by its
-//   first frame. Both null with SH off.
+//   first frame, or by the wait's (`waiting_on_stream`) if any of its
+//   frames waited; an after-spawn bucket is negative when spawn-step
+//   episodes moved into the wait's after it. Both null with SH off.
 // - `drains`, `drains_admitting`, `same_class_cuts` (drains whose cut admits
 //   one resource and leaves a same-class item of the other),
 //   `drain_admitted_bytes_p95` / `_max` over admitting drains, and
@@ -138,6 +141,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "sh_late_read_in_flight": sh.map(|sh| sh.counters.miss_buckets.read_in_flight),
         "sh_late_held_by_drain_budget":
             sh.map(|sh| sh.counters.miss_buckets.held_by_drain_budget),
+        "sh_late_waiting_on_stream": sh.map(|sh| sh.counters.miss_buckets.waiting_on_stream),
         "sh_max_drain_decoded_bytes": sh.map(|sh| sh.counters.max_drain_decoded_bytes),
     });
     let sh_workers = sh.and_then(|sh| sh.workers);

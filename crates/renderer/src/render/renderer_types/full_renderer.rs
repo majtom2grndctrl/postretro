@@ -85,6 +85,9 @@ pub(in crate::render) struct FullRenderer {
     /// Off-main GPU creation for level loads. Lives as long as this full
     /// renderer, so a rebuilt one after suspend spawns its own.
     pub(in crate::render) upload_thread: super::upload_thread::UploadThread,
+    /// Builds every level's streamed SH batches off the frame thread; each
+    /// level's SH state opens a lane on it at its first drain.
+    pub(in crate::render) sh_stream_thread: super::stream_thread::StreamThread,
     /// This renderer's install-time pipelines, published once by the upload
     /// thread's first job. Every level install binds these; none builds one.
     pub(in crate::render) install_pipelines:

@@ -138,24 +138,20 @@ mod tests {
                 "label: Some(\"Streamed Lightmap Drain\")",
             ),
             (
-                include_str!("staged_uploads.rs"),
-                "label: Some(\"Streamed SH Upload Copies\")",
+                include_str!("../sh_streaming/landing.rs"),
+                "SH_SLICE_LABEL: &str = \"Streamed SH Upload Copies\"",
             ),
             (
                 include_str!("../renderer_render_frame.rs"),
                 "label: Some(\"Frame Encoder\")",
             ),
             (
-                include_str!("../sh_streaming/gpu/growth.rs"),
+                include_str!("../sh_streaming/gpu/growth/whole.rs"),
                 "label: Some(\"Streamed SH Dense Atlas Growth Copy\")",
             ),
             (
-                include_str!("../sh_streaming/gpu/growth.rs"),
+                include_str!("../sh_streaming/gpu/growth/whole.rs"),
                 "label: Some(\"Streamed SH Sparse Pool Growth Copy\")",
-            ),
-            (
-                include_str!("../mover_channel/gpu.rs"),
-                "label: Some(\"Mover Probe Channel Pool Growth Copy\")",
             ),
         ] {
             assert!(source.contains(label), "{label}");

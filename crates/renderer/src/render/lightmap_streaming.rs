@@ -23,7 +23,21 @@ impl Renderer {
     /// textures. Growth, repack moves, pair uploads and table writes go to
     /// the GPU in one submission; a pair becomes sampleable in the drain that
     /// uploads all of its planes, never with half of them.
+    ///
+    /// Its frame-thread time is kept for the frame's SH drain, which runs
+    /// after it: a raised SH budget gets only what this drain left of the
+    /// two drains' shared ceiling.
     pub fn drain_lightmap_residency(
+        &mut self,
+        batch: LightmapDrainBatch,
+    ) -> Result<LightmapDrainOutcome, LightmapResidencyDrainError> {
+        let started = std::time::Instant::now();
+        let drained = self.drain_lightmap_residency_untimed(batch);
+        self.lightmap_drain_spend = self.lightmap_drain_spend.saturating_add(started.elapsed());
+        drained
+    }
+
+    fn drain_lightmap_residency_untimed(
         &mut self,
         batch: LightmapDrainBatch,
     ) -> Result<LightmapDrainOutcome, LightmapResidencyDrainError> {

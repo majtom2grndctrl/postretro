@@ -175,13 +175,23 @@ Outstanding manual proof:
 - First-person weapon highlight, glow and bloom, by eye in a windowed run.
   Capture excludes the viewmodel; only source tests and pass time cover it.
 - Planar-mirror eye for model highlights: read in source, not seen in a frame.
-- The Mac register screen in Open questions.
-- **Mover register screen, before this lands.** The one-probe-walk change
-  edits `kinematic_brush.wgsl`. `tools/metal_register_screen/screen_mover.sh`
-  must run on the RDNA1 Mac and hold each beauty entry's tier
-  (`rendering_pipeline.md` §7.3, Mover register cliff). The shader change is
-  its own commit. Reverting it also takes the mover rows out of two source
-  tests in `shader_tests.rs`: the single-walk pin and the indirect-scale pin.
+
+Mac results, Radeon Pro 5300M, Metal, 2026-12-19 (before → deed45ea3):
+
+- Mover register screen holds every tier (VGPRs, ≤128): `fs_pixel` 127 → 126,
+  `fs_smooth` 119 → 119, `fs_pixel_highlight_free` 127 → 128,
+  `fs_smooth_highlight_free` 119 → 119. `fs_pixel_highlight_free` now has no
+  headroom. "Before" screens the whole `d11ae197e~1` tree: the old shader alone
+  no longer composes with today's `sh_sample.wgsl`.
+- Fluid register screen holds: 72, 72, 55.
+- Renderer tests with `POSTRETRO_REQUIRE_GPU=1`: `mesh` 69, `skinned_material`
+  4, all pass.
+- Gallery capture at 3840×2160 under Metal System Trace, three rounds per arm,
+  `origin/main` → `deed45ea3`: skinned mesh 29.85 → 18.15 ms, forward
+  41.55 → 42.23 ms (unexplained), whole GPU 78.35 → 65.46 ms. The mesh figure
+  includes the one-probe-walk saving, so it does not isolate the material
+  work. `POSTRETRO_GPU_TIMING` reports no pass times on this adapter.
+- Not measured: the viewmodel on the Mac, the mesh shader's register count.
 
 One probe walk, added after the first landing pass (same adapter, 1280×720,
 byte-identical frames):
@@ -264,9 +274,9 @@ Starts only after the owner has seen the proof slice.
 
 ## Open questions
 
-- **Mac register tier.** The mover shader has a register cliff on the RDNA1
-  Metal target. The mesh shader may have one. Unverified until a Mac run;
-  `tools/metal_register_screen/` is the method.
+- **Mesh register tier.** The mover shader has a register cliff on the RDNA1
+  Metal target. The mesh shader may have one; no screen captures it. Its pass
+  time on that target is in Status.
 - **Promotion reach for the viewmodel.** A mod with no player body mesh gets
   no highlight on its weapon. Revisit if it bites.
 - **Tangents at unsplit mirror seams.** A vertex shared by triangles of

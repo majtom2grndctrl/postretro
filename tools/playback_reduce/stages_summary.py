@@ -4,8 +4,9 @@ a playback record alone."""
 from .common import ReduceError, is_int, is_number, nearest_rank
 from .record import validate_record
 from .stages_budget import waiting_budget
-from .stages_sh import (phase_summary, sh_facts, stream_summary, summed_worst_frames,
-                        validate_sh)
+from .stages_growth import growth_summary
+from .stages_sh import phase_summary, sh_facts, stream_summary, validate_sh
+from .stages_summed import summed_worst_frames
 
 RECORD_SCHEMA = "postretro.camera_route_playback.v2"
 SUMMARY_SCHEMA = "postretro.playback_stages.v1"
@@ -72,8 +73,8 @@ def drain_facts(row):
         },
         # The SH drain: what it evicted, released, staged and installed, its
         # write stream (slices landed, batches built, carried, waiting, in
-        # hand, batch out), and its CPU time per phase with the time outside
-        # them.
+        # hand, batch out), a pool growth's ask, copies, zeroing and swap, and
+        # its CPU time per phase with the time outside them.
         "sh": sh_facts(row),
     }
 
@@ -229,6 +230,7 @@ def summarize_stages(record, path=None):
         "sh_phases": phase_summary(route) if cpu_on else None,
         "sh_stream": stream_summary(route, kept_frames(route), cpu_on),
         "sh_waiting_budget": waiting_budget(route, cpu_on),
+        "sh_growth": growth_summary(route),
     }
 
 

@@ -326,6 +326,13 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
         self.get(key)?.generation.as_ref()
     }
 
+    /// `key`'s zeroing, once its generation is created, and the units of it
+    /// reported zeroed so far.
+    pub(crate) fn zeroing(&self, key: K) -> Option<(&S::Zeroing, usize)> {
+        let growing = self.get(key)?;
+        Some((growing.zeroing.as_ref()?, growing.zeroed))
+    }
+
     /// The test id of `key`'s growth.
     #[cfg(test)]
     pub(crate) fn growth_id(&self, key: K) -> Option<u64> {

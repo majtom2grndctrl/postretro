@@ -1,8 +1,8 @@
 """Stages mode's SH drain view: each frame's SH drain facts and phase times,
-the worst frames by both streaming drains summed, the SH phase summary over
-the run, and the write stream's figures: waits, bytes in hand, landings, the
-stream thread's build cost, frames over SH's CPU share, and the frame
-thread's other stages while the stream thread builds against while it idles."""
+the SH phase summary over the run, and the write stream's figures: waits,
+bytes in hand, landings, the stream thread's build cost, frames over SH's CPU
+share, and the frame thread's other stages while the stream thread builds
+against while it idles."""
 
 from .common import is_int, nearest_rank
 
@@ -11,18 +11,22 @@ from .common import is_int, nearest_rank
 # thread's busy time and the staging it created over the frame's interval,
 # and the controller's view after the drain (carried departures, clusters in
 # the stream wait and the longest waits in drains, bytes in hand, and the
-# largest cluster installed with the drains it took to land); and the
-# waiting budget the drain ran under (its time budget and landing bound).
+# largest cluster installed with the drains it took to land); the waiting
+# budget the drain ran under (its time budget and landing bound); and a pool
+# growth's work (the dense slots and sparse rows its slices copied, counted
+# where each lands, and the bytes the upload thread zeroed, counted where
+# the drain took its report).
 SH_FACTS = ("evicted_clusters", "released_words", "released_rows", "staged_bytes",
             "copy_commands", "placed_clusters", "placed_bytes", "installed_clusters",
             "installed_bytes", "slices_landed", "stream_batches", "stream_build_ns",
             "stream_busy_ns", "stream_staging_created", "carried_clusters",
             "waiting_clusters", "longest_wait_drains", "longest_mandatory_wait_drains",
-            "longest_wait_while_mandatory_drains", "in_hand_bytes", "largest_landed_bytes", "largest_landed_drains", "budget_ns",
-            "landing_bound_bytes")
+            "longest_wait_while_mandatory_drains", "in_hand_bytes", "largest_landed_bytes",
+            "largest_landed_drains", "budget_ns", "landing_bound_bytes",
+            "growth_slots_copied", "growth_rows_copied", "growth_zeroed_bytes")
 # Flags, `drain.sh_<name>`: a request was out after the drain; the budget was
-# raised above its base.
-SH_FLAGS = ("batch_out", "budget_raised")
+# raised above its base; a pool growth was asked; one swapped in.
+SH_FLAGS = ("batch_out", "budget_raised", "growth_asked", "grew")
 MIB = 1 << 20
 # SH's share of a frame's CPU on the frame thread (the owner's split with the
 # lightmap drain, `streaming-frame-bounds--sh-pool`).
@@ -69,63 +73,6 @@ def validate_sh(row, where, error):
     for label, value in phases.items():
         if not is_int(value):
             raise error(f"{where}: `drain.sh_phases_ns.{label}` is not an integer")
-
-
-# ---------------------------------------------------------------- summed worst
-
-
-def cpu_sum(row):
-    cpu = row.get("cpu_ns") or {}
-    lightmap, sh = cpu.get("lightmap_drain"), cpu.get("render_sh_drain")
-    if lightmap is None and sh is None:
-        return None
-    return {"sum": (lightmap or 0) + (sh or 0), "lightmap": lightmap, "sh": sh}
-
-
-def gpu_sum(row):
-    gpu = row.get("gpu") or {}
-    lightmap, sh = gpu.get("lightmap_drain_us"), gpu.get("sh_upload_us")
-    if lightmap is None and sh is None:
-        return None
-    return {"sum": (lightmap or 0) + (sh or 0), "lightmap": lightmap, "sh": sh}
-
-
-def summed_worst(rows, of, interval_of, drain_facts, by_frame):
-    """The frame among `rows` whose two drains sum largest under `of`, earliest
-    on a tie, with its interval and drain facts. A drain that did not run adds
-    nothing to its frame's sum."""
-    best = None
-    for row in rows:
-        figures = of(row)
-        if figures is not None and (best is None or figures["sum"] > best[1]["sum"]):
-            best = (row, figures)
-    if best is None:
-        return None
-    row, figures = best
-    entry = {"frame": row["frame"], "sum": figures["sum"], "lightmap": figures["lightmap"],
-             "sh": figures["sh"]}
-    entry.update(interval_of(row["frame"], by_frame))
-    entry["drain"] = drain_facts(row)
-    return entry
-
-
-def summed_worst_frames(route, kept, cpu_on, by_frame, interval_of, drain_facts):
-    """Worst by `lightmap_drain` + `render_sh_drain` CPU (ns), and by the
-    lightmap drain's and SH upload's GPU spans (µs), each with and without
-    frames whose interval row closes a playback window."""
-    def both(of):
-        return {"worst": summed_worst(route, of, interval_of, drain_facts, by_frame),
-                "worst_without_window_close":
-                    summed_worst(kept, of, interval_of, drain_facts, by_frame)}
-    cpu = both(cpu_sum) if cpu_on else None
-    gpu = both(gpu_sum)
-    return {
-        "cpu_ns": cpu,
-        "cpu_unavailable": None if cpu_on else "CPU timing was off",
-        "gpu_us": gpu if gpu["worst"] is not None else None,
-        "gpu_unavailable": None if gpu["worst"] is not None else
-            "no unmarked route row carries a GPU span for either drain",
-    }
 
 
 # ---------------------------------------------------------------- phase summary
@@ -395,11 +342,31 @@ def sh_facts_text(sh, size_text):
         parts.append(f"in hand {size_text(sh['in_hand_bytes'])}")
     if sh["batch_out"]:
         parts.append("batch out")
+    if sh["growth_asked"]:
+        parts.append("growth asked")
+    growth = growth_text(sh, size_text)
+    if growth:
+        parts.append(growth)
     if sh["budget_raised"]:
         parts.append(f"budget raised to {sh['budget_ns'] / 1e6:.1f} ms, landing "
                      + ("?" if sh["landing_bound_bytes"] is None
                         else size_text(sh["landing_bound_bytes"])))
     return "sh " + ", ".join(parts) if parts else None
+
+
+def growth_text(sh, size_text):
+    """A frame's pool growth work, or None when it did none: the slots and
+    rows its slices copied and the bytes zeroed, `grew` on its swap."""
+    work = []
+    if sh["growth_slots_copied"] or sh["growth_rows_copied"]:
+        work.append(f"{sh['growth_slots_copied'] or 0} slots, "
+                    f"{sh['growth_rows_copied'] or 0} rows copied")
+    if sh["growth_zeroed_bytes"]:
+        work.append(f"{size_text(sh['growth_zeroed_bytes'])} zeroed")
+    detail = f" ({', '.join(work)})" if work else ""
+    if sh["grew"]:
+        return "grew" + detail
+    return "growing" + detail if work else None
 
 
 def phases_table(entries, ns_ms, table):
@@ -436,30 +403,6 @@ def render_sh_worst_phases(stage, ns_ms, table):
     if kept is not None and kept["frame"] != worst["frame"]:
         entries.append(kept)
     return out + phases_table(entries, ns_ms, table)
-
-
-def render_summed(summed, ns_ms, us_ms, interval_cell, facts_text, table):
-    out = ["Worst frames by both streaming drains summed"]
-    body = []
-    for name, key, why, to_ms in (
-            ("CPU lightmap_drain + render_sh_drain", "cpu_ns", "cpu_unavailable", ns_ms),
-            ("GPU lightmap drain + SH upload", "gpu_us", "gpu_unavailable", us_ms)):
-        figures = summed[key]
-        if figures is None:
-            body.append([name, "-", "-", "-", "-", "-", summed[why]])
-            continue
-        for variant, entry in (("", figures["worst"]),
-                               (" (no window close)", figures["worst_without_window_close"])):
-            if entry is None:
-                continue
-            worst = figures["worst"]
-            if variant and worst is not None and entry["frame"] == worst["frame"]:
-                continue
-            body.append([name + variant, entry["frame"], to_ms(entry["sum"]),
-                         to_ms(entry["lightmap"]), to_ms(entry["sh"]), interval_cell(entry),
-                         facts_text(entry["drain"])])
-    return out + table(["sum", "frame", "sum ms", "lightmap ms", "sh ms", "interval ms",
-                        "frame's drains"], body)
 
 
 def render_phase_summary(summary, ns_ms, table):

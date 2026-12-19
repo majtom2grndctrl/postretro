@@ -197,6 +197,20 @@ pub(crate) struct RowDrain {
     /// Staging buffers the SH stream's pool created during the frame's
     /// interval, on the stream thread.
     pub(crate) sh_stream_staging_created: u64,
+    /// The SH drain asked a pool growth: a mandatory cluster found room
+    /// only past the pool's size, with no growth open.
+    pub(crate) sh_growth_asked: bool,
+    /// An SH pool growth swapped its new generation in this frame. A growth
+    /// spreads: its slices copy and the upload thread zeroes on the frames
+    /// before.
+    pub(crate) sh_grew: bool,
+    /// Dense slots and sparse rows the growth's slices copied into its new
+    /// generation, counted in the drain each slice lands.
+    pub(crate) sh_growth_slots_copied: u64,
+    pub(crate) sh_growth_rows_copied: u64,
+    /// Bytes of the new generation the upload thread zeroed, counted on the
+    /// frame whose drain took its report.
+    pub(crate) sh_growth_zeroed_bytes: u64,
     /// The SH controller's view after the frame's drain (`null` when the
     /// level's SH does not stream): departures requested and not released,
     /// carried to the next drain.
@@ -350,6 +364,11 @@ impl RowDrain {
             sh_stream_staging_created: after
                 .sh_staging_created
                 .saturating_sub(before.sh_staging_created),
+            sh_growth_asked: sh_counts.growths_asked > 0,
+            sh_grew: sh_counts.growths_swapped > 0,
+            sh_growth_slots_copied: sh_counts.growth_slots_copied,
+            sh_growth_rows_copied: sh_counts.growth_rows_copied,
+            sh_growth_zeroed_bytes: sh_counts.growth_zeroed_bytes,
             sh_carried_clusters: None,
             sh_waiting_clusters: None,
             sh_longest_wait_drains: None,

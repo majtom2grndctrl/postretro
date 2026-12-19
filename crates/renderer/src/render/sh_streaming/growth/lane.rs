@@ -11,7 +11,7 @@ use std::sync::Arc;
 use postretro_memory::Claim;
 
 use super::super::gpu::{GenerationSpec, ShGeneration, ZeroItem};
-use crate::render::growth_lane::{self, Advance, GrowthSpec};
+use crate::render::growth_lane::{self, Advance, GrowthSpec, Received};
 use crate::render::queue_writes::QueueWrites;
 use crate::render::{GpuDevice, UploadError};
 
@@ -110,6 +110,9 @@ pub(in crate::render::sh_streaming) struct GenerationLane {
     lane: growth_lane::GrowthLane<(), ShGrowthSpec>,
     /// The most bytes one zeroing job writes, at least one item.
     zero_bound: u64,
+    /// Bytes of the generation the upload thread reported zeroed and no
+    /// drain has counted yet.
+    zeroed_bytes: u64,
     #[cfg(test)]
     pub(in crate::render::sh_streaming) ledger: Arc<std::sync::Mutex<GenerationLedger>>,
 }
@@ -132,6 +135,7 @@ impl GenerationLane {
         Self {
             lane: growth_lane::GrowthLane::new("Streamed SH"),
             zero_bound,
+            zeroed_bytes: 0,
             #[cfg(test)]
             ledger: Default::default(),
         }
@@ -164,7 +168,8 @@ impl GenerationLane {
     /// Take the upload thread's replies, hand over a generation that is
     /// whole, and queue its next job. Never waits.
     pub(in crate::render::sh_streaming) fn poll(&mut self) -> LaneEvent {
-        self.lane.receive_all();
+        let received = self.lane.receive_all();
+        self.count_zeroed(&received);
         self.step()
     }
 
@@ -173,12 +178,38 @@ impl GenerationLane {
     /// tests only.
     pub(in crate::render::sh_streaming) fn settle(&mut self) -> LaneEvent {
         loop {
-            self.lane.settle();
+            let received = self.lane.settle();
+            self.count_zeroed(&received);
             match self.step() {
                 LaneEvent::Pending if self.lane.has_out() => continue,
                 event => return event,
             }
         }
+    }
+
+    /// The bytes of the generation's zeroing the upload thread reported
+    /// since the last take: what a drain counts for the playback row.
+    pub(in crate::render::sh_streaming) fn take_zeroed_bytes(&mut self) -> u64 {
+        std::mem::take(&mut self.zeroed_bytes)
+    }
+
+    /// Tally the bytes of the zeroing units `received` reported: the last
+    /// units of the generation's zeroing reported so far, before `step` can
+    /// hand the generation over.
+    fn count_zeroed(&mut self, received: &[Received<()>]) {
+        let units: usize = received
+            .iter()
+            .map(|received| match received {
+                Received::Created((), units) | Received::Zeroed((), units) => *units,
+            })
+            .sum();
+        let Some((items, zeroed)) = self.lane.zeroing(()) else {
+            return;
+        };
+        let reported = items
+            .get(zeroed.saturating_sub(units)..zeroed)
+            .unwrap_or(&[]);
+        self.zeroed_bytes += reported.iter().map(ZeroItem::bytes).sum::<u64>();
     }
 
     fn step(&mut self) -> LaneEvent {

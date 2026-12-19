@@ -41,9 +41,8 @@ pub enum ShDrainPhase {
     /// (Stream thread.)
     EncoderFinish,
     /// Landing: built slices submitted in order, with the per-frame upload
-    /// batch the queue flushes ahead of the drain's first submit, and any
-    /// wait a synchronous landing or a growth's flush makes on the stream
-    /// thread.
+    /// batch the queue flushes ahead of the drain's first submit, and the
+    /// wait capture's synchronous landing makes on the stream thread.
     Submit,
     /// What landed requests make true: installs committed to compose,
     /// rewritten texels queued again, landed batches counted and returned
@@ -53,7 +52,11 @@ pub enum ShDrainPhase {
     /// payload drops on the stream thread once built; staging goes back to
     /// its pool there.)
     Release,
-    /// A pool growth: sizing, creation, copies and their submit.
+    /// A pool growth's frame-thread work: a retired generation's release,
+    /// the ask's sizing request, a returned size, the generation asked of
+    /// the upload thread and taken on arrival, each slice's walk, and the
+    /// swap. Capture's synchronous growth sizes, creates, copies and submits
+    /// here whole. A slice's send counts in `StreamSend`.
     PoolGrowth,
     /// The mover depth live tiles and every tile-reference texel they queue,
     /// with the flush's own upload batch.
@@ -168,6 +171,19 @@ pub struct ShDrainCounters {
     /// lands, so two reads around a frame say how long the stream thread
     /// built during it.
     pub stream_busy_ns: u64,
+    /// Pool growths asked: a mandatory install found room only past the
+    /// pool's size, with no growth open.
+    pub growths_asked: u64,
+    /// Pool growths swapped in, each in the drain its last slice lands in.
+    pub growths_swapped: u64,
+    /// Dense slots and sparse rows a growth's slices copied into its new
+    /// generation, counted in the drain each slice lands, as staged bytes
+    /// are.
+    pub growth_slots_copied: u64,
+    pub growth_rows_copied: u64,
+    /// Bytes of a growth's new generation the upload thread zeroed, counted
+    /// in the drain that took its report.
+    pub growth_zeroed_bytes: u64,
     pub phase_ns: [u64; ShDrainPhase::COUNT],
     /// What the latest drain ran under (the waiting budget); `None` before
     /// the first drain and when the latest drain ran unlimited (Settling,
@@ -199,6 +215,17 @@ impl ShDrainCounters {
                 .drains_with_batch_out
                 .saturating_sub(before.drains_with_batch_out),
             stream_busy_ns: self.stream_busy_ns.saturating_sub(before.stream_busy_ns),
+            growths_asked: self.growths_asked.saturating_sub(before.growths_asked),
+            growths_swapped: self.growths_swapped.saturating_sub(before.growths_swapped),
+            growth_slots_copied: self
+                .growth_slots_copied
+                .saturating_sub(before.growth_slots_copied),
+            growth_rows_copied: self
+                .growth_rows_copied
+                .saturating_sub(before.growth_rows_copied),
+            growth_zeroed_bytes: self
+                .growth_zeroed_bytes
+                .saturating_sub(before.growth_zeroed_bytes),
             phase_ns: std::array::from_fn(|phase| {
                 self.phase_ns[phase].saturating_sub(before.phase_ns[phase])
             }),
@@ -374,6 +401,27 @@ impl ShDrainMeter {
         self.counters.installed_bytes = self.counters.installed_bytes.saturating_add(payload_bytes);
     }
 
+    /// A growth slice landed: the dense slots and sparse rows it copied.
+    pub(in crate::render) fn count_growth_copies(&mut self, slots: u64, rows: u64) {
+        self.counters.growth_slots_copied += slots;
+        self.counters.growth_rows_copied += rows;
+    }
+
+    /// A growth asked, none being open.
+    pub(in crate::render) fn count_growth_ask(&mut self) {
+        self.counters.growths_asked += 1;
+    }
+
+    /// A growth's generation swapped in.
+    pub(in crate::render) fn count_growth_swap(&mut self) {
+        self.counters.growths_swapped += 1;
+    }
+
+    /// Bytes of a growth's generation the upload thread reported zeroed.
+    pub(in crate::render) fn count_growth_zeroed(&mut self, bytes: u64) {
+        self.counters.growth_zeroed_bytes += bytes;
+    }
+
     /// What this drain runs under, for the playback row.
     pub(in crate::render) fn set_budget(&mut self, budget: Option<ShBudgetInForce>) {
         self.counters.budget = budget;
@@ -483,6 +531,11 @@ mod tests {
             slices_landed: 7,
             drains_with_batch_out: 2,
             stream_busy_ns: 1_250,
+            growths_asked: 2,
+            growths_swapped: 1,
+            growth_slots_copied: 256,
+            growth_rows_copied: 40,
+            growth_zeroed_bytes: 8 << 20,
             phase_ns: [5; ShDrainPhase::COUNT],
             ..before
         };
@@ -497,6 +550,16 @@ mod tests {
                 frame.stream_busy_ns
             ),
             (3, 1, 250)
+        );
+        assert_eq!(frame.growths_asked, 2);
+        assert_eq!(
+            (
+                frame.growths_swapped,
+                frame.growth_slots_copied,
+                frame.growth_rows_copied,
+                frame.growth_zeroed_bytes
+            ),
+            (1, 256, 40, 8 << 20)
         );
         assert_eq!(frame.phase(ShDrainPhase::Submit), 7);
         assert_eq!(frame.phase(ShDrainPhase::Targets), 0);

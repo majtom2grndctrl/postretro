@@ -1,6 +1,6 @@
 //! Source gates for the SH write stream: what the request builders and the
 //! stream thread may name, where SH streaming records GPU work, and that
-//! production lands bounded and waits only at the growth flush.
+//! production lands bounded and never waits on the stream thread.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool, Write stream)
 
 use crate::render::uploads::stream_landing::LandingPolicy;

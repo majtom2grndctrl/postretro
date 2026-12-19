@@ -161,7 +161,16 @@ impl ShResidencyState {
         } else {
             Phase::Spreading { cursor }
         };
-        let note = LandingNote::GrowthSlice { last: walked.done };
+        let note = LandingNote::GrowthSlice {
+            last: walked.done,
+            slots: walked
+                .request
+                .dense
+                .iter()
+                .map(|range| u64::from(range.len))
+                .sum(),
+            rows: walked.request.rows.len() as u64,
+        };
         let empty = walked.request.dense.is_empty() && walked.request.rows.is_empty();
         let Some(pools) = self.gpu.as_ref().filter(|_| !empty) else {
             return self.send_note(Some(queue), note);

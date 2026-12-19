@@ -306,3 +306,67 @@ fn a_row_carries_the_budget_its_sh_drain_ran_under() {
         }
     }
 }
+
+// A pool growth's columns: its ask, its swap, the dense slots and sparse
+// rows its slices copied that frame, and the bytes of its new generation the
+// upload thread zeroed, each the frame's share of the renderer's counters. A
+// level whose SH does not stream reads 0 and false.
+#[test]
+fn a_row_carries_its_frames_sh_growth_facts() {
+    let counters = |scale: u64, swapped: u64| ShDrainCounters {
+        growths_asked: scale,
+        growths_swapped: swapped,
+        growth_slots_copied: 256 * scale,
+        growth_rows_copied: 40 * scale,
+        growth_zeroed_bytes: (8 << 20) * scale,
+        ..sh_counters(scale)
+    };
+    let row = RowDrain::new(
+        DrainAdmission::default(),
+        with_sh(Some(counters(1, 0))),
+        with_sh(Some(counters(3, 1))),
+        (None, Some(0)),
+    );
+    assert!(row.sh_growth_asked && row.sh_grew);
+    assert_eq!(
+        (
+            row.sh_growth_slots_copied,
+            row.sh_growth_rows_copied,
+            row.sh_growth_zeroed_bytes
+        ),
+        (512, 80, 16 << 20)
+    );
+    let json = serde_json::to_value(row).unwrap();
+    assert_eq!(json["sh_growth_asked"], true);
+    assert_eq!(json["sh_grew"], true);
+    assert_eq!(json["sh_growth_slots_copied"], 512);
+    assert_eq!(json["sh_growth_rows_copied"], 80);
+    assert_eq!(json["sh_growth_zeroed_bytes"], 16 << 20);
+
+    // A spread's frame before its swap copies without growing.
+    let spreading = RowDrain::new(
+        DrainAdmission::default(),
+        with_sh(Some(counters(1, 1))),
+        with_sh(Some(counters(2, 1))),
+        (None, Some(0)),
+    );
+    assert!(!spreading.sh_grew);
+    assert_eq!(spreading.sh_growth_slots_copied, 256);
+
+    let json = serde_json::to_value(RowDrain::new(
+        DrainAdmission::default(),
+        with_sh(None),
+        with_sh(None),
+        (None, None),
+    ))
+    .unwrap();
+    assert_eq!(json["sh_growth_asked"], false);
+    assert_eq!(json["sh_grew"], false);
+    for key in [
+        "sh_growth_slots_copied",
+        "sh_growth_rows_copied",
+        "sh_growth_zeroed_bytes",
+    ] {
+        assert_eq!(json[key], 0, "{key}");
+    }
+}

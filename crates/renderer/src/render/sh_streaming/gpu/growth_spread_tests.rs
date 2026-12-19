@@ -708,7 +708,9 @@ fn grow_to_swap(
 
 /// AC 48 and AC 56: at pool sizes N and 4N, each drain's slice walks and
 /// copies under its bound, a record larger than it alone and none split,
-/// and each zeroing job writes under its own, a layer larger alone.
+/// and each zeroing job writes under its own, a layer larger alone. AC 57's
+/// growth facts: the drain meter counts every slot and row the slices
+/// copied, every byte the upload thread zeroed, and the one ask and swap.
 #[test]
 fn slices_and_zeroing_stay_under_their_bounds_at_n_and_4n() {
     let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth bounds") else {
@@ -727,8 +729,38 @@ fn slices_and_zeroing_stay_under_their_bounds_at_n_and_4n() {
         let ledger = f.state.growth.lane.ledger();
         let all: Vec<u32> = (0..clusters).collect();
         let ready: Vec<u32> = (2..clusters).collect();
+        let before = f.state.meter.counters();
         grow_to_swap(&mut f, &device, &queue, &all, &ready);
+        let grown = f.state.meter.counters().since(before);
         let log = f.state.growth.slice_log.clone();
+        let zeroed: u64 = ledger
+            .lock()
+            .unwrap()
+            .events
+            .iter()
+            .map(|event| match *event {
+                GenerationEvent::Zeroed { bytes, .. } => bytes,
+                _ => 0,
+            })
+            .sum();
+        assert_eq!(
+            (
+                grown.growths_asked,
+                grown.growths_swapped,
+                grown.growth_slots_copied,
+                grown.growth_rows_copied,
+                grown.growth_zeroed_bytes
+            ),
+            (
+                1,
+                1,
+                log.iter().map(|slice| u64::from(slice.slots)).sum(),
+                log.iter().map(|slice| u64::from(slice.rows)).sum(),
+                zeroed
+            ),
+            "the row's growth facts: every slice landed by the swap, every zeroing job"
+        );
+        assert!(grown.growth_slots_copied > 0 && grown.growth_rows_copied > 0 && zeroed > 0);
         for slice in &log {
             assert!(slice.walked <= WALK, "{slice:?}");
             assert!(

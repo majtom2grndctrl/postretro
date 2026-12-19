@@ -38,8 +38,7 @@ const WIDE: SliceBound = SliceBound {
 
 /// A fixture whose SH stream runs on a thread the test holds. Its pools are
 /// grown to the whole map first: the fixture undersizes them, and a growth
-/// lands everything out, waiting on the thread (the interim growth flush),
-/// which a parked thread would never answer.
+/// sizes on the stream thread, which a parked thread would never answer.
 struct Rig {
     f: UploadOrderSh,
     thread: StreamThread,

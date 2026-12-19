@@ -48,8 +48,9 @@ pub(super) enum GrowthRefusal {
     WholeMap(&'static str),
 }
 
-/// A growth's frame-thread work, counted in records: what Task 12's growth
-/// row reads.
+/// A growth's frame-thread work, counted in records as each drain sends
+/// it: what tests read. The playback row counts a slice's copies where it
+/// lands instead (`drain_meter.rs`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct GrowthCounters {
     /// Growths asked, sized, created and swapped.
@@ -242,6 +243,7 @@ impl ShResidencyState {
             }
             None => {
                 self.growth.counters.asked += 1;
+                self.meter.count_growth_ask();
                 self.growth.open = Some(OpenGrowth {
                     askers: BTreeSet::from([cluster_id]),
                     waiters: BTreeSet::from([cluster_id]),
@@ -309,6 +311,8 @@ impl ShResidencyState {
             // A dropped generation's job may still reply: what it built goes
             // to the lane to drop.
             let _ = self.growth.lane.poll();
+            self.meter
+                .count_growth_zeroed(self.growth.lane.take_zeroed_bytes());
             return Ok(());
         };
         open.drains += 1;
@@ -446,6 +450,8 @@ impl ShResidencyState {
                 Some(true) => self.growth.lane.settle(),
                 None => self.growth.lane.poll(),
             };
+            self.meter
+                .count_growth_zeroed(self.growth.lane.take_zeroed_bytes());
             match event {
                 LaneEvent::Pending | LaneEvent::Idle => {}
                 LaneEvent::Abandoned => self.refuse_growth(GrowthRefusal::DeviceLimit),
@@ -485,6 +491,7 @@ impl ShResidencyState {
             pools.swap_in_spread(device, queue, sh, selection_weights)?;
         }
         self.growth.counters.swapped += 1;
+        self.meter.count_growth_swap();
         self.growth.swapped = true;
         // Keep the waiters this drain, so none places in it; the outcome
         // names those still targeted.

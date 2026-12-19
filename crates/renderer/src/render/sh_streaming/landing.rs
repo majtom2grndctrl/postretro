@@ -51,9 +51,10 @@ pub(super) enum LandingNote {
         clear_serial: u64,
         last: bool,
     },
-    /// One drain's growth slice (`growth/spread_walk.rs`); the last makes
-    /// the growth's swap due in the drain it lands.
-    GrowthSlice { last: bool },
+    /// One drain's growth slice (`growth/spread_walk.rs`): the dense slots
+    /// and sparse rows it copies, counted where it lands. The last makes the
+    /// growth's swap due in the drain it lands.
+    GrowthSlice { last: bool, slots: u64, rows: u64 },
     /// A batch a test packed by hand.
     #[cfg(test)]
     Packed,
@@ -557,7 +558,10 @@ impl ShResidencyState {
                         .landed(words_serial, &mut self.pending_depth_tile_texels);
                     self.land_session_clear(clear_serial, last);
                 }
-                LandingNote::GrowthSlice { last } => self.growth.slice_landed(last),
+                LandingNote::GrowthSlice { last, slots, rows } => {
+                    self.meter.count_growth_copies(slots, rows);
+                    self.growth.slice_landed(last);
+                }
                 #[cfg(test)]
                 LandingNote::Packed => {}
             }

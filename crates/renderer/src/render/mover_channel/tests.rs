@@ -1158,6 +1158,95 @@ mod arrival {
         );
     }
 
+    /// The checker a session takes is built from load facts: one taken
+    /// after the last waiting whole cell was marked, as a session replacing
+    /// another takes it before the reset drain hands that cell back, still
+    /// checks the borrowed id-41 terms the handed-back cell's next carrier
+    /// brings, so its chunk arrives with a verdict and places. Run with the
+    /// whole direct table alone, where marking the last cell leaves no
+    /// streamed cell, and beside a pooled bounce table.
+    #[test]
+    fn a_checker_taken_before_a_hand_back_checks_the_handed_back_cell() {
+        let Some(ctx) =
+            gpu_or_skip("a_checker_taken_before_a_hand_back_checks_the_handed_back_cell")
+        else {
+            return;
+        };
+        let direct_only = fixture_section(
+            [1, 1, 1],
+            &[record(
+                0,
+                MoverLightNamespace::StaticLight,
+                5,
+                None,
+                0b1,
+                vec![(7, 0, 255)],
+            )],
+        );
+        let family = StaticFamily::new(1, F16_QUARTER);
+        let whole = WholeTermRows::new(family.family(), &family.tiles);
+        let term = whole.row(0).expect("id 41 holds cell 0");
+        let mut bad_family = StaticFamily::new(1, F16_QUARTER);
+        bad_family.tiles[3] = 0x7e00;
+        let bad_whole = WholeTermRows::new(bad_family.family(), &bad_family.tiles);
+        let bad_term = bad_whole.row(0).expect("id 41 holds cell 0");
+        fn carrier(term: super::super::layout::TermRow<'_>) -> ClusterTermRows<'_> {
+            ClusterTermRows {
+                static_rows: vec![super::super::ClusterSparseRow {
+                    cell: 0,
+                    entry_offsets: term.entry_offsets,
+                    tiles: term.tiles,
+                }],
+                ..ClusterTermRows::default()
+            }
+        }
+        let (rows, bad_rows) = (carrier(term), carrier(bad_term));
+        for (name, section, pooled) in [
+            ("whole direct alone", direct_only, false),
+            ("beside a pooled bounce table", streamed_bounce(true), true),
+        ] {
+            let mut channel = streamed_channel(&ctx, &section, Some(family.family()));
+            assert_eq!(channel.pool_bytes().0 > 0, pooled, "{name}");
+            let first = channel
+                .stage_checked(&rows, &[])
+                .unwrap_or_else(|error| panic!("{name}: the cell places: {error}"));
+            let marked = channel.commit_cluster(&first);
+            assert_eq!(marked.len(), 1, "{name}: the last waiting cell is marked");
+            assert_eq!(
+                channel.has_streamed_cells(),
+                pooled,
+                "{name}: only a pool is left to bring now"
+            );
+
+            // The replacing session takes its checker here, then the reset
+            // drain drops the install and hands the cell back.
+            let checks = channel
+                .cell_checks()
+                .unwrap_or_else(|| panic!("{name}: the level's chunks carry checks"));
+            assert!(checks.reads_terms(), "{name}: borrowed terms are read");
+            channel.hand_back_cells(&marked);
+            assert!(channel.wants_terms(&[]), "{name}: the cell waits again");
+            assert!(channel.checks_streamed_chunks(), "{name}: a verdict is due");
+
+            let error = checks.check_rows(&bad_rows).unwrap_err();
+            assert!(
+                error.to_string().contains("borrows a non-finite term"),
+                "{name}: the session's checker reads the borrowed term: {error}"
+            );
+            checks
+                .check_rows(&rows)
+                .unwrap_or_else(|error| panic!("{name}: a valid carrier passes: {error}"));
+            let next = channel
+                .stage_cluster(&rows, &[])
+                .unwrap_or_else(|error| panic!("{name}: the checked carrier places: {error}"));
+            assert_eq!(
+                channel.commit_cluster(&next),
+                marked,
+                "{name}: the checked carrier writes the handed-back cell"
+            );
+        }
+    }
+
     /// A streamed load whose id-40 selection the loader cleared still lists
     /// id 41's metadata, but the table reads no id-41 term: its ledger row
     /// names no id-41 source. With the selection, it does.

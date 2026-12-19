@@ -147,13 +147,16 @@ struct ClusterState {
     failure: Option<FailureState>,
     /// Evicted since its last read: the next request is a re-read.
     evicted: bool,
-    /// Ready, and the latest drain's in-hand cap kept it from the offer.
+    /// Ready, and the in-hand cap kept it from the latest offer, or kept it,
+    /// an optional rider or one chosen under a replacement clear, from
+    /// riding.
     cap_held: bool,
     /// Ready, and returned by the renderer to wait: its placement is open,
-    /// its room is being made, it waits on one that is or on a growth, or a
-    /// replacement clear is out. It is offered to no admission and rides
-    /// every hand-off ahead of admitted work, uncharged (`waits.rs`), except
-    /// a growth's charged waiter, which is offered and charged.
+    /// its room is being made, or it waits on one that is or on a growth; or
+    /// a replacement clear is out and the in-hand cap leaves it room. It is
+    /// offered to no admission and rides every hand-off ahead of admitted
+    /// work, uncharged (`waits.rs`), except a growth's charged waiter, which
+    /// is offered and charged.
     waiting: bool,
     /// It waited as mandatory work: should it stop being mandatory, it
     /// leaves the wait and is offered and charged as optional work.
@@ -302,6 +305,10 @@ pub(crate) struct ShResidencyController {
     /// Those of a mandatory class now, by the drain whose outcome first
     /// found them mandatory in the wait: a turn optional ends the entry.
     mandatory_waits: BTreeMap<u32, u64>,
+    /// Mandatory targets whose stream wait broke off on their way back to
+    /// the stream, with both starts, until they wait again or stop being
+    /// mandatory.
+    paused_waits: BTreeMap<u32, in_hand::PausedWait>,
     stream_facts: ShStreamFacts,
     in_drain: BTreeMap<u32, u64>,
     /// How many departures this drain's hand-off named, `None` when it
@@ -420,6 +427,7 @@ impl ShResidencyController {
             drains: 0,
             stream_waits: BTreeMap::new(),
             mandatory_waits: BTreeMap::new(),
+            paused_waits: BTreeMap::new(),
             stream_facts: ShStreamFacts::default(),
             in_drain: BTreeMap::new(),
             departures_requested: None,

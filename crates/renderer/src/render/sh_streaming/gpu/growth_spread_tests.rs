@@ -768,6 +768,10 @@ fn slices_and_zeroing_stay_under_their_bounds_at_n_and_4n() {
         for slice in &log {
             assert!(slice.walked <= WALK, "{slice:?}");
             assert!(
+                slice.nodes == 0 || slice.rows == 0,
+                "a slice ends where the dense walk does: {slice:?}"
+            );
+            assert!(
                 slice.nodes + slice.rows == 1
                     || (slice.slots <= SLOTS && slice.row_bytes <= ROW_BYTES),
                 "{slice:?}"
@@ -911,6 +915,96 @@ fn the_old_generation_retires_only_after_requests_sent_before_the_swap_land() {
         "retired once the eviction's submission completed"
     );
     eprintln!("[ShGrowth] the retirement fence follows the last request sent before the swap; GPU");
+}
+
+/// A cluster that runs short in a swap's drain does not ask there: it
+/// returns blocked, holding nothing, and the drain holds no pool, so the
+/// controller offers and charges the swap's waiters in the next drain.
+/// There they try first, ahead of the asker riding the hand-off, and
+/// place; the asker asks after them, and the new growth is sized from that
+/// drain's end.
+#[test]
+fn an_ask_in_the_swap_drain_waits_for_the_waiters_charged_drain() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth ask in the swap drain")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture_of(&device, &raw, &queue, 6);
+    f.state.growth.slice_bound = (1, 1, 4096);
+    let mandatory: Vec<u32> = (0..6).collect();
+    let waiters = ask(&mut f, &device, &queue, &mandatory, &[2, 3, 4]);
+    for _ in 0..256 {
+        if f.state.growth.is_swapping() {
+            break;
+        }
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+        assert!(
+            outcome.growth_waiters.is_empty(),
+            "no swap before the last slice"
+        );
+    }
+    assert!(f.state.growth.is_swapping(), "the last slice went out");
+    // The last slice lands `COUNT` drains after the drain that sent it.
+    for _ in 1..COUNT {
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+        assert!(outcome.growth_waiters.is_empty(), "the last slice is out");
+    }
+
+    // The swap's drain: cluster 5 runs short there.
+    f.state.growth.short.insert(5);
+    let asked = f.state.growth.counters.asked;
+    let mut ready = waiters.clone();
+    ready.push(5);
+    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &ready);
+    assert_eq!(outcome.growth_waiters, waiters, "the swap's drain");
+    assert_eq!(
+        ids(&outcome.waiting),
+        ready,
+        "none places in the swap's drain"
+    );
+    assert!(
+        outcome.waiting_blocked.contains(&5),
+        "the late asker returns blocked: {:?}",
+        outcome.waiting_blocked
+    );
+    assert!(
+        !outcome.pool_held,
+        "no hold keeps the waiters out of the next hand-off"
+    );
+    assert_eq!(
+        f.state.growth.counters.asked, asked,
+        "no ask in the swap's drain"
+    );
+    assert!(!f.state.growth.is_waiter(5), "5 waits on no growth");
+
+    // The charged drain: the asker rides ahead, as the controller hands it
+    // off; the swap's waiters still try first and place, then 5 asks.
+    let mut ready = vec![5];
+    ready.extend(&waiters);
+    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &ready);
+    assert_eq!(outcome.placed, waiters, "the swap's waiters place first");
+    assert_eq!(ids(&outcome.waiting), [5]);
+    assert!(outcome.pool_held, "5 asked after them");
+    assert_eq!(f.state.growth.counters.asked, asked + 1);
+
+    // The new growth is sized on the stream thread from that drain's end.
+    f.state.growth.short.clear();
+    f.state.growth.last_size = None;
+    for _ in 0..8 {
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &[]);
+        if !outcome.pool_held {
+            break;
+        }
+    }
+    let size = f
+        .state
+        .growth
+        .last_size
+        .clone()
+        .expect("the new growth was sized");
+    assert_eq!(size.sized_on.as_deref(), Some("render-stream"));
+    eprintln!("[ShGrowth] an ask in the swap's drain waits for the waiters' charged drain; GPU");
 }
 
 /// A growth's waiter demoted to optional work leaves the growth's waiters:

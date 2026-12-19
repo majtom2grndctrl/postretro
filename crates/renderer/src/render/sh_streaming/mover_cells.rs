@@ -39,6 +39,8 @@ impl ShResidencyState {
         staged: &mut StagedInstall,
     ) -> Result<ClusterChannelWrites, ShResidencyDrainError> {
         let cluster_id = prepared.chunk.cluster_id;
+        // Nothing to place now. The verdict was checked as the placement
+        // opened, and a level that can bring cells later always has one.
         if !gpu.sh.mover_channel.has_streamed_cells() {
             return Ok(ClusterChannelWrites::default());
         }

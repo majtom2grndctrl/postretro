@@ -6,7 +6,7 @@
 use super::super::*;
 use crate::render::sh_streaming::PoolRange;
 
-/// One drain's slice: whole records, named by the frame thread.
+/// One slice of a spread: whole records, named by the frame thread.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(in crate::render::sh_streaming) struct GrowthSliceRequest {
     /// Each live node's dense slots.

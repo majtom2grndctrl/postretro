@@ -417,6 +417,121 @@ fn an_optional_placement_at_the_fit_yields_to_ready_mandatory_work() {
     eprintln!("[ShPoolProof] an optional placement yielded to mandatory work; ran on GPU");
 }
 
+// An optional install that opens its placement earlier in the same drain
+// yields it to mandatory work later in that drain's order: the mandatory
+// install takes the placement there, not a drain later.
+#[test]
+fn an_optional_placement_opened_this_drain_yields_to_mandatory_work_after_it() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH optional yields within the drain")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = full_pool(&device, &raw, &queue);
+    walk_limited(&mut f);
+    for cluster in [0, 2] {
+        f.state.targets.remove(&cluster);
+    }
+    let abandons = f.state.placement_churn.abandons;
+    // 4 opens its placement first and stops at the fit; 5 meets it.
+    let outcome = drain(&mut f, &device, &queue, &[0, 2], &[5], &[1], &[4, 5]);
+    assert_eq!(
+        f.state.placement_churn.abandons,
+        abandons + 1,
+        "the optional placement was undone in its own drain"
+    );
+    assert_eq!(waiting_ids(&outcome), [4, 5]);
+    assert!(
+        !outcome.waiting_blocked.contains(&5),
+        "the mandatory install tried: {:?}",
+        outcome.waiting_blocked
+    );
+    assert_eq!(f.state.open_placement_cluster(), Some(5));
+    eprintln!("[ShPoolProof] an optional placement yielded within its drain; ran on GPU");
+}
+
+// The controller's in-hand cap kept mandatory work out of the hand-off only
+// for the room an optional placing rider holds: that placement, still at the
+// fit, yields though no mandatory cluster is ready this drain. It returns
+// waiting, not placing, so the next hand-off has room; nothing else changes.
+#[test]
+fn an_optional_placement_at_the_fit_yields_to_mandatory_work_the_cap_held_out() {
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("SH optional yields to cap-held mandatory work")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = full_pool(&device, &raw, &queue);
+    walk_limited(&mut f);
+    for cluster in [0, 2] {
+        f.state.targets.remove(&cluster);
+    }
+    let outcome = drain(&mut f, &device, &queue, &[0, 2], &[], &[], &[4]);
+    assert_eq!(waiting_ids(&outcome), [4]);
+    assert_eq!(f.state.open_placement_cluster(), Some(4));
+    let abandons = f.state.placement_churn.abandons;
+    let grown = f.growth_events();
+    let outcome = f
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                evictions: vec![0, 2],
+                mandatory_cap_held: true,
+                ..ShDrainBatch::default()
+            },
+            &[4],
+        )
+        .unwrap();
+    assert_eq!(
+        f.state.placement_churn.abandons,
+        abandons + 1,
+        "the optional placement was undone"
+    );
+    assert_eq!(waiting_ids(&outcome), [4], "it returns waiting");
+    assert_eq!(outcome.open_placement, None, "not placing");
+    assert_eq!(f.state.open_placement_cluster(), None);
+    assert!(
+        outcome.placed.is_empty() && outcome.pool_refused.is_empty(),
+        "nothing else changes: nothing placed or refused"
+    );
+    assert!(outcome.waiting_blocked.is_empty() && !outcome.pool_held);
+    assert_eq!(f.growth_events(), grown, "and nothing grew");
+    eprintln!("[ShPoolProof] an optional placement yielded to cap-held mandatory work; ran on GPU");
+}
+
+// An optional placement at the fit yields only to mandatory work that can
+// place this drain: one deferred behind a retiring generation would be
+// deferred again, so the walk is kept and the mandatory install waits.
+#[test]
+fn an_optional_placement_keeps_its_walk_for_mandatory_work_that_cannot_place() {
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("SH optional keeps its walk for unplaceable mandatory work")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = full_pool(&device, &raw, &queue);
+    walk_limited(&mut f);
+    for cluster in [0, 2] {
+        f.state.targets.remove(&cluster);
+    }
+    let outcome = drain(&mut f, &device, &queue, &[0, 2], &[], &[], &[4]);
+    assert_eq!(waiting_ids(&outcome), [4]);
+    assert_eq!(f.state.open_placement_cluster(), Some(4));
+    let abandons = f.state.placement_churn.abandons;
+    f.state.growth.defer_behind_retirement(5);
+    let outcome = drain(&mut f, &device, &queue, &[0, 2], &[5], &[1], &[4, 5]);
+    assert_eq!(
+        f.state.placement_churn.abandons, abandons,
+        "no yield to a cluster deferred behind a retirement"
+    );
+    assert!(outcome.waiting_blocked.contains(&5), "it waits behind 4");
+    assert_ne!(f.state.open_placement_cluster(), Some(5));
+    eprintln!("[ShPoolProof] no yield to mandatory work that cannot place; ran on GPU");
+}
+
 // AC 23 (P91), the limits' half: a Settling drain evicts and places with no
 // limit; the first drain of a frame that draws a world is limited again.
 #[test]

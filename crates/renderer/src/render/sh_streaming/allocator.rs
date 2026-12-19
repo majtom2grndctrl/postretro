@@ -157,6 +157,15 @@ impl FirstFitRanges {
         self.released = true;
         self.epoch += 1;
         debug_assert!(self.live >= range.len, "released more than is live");
+        // An allocation lies below the high-water; a range past it would
+        // raise the high-water as it came back.
+        debug_assert!(
+            range
+                .start
+                .checked_add(range.len)
+                .is_some_and(|end| end <= self.capacity),
+            "released a range past the high-water"
+        );
         self.live = self.live.saturating_sub(range.len);
         let mut start = range.start;
         let mut len = range.len;

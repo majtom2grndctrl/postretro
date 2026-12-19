@@ -152,7 +152,8 @@ impl ShResidencyState {
         // this drain leaves it with; G is the table's either way.
         self.flush_depth_tile_texels(Some(queue), references)?;
         let mut departures = Departures::new(batch.evictions);
-        let admission = PoolAdmission::new(batch.mandatory, batch.victims);
+        let admission =
+            PoolAdmission::new(batch.mandatory, batch.victims, batch.mandatory_cap_held);
         {
             let mut gpu = InstallGpu {
                 device,
@@ -282,6 +283,9 @@ impl ShResidencyState {
         {
             outcome.waiting.push(ready.remove(at));
         }
+        // After a swap, its waiters try first: riders ahead of them would
+        // otherwise ask a growth whose hold keeps them out of this drain.
+        self.growth.begin_charged_drain(&mut ready);
         if let Some(open) = self.open_placement_cluster()
             && let Some(at) = ready
                 .iter()
@@ -291,6 +295,7 @@ impl ShResidencyState {
             ready.insert(0, first);
         }
         if ready.is_empty() {
+            self.growth.end_charged_drain();
             return Ok(());
         }
         let started = std::time::Instant::now();
@@ -300,6 +305,7 @@ impl ShResidencyState {
                 self.meter.placement.step(PlacementStep::Other);
                 self.meter.enter(ShDrainPhase::InstallPlacement);
                 let cluster_id = prepared.chunk.cluster_id;
+                self.growth.tried(cluster_id);
                 if prepared.generation != self.generation
                     || prepared.content_tag != self.content_tag
                     || !self.targets.contains(&cluster_id)
@@ -331,6 +337,14 @@ impl ShResidencyState {
                         continue;
                     }
                     None => {}
+                }
+                // An optional placement still at the fit, opened earlier
+                // this drain, yields to mandatory work that can place.
+                if self
+                    .open_placement_cluster()
+                    .is_some_and(|open| open != cluster_id)
+                {
+                    self.yield_placement_to(gpu.as_deref_mut(), &prepared, &admission)?;
                 }
                 // An open placement goes first; a growth's waiter waits for
                 // its swap, and through the drain that swaps; and a growth
@@ -385,12 +399,18 @@ impl ShResidencyState {
                     // malformed completion or silently losing visible
                     // lighting.
                     Err(error) if error.is_retryable_retirement_pressure() => {
+                        self.growth.defer_behind_retirement(cluster_id);
                         outcome.deferred.push(prepared);
                         continue;
                     }
                     // Its room lies past the pool's size: it waits for a
-                    // growth's swap, a counted miss.
+                    // growth's swap, a counted miss. An ask the drain
+                    // deferred (`ask_growth`) returns blocked, holding
+                    // nothing, and asks again next drain.
                     Err(ShResidencyDrainError::GrowthWait) => {
+                        if self.growth.take_ask_deferred() {
+                            outcome.waiting_blocked.push(cluster_id);
+                        }
                         outcome.waiting.push(prepared);
                         continue;
                     }
@@ -412,6 +432,7 @@ impl ShResidencyState {
             }
             Ok(())
         })();
+        self.growth.end_charged_drain();
         let grew_pool = self.pool_growth_events() != growth_events_before;
         self.install_cpu.record_drain(started.elapsed(), grew_pool);
         result

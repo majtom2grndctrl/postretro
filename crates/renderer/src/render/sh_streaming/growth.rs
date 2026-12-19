@@ -30,9 +30,10 @@ use crate::render::uploads::stream_landing::LandingPolicy;
 /// (`SH_LANDING_BOUND`), a record larger than that alone: a slice bigger than
 /// one drain lands would hold every later request behind it.
 ///
-/// The most dense slots one slice copies, a node larger than it alone:
-/// about 1.5 MiB of atlas texels at the six atlases a level with direct
-/// compose holds. Provisional, the owner's.
+/// The most dense slots one slice copies, a node larger than it alone: at
+/// most about 768 KiB of atlas texels at the six atlases a level with
+/// direct compose holds (an 8×8 slot is 512 B in Rgba16Float, 64 B in
+/// BC6H). Provisional, the owner's.
 pub(super) const GROWTH_SLICE_SLOTS: u32 = 256;
 /// The most sparse row bytes (entries, their offsets and tiles) one slice
 /// copies, a row larger than it alone. Provisional.
@@ -52,9 +53,9 @@ pub(super) enum GrowthRefusal {
     WholeMap(&'static str),
 }
 
-/// A growth's frame-thread work, counted in records as each drain sends
-/// it: what tests read. The playback row counts a slice's copies where it
-/// lands instead (`drain_meter.rs`).
+/// A growth's frame-thread work, counted in records as each slice or size
+/// request is sent: what tests read. The playback row counts a slice's
+/// copies where it lands instead (`drain_meter.rs`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct GrowthCounters {
     /// Growths asked, sized, created and swapped.
@@ -116,9 +117,20 @@ struct PendingRetirement {
 pub(super) struct ShGrowth {
     pub(super) lane: GenerationLane,
     open: Option<OpenGrowth>,
-    /// A growth asked in the drain the open one swapped: it opens as that
-    /// one closes, at the drain's end, rather than joining it.
-    next: Option<OpenGrowth>,
+    /// A swapped growth's waiters, for the drain after the swap: their
+    /// charged drain, where they try first.
+    charged: BTreeSet<u32>,
+    /// Those of them not yet tried in their charged drain: until each has
+    /// tried, no cluster asks a growth, whose sizing hold would keep them
+    /// out of the next hand-off too.
+    untried_charged: BTreeSet<u32>,
+    /// The ask just made was deferred: its cluster waits, blocked, and asks
+    /// again next drain.
+    ask_deferred: bool,
+    /// Mandatory clusters a retiring generation deferred, while one
+    /// retires: each is deferred again until it drops, so no optional
+    /// placement yields to one.
+    retirement_deferred: BTreeSet<u32>,
     /// Slice requests sent and not landed: the next slice waits for the
     /// last one's landing, so slices never queue ahead of the landing bound.
     slices_out: u32,
@@ -134,6 +146,10 @@ pub(super) struct ShGrowth {
     /// A swap ran this drain: the growth closes at its end.
     swapped: bool,
     pub(super) counters: GrowthCounters,
+    /// Clusters a test makes run short at the fit, mandatory and their
+    /// victims spent, so they ask a growth wherever the drain stands.
+    #[cfg(test)]
+    pub(super) short: BTreeSet<u32>,
     #[cfg(test)]
     pub(super) slice_bound: (u32, u64, u32),
     /// A test's own copy bound for a slice, in place of the landing bound's.
@@ -171,7 +187,10 @@ impl Default for ShGrowth {
         Self {
             lane: GenerationLane::new(GROWTH_ZERO_BYTES),
             open: None,
-            next: None,
+            charged: BTreeSet::new(),
+            untried_charged: BTreeSet::new(),
+            ask_deferred: false,
+            retirement_deferred: BTreeSet::new(),
             slices_out: 0,
             retirements: Vec::new(),
             swap_due: false,
@@ -179,6 +198,8 @@ impl Default for ShGrowth {
             released: Vec::new(),
             swapped: false,
             counters: GrowthCounters::default(),
+            #[cfg(test)]
+            short: BTreeSet::new(),
             #[cfg(test)]
             slice_bound: (
                 GROWTH_SLICE_SLOTS,
@@ -204,20 +225,49 @@ impl ShGrowth {
     /// pool holds still. Nothing places, evicts or grows, and no allocator,
     /// node slot or storage reference changes.
     pub(super) fn holds_pool(&self) -> bool {
-        self.next.is_some()
-            || matches!(
-                self.open.as_ref().map(|open| &open.phase),
-                Some(Phase::Asked { .. } | Phase::Sizing { .. })
-            )
+        matches!(
+            self.open.as_ref().map(|open| &open.phase),
+            Some(Phase::Asked { .. } | Phase::Sizing { .. })
+        )
     }
 
     /// The cluster waits for an open growth's swap: it rides each hand-off
     /// and places nothing until the drain after the swap.
     pub(super) fn is_waiter(&self, cluster_id: u32) -> bool {
-        [self.open.as_ref(), self.next.as_ref()]
-            .into_iter()
-            .flatten()
-            .any(|open| open.waiters.contains(&cluster_id))
+        self.open
+            .as_ref()
+            .is_some_and(|open| open.waiters.contains(&cluster_id))
+    }
+
+    /// The drain after a swap is its waiters' charged drain: those in
+    /// `ready` move to its front, in their order, behind only the open
+    /// placement the caller moves first, and no cluster asks a growth until
+    /// each has tried ([`Self::tried`]). One the hand-off left out defers
+    /// every ask to the next drain.
+    pub(super) fn begin_charged_drain(&mut self, ready: &mut [PreparedShCluster]) {
+        self.untried_charged = std::mem::take(&mut self.charged);
+        if self.untried_charged.is_empty() {
+            return;
+        }
+        // Stable: charged clusters first, each group in its own order.
+        let charged = &self.untried_charged;
+        ready.sort_by_key(|prepared| !charged.contains(&prepared.chunk.cluster_id));
+    }
+
+    /// `cluster_id` reached its try this drain.
+    pub(super) fn tried(&mut self, cluster_id: u32) {
+        self.untried_charged.remove(&cluster_id);
+    }
+
+    /// The drain's installs are done: its charged drain, if it was one, is
+    /// over.
+    pub(super) fn end_charged_drain(&mut self) {
+        self.untried_charged.clear();
+    }
+
+    /// The ask just made was deferred, once: its cluster waits blocked.
+    pub(super) fn take_ask_deferred(&mut self) -> bool {
+        std::mem::take(&mut self.ask_deferred)
     }
 
     /// The open growth's waiters, ascending (tests).
@@ -261,6 +311,22 @@ impl ShGrowth {
             self.open.as_ref().map(|open| &open.phase),
             Some(Phase::Creating { .. })
         )
+    }
+
+    /// A growth refused under `cluster_id`, not yet named in an outcome.
+    pub(super) fn has_refusal(&self, cluster_id: u32) -> bool {
+        self.refusals
+            .iter()
+            .any(|&(refused, _)| refused == cluster_id)
+    }
+
+    /// A retiring generation deferred `cluster_id`, and one still retires.
+    pub(super) fn retirement_deferred(&self, cluster_id: u32) -> bool {
+        self.retirement_deferred.contains(&cluster_id)
+    }
+
+    pub(super) fn defer_behind_retirement(&mut self, cluster_id: u32) {
+        self.retirement_deferred.insert(cluster_id);
     }
 
     pub(super) fn take_refusal(&mut self, cluster_id: u32) -> Option<GrowthRefusal> {
@@ -309,29 +375,30 @@ impl ShResidencyState {
     /// `cluster_id`, mandatory and its victims spent, has room only past
     /// the pool's size: it asks a growth, or joins the one open. Either way
     /// it waits for the swap (`GrowthWait`). Asking takes the drain's
-    /// mandatory set: nothing places after the ask. A growth that swapped
-    /// this drain closes at its end, so a cluster short now asks a fresh
-    /// one, which opens as that one closes.
+    /// mandatory set: nothing places after the ask.
+    ///
+    /// No ask is made in a swap's drain, nor in the next drain before each
+    /// of the swap's waiters has tried there: the new growth's sizing hold
+    /// would keep them out of their charged drain. The asker waits, blocked
+    /// and holding nothing, and asks again next drain.
     pub(super) fn ask_growth(
         &mut self,
         cluster_id: u32,
         demand: &PoolDemand,
         mandatory: &mut Vec<u32>,
     ) -> ShResidencyDrainError {
-        let closing = self.growth.swapped;
-        let joined = if closing {
-            self.growth.next.as_mut()
-        } else {
-            self.growth.open.as_mut()
-        };
-        match joined {
+        if self.growth.swapped || !self.growth.untried_charged.is_empty() {
+            self.growth.ask_deferred = true;
+            return ShResidencyDrainError::GrowthWait;
+        }
+        match self.growth.open.as_mut() {
             Some(open) => {
                 open.waiters.insert(cluster_id);
             }
             None => {
                 self.growth.counters.asked += 1;
                 self.meter.count_growth_ask();
-                let asked = OpenGrowth {
+                self.growth.open = Some(OpenGrowth {
                     askers: BTreeSet::from([cluster_id]),
                     waiters: BTreeSet::from([cluster_id]),
                     phase: Phase::Asked {
@@ -339,22 +406,16 @@ impl ShResidencyState {
                         mandatory: std::mem::take(mandatory),
                     },
                     drains: 0,
-                };
-                if closing {
-                    self.growth.next = Some(asked);
-                } else {
-                    self.growth.open = Some(asked);
-                }
+                });
             }
         }
         ShResidencyDrainError::GrowthWait
     }
 
-    /// At the drain's end, after the swapped growth closed: a growth asked
-    /// in it goes to the stream thread to be sized, ahead of every queued
-    /// build. The drain has returned everything it will place, so the
-    /// request reaches the stream after it, and the job's shares of the
-    /// mirrors freeze them until it returns.
+    /// At the drain's end: a growth asked in it goes to the stream thread
+    /// to be sized, ahead of every queued build. The drain has returned
+    /// everything it will place, so the request reaches the stream after
+    /// it, and the job's shares of the mirrors freeze them until it returns.
     pub(super) fn send_growth_sizing(&mut self) -> Result<(), ShResidencyDrainError> {
         let Some(open) = self.growth.open.as_mut() else {
             return Ok(());
@@ -627,12 +688,13 @@ impl ShResidencyState {
     }
 
     /// At the drain's end: a swapped growth closes, its waiters named for
-    /// the controller to charge, and a growth asked after its swap opens.
-    /// The rest of the outcome's growth facts: the hold, and refusals of
-    /// clusters the drain did not carry.
+    /// the controller to charge and kept for their charged drain. The rest
+    /// of the outcome's growth facts: the hold, and refusals of clusters
+    /// the drain did not carry.
     pub(super) fn finish_growth_drain(&mut self, outcome: &mut ShDrainOutcome) {
         if std::mem::take(&mut self.growth.swapped) {
-            self.growth.open = self.growth.next.take();
+            self.growth.open = None;
+            self.growth.charged = self.growth.released.iter().copied().collect();
         }
         outcome.growth_waiters = std::mem::take(&mut self.growth.released);
         for (cluster_id, refusal) in std::mem::take(&mut self.growth.refusals) {
@@ -649,10 +711,14 @@ impl ShResidencyState {
     /// returns (its receiver goes here); a generation asked for is dropped
     /// on arrival, off the frame thread; a spreading one, and every retired
     /// one, are dropped there too. The reset dropped every request out, so
-    /// a retirement waiting on them is armed in the next drain.
+    /// a retirement waiting on them is armed in this drain's growth step,
+    /// after the reset, and its fence follows this drain's submit.
     pub(super) fn reset_growth(&mut self) {
         self.growth.open = None;
-        self.growth.next = None;
+        self.growth.charged.clear();
+        self.growth.untried_charged.clear();
+        self.growth.ask_deferred = false;
+        self.growth.retirement_deferred.clear();
         self.growth.slices_out = 0;
         self.growth.swap_due = false;
         self.growth.refusals.clear();
@@ -667,13 +733,16 @@ impl ShResidencyState {
     }
 
     /// Every retired generation whose work completed goes off the frame
-    /// thread to drop.
+    /// thread to drop. With none left retiring, nothing waits behind one.
     pub(super) fn retire_completed_generations(&mut self) {
         let Some(pools) = self.gpu.as_mut() else {
             return;
         };
         for leftovers in pools.take_completed_retirement() {
             self.growth.lane.retire(leftovers);
+        }
+        if pools.retiring_capacity_bytes() == 0 {
+            self.growth.retirement_deferred.clear();
         }
     }
 

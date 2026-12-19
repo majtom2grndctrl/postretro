@@ -7,16 +7,16 @@ against while it idles."""
 from .common import is_int, nearest_rank
 
 # The SH drain's counted facts, `drain.sh_<name>` on a row. Staged bytes and
-# copies count per slice, where each lands. The write stream's: slices
-# landed, batches landed with their build time and their whole staged bytes,
-# the stream thread's busy time and the staging it created over the frame's interval,
-# and the controller's view after the drain (carried departures, clusters in
-# the stream wait and the longest waits in drains, bytes in hand, and the
-# largest cluster installed with the drains it took to land); the waiting
-# budget the drain ran under (its time budget and landing bound); and a pool
-# growth's work (the dense slots and sparse rows its slices copied, counted
-# where each lands, and the bytes the upload thread zeroed, counted where
-# the drain took its report).
+# copies count per slice, where each lands. The write stream's: slices landed,
+# batches landed with their build time and their whole staged bytes, the
+# stream thread's busy time and the staging it created over the frame's
+# interval, and the controller's view after the drain (carried departures,
+# clusters in the stream wait and the longest waits in drains, bytes in hand,
+# and the largest cluster installed with the drains it took to land); the
+# waiting budget the drain ran under (its time budget and landing bound); and
+# a pool growth's work (the dense slots and sparse rows its slices copied,
+# counted where each lands, and the bytes the upload thread zeroed, counted
+# where the drain took its report).
 SH_FACTS = ("evicted_clusters", "released_words", "released_rows", "staged_bytes",
             "copy_commands", "placed_clusters", "placed_bytes", "installed_clusters",
             "installed_bytes", "slices_landed", "stream_batches", "stream_build_ns",

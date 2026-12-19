@@ -61,7 +61,9 @@ pub(crate) struct ShStreamFacts {
     pub(crate) longest_mandatory_wait_drains: u64,
     /// The longest wait a cluster has spent while mandatory, counted from
     /// the drain it became mandatory in the wait: lateness as a player sees
-    /// it. 0 with no mandatory cluster waiting.
+    /// it. A wait set aside while its cluster stays a mandatory target on
+    /// its way back to the stream resumes from both starts. 0 with no
+    /// mandatory cluster waiting.
     pub(crate) longest_wait_while_mandatory_drains: u64,
     /// Placed payload bytes whose writes have not landed.
     pub(crate) in_hand_bytes: u64,

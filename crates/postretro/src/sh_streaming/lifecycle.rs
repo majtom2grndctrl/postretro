@@ -212,19 +212,19 @@ impl ShResidencyController {
                 byte_charge,
             },
         );
-        let (sizing, clearing) = (self.renderer_sizing, self.renderer_clearing);
-        let mandatory = self.is_mandatory_target(cluster_id);
+        let sizing = self.renderer_sizing;
         let state = &mut self.states[cluster_id as usize];
         // A fresh payload: nothing an earlier read's wait left applies. Held
         // back by the in-hand cap only once an offer leaves it out.
         state.clear_ready_flags();
-        // Held out of the hand-off while the renderer sizes a growth; while
-        // a replacement clear is out, it waits, riding each hand-off
-        // uncharged.
+        // Held out of the hand-off while the renderer sizes a growth.
         state.sizing_held = sizing;
-        state.waiting = clearing;
-        state.waiting_mandatory = clearing && mandatory;
         self.set_state(cluster_id, ClusterResidencyState::Ready);
+        // While a replacement clear is out, it rides each hand-off uncharged
+        // if the in-hand cap leaves room, and is held back by the cap if not.
+        if self.renderer_clearing {
+            self.ride_under_clear();
+        }
         self.refresh_index();
         Ok(ShDrainAdmission::Ready)
     }

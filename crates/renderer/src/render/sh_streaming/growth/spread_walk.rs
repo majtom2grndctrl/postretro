@@ -111,6 +111,11 @@ impl ShResidencyState {
                 cursor.next_node += 1;
             }
             cursor.dense = false;
+            // A slice that copied dense slots ends with them: rows after
+            // them would add their bytes to the slots' under neither bound.
+            if !out.request.dense.is_empty() && cursor.family < cursor.families.len() {
+                return out;
+            }
         }
         while let Some(&section_id) = cursor.families.get(cursor.family) {
             if let Some(pool) = self.sparse_pools.get(&section_id) {

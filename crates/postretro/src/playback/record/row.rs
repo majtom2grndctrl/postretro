@@ -458,8 +458,8 @@ pub(crate) struct RowGpu {
     /// between its submissions included.
     pub(crate) lightmap_drain_us: Option<f64>,
     /// The SH write stream's landed slices' span, likewise, a pool growth's
-    /// copies included. Mover depth-tile texels ride the per-frame upload copies,
-    /// recorded ahead of the span's mark, so they fall outside it.
+    /// copies included. Mover depth-tile texels ride the per-frame upload
+    /// copies, recorded ahead of the span's mark, so they fall outside it.
     pub(crate) sh_upload_us: Option<f64>,
     /// Spans that decoded malformed.
     #[serde(skip)]

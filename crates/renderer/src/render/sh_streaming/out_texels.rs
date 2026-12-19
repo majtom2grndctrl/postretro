@@ -122,6 +122,11 @@ impl OutTexels {
     /// Drop every request out and every queued rewrite, as a reset does,
     /// returning each probe they write with the word the GPU still holds
     /// for it: its prior in the oldest request out that writes it.
+    ///
+    /// Approximate when a dropped request had slices already submitted: the
+    /// GPU may hold that request's word for a texel, not the prior. Harmless:
+    /// both are whole texels of the old session, and the reset's clear
+    /// rewrites every moment texel before the new session samples any.
     pub(super) fn take_gpu_words(&mut self) -> Vec<(u32, u32)> {
         let mut held = std::collections::BTreeMap::new();
         for mut request in self.out.drain(..) {

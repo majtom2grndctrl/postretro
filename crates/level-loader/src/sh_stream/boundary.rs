@@ -108,6 +108,13 @@ pub struct ShDrainBatch {
     /// controller's trigger count of drains: the renderer steps its drain
     /// budget up while this holds, and back down once it does not.
     pub mandatory_wait_past_trigger: bool,
+    /// A ready mandatory cluster was held back by the in-hand cap this
+    /// drain only because an optional rider whose placement is open counts
+    /// against its room: it would fit without that rider. The renderer
+    /// yields that optional placement (undone, its cluster returned to
+    /// wait, no longer placing), so the next hand-off carries the
+    /// mandatory cluster.
+    pub mandatory_cap_held: bool,
 }
 
 impl ShDrainBatch {

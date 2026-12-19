@@ -19,7 +19,9 @@ pub(in crate::render) struct ChannelCellChecks {
     builder: ChannelCellBuilder,
     direct_pooled: bool,
     bounce_pooled: bool,
-    /// A whole direct table whose cells wait for borrowed terms at load.
+    /// A whole direct table whose cells waited for borrowed terms at load.
+    /// Fixed for the level, as the checker a session takes is: a cell a
+    /// reset hands back still waits under it.
     whole_waiting: bool,
 }
 
@@ -34,10 +36,12 @@ impl std::fmt::Debug for ChannelCellChecks {
 }
 
 impl MoverChannelResources {
-    /// The checks a streamed level's chunks need: `None` when no cluster can
-    /// bring the channel anything.
+    /// The checks a streamed level's chunks need: `None` when no cluster
+    /// can bring the channel anything this level. Built from load facts
+    /// alone, so one taken at any point in the level checks what every
+    /// later drain can place.
     pub(in crate::render) fn cell_checks(&self) -> Option<ChannelCellChecks> {
-        if !self.has_streamed_cells() {
+        if !self.checks_streamed_chunks() {
             return None;
         }
         Some(ChannelCellChecks {
@@ -47,7 +51,7 @@ impl MoverChannelResources {
             whole_waiting: self
                 .streamed
                 .as_ref()
-                .is_some_and(|streamed| streamed.direct_written.is_some()),
+                .is_some_and(|streamed| streamed.whole_waited_at_load),
         })
     }
 }

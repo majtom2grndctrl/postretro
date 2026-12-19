@@ -9,7 +9,20 @@
 use super::*;
 
 impl MoverChannelResources {
-    /// Whether a streamed cluster can bring this table anything: a whole
+    /// Whether a streamed level's chunks carry this table's checks, for the
+    /// level's life: its whole direct table had cells waiting for terms at
+    /// load, or a table is pooled. A session's checker and the drain's need
+    /// for a verdict both key on this, so a cell a reset hands back after
+    /// the session took its checker still arrives checked.
+    pub(in crate::render) fn checks_streamed_chunks(&self) -> bool {
+        self.streamed.as_ref().is_some_and(|streamed| {
+            streamed.whole_waited_at_load
+                || self.direct.pool.is_some()
+                || self.bounce.pool.is_some()
+        })
+    }
+
+    /// Whether a streamed cluster can bring this table anything now: a whole
     /// direct cell still waiting for its terms, or a pooled payload.
     pub(in crate::render) fn has_streamed_cells(&self) -> bool {
         self.streamed.as_ref().is_some_and(|streamed| {

@@ -180,6 +180,11 @@ struct StreamedCells {
     /// A whole direct table on a streamed level: which cells are written.
     /// Each is written once, by the first cluster carrying its terms.
     direct_written: Option<Vec<bool>>,
+    /// The whole direct table had cells waiting for their terms at load.
+    /// Fixed for the level: a session's chunk checks key on it, never on
+    /// `direct_written`, which a reset's hand-back can refill after the
+    /// session took its checker.
+    whole_waited_at_load: bool,
 }
 
 pub(in crate::render) struct MoverChannelResources {
@@ -251,6 +256,7 @@ impl MoverChannelResources {
                         section: kept,
                         slices,
                     }),
+                    whole_waited_at_load: direct_written.is_some(),
                     direct_written,
                 });
             } else {

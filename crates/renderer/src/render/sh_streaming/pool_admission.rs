@@ -22,13 +22,17 @@ pub(super) struct PoolAdmission {
     pub(super) mandatory: Vec<u32>,
     /// Consumed across the drain's installs: one pass over the list at most.
     victims: std::vec::IntoIter<u32>,
+    /// The controller's in-hand cap kept a ready mandatory cluster out of
+    /// this hand-off only because optional placing riders hold room.
+    mandatory_cap_held: bool,
 }
 
 impl PoolAdmission {
-    pub(super) fn new(mandatory: Vec<u32>, victims: Vec<u32>) -> Self {
+    pub(super) fn new(mandatory: Vec<u32>, victims: Vec<u32>, mandatory_cap_held: bool) -> Self {
         Self {
             mandatory,
             victims: victims.into_iter(),
+            mandatory_cap_held,
         }
     }
 
@@ -147,10 +151,12 @@ impl ShResidencyState {
                     return Ok(Admit::Placed(Box::new(placement)));
                 }
                 // A chunk the decode workers refused fails here, before it
-                // holds the placement or evicts anything.
+                // holds the placement or evicts anything: on every level
+                // whose chunks carry checks, whatever cells wait this drain,
+                // so the same PRL is refused alike in every order.
                 if gpu
                     .as_ref()
-                    .is_some_and(|gpu| gpu.sh.mover_channel.has_streamed_cells())
+                    .is_some_and(|gpu| gpu.sh.mover_channel.checks_streamed_chunks())
                 {
                     super::mover_cells::check_chunk_verdict(prepared)?;
                 }
@@ -191,41 +197,92 @@ impl ShResidencyState {
     /// make room for mandatory work go first. It is undone with its walk,
     /// and any room its walk made returns to the pool, so the mandatory
     /// install takes the placement, that room and the eviction limit.
-    /// Returns its cluster, which waits with the controller this drain,
-    /// uncharged, as any cluster an open placement holds back does.
+    /// It yields too when the controller's in-hand cap kept mandatory work
+    /// out of this hand-off for the room optional placing riders hold:
+    /// returned waiting and placing nothing, it frees that room for the next
+    /// hand-off. Returns its cluster, which waits with the controller this
+    /// drain, uncharged, as any cluster an open placement holds back does.
     pub(super) fn yield_optional_placement(
         &mut self,
         gpu: Option<&mut InstallGpu<'_>>,
         ready: &[PreparedShCluster],
         admission: &PoolAdmission,
     ) -> Result<Option<u32>, ShResidencyDrainError> {
-        let Some(open) = self.open_placement.as_ref() else {
+        let Some(cluster_id) = self.yielding_placement(admission) else {
             return Ok(None);
         };
-        let cluster_id = open.cluster_id;
-        if open.phase != PlacePhase::Fit
-            || !open.journal.is_empty()
-            || admission.is_mandatory(cluster_id)
-        {
-            return Ok(None);
-        }
-        let mandatory_ready = ready.iter().any(|prepared| {
-            let id = prepared.chunk.cluster_id;
-            id != cluster_id
-                && admission.is_mandatory(id)
-                && prepared.generation == self.generation
-                && prepared.content_tag == self.content_tag
-                && self.targets.contains(&id)
-                && !self.installed.contains_key(&id)
-                && self.open_eviction_cluster() != Some(id)
-                && !self.growth.is_waiter(id)
-        });
-        if !mandatory_ready {
+        let mandatory_waits = admission.mandatory_cap_held
+            || ready.iter().any(|prepared| {
+                prepared.chunk.cluster_id != cluster_id
+                    && self.mandatory_places_this_drain(prepared, admission)
+            });
+        if !mandatory_waits {
             return Ok(None);
         }
         let open = self.open_placement.take().expect("checked open");
         self.abandon_placement(open, gpu)?;
         Ok(Some(cluster_id))
+    }
+
+    /// [`Self::yield_optional_placement`] mid-drain, for `prepared` as it
+    /// meets another cluster's placement: one opened earlier this drain, as
+    /// optional work, would otherwise hold mandatory work back a drain. The
+    /// yielding cluster already returned waiting. Returns whether it
+    /// yielded.
+    pub(super) fn yield_placement_to(
+        &mut self,
+        gpu: Option<&mut InstallGpu<'_>>,
+        prepared: &PreparedShCluster,
+        admission: &PoolAdmission,
+    ) -> Result<bool, ShResidencyDrainError> {
+        let Some(cluster_id) = self.yielding_placement(admission) else {
+            return Ok(false);
+        };
+        if cluster_id == prepared.chunk.cluster_id
+            || !self.mandatory_places_this_drain(prepared, admission)
+        {
+            return Ok(false);
+        }
+        let open = self.open_placement.take().expect("checked open");
+        self.abandon_placement(open, gpu)?;
+        Ok(true)
+    }
+
+    /// The open placement's cluster, when it would yield to mandatory work:
+    /// optional, still at the fit, its journal empty, in a drain where
+    /// anything can place (no undo out, no sizing hold).
+    fn yielding_placement(&self, admission: &PoolAdmission) -> Option<u32> {
+        let open = self.open_placement.as_ref()?;
+        if open.phase != PlacePhase::Fit
+            || !open.journal.is_empty()
+            || admission.is_mandatory(open.cluster_id)
+            || !self.open_undos.is_empty()
+            || self.growth.holds_pool()
+        {
+            return None;
+        }
+        Some(open.cluster_id)
+    }
+
+    /// `prepared` is mandatory work that can place this drain: a target of
+    /// this generation, neither installed, leaving nor waiting on a growth,
+    /// with no growth refusal pending, and not deferred behind a generation
+    /// still retiring. A yield to anything else undoes a walk for nothing.
+    fn mandatory_places_this_drain(
+        &self,
+        prepared: &PreparedShCluster,
+        admission: &PoolAdmission,
+    ) -> bool {
+        let id = prepared.chunk.cluster_id;
+        admission.is_mandatory(id)
+            && prepared.generation == self.generation
+            && prepared.content_tag == self.content_tag
+            && self.targets.contains(&id)
+            && !self.installed.contains_key(&id)
+            && self.open_eviction_cluster() != Some(id)
+            && !self.growth.is_waiter(id)
+            && !self.growth.has_refusal(id)
+            && !self.growth.retirement_deferred(id)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -313,6 +370,10 @@ impl ShResidencyState {
         departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
     ) -> Result<bool, ShResidencyDrainError> {
+        #[cfg(test)]
+        if mandatory && !self.grows_whole() && self.growth.short.contains(&open.cluster_id) {
+            return Err(self.ask_growth(open.cluster_id, demand, &mut admission.mandatory));
+        }
         let placement = self.place(demand)?;
         if self.holds(&placement) {
             return Ok(true);

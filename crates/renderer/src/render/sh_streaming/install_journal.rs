@@ -397,7 +397,8 @@ impl ShResidencyState {
             };
             // A run of probe words is a cheap record, its length capped at
             // its write piece's (`RUN_PIECE_WORDS`); a node or a sparse row,
-            // with its slot or allocation, reads the clock each record.
+            // with its slot or allocation, reads the clock each record. The
+            // test-only per-word entries are cheap records too.
             let may = match head {
                 Undo::WordRun { .. } => self
                     .budget

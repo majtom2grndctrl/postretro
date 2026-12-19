@@ -124,8 +124,9 @@ impl ShResidencyController {
             self.sent_targets = self.targets.clone();
         }
         self.drop_departed_ready()?;
-        // While a replacement clear is out every ready cluster waits, the
-        // demoted included: none is offered until it lands.
+        // While a replacement clear is out nothing is offered until it
+        // lands, and the riders are chosen afresh below, the demoted among
+        // them.
         if !self.renderer_clearing {
             self.release_demoted_waiters();
         }
@@ -153,10 +154,13 @@ impl ShResidencyController {
         // cluster waits on another, so every one of them is installable, as
         // far as the stream's in-hand cap leaves room. While the renderer
         // holds its pool for a sizing the hand-off carries none, and while a
-        // replacement clear is out every ready cluster rides uncharged:
-        // neither offers any.
-        if !self.renderer_sizing && !self.renderer_clearing {
-            self.offer_ready(drain);
+        // replacement clear is out those the cap leaves room for ride
+        // uncharged: neither offers any. A mandatory cluster held back only
+        // by an optional open placement is named, so the renderer yields it.
+        if self.renderer_clearing {
+            self.ride_under_clear();
+        } else if !self.renderer_sizing {
+            batch.mandatory_cap_held = self.offer_ready(drain);
         }
         Ok(batch)
     }
@@ -183,10 +187,11 @@ impl ShResidencyController {
             Self::increment_counter(&mut counters.budget_limited_drains, "budget-limited drains")?;
         }
         self.counters = counters;
-        // Waiting clusters ride ahead of everything admitted, uncharged; none
-        // while the renderer holds its pool for a sizing.
+        // Waiting clusters ride ahead of everything admitted, uncharged, as
+        // far as the in-hand cap leaves room beside it; none while the
+        // renderer holds its pool for a sizing.
         if !self.renderer_sizing {
-            self.hand_off_waiting(batch);
+            self.hand_off_waiting(batch, share.bytes);
         }
         for cluster_id in drain.admitted_keys(StreamResource::Sh) {
             let ready = self

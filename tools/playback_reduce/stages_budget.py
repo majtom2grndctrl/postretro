@@ -1,11 +1,10 @@
 """Stages mode's waiting-budget view, what a replay of the SH drain's waiting
-budget reports: lateness as a
-player sees it (the longest wait while mandatory, late cluster-frames in
-total and the longest unbroken run of frames drawing a late cluster), the
-longest mandatory wait counted whole, how high the drain's time budget peaked
-and how long it stayed raised, frames where the two streaming drains together
-passed their shared 4 ms, and frames where SH's GPU upload passed its 0.5 ms
-share."""
+budget reports: lateness as a player sees it (the longest wait while
+mandatory, late cluster-frames in total and the longest unbroken run of
+frames drawing a late cluster), the longest mandatory wait counted whole, how
+high the drain's time budget peaked and how long it stayed raised, frames
+where the two streaming drains together passed their shared 4 ms, and frames
+where SH's GPU upload passed its 0.5 ms share."""
 
 from .common import nearest_rank
 from .stages_sh import cpu_value, peak, sh_value

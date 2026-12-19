@@ -1,8 +1,8 @@
-"""Stages mode's SH pool growth view, what a grown run reports: each growth from its ask to its
-swap, the drains it took, the dense slots and sparse rows its slices copied
-and the bytes the upload thread zeroed, the worst `render_sh_drain` and the
-late cluster-frames while it ran, and the GPU time of the frames that copied
-and of the frames its zeroing landed in."""
+"""Stages mode's SH pool growth view, what a grown run reports: each growth
+from its ask to its swap, the drains it took, the dense slots and sparse rows
+its slices copied and the bytes the upload thread zeroed, the worst
+`render_sh_drain` and the late cluster-frames while it ran, and the GPU time
+of the frames that copied and of the frames its zeroing landed in."""
 
 from .common import nearest_rank
 from .stages_sh import cpu_value, peak, sh_value

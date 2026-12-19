@@ -149,7 +149,10 @@ impl LightmapResidencyController {
             PoolKind::Mask => facts.mask_plane_texels[mask_item_plane(item)],
         };
         let slot = &mut self.slots[block as usize];
-        if slot.room_held.set(kind, item, reserved) && slot.charge == PairCharge::NeverRefused {
+        if slot.room_held.set(kind, item, reserved)
+            && slot.charge == PairCharge::NeverRefused
+            && slot.charges_room()
+        {
             if reserved {
                 self.never_refused_texels[kind] -= texels;
             } else {
@@ -170,8 +173,10 @@ impl LightmapResidencyController {
             slot.charge = PairCharge::NeverRefused;
             self.band_permits -= 1;
             self.band_in_hand_bytes -= facts.pair_bytes();
-            self.band_committed_texels -= facts.texels;
-            self.never_refused_texels += slot.room_held.unheld_texels(&facts);
+            if slot.charges_room() {
+                self.band_committed_texels -= facts.texels;
+                self.never_refused_texels += slot.room_held.unheld_texels(&facts);
+            }
         }
         if slot.phase == BlockPhase::InFlight && slot.optional_in_flight {
             slot.optional_in_flight = false;
@@ -347,6 +352,22 @@ impl LightmapResidencyController {
         self.in_hand_row.set_reserved(self.in_hand_bytes);
     }
 
+    /// The renderer gave a drained pair its room, its batch still out. The
+    /// pool's reported headroom leaves that room out, so the pair stops being
+    /// charged for it; its permit and in-hand bytes stay until the landing.
+    pub(super) fn place(&mut self, block: u32) {
+        let facts = *self.map.facts(block);
+        let slot = &mut self.slots[block as usize];
+        match slot.charge {
+            PairCharge::None => {}
+            PairCharge::Band => self.band_committed_texels -= facts.texels,
+            PairCharge::NeverRefused => {
+                self.never_refused_texels -= slot.room_held.unheld_texels(&facts);
+            }
+        }
+        slot.phase = BlockPhase::Placed;
+    }
+
     /// Returns one pair's permit, in-hand bytes, and charge. A released pair
     /// waits on no hold.
     pub(super) fn release_in_hand(&mut self, block: u32) {
@@ -358,10 +379,14 @@ impl LightmapResidencyController {
             PairCharge::Band => {
                 self.band_permits -= 1;
                 self.band_in_hand_bytes -= facts.pair_bytes();
-                self.band_committed_texels -= facts.texels;
+                if slot.charges_room() {
+                    self.band_committed_texels -= facts.texels;
+                }
             }
             PairCharge::NeverRefused => {
-                self.never_refused_texels -= slot.room_held.unheld_texels(&facts);
+                if slot.charges_room() {
+                    self.never_refused_texels -= slot.room_held.unheld_texels(&facts);
+                }
             }
         }
         self.permits_in_use -= 1;

@@ -75,7 +75,8 @@ pub(super) struct FrameOutcome {
     /// resident whose latest drain this frame carried and deferred them:
     /// deferred behind a retiring generation (O29).
     pub(super) deferred: u32,
-    /// Every other drawn block still not resident, demanded or not.
+    /// Every other drawn block still not resident, demanded or not: one
+    /// placed whose batch has yet to land among them.
     pub(super) left_behind: u32,
     /// Texel area of the `deferred` blocks: the bake-gap gate's unit, which
     /// compares across cell partitions where block counts do not.
@@ -278,7 +279,7 @@ impl FrameDriver {
         out.grew = self.mirror.stats.growths() > growths;
         let mirror = &self.mirror;
         let mut tally = |blocks: Range<u32>| {
-            for block in blocks.filter(|&block| !mirror.model().is_resident(block)) {
+            for block in blocks.filter(|&block| !mirror.landed(block)) {
                 if mirror.deferred_this_frame(block) {
                     out.deferred += 1;
                     out.deferred_texels += mirror.block_texels(block);

@@ -39,6 +39,9 @@ pub struct LightmapMissBuckets {
     /// for its swap. A held drain handed it back, or the hold kept it from
     /// being offered. Wins over the other ready causes.
     pub waiting_on_hold: u64,
+    /// Placed, its batch still building on the stream thread or waiting its
+    /// turn to land. In this bucket alone until the batch lands.
+    pub waiting_on_stream: u64,
     /// A band pair the pool refused, or whose read waits for band headroom.
     pub refused: u64,
     /// Its read, decode or install failed, or its drain rolled back, this
@@ -56,6 +59,7 @@ impl LightmapMissBuckets {
             + self.awaiting_renderer_drain
             + self.deferred_by_pool
             + self.waiting_on_hold
+            + self.waiting_on_stream
             + self.refused
             + self.failed
     }

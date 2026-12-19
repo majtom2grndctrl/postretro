@@ -227,9 +227,14 @@ impl LightmapPoolModel {
     /// drain that asks for it until it lands, and then through its spread.
     ///
     /// A growth spread across drains holds it too, from the drain that asks
-    /// for the generation to the drain that swaps it in.
+    /// for the generation to the drain that swaps it in. Where slices land
+    /// later ([`land_slices_later`](Self::land_slices_later)), each hold lasts
+    /// to the drain that lands its last one.
     pub fn level_held(&self) -> bool {
-        self.repack_spreading() || self.plan_out() || self.growth_pending()
+        self.repack_spreading()
+            || self.plan_out()
+            || self.growth_pending()
+            || self.landing_hold.slices_out()
     }
 
     /// A drain while the level holds: the worker's chain lands if it was

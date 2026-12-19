@@ -4,7 +4,7 @@
 //! at 128² and 512² in stream form, and the probe byte meter carries
 //! each pool's slots, resident count and bound plus the level-id streams,
 //! read anew after every install and at unload.
-//! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.3a · context/lib/resource_management.md §5.3
+//! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency), §7.3a · context/lib/resource_management.md §5.3
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbesSection};
 use postretro_level_loader::ReflectionProbeStreamingMode::{AllResident, Stream};
@@ -41,7 +41,9 @@ fn drain(renderer: &mut Renderer, classes: Vec<ReflectionProbeClassDrain>) {
         classes,
     };
     let outcome = renderer
-        .drain_reflection_probe_residency(&batch)
+        .drain_reflection_probe_residency(batch)
+        .expect("the probe stream runs")
+        .outcome
         .expect("the drain installs");
     assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
 }

@@ -43,6 +43,7 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
             awaiting_renderer_drain: 6,
             deferred_by_pool: 7,
             waiting_on_hold: 10,
+            waiting_on_stream: 11,
             refused: 8,
             failed: 9,
         },
@@ -104,9 +105,9 @@ fn lightmap_sections_split_bytes_by_section_and_show_misses_and_each_pools_work(
         value(
             "Residency",
             "Not resident, block-frames: budget / renderer drain / deferred / hold / \
-             refused / failed"
+             stream / refused / failed"
         ),
-        "5 / 6 / 7 / 10 / 8 / 9"
+        "5 / 6 / 7 / 10 / 11 / 8 / 9"
     );
     assert_eq!(
         value(

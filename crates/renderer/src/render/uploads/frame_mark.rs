@@ -12,9 +12,10 @@ use super::MarkSite;
 /// relabels the last command buffer of every submit "(wgpu internal) Signal",
 /// so a trace reducer cannot always tell a drain from its command buffer's
 /// label.
-const SITES: [(MarkSite, &str); 3] = [
+const SITES: [(MarkSite, &str); 4] = [
     (MarkSite::LightmapDrain, "lightmap"),
     (MarkSite::ShUploads, "sh"),
+    (MarkSite::ProbeInstalls, "probe"),
     (MarkSite::Frame, "frame"),
 ];
 
@@ -63,7 +64,7 @@ impl Default for FrameMark {
 
 impl FrameMark {
     /// `Some(k)` labels every marked encoder `pr-frame <k> <site>`, with
-    /// `<site>` one of `lightmap`, `sh` or `frame`, until the next set;
+    /// `<site>` one of `lightmap`, `sh`, `probe` or `frame`, until the next set;
     /// `None` leaves every encoder unmarked.
     pub(crate) fn set(&mut self, frame: Option<u64>) {
         for ((_, name), label) in SITES.iter().zip(self.labels.iter_mut()) {
@@ -96,6 +97,10 @@ mod tests {
             Some("pr-frame 7 lightmap")
         );
         assert_eq!(mark.label(MarkSite::ShUploads), Some("pr-frame 7 sh"));
+        assert_eq!(
+            mark.label(MarkSite::ProbeInstalls),
+            Some("pr-frame 7 probe")
+        );
         assert_eq!(mark.label(MarkSite::Frame), Some("pr-frame 7 frame"));
         mark.set(Some(1_234));
         assert_eq!(mark.label(MarkSite::ShUploads), Some("pr-frame 1234 sh"));
@@ -134,12 +139,16 @@ mod tests {
     fn marked_encoders_keep_their_labels() {
         for (source, label) in [
             (
-                include_str!("../../lighting/lightmap/stream/execute.rs"),
-                "label: Some(\"Streamed Lightmap Drain\")",
+                include_str!("../../lighting/lightmap/stream/landing.rs"),
+                "SLICE_LABEL: &str = \"Streamed Lightmap Drain\"",
             ),
             (
                 include_str!("../sh_streaming/landing.rs"),
                 "SH_SLICE_LABEL: &str = \"Streamed SH Upload Copies\"",
+            ),
+            (
+                include_str!("../reflection_probe_streaming/landing.rs"),
+                "INSTALL_LABEL: &str = \"Streamed Probe Installs\"",
             ),
             (
                 include_str!("../renderer_render_frame.rs"),

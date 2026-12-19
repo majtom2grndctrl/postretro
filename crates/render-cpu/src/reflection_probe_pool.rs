@@ -23,10 +23,12 @@ pub use placement::{
 };
 pub use slots::{
     PROBE_SLOT_ENTRY_BYTES, PROBE_SLOT_MASK, PROBE_SLOT_NON_RESIDENT, PROBE_SLOT_RESIDENT,
-    ProbePoolBatch, ProbePoolWrite, ProbeSlotEntry, ProbeSlotMap, probe_slot_entry,
-    resolve_probe_slot,
+    ProbeEviction, ProbePlacement, ProbePlacements, ProbePoolBatch, ProbePoolWrite, ProbeSlotEntry,
+    ProbeSlotMap, probe_slot_entry, resolve_probe_slot,
 };
 pub use stream_slots::stream_class_slots;
 
+#[cfg(test)]
+mod landing_tests;
 #[cfg(test)]
 mod tests;

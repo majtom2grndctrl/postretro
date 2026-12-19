@@ -3,7 +3,7 @@
 // until its submitted work is done, then drops on the upload thread.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use crate::render::{GpuDevice, GpuTexture};
+use crate::render::{GpuDevice, GpuTexture, StagedUploads};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -94,40 +94,29 @@ impl PoolTextures {
             .sum()
     }
 
-    /// A growth slice: copy whole layers `first..first + count` of every
-    /// texture into `next` at the same index, so every placement keeps its
-    /// address in the new generation.
-    pub(super) fn copy_layers_into(
+    /// A growth slice: stage copies of whole layers `first..first + count` of
+    /// every texture into `next` at the same index, so every placement keeps
+    /// its address in the new generation.
+    pub(super) fn stage_layers_into(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        uploads: &mut StagedUploads,
         next: &PoolTextures,
         first: u32,
         count: u32,
     ) {
-        if count == 0 {
-            return;
-        }
-        let at = |texture| wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d {
-                x: 0,
-                y: 0,
-                z: first,
-            },
-            aspect: wgpu::TextureAspect::All,
+        let at = wgpu::Origin3d {
+            x: 0,
+            y: 0,
+            z: first,
         };
-        for (source, destination) in self.all().zip(next.all()) {
+        for (source, target) in self.all().zip(next.all()) {
             let size = source.size();
-            encoder.copy_texture_to_texture(
-                at(source),
-                at(destination),
-                wgpu::Extent3d {
-                    width: size.width,
-                    height: size.height,
-                    depth_or_array_layers: count,
-                },
-            );
+            let extent = wgpu::Extent3d {
+                width: size.width,
+                height: size.height,
+                depth_or_array_layers: count,
+            };
+            uploads.copy_texture_region(source, at, target, at, extent);
         }
     }
 
@@ -174,31 +163,17 @@ impl PoolTextures {
         }
     }
 
-    /// Record one planned move as same-texture copies between two distinct
+    /// Stage one planned move as same-texture copies between two distinct
     /// array layers of each of this pool's textures.
-    pub(super) fn record_block_copy(
+    pub(super) fn stage_block_copy(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        uploads: &mut StagedUploads,
         format: PoolFormat,
         copy: PoolCopy,
     ) {
         for region in block_copy_regions(self.pool(), format, copy) {
             let texture = self.plane(region.plane);
-            encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: region.src,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: region.dst,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                region.extent,
-            );
+            uploads.copy_texture_region(texture, region.src, texture, region.dst, region.extent);
         }
     }
 }

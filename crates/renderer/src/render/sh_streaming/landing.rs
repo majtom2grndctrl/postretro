@@ -3,13 +3,13 @@
 //! makes true.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Streaming frame bounds)
 
-use super::gpu::{PayloadHold, ShStreamJob};
+use super::gpu::ShStreamJob;
 use super::install_journal::ComposeEffects;
 use super::out_texels::OutTexels;
 use super::requests::{InstallRequest, WordRequest};
 use super::*;
 use crate::render::GpuDevice;
-use crate::render::stream_thread::StreamThread;
+use crate::render::stream_thread::{PayloadHold, StreamThread};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamLanding};
 use crate::render::uploads::{MarkSite, SliceBound, UploadQueue};
 

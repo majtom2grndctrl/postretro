@@ -6,23 +6,23 @@ use std::cmp::{Ordering, Reverse};
 
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
 
-use super::controller::{ProbeResidencyController, hysteresis_expired};
+use super::controller::{EvictedProbe, ProbeResidencyController, hysteresis_expired};
 use super::demand::ProbeTier;
 
 /// What one drain does to one class's pool. Hand `evict` and `install` to
-/// the class's slot map in that order (`ProbeSlotMap::plan`): every eviction
-/// clears its entry before an install reuses its slot, and an install takes
-/// the lowest free slot. The plan never installs more than the pool has room
-/// for, so the slot map refuses nothing.
+/// the class's slot map in that order (`ProbeSlotMap::place`): an install
+/// takes the lowest free slot, and every eviction's entry clear lands before
+/// an install that reuses its slot. The plan never installs more than the
+/// pool has room for, so the slot map refuses nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProbeDrainPlan {
-    /// Residents to evict: departures past hysteresis, ascending, then
+    /// Planned probes to evict: departures past hysteresis, ascending, then
     /// capacity victims in victim order.
     pub(crate) evict: Vec<u32>,
     /// Ready probes to install, in capacity order.
     pub(crate) install: Vec<u32>,
     /// Ready reads to discard: left the targets before their drain, or
-    /// already resident. Nothing installs, no slot is taken, no entry set.
+    /// already planned. Nothing installs, no slot is taken, no entry set.
     #[cfg(test)]
     pub(crate) dropped: Vec<u32>,
     /// Ready band reads with no free slot: discarded and untargeted until the
@@ -32,8 +32,8 @@ pub(crate) struct ProbeDrainPlan {
 
 impl ProbeResidencyController {
     /// Plans one drain of `class` over the probes whose reads are ready and
-    /// admitted to this drain, and commits it: the controller's residency is
-    /// the pool's once the plan's writes land. Call on every drain, ready
+    /// admitted to this drain, and commits it: its installs are planned at
+    /// once, and landed where the renderer says so. Call on every drain, ready
     /// work or not, so departed probes evict when their hysteresis runs out,
     /// whether or not the pool needs the room.
     pub(crate) fn plan_drain(
@@ -46,7 +46,7 @@ impl ProbeResidencyController {
         {
             let demand = &self.demand[class];
             let residency = &self.residency[class];
-            for &probe in &residency.resident_ids {
+            for &probe in &residency.planned_ids {
                 if demand.directive(probe).is_none()
                     && hysteresis_expired(residency.left_demand_at[probe as usize], self.now)
                 {
@@ -56,7 +56,7 @@ impl ProbeResidencyController {
             let mut installs: Vec<(u32, u32)> = Vec::with_capacity(ready.len());
             for &probe in ready {
                 let admitted_at = (probe as usize) < probe_count
-                    && !residency.resident[probe as usize]
+                    && !residency.planned[probe as usize]
                     && !residency.suppressed[probe as usize]
                     && !installs.iter().any(|&(_, queued)| queued == probe);
                 match admitted_at.then(|| demand.admitted_at(probe)).flatten() {
@@ -71,7 +71,7 @@ impl ProbeResidencyController {
             let mut free = self
                 .tables
                 .slots(class)
-                .saturating_sub(residency.resident_ids.len() - plan.evict.len());
+                .saturating_sub(residency.planned_ids.len() - plan.evict.len());
             // Built on the first install that needs one, from the residents
             // before this drain's capacity evictions.
             let mut victims: Option<std::vec::IntoIter<u32>> = None;
@@ -107,20 +107,23 @@ impl ProbeResidencyController {
         let residency = &mut self.residency[class];
         residency.last_evicted.clear();
         for &probe in &plan.evict {
-            residency
-                .last_evicted
-                .push((probe, residency.left_demand_at[probe as usize]));
-            residency.resident[probe as usize] = false;
+            residency.last_evicted.push(EvictedProbe {
+                probe,
+                left_demand_at: residency.left_demand_at[probe as usize],
+                landed: residency.landed[probe as usize],
+            });
+            residency.planned[probe as usize] = false;
+            residency.landed[probe as usize] = false;
             residency.left_demand_at[probe as usize] = None;
-            if let Ok(at) = residency.resident_ids.binary_search(&probe) {
-                residency.resident_ids.remove(at);
+            if let Ok(at) = residency.planned_ids.binary_search(&probe) {
+                residency.planned_ids.remove(at);
             }
         }
         for &probe in &plan.install {
-            residency.resident[probe as usize] = true;
+            residency.planned[probe as usize] = true;
             residency.left_demand_at[probe as usize] = None;
-            if let Err(at) = residency.resident_ids.binary_search(&probe) {
-                residency.resident_ids.insert(at, probe);
+            if let Err(at) = residency.planned_ids.binary_search(&probe) {
+                residency.planned_ids.insert(at, probe);
             }
         }
         for &probe in &plan.yielded {
@@ -137,19 +140,22 @@ impl ProbeResidencyController {
     }
 
     /// Takes back `class`'s latest plan, which the renderer refused whole:
-    /// its installs return to non-resident (still targeted, so they are read
-    /// again), its evictions to resident with their hysteresis as it was, and
-    /// its yielded band reads to readable. The controller then believes
-    /// exactly what the pool holds. Call before the next [`Self::plan_drain`]
-    /// of `class`.
+    /// its installs return to unplanned (still targeted, so they are read
+    /// again), its evictions to planned, landed or not and with their
+    /// hysteresis as it was, and its yielded band reads to readable. The
+    /// controller then believes exactly what the pool's slots hold. Call
+    /// before the next [`Self::plan_drain`] of `class`, and before marking
+    /// what the refusing drain landed.
     pub(crate) fn roll_back_drain(&mut self, class: ReflectionProbeClass, plan: &ProbeDrainPlan) {
         self.roll_back_installs(class, &plan.install);
         let residency = &mut self.residency[class];
-        for (probe, left) in std::mem::take(&mut residency.last_evicted) {
-            residency.resident[probe as usize] = true;
-            residency.left_demand_at[probe as usize] = left;
-            if let Err(at) = residency.resident_ids.binary_search(&probe) {
-                residency.resident_ids.insert(at, probe);
+        for evicted in std::mem::take(&mut residency.last_evicted) {
+            let probe = evicted.probe;
+            residency.planned[probe as usize] = true;
+            residency.landed[probe as usize] = evicted.landed;
+            residency.left_demand_at[probe as usize] = evicted.left_demand_at;
+            if let Err(at) = residency.planned_ids.binary_search(&probe) {
+                residency.planned_ids.insert(at, probe);
             }
             #[cfg(test)]
             {
@@ -161,17 +167,18 @@ impl ProbeResidencyController {
         }
     }
 
-    /// Takes back installs the renderer did not make (its slot map refused
-    /// them): each returns to non-resident and is read again.
+    /// Takes back installs the renderer did not place (its slot map refused
+    /// them): each returns to unplanned and is read again.
     pub(crate) fn roll_back_installs(&mut self, class: ReflectionProbeClass, probes: &[u32]) {
         let residency = &mut self.residency[class];
         for &probe in probes {
-            if !std::mem::replace(&mut residency.resident[probe as usize], false) {
+            if !std::mem::replace(&mut residency.planned[probe as usize], false) {
                 continue;
             }
+            residency.landed[probe as usize] = false;
             residency.left_demand_at[probe as usize] = None;
-            if let Ok(at) = residency.resident_ids.binary_search(&probe) {
-                residency.resident_ids.remove(at);
+            if let Ok(at) = residency.planned_ids.binary_search(&probe) {
+                residency.planned_ids.remove(at);
             }
             #[cfg(test)]
             {
@@ -180,7 +187,7 @@ impl ProbeResidencyController {
         }
     }
 
-    /// Residents the pool's admitted probes may take slots from, in victim
+    /// Planned probes the pool's admitted ones may take slots from, in victim
     /// order: band probes the capacity order trims (lowest priority, then
     /// farthest lead, then least recently drawn), then hysteresis (earliest
     /// departure first), then `Held`, then mandatory probes the order no
@@ -191,7 +198,7 @@ impl ProbeResidencyController {
         let demand = &self.demand[class];
         let residency = &self.residency[class];
         let mut victims: Vec<u32> = residency
-            .resident_ids
+            .planned_ids
             .iter()
             .copied()
             .filter(|&probe| demand.admitted_at(probe).is_none() && !evicting.contains(&probe))

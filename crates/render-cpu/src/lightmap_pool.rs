@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 mod block_table;
+mod landing;
 mod payload;
 mod policy;
 mod static_plan;
@@ -12,6 +13,7 @@ pub use block_table::{
     BLOCK_FLAG_RESIDENT, BLOCK_TABLE_ENTRY_BYTES, BLOCK_TABLE_ENTRY_WORDS, BlockAddresses,
     BlockTableEntry, MaskAddresses, block_table_bytes, placeholder_block_table,
 };
+pub use landing::{LandedPairs, PairLandings};
 pub use payload::payload_mismatch;
 pub use policy::{
     BlockUpload, CopyOrderStats, DrainPlan, DrainRequest, DrainStep, DrainSteps, EvictionReason,

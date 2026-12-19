@@ -150,7 +150,7 @@ pub(crate) enum StreamingStage {
     /// and submission of the frame's batch.
     LightmapDrain,
     /// The reflection-probe drain: the controller's plan over the admitted
-    /// records, then the renderer's checks and writes.
+    /// records, then the renderer's checks, placement and landing.
     ProbeDrain,
 }
 

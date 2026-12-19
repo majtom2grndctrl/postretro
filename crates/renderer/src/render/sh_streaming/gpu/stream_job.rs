@@ -9,7 +9,7 @@ use super::upload::{MomentUploadSpan, WordUploadSpan, pack_word_request};
 use super::*;
 use crate::render::mover_channel::{MoverChannelResources, NO_BASE};
 use crate::render::sh_streaming::requests::{InstallRequest, MoverTable, WordRequest};
-use crate::render::stream_thread::{BuiltBatch, StreamJob};
+use crate::render::stream_thread::{BuiltBatch, PayloadHold, StreamJob};
 use crate::render::uploads::SliceBound;
 use crate::render::uploads::span_fill::{FillSpans, SPAN_FILL_MIN_SPANS, SpanFill};
 
@@ -86,33 +86,6 @@ impl StreamingGpuPools {
 
 /// The fewest one-value spans a level's requests fill rather than copy.
 pub(in crate::render::sh_streaming) const DEFAULT_SPAN_FILL_MIN_SPANS: usize = SPAN_FILL_MIN_SPANS;
-
-/// An install payload's bytes, reserved on the level's stream payload row
-/// from its send until the payload drops: built, or dropped unbuilt by a
-/// reset or a closed lane, on the stream thread either way.
-pub(in crate::render::sh_streaming) struct PayloadHold {
-    row: postretro_memory::HostRow,
-    bytes: u64,
-}
-
-impl PayloadHold {
-    pub(in crate::render::sh_streaming) fn new(
-        row: &postretro_memory::HostRow,
-        bytes: u64,
-    ) -> Self {
-        row.add_reserved(bytes);
-        Self {
-            row: row.clone(),
-            bytes,
-        }
-    }
-}
-
-impl Drop for PayloadHold {
-    fn drop(&mut self) {
-        self.row.release_reserved(self.bytes);
-    }
-}
 
 /// One SH batch to build on the stream thread.
 pub(in crate::render::sh_streaming) enum ShStreamJob {

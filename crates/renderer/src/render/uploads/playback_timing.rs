@@ -46,7 +46,7 @@ pub struct PlaybackGpuSample {
     /// The frame mark's index.
     pub frame: u64,
     /// Begins at the frame's first marked encoder, which on a drain frame is
-    /// the lightmap drain submitted in the streaming step. It includes
+    /// the first drain submitted in the streaming step. It includes
     /// CPU-side idle time and unmarked command buffers submitted between that
     /// encoder and the Frame Encoder.
     pub whole_frame: PlaybackGpuSpan,
@@ -59,7 +59,9 @@ pub struct PlaybackGpuSample {
     /// the Mac reducer's union. The copies include mover depth-tile flushes
     /// made at the SH drain.
     pub sh_upload: PlaybackGpuSpan,
-    /// The probe drain's copies, inside the batch that carries them.
+    /// The "Streamed Probe Installs" encoder: the tiles and table rows of the
+    /// probe batch the frame's drain landed. Map entries and an eviction's
+    /// clears ride the frame's own uploads and are not in it.
     pub probe_writes: PlaybackGpuSpan,
 }
 
@@ -147,25 +149,6 @@ impl PlaybackTiming {
         for span in begin.into_iter().flatten() {
             self.write(encoder, group, span.begin_slot());
         }
-    }
-
-    /// Claims the marked frame's probe span for copies staged now; `false`
-    /// when no frame records. Their batch writes both edges as it records.
-    pub(crate) fn reserve_probe_writes(&mut self) -> bool {
-        self.ring.reserve_probe_writes()
-    }
-
-    /// The claimed copies begin (`opens`) or end in `encoder`.
-    pub(crate) fn probe_writes_edge(&mut self, encoder: &mut wgpu::CommandEncoder, opens: bool) {
-        let Some(group) = self.ring.probe_group else {
-            return;
-        };
-        let slot = if opens {
-            Span::ProbeWrites.begin_slot()
-        } else {
-            Span::ProbeWrites.end_slot()
-        };
-        self.write(encoder, group, slot);
     }
 
     /// A marked encoder closes. A drain encoder ends its span; every later

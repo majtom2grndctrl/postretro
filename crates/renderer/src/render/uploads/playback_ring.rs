@@ -18,12 +18,16 @@ pub(super) enum Span {
     /// gaps between the separate submits and mover depth-tile flushes made at
     /// the SH drain.
     ShUploads = 1,
-    /// The probe drain's copies inside the frame's upload batch.
+    /// The tiles and table rows of the probe batch the frame's drain landed:
+    /// the first one's first command to the last one's last, where a settling
+    /// drain lands several. Map entries and an eviction's clears ride the
+    /// frame's upload batch and are not in it.
     ProbeWrites = 2,
     /// The first command of the frame's earliest marked encoder to the last
     /// command of its frame encoder. On a drain frame the earliest is the
-    /// lightmap drain, so the span includes CPU-side idle time and unmarked
-    /// command buffers submitted before the Frame Encoder.
+    /// lightmap drain, or the probe drain where no lightmap batch landed, so
+    /// the span includes CPU-side idle time and unmarked command buffers
+    /// submitted before the Frame Encoder.
     WholeFrame = 3,
 }
 
@@ -66,10 +70,6 @@ pub(super) struct Ring {
     pub(super) next: usize,
     /// Marked frames that found every group busy and went untimed.
     pub(super) untimed_frames: u64,
-    /// The group the latest probe copies write their span into. Kept past
-    /// the frame encoder's close: a batch the frame's own submit carries
-    /// records after that encoder, and runs before it.
-    pub(super) probe_group: Option<usize>,
 }
 
 impl Ring {
@@ -81,7 +81,6 @@ impl Ring {
             recording: None,
             next: 0,
             untimed_frames: 0,
-            probe_group: None,
         }
     }
 
@@ -125,16 +124,6 @@ impl Ring {
         Some((*group, begin))
     }
 
-    /// Claims the recording frame's probe span for copies staged now, so its
-    /// close writes no empty one. `false` when the frame goes untimed.
-    pub(super) fn reserve_probe_writes(&mut self) -> bool {
-        self.probe_group = self.recording.as_mut().map(|(group, began)| {
-            began[Span::ProbeWrites as usize] = true;
-            *group
-        });
-        self.probe_group.is_some()
-    }
-
     /// The group a closing drain encoder ends its span in.
     pub(super) fn close_drain(&self, site: MarkSite) -> Option<(usize, Span)> {
         let (group, _) = self.recording?;
@@ -159,6 +148,7 @@ fn drain_span(site: MarkSite) -> Option<Span> {
     match site {
         MarkSite::LightmapDrain => Some(Span::LightmapDrain),
         MarkSite::ShUploads => Some(Span::ShUploads),
+        MarkSite::ProbeInstalls => Some(Span::ProbeWrites),
         MarkSite::Frame => None,
     }
 }

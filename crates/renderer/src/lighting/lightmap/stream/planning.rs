@@ -181,6 +181,7 @@ impl LightmapStreamState {
             let pool = &self.model.plan().pools[kind];
             let (dropped, request) = (pool.growth_dropped, pool.growth_request);
             if dropped {
+                self.stream.drop_growth(kind);
                 self.growth.drop_growth(kind, &mut self.counters);
             }
             if let Some(growth) = request {

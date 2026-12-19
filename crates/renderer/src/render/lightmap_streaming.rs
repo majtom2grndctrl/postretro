@@ -20,20 +20,21 @@ impl Renderer {
     /// rejected. A later generation within the level means a new controller
     /// that holds nothing resident: its first drain frees every block the
     /// earlier one held, without reporting them evicted, and keeps the pool
-    /// textures. Growth, repack moves, pair uploads and table writes go to
-    /// the GPU in one submission; a pair becomes sampleable in the drain that
-    /// uploads all of its planes, never with half of them.
+    /// textures. Each drain lands at most one batch the stream thread built,
+    /// every ready one while settling, then places its own pairs and asks for
+    /// theirs: a pair becomes sampleable in the drain that lands all of its
+    /// planes with its table entry, never with half of them.
     ///
     /// Its frame-thread time is kept for the frame's SH drain, which runs
-    /// after it: a raised SH budget gets only what this drain left of the
-    /// two drains' shared ceiling.
+    /// after it: a raised SH budget gets only what this drain and the probe
+    /// drain left of the streaming drains' one ceiling.
     pub fn drain_lightmap_residency(
         &mut self,
         batch: LightmapDrainBatch,
     ) -> Result<LightmapDrainOutcome, LightmapResidencyDrainError> {
         let started = std::time::Instant::now();
         let drained = self.drain_lightmap_residency_untimed(batch);
-        self.lightmap_drain_spend = self.lightmap_drain_spend.saturating_add(started.elapsed());
+        self.streaming_spend.add(started.elapsed());
         drained
     }
 
@@ -61,6 +62,7 @@ impl Renderer {
         {
             level.lightmap_resources.attach_stream_uploads(uploads);
         }
+        level.lightmap_resources.attach_stream(&full.stream_thread);
         let drained = level
             .lightmap_resources
             .drain_streaming(device, queue, batch);
@@ -81,6 +83,25 @@ impl Renderer {
             );
         }
         drained.map(|(outcome, _)| outcome)
+    }
+
+    /// Land every lightmap batch before the drain that asks for it returns:
+    /// capture's synchronous path. Play lands bounded and never waits.
+    pub fn land_lightmap_synchronously(&mut self) {
+        if let Some(level) = self.full.as_mut().and_then(|full| full.level.as_mut()) {
+            level.lightmap_resources.set_stream_landing_policy(
+                super::uploads::stream_landing::LandingPolicy::Synchronous,
+            );
+        }
+    }
+
+    /// Drop every lightmap batch out, so none lands: the level's lightmap
+    /// streaming declined, and drains no more. Batches land in order, so every
+    /// entry still addresses its own texels.
+    pub fn drop_lightmap_batches(&mut self) {
+        if let Some(level) = self.full.as_mut().and_then(|full| full.level.as_mut()) {
+            level.lightmap_resources.drop_stream_batches();
+        }
     }
 
     /// Wait for the installed level's lightmap repack chain, if one is out on

@@ -115,7 +115,7 @@ fn a_failed_slice_submits_nothing_and_the_spread_resumes_at_that_slice() {
         stream.try_drain(stream.delta(vec![mandatory(2)], vec![0], vec![stream.prepared(2)]));
     assert!(matches!(
         failed,
-        Err(LightmapResidencyDrainError::Upload(_))
+        Err(LightmapResidencyDrainError::GpuCapacity { .. })
     ));
     assert_eq!(stream.state.counters().submissions, submissions);
     assert!(!stream.state.model().repack_spreading());
@@ -138,7 +138,7 @@ fn a_failed_slice_submits_nothing_and_the_spread_resumes_at_that_slice() {
         let failed = stream.try_drain(stream.delta(vec![], vec![], vec![]));
         assert!(matches!(
             failed,
-            Err(LightmapResidencyDrainError::Upload(_))
+            Err(LightmapResidencyDrainError::GpuCapacity { .. })
         ));
         assert_eq!(stream.state.counters().submissions, submissions);
         assert_eq!(stream.state.model().repack_copies_left(), left);

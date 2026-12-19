@@ -3,7 +3,10 @@
 
 use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
-use postretro_render_cpu::lightmap_pool::{LightmapPoolModel, PerPool, PoolDemand};
+use postretro_render_cpu::lightmap_pool::{
+    LightmapPoolModel, PairLandings, PerPool, PoolDemand, PoolKind,
+};
+use std::collections::VecDeque;
 
 use super::super::source::LightmapBlockSource;
 use super::TestBlockSource;
@@ -66,6 +69,16 @@ fn model_drain_as(
         from_empty || !model.level_held() || !batch.carries_work(),
         "a target or pair reached a held level"
     );
+    model_plan(model, batch, from_empty)
+}
+
+/// Plan `batch`, its outcome as a renderer that lands its own batch in the
+/// drain reports it.
+fn model_plan(
+    model: &mut LightmapPoolModel,
+    batch: LightmapDrainBatch,
+    from_empty: bool,
+) -> LightmapDrainOutcome {
     let plan = match from_empty {
         true => model.plan_batch_from_empty(&batch),
         false => model.plan_batch(&batch),
@@ -88,6 +101,7 @@ fn model_drain_as(
     };
     LightmapDrainOutcome {
         installed,
+        placed: Vec::new(),
         refused,
         failed,
         deferred: batch
@@ -100,5 +114,78 @@ fn model_drain_as(
         room_returned,
         pool,
         held: model.level_held(),
+    }
+}
+
+/// The renderer with its stream: each drain's batch lands in a later drain,
+/// as many a drain as the caller says, oldest first. The level's repacks
+/// spread, and hold until their last slice lands.
+pub(crate) struct LateRenderer {
+    pub(crate) model: LightmapPoolModel,
+    generation: u64,
+    /// Whether each batch out holds the level, oldest first.
+    out: VecDeque<bool>,
+    pairs: PairLandings,
+}
+
+impl LateRenderer {
+    pub(crate) fn new(mut model: LightmapPoolModel) -> Self {
+        model.land_slices_later();
+        Self {
+            model,
+            generation: 0,
+            out: VecDeque::new(),
+            pairs: PairLandings::default(),
+        }
+    }
+
+    pub(crate) fn out(&self) -> usize {
+        self.out.len()
+    }
+
+    /// One drain: land up to `lands` batches, then plan `batch` and send its
+    /// own out.
+    pub(crate) fn drain(
+        &mut self,
+        batch: LightmapDrainBatch,
+        lands: usize,
+    ) -> LightmapDrainOutcome {
+        let from_empty = self.generation != 0 && batch.generation != self.generation;
+        self.generation = batch.generation;
+        if from_empty {
+            self.pairs.forget();
+            self.out.iter_mut().for_each(|holds| *holds = false);
+        }
+        assert!(
+            from_empty || !self.model.level_held() || !batch.carries_work(),
+            "a target or pair reached a held level"
+        );
+        let was_held = self.model.level_held();
+        for _ in 0..lands.min(self.out.len()) {
+            self.pairs.land();
+            if self.out.pop_front() == Some(true) {
+                self.model.slices_landed();
+            }
+        }
+        if was_held && !from_empty {
+            self.model.hold_through_next_drain();
+        }
+        let mut outcome = model_plan(&mut self.model, batch, from_empty);
+        let plan = self.model.plan();
+        let moves = PoolKind::ALL
+            .iter()
+            .any(|&kind| !plan.pools[kind].copies.is_empty());
+        let holds = moves && ((was_held && !from_empty) || self.model.level_held());
+        self.pairs
+            .request(&outcome.installed, outcome.evicted.iter().copied());
+        self.out.push_back(holds);
+        if holds {
+            self.model.slices_requested();
+        }
+        let landed = self.pairs.take_report();
+        outcome.placed = std::mem::replace(&mut outcome.installed, landed.installed);
+        outcome.evicted = landed.evicted;
+        outcome.held = self.model.level_held();
+        outcome
     }
 }

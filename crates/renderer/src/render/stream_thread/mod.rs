@@ -15,6 +15,8 @@ mod thread;
 mod tests;
 
 pub(crate) use build_clock::BuildClock;
+#[cfg(test)]
+pub(crate) use thread::without_waiting;
 pub(crate) use thread::{BuiltSlice, LaneMessage, StreamLane, StreamThread};
 
 use crate::render::uploads::StagedUploads;
@@ -26,6 +28,30 @@ pub(crate) trait StreamJob: Send + 'static {
     /// Write the batch, marking its records. `scratch` is the lane's reused
     /// byte vector for a batch built here.
     fn build(self: Box<Self>, scratch: Vec<u8>) -> Result<BuiltBatch, String>;
+}
+
+/// A request's payload bytes, reserved on its level's stream payload row
+/// from its send until the payload drops: built, or dropped unbuilt by a
+/// reset or a closed lane, on the stream thread either way.
+pub(crate) struct PayloadHold {
+    row: postretro_memory::HostRow,
+    bytes: u64,
+}
+
+impl PayloadHold {
+    pub(crate) fn new(row: &postretro_memory::HostRow, bytes: u64) -> Self {
+        row.add_reserved(bytes);
+        Self {
+            row: row.clone(),
+            bytes,
+        }
+    }
+}
+
+impl Drop for PayloadHold {
+    fn drop(&mut self) {
+        self.row.release_reserved(self.bytes);
+    }
 }
 
 /// What a job wrote.

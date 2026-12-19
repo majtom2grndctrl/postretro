@@ -17,9 +17,10 @@ use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
 
 use super::test_fixture::{PROBES, PoolStandIn, StreamedProbePrl, stored_tiles};
-use super::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession};
+use super::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession, landing_mode};
 use crate::cpu_timing::StreamingStage;
 use crate::lightmap_streaming::test_fixtures::PORTAL;
+use crate::probe_streaming::MAX_PROBE_STREAM_PERMITS;
 use crate::probe_streaming::route::ProbeRouteLedger;
 use crate::probe_streaming::tables::PerClass;
 use crate::session::level_streaming::{
@@ -114,12 +115,18 @@ impl Harness {
                 .as_slice(),
             true => &[],
         };
+        let mode = landing_mode(settling, self.time);
         let pools = &mut self.pools;
-        let result = self
-            .level
-            .probe_mut()
-            .and_then(|probe| probe.drain_to_renderer(records, |batch| pools.drain(batch)));
-        self.level.apply_probe_drain(result);
+        let result = match self.level.probe_mut() {
+            Some(probe) => probe.drain_to_renderer(records, mode, |batch| Ok(pools.drain(batch))),
+            None => Ok(None),
+        };
+        self.level
+            .apply_probe_drain(result)
+            .expect("the stand-in's stream never fails");
+        if self.level.probe().is_none() {
+            self.pools.drop_out();
+        }
         admission
     }
 
@@ -148,9 +155,17 @@ impl Harness {
         self.level.probe().expect("the probe session streams")
     }
 
+    /// The probes the controller believes drawn: landed.
     pub(super) fn resident(&self) -> Vec<u32> {
         (0..PROBES)
-            .filter(|&probe| self.probe().controller().is_resident(Water, probe))
+            .filter(|&probe| self.probe().controller().is_landed(Water, probe))
+            .collect()
+    }
+
+    /// The probes the controller gives a slot, landed or not.
+    pub(super) fn planned(&self) -> Vec<u32> {
+        (0..PROBES)
+            .filter(|&probe| self.probe().controller().is_planned(Water, probe))
             .collect()
     }
 }
@@ -182,7 +197,7 @@ pub(super) fn set_entries(pools: &PoolStandIn) -> impl Iterator<Item = (u32, f32
 
 // Retained size and byte-range observation, two probes in one drain both
 // resolving, and the settling budget: settling at cell 2 installs
-// the pose's probes settled, several per drain, each slot holding its probe's
+// the pose's probes settled, several landing per drain, each slot holding its probe's
 // stored tiles. The level read section 54's records prefix and, after that,
 // exactly one whole record per install: no tile byte at load, none twice.
 // Once settled the session, its reads and its route hold no tile byte.
@@ -260,12 +275,12 @@ fn settling_installs_whole_records_several_per_drain_and_keeps_no_tile_bytes() {
 
 // Through the drain, with the write journal: settled at cell 0 in
 // a three-slot pool, a teleport to cell 4 draws its faces unbound until their
-// probes install, installs them within the play budget by evicting the
-// departed probes in the same drain, and fades each in from the frame whose
-// scene clock it records. After every single write no entry names a slot
+// probes' batches land, installs them within the play budget by evicting the
+// departed probes ahead of them, and fades each in from the frame that landed
+// it, whose scene clock its entry records. After every single write no entry names a slot
 // holding another probe's tiles, so no frame reads a previous probe's tile.
 #[test]
-fn a_teleport_reuses_departed_slots_in_one_drain_and_never_reads_a_previous_tile() {
+fn a_teleport_reuses_departed_slots_and_never_reads_a_previous_tile() {
     let mut harness = Harness::new(2, 2);
     assert_eq!(harness.slots, 3);
     harness.run_until(0, true, "cell 0's three probes resident", |h| {
@@ -283,11 +298,11 @@ fn a_teleport_reuses_departed_slots_in_one_drain_and_never_reads_a_previous_tile
     while !harness.resident().contains(&4) || !harness.resident().contains(&3) {
         assert!(Instant::now() < deadline, "cell 4's probes never installed");
         for probe in [3, 4] {
-            if !harness.probe().controller().is_resident(Water, probe) {
+            if !harness.probe().controller().is_landed(Water, probe) {
                 assert_eq!(
                     harness.pools.maps.water.slot_of(probe),
                     None,
-                    "probe {probe} draws unbound until it installs"
+                    "probe {probe} draws unbound until it lands"
                 );
             }
         }
@@ -302,8 +317,8 @@ fn a_teleport_reuses_departed_slots_in_one_drain_and_never_reads_a_previous_tile
     assert!(frames >= 1);
     assert_slots_hold_stored_tiles(&harness.pools);
 
-    // Each install of 3 or 4 reused a departed probe's slot in the drain that
-    // evicted it, the eviction's entry clear first.
+    // Each install of 3 or 4 reused a departed probe's slot behind its
+    // eviction, whose entry clear landed first.
     let teleport = &harness.pools.journal[settled_writes..];
     for probe in [3, 4] {
         let tiles_at = teleport
@@ -333,7 +348,7 @@ fn a_teleport_reuses_departed_slots_in_one_drain_and_never_reads_a_previous_tile
         );
         assert_eq!(
             entry.installed, drain_times[&set.drain],
-            "probe {probe} fades in from weight 0 on the frame whose drain installed it"
+            "probe {probe} fades in from weight 0 on the frame whose drain landed it"
         );
         assert!(entry.installed >= teleport_time as f32);
     }
@@ -389,19 +404,21 @@ fn a_refused_renderer_drain_rolls_back_and_repeated_refusals_decline() {
     });
     assert_slots_hold_stored_tiles(&harness.pools);
     for (probe, _, _) in harness.pools.resident(Water) {
-        assert!(harness.probe().controller().is_resident(Water, probe));
+        assert!(harness.probe().controller().is_landed(Water, probe));
     }
 
     let mut harness = Harness::new(5, 5);
     harness.run_until(2, true, "a first install", |h| !h.resident().is_empty());
-    let resident = harness.pools.resident(Water).len();
     let mut refusals = 0;
+    let mut resident = Vec::new();
     while harness.level.probe().is_some() {
         harness.pools.refuse_next = Some(ReflectionProbeDrainError::InvalidBatch("test".into()));
-        let before = harness.pools.drains;
+        let before = harness.pools.batches;
         harness.time += 1.0;
+        // What was out at the first refusal still lands.
+        resident = harness.resident();
         harness.frame(4, false);
-        if harness.pools.drains > before {
+        if harness.pools.batches > before {
             refusals += 1;
         }
         assert!(
@@ -411,11 +428,156 @@ fn a_refused_renderer_drain_rolls_back_and_repeated_refusals_decline() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(refusals, MAX_CONSECUTIVE_ROLLED_BACK_DRAINS);
-    assert_eq!(
-        harness.pools.resident(Water).len(),
-        resident,
-        "a declined level keeps its resident records"
+    let kept: Vec<u32> = harness
+        .pools
+        .resident(Water)
+        .into_iter()
+        .map(|(probe, _, _)| probe)
+        .collect();
+    assert_eq!(kept, resident, "a declined level keeps its landed records");
+}
+
+// AC 33 (P16): a batch refused while an earlier one is out, one that would
+// evict that one's probes, rolls back in its own drain: the same probes
+// planned, and the batch out lands in that very drain, its probes shown.
+#[test]
+fn a_refusal_with_a_batch_out_rolls_back_alone_and_that_batch_still_lands() {
+    let mut harness = Harness::new(2, 41);
+    assert_eq!(harness.slots, 3);
+    harness.run_until(0, true, "cell 0's three probes landed", |h| {
+        h.resident() == [0, 1, 2]
+    });
+    harness.pools.held = true;
+    harness.run_until(4, false, "cell 4's probes placed", |h| {
+        h.planned().contains(&3) && h.planned().contains(&4)
+    });
+    assert!(harness.pools.out() > 0);
+    assert!(harness.resident().iter().all(|&probe| probe < 3));
+
+    harness.pools.refuse_next = Some(ReflectionProbeDrainError::InvalidBatch("test".into()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (planned, landed) = loop {
+        assert!(Instant::now() < deadline, "no batch was refused");
+        let before = (harness.planned(), harness.resident());
+        harness.time += 0.001;
+        harness.frame(0, false);
+        if harness.pools.refuse_next.is_none() {
+            break before;
+        }
+        assert_eq!(harness.planned(), before.0, "nothing planned yet");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(harness.planned(), planned, "taken back whole");
+    let now = harness.resident();
+    assert!(
+        now.len() > landed.len() && landed.iter().all(|probe| now.contains(probe)),
+        "the batch out landed beside the refusal: {landed:?}, then {now:?}"
     );
+    assert_eq!(harness.probe().consecutive_rolled_back_drains(), 1);
+    harness.run_until(4, false, "both batches landed and every permit back", |h| {
+        h.resident().contains(&3)
+            && h.resident().contains(&4)
+            && h.probe().reads().permits_in_use() == 0
+    });
+    assert_slots_hold_stored_tiles(&harness.pools);
+}
+
+// AC 11 (P22): a placed probe holds its permit until its batch lands. With
+// the builds held back, at N and 4N probes wanted, the same sixteen records
+// go out and no more are read; released, the rest follow, never past the
+// permits, and every permit and byte comes back.
+#[test]
+fn placed_probes_hold_their_permits_until_their_batches_land() {
+    for (count, set) in [(20u32, 42), (80, 43)] {
+        let prl = StreamedProbePrl::write_of(count, count);
+        let world = prl.load();
+        let tile = world
+            .reflection_probe_stream
+            .as_ref()
+            .unwrap()
+            .tile_bytes(Water);
+        let bound = tile * MAX_PROBE_STREAM_PERMITS as u64;
+        let mut harness = Harness::over(prl, world, set);
+        assert_eq!(harness.slots, count as usize);
+        let every_cell = || VisibleCells::Culled((0..PROBES).collect());
+        harness.pools.held = true;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let frame = |harness: &mut Harness| {
+            assert!(Instant::now() < deadline, "{count} probes: timed out");
+            harness.time += 0.001;
+            harness.frame_seeing(2, every_cell(), false);
+            assert!(harness.probe().reads().permits_in_use() <= MAX_PROBE_STREAM_PERMITS);
+            let held = harness.pools.out_tile_bytes() + harness.probe().tile_bytes_in_hand();
+            assert!(held <= bound, "{count} probes: {held} bytes");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        while harness.pools.out_tile_bytes() < bound {
+            frame(&mut harness);
+        }
+        for _ in 0..20 {
+            frame(&mut harness);
+        }
+        assert_eq!(harness.pools.out_tile_bytes(), bound, "no more is placed");
+        assert_eq!(
+            harness.probe().reads().permits_in_use(),
+            MAX_PROBE_STREAM_PERMITS,
+            "nor read"
+        );
+        assert_eq!(harness.probe().controller().landed_count(Water), 0);
+
+        harness.pools.held = false;
+        while harness.probe().controller().landed_count(Water) < count as usize {
+            frame(&mut harness);
+        }
+        assert_eq!(harness.probe().reads().permits_in_use(), 0);
+        assert_eq!(harness.pools.out_tile_bytes(), 0);
+        assert_slots_hold_stored_tiles(&harness.pools);
+    }
+}
+
+// AC 31, 36 and 37 (P15, P28, P34) from the controller's side: probes placed
+// at cell 0, evicted while out by a move to cell 4, then read and placed
+// again on the way back, all before a batch lands. The controller never
+// believes in a landing that showed nothing, each probe's entry is written
+// once, from its last batch, and every permit comes back.
+#[test]
+fn a_probe_evicted_and_placed_again_while_out_is_shown_once() {
+    let mut harness = Harness::new(2, 44);
+    assert_eq!(harness.slots, 3);
+    harness.pools.held = true;
+    harness.run_until(0, false, "cell 0's probes placed", |h| {
+        h.planned() == [0, 1, 2]
+    });
+    harness.run_until(4, false, "cell 4's probes placed over them", |h| {
+        h.planned().contains(&3) && h.planned().contains(&4)
+    });
+    harness.run_until(0, false, "cell 0's probes placed again", |h| {
+        h.planned() == [0, 1, 2]
+    });
+    assert!(harness.resident().is_empty(), "nothing has landed");
+    assert!(harness.pools.journal.is_empty());
+
+    harness.pools.held = false;
+    harness.run_until(0, false, "every batch landed", |h| {
+        h.pools.out() == 0 && h.resident() == [0, 1, 2]
+    });
+    let mut shown: Vec<u32> = set_entries(&harness.pools)
+        .map(|(probe, _)| probe)
+        .collect();
+    shown.sort_unstable();
+    assert_eq!(shown, [0, 1, 2], "each once, and no probe of cell 4's");
+    let tiles = harness
+        .pools
+        .journal
+        .iter()
+        .filter(|written| matches!(written.write, ProbePoolWrite::Tiles { .. }))
+        .count();
+    assert!(
+        tiles > 5,
+        "the batches of evicted probes landed too: {tiles}"
+    );
+    assert_slots_hold_stored_tiles(&harness.pools);
+    assert_eq!(harness.probe().reads().permits_in_use(), 0);
 }
 
 // Regression: an install whose record was missing was skipped while the
@@ -433,10 +595,10 @@ fn an_install_with_no_record_is_taken_back_and_read_again() {
             .iter()
             .any(|record| record.message.contains("has no record"))
     });
-    // A drain parks only with work: here, installs that again find no record.
-    let drains = harness.pools.drains;
-    harness.run_until(2, true, "two more drains with no record", |h| {
-        h.pools.drains >= drains + 2
+    // Taken back, they are read again and again find no record.
+    let reads = harness.probe().ledger().physical_reads();
+    harness.run_until(2, true, "the records read twice more", |h| {
+        h.probe().ledger().physical_reads() >= reads + 2
     });
     capture.assert_logged_once(Level::Warn, "has no record; its install is taken back");
     assert!(harness.resident().is_empty(), "{:?}", harness.resident());
@@ -513,9 +675,9 @@ fn a_level_change_drops_in_flight_reads_and_nothing_of_a_reaches_b() {
         &mut a.pools,
         PoolStandIn::new(LevelSetId::for_test(0), PerClass::default()),
     );
-    let drains = stale.pools.drains;
-    stale.run_until(2, true, "the stale session's first drain", |h| {
-        h.pools.drains > drains
+    let batches = stale.pools.batches;
+    stale.run_until(2, true, "the stale session's first batch", |h| {
+        h.pools.batches > batches
     });
     assert_eq!(
         stale.pools.journal.len(),
@@ -523,7 +685,7 @@ fn a_level_change_drops_in_flight_reads_and_nothing_of_a_reaches_b() {
         "a drain for another load writes nothing"
     );
     assert!(
-        stale.resident().is_empty(),
+        stale.resident().is_empty() && stale.planned().is_empty(),
         "the refused drain is taken back"
     );
 }

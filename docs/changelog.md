@@ -70,6 +70,9 @@ someone holding the previous version's bundle takes.
 - With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
   the lightmap pools' holds: `holds`, `hold_deferrals`, `holds_past_ceiling`
   and `miss_hold` in `delta` and `total`, and `longest_hold_frames` in `now`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the blocks that waited on the stream as `miss_stream` in `delta` and
+  `total`.
 - With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
   probe clusters that waited on the stream as `miss_stream` in `delta` and
   `total`.

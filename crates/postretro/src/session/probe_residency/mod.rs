@@ -28,13 +28,13 @@ use std::sync::{Arc, Weak};
 use anyhow::{Result, bail};
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
 use postretro_level_loader::ReflectionProbeStreamSource;
-use postretro_render_cpu::reflection_probe_pool::{ProbeInstallMode, class_ceiling};
+use postretro_render_cpu::reflection_probe_pool::class_ceiling;
 use postretro_renderer::LevelSetId;
 
 pub(crate) use level::{ProbeLevelData, ProbeLevelView};
 #[cfg(any(test, feature = "capture"))]
 pub(crate) use preload::{ProbePreloadSummary, preload_probes};
-pub(crate) use renderer_drain::ProbeRendererFailure;
+pub(crate) use renderer_drain::{ProbeDrainAnswer, ProbeRendererFailure, landing_mode};
 
 use crate::probe_streaming::ProbeStreamingError;
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};
@@ -51,13 +51,12 @@ use crate::streaming::shared_drain::SharedDrain;
 use crate::streaming::target_set::TargetSet;
 
 /// One drain's plans and the read records its installs carry, waiting for
-/// the renderer's probe drain.
+/// the frame's renderer drain.
 #[derive(Debug)]
 pub(crate) struct PendingProbeDrain {
     pub(crate) plans: PerClass<ProbeDrainPlan>,
     /// The records of every planned install, both classes.
     pub(crate) installs: Vec<ReadyRecord>,
-    pub(crate) mode: ProbeInstallMode,
 }
 
 /// Reflection-probe residency for one loaded level. Its pools belong to the
@@ -232,18 +231,17 @@ impl ProbeStreamingSession {
     }
 
     /// The admitted records and every pool's departures become this drain's
-    /// plans, parked for the renderer. `scene_time` is the current frame's
-    /// scene clock (its frame uniforms' `time`): an install in play fades in
-    /// from weight 0 on the frame that first draws it. A settling install
-    /// draws at full weight.
-    pub(crate) fn plan_drain(&mut self, drain: &SharedDrain, settling: bool, scene_time: f32) {
+    /// plans, parked for the renderer.
+    pub(crate) fn plan_drain(&mut self, drain: &SharedDrain) {
         if self.awaiting_renderer.is_none() {
             let mut admitted = self.reads.take_admitted(drain);
             let plans = PerClass {
                 water: self.plan_class(ReflectionProbeClass::Water, &admitted),
                 world: self.plan_class(ReflectionProbeClass::World, &admitted),
             };
+            let taken = admitted.len();
             admitted.retain(|record| plans[record.class()].install.contains(&record.probe()));
+            self.reads.release_placed(taken - admitted.len());
             let work = ReflectionProbeClass::ALL
                 .into_iter()
                 .any(|class| !plans[class].install.is_empty() || !plans[class].evict.is_empty());
@@ -251,11 +249,6 @@ impl ProbeStreamingSession {
                 self.awaiting_renderer = Some(PendingProbeDrain {
                     plans,
                     installs: admitted,
-                    mode: if settling {
-                        ProbeInstallMode::Settled
-                    } else {
-                        ProbeInstallMode::Play { scene_time }
-                    },
                 });
             }
         }
@@ -308,12 +301,14 @@ impl ProbeStreamingSession {
 
     /// The level declined probe streaming but the running issuer still
     /// delivers into this session: it stays parked for the rest of the level,
-    /// untargeted and holding no record. Probes already resident keep their
-    /// whole records and draw; no more install or evict.
+    /// untargeted and holding no record. Probes already landed keep their
+    /// whole records and draw; no more install or evict, the renderer
+    /// dropping the batches still out.
     pub(crate) fn park_declined(&mut self) {
         self.declined = true;
         self.awaiting_renderer = None;
         self.reads.release_ready();
+        self.reads.release_all_placed();
         self.reads.cancel_in_flight();
         self.targets.publish([]);
     }

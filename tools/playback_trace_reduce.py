@@ -6,11 +6,13 @@ or, in `stages` mode, report each CPU stage's worst frame (see Stages mode).
 A playback run (`--camera-route`) writes a per-frame record (schema v2; v1
 reads the same) and wraps each frame's drain and frame encoders in a
 `pr-frame <k> <site>` debug group, where k is the record row's
-`frame` and the site is `lightmap`, `sh` or `frame`. The `sh` site also marks
-the SH and mover-channel pool growth copies and carries the mover depth-tile
-flushes made at the SH drain, so all of them count as SH drain GPU time. Marks
-from before the site was added read `pr-frame <k>`. This reducer joins the
-record with an `xctrace export` of the run's `metal-application-intervals` and
+`frame` and the site is `lightmap`, `sh`, `probe` or `frame`. The `probe` site
+marks a landed reflection-probe batch; its encoders are counted, and its GPU
+time is the record's `probe_writes_us`, not a drain below. The `sh` site also
+marks the SH and mover-channel pool growth copies and carries the mover
+depth-tile flushes made at the SH drain, so all of them count as SH drain GPU
+time. Marks from before the site was added read `pr-frame <k>`. This reducer
+joins the record with an `xctrace export` of the run's `metal-application-intervals` and
 `metal-gpu-intervals` tables, and reports per frame and per run. See
 `context/lib/rendering_pipeline.md` §12 (GPU Pass Timing: Without timestamp
 support, Pin the GPU clock).
@@ -29,11 +31,11 @@ The join
   another event type could run past the next frame's start.
 * A mark's site says what it marks. A mark with no site is classified by its
   command buffer's label: "Streamed Lightmap Drain", "Streamed SH Upload
-  Copies" or "Frame Encoder". wgpu's Metal backend relabels the last command
-  buffer of every queue submit "(wgpu internal) Signal", so an older mark on
-  such a buffer cannot be classified. The site wins over any label. A site
-  the reducer does not know is its own kind, counted per run: never a drain,
-  and it never makes a drain read `missing`.
+  Copies", "Streamed Probe Installs" or "Frame Encoder". wgpu's Metal backend
+  relabels the last command buffer of every queue submit "(wgpu internal)
+  Signal", so an older mark on such a buffer cannot be classified. The site
+  wins over any label. A site the reducer does not know is its own kind,
+  counted per run: never a drain, and it never makes a drain read `missing`.
 * `metal-gpu-intervals` rows (any channel: SDMA0, GFX, ...) join a drain by
   the marked encoder's command buffer id, so every encoder of a drain command
   buffer counts: a mark covers only one encoder, and wgpu may split a drain's

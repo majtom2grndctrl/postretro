@@ -81,7 +81,8 @@ enum StagedCopy {
     TextureToTexture {
         source: wgpu::Texture,
         target: wgpu::Texture,
-        origin: wgpu::Origin3d,
+        source_origin: wgpu::Origin3d,
+        target_origin: wgpu::Origin3d,
         extent: wgpu::Extent3d,
     },
     /// A range of one buffer copied into another, on the GPU: a growth
@@ -154,9 +155,6 @@ pub(crate) struct StagedUploads {
     /// Where a writer that groups its units into records closes one: the
     /// landing bound, so a slice of whole records fits it.
     record_cap: Option<SliceBound>,
-    /// Copies one writer staged into a shared batch, timed apart where they
-    /// record ([`Self::mark_copies`]).
-    marked: Option<std::ops::Range<usize>>,
     #[cfg(test)]
     record_windows: u64,
     #[cfg(test)]
@@ -181,7 +179,6 @@ impl StagedUploads {
             open_record: 0,
             naming: None,
             record_cap: None,
-            marked: None,
             #[cfg(test)]
             record_windows: 0,
             #[cfg(test)]
@@ -350,14 +347,16 @@ impl StagedUploads {
         take
     }
 
-    /// Copy `extent` at `origin` of `source` into the same region of
-    /// `target` on the GPU: one copy command, no staged byte. Both textures
-    /// share a format and that region.
+    /// Copy `extent` at `source_origin` of `source` to `target_origin` of
+    /// `target` on the GPU: one copy command, no staged byte. The textures
+    /// share a format, and may be one texture where the regions lie on
+    /// different layers.
     pub(crate) fn copy_texture_region(
         &mut self,
         source: &wgpu::Texture,
+        source_origin: wgpu::Origin3d,
         target: &wgpu::Texture,
-        origin: wgpu::Origin3d,
+        target_origin: wgpu::Origin3d,
         extent: wgpu::Extent3d,
     ) {
         if extent.width == 0 || extent.height == 0 || extent.depth_or_array_layers == 0 {
@@ -368,7 +367,8 @@ impl StagedUploads {
         self.copies.push(StagedCopy::TextureToTexture {
             source: source.clone(),
             target: target.clone(),
-            origin,
+            source_origin,
+            target_origin,
             extent,
         });
     }
@@ -559,7 +559,9 @@ impl StagedUploads {
     /// Record every staged write into `encoder` after whatever it already
     /// holds, through one recycled staging buffer. The caller submits the
     /// encoder, then hands the result back with [`RecordedUploads::finish`].
-    /// An empty batch acquires no staging buffer.
+    /// An empty batch acquires no staging buffer. Measurements only: a drain
+    /// records on the stream thread.
+    #[cfg(test)]
     pub(crate) fn record(
         mut self,
         pool: &mut StagingPool,
@@ -615,32 +617,10 @@ impl StagedUploads {
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Option<GpuBuffer> {
-        self.record_marked(pool, device, encoder, |_, _| {})
-    }
-
-    /// Mark the nonempty copies `range` for [`Self::record_marked`]; a batch
-    /// marks one range. A batch that merges contiguous writes may fold the
-    /// range's first copy into the one before, so only an unmerged batch,
-    /// as the frame's is, marks.
-    #[cfg(feature = "dev-tools")]
-    pub(super) fn mark_copies(&mut self, range: std::ops::Range<usize>) {
-        debug_assert!(!self.merge_contiguous);
-        self.marked = Some(range);
-    }
-
-    /// [`Self::record_reusing`], calling `edge` as the marked copies begin
-    /// (`true`) and end (`false`).
-    pub(super) fn record_marked(
-        &mut self,
-        pool: &mut StagingPool,
-        device: &GpuDevice,
-        encoder: &mut wgpu::CommandEncoder,
-        edge: impl FnMut(&mut wgpu::CommandEncoder, bool),
-    ) -> Option<GpuBuffer> {
         #[cfg(test)]
         {
             let (result, allocs) = super::allocation_tests::measure_storage(|| {
-                self.record_reusing_inner(pool, device, encoder, edge)
+                self.record_reusing_inner(pool, device, encoder)
             });
             self.record_windows += 1;
             self.record_allocs += allocs as u64;
@@ -648,7 +628,7 @@ impl StagedUploads {
         }
         #[cfg(not(test))]
         {
-            self.record_reusing_inner(pool, device, encoder, edge)
+            self.record_reusing_inner(pool, device, encoder)
         }
     }
 
@@ -668,9 +648,7 @@ impl StagedUploads {
         pool: &mut StagingPool,
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
-        mut edge: impl FnMut(&mut wgpu::CommandEncoder, bool),
     ) -> Option<GpuBuffer> {
-        let marked = self.marked.take();
         if self.naming.is_some() {
             // Its naming writes go last, as its slices would land them.
             self.seal();
@@ -702,18 +680,7 @@ impl StagedUploads {
         mapped.copy_from_slice(&self.bytes);
         gpu_call(|| drop(mapped));
         gpu_call(|| staging.unmap());
-        match marked {
-            Some(range) => {
-                let (before, rest) = self.copies.split_at(range.start);
-                let (named, after) = rest.split_at(range.len());
-                record_copies(device, encoder, Some(&staging), before, 0);
-                edge(encoder, true);
-                record_copies(device, encoder, Some(&staging), named, 0);
-                edge(encoder, false);
-                record_copies(device, encoder, Some(&staging), after, 0);
-            }
-            None => record_copies(device, encoder, Some(&staging), &self.copies, 0),
-        }
+        record_copies(device, encoder, Some(&staging), &self.copies, 0);
         self.bytes.clear();
         self.copies.clear();
         self.charge = 0;
@@ -726,12 +693,14 @@ impl StagedUploads {
 
 /// A batch recorded into a caller's encoder. Its staging buffer rejoins the
 /// pool only after the submission that reads it.
+#[cfg(test)]
 #[must_use = "finish after submitting the encoder, or the staging buffer is lost"]
 pub(crate) struct RecordedUploads {
     scratch: Vec<u8>,
     staging: Option<GpuBuffer>,
 }
 
+#[cfg(test)]
 impl RecordedUploads {
     /// Recycle the staging buffer (call after `Queue::submit`) and hand back
     /// the scratch vector.

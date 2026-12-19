@@ -282,6 +282,66 @@ impl<N> StreamLanding<N> {
         policy: LandingPolicy,
         bound: Option<SliceBound>,
     ) -> Result<Vec<N>, StreamFailed> {
+        self.land_up_to(queue, policy, bound, usize::MAX)
+    }
+
+    /// One drain's landing for a lane whose batches land whole: up to `limit`
+    /// built batches when bounded.
+    pub(crate) fn land_batches(
+        &mut self,
+        queue: Option<&UploadQueue>,
+        policy: LandingPolicy,
+        limit: usize,
+    ) -> Result<Vec<N>, StreamFailed> {
+        self.land_up_to(queue, policy, None, limit)
+    }
+
+    /// Begin a drain that lands its requests one at a time
+    /// ([`Self::land_front`]): count it, and take every message that has
+    /// arrived. A failed build or a gone thread fails here.
+    pub(crate) fn begin_drain(&mut self) -> Result<(), StreamFailed> {
+        self.drains += 1;
+        self.pump()
+    }
+
+    /// Whether the oldest request out has a batch to build; `None` with none
+    /// out.
+    pub(crate) fn front_builds(&self) -> Option<bool> {
+        self.pending.front().map(|front| front.ticket.is_some())
+    }
+
+    /// Land the oldest request out alone, where `policy` lets it land in this
+    /// drain (see [`Self::begin_drain`]), and return its note. Its batch is
+    /// submitted before this returns, so a frame write the caller makes for
+    /// the note lands behind it, and ahead of the next request's batch.
+    pub(crate) fn land_front(
+        &mut self,
+        queue: Option<&UploadQueue>,
+        policy: LandingPolicy,
+    ) -> Result<Option<N>, StreamFailed> {
+        self.check()?;
+        let Some(front) = self.pending.front() else {
+            return Ok(None);
+        };
+        let due = match policy {
+            LandingPolicy::Bounded => front.complete(),
+            LandingPolicy::FixedCount(count) => self.drains - front.requested >= u64::from(count),
+            LandingPolicy::Synchronous => true,
+        };
+        if !due {
+            return Ok(None);
+        }
+        self.wait_complete(0)?;
+        Ok(self.take_and_submit(queue, 1, None)?.pop())
+    }
+
+    fn land_up_to(
+        &mut self,
+        queue: Option<&UploadQueue>,
+        policy: LandingPolicy,
+        bound: Option<SliceBound>,
+        limit: usize,
+    ) -> Result<Vec<N>, StreamFailed> {
         self.drains += 1;
         self.pump()?;
         match policy {
@@ -297,7 +357,9 @@ impl<N> StreamLanding<N> {
                 }
                 self.take_and_submit(queue, due, None)
             }
-            LandingPolicy::Bounded => self.take_and_submit(queue, self.pending.len(), bound),
+            LandingPolicy::Bounded => {
+                self.take_and_submit(queue, limit.min(self.pending.len()), bound)
+            }
         }
     }
 
@@ -309,6 +371,38 @@ impl<N> StreamLanding<N> {
             self.wait_complete(index)?;
         }
         self.take_and_submit(queue, self.pending.len(), None)
+    }
+
+    /// How many of the oldest requests out stand together under `same`, each
+    /// against the oldest: 0 with none out.
+    pub(crate) fn front_group(&self, same: impl Fn(&N, &N) -> bool) -> usize {
+        let Some(front) = self.pending.front() else {
+            return 0;
+        };
+        self.pending
+            .iter()
+            .take_while(|pending| same(&front.note, &pending.note))
+            .count()
+    }
+
+    /// Drop each request out that `drops` names, unsubmitted; the rest keep
+    /// their order. Its slices, and any the thread has still to build, drop
+    /// on the thread. For a queue that never asks
+    /// [`Self::settled_through`], which counts from the oldest.
+    pub(crate) fn drop_where(&mut self, drops: impl Fn(&N) -> bool) {
+        let mut slices = Vec::new();
+        let before = self.pending.len();
+        self.pending.retain_mut(|pending| {
+            let dropped = drops(&pending.note);
+            if dropped {
+                slices.extend(pending.slices.drain(..));
+            }
+            !dropped
+        });
+        self.settled += (before - self.pending.len()) as u64;
+        if !slices.is_empty() {
+            self.discard(slices);
+        }
     }
 
     /// Drop every request out: none of it lands. The thread drops their

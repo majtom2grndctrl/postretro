@@ -45,6 +45,8 @@ mod reload;
 mod repack_and_growth;
 mod reset_spread;
 mod spread;
+mod stream_landing;
+mod stream_slices;
 mod two_pools;
 mod upload_order;
 mod worker_plan;
@@ -408,12 +410,42 @@ fn stored_mask(mask: [f32; 4], planes: Option<PlanePresence>) -> [f32; 4] {
     })
 }
 
+/// The block table as the model held it after some drain, which the GPU's
+/// equals once that drain's batch has landed.
+struct TableView {
+    bytes: Vec<u8>,
+    resident: Vec<bool>,
+}
+
+impl TableView {
+    fn of(state: &LightmapStreamState) -> Self {
+        let model = state.model();
+        let resident = (0..model.block_count())
+            .map(|block| matches!(model.table_entry(block), BlockTableEntry::Resident { .. }))
+            .collect();
+        Self {
+            bytes: model.table_bytes(),
+            resident,
+        }
+    }
+}
+
 fn assert_samples_own_texels(ctx: &GpuCtx, state: &LightmapStreamState, fixture: &BlockFixture) {
+    assert_samples_view(ctx, state, fixture, &TableView::of(state));
+}
+
+/// The GPU table is `view`, and each block it holds resident samples its own
+/// texels through it.
+fn assert_samples_view(
+    ctx: &GpuCtx,
+    state: &LightmapStreamState,
+    fixture: &BlockFixture,
+    view: &TableView,
+) {
     let table = read_buffer(ctx, state.table());
     assert_eq!(
-        table,
-        state.model().table_bytes(),
-        "the GPU block table equals the model's"
+        table, view.bytes,
+        "the GPU block table equals the landed model's"
     );
     let bound = BoundLightmap {
         irradiance: state.irradiance().clone(),
@@ -426,8 +458,8 @@ fn assert_samples_own_texels(ctx: &GpuCtx, state: &LightmapStreamState, fixture:
     let mut expected = Vec::new();
     for (block, record) in fixture.index.records.iter().enumerate() {
         let (width, height) = (u32::from(record.width), u32::from(record.height));
-        match state.model().table_entry(block as u32) {
-            BlockTableEntry::Resident { .. } => {
+        match view.resident[block] {
+            true => {
                 let coords = |size: u32| [0, 1, size / 2, size - 2, size - 1];
                 for x in coords(width) {
                     for y in coords(height) {
@@ -440,7 +472,7 @@ fn assert_samples_own_texels(ctx: &GpuCtx, state: &LightmapStreamState, fixture:
                     }
                 }
             }
-            _ => {
+            false => {
                 probes.push(resident_probe([0.5, 0.5], block as u32));
                 expected.push(None);
             }

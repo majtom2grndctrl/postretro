@@ -132,20 +132,21 @@ fn record_copy(
         StagedCopy::TextureToTexture {
             source,
             target,
-            origin,
+            source_origin,
+            target_origin,
             extent,
         } => gpu_call(|| {
             encoder.copy_texture_to_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: source,
                     mip_level: 0,
-                    origin: *origin,
+                    origin: *source_origin,
                     aspect: wgpu::TextureAspect::All,
                 },
                 wgpu::TexelCopyTextureInfo {
                     texture: target,
                     mip_level: 0,
-                    origin: *origin,
+                    origin: *target_origin,
                     aspect: wgpu::TextureAspect::All,
                 },
                 *extent,

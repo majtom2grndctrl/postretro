@@ -88,6 +88,7 @@ mod shadowmask;
 mod smoke;
 mod splash_pass;
 pub(crate) mod stream_thread;
+mod streaming_spend;
 pub(crate) mod texture_bytes;
 mod ui;
 mod upload_thread;
@@ -365,7 +366,8 @@ pub use reflection_probe_residency::{
 pub use reflection_probe_resources::ProbeDrainCounters;
 pub use reflection_probe_streaming::{
     ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainError,
-    ReflectionProbeDrainOutcome, ReflectionProbeInstall,
+    ReflectionProbeDrainOutcome, ReflectionProbeDrainReport, ReflectionProbeInstall,
+    ReflectionProbeLanded, ReflectionProbeStreamFailed,
 };
 #[cfg(feature = "dev-tools")]
 pub use renderer_playback::{PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters};

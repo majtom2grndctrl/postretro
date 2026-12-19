@@ -1,7 +1,8 @@
 //! The probes' settle answer over a real streamed PRL, through the level's
 //! one issuer and drain: reveal waits for the settle set, a drawn probe past
 //! the pool counts as settled, all-resident and declined levels answer not
-//! streamed, and the drain's install mode switches to play exactly at reveal.
+//! streamed, a probe placed but not landed never settles, and what a drain
+//! lands switches from settled to fading exactly at reveal.
 //! See: context/lib/boot_sequence.md §1 (Settling) · context/lib/rendering_pipeline.md §4
 
 use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
@@ -43,7 +44,7 @@ fn the_probe_settle_answer_waits_for_the_settle_set_then_settles() {
     assert!(
         settle_set
             .iter()
-            .all(|&probe| controller.is_resident(Water, probe))
+            .all(|&probe| controller.is_landed(Water, probe))
     );
     assert!(
         set_entries(&harness.pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME),
@@ -116,10 +117,70 @@ fn all_resident_and_declined_levels_answer_not_streamed() {
     assert_eq!(harness.level.probe_settle(), ResourceSettle::NotStreamed);
 }
 
-// Every install of a settling frame draws at full weight; the
+// AC 34 (P17): with every settle-set probe placed and its batch held back,
+// the settle answer stays unsettled by the whole set; once they land it
+// settles in that drain, each entry at full weight.
+#[test]
+fn probes_placed_and_not_landed_never_settle_the_level() {
+    let mut harness = Harness::new(5, 51);
+    harness.pools.held = true;
+    harness.run_until(2, true, "every probe placed", |h| {
+        h.planned().len() == PROBES as usize
+    });
+    let set = harness.level.probe_settle_set_size().unwrap();
+    assert!(set > 0);
+    for _ in 0..5 {
+        harness.time += 0.001;
+        harness.frame(2, true);
+        assert_eq!(harness.level.probe_settle(), ResourceSettle::Unsettled(set));
+    }
+    harness.pools.held = false;
+    harness.time += 0.001;
+    harness.frame(2, true);
+    assert_eq!(harness.level.probe_settle(), ResourceSettle::Settled);
+    assert_eq!(set_entries(&harness.pools).count(), PROBES as usize);
+    assert!(
+        set_entries(&harness.pools).all(|(_, installed)| installed == PROBE_INSTALL_SETTLED_TIME),
+        "full weight on the reveal frame"
+    );
+}
+
+// AC 35 (P27): a probe placed while settling whose batch lands after the
+// timeout revealed the level fades in from the drain that landed it, never
+// drawn at full weight.
+#[test]
+fn a_probe_placed_while_settling_and_landed_after_reveal_fades_in() {
+    let mut harness = Harness::new(5, 52);
+    harness.pools.held = true;
+    harness.run_until(2, true, "every probe placed", |h| {
+        h.planned().len() == PROBES as usize
+    });
+    // The timeout reveals the level; a few frames later the stream catches up.
+    harness.time += 30.0;
+    harness.frame(2, false);
+    assert!(harness.resident().is_empty());
+    harness.pools.held = false;
+    let mut frame_times = std::collections::BTreeMap::new();
+    while harness.resident().len() < PROBES as usize {
+        harness.time += 1.0 / 60.0;
+        harness.frame(2, false);
+        frame_times.insert(harness.pools.drains, harness.time as f32);
+        assert!(frame_times.len() <= PROBES as usize, "one batch a drain");
+    }
+    let mut landings = 0;
+    for written in &harness.pools.journal {
+        if let ProbePoolWrite::SetEntry { entry, .. } = written.write {
+            assert_eq!(entry.installed, frame_times[&written.drain]);
+            landings += 1;
+        }
+    }
+    assert_eq!(landings, PROBES as usize);
+}
+
+// Every probe a settling frame lands draws at full weight; the
 // first frame that is not settling (the reveal frame runs as Running) and
-// every frame after it install fading from their own scene clock, so a probe
-// landing on the reveal frame fades in from 0 there.
+// every frame after it land probes fading from their own scene clock, so a
+// probe landing on the reveal frame fades in from 0 there.
 #[test]
 fn the_drain_switches_from_settled_to_fading_installs_exactly_at_reveal() {
     let mut harness = Harness::new(5, 15);
@@ -156,7 +217,7 @@ fn the_drain_switches_from_settled_to_fading_installs_exactly_at_reveal() {
     for (drain, installed) in played {
         assert_eq!(
             installed, frame_times[&drain],
-            "an install in play starts its fade on its own frame"
+            "a probe landed in play starts its fade on its landing frame"
         );
     }
 }

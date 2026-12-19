@@ -85,6 +85,7 @@ enum MissCause {
     AwaitingRendererDrain,
     DeferredByPool,
     WaitingOnHold,
+    WaitingOnStream,
     Refused,
     Failed,
 }
@@ -100,6 +101,7 @@ impl MissCause {
             Self::AwaitingRendererDrain => &mut buckets.awaiting_renderer_drain,
             Self::DeferredByPool => &mut buckets.deferred_by_pool,
             Self::WaitingOnHold => &mut buckets.waiting_on_hold,
+            Self::WaitingOnStream => &mut buckets.waiting_on_stream,
             Self::Refused => &mut buckets.refused,
             Self::Failed => &mut buckets.failed,
         }
@@ -175,6 +177,7 @@ impl LightmapResidencyController {
             BlockPhase::Refused => MissCause::Refused,
             BlockPhase::InFlight => MissCause::ReadInFlight,
             BlockPhase::InDrain => MissCause::AwaitingRendererDrain,
+            BlockPhase::Placed => MissCause::WaitingOnStream,
             BlockPhase::Ready if slot.waiting || marked(FrameMarks::HELD) => {
                 MissCause::WaitingOnHold
             }

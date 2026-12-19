@@ -1,7 +1,7 @@
 //! The SH drain's waiting budget: while a mandatory cluster waits on the
 //! stream past the controller's trigger, each play drain's time budget steps
-//! up toward a cap, within what the lightmap drain left of the two drains'
-//! shared CPU ceiling, and its counted ceilings and landing bound scale with
+//! up toward a cap, within what the frame's earlier streaming drains left of
+//! their one CPU ceiling, and its counted ceilings and landing bound scale with
 //! it; once none waits past the trigger, it steps back to base. Also the
 //! always-on clock that measures SH's fixed work, the drain's time outside
 //! its budgeted steps.
@@ -23,7 +23,7 @@ use crate::render::uploads::SliceBound;
 pub(super) const SH_WAIT_BUDGET_STEP: Duration = Duration::from_micros(800);
 
 /// The most a raised budget reaches: five times the base, leaving 1 ms of the
-/// two drains' 4 ms to SH's fixed work and the lightmap drain. A Mac replay
+/// drains' 4 ms to SH's fixed work and the drains before it. A Mac replay
 /// placed about 1.0 ms per MiB once placement worked per run, so the cap
 /// places about 3 MiB a drain. Provisional: kept after that replay; a GTX
 /// 1660 Super replay may move it.
@@ -38,9 +38,9 @@ pub(super) const SH_LANDING_GPU_CAP: SliceBound = SliceBound {
     copies: 2_048,
 };
 
-/// The frame-thread CPU the lightmap drain and the SH drain share in any
-/// frame (§4, Streaming frame bounds: Shares). Not provisional: the owner's
-/// split.
+/// The frame-thread CPU every streaming drain together gets in any frame:
+/// lightmap, probe and SH (§4, Streaming frame bounds: Shares). Not
+/// provisional: the owner's.
 pub(super) const STREAMING_DRAINS_CPU_CEILING: Duration = Duration::from_millis(4);
 
 /// How the waiting budget moves. Tests set their own.
@@ -49,7 +49,7 @@ pub(super) struct WaitingBudgetConfig {
     pub(super) step: Duration,
     pub(super) cap: Duration,
     pub(super) landing_cap: SliceBound,
-    /// The two drains' shared ceiling.
+    /// The streaming drains' one ceiling.
     pub(super) shared: Duration,
 }
 
@@ -67,9 +67,9 @@ impl WaitingBudgetConfig {
 pub(super) struct WaitingInputs {
     /// The controller's flag: a mandatory cluster waits past the trigger.
     pub(super) waiting: bool,
-    /// The lightmap drain's frame-thread time this frame, which runs before
-    /// the SH drain (`Renderer::drain_lightmap_residency`).
-    pub(super) lightmap_spend: Duration,
+    /// The frame-thread time of the streaming drains that ran before the SH
+    /// drain this frame, probe planning included (`render/streaming_spend.rs`).
+    pub(super) earlier_spend: Duration,
     /// SH's fixed work in the previous drain ([`FixedWorkClock`]).
     pub(super) fixed_work: Duration,
 }
@@ -78,8 +78,8 @@ pub(super) struct WaitingInputs {
 ///
 /// Each play drain's budget is the previous play drain's plus one step while
 /// a mandatory cluster waits past the trigger, up to the cap, else minus one
-/// step, down to base; then at most the lightmap drain's leftover of the
-/// shared ceiling this frame, after SH's fixed work in the previous drain,
+/// step, down to base; then at most what the frame's earlier streaming
+/// drains left of the one ceiling, after SH's fixed work in the previous drain,
 /// and never below base. Base is what quiet play runs at, and the shares
 /// already fit it, so the leftover clamps only the raise. A clamped drain is
 /// the next drain's previous, so a raise climbs again from it.
@@ -123,7 +123,7 @@ impl WaitingBudget {
         };
         let leftover = config
             .shared
-            .saturating_sub(inputs.lightmap_spend)
+            .saturating_sub(inputs.earlier_spend)
             .saturating_sub(inputs.fixed_work);
         let time = stepped.min(leftover).max(base);
         self.previous = Some(time);
@@ -264,13 +264,13 @@ impl ShResidencyState {
     /// for a Settling drain and capture's synchronous path, which run
     /// unlimited and leave the next play drain to step from base. A play
     /// drain's time budget follows the waiting budget, and its counted
-    /// ceilings and landing bound scale with it. Takes the frame's lightmap
-    /// spend, so a frame with no lightmap drain reads none.
+    /// ceilings and landing bound scale with it. Takes the earlier
+    /// drains' time, so a frame where none ran reads none.
     pub(super) fn budget_in_force(
         &mut self,
         batch: &ShDrainBatch,
     ) -> Option<(DrainLimits, SliceBound)> {
-        let lightmap_spend = std::mem::take(&mut self.lightmap_spend);
+        let earlier_spend = std::mem::take(&mut self.earlier_spend);
         if batch.settling || self.limits_off {
             self.waiting_budget.unlimited_drain();
             self.meter.set_budget(None);
@@ -284,7 +284,7 @@ impl ShResidencyState {
         };
         let inputs = WaitingInputs {
             waiting: batch.mandatory_wait_past_trigger,
-            lightmap_spend,
+            earlier_spend,
             fixed_work: self.meter.fixed.last_fixed(),
         };
         let time = self.waiting_budget.play_drain(base, inputs);
@@ -307,8 +307,9 @@ impl ShResidencyState {
         Some((limits, landing))
     }
 
-    /// The lightmap drain's frame-thread time this frame, for the next drain.
-    pub(in crate::render) fn set_lightmap_spend(&mut self, spend: Duration) {
-        self.lightmap_spend = spend;
+    /// The frame-thread time of the streaming drains before this one, for the
+    /// next drain.
+    pub(in crate::render) fn set_earlier_spend(&mut self, spend: Duration) {
+        self.earlier_spend = spend;
     }
 }

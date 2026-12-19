@@ -8,6 +8,7 @@
 // model has no device layer limit, so every deferral waits behind a retiring
 // generation (O18).
 
+use std::collections::VecDeque;
 use std::time::Instant;
 
 use postretro_level_format::lightmap::{
@@ -20,8 +21,8 @@ use postretro_level_loader::{
     LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapStreamManifest,
 };
 use postretro_render_cpu::lightmap_pool::{
-    BlockMasks, LightmapPoolModel, PerPool, PlannedChain, PoolDemand, PoolKind, StaticPool,
-    StreamedPoolSizing, payload_mismatch, plan_streaming_pool,
+    BlockMasks, LightmapPoolModel, PairLandings, PerPool, PlannedChain, PoolDemand, PoolKind,
+    StaticPool, StreamedPoolSizing, payload_mismatch, plan_streaming_pool,
 };
 
 mod stats;
@@ -38,6 +39,11 @@ const RETIRE_AFTER_TICKS: u32 = 2;
 /// chain runs at once, off the measured planning time; the walk has no frame
 /// to keep, so it never overruns.
 pub(super) const PLAN_LANDING_DRAINS: u64 = 2;
+
+/// Drains after the one that placed a pair before its batch lands: the
+/// soonest a play drain can land it, as the renderer's stream does when its
+/// thread keeps up.
+pub(super) const BATCH_LANDING_DRAINS: u64 = 1;
 
 /// What advances a retiring generation toward release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +88,14 @@ pub(super) struct PoolMirror {
     block_texels: Vec<u64>,
     /// Drains run, preload included.
     drains_run: u64,
+    /// Drains a batch takes to land in play; a preload's land in their own.
+    landing_drains: u64,
+    /// Each batch out: the drain that asked, and whether it holds the level.
+    out: VecDeque<(u64, bool)>,
+    pairs: PairLandings,
+    /// Per block: its pair landed and is not evicted, as the controller
+    /// heard.
+    landed: Vec<bool>,
     /// The chain the worker planned, and the drain that asked for it.
     chain: Option<(PlannedChain, u64)>,
     pub(super) stats: PoolStats,
@@ -242,6 +256,10 @@ impl PoolMirror {
             deferred_on: vec![0; blocks],
             block_texels,
             drains_run: 0,
+            landing_drains: 0,
+            out: VecDeque::new(),
+            pairs: PairLandings::default(),
+            landed: vec![false; blocks],
             chain: None,
             stats: PoolStats {
                 pools,
@@ -254,6 +272,57 @@ impl PoolMirror {
 
     pub(super) fn model(&self) -> &LightmapPoolModel {
         &self.model
+    }
+
+    /// Land each play batch `drains` after the drain that asks for it.
+    pub(super) fn land_after(mut self, drains: u64) -> Self {
+        self.landing_drains = drains;
+        if drains > 0 {
+            self.model.land_slices_later();
+        }
+        self
+    }
+
+    /// Whether `block` can be sampled: its batch landed, and the controller
+    /// has not heard it evicted.
+    pub(super) fn landed(&self, block: u32) -> bool {
+        self.landed[block as usize]
+    }
+
+    /// Land the batches due, oldest first; `all` of them after a drain that
+    /// lands its own.
+    fn land_due(&mut self, all: bool) {
+        while let Some(&(asked, holds)) = self.out.front() {
+            if !all && self.drains_run - asked < self.landing_drains {
+                return;
+            }
+            self.out.pop_front();
+            self.pairs.land();
+            if holds {
+                self.model.slices_landed();
+            }
+        }
+    }
+
+    /// The drain's batch goes out. A preload drain's lands at once: it waits
+    /// for every build.
+    fn send_batch(&mut self, was_held: bool) {
+        let plan = self.model.plan();
+        let moves = PoolKind::ALL
+            .iter()
+            .any(|&kind| !plan.pools[kind].copies.is_empty());
+        self.pairs.request(
+            &plan.installed,
+            plan.evicted.iter().map(|eviction| eviction.block),
+        );
+        let holds = moves && (was_held || self.model.level_held());
+        if holds {
+            self.model.slices_requested();
+        }
+        self.out.push_back((self.drains_run, holds));
+        if self.landing_drains == 0 || self.frame == 0 {
+            self.land_due(true);
+        }
     }
 
     pub(super) fn layer_bytes(&self) -> PerPool<u64> {
@@ -347,6 +416,11 @@ impl PoolMirror {
             self.tick_retirement();
         }
         self.drains_run += 1;
+        let was_held = self.model.level_held();
+        self.land_due(batch.settling);
+        if was_held {
+            self.model.hold_through_next_drain();
+        }
         self.offer_landing_chain();
 
         let started = Instant::now();
@@ -369,6 +443,7 @@ impl PoolMirror {
         }
         let plan_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.run_plan_request();
+        self.send_batch(was_held);
 
         let plan = self.model.plan();
         debug_assert!(
@@ -478,7 +553,14 @@ impl PoolMirror {
     }
 
     /// As `LightmapStreamState::outcome`.
-    fn outcome(&self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+    fn outcome(&mut self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+        let landed = self.pairs.take_report();
+        for &block in &landed.installed {
+            self.landed[block as usize] = true;
+        }
+        for &block in &landed.evicted {
+            self.landed[block as usize] = false;
+        }
         let plan = self.model.plan();
         let deferred = if plan.deferred.is_empty() {
             Vec::new()
@@ -490,11 +572,15 @@ impl PoolMirror {
                 .collect()
         };
         LightmapDrainOutcome {
-            installed: plan.installed.clone(),
+            installed: landed.installed,
+            placed: match self.pairs.has_out() {
+                true => plan.installed.clone(),
+                false => Vec::new(),
+            },
             refused: plan.refused.clone(),
             failed: plan.failed.clone(),
             deferred,
-            evicted: plan.evicted.iter().map(|eviction| eviction.block).collect(),
+            evicted: landed.evicted,
             room_reserved: PerPool {
                 lightmap: plan.pools.lightmap.room_reserved.clone(),
                 mask: plan.pools.mask.room_reserved.clone(),

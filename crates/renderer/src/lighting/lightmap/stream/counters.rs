@@ -9,9 +9,9 @@ use postretro_render_cpu::lightmap_pool::{DrainStep, PerPool};
 pub struct LightmapStreamCounters {
     /// Drains accepted (validated and planned), no-op drains included.
     pub drains: u64,
-    /// Drains that recorded and submitted GPU work.
+    /// Drains that asked for or submitted GPU work, one batch each.
     pub submissions: u64,
-    /// Pairs uploaded, cumulative.
+    /// Pairs whose batch landed, cumulative: sampleable from that drain on.
     pub installs: u64,
     /// Pairs whose payload did not match their block, failed whole.
     pub failed_installs: u64,
@@ -64,7 +64,7 @@ pub struct LightmapStreamCounters {
     pub table_entries_written: u64,
     /// Entries the last drain wrote.
     pub last_drain_table_writes: u64,
-    /// Pairs the last drain uploaded.
+    /// Pairs the last drain placed.
     pub last_drain_uploads: u64,
     /// Payload bytes the last drain staged for upload.
     pub last_drain_install_bytes: u64,
@@ -96,6 +96,10 @@ pub struct LightmapStreamCounters {
     pub last_plan_drains: u64,
     /// Chains that landed past the fixed landing count of a harness.
     pub plan_overruns: u64,
+    /// Batches landed that the stream thread built, and its nanoseconds
+    /// building them.
+    pub stream_batches: u64,
+    pub stream_build_ns: u64,
     /// Frame-thread nanoseconds of the drains' bounded steps, by
     /// [`DrainStep`]; the rest of a drain is its fixed work.
     pub step_ns: [u64; DrainStep::COUNT],

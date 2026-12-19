@@ -112,6 +112,8 @@ impl LightmapPoolModel {
         self.clear_ended_spread();
         self.touched.clear();
         self.plan.clear();
+        self.report_landed_generations();
+        let holds_last_drain = self.landing_hold.take_last_drain();
         self.steps = DrainSteps::default();
         #[cfg(test)]
         {
@@ -132,6 +134,7 @@ impl LightmapPoolModel {
             }
             // And drops a generation not yet live, its layers with it.
             self.drop_growths();
+            self.landing_hold.forget();
             self.begin_reset_drain();
             // It drops any chain asked for: the worker stops at its next
             // cancel check, and nothing here waits on it. The drop is not
@@ -140,7 +143,7 @@ impl LightmapPoolModel {
             if self.plan_out() {
                 self.drop_plan();
             }
-        } else if self.level_held() {
+        } else if holds_last_drain || self.level_held() {
             self.plan_held_drain(request);
             return &self.plan;
         }

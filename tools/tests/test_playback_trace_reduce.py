@@ -337,7 +337,7 @@ APP_COLUMNS = ("start", "duration", "process", "event-depth", "event-label", "ev
 GPU_COLUMNS = ("start", "duration", "channel-name", "frame-number", "event-label", "process",
                "cmdbuffer-id", "encoder-id")
 COMMAND_BUFFER_LABEL = {"lightmap": "Streamed Lightmap Drain", "sh": "Streamed SH Upload Copies",
-                        "frame": "Frame Encoder"}
+                        "probe": "Streamed Probe Installs", "frame": "Frame Encoder"}
 
 
 class Trace:
@@ -1159,6 +1159,21 @@ class SiteTagTests(unittest.TestCase):
         self.assertAlmostEqual(gpu_ms(f, "total"), 1.0)
         self.assertEqual(summary["unattributed"]["frames"], 0)
         self.assertEqual(summary["trace"]["marked_encoders"][R.OTHER], 0)
+
+    def test_a_probe_mark_is_counted_and_adds_to_no_drain(self):
+        trace = steady_trace(range(0, 5), {})
+        base = 5 * FRAME_NS
+        trace.encoder(5, "probe", base, [(base + 1_000_000, 400_000, "GFX")])
+        trace.encoder(5, "sh", base + 100_000, [(base + 2_000_000, 500_000, "GFX")])
+        trace.encoder(5, "frame", base + 300_000, [(base + 4_000_000, 1_000_000, "GFX")])
+        trace.frame(6, 6 * FRAME_NS)
+        summary = reduce_synthetic(trace, [row(k) for k in range(7)])
+        f = by_frame(summary)[5]
+        self.assertIsNone(f["unattributed"])
+        self.assertAlmostEqual(gpu_ms(f, "sh"), 0.5)
+        self.assertAlmostEqual(gpu_ms(f, "total"), 0.5)
+        self.assertEqual(summary["trace"]["unknown_site_marks"], 0)
+        self.assertEqual(summary["trace"]["marked_encoders"][R.PROBE], 1)
 
     def test_an_unknown_site_is_counted_apart_and_never_blanks_a_drain(self):
         # A newer engine's site this reducer does not know, even one whose

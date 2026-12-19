@@ -96,6 +96,9 @@ pub struct PoolPlan {
     /// This drain's slice of a spread growth's live layers, recorded after
     /// the drain's repack copies.
     pub growth_slice: Option<super::GrowthSlice>,
+    /// The grown generation went live: in this drain, or at a landing since
+    /// the last one ([`land_slices_later`](super::LightmapPoolModel::land_slices_later)).
+    pub generation_live: bool,
     /// A from-empty reset dropped the generation asked for, before its swap:
     /// the caller drops it off the frame thread once this drain submits.
     pub growth_dropped: bool,
@@ -127,6 +130,7 @@ impl PoolPlan {
         self.growth = None;
         self.growth_request = None;
         self.growth_slice = None;
+        self.generation_live = false;
         self.growth_dropped = false;
         self.repack = None;
         self.compaction_rolled_back = false;
@@ -147,7 +151,8 @@ impl PoolPlan {
 }
 
 /// One drain, already applied to the model. The GPU layer executes it in
-/// this order, all in one submission:
+/// this order, all in one submission (or, where slices land later, in
+/// submissions that land in request order):
 ///
 /// 1. each pool's `growth`: allocate the new generation and copy the live
 ///    layers.
@@ -211,12 +216,13 @@ impl DrainPlan {
         }
     }
 
-    /// Whether `kind`'s grown generation went live this drain: a growth in
-    /// one drain, or a spread growth's swap.
+    /// Whether `kind`'s grown generation went live this drain, or at a
+    /// landing since the last: a growth in one drain, or a spread growth's
+    /// swap.
     pub fn grew(&self) -> PerPool<bool> {
         PerPool::from_fn(|kind| {
             let pool = &self.pools[kind];
-            pool.growth.is_some() || pool.growth_slice.is_some_and(|slice| slice.swap)
+            pool.growth.is_some() || pool.generation_live
         })
     }
 

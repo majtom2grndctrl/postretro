@@ -13,7 +13,10 @@ pub(crate) enum BlockPhase {
     Ready,
     /// Handed to the renderer in the outstanding batch.
     InDrain,
-    /// The renderer installed it; sampleable until evicted.
+    /// Given room, its batch still out on the renderer's stream thread: a
+    /// miss that keeps its permit and in-hand charge until the batch lands.
+    Placed,
+    /// Its batch landed; sampleable until evicted.
     Installed,
     /// A band pair the renderer had no room for. Not requested again
     /// until each pool that refused it reports room for one more of its slots
@@ -31,7 +34,7 @@ impl BlockPhase {
     pub(super) fn holds_pair(self) -> bool {
         matches!(
             self,
-            Self::InFlight | Self::Ready | Self::InDrain | Self::Installed
+            Self::InFlight | Self::Ready | Self::InDrain | Self::Placed | Self::Installed
         )
     }
 }
@@ -98,4 +101,12 @@ pub(super) struct BlockSlot {
     pub(super) refused_by: PerPool<bool>,
     /// This frame's drain and outcome verdicts, for its miss cause.
     pub(super) marks: FrameMarks,
+}
+
+impl BlockSlot {
+    /// Whether a pair in hand is still charged for its pool room: from its
+    /// placement on, the pool's reported headroom leaves that room out.
+    pub(super) fn charges_room(&self) -> bool {
+        self.phase != BlockPhase::Placed
+    }
 }

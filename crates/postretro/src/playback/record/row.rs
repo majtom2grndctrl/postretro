@@ -166,7 +166,7 @@ pub(crate) struct RowDrain {
     /// its fixed work. `null` when the level's lightmap does not stream.
     pub(crate) lightmap_steps_ns: Option<RowByLabel<{ DrainStep::COUNT }, u64>>,
     pub(crate) lightmap_steps_at_ceiling: Option<RowByLabel<{ DrainStep::COUNT }, bool>>,
-    /// Probe-class records the probe drain installed and evicted.
+    /// Probe-class records whose install or eviction landed.
     pub(crate) probe_installed: u64,
     pub(crate) probe_evicted: u64,
     /// Lightmap blocks the frame drew while not installed; `null` when the
@@ -522,7 +522,9 @@ pub(crate) struct RowGpu {
     /// copies included. Mover depth-tile texels ride the per-frame upload
     /// copies, recorded ahead of the span's mark, so they fall outside it.
     pub(crate) sh_upload_us: Option<f64>,
-    /// The probe drain's copies, inside the batch that carries them.
+    /// The landed probe batch's tiles and table rows, its own submission.
+    /// Map entries and an eviction's clears ride the frame's upload copies
+    /// and fall outside it.
     pub(crate) probe_writes_us: Option<f64>,
     /// Spans that decoded malformed.
     #[serde(skip)]

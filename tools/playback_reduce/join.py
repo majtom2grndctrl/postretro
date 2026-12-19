@@ -2,7 +2,7 @@
 
 from .clock import clock_unrecorded
 from .common import (
-    DEFAULT_BUDGET_MS, DRAINS, FRAME, LIGHTMAP, OTHER, SH, UNATTRIBUTED_REASON,
+    DEFAULT_BUDGET_MS, DRAINS, FRAME, LIGHTMAP, OTHER, PROBE, SH, UNATTRIBUTED_REASON,
     UNCLASSIFIED_REASON, UNKNOWN_SITE, ReduceError, ranges, stats, union_ns,
 )
 from .record import validate_record
@@ -343,7 +343,7 @@ def reduce_run(record, marks, gpu, budget_ms=DEFAULT_BUDGET_MS, clock=None):
             "first_marked": min(marks_of) if marks_of else None,
             "last_marked": max(marks_of) if marks_of else None,
             "marked_encoders": {k: sum(1 for m in marks if m["kind"] == k)
-                                for k in (LIGHTMAP, SH, FRAME, OTHER)},
+                                for k in (LIGHTMAP, SH, PROBE, FRAME, OTHER)},
             "marks_with_site": sum(1 for m in marks if m["site"]),
             # Marks naming a site the reducer does not know, per site name.
             "unknown_site_marks": sum(unknown_sites.values()),

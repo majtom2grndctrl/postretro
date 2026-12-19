@@ -83,8 +83,10 @@ impl LightmapResidencyController {
             true => usize::MAX,
             false => RESET_TARGETS_PER_DRAIN,
         };
-        self.build_batch_sliced(drain.admitted_keys(StreamResource::LightmapBlock), slice)
-            .map(Some)
+        let mut batch =
+            self.build_batch_sliced(drain.admitted_keys(StreamResource::LightmapBlock), slice)?;
+        batch.settling = settling;
+        Ok(Some(batch))
     }
 
     /// The batch carrying `admitted` ready pairs and every waiter, plus the
@@ -209,8 +211,9 @@ impl LightmapResidencyController {
     }
 
     /// Takes back ownership after the renderer consumed the outstanding
-    /// batch. Every drained pair is installed, refused (band only), deferred,
-    /// or failed exactly once; only resident, non-mandatory blocks may be
+    /// batch. Every drained pair is installed, placed, refused (band only),
+    /// deferred, or failed exactly once; a placed one installs in a later
+    /// outcome, when its batch lands. Only resident, non-mandatory blocks may be
     /// evicted. The whole outcome is validated before any state changes.
     pub(crate) fn apply_outcome(
         &mut self,
@@ -226,18 +229,23 @@ impl LightmapResidencyController {
                 self.set_room_reserved(kind, item, false);
             }
         }
-        for &block in &outcome.evicted {
-            self.residency.remove_resident(self.map.facts(block));
-            self.slots[block as usize].phase = BlockPhase::Absent;
-            self.demand.recheck_if_held(block);
-            self.counters.evictions += 1;
-            self.requests_due = true;
+        for &block in &outcome.placed {
+            self.place(block);
         }
         for &block in &outcome.installed {
             self.residency.add_resident(self.map.facts(block));
             self.release_in_hand(block);
             self.slots[block as usize].phase = BlockPhase::Installed;
             self.counters.installs += 1;
+        }
+        // After the installs: a block that left the targets while its batch
+        // was out is installed, then freed, in one outcome.
+        for &block in &outcome.evicted {
+            self.residency.remove_resident(self.map.facts(block));
+            self.slots[block as usize].phase = BlockPhase::Absent;
+            self.demand.recheck_if_held(block);
+            self.counters.evictions += 1;
+            self.requests_due = true;
         }
         let headroom = outcome.pool.map(|pool| pool.band_headroom_texels);
         for refusal in &outcome.refused {
@@ -460,14 +468,23 @@ impl LightmapResidencyController {
         // blocks, which the checks below hold every eviction to.
         let scratch = &mut self.outcome_scratch;
         scratch.clear();
-        scratch.extend(outcome.installed.iter().chain(&outcome.failed));
+        for &block in &outcome.installed {
+            match self.slots.get(block as usize).map(|slot| slot.phase) {
+                // Placed by an earlier drain: this one carried no pair of it.
+                Some(BlockPhase::Placed) => {}
+                Some(_) => scratch.push(block),
+                None => return invalid(format!("installed block {block} is out of range")),
+            }
+        }
+        scratch.extend(outcome.placed.iter().chain(&outcome.failed));
         scratch.extend(outcome.refused.iter().map(|refusal| refusal.block));
         scratch.extend(outcome.deferred.iter().map(|prepared| prepared.block));
         scratch.sort_unstable();
         self.in_drain.sort_unstable();
         if *scratch != self.in_drain {
             return invalid(
-                "installed, refused, deferred, and failed must account for every drained pair once"
+                "installed, placed, refused, deferred, and failed must account for every drained \
+                 pair once"
                     .into(),
             );
         }
@@ -515,6 +532,12 @@ impl LightmapResidencyController {
             }
         }
         scratch.clear();
+        scratch.extend(&outcome.installed);
+        scratch.sort_unstable();
+        if scratch.windows(2).any(|pair| pair[0] == pair[1]) {
+            return invalid("an installed block repeats".into());
+        }
+        scratch.clear();
         scratch.extend(&outcome.evicted);
         scratch.sort_unstable();
         if scratch.windows(2).any(|pair| pair[0] == pair[1]) {
@@ -524,6 +547,11 @@ impl LightmapResidencyController {
             let Some(slot) = self.slots.get(block as usize) else {
                 return invalid(format!("evicted block {block} is out of range"));
             };
+            // Evicted while its batch was out, reported where that landed: its
+            // target may have come back since.
+            if slot.phase == BlockPhase::Placed && outcome.installed.contains(&block) {
+                continue;
+            }
             if slot.phase != BlockPhase::Installed {
                 return invalid(format!("evicted block {block} was not installed"));
             }

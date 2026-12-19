@@ -48,12 +48,12 @@ fn playback_ring_does_no_query_work_without_a_marked_frame() {
     for site in [
         MarkSite::LightmapDrain,
         MarkSite::ShUploads,
+        MarkSite::ProbeInstalls,
         MarkSite::Frame,
     ] {
         assert!(ring.open(site).is_none());
         assert!(ring.close_drain(site).is_none());
     }
-    assert!(!ring.reserve_probe_writes());
     assert!(ring.close_frame().is_none());
     // A mark cleared before the frame encoder (no surface) resolves nothing
     // and gives its group back.
@@ -81,17 +81,13 @@ fn playback_ring_begins_the_whole_frame_on_the_first_marked_encoder_and_each_dra
         [None, None],
         "a second SH encoder extends the span"
     );
-    assert!(ring.reserve_probe_writes());
+    let (_, probes) = ring.open(MarkSite::ProbeInstalls).unwrap();
+    assert_eq!(probes, [None, Some(Span::ProbeWrites)]);
     let (_, frame) = ring.open(MarkSite::Frame).unwrap();
     assert_eq!(frame, [None, None]);
     let (group, unwritten) = ring.close_frame().unwrap();
     assert_eq!(unwritten, [None; 3], "every drain wrote its slots");
     assert_eq!(ring.ran[group], [true; 3]);
-    assert_eq!(
-        ring.probe_group,
-        Some(group),
-        "a batch recorded after the close still finds its slots"
-    );
 
     // A frame with no drain begins the whole frame on its frame encoder and
     // writes zero-length pairs for every drain before resolving.
@@ -198,19 +194,16 @@ fn playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu() {
             queue.close_frame_mark(&mut lightmap, MarkSite::LightmapDrain, marked);
             queue.submit(std::iter::once(lightmap.finish()));
         }
-        // Probes write on frames 1 and 3, between two writes that are not
-        // theirs. Frame 1's batch rides SH's submit; frame 3 runs no SH, so
-        // the frame's own submit carries it, recorded after its encoder.
-        queue.write_buffer(&buffer, 0, &[0; 64]);
-        let submits = queue.counts().submits;
-        let payload = if frame % 2 == 1 {
-            vec![1; 4 << 20]
-        } else {
-            Vec::new()
-        };
-        queue.probe_writes(|| queue.write_buffer(&buffer, 64, &payload));
-        queue.write_buffer(&buffer, 8 << 20, &[0; 64]);
-        assert_eq!(queue.counts().submits, submits, "timing submits nothing");
+        // Probe batches land on frames 1 and 3, as the stream lands them: built
+        // elsewhere, submitted under the probe mark. A frame write is pending,
+        // and goes ahead of the mark, outside the span.
+        if frame % 2 == 1 {
+            queue.write_buffer(&buffer, 0, &[0; 64]);
+            let mut probes = encoder(&ctx.device, "Streamed Probe Installs");
+            clear(&mut probes, &buffer);
+            queue.submit_marked(MarkSite::ProbeInstalls, vec![probes.finish()]);
+        }
+        // Frame 3 runs no SH.
         if frame != 3 {
             let mut sh = encoder(&ctx.device, "Streamed SH Upload Copies");
             let marked = queue.open_frame_mark(&mut sh, MarkSite::ShUploads);

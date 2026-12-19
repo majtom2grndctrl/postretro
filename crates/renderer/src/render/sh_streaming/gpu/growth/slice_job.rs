@@ -145,7 +145,7 @@ pub(in crate::render::sh_streaming) fn write_growth_slice(
         }
         for (origin, extent) in slot_regions(targets.shape, range.start, range.len) {
             for (live, next) in &targets.dense {
-                uploads.copy_texture_region(live, next, origin, extent);
+                uploads.copy_texture_region(live, origin, next, origin, extent);
             }
         }
         uploads.end_record();

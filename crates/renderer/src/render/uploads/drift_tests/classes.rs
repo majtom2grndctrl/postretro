@@ -105,16 +105,16 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         {
             Some("off-main growth zeroing (upload thread, metered)")
         }
-        // A probe pool's install and eviction writes (tiles, a slot's row, a
-        // probe's map entry), issued in `ProbeSlotMap::plan` order through the
-        // caller's writer: the raw queue at level install, the frame writer
-        // (`UploadQueue`, staged) in the probe drain.
+        // A probe pool's install and eviction writes, issued through the
+        // caller's writer: tiles, a slot's row and a probe's map entry on the
+        // raw queue at level install; an entry or a freed row alone on the
+        // frame writer (`UploadQueue`, staged) where a streamed batch lands.
         (
             "render/reflection_probe_resources/pool.rs",
             "ProbePool",
-            "issue" | "write_entry" | "write_quarter",
+            "issue" | "issue_frame_write" | "write_entry" | "write_tiles",
         ) if site.receiver == Receiver::Named(QUEUE_WRITES.into()) => {
-            Some("install or probe drain (probe pool install/evict, plan order)")
+            Some("install or probe landing (probe pool install/evict, plan order)")
         }
         ("render/direct_sh_resources.rs", "DirectShResources", "enable_streamed_atlas") => {
             Some("install (has_direct guards growth)")

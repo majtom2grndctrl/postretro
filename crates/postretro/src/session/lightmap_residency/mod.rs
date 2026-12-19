@@ -64,9 +64,9 @@ pub(crate) enum RendererDrainFailure {
     /// to Absent and are read again, until the failure recurs on too many
     /// drains in a row and the level stops streaming its lightmap.
     RolledBack,
-    /// The batch broke the drain contract (identity, ids, generation): a bug,
-    /// and fatal.
-    Contract,
+    /// The batch broke the drain contract (identity, ids, generation), a bug,
+    /// or the renderer's stream failed, after which nothing lands. Fatal.
+    Fatal,
 }
 
 impl RendererDrainFailure {
@@ -75,9 +75,9 @@ impl RendererDrainFailure {
             LightmapResidencyDrainError::NotStreaming => Self::NotStreaming,
             LightmapResidencyDrainError::InvalidBatch(_)
             | LightmapResidencyDrainError::StaleGeneration { .. }
-            | LightmapResidencyDrainError::GenerationResetRequired { .. } => Self::Contract,
-            LightmapResidencyDrainError::GpuCapacity { .. }
-            | LightmapResidencyDrainError::Upload(_) => Self::RolledBack,
+            | LightmapResidencyDrainError::GenerationResetRequired { .. }
+            | LightmapResidencyDrainError::Stream(_) => Self::Fatal,
+            LightmapResidencyDrainError::GpuCapacity { .. } => Self::RolledBack,
         }
     }
 }

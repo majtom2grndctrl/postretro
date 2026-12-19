@@ -140,6 +140,7 @@ postretro-script-compiler = { path = "../script-compiler" }
 windows.workspace = true
 
 [dev-dependencies]
+postretro-render-cpu = { workspace = true, features = ["test-support"] }
 postretro-test-log-capture.workspace = true
 # The lightmap walk harness (`walk_measurement`) builds and reads pose files.
 postretro-camera-route.workspace = true

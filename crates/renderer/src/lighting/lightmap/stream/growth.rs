@@ -213,43 +213,35 @@ impl GrowthLane {
         }
     }
 
-    /// Record `slice`'s copies of `live`'s layers into `kind`'s growing
-    /// generation, after the drain's repack copies.
-    pub(super) fn record_slice(
-        &self,
-        kind: PoolKind,
-        slice: GrowthSlice,
-        live: &PoolTextures,
-        encoder: &mut wgpu::CommandEncoder,
-    ) {
+    /// The growing generation `slice` copies live layers into, for the
+    /// slice's job: after the drain's repack copies, in its own batch.
+    pub(super) fn slice_target(&self, kind: PoolKind, slice: GrowthSlice) -> PoolTextures {
         let next = self
             .lane
             .generation(kind)
             .expect("a slice copies into a generation that arrived");
         debug_assert_eq!(next.array_layers(), slice.growth.to_layers + 1);
-        live.copy_layers_into(encoder, next, slice.first, slice.count);
-    }
-
-    /// After the slice's drain submitted: the grown generation, when the
-    /// slice swaps.
-    pub(super) fn sliced(
-        &mut self,
-        kind: PoolKind,
-        slice: GrowthSlice,
-        counters: &mut LightmapStreamCounters,
-    ) -> Option<PoolTextures> {
         #[cfg(test)]
         {
             let id = self.lane.growth_id(kind);
             let mut ledger = self.ledger.lock().unwrap();
             ledger.copied(id.expect("a slice of a growth"), slice);
         }
-        if !slice.swap {
-            return None;
-        }
+        next.clone()
+    }
+
+    /// `kind`'s last live layer landed in its growing generation: take it, to
+    /// go live.
+    pub(super) fn take_landed(
+        &mut self,
+        kind: PoolKind,
+        counters: &mut LightmapStreamCounters,
+    ) -> PoolTextures {
         counters.growing_pool_bytes[kind] = 0;
         self.growths[kind] = None;
-        self.lane.take(kind)
+        self.lane
+            .take(kind)
+            .expect("a generation that landed is on the lane")
     }
 
     /// A reset, or the model after a give-up, dropped `kind`'s generation

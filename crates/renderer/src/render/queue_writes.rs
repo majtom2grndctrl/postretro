@@ -8,8 +8,8 @@ use super::uploads::UploadQueue;
 /// [`ChunkedWrites`](super::upload_thread::ChunkedWrites) meters every write
 /// and submits them in batches of at most
 /// [`UPLOAD_SUBMIT_CHUNK_BYTES`](super::upload_thread::UPLOAD_SUBMIT_CHUNK_BYTES);
-/// the frame writer ([`UploadQueue`]) stages in-play writes, as the probe
-/// drain's, into the frame's one batch.
+/// the frame writer ([`UploadQueue`]) stages in-play writes, as a landed
+/// probe's map entry, into the frame's one batch.
 /// Every caller still needs a lifecycle class in the upload drift guard: the
 /// trait routes writes, it never exempts them.
 pub(crate) trait QueueWrites {
@@ -50,8 +50,8 @@ impl QueueWrites for wgpu::Queue {
 }
 
 /// In-play writes through the frame writer: staged into the frame's batch,
-/// counted and copied in call order ahead of the frame's own commands, as
-/// the lightmap drain's are; direct while staging is disabled. Texture
+/// counted and copied in call order ahead of the next submission; direct
+/// while staging is disabled. Texture
 /// writes take the whole aspect and tight rows from offset 0, as
 /// `Queue::write_texture` packs them.
 impl QueueWrites for UploadQueue {

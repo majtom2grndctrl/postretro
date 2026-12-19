@@ -382,3 +382,70 @@ fn a_landed_growth_is_a_request_and_packs_nothing_on_the_frame_thread() {
     let plan = h.drain_waiting(&[], &[], &[4], &[4]);
     assert_eq!(plan.installed, vec![4]);
 }
+
+// P8, P20: where slices land later, the drain that plans a growth's last copy
+// leaves the live generation, its layers and the hold as they are. The drain
+// after its landing plans as the hold's last, reports the growth, and ends it.
+#[test]
+fn a_generation_goes_live_and_ends_the_hold_at_its_last_copys_landing() {
+    let mut h = full_pool(2, 6);
+    h.model.land_slices_later();
+    h.model.plan_drain(DrainRequest {
+        target_set: &[mandatory(2)],
+        ready: &[2],
+        ..DrainRequest::default()
+    });
+    h.model.generation_arrived(POOL);
+    let plan = h.model.plan_drain(DrainRequest::default());
+    assert!(plan.pools[POOL].growth_slice.unwrap().swap);
+    assert!(!plan.report[POOL].grew && !plan.report[POOL].retiring);
+    assert_eq!(plan.report[POOL].layers, 2);
+    h.model.slices_requested();
+    for _ in 0..2 {
+        let plan = h.model.plan_drain(DrainRequest::default());
+        assert_eq!(
+            plan.pools[POOL].growth_slice, None,
+            "each layer copies once"
+        );
+        assert!(h.model.level_held());
+    }
+    h.model.generation_landed(POOL);
+    h.model.slices_landed();
+    h.model.hold_through_next_drain();
+    assert!(!h.model.level_held());
+    let plan = h.model.plan_drain(DrainRequest::default());
+    assert!(plan.report[POOL].grew && plan.report[POOL].retiring);
+    assert!(plan.report[POOL].layers > 2);
+    let plan = h.model.plan_drain(DrainRequest {
+        ready: &[2],
+        waiters: &[2],
+        ..DrainRequest::default()
+    });
+    assert_eq!(plan.installed, vec![2]);
+    assert!(!plan.report[POOL].grew, "a growth reports once");
+}
+
+// P24, P7: a from-empty reset with a growth's every copy asked for and none
+// landed drops the generation and ends the hold at once.
+#[test]
+fn a_reset_drops_a_generation_whose_copies_have_not_landed() {
+    let mut h = full_pool(2, 6);
+    h.model.land_slices_later();
+    h.model.plan_drain(DrainRequest {
+        target_set: &[mandatory(2)],
+        ready: &[2],
+        ..DrainRequest::default()
+    });
+    h.model.generation_arrived(POOL);
+    h.model.plan_drain(DrainRequest::default());
+    h.model.slices_requested();
+    let plan = h.model.plan_drain_from_empty(DrainRequest {
+        target_reset: Some(&[mandatory(5)]),
+        ready: &[5],
+        ..DrainRequest::default()
+    });
+    assert!(plan.pools[POOL].growth_dropped);
+    assert_eq!(plan.installed, vec![5]);
+    assert_eq!(plan.report[POOL].layers, 2);
+    assert!(!h.model.level_held());
+}

@@ -267,7 +267,7 @@ A stage that didn't run on any flown frame says so rather than reading zero. Wit
 
 ### GPU time on a Mac
 
-Some Mac GPUs have no timestamp queries. There, GPU time comes from an Instruments Metal System Trace instead. During playback, each frame's GPU work is labelled `pr-frame <N> <site>`. N is the `frame` of that frame's report row, and the site says which work it is: `lightmap` and `sh` for the two streaming installs, `frame` for the frame's rendering. The `sh` time also includes the updates to movers' lighting depth tiles, and any growth of its pools, made during that install.
+Some Mac GPUs have no timestamp queries. There, GPU time comes from an Instruments Metal System Trace instead. During playback, each frame's GPU work is labelled `pr-frame <N> <site>`. N is the `frame` of that frame's report row, and the site says which work it is: `lightmap` and `sh` for the two streaming installs, `probe` for a batch of reflection probes, `frame` for the frame's rendering. The `sh` time also includes the updates to movers' lighting depth tiles, and any growth of its pools, made during that install.
 
 When you trace, start `caffeinate -di` in its own terminal before the first run and stop it after the last export. Don't wrap each run in `caffeinate` the way *Keep the display awake* shows: a trace keeps saving for many minutes after the engine exits, and if the screen locks then, the next run stalls.
 

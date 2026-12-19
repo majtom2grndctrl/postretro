@@ -79,6 +79,9 @@ mod refusal_out_tests;
 #[path = "reserved_room_tests.rs"]
 mod reserved_room_tests;
 #[cfg(test)]
+#[path = "stream_landing_tests.rs"]
+mod stream_landing_tests;
+#[cfg(test)]
 #[path = "controller_tests.rs"]
 mod tests;
 #[cfg(test)]

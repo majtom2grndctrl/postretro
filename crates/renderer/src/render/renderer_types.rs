@@ -266,11 +266,11 @@ pub struct Renderer {
     /// Duration of the last surface texture request, when timing is on. Taken
     /// into the frame result so the binary can count the vsync block as wait.
     pub(super) last_acquire_nanos: Option<u64>,
-    /// The lightmap drain's frame-thread time since the last SH drain, timed
-    /// always: the frame's SH drain, which runs after it, takes it to bound
-    /// a raised SH budget by what the lightmap drain left of their shared
-    /// ceiling (`sh_streaming/waiting_budget.rs`).
-    pub(super) lightmap_drain_spend: std::time::Duration,
+    /// The frame-thread time this frame's other streaming drains took, timed
+    /// always: the SH drain, which runs after them, takes it to bound a
+    /// raised SH budget by what they left of the one ceiling
+    /// (`sh_streaming/waiting_budget.rs`).
+    pub(super) streaming_spend: super::streaming_spend::StreamingSpend,
     /// This frame's CPU stage values. Shared so a scope can span `&mut self`
     /// helper calls; cleared at each frame's first recording step.
     pub(super) cpu_frame:

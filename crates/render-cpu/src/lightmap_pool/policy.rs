@@ -9,6 +9,7 @@ mod gated;
 mod growth;
 mod growth_spread;
 mod journal;
+mod landing_hold;
 mod pair;
 mod parked;
 mod placement;
@@ -181,6 +182,8 @@ pub struct LightmapPoolModel {
     /// Each pool's generation asked for and not yet live, when growth
     /// spreads across drains.
     growth_spread: growth_spread::GrowthSpread,
+    /// Slices planned and not landed, when the caller lands them later.
+    landing_hold: landing_hold::LandingHold,
     #[cfg(test)]
     growth_sizing: growth::GrowthSizing,
     /// Repack as the pool did before compaction, so a test can show what
@@ -276,6 +279,7 @@ impl LightmapPoolModel {
             retiring: PerPool::default(),
             plan_state: worker_plan::PlanState::default(),
             growth_spread: growth_spread::GrowthSpread::default(),
+            landing_hold: landing_hold::LandingHold::default(),
             #[cfg(test)]
             growth_sizing: growth::GrowthSizing::default(),
             #[cfg(test)]

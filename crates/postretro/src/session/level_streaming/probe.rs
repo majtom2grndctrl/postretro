@@ -4,16 +4,18 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use postretro_level_loader::ReflectionProbeStreamSource;
-use postretro_renderer::{ReflectionProbeDrainError, ReflectionProbeDrainOutcome};
+use postretro_renderer::ReflectionProbeStreamFailed;
 
 use super::sessions::MAX_CONSECUTIVE_ROLLED_BACK_DRAINS;
 use super::settle::ResourceSettle;
 use super::{LevelReadIssuer, LevelStreaming, StreamingFrame};
 use crate::cpu_timing::StreamingStage;
 use crate::probe_streaming::controller::ProbeDemandFrame;
-use crate::session::probe_residency::{ProbeRendererFailure, ProbeStreamingSession};
+use crate::session::probe_residency::{
+    ProbeDrainAnswer, ProbeRendererFailure, ProbeStreamingSession,
+};
 
 impl LevelStreaming {
     /// The level's probe session; `None` once the level declined it, so a
@@ -24,7 +26,8 @@ impl LevelStreaming {
 
     /// The probes' settle answer: the presented pose's mandatory probes and
     /// every probe it draws, world probes past the reflection distance never
-    /// among them, resident in their pools. A probe its pool refuses for
+    /// among them, landed in their pools: one planned, its batch still out,
+    /// keeps the answer unsettled. A probe its pool refuses for
     /// capacity counts as settled and reveals unbound. All-resident, or
     /// declined, answers not streamed.
     pub(crate) fn probe_settle(&self) -> ResourceSettle {
@@ -74,9 +77,8 @@ impl LevelStreaming {
         Ok(true)
     }
 
-    /// The probe half of a drain's second step. The frame's
-    /// `monotonic_seconds` is its `script_time`, the scene clock its frame
-    /// uniforms carry, so an install in play starts its fade on this frame.
+    /// The probe half of a drain's second step: its plan, parked for the
+    /// frame's renderer drain, then the reads the permits allow.
     pub(super) fn finish_probe_drain(&mut self, frame: &StreamingFrame<'_>) -> Result<()> {
         let issuer = self.reads.as_ref().map(LevelReadIssuer::issuer);
         let Some(probe) = self.probe.as_mut().filter(|session| !session.is_declined()) else {
@@ -84,7 +86,7 @@ impl LevelStreaming {
         };
         {
             let _scope = frame.cpu.scope(StreamingStage::ProbeDrain);
-            probe.plan_drain(&self.drain, frame.settling, frame.monotonic_seconds as f32);
+            probe.plan_drain(&self.drain);
         }
         probe.request_reads(issuer)
     }
@@ -93,18 +95,18 @@ impl LevelStreaming {
     /// batch is rolled back; one that recurs on
     /// [`MAX_CONSECUTIVE_ROLLED_BACK_DRAINS`] drains in a row, or a renderer
     /// holding no streamed pool, declines probe streaming for the level:
-    /// resident probes keep drawing, the rest draw unbound.
+    /// landed probes keep drawing, the rest draw unbound. A failed probe
+    /// stream is the only error, and fatal.
     pub(crate) fn apply_probe_drain(
         &mut self,
-        result: Option<
-            Result<ReflectionProbeDrainOutcome, (ProbeRendererFailure, ReflectionProbeDrainError)>,
-        >,
-    ) {
-        let Some(Err((failure, error))) = result else {
-            return;
+        result: Result<ProbeDrainAnswer, ReflectionProbeStreamFailed>,
+    ) -> Result<()> {
+        let answer = result.context("[Probe streaming] renderer drain")?;
+        let Some(Err((failure, error))) = answer else {
+            return Ok(());
         };
         let Some(probe) = self.probe_mut() else {
-            return;
+            return Ok(());
         };
         match failure {
             ProbeRendererFailure::NotStreaming => {
@@ -119,18 +121,20 @@ impl LevelStreaming {
                     log::error!(
                         "[Probe streaming] {MAX_CONSECUTIVE_ROLLED_BACK_DRAINS} renderer drains \
                          in a row were refused and rolled back (last: {error}); probe streaming \
-                         stops for this level, and probes not yet resident draw unbound"
+                         stops for this level, and probes not yet landed draw unbound"
                     );
                     self.decline_probe();
                 }
             }
         }
+        Ok(())
     }
 
     /// The level stops streaming its probes; its source is declined, so no
     /// later frame recreates the session. Without a running issuer the
     /// session drops whole; with one, it parks, draining its queue, so the
-    /// issuer the other resources read through keeps running.
+    /// issuer the other resources read through keeps running. The caller
+    /// drops the renderer's batches out.
     pub(crate) fn decline_probe(&mut self) {
         let Some(probe) = self.probe.as_mut() else {
             return;

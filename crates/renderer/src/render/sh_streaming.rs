@@ -24,6 +24,7 @@ use super::renderer_types::{
 };
 
 mod allocator;
+mod chunk_check;
 #[cfg(test)]
 mod cluster_demand_tests;
 mod compose_plan;
@@ -92,6 +93,10 @@ mod row_refs;
 mod rows;
 mod sample_region_index;
 mod sample_regions;
+mod session_clear;
+#[cfg(test)]
+mod session_clear_tests;
+mod session_fresh;
 mod setup;
 #[cfg(test)]
 mod stream_gate_tests;
@@ -346,6 +351,9 @@ pub(super) struct ShResidencyState {
     /// The level's write stream: requests out, landing in order
     /// (`landing.rs`).
     stream: landing::ShStream,
+    /// Whether the pool holds what a session clear leaves, and the
+    /// replacement clear under way (`session_clear.rs`).
+    session_clear: session_clear::SessionClearState,
     /// The last placement's serial.
     install_serial: u64,
     dirty_rows: BTreeSet<(u32, u32)>,
@@ -649,6 +657,44 @@ impl Renderer {
             .sh_streaming
             .as_ref()
             .map(ShResidencyState::snapshot)
+    }
+
+    /// The content checks the active level's streamed SH chunks need, for
+    /// whatever decodes them to run beside the decode: every chunk handed to
+    /// [`Self::drain_sh_residency`] carries its verdict. `None` when the
+    /// level streams nothing the renderer checks.
+    pub fn sh_chunk_checker(
+        &self,
+    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
+        let level = self.full().level.as_ref()?;
+        level.sh_streaming.as_ref()?;
+        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
+    }
+
+    /// [`Self::sh_chunk_checker`] for the built set `id`, active or resident
+    /// and unpublished.
+    pub fn level_set_sh_chunk_checker(
+        &self,
+        id: LevelSetId,
+    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
+        let full = self.full.as_ref()?;
+        let level = full
+            .level
+            .iter()
+            .chain(&full.resident_levels)
+            .find(|level| level.id == id)?;
+        level.sh_streaming.as_ref()?;
+        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
+    }
+
+    /// [`Self::sh_chunk_checker`]'s verdict on `chunk` (tests that hand the
+    /// renderer chunks they decoded themselves).
+    #[cfg(test)]
+    pub(crate) fn check_sh_chunk(
+        &self,
+        chunk: &DecodedClusterShPayload,
+    ) -> postretro_level_loader::ShChunkVerdict {
+        postretro_level_loader::check_sh_chunk(self.sh_chunk_checker().as_deref(), chunk)
     }
 }
 

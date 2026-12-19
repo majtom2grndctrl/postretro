@@ -38,8 +38,8 @@ enum Command {
     Discard(Leftovers),
     /// The lane's owner is gone: drop its pool, scratch and everything out.
     Close { lane: u64, leftovers: Leftovers },
-    /// Test handshakes: run on the thread in order with the jobs.
-    #[cfg(test)]
+    /// CPU work the frame thread hands off, run in order with the jobs (a
+    /// replacement clear's fresh session), and test handshakes.
     Run(Box<dyn FnOnce() + Send>),
     /// Test only: end the thread as if it had died.
     #[cfg(test)]
@@ -236,6 +236,20 @@ impl StreamLane {
         let _ = self.commands.send(Command::Discard(Box::new(leftovers)));
     }
 
+    /// Run `work` on the thread after every job sent before it and before
+    /// any sent after. `Err` hands it back when the thread is gone.
+    pub(crate) fn run(
+        &self,
+        work: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), Box<dyn FnOnce() + Send>> {
+        self.commands
+            .send(Command::Run(work))
+            .map_err(|mpsc::SendError(command)| match command {
+                Command::Run(work) => work,
+                _ => unreachable!("the command sent"),
+            })
+    }
+
     /// The thread drops every job, and every slice it builds, with a ticket
     /// below `ticket`.
     pub(crate) fn cancel_below(&self, ticket: u64) {
@@ -330,7 +344,6 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
                 drop(leftovers);
                 drop(lanes.remove(&lane));
             }
-            #[cfg(test)]
             Command::Run(work) => work(),
             #[cfg(test)]
             Command::Exit => return,

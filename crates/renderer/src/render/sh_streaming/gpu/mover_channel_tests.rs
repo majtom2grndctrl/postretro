@@ -240,7 +240,11 @@ fn a_dense_row_without_its_pooled_cells_channel_row_refuses_the_cluster() {
         "{error:?}"
     );
     assert!(fixture.state.installed.is_empty(), "nothing installs");
-    assert_eq!(fixture.sh.mover_channel.pool_bytes(), (0, 0));
+    assert_eq!(
+        fixture.sh.mover_channel.pool_bytes().1,
+        0,
+        "no cell is resident"
+    );
 }
 
 /// Placement per run against the per-patch reference
@@ -300,4 +304,273 @@ fn mover_cells_place_per_run_as_the_per_patch_reference_places_them() {
     });
     assert!(refused[0].1, "nothing installs");
     assert_eq!(refused[0], refused[1]);
+}
+
+/// An id-57 row a chunk carries: `(affinity cell, direct bytes, bounce bytes)`.
+pub(super) type MoverRow = (u32, Vec<u8>, Vec<u8>);
+
+/// `channel()` with its direct payload streamed with id 50's cells, and the
+/// row cell 0's chunks carry: its q bytes, then its own tile's halves.
+pub(super) fn streamed_channel() -> (MoverProbeChannelSection, Vec<MoverRow>) {
+    streamed(channel())
+}
+
+/// `channel()` whose one record gates `probes` probes of cell 0, each with
+/// its q at both termini and its own tile: a direct payload of 218 bytes a
+/// probe.
+fn channel_of(probes: u32) -> MoverProbeChannelSection {
+    let mut section = channel();
+    section.direct_records[0].probe_mask = u64::MAX >> (64 - probes);
+    section.visibility = [0u8, 255].repeat(probes as usize);
+    section.own_tiles = vec![0x3000; 108 * probes as usize];
+    section
+}
+
+/// `held` with its direct payload streamed, and the row cell 0's chunks
+/// carry.
+fn streamed(held: MoverProbeChannelSection) -> (MoverProbeChannelSection, Vec<MoverRow>) {
+    let mut direct = held.visibility.clone();
+    for half in &held.own_tiles {
+        direct.extend_from_slice(&half.to_le_bytes());
+    }
+    let mut section = held;
+    section.direct_placement = MoverPayloadPlacement::Streamed;
+    section.visibility.clear();
+    section.own_tiles.clear();
+    (section, vec![(0, direct, Vec::new())])
+}
+
+/// AC 55 (P62), and AC 4's equal frame work on a mover level: a streamed
+/// level's id-57 tables hold the whole payload from load. Over drains that
+/// install a cluster with a pooled cell, evict it and install it again, no
+/// drain creates, grows or copies a table (each stays the buffer and size
+/// the load made), the install places in the drain that offers it, and the
+/// frame thread stages and reads no byte of it: the stream thread builds
+/// the cell's words, which equal the whole-load table's.
+#[test]
+fn id_57_tables_hold_the_whole_payload_from_load_and_no_drain_touches_them() {
+    use crate::render::uploads::work_counters::{self, StreamWork};
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("id_57_tables_hold_the_whole_payload_from_load_and_no_drain_touches_them")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut resident =
+        UploadOrderSh::with_static_direct_compose_and_channel(&device, &raw, &channel());
+    resident.payload_fill = FILL;
+    resident.drain(&device, &queue, 0);
+    let expected = resident.sh.mover_channel.resident_cell_words(&device, &raw)[0][&0].clone();
+
+    let (section, rows) = streamed_channel();
+    let mut fixture =
+        UploadOrderSh::with_static_direct_compose_and_channel(&device, &raw, &section);
+    fixture.payload_fill = FILL;
+    fixture.mover_rows = rows;
+    let tables = fixture.sh.mover_channel.table_buffers();
+    let sizes = tables.clone().map(|table| table.size());
+    let (whole, live) = fixture.sh.mover_channel.pool_bytes();
+    assert_eq!(
+        (whole, live),
+        (expected.len() as u64 * 4, 0),
+        "the pool holds the whole payload at load, nothing resident"
+    );
+    let unchanged = |fixture: &UploadOrderSh, when: &str| {
+        let now = fixture.sh.mover_channel.table_buffers();
+        assert!(
+            now[0] == tables[0] && now[1] == tables[1],
+            "{when}: no table was replaced"
+        );
+        assert_eq!(
+            now.map(|table| table.size()),
+            sizes,
+            "{when}: no table grew"
+        );
+        assert_eq!(fixture.sh.mover_channel.pool_bytes().0, whole, "{when}");
+    };
+
+    let _ = work_counters::take();
+    let outcome = fixture.drain_many(&device, &queue, &[0]).unwrap();
+    let frame = work_counters::take();
+    assert_eq!(outcome.placed, [0], "placed in the drain that offers it");
+    assert_eq!(
+        frame,
+        StreamWork::default(),
+        "no frame byte work for its cells"
+    );
+    assert_eq!(fixture.growth_events(), 0);
+    unchanged(&fixture, "install");
+    let words = fixture.sh.mover_channel.resident_cell_words(&device, &raw);
+    assert_eq!(words[0].get(&0), Some(&expected), "the whole load's words");
+    assert_eq!(fixture.sh.mover_channel.pool_bytes().1, whole);
+
+    let outcome = fixture
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                target_remove: vec![0],
+                evictions: vec![0],
+                ..ShDrainBatch::default()
+            },
+            &[],
+        )
+        .unwrap();
+    assert_eq!(outcome.evicted, [0]);
+    unchanged(&fixture, "eviction");
+    assert!(
+        fixture.sh.mover_channel.resident_cell_words(&device, &raw)[0].is_empty(),
+        "the cell reads not resident"
+    );
+    assert_eq!(fixture.sh.mover_channel.pool_bytes().1, 0);
+
+    let outcome = fixture
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                target_add: vec![0],
+                mandatory: vec![0],
+                ..ShDrainBatch::default()
+            },
+            &[0],
+        )
+        .unwrap();
+    assert_eq!(outcome.placed, [0]);
+    unchanged(&fixture, "reinstall");
+    let words = fixture.sh.mover_channel.resident_cell_words(&device, &raw);
+    assert_eq!(words[0].get(&0), Some(&expected), "the same words again");
+    eprintln!("[MoverChannelProof] id-57 tables whole from load, untouched by drains; GPU");
+}
+
+/// The Decision's frame-thread bound on id 57: a cluster whose id-57 row
+/// carries N or 4N payload bytes places with the same frame-thread work:
+/// no payload byte read or staged there, and the same placement records.
+/// The content checks read every byte, the added 3N included, where the
+/// chunk is decoded (`ShChunkChecks`, run here as a worker runs it), and
+/// the verdict rides the chunk to placement.
+#[test]
+fn placement_reads_no_id_57_byte_on_the_frame_thread_at_n_and_4n() {
+    use crate::render::sh_streaming::chunk_check::ShChunkChecks;
+    use crate::render::uploads::work_counters::{self, StreamWork};
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("placement_reads_no_id_57_byte_on_the_frame_thread_at_n_and_4n")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut runs = Vec::new();
+    for probes in [8, 32] {
+        let (section, rows) = streamed(channel_of(probes));
+        let payload = rows[0].1.len() as u64;
+        let mut f = UploadOrderSh::with_static_direct_compose_and_channel(&device, &raw, &section);
+        f.payload_fill = FILL;
+        f.mover_rows = rows;
+        let prepared = f.prepared(0);
+        assert_eq!(
+            prepared.verdict,
+            postretro_level_loader::ShChunkVerdict::Valid
+        );
+        let checks = ShChunkChecks::for_level(&f.sh.mover_channel).expect("a streamed payload");
+        let checked = {
+            let _scope = work_counters::scope();
+            let _ = work_counters::take();
+            checks.check(&prepared.chunk);
+            work_counters::take().payload_bytes_read
+        };
+        assert!(checked >= payload, "the checks read the whole row");
+
+        let _ = work_counters::take();
+        let outcome = f.drain_many(&device, &queue, &[0]).unwrap();
+        let frame = work_counters::take();
+        assert_eq!(outcome.placed, [0], "{probes} probes: placed");
+        assert_eq!(
+            frame,
+            StreamWork::default(),
+            "{probes} probes: no frame byte work"
+        );
+        runs.push((payload, checked, f.state.last_drain_work));
+    }
+    let [
+        (small, small_checked, small_work),
+        (large, large_checked, large_work),
+    ] = runs[..]
+    else {
+        unreachable!()
+    };
+    assert_eq!(large, 4 * small, "N and 4N id-57 bytes");
+    assert_eq!(
+        large_checked - small_checked,
+        large - small,
+        "the checks read every added id-57 byte (the borrowed id-41 rows stay fixed)"
+    );
+    assert_eq!(small_work, large_work, "the same placement records");
+    eprintln!(
+        "[MoverChannelProof] id-57 rows of {small} and {large} B: checks read {small_checked} and {large_checked} B off the frame thread, placement read none; GPU"
+    );
+}
+
+/// A chunk the decode workers' checks refused is refused at placement in
+/// the drain that admits it, as a malformed row always was: nothing
+/// installs and no cell is resident. A chunk handed in with no verdict on a
+/// level whose id-57 cells need one breaks the drain's contract.
+#[test]
+fn placement_refuses_from_the_decode_workers_verdict() {
+    use postretro_level_loader::ShChunkVerdict;
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("placement_refuses_from_the_decode_workers_verdict")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut held = channel();
+    held.own_tiles[3] = 0x7e00;
+    let (section, rows) = streamed(held);
+    let mut f = UploadOrderSh::with_static_direct_compose_and_channel(&device, &raw, &section);
+    f.payload_fill = FILL;
+    f.mover_rows = rows;
+    let mut prepared = f.prepared(0);
+    let ShChunkVerdict::Refused(reason) = &prepared.verdict else {
+        panic!(
+            "the workers' checks refuse a non-finite own tile: {:?}",
+            prepared.verdict
+        );
+    };
+    assert!(reason.contains("non-finite"), "{reason}");
+    let drain = |f: &mut UploadOrderSh, prepared| {
+        f.state.drain(
+            &device,
+            &queue,
+            &mut f.sh,
+            &f.weights,
+            ShDrainBatch {
+                generation: f.state.generation,
+                content_tag: f.state.content_tag,
+                mandatory: vec![0],
+                ready: vec![prepared],
+                ..ShDrainBatch::default()
+            },
+        )
+    };
+    let again = f.prepared(0);
+    let error = drain(&mut f, again).expect_err("refused from its verdict");
+    assert!(
+        matches!(
+            error,
+            ShResidencyDrainError::MalformedChunk {
+                cluster_id: 0,
+                reason: "MoverProbeChannel (id 57) cell is malformed or incomplete",
+            }
+        ),
+        "{error:?}"
+    );
+    assert!(f.state.installed.is_empty(), "nothing installs");
+    assert_eq!(f.sh.mover_channel.pool_bytes().1, 0, "no cell is resident");
+
+    prepared.verdict = ShChunkVerdict::Unchecked;
+    let error = drain(&mut f, prepared).expect_err("no verdict");
+    assert!(
+        matches!(error, ShResidencyDrainError::InvalidBatch(_)),
+        "{error:?}"
+    );
 }

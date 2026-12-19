@@ -128,14 +128,16 @@ impl ShStreamingSession {
                     }
                     continue;
                 }
-                ShWorkerResult::Prepared(chunk) => chunk,
+                ShWorkerResult::Prepared(chunk, verdict) => (chunk, verdict),
             };
             // Admission drops stale or departed work and releases its permit;
             // foreign generations never reach it.
+            let (chunk, verdict) = chunk;
             self.controller.admit_prepared(PreparedShCluster {
                 generation: completion.request.generation,
                 content_tag: completion.request.content_tag,
                 chunk,
+                verdict,
             })?;
         }
         // Requests are taken only after the drain, in `finish_drain`.

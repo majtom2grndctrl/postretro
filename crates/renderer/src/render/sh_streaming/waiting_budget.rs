@@ -165,6 +165,8 @@ pub(super) fn scaled_ceilings(
         place_patches: s(ceilings.place_patches),
         place_rows: s(ceilings.place_rows),
         promote_words: s(ceilings.promote_words),
+        clear_words: s(ceilings.clear_words),
+        clear_rows: s(ceilings.clear_rows),
     }
 }
 

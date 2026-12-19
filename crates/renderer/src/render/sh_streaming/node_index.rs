@@ -194,12 +194,6 @@ impl NodeSlots {
         self.live_slots
     }
 
-    pub(super) fn clear(&mut self) {
-        self.slots.fill(None);
-        self.live = 0;
-        self.live_slots = 0;
-    }
-
     /// Every live `(ordinal, range)`, ascending.
     #[cfg(test)]
     pub(super) fn iter(&self) -> impl Iterator<Item = (u32, PoolRange)> + '_ {
@@ -372,7 +366,7 @@ mod tests {
             slots.iter().collect::<Vec<_>>(),
             [(3, PoolRange { start: 8, len: 6 })]
         );
-        slots.clear();
+        assert_eq!(slots.remove(3), Some(PoolRange { start: 8, len: 6 }));
         assert!(slots.is_empty() && !slots.contains(3));
     }
 }

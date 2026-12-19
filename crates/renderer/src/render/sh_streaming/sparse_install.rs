@@ -5,54 +5,6 @@ use super::payload::SparseRowHeader;
 use super::*;
 
 impl ShResidencyState {
-    /// Every sparse row the chunk names, each with its light list and tiles:
-    /// the mover channel's borrowed terms.
-    pub(super) fn collect_sparse_rows(
-        &self,
-        cluster_id: u32,
-        chunk: &DecodedClusterShPayload,
-    ) -> Result<Vec<(u32, ParsedSparseRow)>, ShResidencyDrainError> {
-        self.collect_sparse_block_rows(cluster_id, chunk, parse_sparse_rows)
-    }
-
-    fn collect_sparse_block_rows(
-        &self,
-        cluster_id: u32,
-        chunk: &DecodedClusterShPayload,
-        parse: fn(u32, &[u8]) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError>,
-    ) -> Result<Vec<(u32, ParsedSparseRow)>, ShResidencyDrainError> {
-        let mut collected = Vec::new();
-        let mut seen = BTreeSet::new();
-        for block in chunk
-            .blocks
-            .iter()
-            .filter(|block| block.kind == SPARSE_ROWS_BLOCK)
-        {
-            if !matches!(
-                block.section_id,
-                INDIRECT_DELTA_ID | DIRECT_DELTA_ID | ANIMATED_DIRECT_DELTA_ID
-            ) {
-                return Err(malformed(
-                    cluster_id,
-                    "chunk carries an unsupported sparse source",
-                ));
-            }
-            if !self.sparse_pools.contains_key(&block.section_id) {
-                return Err(malformed(
-                    cluster_id,
-                    "chunk carries an absent sparse source",
-                ));
-            }
-            for row in parse(cluster_id, chunk.block_bytes(block))? {
-                if !seen.insert((block.section_id, row.row)) {
-                    return Err(malformed(cluster_id, "chunk repeats a sparse row"));
-                }
-                collected.push((block.section_id, row));
-            }
-        }
-        Ok(collected)
-    }
-
     /// Reference one row of an already-validated chunk and allocate it if
     /// this install writes it first. Returns the row to upload; a row already
     /// live keeps its one copy (`None`). The install journal restores every

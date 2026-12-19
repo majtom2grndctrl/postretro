@@ -599,7 +599,10 @@ fn sh_upload_scratch_host_row_reads_the_retained_capacity() {
         "an install's build keeps the lane's scratch, on its row"
     );
 
-    // The session clear is packed on the frame, in the pools' scratch.
+    // A replacement clear packs nothing on the frame: it builds on the
+    // stream thread, and the pools' own scratch and its row stay as they
+    // were.
+    let before = f.state.gpu.as_ref().unwrap().upload_scratch.capacity() as u64;
     let generation = f.state.generation + 1;
     let content_tag = f.state.content_tag;
     f.state
@@ -618,7 +621,7 @@ fn sh_upload_scratch_host_row_reads_the_retained_capacity() {
         .unwrap();
     let gpu = f.state.gpu.as_ref().unwrap();
     let kept = gpu.upload_scratch.capacity() as u64;
-    assert!(kept > 0, "a clearing drain keeps its scratch");
+    assert_eq!(kept, before, "a clearing drain packs nothing on the frame");
     assert_eq!(gpu.upload_scratch_row.reserved(), kept);
     // Other tests' pools report rows too; this one's is among them.
     assert!(
@@ -995,6 +998,10 @@ fn reload_mid_flight_leaves_nothing_from_the_old_level() {
         )
         .unwrap();
     assert_eq!(outcome.placed.len() + outcome.evicted.len(), 0);
+    // The clear lands, and its fresh mirrors swap in, in the next drain.
+    assert!(outcome.clearing);
+    let outcome = f.drain_many(&device, &queue, &[]).unwrap();
+    assert!(!outcome.clearing);
     assert!(f.state.storage_refs.is_empty());
     assert!(f.state.node_slots.is_empty() && f.state.installed.is_empty());
     assert!(f.state.targets.is_empty() && f.state.pending_promotion.is_empty());

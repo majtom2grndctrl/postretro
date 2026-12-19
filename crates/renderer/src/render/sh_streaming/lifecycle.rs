@@ -25,10 +25,7 @@ impl ShResidencyState {
         // Validate the complete public handoff before target transitions,
         // retirement, promotion, eviction, or installation can mutate state.
         self.validate_batch_contract(&batch)?;
-        // The load's one tile-reference table: every texel this drain asks
-        // for captures G from it (`capture_moment_texels`).
-        let references = sh.depth_tiles.references();
-        self.apply_targets(device, queue, &batch, references, &mut sh.mover_channel)?;
+        self.apply_targets(&batch, Some(&mut sh.mover_channel))?;
         self.meter.enter(ShDrainPhase::Other);
         // A growth's retired generation, dropped once its work is done: the
         // growth's work.
@@ -52,7 +49,21 @@ impl ShResidencyState {
             None => DrainBudget::unlimited(),
             Some((limits, _)) => DrainBudget::play(limits),
         };
-        let drained = self.drain_limited(device, queue, sh, selection_weights, batch);
+        // A replacement clear's next records go first, under the same limits.
+        // Until its last batch lands and its fresh mirrors are in, the drain
+        // does nothing else of the session: the old mirrors are not read, and
+        // every ready cluster waits.
+        let drained = self
+            .continue_session_clear(device, queue, sh)
+            .and_then(|()| {
+                if self.clearing() {
+                    let mut outcome = ShDrainOutcome::default();
+                    self.wait_on_session_clear(batch.ready, &mut outcome);
+                    Ok(outcome)
+                } else {
+                    self.drain_limited(device, queue, sh, selection_weights, batch)
+                }
+            });
         #[cfg(test)]
         {
             self.last_drain_work = self.budget.work;
@@ -71,6 +82,8 @@ impl ShResidencyState {
         outcome.sampleable = self.take_landed_promotions();
         // A cluster the limit stopped part-way leaves in a later drain.
         outcome.evicting = self.open_eviction_cluster().into_iter().collect();
+        // A replacement clear still out: the new generation's clusters wait.
+        outcome.clearing = self.clearing();
         // The one placement open across drains, unless it holds room as
         // mandatory work: its cluster rides every hand-off while it stays a
         // target, whatever its class.
@@ -218,6 +231,12 @@ impl ShResidencyState {
         departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
+        // A replacement clear still out: every ready cluster of the new
+        // generation waits with the controller until its last batch lands.
+        if self.clearing() {
+            self.wait_on_session_clear(ready, outcome);
+            return Ok(());
+        }
         // An undo a limit stopped goes on first: until it is done nothing
         // places.
         self.continue_undos(gpu.as_deref_mut())?;
@@ -363,34 +382,38 @@ impl ShResidencyState {
             .map_err(|error| ShResidencyDrainError::InvalidBatch(error.to_string()))
     }
 
-    fn apply_targets(
+    /// Apply a batch's target transition: a new generation drops the old
+    /// session's requests and begins its clear (`session_clear.rs`).
+    /// `mover_channel` is `None` only for a state without GPU pools (tests).
+    pub(super) fn apply_targets(
         &mut self,
-        device: &GpuDevice,
-        queue: &crate::render::uploads::UploadQueue,
         batch: &ShDrainBatch,
-        references: &ProbeDepthTileReferences,
-        mover_channel: &mut crate::render::mover_channel::MoverChannelResources,
+        mover_channel: Option<&mut crate::render::mover_channel::MoverChannelResources>,
     ) -> Result<(), ShResidencyDrainError> {
         let (new_generation, next_targets) = self.plan_target_transition(batch)?;
         if new_generation {
             // Nothing of the old session lands in the new one, and this
-            // drain waits on none of it. Its open eviction, placement and
-            // promotion end with it: the clear below resets every mirror
-            // they touched.
+            // drain waits on none of it: a clear it replaces included. Its
+            // open eviction, placement and promotion end with it: the clear
+            // resets every mirror they touched. A pool still in the state a
+            // clear leaves (a level's first generation) needs no clear.
             self.reset_stream();
             self.open_eviction = None;
             self.open_placement = None;
             self.open_undos.clear();
             self.promotion_cursor = None;
-            self.clear_session(device, queue, references)?;
-            if self.gpu.is_some() {
-                mover_channel.clear_pools(queue);
-                self.observe_mover_pool(mover_channel);
-            }
+            let resume = self.meter.pin(ShDrainPhase::Targets);
+            self.begin_session_clear(mover_channel);
+            self.meter.unpin(resume);
             self.generation = batch.generation;
             self.generation_has_reset = false;
         }
-        self.targets = next_targets;
+        let old_targets = std::mem::replace(&mut self.targets, next_targets);
+        if new_generation {
+            // A reset's old set can be the level's every cluster: it drops
+            // on the stream thread.
+            self.discard_on_stream(old_targets);
+        }
         // This is a generation-scoped latch, not a property of each delta.
         // Ordinary subsequent target deltas must remain valid after the one
         // accepted reset established the generation.
@@ -460,110 +483,24 @@ impl ShResidencyState {
         Ok(())
     }
 
-    /// Every texel goes back to zero moments under the invalid word. G still
-    /// packs through the table, so a tiled probe's cleared texel carries its
-    /// reference; no reader looks past the invalid word, and the table (not
-    /// the session) owns the reference, so it survives the clear.
-    fn clear_session(
+    /// While a replacement clear is out: a ready cluster the drain would
+    /// drop is dropped as ever; every other waits, uncharged, riding the
+    /// next hand-off.
+    pub(super) fn wait_on_session_clear(
         &mut self,
-        device: &GpuDevice,
-        queue: &crate::render::uploads::UploadQueue,
-        references: &ProbeDepthTileReferences,
-    ) -> Result<(), ShResidencyDrainError> {
-        // A clear is the target transition's: its own uploads count there.
-        let resume = self.meter.pin(ShDrainPhase::Targets);
-        let cleared = self.clear_session_body(device, queue, references);
-        self.meter.unpin(resume);
-        cleared
-    }
-
-    fn clear_session_body(
-        &mut self,
-        device: &GpuDevice,
-        queue: &crate::render::uploads::UploadQueue,
-        references: &ProbeDepthTileReferences,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.clear_session_mirrors();
-        let grid = self.grid_dimensions();
-        let bound = self.landing_bound();
-        if let Some(gpu) = self.gpu.as_mut() {
-            gpu.clear_all_indirect_sparse_rows(queue);
-            gpu.clear_all_direct_sparse_rows(queue)?;
-            let updates = (0..self.sampled_words.len())
-                .map(|dense| {
-                    u32::try_from(dense)
-                        .map(|dense| (dense, 0u16, 0u16))
-                        .map_err(|_| ShResidencyDrainError::SlotOverflow)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            gpu.upload_compose_words(queue, &self.compose_words);
-            let mut uploads = gpu.begin_uploads(0, bound);
-            let staged = gpu.upload_sample_words_and_moments(
-                &mut uploads,
-                &self.sampled_words,
-                &updates,
-                grid,
-                references,
-            );
-            // Each write is its own record: the clear names nothing it writes.
-            staged?;
-            self.send_packed(device, queue, uploads, super::landing::LandingNote::Clear)?;
-        }
-        Ok(())
-    }
-
-    /// The CPU half of a session clear: every residency mirror, the compose
-    /// planner, and the frame scratch return to their post-load state.
-    pub(super) fn clear_session_mirrors(&mut self) {
-        #[cfg(feature = "dev-tools")]
-        self.probe_readback.invalidate();
-        self.open_eviction = None;
-        self.open_placement = None;
-        self.open_undos.clear();
-        self.promotion_cursor = None;
-        self.targets.clear();
-        self.node_slots.clear();
-        self.storage_refs.clear();
-        self.dense_slots = FirstFitRanges::default();
-        self.compose_words.fill(0);
-        self.sampled_words.fill(0);
-        self.installed.clear();
-        self.sampleable.clear();
-        self.pending_promotion.clear();
-        // Nothing is sampleable after a clear; a later promotion packs the
-        // table's reference anyway.
-        self.pending_depth_tile_texels.clear();
-        self.dirty_rows.clear();
-        self.indirect_dirty_rows.clear();
-        self.indirect_resident_rows.clear();
-        self.indirect_base_row_refs.clear();
-        self.indirect_delta_row_refs.clear();
-        self.direct_promotion_dirty_rows.clear();
-        self.direct_animated_dirty_rows.clear();
-        self.direct_promotion_resident_rows.clear();
-        self.direct_animated_resident_rows.clear();
-        self.direct_base_row_refs.clear();
-        self.direct_promotion_row_refs.clear();
-        self.direct_animated_row_refs.clear();
-        self.released_mover_cells.clear();
-        self.compose_planner.reset_generation();
-        // The ref tables were cleared wholesale, not row by row.
-        self.compose_planner.clear_membership();
-        self.compose_membership_touched.clear();
-        self.compose_membership_changes.clear();
-        self.compose_frame_plan = None;
-        self.compose_input_regions.clear();
-        self.compose_region_rows.clear();
-        self.compose_residency_rows.clear();
-        self.compose_animated_weights.clear();
-        self.indirect_compose_diagnostics = ShComposePassDiagnostics::default();
-        self.static_direct_compose_diagnostics = ShComposePassDiagnostics::default();
-        self.animated_direct_compose_diagnostics = ShComposePassDiagnostics::default();
-        self.compose_planning_cpu_micros = 0;
-        self.indirect_compose_epoch = 0;
-        self.direct_compose_epoch = 0;
-        for pool in self.sparse_pools.values_mut() {
-            *pool = SparsePool::new(pool.row_pairs.len());
+        ready: Vec<PreparedShCluster>,
+        outcome: &mut ShDrainOutcome,
+    ) {
+        for prepared in ready {
+            let cluster_id = prepared.chunk.cluster_id;
+            if prepared.generation != self.generation
+                || prepared.content_tag != self.content_tag
+                || !self.targets.contains(&cluster_id)
+            {
+                outcome.dropped.push(cluster_id);
+                continue;
+            }
+            outcome.waiting.push(prepared);
         }
     }
 }

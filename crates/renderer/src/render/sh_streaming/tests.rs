@@ -195,6 +195,7 @@ fn gated_direct_records_plan_the_direct_passes_without_ids_41_and_45() {
 
 fn prepared(cluster_id: u32, generation: u64, content_tag: [u8; 32]) -> PreparedShCluster {
     PreparedShCluster {
+        verdict: Default::default(),
         generation,
         content_tag,
         chunk: DecodedClusterShPayload {
@@ -458,6 +459,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         pending_depth_tile_texels: BTreeSet::new(),
         word_changes: DrainWordChanges::default(),
         stream: super::landing::ShStream::default(),
+        session_clear: Default::default(),
         install_serial: 0,
         dirty_rows: BTreeSet::new(),
         indirect_dirty_rows: BTreeSet::new(),

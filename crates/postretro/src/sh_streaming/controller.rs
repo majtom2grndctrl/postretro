@@ -284,6 +284,10 @@ pub(crate) struct ShResidencyController {
     /// The latest outcome's report that every pool holds the whole map and
     /// has never released a range: the next drain evicts nothing.
     pool_holds_whole_map: bool,
+    /// The latest outcome's report that the renderer is still clearing the
+    /// pool a previous controller left (a replacement clear): nothing of
+    /// this generation places until it lands, and the settle waits on it.
+    renderer_clearing: bool,
     permits_in_use: usize,
     cpu: CpuPhaseLedger,
     /// The host row for `cpu.ready`: decoded chunks the controller holds
@@ -387,6 +391,7 @@ impl ShResidencyController {
             departures_requested: None,
             victims_requested: false,
             pool_holds_whole_map: false,
+            renderer_clearing: false,
             permits_in_use: 0,
             cpu: CpuPhaseLedger::default(),
             ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),
@@ -465,6 +470,9 @@ impl ShResidencyController {
     /// yet Sampleable, as of the latest target update. `None` before the
     /// first update: the controller has not been asked for a view yet. A
     /// failed target stays unsettled; the settle timeout bounds it.
+    /// A replacement clear the renderer has not finished counts as one more:
+    /// Settling draws its first frame with the clear complete, even with no
+    /// settle target.
     pub(crate) fn unsettled_targets(&self) -> Option<usize> {
         self.demand_updated.then(|| {
             self.targets
@@ -475,6 +483,7 @@ impl ShResidencyController {
                         && (state.state != ClusterResidencyState::Sampleable || state.evicting)
                 })
                 .count()
+                + usize::from(self.renderer_clearing)
         })
     }
 

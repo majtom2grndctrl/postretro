@@ -258,7 +258,7 @@ fn build_scene(ctx: &GpuCtx, section: Option<&MoverProbeChannelSection>, streame
     let mut ledger = ShAllocationLedger::new();
     let base = base_section();
     let delta = indirect_delta();
-    let mut channel = MoverChannelResources::new(
+    let channel = MoverChannelResources::new(
         device,
         &MoverChannelInputs {
             section,
@@ -273,12 +273,6 @@ fn build_scene(ctx: &GpuCtx, section: Option<&MoverProbeChannelSection>, streame
         &mut ledger,
     )
     .expect("the fixture channel lays out");
-    if streamed {
-        // A pool sized for the whole map: the legacy compose this fixture
-        // runs never rebinds, so the table must not grow under it. Growth is
-        // the streamed passes' (`rebind_mover_channel`) and `pool.rs`'s.
-        channel.size_streamed_pools(device, 1.0);
-    }
     let sh = ShVolumeResources::new(
         device,
         &ctx.queue,
@@ -963,28 +957,28 @@ fn arrive(ctx: &GpuCtx, scene: &mut Scene, tile_bytes: &[u8]) {
     let writes = scene
         .sh
         .mover_channel
-        .stage_cluster_and_grow(&ctx.device, &uploads, &rows, &[0])
+        .stage_checked(&rows, &[0])
         .expect("the row places");
-    assert!(!writes.grew, "a whole-map pool holds the cell");
     let mut batch = StagedUploads::from_scratch(Vec::new(), 0);
     scene
         .sh
         .mover_channel
-        .stage_writes(&mut batch, &writes)
+        .stage_writes(&mut batch, &writes, &rows)
         .expect("the cell writes");
     submit(ctx, &uploads, batch);
     scene.sh.mover_channel.commit_cluster(&writes);
 }
 
-/// A pooled table grows by replacement, and only the streamed passes rebind
-/// to the new one (`rebind_mover_channel`). The whole-load composes, which a
-/// streamed level never dispatches, bind an empty table in a pooled table's
-/// place, so once the pool grows nothing but in-flight work holds its old
-/// buffer. A table that never pools is the one they bind; each stand-in is
-/// a dummy ledger row of its table's kind.
+/// A pooled table holds its block's whole payload from load, each cell at
+/// its fixed range, and is never replaced: placing a cell changes neither
+/// its buffer nor its size. The whole-load composes, which a streamed level
+/// never dispatches, bind an empty table in a pooled table's place, and a
+/// table that never pools is the one they bind; each stand-in is a dummy
+/// ledger row of its table's kind.
 #[test]
-fn the_whole_load_composes_never_bind_a_pooled_table_that_grows() {
-    let Some(ctx) = bc_gpu_or_skip("the_whole_load_composes_never_bind_a_pooled_table_that_grows")
+fn a_pooled_table_holds_the_whole_payload_from_load_and_is_never_replaced() {
+    let Some(ctx) =
+        bc_gpu_or_skip("a_pooled_table_holds_the_whole_payload_from_load_and_is_never_replaced")
     else {
         return;
     };
@@ -1023,10 +1017,19 @@ fn the_whole_load_composes_never_bind_a_pooled_table_that_grows() {
     assert!(direct == *whole.buffer() && bounce == *whole.bounce_buffer());
 
     let mut pooled = channel(&streamed, true);
-    // An empty pool, so the first resident cell grows it.
-    pooled.size_streamed_pools(device, 0.0);
-    assert_eq!(pooled.pool_bytes(), (0, 0));
+    let tile_bytes: Vec<u8> = resident
+        .bounce_tiles
+        .iter()
+        .flat_map(|half| half.to_le_bytes())
+        .collect();
+    let payload = tile_bytes.len() as u64;
+    assert_eq!(
+        pooled.pool_bytes(),
+        (payload, 0),
+        "the pool holds the whole payload at load, nothing resident"
+    );
     let first = pooled.bounce_buffer().clone();
+    let size = first.size();
     let [direct, bounce] = pooled.whole_load_tables(device, &mut tables_ledger);
     assert!(
         direct == *pooled.buffer(),
@@ -1042,11 +1045,6 @@ fn the_whole_load_composes_never_bind_a_pooled_table_that_grows() {
         crate::render::residency::ResidencyAllocationState::Dummy
     );
 
-    let tile_bytes: Vec<u8> = resident
-        .bounce_tiles
-        .iter()
-        .flat_map(|half| half.to_le_bytes())
-        .collect();
     let rows = ClusterTermRows {
         channel_rows: vec![MoverStreamedRow {
             cell: 0,
@@ -1055,16 +1053,11 @@ fn the_whole_load_composes_never_bind_a_pooled_table_that_grows() {
         }],
         ..ClusterTermRows::default()
     };
-    let uploads = UploadQueue::new(device, ctx.queue.clone(), true);
-    let writes = pooled
-        .stage_cluster_and_grow(device, &uploads, &rows, &[0])
-        .expect("the row places");
-    assert!(writes.grew, "the empty pool grows for the cell");
-    let grown = pooled.bounce_buffer().clone();
-    assert!(grown != first, "growth replaces the table");
+    let writes = pooled.stage_checked(&rows, &[0]).expect("the row places");
+    pooled.commit_cluster(&writes);
     assert!(
-        bounce != first && bounce != grown,
-        "the whole-load composes hold neither the old table nor the grown one"
+        *pooled.bounce_buffer() == first && pooled.bounce_buffer().size() == size,
+        "placing a cell replaces no table"
     );
-    assert!(pooled.pool_bytes().0 >= tile_bytes.len() as u64);
+    assert_eq!(pooled.pool_bytes(), (payload, payload));
 }

@@ -8,7 +8,11 @@
 //! and the last frees it. A streamed payload is the same data placed with
 //! id 50's cells: residency, never a light- or mover-driven switch.
 
+use postretro_level_format::mover_probe_channel::{MoverHalves, MoverStreamedRow};
+use postretro_level_loader::ShChunkVerdict;
+
 use super::install::StagedInstall;
+use super::payload::{SparseRowView, parse_sparse_row_views};
 use super::*;
 use crate::render::mover_channel::{
     ClusterChannelWrites, ClusterSparseRow, ClusterTermRows, MoverChannelResources,
@@ -18,11 +22,15 @@ use crate::render::mover_channel::{
 pub(super) const MOVER_CHANNEL_ID: u32 = SectionId::MoverProbeChannel as u32;
 
 impl ShResidencyState {
-    /// Reference every pooled channel cell `prepared` carries and stage the
-    /// payloads it brings first, plus each whole direct cell still waiting
-    /// for its borrowed terms. Runs under the install journal: a malformed
-    /// row refuses the cluster before any upload, and rollback releases the
-    /// references. A pool that grows rebinds every compose pass binding it.
+    /// Reference every pooled channel cell `prepared` carries and place the
+    /// payloads it brings first, each at its fixed range, plus each whole
+    /// direct cell still waiting for its borrowed terms. Runs under the
+    /// install journal: a chunk the decode workers' checks refused
+    /// (`prepared.verdict`, `chunk_check.rs`) is refused here before any
+    /// upload, and rollback releases the references. Placement reads record
+    /// headers alone, never a payload byte; the stream thread builds the
+    /// cells' words from the same rows. The tables hold the whole payload
+    /// from load, so no cell waits on room and nothing grows.
     pub(super) fn stage_mover_channel(
         &mut self,
         journal: &mut InstallJournal,
@@ -41,6 +49,18 @@ impl ShResidencyState {
                 "MoverProbeChannel (id 57) cell is malformed or incomplete",
             )
         };
+        match &prepared.verdict {
+            ShChunkVerdict::Valid => {}
+            ShChunkVerdict::Refused(reason) => return Err(refuse(reason)),
+            // Whatever decodes a streamed level's chunks runs the checker the
+            // renderer names for it: a chunk without one breaks the contract.
+            ShChunkVerdict::Unchecked => {
+                return Err(ShResidencyDrainError::InvalidBatch(format!(
+                    "cluster {cluster_id} arrived without the content checks its \
+                     MoverProbeChannel (id 57) cells need"
+                )));
+            }
+        }
         let channel_rows = match prepared.chunk.mover_channel_rows() {
             Some(block) => postretro_level_format::mover_probe_channel::parse_streamed_rows(block)
                 .map_err(|error| refuse(&error))?,
@@ -81,57 +101,24 @@ impl ShResidencyState {
                 }
             }
         }
-        // Every id-41/45 row the cluster carries, not only the ones it writes
-        // first: a gated cell's terms are copied from whichever row brings
-        // them. Parsed again only when a direct cell can take them.
-        let sparse_rows = if gpu.sh.mover_channel.wants_terms(&first_cells) {
-            self.collect_sparse_rows(cluster_id, &prepared.chunk)?
+        // The id-41/45 row headers name the whole direct cells this cluster
+        // can complete. Read only when a direct cell can take them.
+        let term_rows = if gpu.sh.mover_channel.wants_terms(&first_cells) {
+            term_row_views(cluster_id, &prepared.chunk)?
         } else {
             Vec::new()
         };
-        let mut rows = ClusterTermRows {
-            channel_rows,
-            ..ClusterTermRows::default()
-        };
-        for (section_id, row) in &sparse_rows {
-            let term = ClusterSparseRow {
-                cell: row.row,
-                entry_offsets: &row.entry_tile_f16_offsets,
-                tiles: &row.tile_f16,
-            };
-            match *section_id {
-                DIRECT_DELTA_ID => rows.static_rows.push(term),
-                ANIMATED_DIRECT_DELTA_ID => rows.animated_rows.push(term),
-                _ => {}
-            }
-        }
-        let mut writes = gpu
-            .sh
+        let rows = cluster_term_rows(channel_rows, &term_rows, |row: &SparseRowView<'_>| {
+            (
+                row.row,
+                &row.entry_tile_f16_offsets,
+                MoverHalves::Encoded(row.tiles),
+            )
+        });
+        gpu.sh
             .mover_channel
             .stage_cluster(&rows, &first_cells)
-            .map_err(|error| refuse(&error))?;
-        if gpu.sh.mover_channel.needs_growth() {
-            // The growth copies the live table on the queue: every write to it
-            // still out lands first (interim; id 57 sized whole at load ends it).
-            if let Err(error) = self.flush_stream(gpu.queue) {
-                gpu.sh.mover_channel.undo_cluster(&writes);
-                return Err(error);
-            }
-            writes.grew = gpu.sh.mover_channel.grow_pools(gpu.device, gpu.queue);
-        }
-        if writes.grew
-            && let Some(pools) = self.gpu.as_mut()
-            // The grown table is live and holds every earlier word; the
-            // passes bound to the old one rebind before anything composes.
-            && let Err(error) =
-                pools.rebind_mover_channel(gpu.device, gpu.sh, gpu.selection_weights)
-        {
-            // Free what the cluster placed, as a failed upload stage does;
-            // the caller rolls the journal back.
-            gpu.sh.mover_channel.undo_cluster(&writes);
-            return Err(error);
-        }
-        Ok(writes)
+            .map_err(|error| refuse(&error))
     }
 
     /// Free every pooled cell whose last carrying cluster left since the
@@ -179,6 +166,51 @@ impl ShResidencyState {
     pub(super) fn observe_mover_pool(&mut self, channel: &MoverChannelResources) {
         self.mover_pool_bytes = channel.pool_bytes();
     }
+}
+
+/// Each id-41 and id-45 row `chunk` carries, its tiles the chunk's bytes in
+/// place: what a gated direct cell borrows its terms from.
+pub(super) fn term_row_views(
+    cluster_id: u32,
+    chunk: &DecodedClusterShPayload,
+) -> Result<Vec<(u32, SparseRowView<'_>)>, ShResidencyDrainError> {
+    let mut rows = Vec::new();
+    for block in chunk.blocks.iter().filter(|block| {
+        block.kind == SPARSE_ROWS_BLOCK
+            && matches!(block.section_id, DIRECT_DELTA_ID | ANIMATED_DIRECT_DELTA_ID)
+    }) {
+        for row in parse_sparse_row_views(cluster_id, chunk.block_bytes(block))? {
+            rows.push((block.section_id, row));
+        }
+    }
+    Ok(rows)
+}
+
+/// The rows the channel reads of one cluster: its id-57 rows and each id-41
+/// and id-45 row, `tiles` making each row's tiles the channel's halves.
+pub(super) fn cluster_term_rows<'a, T>(
+    channel_rows: Vec<MoverStreamedRow<'a>>,
+    term_rows: &'a [(u32, T)],
+    tiles: impl Fn(&'a T) -> (u32, &'a [u32], MoverHalves<'a>),
+) -> ClusterTermRows<'a> {
+    let mut rows = ClusterTermRows {
+        channel_rows,
+        ..ClusterTermRows::default()
+    };
+    for (section_id, row) in term_rows {
+        let (cell, entry_offsets, tiles) = tiles(row);
+        let term = ClusterSparseRow {
+            cell,
+            entry_offsets,
+            tiles,
+        };
+        match *section_id {
+            DIRECT_DELTA_ID => rows.static_rows.push(term),
+            ANIMATED_DIRECT_DELTA_ID => rows.animated_rows.push(term),
+            _ => {}
+        }
+    }
+    rows
 }
 
 #[cfg(test)]

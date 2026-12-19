@@ -3,7 +3,9 @@
 //! makes true.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Streaming frame bounds)
 
-use super::gpu::{PayloadHold, ShStreamJob, StagedUploads};
+#[cfg(test)]
+use super::gpu::StagedUploads;
+use super::gpu::{PayloadHold, ShStreamJob};
 use super::install_journal::ComposeEffects;
 use super::out_texels::OutTexels;
 use super::requests::{InstallRequest, WordRequest};
@@ -41,8 +43,17 @@ pub(super) enum LandingNote {
     },
     /// An install: committed once its writes have landed.
     Install(InstallLanding),
-    /// A session clear's staged part.
-    Clear,
+    /// One request of a replacement clear (`session_clear.rs`): its texels
+    /// are [`OutTexels`]' under `words_serial`, and its clear's last makes
+    /// the pool clean.
+    SessionClear {
+        words_serial: u64,
+        clear_serial: u64,
+        last: bool,
+    },
+    /// A batch a test packed by hand.
+    #[cfg(test)]
+    Packed,
 }
 
 /// An install's commit, waiting for its batch to land.
@@ -154,6 +165,17 @@ impl ShResidencyState {
         }
     }
 
+    /// Run `work` on the stream thread, in order with the requests sent
+    /// before and after it (here when there is no lane).
+    pub(super) fn hand_off_to_stream(&self, work: Box<dyn FnOnce() + Send>) {
+        self.stream.landing.hand_off(work);
+    }
+
+    /// Drop `leftovers` on the stream thread (here when there is no lane).
+    pub(super) fn discard_on_stream(&self, leftovers: impl Send + 'static) {
+        self.stream.landing.discard(leftovers);
+    }
+
     /// The landing bound: per drain, and each record's cap.
     pub(super) fn landing_bound(&self) -> SliceBound {
         self.stream.bound
@@ -214,6 +236,19 @@ impl ShResidencyState {
         let Some(note) = self.word_note(references, request.is_empty()) else {
             return Ok(());
         };
+        self.send_word_job(device, queue, mover_channel, request, note)
+    }
+
+    /// Send a word request's job with `note`: built on the stream thread
+    /// from the values it captured.
+    pub(super) fn send_word_job(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+        mover_channel: &crate::render::mover_channel::MoverChannelResources,
+        request: WordRequest,
+        note: LandingNote,
+    ) -> Result<(), ShResidencyDrainError> {
         let resume = self.meter.enter(ShDrainPhase::StreamSend);
         if self.gpu.is_some() {
             self.ensure_lane(device);
@@ -235,6 +270,25 @@ impl ShResidencyState {
         sent
     }
 
+    /// Number a request that writes moment texels, and note its probes'
+    /// words before it (`priors`), for a mover's rewrite while it is out: on
+    /// a level with no depth tile no reference can change, so it notes none.
+    pub(super) fn note_texel_request(
+        &mut self,
+        references: &ProbeDepthTileReferences,
+        priors: Vec<(u32, u32)>,
+    ) -> u64 {
+        let serial = self.stream.next_words_serial;
+        self.stream.next_words_serial += 1;
+        let texel_priors = if references.tile_count() > 0 {
+            priors
+        } else {
+            Vec::new()
+        };
+        self.stream.out_texels.sent(serial, texel_priors);
+        serial
+    }
+
     /// The note a word request lands with: the promotions it makes true and
     /// the words its texels held before it. `None` when it carries neither
     /// a write nor a promotion.
@@ -247,14 +301,7 @@ impl ShResidencyState {
         if writes_nothing && promoted.is_empty() {
             return None;
         }
-        let serial = self.stream.next_words_serial;
-        self.stream.next_words_serial += 1;
-        let texel_priors = if references.tile_count() > 0 {
-            priors
-        } else {
-            Vec::new()
-        };
-        self.stream.out_texels.sent(serial, texel_priors);
+        let serial = self.note_texel_request(references, priors);
         Some(LandingNote::Words { serial, promoted })
     }
 
@@ -343,7 +390,8 @@ impl ShResidencyState {
         std::mem::take(&mut self.stream.landed_promotions)
     }
 
-    /// Send a batch the frame thread packed.
+    /// Send a batch a test packed by hand.
+    #[cfg(test)]
     pub(super) fn send_packed(
         &mut self,
         device: &GpuDevice,
@@ -405,10 +453,20 @@ impl ShResidencyState {
         applied
     }
 
-    /// Land every request out, waiting on the stream thread: an SH or
-    /// mover-channel growth copies the live pools on the queue, so every
-    /// write to them lands first. The one production wait (interim, until
-    /// growth lands in slices).
+    /// One drain's landing for a state with no GPU pools (model tests):
+    /// its notes, at the policy's count.
+    #[cfg(test)]
+    pub(super) fn land_stream_without_gpu(&mut self) -> Result<(), ShResidencyDrainError> {
+        assert!(self.gpu.is_none(), "a GPU state lands through its drain");
+        let policy = self.stream.policy;
+        let landed = self.stream.landing.land_within(None, policy, None);
+        self.apply_landed(landed)
+    }
+
+    /// Land every request out, waiting on the stream thread: an SH growth
+    /// copies the live pools on the queue, so every write to them lands
+    /// first. The one production wait (interim, until growth lands in
+    /// slices).
     pub(super) fn flush_stream(
         &mut self,
         queue: &UploadQueue,
@@ -469,7 +527,18 @@ impl ShResidencyState {
                     self.land_promotions(promoted);
                 }
                 LandingNote::Install(install) => self.land_install(install)?,
-                LandingNote::Clear => {}
+                LandingNote::SessionClear {
+                    words_serial,
+                    clear_serial,
+                    last,
+                } => {
+                    self.stream
+                        .out_texels
+                        .landed(words_serial, &mut self.pending_depth_tile_texels);
+                    self.land_session_clear(clear_serial, last);
+                }
+                #[cfg(test)]
+                LandingNote::Packed => {}
             }
         }
         Ok(())
@@ -556,7 +625,7 @@ impl ShResidencyState {
             Some(Box::new(ShStreamJob::Fail(
                 "injected build failure".to_owned(),
             ))),
-            LandingNote::Clear,
+            LandingNote::Packed,
             Some(queue),
         )
     }
@@ -570,7 +639,7 @@ impl ShResidencyState {
         queue: &UploadQueue,
         uploads: StagedUploads,
     ) {
-        self.send_packed(device, queue, uploads, LandingNote::Clear)
+        self.send_packed(device, queue, uploads, LandingNote::Packed)
             .expect("a test batch lands");
     }
 

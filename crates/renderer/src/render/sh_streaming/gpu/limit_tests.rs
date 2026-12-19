@@ -204,6 +204,7 @@ fn sh_growth_production_small_bound_load_holds_every_cluster() {
     let queue = UploadQueue::new(&device, raw, true);
     for cluster in 0..manifest.cluster_count() {
         let ready = postretro_level_loader::PreparedShCluster {
+            verdict: Default::default(),
             generation: 1,
             content_tag: manifest.content_tag(),
             chunk: manifest.read_and_decode_cluster(cluster).unwrap(),
@@ -1120,6 +1121,7 @@ fn loader_validated_chunk(f: &UploadOrderSh) -> postretro_level_loader::Prepared
         .decode_chunk(0, wire)
         .expect("loader hash and canonical body validation");
     postretro_level_loader::PreparedShCluster {
+        verdict: Default::default(),
         chunk,
         generation: prepared.generation,
         content_tag: prepared.content_tag,

@@ -112,6 +112,7 @@ impl ShResidencyState {
             pending_depth_tile_texels: BTreeSet::new(),
             word_changes: DrainWordChanges::default(),
             stream: landing::ShStream::default(),
+            session_clear: Default::default(),
             install_serial: 0,
             dirty_rows: BTreeSet::new(),
             indirect_dirty_rows: BTreeSet::new(),
@@ -274,14 +275,8 @@ impl ShResidencyState {
             "[Renderer] streamed SH pool from the mandatory bound: {} bytes",
             initial_pool.pool_bytes
         );
-        // A streamed id-57 payload's pools start at the dense pool's share of
-        // the map, before any compose pass binds a table.
-        let dense_fraction = if self.whole_dense_slots == 0 {
-            1.0
-        } else {
-            f64::from(initial_pool.dense_slots) / f64::from(self.whole_dense_slots)
-        };
-        sh.mover_channel.size_streamed_pools(device, dense_fraction);
+        // A streamed id-57 payload's tables hold the whole payload from their
+        // creation: the pool's share the snapshot reports.
         self.observe_mover_pool(&sh.mover_channel);
         self.gpu = Some(StreamingGpuPools::new(
             device,

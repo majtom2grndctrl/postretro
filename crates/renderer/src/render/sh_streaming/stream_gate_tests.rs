@@ -103,7 +103,9 @@ fn request_builders_name_no_wgpu_and_the_stream_thread_never_submits() {
 
 /// AC 4: within SH streaming, encoders are created and finished and staging
 /// acquired only by the interim growth copies (and the stream thread, which
-/// lives outside it); every other byte goes through the stream.
+/// lives outside it); every other byte goes through the stream. The mover
+/// channel records nothing: its tables hold the whole payload from load and
+/// never grow (AC 55).
 #[test]
 fn sh_streaming_records_and_finishes_encoders_only_for_growth() {
     for (path, text) in production_files("sh_streaming") {
@@ -125,19 +127,15 @@ fn sh_streaming_records_and_finishes_encoders_only_for_growth() {
             assert_eq!(hits, 0, "{path}: {needle}");
         }
     }
-    let channel = production("mover_channel/gpu.rs");
-    assert_eq!(channel.matches("create_command_encoder").count(), 1);
-    let grow = channel
-        .find("fn grow_pool(")
-        .expect("the mover pool growth");
-    let encoder = channel.find("create_command_encoder").unwrap();
-    let next_fn = channel[grow + 1..]
-        .find("\n    fn ")
-        .map(|at| grow + 1 + at);
-    assert!(
-        encoder > grow && next_fn.is_none_or(|end| encoder < end),
-        "the mover channel's one encoder is its growth copy"
-    );
+    for (path, text) in production_files("mover_channel") {
+        for needle in [
+            "create_command_encoder",
+            "copy_buffer_to_buffer",
+            ".submit(",
+        ] {
+            assert!(!text.contains(needle), "{path}: {needle}");
+        }
+    }
 }
 
 /// Rulings 2, 5, 8: production lands Bounded and never waits, but at the
@@ -196,19 +194,17 @@ fn production_lands_bounded_and_waits_only_at_the_growth_flush() {
     flushes.sort();
     assert_eq!(
         flushes,
-        [
-            "sh_streaming/mover_cells.rs",
-            "sh_streaming/pool_admission.rs"
-        ],
-        "the growth flush is the only production wait"
+        ["sh_streaming/pool_admission.rs"],
+        "the SH growth flush is the only production wait"
     );
 }
 
 /// AC 4 and AC 24 (install half): placement reads payload headers only and
 /// stages nothing. Only the stream thread's install build parses tile
-/// bodies, but the interim id-57 term parse in `mover_cells.rs`; nothing
-/// outside the stream's jobs and the session clear starts a staged batch;
-/// and the install request is plain data.
+/// bodies, the id-57 cells' borrowed terms included (placement checks them
+/// in the chunk's bytes, `parse_sparse_row_views`); nothing outside the
+/// stream's jobs starts a staged batch, a replacement clear included; and the
+/// install request is plain data.
 #[test]
 fn placement_parses_no_tile_body_and_stages_nothing() {
     let mut body_parsers = Vec::new();
@@ -234,17 +230,12 @@ fn placement_parses_no_tile_body_and_stages_nothing() {
     body_parsers.dedup();
     assert_eq!(
         body_parsers,
-        [
-            "sh_streaming/gpu/install_job.rs",
-            "sh_streaming/mover_cells.rs"
-        ],
-        "only the stream build, and the interim id-57 term parse, read tile bodies"
+        ["sh_streaming/gpu/install_job.rs"],
+        "only the stream build reads tile bodies"
     );
-    batch_starts.sort();
-    assert_eq!(
-        batch_starts,
-        ["sh_streaming/lifecycle.rs"],
-        "the session clear is the one frame-packed batch"
+    assert!(
+        batch_starts.is_empty(),
+        "frame-packed batches: {batch_starts:?}"
     );
     let requests = source("sh_streaming/requests.rs");
     assert!(requests.contains("pub(super) struct InstallRequest"));

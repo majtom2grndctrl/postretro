@@ -75,6 +75,7 @@ impl ShResidencyController {
         }
         self.preflight_drain_outcome(&outcome)?;
         self.pool_holds_whole_map = outcome.pool_holds_whole_map;
+        self.renderer_clearing = outcome.clearing;
         self.drains += 1;
 
         // The renderer reports only actual releases; a cluster it kept stays

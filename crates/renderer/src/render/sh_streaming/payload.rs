@@ -111,12 +111,57 @@ fn f16_halves(bytes: &[u8]) -> Vec<u16> {
 }
 
 /// Every row of a sparse block with its light list and tiles: the stream
-/// thread's build, and the mover channel's borrowed terms.
+/// thread's build, the mover channel's borrowed terms included.
 pub(super) fn parse_sparse_rows(
     cluster_id: u32,
     bytes: &[u8],
 ) -> Result<Vec<ParsedSparseRow>, ShResidencyDrainError> {
     parse_sparse_block(cluster_id, bytes, true)
+}
+
+/// One sparse row as the mover channel's placement checks read it: its
+/// entry offsets (a header, counted in entries) and its tiles, the chunk's
+/// encoded bytes in place.
+#[derive(Debug, Clone)]
+pub(super) struct SparseRowView<'a> {
+    pub(super) row: u32,
+    pub(super) entry_tile_f16_offsets: Vec<u32>,
+    pub(super) tiles: &'a [u8],
+}
+
+/// Every row of a sparse block with its tiles borrowed from `bytes`: checked
+/// as [`parse_sparse_rows`] checks them, and nothing of a body copied.
+pub(super) fn parse_sparse_row_views(
+    cluster_id: u32,
+    bytes: &[u8],
+) -> Result<Vec<SparseRowView<'_>>, ShResidencyDrainError> {
+    let headers = parse_sparse_block(cluster_id, bytes, false)?;
+    // The block's length was checked whole: its tiles end it, one row's
+    // after another's.
+    let tile_halves: u64 = headers
+        .iter()
+        .map(|row| u64::from(row.tile_f16_count))
+        .sum();
+    let tile_bytes =
+        usize::try_from(tile_halves * 2).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
+    let mut at = bytes
+        .len()
+        .checked_sub(tile_bytes)
+        .ok_or(malformed(cluster_id, "sparse tile payload is truncated"))?;
+    let mut views = Vec::with_capacity(headers.len());
+    for header in headers {
+        let len = header.tile_f16_count as usize * 2;
+        let tiles = bytes
+            .get(at..at + len)
+            .ok_or(malformed(cluster_id, "sparse tile payload is truncated"))?;
+        at += len;
+        views.push(SparseRowView {
+            row: header.row,
+            entry_tile_f16_offsets: header.entry_tile_f16_offsets,
+            tiles,
+        });
+    }
+    Ok(views)
 }
 
 /// Every row of a sparse block, headers only: row, counts and entry offsets,

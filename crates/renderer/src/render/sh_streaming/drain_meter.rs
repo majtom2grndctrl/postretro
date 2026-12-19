@@ -28,10 +28,6 @@ pub enum ShDrainPhase {
     /// every check that can refuse it and the compose words it publishes,
     /// victims walked and capacity checked for it included.
     InstallPlacement,
-    /// Payload bytes an install still works on the frame thread: its id-57
-    /// mover-channel cells, checked and built at placement. Its tiles and
-    /// sparse rows parse and pack on the stream thread.
-    PayloadPack,
     /// A request handed to the stream thread: its job queued, its targets
     /// taken, and the moment texels it writes noted for a frame rewrite.
     StreamSend,
@@ -73,14 +69,13 @@ pub enum ShDrainPhase {
 }
 
 impl ShDrainPhase {
-    pub const COUNT: usize = 18;
+    pub const COUNT: usize = 17;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Targets,
         Self::Promotion,
         Self::EvictionBookkeeping,
         Self::EvictionPacking,
         Self::InstallPlacement,
-        Self::PayloadPack,
         Self::StreamSend,
         Self::StagingAcquire,
         Self::StagingCopy,
@@ -102,7 +97,6 @@ impl ShDrainPhase {
             Self::EvictionBookkeeping => "eviction_bookkeeping",
             Self::EvictionPacking => "eviction_packing",
             Self::InstallPlacement => "install_placement",
-            Self::PayloadPack => "payload_pack",
             Self::StreamSend => "stream_send",
             Self::StagingAcquire => "staging_acquire",
             Self::StagingCopy => "staging_copy",
@@ -458,8 +452,8 @@ mod tests {
         assert_eq!(meter.counters().phase(ShDrainPhase::Release), 0);
         assert!(meter.counters().phase(ShDrainPhase::Targets) >= 1_000_000);
 
-        meter.enter(ShDrainPhase::PayloadPack);
-        let resume = meter.enter(ShDrainPhase::PayloadPack);
+        meter.enter(ShDrainPhase::Promotion);
+        let resume = meter.enter(ShDrainPhase::Promotion);
         meter.enter(ShDrainPhase::Submit);
         std::thread::sleep(std::time::Duration::from_millis(1));
         meter.enter(resume);

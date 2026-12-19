@@ -7,9 +7,12 @@ use std::collections::BTreeMap;
 use super::indirect::{IndirectSparseTargets, write_indirect_sparse_rows};
 use super::upload::{pack_word_request, write_isolated_tiles};
 use super::*;
-use crate::render::mover_channel::{MoverChannelResources, stage_cell_writes};
+use postretro_level_format::mover_probe_channel::MoverHalves;
+
+use crate::render::mover_channel::{ChannelCellBuilder, MoverChannelResources, stage_cell_writes};
 use crate::render::sh_streaming::direct_compose::{DirectSparseTargets, write_direct_sparse_rows};
 use crate::render::sh_streaming::install::isolated_atlas;
+use crate::render::sh_streaming::mover_cells::cluster_term_rows;
 use crate::render::sh_streaming::requests::{InstallRequest, WordRequest};
 use crate::render::sh_streaming::{
     ANIMATED_DIRECT_DELTA_ID, DIRECT_BASE_ID, DIRECT_DELTA_ID, INDIRECT_BASE_ID, INDIRECT_DELTA_ID,
@@ -26,6 +29,8 @@ pub(in crate::render::sh_streaming) struct ShInstallTargets {
     direct_rows: Vec<(u32, DirectSparseTargets)>,
     compose_indirection: GpuBuffer,
     mover_tables: [GpuBuffer; 2],
+    /// What the stream thread builds a streamed level's cells from.
+    mover_builder: Option<ChannelCellBuilder>,
     grid: [u32; 3],
 }
 
@@ -54,6 +59,7 @@ impl StreamingGpuPools {
                 .collect(),
             compose_indirection: self.compose_indirection.clone(),
             mover_tables: mover_channel.table_buffers(),
+            mover_builder: mover_channel.cell_builder(),
             grid,
         }))
     }
@@ -156,12 +162,60 @@ pub(in crate::render::sh_streaming) fn write_install(
         )?;
         uploads.naming().end_record();
     }
-    stage_cell_writes(uploads, &targets.mover_tables, &request.mover_cells).map_err(|_| {
-        ShResidencyDrainError::MalformedChunk {
-            cluster_id,
-            reason: "mover channel cell write is out of bounds",
+    write_mover_cells(uploads, request, targets)
+}
+
+/// The install's mover-channel cells, each built here from the payload's own
+/// rows at the range placement gave it, then their bases. Placement ran
+/// every check over the same rows, so a failure is the build's, and fatal.
+fn write_mover_cells(
+    uploads: &mut StagedUploads,
+    request: &InstallRequest,
+    targets: &ShInstallTargets,
+) -> Result<(), ShResidencyDrainError> {
+    let writes = &request.mover_cells;
+    if writes.is_empty() {
+        return Ok(());
+    }
+    let chunk = &request.chunk;
+    let failed = |reason: String| {
+        ShResidencyDrainError::StreamFailed(format!("cluster {}: {reason}", chunk.cluster_id))
+    };
+    let channel_rows = match chunk.mover_channel_rows() {
+        Some(block) => postretro_level_format::mover_probe_channel::parse_streamed_rows(block)
+            .map_err(|error| failed(error.to_string()))?,
+        None => Vec::new(),
+    };
+    // Only a direct cell reads id-41/45 terms.
+    let term_rows = if writes.cells.iter().any(|build| build.table == 0) {
+        let mut rows = Vec::new();
+        for block in chunk.blocks.iter().filter(|block| {
+            block.kind == SPARSE_ROWS_BLOCK
+                && matches!(block.section_id, DIRECT_DELTA_ID | ANIMATED_DIRECT_DELTA_ID)
+        }) {
+            for row in parse_sparse_rows(chunk.cluster_id, chunk.block_bytes(block))? {
+                rows.push((block.section_id, row));
+            }
         }
-    })
+        rows
+    } else {
+        Vec::new()
+    };
+    let rows = cluster_term_rows(channel_rows, &term_rows, |row: &ParsedSparseRow| {
+        (
+            row.row,
+            &row.entry_tile_f16_offsets,
+            MoverHalves::Decoded(&row.tile_f16),
+        )
+    });
+    stage_cell_writes(
+        uploads,
+        &targets.mover_tables,
+        writes,
+        targets.mover_builder.as_ref(),
+        &rows,
+    )
+    .map_err(|error| failed(error.to_string()))
 }
 
 /// The parsed body of every sparse row the request writes first, by family

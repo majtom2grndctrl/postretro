@@ -1,14 +1,17 @@
 //! Staging compose words, sampled words and depth-moment texels.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
+use super::span_packing::stack_moment_texels;
+#[cfg(test)]
 use super::span_packing::{
     MomentUploadSpan, WordUploadSpan, pack_moment_upload_spans, pack_word_upload_spans,
-    stack_moment_texels,
 };
 use super::*;
+#[cfg(test)]
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 
 impl StreamingGpuPools {
+    #[cfg(test)]
     pub(in crate::render::sh_streaming) fn upload_compose_words(
         &self,
         queue: &crate::render::uploads::UploadQueue,
@@ -18,6 +21,7 @@ impl StreamingGpuPools {
         queue.direct_write_buffer(&self.compose_indirection, 0, &bytes);
     }
 
+    #[cfg(test)]
     pub(in crate::render::sh_streaming) fn upload_sample_words_and_moments(
         &self,
         uploads: &mut StagedUploads,
@@ -62,6 +66,7 @@ impl StreamingGpuPools {
         Ok(())
     }
 
+    #[cfg(test)]
     fn upload_moment_spans(
         &self,
         uploads: &mut StagedUploads,
@@ -88,6 +93,7 @@ impl StreamingGpuPools {
     }
 }
 
+#[cfg(test)]
 fn write_word_spans(
     uploads: &mut StagedUploads,
     destination: &wgpu::Buffer,

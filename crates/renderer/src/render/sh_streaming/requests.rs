@@ -145,7 +145,8 @@ pub(super) struct InstallRequest {
     /// The compose words it publishes, bridged words included, as the mirror
     /// held them at placement.
     pub(super) compose: WordSpans,
-    /// Its pooled mover-channel cells' words and bases, built at placement.
+    /// Its mover-channel cells: where each lands, which the stream thread
+    /// builds from the payload's rows, and each pooled cell's base.
     pub(super) mover_cells: ChannelCellWrites,
 }
 

@@ -26,11 +26,6 @@ impl RowRefCounts {
         self.present == 0
     }
 
-    pub(super) fn clear(&mut self) {
-        self.counts.fill(0);
-        self.present = 0;
-    }
-
     /// Add `count` contributors to `row`; returns whether it was absent.
     pub(super) fn add(&mut self, row: u32, count: u32) -> Result<bool, ShResidencyDrainError> {
         let index = row as usize;

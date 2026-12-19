@@ -131,6 +131,8 @@ impl ShResidencyState {
             }
             None => {
                 self.meter.placement.step(PlacementStep::Begin);
+                // From here the pool holds more than a clear leaves.
+                self.mark_pool_written();
                 if let Some(placement) = self.place_if_empty(prepared) {
                     return Ok(Admit::Placed(Box::new(placement)));
                 }

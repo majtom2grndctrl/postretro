@@ -10,7 +10,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 #[cfg(any(test, feature = "capture"))]
 use postretro_level_loader::ShDrainBatch;
-use postretro_level_loader::{ShDrainOutcome, ShStreamManifest, ShStreamingMode};
+use postretro_level_loader::{ShChunkChecker, ShDrainOutcome, ShStreamManifest, ShStreamingMode};
 use postretro_memory::{HighWaterRead, Pool};
 use postretro_renderer::{MemoryReads, Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics};
 use postretro_visibility::VisibleCells;
@@ -49,6 +49,9 @@ pub(crate) struct ShStreamingSession {
     mode: ShStreamingMode,
     controller: ShResidencyController,
     workers: Option<ShAsyncWorkers>,
+    /// The renderer's content checks for this level's chunks, run wherever
+    /// a chunk is decoded: the workers, or the sync-proof read.
+    checker: Option<Arc<dyn ShChunkChecker>>,
     /// Monotonic render time of the latest target update; paces the log.
     monotonic_seconds: f64,
     live: ShStreamingLiveDiagnostics,
@@ -83,6 +86,7 @@ impl ShStreamingSession {
         )?;
         let mut session = Self::from_manifest(manifest.clone(), hints)?;
         session.mode = mode;
+        session.checker = renderer.sh_chunk_checker();
         Ok(session)
     }
 
@@ -103,11 +107,12 @@ impl ShStreamingSession {
     /// level's load already derived and checked for `manifest`
     /// (`level_streaming::decode_streaming_level_data`) and the residency
     /// snapshot of the renderer set that holds the level, which need not be
-    /// published yet. What can still fail is not level data: the snapshot's
-    /// absence, and the generation clock.
+    /// published yet, with that set's content checker. What can still fail
+    /// is not level data: the snapshot's absence, and the generation clock.
     pub(in crate::session) fn from_snapshot_with_topology(
         manifest: Arc<ShStreamManifest>,
         snapshot: Option<ShResidencySnapshot>,
+        checker: Option<Arc<dyn ShChunkChecker>>,
         mode: ShStreamingMode,
         topology: ShLevelTopology,
     ) -> Result<Self> {
@@ -117,6 +122,7 @@ impl ShStreamingSession {
         let controller = ShResidencyController::with_topology(manifest.clone(), topology)?;
         let mut session = Self::over_controller(manifest, controller);
         session.mode = mode;
+        session.checker = checker;
         Ok(session)
     }
 
@@ -134,6 +140,7 @@ impl ShStreamingSession {
             mode: ShStreamingMode::SyncProof,
             controller,
             workers: None,
+            checker: None,
             monotonic_seconds: 0.0,
             live: ShStreamingLiveDiagnostics::default(),
             log_window: ShStreamingLogWindow::default(),
@@ -184,6 +191,7 @@ impl ShStreamingSession {
         }
         Ok(Some(ShAsyncWorkers::prepare(
             self.manifest.clone(),
+            self.checker.clone(),
             decode.clone(),
         )))
     }
@@ -224,7 +232,9 @@ impl ShStreamingSession {
     /// Reads one target through the proof-only synchronous path.
     pub(crate) fn read_one_sync(&mut self) -> Result<SyncReadResult> {
         let started = Instant::now();
-        let result = self.controller.read_one_sync_at_target_time()?;
+        let result = self
+            .controller
+            .read_one_sync_at_target_time(self.checker.as_deref())?;
         if let SyncReadResult::Prepared(cluster_id) = result {
             // One uncoalesced read per chunk. Its latency spans read and
             // decode, which the synchronous path performs as one call.

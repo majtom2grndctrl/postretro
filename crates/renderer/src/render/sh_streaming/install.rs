@@ -91,6 +91,7 @@ impl ShResidencyState {
                 reason: "streamed install requires device handles while GPU pools exist",
             });
         }
+        self.mark_pool_written();
         if let Some(placement) = self.place_if_empty(prepared) {
             return Ok(placement);
         }
@@ -173,15 +174,14 @@ impl ShResidencyState {
                 writes: None,
             });
         };
-        // Mover channel cells this cluster places or completes, checked
-        // before its placement completes: a malformed id-57 row refuses the
-        // cluster. Its words are built here (interim: id-57 payload work
-        // still on the frame thread), charged as payload packing.
-        let resume = self.meter.enter(ShDrainPhase::PayloadPack);
+        // Mover channel cells this cluster places or completes, refused
+        // from the decode workers' verdict before its placement completes;
+        // placement reads record headers, and the stream thread builds the
+        // words.
         let channel = self
             .stage_mover_channel(&mut journal, gpu, prepared, &mut staged)
-            .and_then(|mut writes| {
-                let cells = gpu.sh.mover_channel.take_cell_writes(&mut writes);
+            .and_then(|writes| {
+                let cells = gpu.sh.mover_channel.cell_writes(&writes);
                 match gpu.sh.mover_channel.check_cell_writes(&cells) {
                     Ok(()) => Ok((writes, cells)),
                     Err(_) => {
@@ -193,14 +193,10 @@ impl ShResidencyState {
                     }
                 }
             });
-        self.meter.enter(resume);
         let (channel_writes, mover_cells) = match channel {
             Ok(channel) => channel,
             Err(error) => {
                 self.undo_journal(journal, Some(&mut *gpu))?;
-                // A pool may have grown before the refusal: the snapshot
-                // reports what the table holds now.
-                self.observe_mover_pool(&gpu.sh.mover_channel);
                 return Err(error);
             }
         };

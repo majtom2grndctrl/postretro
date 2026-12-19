@@ -3,9 +3,11 @@
 //! ordering observable without corrupting any resident row's light index.
 
 use crate::render::GpuDevice;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_SPARSE_ROW_RECORD_SIZE;
+use postretro_level_format::cluster_sh_payloads::{
+    CLUSTER_SH_SPARSE_ROW_RECORD_SIZE, DecodedClusterShBlock,
+};
 
 use super::*;
 use crate::render::sh_streaming::install_tests::SyntheticMap;
@@ -38,6 +40,10 @@ pub(crate) struct UploadOrderSh {
     weights: wgpu::Buffer,
     /// What [`Self::prepared`] writes into atlas texels and sparse tiles.
     pub(in crate::render::sh_streaming) payload_fill: PayloadFill,
+    /// Id-57 rows, `(affinity cell, direct bytes, bounce bytes)`: each chunk
+    /// whose sparse rows cover a cell carries its row, as a streamed
+    /// level's chunks do.
+    pub(in crate::render::sh_streaming) mover_rows: Vec<(u32, Vec<u8>, Vec<u8>)>,
 }
 
 impl UploadOrderSh {
@@ -174,6 +180,7 @@ impl UploadOrderSh {
             uniforms,
             weights,
             payload_fill: PayloadFill::default(),
+            mover_rows: Vec::new(),
         };
         // Only the initial capacities are reduced. Allocation, installation,
         // growth, retirement and submission all run through production code.
@@ -278,7 +285,56 @@ impl UploadOrderSh {
             }
             block.body = start..bytes.len();
         }
+        // The chunk's id-57 rows: every listed cell its sparse rows cover.
+        let covered: BTreeSet<u32> = ready
+            .chunk
+            .blocks
+            .iter()
+            .filter(|block| block.kind == crate::render::sh_streaming::SPARSE_ROWS_BLOCK)
+            .flat_map(|block| {
+                let body = &bytes[block.body.clone()];
+                let word = |offset: usize| {
+                    u32::from_le_bytes(body[offset..offset + 4].try_into().unwrap())
+                };
+                (0..word(0) as usize)
+                    .map(move |row| word(16 + row * CLUSTER_SH_SPARSE_ROW_RECORD_SIZE))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let rows: Vec<_> = self
+            .mover_rows
+            .iter()
+            .filter(|(cell, _, _)| covered.contains(cell))
+            .collect();
+        if !rows.is_empty() {
+            let start = bytes.len();
+            bytes.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&0u32.to_le_bytes());
+            for (cell, direct, bounce) in &rows {
+                for word in [*cell, direct.len() as u32, bounce.len() as u32, 0] {
+                    bytes.extend_from_slice(&word.to_le_bytes());
+                }
+            }
+            for (_, direct, bounce) in &rows {
+                bytes.extend_from_slice(direct);
+                bytes.extend_from_slice(bounce);
+            }
+            ready.chunk.blocks.push(DecodedClusterShBlock {
+                section_id: postretro_level_format::SectionId::MoverProbeChannel as u32,
+                kind: postretro_level_format::cluster_sh_payloads::CLUSTER_SH_MOVER_ROWS_BLOCK_KIND,
+                element_count: rows.len() as u32,
+                body: start..bytes.len(),
+            });
+        }
         ready.chunk.bytes = bytes;
+        // The verdict the decode workers would reach for this chunk.
+        ready.verdict = postretro_level_loader::check_sh_chunk(
+            crate::render::sh_streaming::chunk_check::ShChunkChecks::for_level(
+                &self.sh.mover_channel,
+            )
+            .as_deref(),
+            &ready.chunk,
+        );
         ready
     }
 
@@ -512,6 +568,8 @@ mod placement_progress_tests;
 mod pool_admission_tests;
 #[path = "pool_rows_tests.rs"]
 mod pool_rows_tests;
+#[path = "session_clear_tests.rs"]
+mod session_clear_tests;
 #[path = "shared_storage_tests.rs"]
 mod shared_storage_tests;
 #[path = "stream_tests.rs"]

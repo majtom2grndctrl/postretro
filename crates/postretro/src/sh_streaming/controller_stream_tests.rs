@@ -29,6 +29,7 @@ fn ready_all(c: &mut ShResidencyController, bytes: &[u64]) {
     for request in c.take_requests().unwrap() {
         let id = request.cluster_id;
         let prepared = PreparedShCluster {
+            verdict: Default::default(),
             generation: c.generation(),
             content_tag: c.content_tag(),
             chunk: DecodedClusterShPayload {

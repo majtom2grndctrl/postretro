@@ -47,6 +47,39 @@ pub struct PreparedShCluster {
     pub generation: u64,
     pub content_tag: [u8; 32],
     pub chunk: DecodedClusterShPayload,
+    /// What the renderer's content checks found in `chunk`, run where it was
+    /// decoded (`ShChunkChecker`).
+    pub verdict: ShChunkVerdict,
+}
+
+/// The renderer's content checks of one decoded chunk, run beside its
+/// decode on a read/decode worker, so no check that grows with a chunk's
+/// bytes runs on the frame thread. The renderer makes the refusal from it in
+/// the drain that admits the chunk.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ShChunkVerdict {
+    /// No checker ran: the level's renderer names none, as one whose chunks
+    /// carry nothing it checks.
+    #[default]
+    Unchecked,
+    Valid,
+    /// The chunk is malformed: the reason, for the refusal's log.
+    Refused(String),
+}
+
+/// A level's content checks, which the renderer builds at load and the
+/// session hands to whatever decodes the level's chunks. Pure: one chunk's
+/// verdict depends on the chunk and the level alone, never on residency.
+pub trait ShChunkChecker: Send + Sync + std::fmt::Debug {
+    fn check(&self, chunk: &DecodedClusterShPayload) -> ShChunkVerdict;
+}
+
+/// [`ShChunkChecker::check`] through an optional checker.
+pub fn check_sh_chunk(
+    checker: Option<&dyn ShChunkChecker>,
+    chunk: &DecodedClusterShPayload,
+) -> ShChunkVerdict {
+    checker.map_or(ShChunkVerdict::Unchecked, |checker| checker.check(chunk))
 }
 
 /// Bounded renderer handoff. The controller owns policy and permits; the
@@ -211,6 +244,12 @@ pub struct ShDrainOutcome {
     /// stopped being sampleable, finishes leaving in a later drain whatever
     /// its targets do, and is confirmed in that drain's `evicted`.
     pub evicting: Vec<u32>,
+    /// A replacement clear is still out: the renderer clears a pool the
+    /// previous controller left, a range a drain, and places nothing of this
+    /// generation until the clear's last batch lands. Every ready cluster
+    /// returns in `waiting` meanwhile. A level's first generation, its pool
+    /// created clean at load, never clears.
+    pub clearing: bool,
     /// Every family's capacity is the whole map and nothing has ever left any
     /// pool, so first-fit has left no hole and nothing need leave now. A fact
     /// of this drain, not a latch: a level reaching the cap any other way

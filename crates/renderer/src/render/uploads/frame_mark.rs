@@ -153,10 +153,6 @@ mod tests {
                 include_str!("../sh_streaming/gpu/growth.rs"),
                 "label: Some(\"Streamed SH Sparse Pool Growth Copy\")",
             ),
-            (
-                include_str!("../mover_channel/gpu.rs"),
-                "label: Some(\"Mover Probe Channel Pool Growth Copy\")",
-            ),
         ] {
             assert!(source.contains(label), "{label}");
         }

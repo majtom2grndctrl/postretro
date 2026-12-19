@@ -122,6 +122,28 @@ impl<N> StreamLanding<N> {
         self.lane.is_some()
     }
 
+    /// Run `work` on the lane's thread, after every request sent before it
+    /// and before any sent after; with no lane (tests with no GPU) or a gone
+    /// thread, here.
+    pub(crate) fn hand_off(&self, work: Box<dyn FnOnce() + Send>) {
+        let work = match self.lane.as_ref() {
+            Some(lane) => match lane.run(work) {
+                Ok(()) => return,
+                Err(work) => work,
+            },
+            None => work,
+        };
+        work();
+    }
+
+    /// Drop `leftovers` on the lane's thread; with no lane, here.
+    pub(crate) fn discard(&self, leftovers: impl Send + 'static) {
+        match self.lane.as_ref() {
+            Some(lane) => lane.discard(leftovers),
+            None => drop(leftovers),
+        }
+    }
+
     /// The lane's staging pool counts (acquired, created, live).
     #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
     pub(crate) fn staging_counts(&self) -> Option<(u64, u64, u64)> {

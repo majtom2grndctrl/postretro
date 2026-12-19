@@ -25,12 +25,6 @@ impl StorageRefs {
         }
     }
 
-    pub(super) fn clear(&mut self) {
-        self.nodes.fill(0);
-        self.words.fill(0);
-        self.sparse_rows.clear();
-    }
-
     /// Returns whether this is the node's first reference.
     pub(super) fn add_node(&mut self, node: u32) -> Result<bool, ShResidencyDrainError> {
         let count = self

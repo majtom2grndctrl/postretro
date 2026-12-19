@@ -126,6 +126,7 @@ impl Rig {
         let prepared = ready
             .iter()
             .map(|&cluster| PreparedShCluster {
+                verdict: Default::default(),
                 generation: state.generation,
                 content_tag: state.content_tag,
                 chunk: self.chunks[cluster as usize].clone(),

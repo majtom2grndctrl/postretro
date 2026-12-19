@@ -487,6 +487,7 @@ impl SyntheticMap {
         }
 
         PreparedShCluster {
+            verdict: Default::default(),
             generation: state.generation,
             content_tag: state.content_tag,
             chunk: DecodedClusterShPayload {

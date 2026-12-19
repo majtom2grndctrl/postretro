@@ -1,6 +1,6 @@
-//! The SH drain's per-drain limits: one time budget that promotion, eviction
-//! and placement share, and a counted ceiling for each that holds whatever the
-//! clock reads.
+//! The SH drain's per-drain limits: one time budget that promotion, eviction,
+//! placement and a replacement clear share, and a counted ceiling for each
+//! that holds whatever the clock reads.
 //! See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds, Bounded SH pool)
 
 use std::time::{Duration, Instant};
@@ -24,6 +24,8 @@ pub(super) enum LimitedStep {
     Promotion,
     Eviction,
     Placement,
+    /// A replacement clear's records (`session_clear.rs`).
+    Clear,
 }
 
 /// Each step's counted ceilings, in records.
@@ -71,6 +73,16 @@ pub(super) enum LimitedStep {
 ///   it.
 /// - Promotion copies a probe's word and captures its texel, as eviction
 ///   releases one: the eviction words' ceiling, 18,432 probe words.
+/// - A replacement clear zeroes a probe's compose and sampled words and
+///   captures its texel, a promotion's work: the same 18,432 probes. Its row
+///   pairs and mover base words are a zero or a "not resident" each, cheaper
+///   than an eviction's cleared row, which also releases references: the
+///   probes' count again, 18,432. Its records are [`CLEAR_RECORD`]-sized
+///   ranges (`session_clear.rs`), so a drain stops at a ceiling within one
+///   record of it. Not measured: a replacement clear comes only with a
+///   streaming-mode change, and its waiters count in the wait's bucket.
+///
+/// [`CLEAR_RECORD`]: super::session_clear::CLEAR_RECORD
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DrainCeilings {
     /// Probe patches, stored nodes and sparse rows an eviction walked,
@@ -89,6 +101,10 @@ pub(super) struct DrainCeilings {
     /// Sparse-row records a placement walked: header, then allocation.
     pub(super) place_rows: u64,
     pub(super) promote_words: u64,
+    /// Probes a replacement clear reset: words zeroed, texel captured.
+    pub(super) clear_words: u64,
+    /// Row pairs and mover base words a replacement clear reset.
+    pub(super) clear_rows: u64,
 }
 
 impl DrainCeilings {
@@ -102,6 +118,8 @@ impl DrainCeilings {
         place_patches: 65_536,
         place_rows: 8_192,
         promote_words: 18_432,
+        clear_words: 18_432,
+        clear_rows: 18_432,
     };
 
     /// No ceiling: Settling, capture's synchronous path, and work outside a
@@ -115,6 +133,8 @@ impl DrainCeilings {
         place_patches: u64::MAX,
         place_rows: u64::MAX,
         promote_words: u64::MAX,
+        clear_words: u64::MAX,
+        clear_rows: u64::MAX,
     };
 }
 
@@ -129,8 +149,10 @@ pub(super) struct DrainWork {
     pub(super) place_patches: u64,
     pub(super) place_rows: u64,
     pub(super) promote_words: u64,
-    /// Records each step processed: promotion, eviction, placement.
-    pub(super) records: [u64; 3],
+    pub(super) clear_words: u64,
+    pub(super) clear_rows: u64,
+    /// Records each step processed: promotion, eviction, placement, clear.
+    pub(super) records: [u64; 4],
 }
 
 /// The clock the budget reads. Production reads the wall clock. A test
@@ -391,6 +413,7 @@ impl DrainBudget {
                     || w.place_patches >= c.place_patches
                     || w.place_rows >= c.place_rows
             }
+            LimitedStep::Clear => w.clear_words >= c.clear_words || w.clear_rows >= c.clear_rows,
         }
     }
 }

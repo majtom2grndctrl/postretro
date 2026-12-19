@@ -217,6 +217,7 @@ fn ids(ids: impl IntoIterator<Item = u32>) -> String {
 
 fn decoded_chunk(controller: &ShResidencyController, cluster_id: u32) -> PreparedShCluster {
     PreparedShCluster {
+        verdict: Default::default(),
         generation: controller.generation(),
         content_tag: controller.content_tag(),
         chunk: DecodedClusterShPayload {

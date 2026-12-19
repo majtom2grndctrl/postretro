@@ -22,6 +22,7 @@ fn view(c: &mut ShResidencyController, visible: &[u32], now: f64) {
 fn ready_all(c: &mut ShResidencyController) {
     for request in c.take_requests().unwrap() {
         let ready = PreparedShCluster {
+            verdict: Default::default(),
             generation: c.generation(),
             content_tag: c.content_tag(),
             chunk: DecodedClusterShPayload {

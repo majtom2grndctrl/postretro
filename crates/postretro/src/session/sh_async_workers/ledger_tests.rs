@@ -169,7 +169,7 @@ fn a_queued_chunk_is_charged_at_its_decoded_size_until_the_frame_takes_it() {
         source.open();
         let completion = completion(&workers);
         match (&completion.result, fail) {
-            (ShWorkerResult::Prepared(chunk), false) => {
+            (ShWorkerResult::Prepared(chunk, _), false) => {
                 assert_eq!(chunk.bytes.len() as u64, DECODED);
                 assert_eq!(completion.ready_bytes, DECODED);
                 assert_eq!(phases(&workers).ready.high_water_bytes, DECODED);
@@ -254,7 +254,7 @@ fn a_departed_queued_chunk_completes_cancelled_without_its_decode() {
             .expect("cluster 1 completes");
         match (&second.result, returns) {
             (ShWorkerResult::Cancelled, false) => assert_eq!(second.ready_bytes, 0),
-            (ShWorkerResult::Prepared(_), true) => assert_eq!(second.ready_bytes, DECODED),
+            (ShWorkerResult::Prepared(..), true) => assert_eq!(second.ready_bytes, DECODED),
             (other, _) => panic!("returns={returns}: unexpected {other:?}"),
         }
         let drained = phases(&workers);
@@ -356,7 +356,7 @@ fn a_poisoned_phase_ledger_is_recovered_and_stays_exact() {
     source.open();
     workers.submit(request()).unwrap();
     let delivered = completion(&workers);
-    assert!(matches!(delivered.result, ShWorkerResult::Prepared(_)));
+    assert!(matches!(delivered.result, ShWorkerResult::Prepared(..)));
     let drained = *workers.shared.phases();
     assert_eq!(drained.encoded.current_bytes, 0);
     assert_eq!(drained.decoding.current_bytes, 0);
@@ -381,7 +381,7 @@ fn sh_cpu_phase_host_row_tracks_reserved_capacity() {
 
     source.open();
     let delivered = completion(&workers);
-    assert!(matches!(delivered.result, ShWorkerResult::Prepared(_)));
+    assert!(matches!(delivered.result, ShWorkerResult::Prepared(..)));
     assert_eq!(row.reserved(), 0, "the frame took the chunk");
     let watch = row.watch();
     drop(row);

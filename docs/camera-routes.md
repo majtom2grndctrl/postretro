@@ -184,12 +184,11 @@ It then holds one row per held or flown frame. Each row has:
 
     | Phase | Time spent |
     |---|---|
-    | `targets` | checking the drain's request and updating which clusters are wanted; on a fresh start, clearing every cluster, its uploads included |
+    | `targets` | checking the drain's request and updating which clusters are wanted; when streaming restarts on a level already in play, asking for the next part of the clear that empties the probe lighting, a little each frame |
     | `promotion` | making installed clusters visible once their lighting is ready |
     | `eviction_bookkeeping` | freeing a removed cluster's storage |
     | `eviction_packing` | writing that cleared storage into the upload; when the same drain also makes clusters visible, their entries are written here too |
     | `install_placement` | finding room for a cluster and recording where it went, removing clusters to make room included; and undoing a cluster's half-finished placement when it is no longer wanted, a little each drain |
-    | `payload_pack` | preparing a cluster's moving-light table entries; the background thread reads and writes the rest of its data |
     | `stream_send` | handing an upload, or a placed cluster's data, to the background thread that prepares it |
     | `staging_acquire` | 0: a background thread now takes the upload buffers |
     | `staging_copy` | 0: the background thread copies the upload |

@@ -133,10 +133,9 @@ pub(in crate::render::sh_streaming) enum ShStreamJob {
         /// The payload's bytes on the stream's host row, until it drops.
         held: PayloadHold,
     },
-    /// A batch the frame thread packed with its targets' handles: a session
-    /// clear's staged part (until Task 10 of `streaming-frame-bounds--sh-pool`
-    /// clears in requests). Staged, recorded and finished here; its byte
-    /// vector goes back to the frame.
+    /// A batch a test packed with its targets' handles: staged, recorded and
+    /// finished here; its byte vector goes back to the frame.
+    #[cfg(test)]
     Packed(StagedUploads),
     /// A build that fails (tests: a failed build is fatal).
     #[cfg(test)]
@@ -179,6 +178,7 @@ impl StreamJob for ShStreamJob {
                     return_scratch: false,
                 })
             }
+            #[cfg(test)]
             Self::Packed(uploads) => {
                 drop(scratch);
                 Ok(BuiltBatch {

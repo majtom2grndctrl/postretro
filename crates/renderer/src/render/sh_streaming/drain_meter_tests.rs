@@ -133,7 +133,6 @@ fn a_timed_drain_with_installs_and_evictions_fills_facts_and_phases() {
         ShDrainPhase::EvictionBookkeeping,
         ShDrainPhase::EvictionPacking,
         ShDrainPhase::InstallPlacement,
-        ShDrainPhase::PayloadPack,
         ShDrainPhase::StreamSend,
         ShDrainPhase::Submit,
         ShDrainPhase::StreamLand,

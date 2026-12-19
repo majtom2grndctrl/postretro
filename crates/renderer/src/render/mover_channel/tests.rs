@@ -812,7 +812,6 @@ mod arrival {
     use super::*;
     use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip};
     use crate::render::sh_residency::ShAllocationLedger;
-    use crate::render::uploads::UploadQueue;
     use postretro_level_format::mover_probe_channel::MoverStreamedRow;
 
     /// Cell 0: a record borrowing from id 41, ungated with no id 41, so the
@@ -890,8 +889,6 @@ mod arrival {
             &mut ledger,
         )
         .expect("the streamed structure lays out");
-        channel.size_streamed_pools(&ctx.device, 1.0);
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let cluster = ClusterTermRows {
             channel_rows: rows
                 .iter()
@@ -905,7 +902,7 @@ mod arrival {
         };
         let first: Vec<u32> = rows.iter().map(|(cell, _)| *cell).collect();
         let arrival = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &cluster, &first)
+            .stage_checked(&cluster, &first)
             .map(|_| ())
             .map_err(|error| error.to_string());
         [whole, arrival]
@@ -994,24 +991,22 @@ mod arrival {
         }
     }
 
-    /// `section` laid out as a streamed level lays it out, its pools sized
-    /// for the whole map.
+    /// `section` laid out as a streamed level lays it out: its pools hold
+    /// the whole payload from load.
     fn streamed_channel<'a>(
         ctx: &GpuCtx,
         section: &'a MoverProbeChannelSection,
         static_terms: Option<TermFamily<'a>>,
     ) -> MoverChannelResources {
         let mut ledger = ShAllocationLedger::new();
-        let mut channel = MoverChannelResources::new(
+        MoverChannelResources::new(
             &ctx.device,
             &inputs(section, static_terms),
             true,
             |_, _| None,
             &mut ledger,
         )
-        .expect("the streamed structure lays out");
-        channel.size_streamed_pools(&ctx.device, 1.0);
-        channel
+        .expect("the streamed structure lays out")
     }
 
     /// Each arriving copy of a cell's bounce bytes is checked finite, as the
@@ -1025,22 +1020,17 @@ mod arrival {
             return;
         };
         let section = streamed_bounce(false);
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let (finite, bad) = (bounce_bytes(None), bounce_bytes(Some(0x7e00)));
 
         let mut channel = streamed_channel(&ctx, &section, None);
-        let error = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bad), &[0])
-            .unwrap_err();
+        let error = channel.stage_checked(&bounce_row(&bad), &[0]).unwrap_err();
         assert!(error.to_string().contains("non-finite"), "{error}");
 
         let writes = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&finite), &[0])
+            .stage_checked(&bounce_row(&finite), &[0])
             .expect("the first copy places the cell");
         channel.commit_cluster(&writes);
-        let error = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bad), &[])
-            .unwrap_err();
+        let error = channel.stage_checked(&bounce_row(&bad), &[]).unwrap_err();
         assert!(
             error.to_string().contains("non-finite"),
             "a resident cell's later copy is checked too: {error}"
@@ -1057,26 +1047,25 @@ mod arrival {
             return;
         };
         let section = streamed_bounce(false);
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let bytes = bounce_bytes(None);
         let payload = bytes.len() as u64;
         let mut channel = streamed_channel(&ctx, &section, None);
 
         let fresh = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_checked(&bounce_row(&bytes), &[0])
             .expect("the cell places");
         assert_eq!(channel.pool_bytes().1, payload);
         channel.undo_cluster(&fresh);
         assert_eq!(channel.pool_bytes().1, 0, "a fresh placement is undone");
 
         let first = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_checked(&bounce_row(&bytes), &[0])
             .expect("the cell places");
         channel.commit_cluster(&first);
         // Its last cluster left (release pending); another references it
         // again, then fails a later install step.
         let again = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_checked(&bounce_row(&bytes), &[0])
             .expect("the resident range is found");
         channel.undo_cluster(&again);
         assert_eq!(
@@ -1115,9 +1104,8 @@ mod arrival {
             }],
             ..ClusterTermRows::default()
         };
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let writes = channel
-            .stage_cluster_and_grow(&ctx.device, &uploads, &rows, &[])
+            .stage_checked(&rows, &[])
             .expect("the held direct payload writes with no bounce bytes");
         channel.commit_cluster(&writes);
         assert!(!channel.wants_terms(&[]), "the cell is written");

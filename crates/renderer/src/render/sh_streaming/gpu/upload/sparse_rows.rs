@@ -95,6 +95,7 @@ impl StreamingGpuPools {
             .sparse_row_pair_target(section_id, row)
     }
 
+    #[cfg(test)]
     pub(in crate::render::sh_streaming) fn clear_all_indirect_sparse_rows(
         &self,
         queue: &crate::render::uploads::UploadQueue,
@@ -102,6 +103,7 @@ impl StreamingGpuPools {
         self.indirect_compose.clear_all_row_pairs(queue);
     }
 
+    #[cfg(test)]
     pub(in crate::render::sh_streaming) fn clear_all_direct_sparse_rows(
         &self,
         queue: &crate::render::uploads::UploadQueue,

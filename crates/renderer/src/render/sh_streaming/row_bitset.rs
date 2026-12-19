@@ -36,6 +36,11 @@ impl RowBitSet {
         self.words.len()
     }
 
+    /// The row ids this set was sized for.
+    pub(super) fn row_capacity(&self) -> usize {
+        self.capacity
+    }
+
     pub(super) fn contains(&self, row: &u32) -> bool {
         let (word, bit) = split(*row);
         self.words.get(word).is_some_and(|bits| bits & bit != 0)
@@ -64,12 +69,6 @@ impl RowBitSet {
         *bits &= !bit;
         self.len -= usize::from(present);
         present
-    }
-
-    /// Keeps the storage for reuse.
-    pub(super) fn clear(&mut self) {
-        self.words.fill(0);
-        self.len = 0;
     }
 
     #[cfg(test)]

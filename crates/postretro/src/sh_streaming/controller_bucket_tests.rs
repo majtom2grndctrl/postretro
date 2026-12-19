@@ -23,6 +23,7 @@ fn view(c: &mut ShResidencyController, visible: &[u32], now: f64) {
 
 fn prepared(c: &ShResidencyController, id: u32) -> PreparedShCluster {
     PreparedShCluster {
+        verdict: Default::default(),
         generation: c.generation(),
         content_tag: c.content_tag(),
         chunk: DecodedClusterShPayload {
@@ -264,4 +265,52 @@ fn device_limit_and_whole_map_cap_misses_keep_their_buckets() {
     let mut frames = only(|b| &mut b.device_limited, 1);
     frames.at_whole_map_cap = 1;
     assert_eq!(c.latest_update_miss_frames(), frames);
+}
+
+/// AC 40 (P57) and AC 38 (P19), the controller's half: while the renderer
+/// clears the pool a replaced controller left, every ready cluster comes
+/// back `waiting`; it rides each hand-off uncharged, is never refused,
+/// suppressed or charged again, and each drawn frame of it counts in the
+/// wait's bucket. The clear holds the settle open, so Settling draws its
+/// first frame with it complete; the drain that lands its last batch places
+/// the waiters.
+#[test]
+fn a_replacement_clears_waiters_ride_uncharged_in_the_wait_bucket_and_hold_the_settle() {
+    let mut c = independent(2);
+    view(&mut c, &[0, 1], 0.0);
+    ready_all(&mut c);
+    let charged = c.counters();
+    for (drain_at, now) in [(0, 0.1), (1, 0.2), (2, 0.3)] {
+        drain(&mut c, |batch| ShDrainOutcome {
+            waiting: std::mem::take(&mut batch.ready),
+            clearing: true,
+            ..ShDrainOutcome::default()
+        });
+        assert_eq!(
+            c.unsettled_targets(),
+            Some(3),
+            "drain {drain_at}: two settle targets and the clear"
+        );
+        view(&mut c, &[0, 1], now);
+        assert_eq!(
+            c.latest_update_miss_frames(),
+            only(|b| &mut b.waiting_on_stream, 2),
+            "drain {drain_at}: each drawn frame waits"
+        );
+    }
+    assert_eq!(episodes(&c), only(|b| &mut b.waiting_on_stream, 2));
+    assert_eq!(c.counters().misses, charged.misses, "the same two episodes");
+    // The clear's last batch lands: the waiters ride the hand-off, are
+    // placed, and the clear no longer holds the settle.
+    let mut handed_last = Vec::new();
+    drain(&mut c, |batch| {
+        handed_last = handed(batch);
+        ShDrainOutcome {
+            placed: handed(batch),
+            ..ShDrainOutcome::default()
+        }
+    });
+    assert_eq!(handed_last, [0, 1], "both rode the hand-off");
+    assert_eq!(c.unsettled_targets(), Some(2), "the clear is done");
+    assert!(c.take_requests().unwrap().is_empty(), "none was read again");
 }

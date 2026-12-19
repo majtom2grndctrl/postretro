@@ -63,6 +63,7 @@ pub(in crate::render::sh_streaming) fn bridge_word_runs(
 /// One span per group of `runs` (any order, overlaps allowed) at most
 /// `max_gap` words apart, each copied from `words`: a word several runs name
 /// is copied once.
+#[cfg(test)]
 fn word_spans_from_runs(words: &[u32], runs: &mut [WordRun], max_gap: u32) -> Vec<WordUploadSpan> {
     runs.sort_unstable();
     let mut merged: Vec<WordRun> = Vec::with_capacity(runs.len());
@@ -83,6 +84,7 @@ fn word_spans_from_runs(words: &[u32], runs: &mut [WordRun], max_gap: u32) -> Ve
         .collect()
 }
 
+#[cfg(test)]
 pub(super) fn pack_word_upload_spans(
     words: &[u32],
     changed: impl IntoIterator<Item = u32>,
@@ -177,6 +179,7 @@ pub(in crate::render::sh_streaming) fn pack_word_request(
 /// update's `E[d²]`), B/A the probe's word in `words`. Looking G up as the
 /// batch is asked means a reference rewritten before then reaches every
 /// texel it writes, whatever order its writers ran in.
+#[cfg(test)]
 pub(super) fn pack_moment_upload_spans(
     words: &[u32],
     updates: &[(u32, u16, u16)],

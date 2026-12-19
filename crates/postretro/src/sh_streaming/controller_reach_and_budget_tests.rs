@@ -412,6 +412,7 @@ fn ready_with_bytes(controller: &mut ShResidencyController, cluster_id: u32, len
     assert_eq!(request.cluster_id, cluster_id);
     let admission = controller
         .admit_prepared(PreparedShCluster {
+            verdict: Default::default(),
             generation: controller.generation(),
             content_tag: controller.content_tag(),
             chunk: DecodedClusterShPayload {

@@ -55,8 +55,9 @@ impl Run {
     }
 
     fn ready(&self) -> Vec<PreparedShCluster> {
-        (0..self.manifest.cluster_count())
+        let mut ready: Vec<_> = (0..self.manifest.cluster_count())
             .map(|cluster_id| PreparedShCluster {
+                verdict: Default::default(),
                 generation: 1,
                 content_tag: self.manifest.content_tag(),
                 chunk: self
@@ -64,7 +65,11 @@ impl Run {
                     .read_and_decode_cluster(cluster_id)
                     .expect("real positional SH chunk"),
             })
-            .collect()
+            .collect();
+        for prepared in &mut ready {
+            prepared.verdict = self.renderer.check_sh_chunk(&prepared.chunk);
+        }
+        ready
     }
 
     /// Drain `first`, then retry deferred clusters with a recorded frame

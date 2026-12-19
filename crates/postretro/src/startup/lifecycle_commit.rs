@@ -224,6 +224,7 @@ impl App {
         let streaming = prepare_level_streaming(
             world,
             renderer.level_set_sh_residency_snapshot(id),
+            renderer.level_set_sh_chunk_checker(id),
             streaming,
             Some(id),
         )

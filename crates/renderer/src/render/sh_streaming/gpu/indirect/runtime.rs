@@ -216,6 +216,7 @@ impl StreamingIndirectCompose {
         Ok(&self.affinity_offsets)
     }
 
+    #[cfg(test)]
     pub(in crate::render::sh_streaming::gpu) fn clear_all_row_pairs(
         &self,
         queue: &crate::render::uploads::UploadQueue,

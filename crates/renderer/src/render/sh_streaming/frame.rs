@@ -28,6 +28,13 @@ impl ShResidencyState {
         promoted_animated_states: &[PromotedBakedLightState],
         mover_changes: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
+        // A replacement clear composes nothing: its rows are being cleared
+        // under the old session's mirrors, which stay until the fresh ones
+        // swap in, and a probe samples the old session whole or invalid.
+        if self.clearing() {
+            self.compose_frame_plan = Some(ComposeFramePlan::default());
+            return Ok(());
+        }
         let started = Instant::now();
         // Scratch buffers leave `self` while borrowed alongside it and return
         // on every path, so an erroring frame keeps their warmed capacity.
@@ -346,8 +353,18 @@ impl ShResidencyState {
         ShResidencySnapshot {
             generation: self.generation,
             target_clusters: self.targets.len(),
-            installed_clusters: self.installed.len(),
-            sampleable_clusters: self.sampleable.len(),
+            // A replacement clear's old mirrors stay until its fresh ones
+            // swap in; nothing is installed meanwhile.
+            installed_clusters: if self.clearing() {
+                0
+            } else {
+                self.installed.len()
+            },
+            sampleable_clusters: if self.clearing() {
+                0
+            } else {
+                self.sampleable.len()
+            },
             // The allocator high-water is an address watermark, not the
             // physical texture capacity. Report the actual active atlas so
             // the residency ledger cannot understate allocated GPU bytes.

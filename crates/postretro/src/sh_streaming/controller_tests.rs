@@ -119,6 +119,7 @@ pub(super) fn controller(topology: PlannerTopology) -> ShResidencyController {
 
 pub(super) fn prepared(controller: &ShResidencyController, cluster_id: u32) -> PreparedShCluster {
     PreparedShCluster {
+        verdict: Default::default(),
         generation: controller.generation(),
         content_tag: controller.content_tag(),
         chunk: DecodedClusterShPayload {
@@ -860,7 +861,7 @@ fn sync_proof_reads_retained_manifest_and_releases_cpu_phases_after_install() {
         .update_targets_two_hop(&VisibleCells::Culled(vec![0]), Some(0), 0.0)
         .unwrap();
     assert_eq!(
-        controller.read_one_sync_at_target_time().unwrap(),
+        controller.read_one_sync_at_target_time(None).unwrap(),
         SyncReadResult::Prepared(0)
     );
     assert_eq!(controller.state(0), Some(ClusterResidencyState::Ready));
@@ -896,7 +897,7 @@ fn sync_proof_reads_retained_manifest_and_releases_cpu_phases_after_install() {
     controller.promote_composed_clusters();
     assert_eq!(controller.state(0), Some(ClusterResidencyState::Sampleable));
     assert_eq!(
-        controller.read_one_sync_at_target_time().unwrap(),
+        controller.read_one_sync_at_target_time(None).unwrap(),
         SyncReadResult::NoTargetReady
     );
 }

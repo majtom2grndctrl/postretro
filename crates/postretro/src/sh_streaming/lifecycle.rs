@@ -3,13 +3,16 @@
 //! See: context/lib/rendering_pipeline.md §4
 
 use super::*;
+use postretro_level_loader::{ShChunkChecker, check_sh_chunk};
 
 impl ShResidencyController {
-    /// Reads at most one target chunk synchronously. This is intentionally a
-    /// proof-only entry point (sync-proof mode); in async mode the workers
-    /// read.
+    /// Reads at most one target chunk synchronously, running `checker` (the
+    /// renderer's content checks) beside its decode, as a worker does. This
+    /// is intentionally a proof-only entry point (sync-proof mode); in async
+    /// mode the workers read.
     pub(crate) fn read_one_sync_at_target_time(
         &mut self,
+        checker: Option<&dyn ShChunkChecker>,
     ) -> Result<SyncReadResult, ShResidencyControllerError> {
         if self.manifest.is_none() {
             return Err(ShResidencyControllerError::MissingManifest);
@@ -30,10 +33,12 @@ impl ShResidencyController {
             Ok(chunk) => {
                 self.cpu.decoding.add(decoded_len, "decoding bytes")?;
                 self.cpu.decoding.remove(decoded_len, "decoding bytes")?;
+                let verdict = check_sh_chunk(checker, &chunk);
                 let admission = self.admit_prepared(PreparedShCluster {
                     generation: request.generation,
                     content_tag: request.content_tag,
                     chunk,
+                    verdict,
                 })?;
                 debug_assert_eq!(admission, ShDrainAdmission::Ready);
                 Ok(SyncReadResult::Prepared(request.cluster_id))

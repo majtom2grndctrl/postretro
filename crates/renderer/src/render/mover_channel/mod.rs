@@ -34,8 +34,8 @@ pub(in crate::render) mod tests;
 
 pub(in crate::render) use depth::DepthBases;
 pub(in crate::render) use gpu::{
-    ChannelCellWrites, ClusterChannelWrites, ClusterSparseRow, ClusterTermRows,
-    MoverChannelResources, stage_cell_writes,
+    ChannelCellBuilder, ChannelCellChecks, ChannelCellWrites, ClusterChannelWrites,
+    ClusterSparseRow, ClusterTermRows, MoverChannelResources, stage_cell_writes,
 };
 #[cfg(test)]
 pub(in crate::render) use layout::NO_MOVER_ROWS;

@@ -56,6 +56,7 @@ fn drain_accepts_evictions_in_any_order_but_rejects_duplicate_ids() {
 fn drain_accepts_more_ready_clusters_than_the_retired_two_install_cap() {
     let ready = (0..5)
         .map(|cluster_id| PreparedShCluster {
+            verdict: Default::default(),
             generation: 1,
             content_tag: [7; 32],
             chunk: postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload {

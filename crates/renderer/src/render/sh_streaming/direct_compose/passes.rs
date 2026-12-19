@@ -252,6 +252,7 @@ impl StreamingPromotionPass {
         self.sparse.row_pair_target(row)
     }
 
+    #[cfg(test)]
     pub(super) fn clear_all_row_pairs(
         &self,
         queue: &crate::render::uploads::UploadQueue,

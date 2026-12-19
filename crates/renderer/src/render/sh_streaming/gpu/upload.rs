@@ -13,7 +13,7 @@ mod sparse_rows;
 pub(in crate::render::sh_streaming) use isolated_atlas::write_isolated_tiles;
 pub(in crate::render::sh_streaming) use span_packing::{
     MomentUploadSpan, WORD_SPAN_MAX_GAP, WordRun, WordUploadSpan, bridge_word_runs,
-    capture_moment_texels, pack_word_request,
+    capture_moment_texels, pack_word_request, stack_moment_texels,
 };
 
 /// Largest upload scratch vector kept between batches. Budgeted drains stage
@@ -24,6 +24,7 @@ impl StreamingGpuPools {
     /// Start a batch the frame thread packs (an install, a session clear's
     /// staged part) on the pools' reused byte vector. Its records are cut at
     /// `record_cap`, the landing bound, so its slices stay within it.
+    #[cfg(test)]
     pub(in crate::render::sh_streaming) fn begin_uploads(
         &mut self,
         reserve: usize,

@@ -45,7 +45,7 @@ DRAIN = dict(
 
 # The SH drain's phases, in the engine's order (`ShDrainPhase::ALL`).
 SH_PHASES = ("targets", "promotion", "eviction_bookkeeping", "eviction_packing",
-             "install_placement", "payload_pack", "stream_send", "staging_acquire",
+             "install_placement", "stream_send", "staging_acquire",
              "staging_copy", "copy_recording", "encoder_finish", "submit", "stream_land",
              "release", "pool_growth", "mover_depth_tiles", "other")
 
@@ -401,7 +401,7 @@ class ShDrainTests(unittest.TestCase):
             sh_installed_bytes=self.INSTALL_BYTES, sh_staged_bytes=16_000_000,
             sh_copy_commands=1_900,
             sh_phases_ns=sh_phases(targets=10_000, install_placement=800_000,
-                                   payload_pack=3_000_000, staging_acquire=50_000,
+                                   stream_send=3_000_000, staging_acquire=50_000,
                                    staging_copy=2_000_000, copy_recording=400_000,
                                    encoder_finish=1_000_000, submit=500_000,
                                    release=1_000_000, other=40_000))
@@ -432,14 +432,14 @@ class ShDrainTests(unittest.TestCase):
         self.assertEqual((sh["installed_clusters"], sh["installed_bytes"]),
                          (1, self.INSTALL_BYTES))
         self.assertEqual((sh["staged_bytes"], sh["copy_commands"]), (16_000_000, 1_900))
-        self.assertEqual(sh["phases_ns"]["payload_pack"], 3_000_000)
+        self.assertEqual(sh["phases_ns"]["stream_send"], 3_000_000)
         # render_sh_drain less every phase: the time outside the meter.
         self.assertEqual(sh["unattributed_ns"], 9_000_000 - 8_800_000)
         text = SR.facts_text(worst["drain"])
         self.assertIn("sh placed 1/14.7 MiB, installed 1/14.7 MiB, staged 15.3 MiB x1900", text)
         rendered = SR.render_stages_text(self.summary)
         self.assertIn("render_sh_drain worst frames by SH drain phase", rendered)
-        self.assertIn("payload_pack", rendered)
+        self.assertIn("stream_send", rendered)
 
     def test_an_eviction_frames_facts_read_its_words_and_rows(self):
         facts = S.drain_facts(self.rows()[5])
@@ -480,9 +480,9 @@ class ShDrainTests(unittest.TestCase):
         self.assertEqual(by["pool_growth"]["ran"], 0)
         self.assertIsNone(by["pool_growth"]["median_ns"])
         mib = self.INSTALL_BYTES / (1 << 20)
-        self.assertAlmostEqual(by["payload_pack"]["ns_per_placed_mib"], 3_000_000 / mib)
+        self.assertAlmostEqual(by["stream_send"]["ns_per_placed_mib"], 3_000_000 / mib)
         dominant = phases["dominant"]
-        self.assertEqual(dominant["install_drains"]["phase"], "payload_pack")
+        self.assertEqual(dominant["install_drains"]["phase"], "stream_send")
         self.assertAlmostEqual(dominant["install_drains"]["share"], 3_000_000 / 8_800_000)
         self.assertEqual(dominant["eviction_drains"]["drains"], 1)
         self.assertEqual(dominant["eviction_drains"]["phase"], "eviction_bookkeeping")
@@ -490,7 +490,7 @@ class ShDrainTests(unittest.TestCase):
         self.assertEqual(phases["unattributed"]["max_ns"], 2_370_000)
         rendered = SR.render_stages_text(self.summary)
         self.assertIn("SH drain phases over unmarked route drains", rendered)
-        self.assertIn("install drains: 1, dominated by payload_pack (34% of their phase time)",
+        self.assertIn("install drains: 1, dominated by stream_send (34% of their phase time)",
                       rendered)
         self.assertIn("eviction drains (evicted, placed nothing): 1, dominated by "
                       "eviction_bookkeeping", rendered)
@@ -503,7 +503,7 @@ class ShDrainTests(unittest.TestCase):
         phases = S.summarize_stages(record(rows))["sh_phases"]
         self.assertEqual(phases["install_drains"], 1)
         self.assertAlmostEqual(phases["placed_mib"], self.INSTALL_BYTES / (1 << 20))
-        self.assertEqual(phases["dominant"]["install_drains"]["phase"], "payload_pack")
+        self.assertEqual(phases["dominant"]["install_drains"]["phase"], "stream_send")
 
     def test_time_per_placed_mib_covers_every_drain_a_placement_ran_in(self):
         # Frame 3's cluster was placed over frames 2 and 3: frame 2 ran
@@ -526,7 +526,7 @@ class ShDrainTests(unittest.TestCase):
             del r["drain"]["sh_placed_bytes"]
         phases = S.summarize_stages(record(rows))["sh_phases"]
         self.assertEqual(phases["install_drains"], 1)
-        self.assertEqual(phases["dominant"]["install_drains"]["phase"], "payload_pack")
+        self.assertEqual(phases["dominant"]["install_drains"]["phase"], "stream_send")
 
     def test_cpu_timing_off_leaves_gpu_sums_and_reads_the_rest_unavailable(self):
         rows = self.rows()

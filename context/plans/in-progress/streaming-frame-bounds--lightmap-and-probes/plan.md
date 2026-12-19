@@ -1,17 +1,17 @@
 # streaming-frame-bounds--lightmap-and-probes — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 5e66af400
 
 Worktree: `.claude/worktrees/streaming-frame-bounds--lightmap-and-probes`, branch of the same name, cut from 5e66af400. The symbols that Decisions and Path cite were read there. Since the brief's read (c54f2e35d) one file among them changed: `sh_streaming/payload.rs`, an SH row-count refusal, not relevant here. No Decision premise is false.
 
-## For the owner at the skim
+## Owner rulings
 
-1. **Order of the budgeted steps.** The *time budget* Decision lists the steps "in order": placing admitted pairs, room holding, clearing. Today's code and §4 *Hold* run room holding before the first try (`plan_drain_inner`: `seat_waiters` → `demand_pass` → `place_never_refused` → `place_band`), and `lightmap-pool` landed that order as an acceptance row. The brief does not name the change. The order matters when the clock is spent: room-first spends a teleport's budget on hundreds of changed targets and then places one pair. Placing everything first lets band pairs take room that changed mandatory targets would have reserved.
-   - **Recommended:** waiters, then cut pairs and other mandatory and visible pairs, then room holding, then band pairs, then clearing. It keeps the Decision's priority and §4's rule that band pairs take room clear of reservations. Band placement then keeps its own one unit on a spent clock.
-   - Alternatives: the Decision's literal order, band included; or today's room-first order.
-   - Task 10 waits on this answer. Nothing before it does.
+- **Approved, landing in two parts (owner, 2026-12-19).** Part 1 is Tasks 1–8a: reporting and the stream move. Part 2 is Tasks 9–14: target slices and the time budgets. Each part gets its own review panel, gate and PR, so each review has a smaller scope. Today's counted limits stay in force between the two. The brief stays in `in-progress/` until part 2 lands.
+- **E25 waits for both parts (owner, 2026-12-19).** This replaces the brief's *Sequence* line that E25 does not wait on it. E25 therefore lands second and keys the stream's queues by load; AC 14 does not apply here.
+- **An earlier playtest (owner, 2026-12-19).** The owner plays the burst route and the stress map before part 1 lands, as well as at the end.
+- **Order of the budgeted steps (owner approved the approach, 2026-12-19).** The Decision puts placing pairs before room holding; today's code and §4 *Hold* hold room before the first try. Task 10 builds: waiters, cut pairs, other mandatory and visible pairs, room holding, band pairs, clearing. It runs today's order beside it on the completed-reads walk with a tight clock and brings both counts, late block-frames and holds, to the owner. Reason to check: in `lightmap-pool`'s seeded runs late blocks came from holds and growth, which early room holding prevents.
 
 ## Corrections
 
@@ -40,8 +40,7 @@ Worktree: `.claude/worktrees/streaming-frame-bounds--lightmap-and-probes`, branc
 
 ## Risks
 
-- **GPU cost of clearing more than 256 entries a drain.** The Decision lets the clock bound clearing. Each scattered entry write is a GPU copy, about 0.74 µs on the 1660 (`sh-pool`), so about 2,000 of them would fill lightmap's 1.5 ms GPU share. Task 10 writes entries in block order and bridges small gaps with the entries' current values, so clearing is a few long copies. AC 43 reports the GPU time; if it passes the share, that goes to the owner.
-- **Two seams moving at once with E25.** E25 has an open draft PR (#751). If it lands first, the queues are keyed by load here and AC 14 applies.
+- **GPU cost of clearing more than 256 entries a drain.** The Decision lets the clock bound clearing, and each scattered entry write is a GPU copy, about 0.74 µs on the 1660 (`sh-pool`), so about 2,000 would fill lightmap's 1.5 ms GPU share. No play path found in the session code makes a mid-level lightmap reset, so Task 10 starts with the simplest version, entries merged where they are contiguous. AC 43 reports the GPU time; a figure past the share goes to the owner.
 
 ## AC-to-proof
 
@@ -62,7 +61,7 @@ Numbered in the brief's order.
 | 11 | Permit and charge to landing; stream bytes bounded at N and 4N and back to start (P22): handshake test reading ledger rows, lightmap and probe | achievable as stated |
 | 12 | Unload, level change and decline (P23): session lifecycle tests with a held stream | achievable as stated |
 | 13 | Reset drops a growth's unsubmitted copies; its drop waits on submitted work only (P24): stream test on the growth ledger | achievable as stated |
-| 14 | Queues keyed by load (P44): applies only if E25 lands first, then a two-load stream test | achievable as stated; not applicable unless E25 lands first |
+| 14 | Queues keyed by load (P44): applies only if E25 lands first, then a two-load stream test | not applicable: E25 lands after both parts (owner, 2026-12-19) |
 | 15 | Each batch submitted once; fixed landing count in tests (P32): stream test + repeat-run test | achievable as stated |
 | 16 | Budget edge, shared across steps, one unit each, waiters spend it (P9): model tests on a test clock | achievable as stated |
 | 17 | Ceilings hold on a frozen clock; GPU counts on a frozen and a spent one (P10): model tests | achievable as stated |
@@ -112,11 +111,12 @@ Task 1 is not the first slice. The riskiest premise, that one arrival-order stre
 | 6 | **Probes on the stream.** Split `reflection_probe_streaming.rs` if it grows past ~800 lines. `ProbeSlotMap` plans requests and writes entries at landing with serials; evictions ride the queue; a landing call every frame with the scene clock; controller states planned and landed; permits held to landing; settle and preload read landed. AC 1, 4, 11, 12, 30, 31, 33–39. | worker in its own worktree (probe files do not overlap 4 and 5), merged by the integrating executor | 3 | |
 | 7 | **One ceiling over every drain.** Each streaming drain reports its time, probe planning included; SH's leftover reads the sum; spend reset each frame. Three-resource order test. AC 4, 21. | integrating executor | 5, 6 | |
 | 8 | **Stream replay (checkpoint 2).** Task 2's set again on both targets. Judge starvation from each resource's stream-wait count. Report the probe share, lightmap's reduced share, the probes' GPU share, both time budgets and the budgeted steps' p99 on the slower target. Any stop in AC 42, or a budget its steps' p99 does not fit, waits for the owner. | integrating executor, Windows agent | 7 | |
-| 9 | **Target slices.** Deltas and reset targets in slices of one count, removes first, then by rank; the wire contract's order; pairs, waiters and cut pairs held for an unsent delta. AC 24, 25. | worker (controller), integrating executor (model) | 8 | |
-| 10 | **Lightmap time budget.** The shared budget type; the steps in the order the owner answers; cut pairs returned by identity with their own mark and bucket; ceilings from structural bounds; clearing in long copies; the wait ceiling. AC 16–20, 23, 26, 28. | integrating executor | 9, the owner's answer | |
+| 8a | **Land part 1.** Owner playtest of the burst route and the stress map; `/preflight`, `/review-panel`, `/fix-review-findings`; §4 updated for what part 1 built; PR on the owner's word. | integrating executor, owner | 8 | |
+| 9 | **Target slices.** Deltas and reset targets in slices of one count, removes first, then by rank; the wire contract's order; pairs, waiters and cut pairs held for an unsent delta. AC 24, 25. | worker (controller), integrating executor (model) | 8a | |
+| 10 | **Lightmap time budget.** The shared budget type; the steps in the order under Owner rulings, with today's order measured beside it on the walk; cut pairs returned by identity with their own mark and bucket; ceilings from structural bounds; contiguous clears merged; the wait ceiling. AC 16–20, 23, 26, 28. | integrating executor | 9 | |
 | 11 | **Probe time budget.** The plan stops between probes, commits what it reached, keeps the rest. AC 32. | worker | 10 | |
 | 12 | **Repeatable harnesses and gates.** Fixed-cost clock for the completed-reads walk; dry run and bake-gap gate shown unbudgeted; grep gates; report completion. AC 22, 40, 41. | integrating executor | 10, 11 | |
-| 13 | **Preflight and review loop.** `/preflight`, `/review-panel`, `/fix-review-findings` until clean; the full gate once with `dev-tools` and `capture`, GPU required. | integrating executor | 12 | |
+| 13 | **Preflight and review loop, part 2.** `/preflight`, `/review-panel`, `/fix-review-findings` until clean; the full gate once with `dev-tools` and `capture`, GPU required. | integrating executor | 12 | |
 | 14 | **Measurements and playtest (checkpoint 3).** Task 2's set on both targets, AC 43–45 after figures, the walk against Task 8's count, the owner's playtest. AC 42–46. | integrating executor, Windows agent, owner | 13 | |
 
 Retires at landing (§4): probe streaming "not yet held to these rules", the three *Not built yet* passages this brief builds, the two-drain wording of Shares and Drain limits, and *Hold*'s whole delta after a hold. `roadmap.md`'s link still names `ready/`; it changes when the brief moves to `done/`.

@@ -275,6 +275,18 @@ impl ShGrowth {
         std::mem::take(&mut self.ask_deferred)
     }
 
+    /// A swap's waiters still charged, ascending (tests).
+    #[cfg(test)]
+    pub(super) fn charged_waiters(&self) -> Vec<u32> {
+        self.charged.iter().copied().collect()
+    }
+
+    /// Leave an ask deferred, as a drain cut short would (tests).
+    #[cfg(test)]
+    pub(super) fn set_ask_deferred(&mut self) {
+        self.ask_deferred = true;
+    }
+
     /// The open growth's waiters, ascending (tests).
     #[cfg(test)]
     pub(super) fn waiters(&self) -> Vec<u32> {

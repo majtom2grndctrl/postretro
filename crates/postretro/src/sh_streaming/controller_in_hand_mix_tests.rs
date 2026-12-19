@@ -7,10 +7,11 @@
 //! hand-off as the renderer's rules have it.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool, Write stream)
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::in_hand::MAX_SH_IN_HAND_BYTES;
 use super::stream_tests::{MIB, hand_off, ids, independent, ready_all, view};
+use super::waits::SH_WAIT_CEILING_DRAINS;
 use super::*;
 
 /// SplitMix64: a seeded, reproducible sequence.
@@ -104,6 +105,8 @@ struct Model {
     clear: u64,
     /// Drains in a row that deferred a growth ask for a waiter yet to try.
     deferring: u32,
+    /// Each charged waiter's drains since its swap without a try.
+    charged_age: BTreeMap<u32, u64>,
     seen: Seen,
 }
 
@@ -269,6 +272,26 @@ fn mix_drain(c: &mut ShResidencyController, model: &mut Model, rng: &mut Mix, se
     model
         .charged
         .retain(|&id| c.is_targeted(id) && r_mandatory(id));
+    // The two sides agree on who is charged.
+    for &id in c.ready.keys().chain(&handed) {
+        assert_eq!(
+            c.states[id as usize].growth_charged,
+            model.charged.contains(&id),
+            "cluster {id}: controller and renderer disagree on its charge"
+        );
+    }
+    // Each charged waiter tries within the wait ceiling. The shared budget
+    // may hold one below a higher class by design, but here every mandatory
+    // cluster is Visible, the highest class, so the bound has no exception.
+    model.charged_age.retain(|id, _| model.charged.contains(id));
+    for &id in &model.charged {
+        let age = model.charged_age.entry(id).or_insert(0);
+        *age += 1;
+        assert!(
+            *age <= SH_WAIT_CEILING_DRAINS,
+            "charged waiter {id} untried for {age} drains"
+        );
+    }
 
     // The open placement first, finished, kept or yielded; one left out, or
     // holding mandatory room and mandatory no more, is undone. A swap's
@@ -390,11 +413,17 @@ fn mix_drain(c: &mut ShResidencyController, model: &mut Model, rng: &mut Mix, se
             model.seen.tried_returns += u32::from(!named);
             outcome.waiting.push(item);
         } else {
+            // Blocked at its try (an undo): a charged waiter keeps its
+            // charge, as one held back before its try does.
+            if charged_now {
+                model.charged.insert(id);
+            }
             outcome.waiting_blocked.push(id);
             outcome.waiting.push(item);
             model.seen.blocked += 1;
         }
     }
+    model.charged_age.retain(|id, _| model.charged.contains(id));
     outcome.open_placement = open.filter(|&(_, named)| named).map(|(id, _)| id);
     model.open = open;
     if swapped {

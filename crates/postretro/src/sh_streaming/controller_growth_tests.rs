@@ -380,6 +380,55 @@ fn a_charged_waiter_whose_ask_is_deferred_spends_its_charge() {
     );
 }
 
+/// Three charged waiters handed together, all short of room: the renderer
+/// spends the first two charges on deferred asks and the third asks. No
+/// waiter is charged after; the sizing hold carries none, and then all
+/// three ride uncharged, the first two joining the growth.
+#[test]
+fn three_charged_askers_leave_no_charge() {
+    let mut c = independent(3);
+    view(&mut c, &[0, 1, 2], 0.0);
+    ready_sized(&mut c, &[2 << 20; 3]);
+    let (batch, _) = hand_off(&mut c);
+    assert_eq!(ids(&batch), [0, 1, 2]);
+    reply(&mut c, batch, &[0, 1, 2], &[], ShDrainOutcome::default());
+    let (batch, _) = hand_off(&mut c);
+    let swapped = ShDrainOutcome {
+        waiting_blocked: vec![0, 1, 2],
+        growth_waiters: vec![0, 1, 2],
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[0, 1, 2], &[], swapped);
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![0, 1, 2], 6 << 20));
+    let asked = ShDrainOutcome {
+        waiting_blocked: vec![0, 1],
+        charge_spent: vec![0, 1],
+        pool_held: true,
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[0, 1, 2], &[], asked);
+    assert!(
+        (0..3).all(|id| !c.states[id].growth_charged),
+        "no charge left"
+    );
+    let (batch, _) = hand_off(&mut c);
+    assert!(batch.ready.is_empty(), "the sizing hold");
+    reply(&mut c, batch, &[], &[], ShDrainOutcome::default());
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!(
+        (ids(&batch), charged),
+        (vec![0, 1, 2], 0),
+        "riders, uncharged"
+    );
+    let joined = ShDrainOutcome {
+        waiting_blocked: vec![2],
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[0, 1, 2], &[], joined);
+    assert!((0..3).all(|id| !c.states[id].growth_charged));
+}
+
 /// A growth's refusals name only ready clusters the drain did not carry,
 /// each once; a blocked id is a waiting cluster other than the open
 /// placement, named once.

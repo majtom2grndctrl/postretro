@@ -5,6 +5,8 @@
 //! order them; no test sleeps.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
+use std::collections::BTreeSet;
+
 use super::limit_tests::finish_retirement;
 use super::pool_admission_tests::{admit, fixture};
 use super::*;
@@ -1092,6 +1094,108 @@ fn a_charged_waiters_deferred_ask_spends_its_charge() {
     assert!(outcome.pool_held, "the asker asked");
     assert_eq!(f.state.growth.counters.asked, asked + 1);
     eprintln!("[ShGrowth] a charged waiter's deferred ask spends its charge; GPU");
+}
+
+/// Three charged waiters of one class, all short of room, handed together:
+/// the first two ask while a later one has yet to try, so each is deferred
+/// with its charge spent; the third, the last to try, asks. Once the size
+/// returns, the first two join that growth, and no waiter is charged.
+#[test]
+fn three_short_charged_waiters_ask_once_and_join_the_growth() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth three charged askers")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    // The first growth sized to six of 32 clusters.
+    let mut f = spread_fixture_of(&device, &raw, &queue, 32);
+    let (waiters, asked) =
+        swap_with_a_deferred_asker(&mut f, &device, &queue, &(0..6).collect::<Vec<_>>());
+    assert_eq!(waiters.len(), 3);
+    let mandatory: Vec<u32> = (0..32).collect();
+    f.state.growth.short.clear();
+    // Other clusters fill the pool while the waiters have yet to try: those
+    // that run short wait, their asks deferred, so the next growth is real.
+    let mut rest: Vec<u32> = (5..32).collect();
+    for _ in 0..64 {
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &rest);
+        assert!(!outcome.pool_held, "no ask while the waiters are charged");
+        rest.retain(|id| !outcome.placed.contains(id));
+        if outcome.placed.is_empty() && outcome.open_placement.is_none() {
+            break;
+        }
+    }
+    assert!(!rest.is_empty(), "the pool is full");
+    assert_eq!(f.state.growth.counters.asked, asked);
+    f.state.growth.short = waiters.iter().copied().collect();
+
+    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+    assert!(outcome.placed.is_empty());
+    assert_eq!(outcome.charge_spent, waiters[..2], "the first two spent");
+    assert_eq!(outcome.waiting_blocked, waiters[..2]);
+    assert!(outcome.pool_held, "the third asked");
+    assert_eq!(f.state.growth.counters.asked, asked + 1);
+    assert!(f.state.growth.charged_waiters().is_empty());
+
+    // The size returns; then the first two join the growth, each at its
+    // try (one an earlier joiner's undo holds back joins a drain later).
+    for _ in 0..8 {
+        if !admit(&mut f, &device, &queue, &mandatory, &[], &[]).pool_held {
+            break;
+        }
+    }
+    assert!(!f.state.growth.holds_pool(), "the size returned");
+    for _ in 0..4 {
+        if f.state.growth.waiters() == waiters {
+            break;
+        }
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+        assert!(outcome.placed.is_empty());
+        assert!(outcome.charge_spent.is_empty());
+        assert!(
+            outcome.waiting_blocked.contains(&waiters[2]),
+            "the asker waits"
+        );
+        assert!(f.state.growth.charged_waiters().is_empty());
+    }
+    assert_eq!(f.state.growth.waiters(), waiters, "the first two joined");
+    assert_eq!(f.state.growth.counters.asked, asked + 1, "one growth");
+    eprintln!("[ShGrowth] three short charged waiters ask once and join; GPU");
+}
+
+/// A generation reset drops a swap's charged waiters and a deferred ask:
+/// once its clear lands, the first cluster short of room asks at once.
+#[test]
+fn a_reset_drops_charged_waiters_and_a_deferred_ask() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth reset while charged")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture_of(&device, &raw, &queue, 6);
+    let mandatory: Vec<u32> = (0..6).collect();
+    let (waiters, _) = swap_with_a_deferred_asker(&mut f, &device, &queue, &mandatory);
+    assert_eq!(f.state.growth.charged_waiters(), waiters);
+    f.state.growth.set_ask_deferred();
+
+    reset_generation(&mut f, &device, &queue, 6);
+    assert!(f.state.growth.charged_waiters().is_empty());
+    assert!(!f.state.growth.take_ask_deferred());
+    for _ in 0..64 {
+        if !admit(&mut f, &device, &queue, &mandatory, &[], &[]).clearing {
+            break;
+        }
+    }
+    assert!(!f.state.clearing(), "the clear landed");
+
+    let asked = f.state.growth.counters.asked;
+    f.state.growth.short = BTreeSet::from([5]);
+    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &[5]);
+    assert!(outcome.waiting_blocked.is_empty(), "nothing deferred");
+    assert!(outcome.charge_spent.is_empty());
+    assert!(outcome.pool_held, "5 asked");
+    assert_eq!(f.state.growth.counters.asked, asked + 1);
+    eprintln!("[ShGrowth] a reset drops charged waiters and a deferred ask; GPU");
 }
 
 /// A swap's waiter that leaves the targets before it tries is charged no

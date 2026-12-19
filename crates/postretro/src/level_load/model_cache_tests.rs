@@ -393,11 +393,17 @@ fn model_cache_key_tracks_material_siblings() {
     };
     let base = key();
 
-    let png = std::fs::read_dir(&rifle)
+    // A base color has no sibling suffix (`_p`, `_s`, `_t`, ...); directory order
+    // is the host's, so sort before choosing, or a sibling file could be picked
+    // and the added `<stem>_n.png` would belong to no bundle.
+    let mut pngs: Vec<_> = std::fs::read_dir(&rifle)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().is_some_and(|ext| ext == "png"))
-        .expect("the rifle ships a base-color PNG");
+        .filter(|path| path.extension().is_some_and(|ext| ext == "png"))
+        .filter(|path| !path.file_stem().unwrap().to_str().unwrap().contains('_'))
+        .collect();
+    pngs.sort();
+    let png = pngs.first().expect("the rifle ships a base-color PNG");
     let stem = png.file_stem().unwrap().to_str().unwrap();
     let sibling = rifle.join(format!("{stem}_n.png"));
     std::fs::write(&sibling, std::fs::read(&png).unwrap()).unwrap();

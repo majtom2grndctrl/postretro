@@ -90,7 +90,7 @@ impl StreamingAnimatedPass {
             encoder,
             "Streamed Animated Direct SH",
             &self.pipeline,
-            &self.bind_group,
+            (&self.bind_group, self.spread_bind_group.as_ref()),
             Some(uniform_bind_group),
             self.grid,
             &self.grid_buffer,

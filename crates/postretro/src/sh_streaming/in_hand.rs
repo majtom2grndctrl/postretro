@@ -40,7 +40,8 @@ impl ShResidencyController {
     /// stream` miss bucket's cause.
     pub(super) fn waits_on_stream(state: &ClusterState) -> bool {
         state.state == ClusterResidencyState::Placed
-            || (state.state == ClusterResidencyState::Ready && (state.cap_held || state.waiting))
+            || (state.state == ClusterResidencyState::Ready
+                && (state.cap_held || state.waiting || state.sizing_held))
     }
 
     /// After a drain's outcome: each cluster in the stream wait keeps the
@@ -109,7 +110,7 @@ impl ShResidencyController {
                 (
                     DrainRank::sh(
                         state.class.unwrap_or(TargetClass::Hysteresis).drain_class(),
-                        state.effective_priority,
+                        Self::offer_priority(state),
                         cluster_id,
                     ),
                     ready.byte_charge,
@@ -156,6 +157,7 @@ impl ShResidencyController {
             state.cap_held = false;
             state.waiting = false;
             state.waiting_mandatory = false;
+            state.growth_charged = false;
             state.placing = false;
             self.set_state(cluster_id, ClusterResidencyState::Placed);
         }

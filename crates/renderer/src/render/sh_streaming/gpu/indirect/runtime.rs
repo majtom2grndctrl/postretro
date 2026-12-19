@@ -65,6 +65,94 @@ impl StreamingIndirectCompose {
         self.bind_group = replacement;
     }
 
+    /// While a dense growth spreads, bind this pass to the arrived
+    /// generation's atlases as well: compose then writes both.
+    pub(in crate::render::sh_streaming::gpu) fn set_spread_dense(
+        &mut self,
+        device: &GpuDevice,
+        base_view: &wgpu::TextureView,
+        total_storage_view: &wgpu::TextureView,
+        compose_indirection: &wgpu::Buffer,
+        sh: &ShVolumeResources,
+    ) {
+        self.spread_bind_group = Some(Self::build_bind_group(
+            device,
+            &self.bind_group_layout,
+            base_view,
+            total_storage_view,
+            &self.sampler,
+            &self.grid_buffer,
+            &self.origin_buffer,
+            &self.delta_subblocks,
+            &self.affinity_offsets,
+            &sh.animation.descriptors,
+            &sh.animation.anim_samples,
+            &self.affinity_lights,
+            sh.mover_channel.bounce_buffer(),
+            compose_indirection,
+            &self.compaction_metadata,
+        ));
+    }
+
+    /// The spread is over: compose writes the live generation alone.
+    pub(in crate::render::sh_streaming::gpu) fn clear_spread(&mut self) {
+        self.spread_bind_group = None;
+    }
+
+    /// Move a growth's sparse backings in, handing back the displaced ones
+    /// to retire. The caller rebinds (`rebind_dense`) before the next
+    /// dispatch.
+    pub(in crate::render::sh_streaming::gpu) fn replace_sparse(
+        &mut self,
+        replacement: super::IndirectSparseBuffers,
+    ) -> RetiredIndirectSparseResources {
+        let capacity_bytes = checked_indirect_sparse_backing_bytes([
+            self.affinity_offsets.size(),
+            self.affinity_lights.size(),
+            self.delta_subblocks.size(),
+            self.compaction_metadata.size(),
+        ])
+        .expect("validated indirect sparse retirement buffers must fit u64");
+        self.entry_capacity = replacement.entry_capacity;
+        self.tile_f16_capacity = replacement.tile_f16_capacity;
+        RetiredIndirectSparseResources {
+            affinity_offsets: std::mem::replace(
+                &mut self.affinity_offsets,
+                replacement.affinity_offsets,
+            ),
+            affinity_lights: std::mem::replace(
+                &mut self.affinity_lights,
+                replacement.affinity_lights,
+            ),
+            delta_subblocks: std::mem::replace(
+                &mut self.delta_subblocks,
+                replacement.delta_subblocks,
+            ),
+            compaction_metadata: std::mem::replace(
+                &mut self.compaction_metadata,
+                replacement.compaction_metadata,
+            ),
+            capacity_bytes,
+        }
+    }
+
+    /// The live backings a growth slice copies from, and an install's or
+    /// eviction's second write goes to the arrived generation through.
+    pub(in crate::render::sh_streaming::gpu) fn sparse_family_buffers(
+        &self,
+    ) -> super::super::growth::SparseFamilyBuffers {
+        super::super::growth::SparseFamilyBuffers {
+            row_pairs: self.affinity_offsets.clone(),
+            lights: self.affinity_lights.clone(),
+            tiles: self.delta_subblocks.clone(),
+            compaction_metadata: self.compaction_metadata.clone(),
+            compaction_entry_offset_words: checked_cell_count(self.grid.affinity_dims)
+                .ok()
+                .and_then(|cells| cells.checked_mul(3))
+                .expect("validated streamed affinity dimensions fit the compaction prefix"),
+        }
+    }
+
     /// Validate planned addresses against the capacity growth must provide.
     /// Existing buffers must still back their declared current capacity.
     /// The entries' tile offsets are not checked here: the header reader
@@ -192,9 +280,13 @@ impl StreamingIndirectCompose {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, uniform_bind_group, &[]);
-        for dispatch in &upload.dispatches {
-            pass.set_bind_group(1, &self.bind_group, &[dispatch.dynamic_offset]);
-            pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+        // A spread's generation after the live one: the same rows, the same
+        // records (growth keeps every slot's address), its own atlases.
+        for bind_group in std::iter::once(&self.bind_group).chain(&self.spread_bind_group) {
+            for dispatch in &upload.dispatches {
+                pass.set_bind_group(1, bind_group, &[dispatch.dynamic_offset]);
+                pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+            }
         }
         Ok(upload.dispatches.len())
     }
@@ -399,6 +491,19 @@ pub(in crate::render::sh_streaming) struct IndirectSparseTargets {
     compaction_metadata: GpuBuffer,
     row_pairs: GpuBuffer,
     cell_count: u32,
+}
+
+impl From<super::super::SparseFamilyBuffers> for IndirectSparseTargets {
+    /// A growth's arrived id-27 backings: an install's second write.
+    fn from(family: super::super::SparseFamilyBuffers) -> Self {
+        Self {
+            tiles: family.tiles,
+            lights: family.lights,
+            compaction_metadata: family.compaction_metadata,
+            row_pairs: family.row_pairs,
+            cell_count: family.compaction_entry_offset_words / 3,
+        }
+    }
 }
 
 /// Stage id-27 `rows`, each checked at its install's placement, with their

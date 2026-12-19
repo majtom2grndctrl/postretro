@@ -30,6 +30,10 @@ pub(super) struct StreamingIndirectCompose {
     animation_descriptor_indices: Vec<u32>,
     source_present: bool,
     grid_upload: crate::render::sh_compose_dispatch::DynamicComposeGridUpload,
+    /// While a dense growth spreads: this pass bound to the arrived
+    /// generation's atlases, dispatched over the same rows after the live
+    /// one, so compose writes both generations.
+    spread_bind_group: Option<wgpu::BindGroup>,
 }
 
 /// The four independently grown id-27 sparse backing buffers retained until
@@ -46,6 +50,24 @@ pub(in crate::render::sh_streaming::gpu) struct RetiredIndirectSparseResources {
     #[allow(dead_code)]
     compaction_metadata: GpuBuffer,
     capacity_bytes: u64,
+}
+
+#[cfg(test)]
+impl RetiredIndirectSparseResources {
+    /// The retired backings as handles (tests read them back). Growth keeps
+    /// the cell count, so the entry offsets start where the live ones do.
+    pub(in crate::render::sh_streaming) fn family(
+        &self,
+        compaction_entry_offset_words: u32,
+    ) -> super::SparseFamilyBuffers {
+        super::SparseFamilyBuffers {
+            row_pairs: self.affinity_offsets.clone(),
+            lights: self.affinity_lights.clone(),
+            tiles: self.delta_subblocks.clone(),
+            compaction_metadata: self.compaction_metadata.clone(),
+            compaction_entry_offset_words,
+        }
+    }
 }
 
 impl RetiredIndirectSparseResources {
@@ -66,25 +88,63 @@ impl RetiredIndirectSparseResources {
     }
 }
 
-impl StreamingIndirectCompose {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(
+/// The id-27 family's four sparse backings at one capacity: what a growth's
+/// generation creates on the upload thread, and what a swap moves in.
+pub(in crate::render::sh_streaming) struct IndirectSparseBuffers {
+    pub(in crate::render::sh_streaming) affinity_offsets: GpuBuffer,
+    pub(in crate::render::sh_streaming) affinity_lights: GpuBuffer,
+    pub(in crate::render::sh_streaming) delta_subblocks: GpuBuffer,
+    pub(in crate::render::sh_streaming) compaction_metadata: GpuBuffer,
+    pub(in crate::render::sh_streaming) entry_capacity: u32,
+    pub(in crate::render::sh_streaming) tile_f16_capacity: u32,
+}
+
+impl IndirectSparseBuffers {
+    /// Its backings as handles, for a growth slice or a second write.
+    pub(in crate::render::sh_streaming) fn family_buffers(&self) -> super::SparseFamilyBuffers {
+        let words = self.compaction_metadata.size() / 4;
+        super::SparseFamilyBuffers {
+            row_pairs: self.affinity_offsets.clone(),
+            lights: self.affinity_lights.clone(),
+            tiles: self.delta_subblocks.clone(),
+            compaction_metadata: self.compaction_metadata.clone(),
+            compaction_entry_offset_words: u32::try_from(words)
+                .unwrap_or(u32::MAX)
+                .saturating_sub(self.entry_capacity),
+        }
+    }
+
+    /// The backings `layout` sizes at `sparse_capacity`, the compaction
+    /// table's per-cell prefix written at creation. Every limit is checked
+    /// before the first buffer is created.
+    pub(in crate::render::sh_streaming) fn new(
         device: &GpuDevice,
         limits: &wgpu::Limits,
-        base: &ShStreamBaseMetadata,
-        sources: &ShStreamSourceMetadata,
-        shape: AtlasShape,
-        base_view: &wgpu::TextureView,
-        total_storage_view: &wgpu::TextureView,
-        compose_indirection: &wgpu::Buffer,
-        sh: &ShVolumeResources,
-        pipelines: &super::super::StreamingShPipelines,
         layout: &SparseComposeLayout,
         sparse_capacity: Option<(u32, u32)>,
     ) -> Result<Self, ShResidencyDrainError> {
-        let source = sources.indirect_delta.as_ref();
+        Ok(IndirectSparsePlan::new(limits, layout, sparse_capacity)?.create(device))
+    }
+}
+
+/// [`IndirectSparseBuffers`] sized and checked against the device, not yet
+/// created.
+pub(super) struct IndirectSparsePlan {
+    compaction_words: Vec<u32>,
+    pair_words: usize,
+    tile_words: usize,
+    entry_words: usize,
+    entry_capacity: u32,
+    tile_f16_capacity: u32,
+}
+
+impl IndirectSparsePlan {
+    pub(super) fn new(
+        limits: &wgpu::Limits,
+        layout: &SparseComposeLayout,
+        sparse_capacity: Option<(u32, u32)>,
+    ) -> Result<Self, ShResidencyDrainError> {
         let affinity_dims = layout.affinity_dims;
-        let descriptor_indices = layout.animation_descriptor_indices.clone();
         let entry_capacity = layout.entry_capacity(sparse_capacity);
         let tile_f16_capacity = layout.tile_f16_capacity(sparse_capacity);
         let cell_count = checked_cell_count(affinity_dims)?;
@@ -120,11 +180,6 @@ impl StreamingIndirectCompose {
         let entry_words = usize::try_from(entry_capacity)
             .map_err(|_| ShResidencyDrainError::SlotOverflow)?
             .max(1);
-        let descriptor_words = if descriptor_indices.is_empty() {
-            vec![u32::MAX]
-        } else {
-            descriptor_indices
-        };
         for (byte_len, reason) in [
             (
                 u64::try_from(tile_words)
@@ -154,16 +209,92 @@ impl StreamingIndirectCompose {
                     .ok_or(ShResidencyDrainError::SlotOverflow)?,
                 "streamed indirect compaction table exceeds adapter storage limits",
             ),
-            (
-                u64::try_from(descriptor_words.len())
-                    .ok()
-                    .and_then(|words| words.checked_mul(4))
-                    .ok_or(ShResidencyDrainError::SlotOverflow)?,
-                "streamed indirect descriptor index table exceeds adapter storage limits",
-            ),
         ] {
             validate_storage_buffer_size(limits, byte_len, reason)?;
         }
+        // Every size was checked: `create` multiplies only within them.
+        for words in [pair_words, tile_words, entry_words] {
+            words
+                .checked_mul(4)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        }
+        Ok(Self {
+            compaction_words,
+            pair_words,
+            tile_words,
+            entry_words,
+            entry_capacity,
+            tile_f16_capacity,
+        })
+    }
+
+    pub(super) fn create(self, device: &GpuDevice) -> IndirectSparseBuffers {
+        let delta_subblocks = buffer_with_zeroes(
+            device,
+            "Streamed SH Indirect Delta Pool",
+            self.tile_words * 4,
+        );
+        let affinity_offsets = buffer_with_zeroes(
+            device,
+            "Streamed SH Indirect CSR Row Pairs",
+            self.pair_words * 4,
+        );
+        let affinity_lights = buffer_with_zeroes(
+            device,
+            "Streamed SH Indirect Entry Pool",
+            self.entry_words * 4,
+        );
+        let compaction_metadata = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Streamed SH Indirect Compaction Metadata"),
+            contents: &u32_bytes(&self.compaction_words),
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+        });
+        IndirectSparseBuffers {
+            affinity_offsets,
+            affinity_lights,
+            delta_subblocks,
+            compaction_metadata,
+            entry_capacity: self.entry_capacity,
+            tile_f16_capacity: self.tile_f16_capacity,
+        }
+    }
+}
+
+impl StreamingIndirectCompose {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        device: &GpuDevice,
+        limits: &wgpu::Limits,
+        base: &ShStreamBaseMetadata,
+        sources: &ShStreamSourceMetadata,
+        shape: AtlasShape,
+        base_view: &wgpu::TextureView,
+        total_storage_view: &wgpu::TextureView,
+        compose_indirection: &wgpu::Buffer,
+        sh: &ShVolumeResources,
+        pipelines: &super::super::StreamingShPipelines,
+        layout: &SparseComposeLayout,
+        sparse_capacity: Option<(u32, u32)>,
+    ) -> Result<Self, ShResidencyDrainError> {
+        let source = sources.indirect_delta.as_ref();
+        let affinity_dims = layout.affinity_dims;
+        let descriptor_indices = layout.animation_descriptor_indices.clone();
+        let descriptor_words = if descriptor_indices.is_empty() {
+            vec![u32::MAX]
+        } else {
+            descriptor_indices
+        };
+        validate_storage_buffer_size(
+            limits,
+            u64::try_from(descriptor_words.len())
+                .ok()
+                .and_then(|words| words.checked_mul(4))
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+            "streamed indirect descriptor index table exceeds adapter storage limits",
+        )?;
+        let sparse = IndirectSparsePlan::new(limits, layout, sparse_capacity)?;
 
         let grid = ComposeGridParams {
             grid_dimensions: base.grid_dimensions,
@@ -219,34 +350,14 @@ impl StreamingIndirectCompose {
             contents: &origin,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let delta_subblocks = buffer_with_zeroes(
-            device,
-            "Streamed SH Indirect Delta Pool",
-            tile_words
-                .checked_mul(4)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-        );
-        let affinity_offsets = buffer_with_zeroes(
-            device,
-            "Streamed SH Indirect CSR Row Pairs",
-            pair_words
-                .checked_mul(4)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-        );
-        let affinity_lights = buffer_with_zeroes(
-            device,
-            "Streamed SH Indirect Entry Pool",
-            entry_words
-                .checked_mul(4)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-        );
-        let compaction_metadata = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Streamed SH Indirect Compaction Metadata"),
-            contents: &u32_bytes(&compaction_words),
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-        });
+        let IndirectSparseBuffers {
+            affinity_offsets,
+            affinity_lights,
+            delta_subblocks,
+            compaction_metadata,
+            entry_capacity,
+            tile_f16_capacity,
+        } = sparse.create(device);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Streamed SH Compose Base Sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -297,6 +408,7 @@ impl StreamingIndirectCompose {
             animation_descriptor_indices: descriptor_words,
             source_present: source.is_some(),
             grid_upload: Default::default(),
+            spread_bind_group: None,
         })
     }
 

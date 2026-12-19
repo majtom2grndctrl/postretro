@@ -36,6 +36,11 @@ someone holding the previous version's bundle takes.
   shows what a pool's growth, and the compactions after it, cost. A player
   build warns and ignores it. See "Starting the lightmap pools small for a
   growth test" in `docs/camera-routes.md`.
+- `--sh-first-generation <slots>` starts each streamed level's probe lighting
+  pool at that many probe slots, so a camera-route run shows what its growth
+  costs. The pool now grows across several frames, without a hitch. A player
+  build warns and ignores it. See "Starting the probe lighting pool small for
+  a growth test" in `docs/camera-routes.md`.
 - Camera-route report rows say what each frame's lightmap installs did. For
   the lightmap pool and the mask pool: `_repack`, `_repack_copies`,
   `_compaction_failed`, `_growth_layers_copied` and `_growth_layers_zeroed`.

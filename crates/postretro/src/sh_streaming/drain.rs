@@ -147,8 +147,11 @@ impl ShResidencyController {
         }
         // `drop_departed_ready` above left only targeted payloads, and no
         // cluster waits on another, so every one of them is installable, as
-        // far as the stream's in-hand cap leaves room.
-        self.offer_ready(drain);
+        // far as the stream's in-hand cap leaves room. While the renderer
+        // holds its pool for a sizing, the hand-off carries none (P74).
+        if !self.renderer_sizing {
+            self.offer_ready(drain);
+        }
         Ok(batch)
     }
 
@@ -174,8 +177,11 @@ impl ShResidencyController {
             Self::increment_counter(&mut counters.budget_limited_drains, "budget-limited drains")?;
         }
         self.counters = counters;
-        // Waiting clusters ride ahead of everything admitted, uncharged.
-        self.hand_off_waiting(batch);
+        // Waiting clusters ride ahead of everything admitted, uncharged; none
+        // while the renderer holds its pool for a sizing.
+        if !self.renderer_sizing {
+            self.hand_off_waiting(batch);
+        }
         for cluster_id in drain.admitted_keys(StreamResource::Sh) {
             let ready = self
                 .ready

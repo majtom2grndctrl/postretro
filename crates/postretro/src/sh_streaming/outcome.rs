@@ -76,6 +76,7 @@ impl ShResidencyController {
         self.preflight_drain_outcome(&outcome)?;
         self.pool_holds_whole_map = outcome.pool_holds_whole_map;
         self.renderer_clearing = outcome.clearing;
+        self.renderer_sizing = outcome.pool_held;
         self.drains += 1;
 
         // The renderer reports only actual releases; a cluster it kept stays
@@ -158,13 +159,27 @@ impl ShResidencyController {
                 },
             );
             let state = &mut self.states[cluster_id as usize];
-            // Parked behind a retirement: charged as today's deferral is.
+            // Parked behind a retirement: charged as today's deferral is, a
+            // growth's waiter out of its charged set (P65).
             state.waiting = false;
             state.waiting_mandatory = false;
+            state.growth_charged = false;
             state.placing = false;
             self.set_state(cluster_id, ClusterResidencyState::Ready);
         }
         self.apply_waiting(outcome.waiting, outcome.open_placement);
+        // A growth refused under ready clusters the drain did not carry: each
+        // fails as the growing drain's own refusal does (P60).
+        for cluster_id in outcome.growth_refused {
+            let refused_at = self.last_time.expect("drained target has an update time");
+            self.fail_ready_refused(cluster_id, FailureCause::DeviceLimit { refused_at });
+        }
+        for cluster_id in outcome.growth_whole_map_refused {
+            let refused_at = self.last_time.expect("drained target has an update time");
+            self.fail_ready_refused(cluster_id, FailureCause::WholeMapCap { refused_at });
+        }
+        self.apply_growth_waiters(&outcome.growth_waiters);
+        self.mark_sizing_held();
         self.refresh_stream_facts(carried);
         self.refresh_index();
         Ok(())
@@ -189,6 +204,24 @@ impl ShResidencyController {
             .expect("preflight validated refused ready bytes");
         self.mark_failure(cluster_id, cause)
             .expect("preflight validated refused permit");
+    }
+
+    /// A ready cluster, held with the controller, refused for a growth that
+    /// cannot be: its payload goes and it fails as `fail_refused` does.
+    fn fail_ready_refused(&mut self, cluster_id: u32, cause: FailureCause) {
+        let Some(ready) = self.ready.remove(&cluster_id) else {
+            return;
+        };
+        self.release_ready_charge(ready.byte_charge)
+            .expect("a ready cluster's charge is held");
+        let state = &mut self.states[cluster_id as usize];
+        state.waiting = false;
+        state.waiting_mandatory = false;
+        state.growth_charged = false;
+        state.sizing_held = false;
+        state.placing = false;
+        self.mark_failure(cluster_id, cause)
+            .expect("a ready cluster holds its permit");
     }
 
     /// Validate every arithmetic transition before mutating controller state.

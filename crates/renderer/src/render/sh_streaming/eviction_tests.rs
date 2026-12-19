@@ -41,10 +41,10 @@ impl EvictionSnapshot {
         let counters = state.meter.counters();
         Self {
             words: (state.compose_words.clone(), state.sampled_words.clone()),
-            storage_refs: state.storage_refs.clone(),
-            node_slots: state.node_slots.clone(),
-            dense_slots: state.dense_slots.clone(),
-            sparse_pools: state.sparse_pools.clone(),
+            storage_refs: (*state.storage_refs).clone(),
+            node_slots: (*state.node_slots).clone(),
+            dense_slots: (*state.dense_slots).clone(),
+            sparse_pools: (*state.sparse_pools).clone(),
             row_refs: [
                 state.indirect_base_row_refs.clone(),
                 state.indirect_delta_row_refs.clone(),

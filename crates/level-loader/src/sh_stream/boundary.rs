@@ -255,6 +255,21 @@ pub struct ShDrainOutcome {
     /// of this drain, not a latch: a level reaching the cap any other way
     /// reports false and keeps evicting, so fragmentation stays recoverable.
     pub pool_holds_whole_map: bool,
+    /// The renderer holds its pool while the stream thread sizes a growth:
+    /// nothing places, evicts or grows. The next hand-off carries no ready
+    /// cluster, and every ready cluster counts in the wait's bucket.
+    pub pool_held: bool,
+    /// A growth swapped this drain: the clusters that waited on it, still
+    /// targeted. Charged from the next drain until each is placed, ahead of
+    /// other SH items of their class; none placed in this drain.
+    pub growth_waiters: Vec<u32>,
+    /// Ready clusters that waited on a growth the device limit refused, or
+    /// whose creation failed, and that this drain's hand-off did not carry:
+    /// failed as `refused` is.
+    pub growth_refused: Vec<u32>,
+    /// As `growth_refused`, a growth past the whole map: failed as
+    /// `whole_map_refused` is.
+    pub growth_whole_map_refused: Vec<u32>,
 }
 
 pub(super) fn validate_sorted_cluster_ids(

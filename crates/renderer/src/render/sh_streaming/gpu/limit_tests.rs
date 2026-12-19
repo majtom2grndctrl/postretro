@@ -866,7 +866,9 @@ fn sh_growth_retained_metadata_error_precedes_dense_device_limit() {
         shape.grown_for_slots(64, 64, 64, &limits),
         Err(ShResidencyDrainError::GpuDeviceLimit { .. })
     ));
-    f.state.node_index.drop_layout_of(0);
+    std::sync::Arc::get_mut(&mut f.state.node_index)
+        .expect("no growth shares the node index")
+        .drop_layout_of(0);
     let before_dense = f.state.dense_slots.clone();
     let before_sparse = f.state.sparse_pools[&27].clone();
     let before_words = f.state.compose_words.clone();

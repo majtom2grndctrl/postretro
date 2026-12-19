@@ -178,6 +178,12 @@ impl NodeSlots {
         }
     }
 
+    /// Every node ordinal, holding a range or not: what a growth's walk
+    /// covers.
+    pub(super) fn ordinals(&self) -> u32 {
+        u32::try_from(self.slots.len()).unwrap_or(u32::MAX)
+    }
+
     /// Nodes holding a range.
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {

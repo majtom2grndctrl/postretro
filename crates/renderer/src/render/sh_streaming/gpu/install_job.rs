@@ -32,6 +32,17 @@ pub(in crate::render::sh_streaming) struct ShInstallTargets {
     /// What the stream thread builds a streamed level's cells from.
     mover_builder: Option<ChannelCellBuilder>,
     grid: [u32; 3],
+    /// A growth's arrived generation, while it spreads: the tiles and rows
+    /// go to it as well. Growth keeps every address, so both writes are the
+    /// same bytes at the same place.
+    spread: Option<SpreadInstallTargets>,
+}
+
+struct SpreadInstallTargets {
+    base: Option<(GpuTexture, wgpu::TextureFormat)>,
+    direct_base: Option<(GpuTexture, wgpu::TextureFormat)>,
+    indirect_rows: Option<IndirectSparseTargets>,
+    direct_rows: Vec<(u32, DirectSparseTargets)>,
 }
 
 impl StreamingGpuPools {
@@ -61,6 +72,23 @@ impl StreamingGpuPools {
             mover_tables: mover_channel.table_buffers(),
             mover_builder: mover_channel.cell_builder(),
             grid,
+            spread: self.spread_targets().map(|spread| {
+                let mut indirect_rows = None;
+                let mut direct_rows = Vec::new();
+                for (section_id, family) in spread.sparse {
+                    if section_id == 27 {
+                        indirect_rows = Some(family.into());
+                    } else {
+                        direct_rows.push((section_id, family.into()));
+                    }
+                }
+                SpreadInstallTargets {
+                    base: spread.base,
+                    direct_base: spread.direct_base,
+                    indirect_rows,
+                    direct_rows,
+                }
+            }),
         }))
     }
 }
@@ -102,6 +130,16 @@ pub(in crate::render::sh_streaming) fn write_install(
             atlases.push((&**texture, *format, chunk.block_bytes(direct)));
         }
         write_isolated_tiles(uploads, targets.shape, &atlases, &request.local_slots)?;
+        // A spread's dense generation takes the same tiles at the same slots.
+        if let Some(spread) = targets.spread.as_ref()
+            && let Some(base) = spread.base.as_ref()
+        {
+            let mut next = vec![(&*base.0, base.1, atlases[0].2)];
+            if let (Some((_, _, bytes)), Some(direct)) = (atlases.get(1), &spread.direct_base) {
+                next.push((&*direct.0, direct.1, *bytes));
+            }
+            write_isolated_tiles(uploads, targets.shape, &next, &request.local_slots)?;
+        }
     }
     if !request.sparse.is_empty() {
         let bodies = parse_written_rows(request)?;
@@ -123,6 +161,13 @@ pub(in crate::render::sh_streaming) fn write_install(
         }
         if !indirect.is_empty() {
             write_indirect_sparse_rows(uploads, &targets.indirect_rows, &indirect)?;
+            if let Some(next) = targets
+                .spread
+                .as_ref()
+                .and_then(|spread| spread.indirect_rows.as_ref())
+            {
+                write_indirect_sparse_rows(uploads, next, &indirect)?;
+            }
         }
         for section in [DIRECT_DELTA_ID, ANIMATED_DIRECT_DELTA_ID] {
             let mut rows = Vec::new();
@@ -145,6 +190,13 @@ pub(in crate::render::sh_streaming) fn write_install(
                     reason: "streamed direct sparse upload requested without a direct compose pool",
                 })?;
             write_direct_sparse_rows(uploads, family, &rows)?;
+            if let Some((_, next)) = targets
+                .spread
+                .as_ref()
+                .and_then(|spread| spread.direct_rows.iter().find(|(id, _)| *id == section))
+            {
+                write_direct_sparse_rows(uploads, next, &rows)?;
+            }
         }
     }
     let compose = pack_word_request(

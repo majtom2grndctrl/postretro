@@ -156,6 +156,13 @@ struct ClusterState {
     /// It waited as mandatory work: should it stop being mandatory, it
     /// leaves the wait and is offered and charged as optional work.
     waiting_mandatory: bool,
+    /// Ready while the renderer holds its pool for a growth's sizing: no
+    /// hand-off carries it, and its miss counts in the wait's bucket.
+    sizing_held: bool,
+    /// It waited on a growth that has swapped: charged in every drain until
+    /// placed, ahead of other SH items of its class (`waits.rs`). It leaves
+    /// the charged set the first drain it returns unplaced.
+    growth_charged: bool,
     /// Waiting, and the renderer's one open placement is its: it rides
     /// every hand-off while it stays a target, whatever its class, so its
     /// part-taken records are never undone and begun again for being left
@@ -186,6 +193,8 @@ impl Default for ClusterState {
             cap_held: false,
             waiting: false,
             waiting_mandatory: false,
+            sizing_held: false,
+            growth_charged: false,
             placing: false,
             evicting: false,
             indexed: target_index::Indexed::default(),
@@ -288,6 +297,10 @@ pub(crate) struct ShResidencyController {
     /// pool a previous controller left (a replacement clear): nothing of
     /// this generation places until it lands, and the settle waits on it.
     renderer_clearing: bool,
+    /// The latest outcome's report that the renderer holds its pool while
+    /// the stream thread sizes a growth: the next hand-off carries no ready
+    /// cluster.
+    renderer_sizing: bool,
     permits_in_use: usize,
     cpu: CpuPhaseLedger,
     /// The host row for `cpu.ready`: decoded chunks the controller holds
@@ -392,6 +405,7 @@ impl ShResidencyController {
             victims_requested: false,
             pool_holds_whole_map: false,
             renderer_clearing: false,
+            renderer_sizing: false,
             permits_in_use: 0,
             cpu: CpuPhaseLedger::default(),
             ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),
@@ -617,3 +631,7 @@ mod bucket_tests;
 #[cfg(test)]
 #[path = "controller_walk_tests.rs"]
 mod walk_tests;
+
+#[cfg(test)]
+#[path = "controller_growth_tests.rs"]
+mod growth_tests;

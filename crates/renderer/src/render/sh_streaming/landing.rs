@@ -51,6 +51,9 @@ pub(super) enum LandingNote {
         clear_serial: u64,
         last: bool,
     },
+    /// One drain's growth slice (`growth/spread_walk.rs`); the last makes
+    /// the growth's swap due in the drain it lands.
+    GrowthSlice { last: bool },
     /// A batch a test packed by hand.
     #[cfg(test)]
     Packed,
@@ -108,6 +111,19 @@ impl Default for ShStream {
             #[cfg(test)]
             installs_sent: 0,
         }
+    }
+}
+
+impl ShStream {
+    /// When this level's batches land.
+    pub(super) fn policy(&self) -> LandingPolicy {
+        self.policy
+    }
+
+    /// Run `work` on the stream thread ahead of every queued build, after
+    /// the one running (here, with no lane): a growth's sizing.
+    pub(super) fn run_ahead(&self, work: Box<dyn FnOnce() + Send>) {
+        self.landing.run_ahead(work);
     }
 }
 
@@ -410,6 +426,21 @@ impl ShResidencyState {
         sent
     }
 
+    /// Send `job` as one request, landing in order with every other.
+    pub(super) fn send_stream_job(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+        job: Box<dyn crate::render::stream_thread::StreamJob>,
+        note: LandingNote,
+    ) -> Result<(), ShResidencyDrainError> {
+        let resume = self.meter.enter(ShDrainPhase::StreamSend);
+        self.ensure_lane(device);
+        let sent = self.request(Some(job), note, Some(queue));
+        self.meter.enter(resume);
+        sent
+    }
+
     /// A request with nothing to build (a state without GPU pools, or an
     /// install that wrote nothing): it lands in its turn.
     pub(super) fn send_note(
@@ -461,17 +492,6 @@ impl ShResidencyState {
         let policy = self.stream.policy;
         let landed = self.stream.landing.land_within(None, policy, None);
         self.apply_landed(landed)
-    }
-
-    /// Land every request out, waiting on the stream thread: an SH growth
-    /// copies the live pools on the queue, so every write to them lands
-    /// first. The one production wait (interim, until growth lands in
-    /// slices).
-    pub(super) fn flush_stream(
-        &mut self,
-        queue: &UploadQueue,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.flush_stream_with(Some(queue))
     }
 
     fn flush_stream_with(
@@ -537,6 +557,7 @@ impl ShResidencyState {
                         .landed(words_serial, &mut self.pending_depth_tile_texels);
                     self.land_session_clear(clear_serial, last);
                 }
+                LandingNote::GrowthSlice { last } => self.growth.slice_landed(last),
                 #[cfg(test)]
                 LandingNote::Packed => {}
             }

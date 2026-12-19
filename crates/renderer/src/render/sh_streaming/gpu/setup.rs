@@ -298,6 +298,7 @@ impl StreamingGpuPools {
                 &pipelines.span_fill,
             )),
             span_fill_min_spans: super::stream_job::DEFAULT_SPAN_FILL_MIN_SPANS,
+            spread: None,
         })
     }
 }

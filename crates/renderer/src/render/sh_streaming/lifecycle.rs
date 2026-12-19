@@ -45,6 +45,15 @@ impl ShResidencyState {
         // What the stream thread built since the last drain lands first, in
         // request order: a Settling drain draws no world, so it lands all.
         self.land_stream(queue, in_force.as_ref().map(|limits| limits.1))?;
+        // The growth's frame-thread work: a swap its last slice made due, a
+        // size back, a generation's arrival and the next slice.
+        if self.growth.has_work() {
+            let resume = self.meter.enter(ShDrainPhase::PoolGrowth);
+            let advanced =
+                self.advance_growth(device, queue, sh, selection_weights, &batch.mandatory);
+            self.meter.enter(resume);
+            advanced?;
+        }
         self.budget = match &in_force {
             None => DrainBudget::unlimited(),
             Some((limits, _)) => DrainBudget::play(limits),
@@ -70,6 +79,14 @@ impl ShResidencyState {
         }
         self.budget = DrainBudget::unlimited();
         let mut outcome = drained?;
+        // A growth asked this drain is sized from here, after everything
+        // the drain placed (P49).
+        if self.growth.has_work() {
+            let resume = self.meter.enter(ShDrainPhase::PoolGrowth);
+            self.send_growth_sizing();
+            self.finish_growth_drain(&mut outcome);
+            self.meter.enter(resume);
+        }
         self.meter.enter(ShDrainPhase::Other);
         // After eviction, growth and every install: a growth's retiring
         // generation is still held here, so the footprint peak keeps it.
@@ -195,6 +212,11 @@ impl ShResidencyState {
         departures: &mut Departures,
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
+        // The sizing hold: nothing leaves until the size returns, and the
+        // controller requests the departures again (P22, P49).
+        if self.growth.holds_pool() {
+            return Ok(());
+        }
         loop {
             if self.open_eviction.is_some() {
                 match self.continue_eviction(request, references)? {
@@ -237,6 +259,12 @@ impl ShResidencyState {
             self.wait_on_session_clear(ready, outcome);
             return Ok(());
         }
+        // The sizing hold: every ready cluster waits, and nothing of the
+        // pool changes, an undo or a release included (P22, P49).
+        if self.growth.holds_pool() {
+            outcome.waiting.extend(ready);
+            return Ok(());
+        }
         // An undo a limit stopped goes on first: until it is done nothing
         // places.
         self.continue_undos(gpu.as_deref_mut())?;
@@ -275,9 +303,30 @@ impl ShResidencyState {
                     drop(prepared);
                     continue;
                 }
+                // A growth refused under this cluster, which waited on it.
+                match self.growth.take_refusal(cluster_id) {
+                    Some(super::growth::GrowthRefusal::DeviceLimit) => {
+                        outcome.refused.push(cluster_id);
+                        self.meter.enter(ShDrainPhase::Release);
+                        drop(prepared);
+                        continue;
+                    }
+                    Some(super::growth::GrowthRefusal::WholeMap(_)) => {
+                        outcome.whole_map_refused.push(cluster_id);
+                        self.meter.enter(ShDrainPhase::Release);
+                        drop(prepared);
+                        continue;
+                    }
+                    None => {}
+                }
+                // An open placement goes first; a growth's waiter waits for
+                // its swap, and through the drain that swaps (P59); and a
+                // growth asked this drain holds the pool from the ask (P49).
                 if self
                     .open_placement_cluster()
                     .is_some_and(|open| open != cluster_id)
+                    || self.growth.is_waiter(cluster_id)
+                    || self.growth.holds_pool()
                 {
                     outcome.waiting.push(prepared);
                     continue;
@@ -315,6 +364,12 @@ impl ShResidencyState {
                     // lighting.
                     Err(error) if error.is_retryable_retirement_pressure() => {
                         outcome.deferred.push(prepared);
+                        continue;
+                    }
+                    // Its room lies past the pool's size: it waits for a
+                    // growth's swap, a counted miss (P61).
+                    Err(ShResidencyDrainError::GrowthWait) => {
+                        outcome.waiting.push(prepared);
                         continue;
                     }
                     Err(ShResidencyDrainError::GpuDeviceLimit { .. }) => {
@@ -398,6 +453,7 @@ impl ShResidencyState {
             // resets every mirror they touched. A pool still in the state a
             // clear leaves (a level's first generation) needs no clear.
             self.reset_stream();
+            self.reset_growth();
             self.open_eviction = None;
             self.open_placement = None;
             self.open_undos.clear();

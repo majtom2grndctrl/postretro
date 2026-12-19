@@ -146,11 +146,11 @@ mod tests {
                 "label: Some(\"Frame Encoder\")",
             ),
             (
-                include_str!("../sh_streaming/gpu/growth.rs"),
+                include_str!("../sh_streaming/gpu/growth/whole.rs"),
                 "label: Some(\"Streamed SH Dense Atlas Growth Copy\")",
             ),
             (
-                include_str!("../sh_streaming/gpu/growth.rs"),
+                include_str!("../sh_streaming/gpu/growth/whole.rs"),
                 "label: Some(\"Streamed SH Sparse Pool Growth Copy\")",
             ),
         ] {

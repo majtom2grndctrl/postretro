@@ -101,15 +101,16 @@ fn request_builders_name_no_wgpu_and_the_stream_thread_never_submits() {
     }
 }
 
-/// AC 4: within SH streaming, encoders are created and finished and staging
-/// acquired only by the interim growth copies (and the stream thread, which
-/// lives outside it); every other byte goes through the stream. The mover
+/// AC 4 and AC 48: within SH streaming, encoders are created and finished and
+/// staging acquired only by capture's synchronous whole growth (and the
+/// stream thread, which lives outside it); every other byte, a growth's
+/// slices included, goes through the stream. The mover
 /// channel records nothing: its tables hold the whole payload from load and
 /// never grow (AC 55).
 #[test]
 fn sh_streaming_records_and_finishes_encoders_only_for_growth() {
     for (path, text) in production_files("sh_streaming") {
-        if path == "sh_streaming/gpu/growth.rs" {
+        if path == "sh_streaming/gpu/growth/whole.rs" {
             continue;
         }
         for needle in [
@@ -138,10 +139,12 @@ fn sh_streaming_records_and_finishes_encoders_only_for_growth() {
     }
 }
 
-/// Rulings 2, 5, 8: production lands Bounded and never waits, but at the
-/// interim growth flush; only capture sets the synchronous landing.
+/// Rulings 2, 5, 8 and AC 45 (P58): production lands Bounded and never
+/// waits, a growth included: no growth flush lands what is out, and a
+/// growth's size and generation are waited for only under a model test's
+/// fixed count. Only capture sets the synchronous landing.
 #[test]
-fn production_lands_bounded_and_waits_only_at_the_growth_flush() {
+fn production_lands_bounded_and_never_waits() {
     assert_eq!(LandingPolicy::BUILD_DEFAULT, LandingPolicy::Synchronous);
     let landing = source("uploads/stream_landing.rs");
     let start = landing.find("const BUILD_DEFAULT").expect("the default");
@@ -191,11 +194,35 @@ fn production_lands_bounded_and_waits_only_at_the_growth_flush() {
         ],
         "only capture lands synchronously"
     );
-    flushes.sort();
+    assert!(
+        flushes.is_empty(),
+        "no production flush lands what is out: {flushes:?}"
+    );
+    // The growth's waits: each under a fixed count's due drain only.
+    let mut growth_waits = 0;
+    for (path, text) in production_files("sh_streaming") {
+        if !path.contains("growth") {
+            continue;
+        }
+        for line in text.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if line.contains(".recv()") || line.contains(".settle()") {
+                let waits_in_lane =
+                    path.ends_with("growth/lane.rs") || path.ends_with("growth/ledger.rs");
+                assert!(
+                    waits_in_lane || trimmed.starts_with("Some(true) =>"),
+                    "{path}: a growth waits outside a fixed count's due drain: {line}"
+                );
+                growth_waits += usize::from(!waits_in_lane);
+            }
+        }
+    }
     assert_eq!(
-        flushes,
-        ["sh_streaming/pool_admission.rs"],
-        "the SH growth flush is the only production wait"
+        growth_waits, 2,
+        "the size's and the generation's fixed-count waits"
     );
 }
 

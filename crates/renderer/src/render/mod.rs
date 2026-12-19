@@ -31,6 +31,7 @@ mod glossy_overlay;
 pub(crate) mod gpu_create;
 pub(crate) mod gpu_device;
 pub(crate) mod gpu_tracked;
+pub(crate) mod growth_lane;
 pub(crate) mod install_pipelines;
 mod install_prep;
 #[cfg(test)]

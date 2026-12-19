@@ -19,7 +19,7 @@ use super::*;
 /// to estimate the other's figures.
 #[derive(Debug, Default)]
 pub(super) struct PoolAdmission {
-    mandatory: Vec<u32>,
+    pub(super) mandatory: Vec<u32>,
     /// Consumed across the drain's installs: one pass over the list at most.
     victims: std::vec::IntoIter<u32>,
 }
@@ -273,6 +273,12 @@ impl ShResidencyState {
         match self.walk_for_room(gpu, demand, mandatory, admission, departures, outcome)? {
             Walk::Placed => Ok(true),
             Walk::Stopped => Ok(false),
+            // A growth open past its size, or the ask of one: the install
+            // waits for the swap, its open placement ending with nothing
+            // held (P49, P61). Capture's synchronous path grows here.
+            Walk::Exhausted if mandatory && !self.grows_whole() => {
+                Err(self.ask_growth(open.cluster_id, demand, &mut admission.mandatory))
+            }
             Walk::Exhausted if mandatory => {
                 let resume = self.meter.pin(ShDrainPhase::PoolGrowth);
                 let grown = self.grow_to_mandatory_demand(gpu, demand, &admission.mandatory);
@@ -435,13 +441,14 @@ impl ShResidencyState {
         demand: &PoolDemand,
         mandatory: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
-        let needed = self.place(demand)?;
-        let union = self.mandatory_demand(mandatory)?;
-        let wanted = self.place(&union)?;
-        // Growth copies the live generation on the queue: every write to it
-        // still out lands first, the drain waiting on the stream thread.
-        // Interim: growth that lands in slices ends this wait.
-        self.flush_stream(gpu.queue)?;
+        let super::growth::GrowthSize { needed, wanted, .. } =
+            self.size_growth_here(demand, mandatory)?;
+        // Capture's synchronous path lands every request as it is sent, so
+        // nothing is out to land first.
+        debug_assert!(
+            !self.stream_has_out(),
+            "a synchronous growth finds nothing out"
+        );
         let probe_occlusion_enabled = self.probe_occlusion_enabled();
         let Some(pools) = self.gpu.as_mut() else {
             return Ok(());

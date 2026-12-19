@@ -15,14 +15,18 @@ impl StagedUploads {
         let mut open: Option<SlicePlan> = None;
         let mut open_bytes = 0u64;
         let mut open_copies = 0u64;
-        let mut start = (0usize, 0usize, 0u64);
+        let mut start = (0usize, 0usize, 0u64, 0u64);
         let naming_from = self
             .records
             .iter()
             .position(|record| record.naming)
             .unwrap_or(self.records.len());
-        let size = |from: (usize, usize, u64), to: &RecordMark| {
-            ((to.bytes_end - from.1) as u64, to.charge_end - from.2)
+        // GPU-to-GPU copies stage nothing but count against the bytes.
+        let size = |from: (usize, usize, u64, u64), to: &RecordMark| {
+            (
+                (to.bytes_end - from.1) as u64 + (to.gpu_bytes_end - from.3),
+                to.charge_end - from.2,
+            )
         };
         let close = |slice: SlicePlan, slices: &mut Vec<SlicePlan>| {
             slices.push(SlicePlan {
@@ -31,7 +35,7 @@ impl StagedUploads {
             });
         };
         let push = |index: usize,
-                    from: (usize, usize, u64),
+                    from: (usize, usize, u64, u64),
                     record: &RecordMark,
                     open: &mut Option<SlicePlan>,
                     open_bytes: &mut u64,
@@ -39,6 +43,7 @@ impl StagedUploads {
                     slices: &mut Vec<SlicePlan>,
                     bytes: u64,
                     copies: u64| {
+            let gpu = record.gpu_bytes_end - from.3;
             if let Some(slice) = open.as_mut() {
                 if *open_bytes + bytes <= bound.bytes
                     && *open_copies + copies <= u64::from(bound.copies)
@@ -47,6 +52,7 @@ impl StagedUploads {
                     slice.bytes.end = record.bytes_end;
                     slice.records.end = index + 1;
                     slice.charge += copies;
+                    slice.gpu_bytes += gpu;
                     *open_bytes += bytes;
                     *open_copies += copies;
                     return;
@@ -58,6 +64,7 @@ impl StagedUploads {
                 bytes: from.1..record.bytes_end,
                 records: index..index + 1,
                 charge: copies,
+                gpu_bytes: gpu,
             });
             *open_bytes = bytes;
             *open_copies = copies;
@@ -75,7 +82,12 @@ impl StagedUploads {
                 bytes,
                 copies,
             );
-            start = (record.copies_end, record.bytes_end, record.charge_end);
+            start = (
+                record.copies_end,
+                record.bytes_end,
+                record.charge_end,
+                record.gpu_bytes_end,
+            );
         }
         if let Some(last) = self.records[naming_from..].last() {
             // One group: every naming record lands in the same last slice.
@@ -83,6 +95,7 @@ impl StagedUploads {
                 copies_end: last.copies_end,
                 bytes_end: last.bytes_end,
                 charge_end: last.charge_end,
+                gpu_bytes_end: last.gpu_bytes_end,
                 naming: true,
             };
             let (bytes, copies) = size(start, &group);
@@ -121,6 +134,8 @@ impl StagedUploads {
                 let copy_base = self.copies.len();
                 let charge_base = self.charge;
                 self.charge += naming.charge;
+                let gpu_base = self.gpu_bytes;
+                self.gpu_bytes += naming.gpu_bytes;
                 for copy in naming.copies.drain(..) {
                     self.copies.push(match copy {
                         StagedCopy::Buffer {
@@ -164,6 +179,8 @@ impl StagedUploads {
                             entries,
                             charge,
                         },
+                        copy @ (StagedCopy::TextureToTexture { .. }
+                        | StagedCopy::BufferToBuffer { .. }) => copy,
                     });
                 }
                 self.bytes.extend_from_slice(&naming.bytes);
@@ -172,6 +189,7 @@ impl StagedUploads {
                         copies_end: record.copies_end + copy_base,
                         bytes_end: record.bytes_end + base,
                         charge_end: record.charge_end + charge_base,
+                        gpu_bytes_end: record.gpu_bytes_end + gpu_base,
                         naming: true,
                     });
                 }
@@ -186,17 +204,22 @@ impl StagedUploads {
     }
 
     /// Record `slice` of a sealed batch into `encoder` through one staging
-    /// buffer holding just its bytes. The caller submits the encoder and
-    /// recycles the buffer after that submission.
+    /// buffer holding just its bytes, or none when it stages no byte (GPU
+    /// copies alone). The caller submits the encoder and recycles the buffer
+    /// after that submission.
     pub(crate) fn record_slice(
         &self,
         slice: &SlicePlan,
         pool: &mut StagingPool,
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
-    ) -> GpuBuffer {
+    ) -> Option<GpuBuffer> {
         let bytes = &self.bytes[slice.bytes.clone()];
         let len = bytes.len() as u64;
+        if len == 0 {
+            record_copies(device, encoder, None, &self.copies[slice.copies.clone()], 0);
+            return None;
+        }
         let staging = pool.acquire(device, len);
         let mut mapped = gpu_call(|| {
             staging.get_mapped_range_mut(..len).expect(
@@ -210,18 +233,18 @@ impl StagedUploads {
         record_copies(
             device,
             encoder,
-            &staging,
+            Some(&staging),
             &self.copies[slice.copies.clone()],
             rebase,
         );
-        staging
+        Some(staging)
     }
 
     /// Bytes and charged copies of a planned slice, each fill at its
-    /// equivalent.
+    /// equivalent; its GPU-to-GPU copies' bytes count with its staged ones.
     pub(crate) fn slice_size(&self, slice: &SlicePlan) -> (u64, u32) {
         (
-            slice.bytes.len() as u64,
+            slice.bytes.len() as u64 + slice.gpu_bytes,
             u32::try_from(slice.charge).unwrap_or(u32::MAX),
         )
     }

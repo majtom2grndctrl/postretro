@@ -16,7 +16,8 @@ pub(super) use layout::{animated_bgl_entries, promotion_bgl_entries};
 pub(super) use passes::ANIMATED_DIRECT_COMPOSE_ENTRY_POINT;
 use passes::{StreamingAnimatedPass, StreamingPromotionPass};
 pub(super) use sparse::{
-    DirectRowPlacement, DirectSparseRowUpload, DirectSparseTargets, write_direct_sparse_rows,
+    DirectRowPlacement, DirectSparseRowUpload, DirectSparseTargets, StreamingSparseBuffers,
+    write_direct_sparse_rows,
 };
 use sparse::{RetiredDirectSparseResources, checked_ledger_sum};
 
@@ -114,6 +115,14 @@ pub(super) struct RetiredDirectSparsePass {
 }
 
 impl RetiredDirectSparsePass {
+    #[cfg(test)]
+    pub(super) fn family(
+        &self,
+        compaction_entry_offset_words: u32,
+    ) -> crate::render::sh_streaming::gpu::SparseFamilyBuffers {
+        self.resources.family(compaction_entry_offset_words)
+    }
+
     pub(super) fn capacity_bytes(&self) -> u64 {
         self.resources.capacity_bytes()
     }

@@ -364,9 +364,11 @@ impl PrepShared {
                     .as_ref()
                     .and_then(|sh_manifest| sh_manifest.manifest.clone());
                 if let Some(metadata) = metadata {
-                    self.spawn(state, PrepKind::ShResidency, move |_| {
-                        tasks::plan_streamed_sh(&metadata, &spatial)
-                            .map(|plan| Product::ShResidency(Box::new(plan)))
+                    self.spawn(state, PrepKind::ShResidency, move |shared| {
+                        tasks::plan_streamed_sh(&metadata, &spatial).map(|mut plan| {
+                            plan.first_generation_dense_slots = shared.inputs.sh_first_generation;
+                            Product::ShResidency(Box::new(plan))
+                        })
                     });
                 }
             }

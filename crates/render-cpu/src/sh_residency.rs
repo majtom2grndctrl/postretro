@@ -105,6 +105,10 @@ pub enum ShResidencyDrainError {
     GpuRetirementPressure {
         family: &'static str,
     },
+    /// A mandatory install whose room lies only past the pool's size, its
+    /// victims spent: it waits for a growth's swap, asking one if none is
+    /// open. The drain consumes this internal verdict into `waiting`.
+    GrowthWait,
     InvalidTargetResetLifecycle,
     /// A streamed batch's build failed on the stream thread, or that thread
     /// is gone. Fatal: nothing lands after it.
@@ -177,6 +181,7 @@ impl fmt::Display for ShResidencyDrainError {
                 f,
                 "SH streamed {family} pool growth waits for its retiring generation"
             ),
+            Self::GrowthWait => write!(f, "SH streamed install waits for a pool growth's swap"),
             Self::InvalidTargetResetLifecycle => write!(
                 f,
                 "SH drain must carry exactly one target reset when a generation begins"

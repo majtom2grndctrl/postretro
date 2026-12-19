@@ -31,7 +31,7 @@ use super::{PoolGrowthCounters, ShResidencyDrainError, SlotRun, SparseCapacities
 use crate::render::sh_volume::ShVolumeResources;
 use postretro_render_cpu::sh_residency::{SparseComposeLayout, SparseComposeLayouts};
 
-mod atlas_shape;
+pub(in crate::render::sh_streaming) mod atlas_shape;
 mod bindings;
 mod capacity;
 #[cfg(test)]
@@ -43,7 +43,7 @@ mod fluid_lattice_tests;
 #[cfg(test)]
 mod geometry_tests;
 mod growth;
-mod indirect;
+pub(in crate::render::sh_streaming) mod indirect;
 mod isolated_tiles;
 #[cfg(test)]
 #[path = "gpu/load_fixture.rs"]
@@ -57,6 +57,7 @@ mod upload;
 mod upload_order_fixture;
 #[cfg(test)]
 mod upload_order_tests;
+mod views;
 #[cfg(test)]
 pub(crate) use upload_order_fixture::UploadOrderSh;
 
@@ -72,6 +73,10 @@ use bindings::{create_grid_info, create_sample_bind_groups};
 use capacity::preflight_initial_resource_limits;
 pub(in crate::render::sh_streaming) use capacity::{
     SparseGrowth, planned_animated_direct_layout, planned_direct_layout, sparse_device_limits,
+};
+pub(in crate::render::sh_streaming) use growth::{
+    DenseGeneration, GenerationSpec, GrowthPlan, GrowthSliceRequest, GrowthSliceTargets,
+    ShGeneration, SliceRow, SparseFamilyBuffers, ZeroItem,
 };
 
 pub(crate) use crate::render::uploads::StagedUploads;
@@ -105,14 +110,14 @@ const ANIMATED_DIRECT_DELTA_SECTION: u32 = 45;
 /// distinct from the dense atlas retirement prevents a one-row growth from
 /// transiently doubling every other streamed SH family.
 struct RetiringIndirectGeneration {
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     resources: RetiredIndirectSparseResources,
     capacity_bytes: u64,
     complete: Arc<AtomicBool>,
 }
 
 struct RetiringDirectSparseGeneration {
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pass: RetiredDirectSparsePass,
     capacity_bytes: u64,
     complete: Arc<AtomicBool>,
@@ -202,6 +207,9 @@ pub(super) struct StreamingGpuPools {
     span_fill: Option<crate::render::uploads::span_fill::SpanFill>,
     /// The fewest one-value spans a request fills rather than copies.
     span_fill_min_spans: usize,
+    /// A growth's generation from its arrival to its swap: every write to a
+    /// family it grows lands in both (`growth/spread.rs`).
+    spread: Option<ShGeneration>,
 }
 
 pub(super) fn checked_cell_count(dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {

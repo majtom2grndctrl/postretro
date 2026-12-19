@@ -28,6 +28,41 @@ pub(crate) const SH_WAIT_CEILING_DRAINS: u64 = 24;
 pub(crate) const SH_WAIT_BUDGET_TRIGGER_DRAINS: u64 = 2;
 
 impl ShResidencyController {
+    /// The priority a ready cluster is offered at: a growth's waiter, charged
+    /// after its swap, goes ahead of every other SH item of its class, at
+    /// that class's rank across resources (P52).
+    pub(super) fn offer_priority(state: &ClusterState) -> u32 {
+        if state.growth_charged {
+            u32::MAX
+        } else {
+            state.effective_priority
+        }
+    }
+
+    /// A swap's waiters leave the wait to be charged, from the next drain
+    /// until each is placed (P52). One the swap's outcome returned in no list
+    /// left the ready set, or the targets: it is charged nothing (P75).
+    pub(super) fn apply_growth_waiters(&mut self, waiters: &[u32]) {
+        for &cluster_id in waiters {
+            if !self.ready.contains_key(&cluster_id) {
+                continue;
+            }
+            let state = &mut self.states[cluster_id as usize];
+            state.waiting = state.placing;
+            state.waiting_mandatory = false;
+            state.growth_charged = !state.placing;
+        }
+    }
+
+    /// While the renderer holds its pool for a sizing, every ready cluster
+    /// is held out of the hand-off, in the wait's bucket; after it, none is.
+    pub(super) fn mark_sizing_held(&mut self) {
+        let held = self.renderer_sizing;
+        for &cluster_id in self.ready.keys() {
+            self.states[cluster_id as usize].sizing_held = held;
+        }
+    }
+
     /// The renderer's waiting clusters return to the ready set, keeping
     /// their permit and ready charge, flagged to wait: offered to no
     /// admission, they ride each hand-off until placed, dropped or refused.
@@ -56,6 +91,9 @@ impl ShResidencyController {
             let state = &mut self.states[cluster_id as usize];
             state.waiting = true;
             state.waiting_mandatory = mandatory;
+            // Returned unplaced: a growth's charged waiter leaves the
+            // charged set (P65, P76).
+            state.growth_charged = false;
             state.placing = open_placement == Some(cluster_id);
             state.cap_held = false;
             self.set_state(cluster_id, ClusterResidencyState::Ready);

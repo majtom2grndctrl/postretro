@@ -636,3 +636,61 @@ fn the_build_clock_runs_while_a_build_runs_and_slices_count_where_they_land() {
     assert_eq!(batch.len(), 1);
     assert!(batch[0].build_nanos <= built);
 }
+
+/// AC 41 (P50): run-ahead work, a growth's sizing, is picked up ahead of
+/// every build queued behind the one running, and the running build is the
+/// most it waits behind. Order is fixed by handshake, never a sleep.
+#[test]
+fn run_ahead_work_goes_ahead_of_every_queued_build_and_behind_the_running_one() {
+    let Some(ctx) = try_init_gpu() else {
+        return;
+    };
+    let bound = SliceBound {
+        bytes: 1 << 20,
+        copies: 1024,
+    };
+    let (thread, mut landing, queue) = rig(&ctx, bound);
+    let buffer = writable(&ctx);
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<&'static str>::new()));
+    let (started, started_rx) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    // A build running, held by handshake.
+    landing
+        .request(
+            Some(Box::new(TestJob {
+                target: buffer.clone(),
+                writes: vec![record(0, 1, 256)],
+                naming: Vec::new(),
+                behaviour: Behaviour::Hold {
+                    started,
+                    release: release_rx,
+                },
+            })),
+            0,
+        )
+        .unwrap();
+    started_rx.recv().expect("the held build started");
+    // Builds and work queued behind it.
+    let queued = std::sync::Arc::clone(&log);
+    landing.hand_off(Box::new(move || queued.lock().unwrap().push("queued 1")));
+    landing
+        .request(Some(job(&buffer, vec![record(0, 2, 256)], Vec::new())), 1)
+        .unwrap();
+    let queued = std::sync::Arc::clone(&log);
+    landing.hand_off(Box::new(move || queued.lock().unwrap().push("queued 2")));
+    // Run-ahead work sent last.
+    let ahead = std::sync::Arc::clone(&log);
+    landing.run_ahead(Box::new(move || ahead.lock().unwrap().push("ahead")));
+    log.lock().unwrap().push("running build released");
+    release.send(()).unwrap();
+    wait_idle(&thread);
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["running build released", "ahead", "queued 1", "queued 2"],
+        "the running build is all the run-ahead work waited behind"
+    );
+    let landed = landing
+        .land(Some(&queue), LandingPolicy::Bounded, false)
+        .unwrap();
+    assert_eq!(landed, [0, 1], "the queued builds still land, in order");
+}

@@ -212,10 +212,14 @@ impl ShResidencyController {
                 byte_charge,
             },
         );
+        let sizing = self.renderer_sizing;
         let state = &mut self.states[cluster_id as usize];
         // Held back by the in-hand cap only once an offer leaves it out.
         state.cap_held = false;
         state.placing = false;
+        state.growth_charged = false;
+        // Held out of the hand-off while the renderer sizes a growth.
+        state.sizing_held = sizing;
         self.set_state(cluster_id, ClusterResidencyState::Ready);
         self.refresh_index();
         Ok(ShDrainAdmission::Ready)

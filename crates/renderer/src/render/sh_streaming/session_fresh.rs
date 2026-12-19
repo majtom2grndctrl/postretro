@@ -22,10 +22,10 @@ pub(super) struct SessionSizes {
 /// The session mirrors a clear resets, as one value: built fresh, or the old
 /// session's, retired to be dropped off the frame thread.
 pub(super) struct SessionMirrors {
-    node_slots: NodeSlots,
-    storage_refs: StorageRefs,
-    dense_slots: FirstFitRanges,
-    sparse_pools: BTreeMap<u32, SparsePool>,
+    node_slots: Held<NodeSlots>,
+    storage_refs: Held<StorageRefs>,
+    dense_slots: Held<FirstFitRanges>,
+    sparse_pools: Held<BTreeMap<u32, SparsePool>>,
     installed: BTreeMap<u32, InstalledCluster>,
     sampleable: BTreeSet<u32>,
     pending_promotion: BTreeSet<u32>,
@@ -56,14 +56,16 @@ impl SessionMirrors {
     pub(super) fn fresh(sizes: &SessionSizes) -> Self {
         let rows = sizes.row_capacity;
         Self {
-            node_slots: NodeSlots::with_nodes(sizes.nodes),
-            storage_refs: StorageRefs::with_counts(sizes.probes, sizes.nodes),
-            dense_slots: FirstFitRanges::default(),
-            sparse_pools: sizes
-                .sparse_rows
-                .iter()
-                .map(|&(family, rows)| (family, SparsePool::new(rows)))
-                .collect(),
+            node_slots: Held::new(NodeSlots::with_nodes(sizes.nodes)),
+            storage_refs: Held::new(StorageRefs::with_counts(sizes.probes, sizes.nodes)),
+            dense_slots: Held::new(FirstFitRanges::default()),
+            sparse_pools: Held::new(
+                sizes
+                    .sparse_rows
+                    .iter()
+                    .map(|&(family, rows)| (family, SparsePool::new(rows)))
+                    .collect(),
+            ),
             installed: BTreeMap::new(),
             sampleable: BTreeSet::new(),
             pending_promotion: BTreeSet::new(),

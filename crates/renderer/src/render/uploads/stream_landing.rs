@@ -136,6 +136,19 @@ impl<N> StreamLanding<N> {
         work();
     }
 
+    /// Run `work` on the lane's thread ahead of every queued build, after the
+    /// one running; with no lane or a gone thread, here.
+    pub(crate) fn run_ahead(&self, work: Box<dyn FnOnce() + Send>) {
+        let work = match self.lane.as_ref() {
+            Some(lane) => match lane.run_ahead(work) {
+                Ok(()) => return,
+                Err(work) => work,
+            },
+            None => work,
+        };
+        work();
+    }
+
     /// Drop `leftovers` on the lane's thread; with no lane, here.
     pub(crate) fn discard(&self, leftovers: impl Send + 'static) {
         match self.lane.as_ref() {

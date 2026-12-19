@@ -91,6 +91,9 @@ pub(crate) struct Playback {
     /// `--lightmap-first-generation`: each streamed lightmap pool's first
     /// generation for every level the session loads, for growth tests.
     lightmap_first_generation: PerPool<Option<u32>>,
+    /// `--sh-first-generation`: each streamed level's first SH dense
+    /// generation, in slots, for growth tests.
+    sh_first_generation: Option<u32>,
 }
 
 struct ActivePlayback {
@@ -139,6 +142,13 @@ impl Playback {
     fn from_args(launch: &[String], launched: Instant) -> Result<Self, String> {
         let present = args::present_choice(launch)?;
         let lightmap_first_generation = args::lightmap_first_generation(launch)?;
+        let sh_first_generation = args::sh_first_generation(launch)?;
+        if let Some(slots) = sh_first_generation {
+            log::info!(
+                "[Playback] SH probe pools seeded at {slots} dense slot(s) for every streamed \
+                 level: a growth test, not the level's own sizing"
+            );
+        }
         if let PerPool {
             lightmap: Some(lightmap),
             mask: Some(mask),
@@ -158,6 +168,7 @@ impl Playback {
             let mut playback = Self {
                 present,
                 lightmap_first_generation,
+                sh_first_generation,
                 ..Self::default()
             };
             if let Some(record) = args::record_args(launch)? {
@@ -197,6 +208,7 @@ impl Playback {
         let mut playback = Self {
             present,
             lightmap_first_generation,
+            sh_first_generation,
             ..Self::default()
         };
         playback.arm_stall(launched, args.stall_timeout);
@@ -230,6 +242,10 @@ impl Playback {
     /// levels; `None` keeps a level's own sizing.
     pub(crate) fn lightmap_first_generation(&self) -> PerPool<Option<u32>> {
         self.lightmap_first_generation
+    }
+
+    pub(crate) fn sh_first_generation(&self) -> Option<u32> {
+        self.sh_first_generation
     }
 
     /// Arms the stall timeout from launch, for playback or recording.

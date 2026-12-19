@@ -96,6 +96,15 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         {
             Some("off-main growth zeroing (upload thread, metered)")
         }
+        // A growing SH generation's every dense layer and sparse range,
+        // zeroed by upload-thread jobs through their metered writer, at most
+        // the zero bound a job, before the generation reaches the frame
+        // thread (`sh_streaming/growth/lane.rs`).
+        ("render/sh_streaming/gpu/growth/generation.rs", "ZeroItem", "zero")
+            if site.receiver == Receiver::Named(QUEUE_WRITES.into()) =>
+        {
+            Some("off-main growth zeroing (upload thread, metered)")
+        }
         // A probe pool's install and eviction writes (tiles, a slot's row, a
         // probe's map entry), issued in `ProbeSlotMap::plan` order through the
         // caller's writer: the raw queue at level install, the frame writer

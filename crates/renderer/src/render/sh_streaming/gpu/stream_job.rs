@@ -20,7 +20,9 @@ pub(in crate::render::sh_streaming) struct ShStreamTargets {
     compose_indirection: GpuBuffer,
     sampled_indirection: GpuBuffer,
     depth_moments: GpuTexture,
-    /// Each sparse family's row-pair buffer.
+    /// Each sparse family's row-pair buffer, and, while a growth of that
+    /// family spreads, its arrived generation's after it: a clear lands in
+    /// both.
     row_pairs: Vec<(u32, GpuBuffer)>,
     mover_tables: [GpuBuffer; 2],
     grid: [u32; 3],
@@ -31,16 +33,6 @@ pub(in crate::render::sh_streaming) struct ShStreamTargets {
     fill_min_spans: usize,
 }
 
-impl ShStreamTargets {
-    fn row_pairs(&self, section_id: u32) -> Result<&GpuBuffer, String> {
-        self.row_pairs
-            .iter()
-            .find(|(section, _)| *section == section_id)
-            .map(|(_, buffer)| buffer)
-            .ok_or_else(|| format!("no row-pair buffer for sparse family {section_id}"))
-    }
-}
-
 impl StreamingGpuPools {
     /// The current generation's targets for a request.
     pub(in crate::render::sh_streaming) fn stream_targets(
@@ -48,14 +40,23 @@ impl StreamingGpuPools {
         mover_channel: &MoverChannelResources,
         grid: [u32; 3],
     ) -> Arc<ShStreamTargets> {
-        let row_pairs = [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION]
-            .into_iter()
-            .filter_map(|section| {
-                self.row_pair_target(section, 0)
-                    .ok()
-                    .map(|buffer| (section, buffer.clone()))
-            })
-            .collect();
+        let mut row_pairs: Vec<(u32, GpuBuffer)> =
+            [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION]
+                .into_iter()
+                .filter_map(|section| {
+                    self.row_pair_target(section, 0)
+                        .ok()
+                        .map(|buffer| (section, buffer.clone()))
+                })
+                .collect();
+        if let Some(spread) = self.spread_targets() {
+            row_pairs.extend(
+                spread
+                    .sparse
+                    .into_iter()
+                    .map(|(section, family)| (section, family.row_pairs)),
+            );
+        }
         Arc::new(ShStreamTargets {
             compose_indirection: self.compose_indirection.clone(),
             sampled_indirection: self.sampled_indirection.clone(),
@@ -133,6 +134,14 @@ pub(in crate::render::sh_streaming) enum ShStreamJob {
         /// The payload's bytes on the stream's host row, until it drops.
         held: PayloadHold,
     },
+    /// One drain's growth slice: whole live records copied from the live
+    /// generation into the arrived one, on the GPU. Stages nothing.
+    GrowthSlice {
+        request: super::GrowthSliceRequest,
+        targets: Arc<super::GrowthSliceTargets>,
+        /// The landing bound: no record it copies is larger, but one alone.
+        record_cap: SliceBound,
+    },
     /// A batch a test packed with its targets' handles: staged, recorded and
     /// finished here; its byte vector goes back to the frame.
     #[cfg(test)]
@@ -173,6 +182,20 @@ impl StreamJob for ShStreamJob {
                 drop(request);
                 drop(held);
                 written.map_err(|error| error.to_string())?;
+                Ok(BuiltBatch {
+                    uploads,
+                    return_scratch: false,
+                })
+            }
+            Self::GrowthSlice {
+                request,
+                targets,
+                record_cap,
+            } => {
+                let mut uploads = StagedUploads::from_scratch(scratch, 0);
+                uploads.set_record_cap(record_cap);
+                super::growth::write_growth_slice(&mut uploads, &request, &targets)
+                    .map_err(|error| error.to_string())?;
                 Ok(BuiltBatch {
                     uploads,
                     return_scratch: false,
@@ -259,7 +282,9 @@ pub(super) fn write_word_request(
                 word_index(count as u64 * ROW_PAIR_WORDS)?,
             );
         }
-        uploads.write_span_fill(targets.row_pairs_of(section_id)?, fill, 0, &spans)?;
+        for buffer in targets.row_pairs_of(section_id)? {
+            uploads.write_span_fill(buffer, fill, 0, &spans)?;
+        }
     }
     let zero_words = words.map(|(buffer, packed)| {
         let fills = disjoint(packed);
@@ -307,11 +332,26 @@ fn mover_release_slots(request: &WordRequest) -> impl Iterator<Item = (MoverTabl
 }
 
 impl ShStreamTargets {
-    fn row_pairs_of(&self, section_id: u32) -> Result<&GpuBuffer, ShResidencyDrainError> {
-        self.row_pairs(section_id)
-            .map_err(|_| ShResidencyDrainError::GpuCapacity {
+    /// Every row-pair buffer a clear of a `section_id` row writes: the live
+    /// generation's, then a spread's.
+    fn row_pairs_of(
+        &self,
+        section_id: u32,
+    ) -> Result<impl Iterator<Item = &GpuBuffer>, ShResidencyDrainError> {
+        if !self
+            .row_pairs
+            .iter()
+            .any(|(section, _)| *section == section_id)
+        {
+            return Err(ShResidencyDrainError::GpuCapacity {
                 reason: "a cleared sparse row names no row-pair buffer",
-            })
+            });
+        }
+        Ok(self
+            .row_pairs
+            .iter()
+            .filter(move |(section, _)| *section == section_id)
+            .map(|(_, buffer)| buffer))
     }
 
     fn mover_table(&self, table: MoverTable) -> &GpuBuffer {
@@ -332,8 +372,10 @@ fn write_row_clear_copies(
 ) -> Result<(), ShResidencyDrainError> {
     let max_rows = max_run(record_cap, ROW_PAIR.len());
     for (section_id, row, rows) in fill_runs(row_clear_slots(request), 1, max_rows) {
-        uploads.write_buffer_fill(targets.row_pairs_of(section_id)?, row * 8, &ROW_PAIR, rows)?;
-        uploads.end_record();
+        for buffer in targets.row_pairs_of(section_id)? {
+            uploads.write_buffer_fill(buffer, row * 8, &ROW_PAIR, rows)?;
+            uploads.end_record();
+        }
     }
     Ok(())
 }

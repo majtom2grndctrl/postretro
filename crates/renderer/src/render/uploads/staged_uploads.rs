@@ -75,6 +75,23 @@ enum StagedCopy {
         entries: u32,
         charge: u32,
     },
+    /// A region of one texture copied into the same region of another, on
+    /// the GPU: a growth slice's record. Stages nothing.
+    TextureToTexture {
+        source: wgpu::Texture,
+        target: wgpu::Texture,
+        origin: wgpu::Origin3d,
+        extent: wgpu::Extent3d,
+    },
+    /// A range of one buffer copied into another, on the GPU: a growth
+    /// slice's record. Stages nothing.
+    BufferToBuffer {
+        source: wgpu::Buffer,
+        source_offset: u64,
+        target: wgpu::Buffer,
+        target_offset: u64,
+        size: u64,
+    },
 }
 
 /// The most a streamed batch lands in one slice: staged bytes and copy
@@ -93,6 +110,9 @@ struct RecordMark {
     bytes_end: usize,
     /// Copy commands charged up to it, a fill at its equivalent.
     charge_end: u64,
+    /// Bytes GPU-to-GPU copies move up to it: they stage none, but count
+    /// against a slice's bytes as staged ones do.
+    gpu_bytes_end: u64,
     /// A write that names other writes' data: it lands in the last slice.
     naming: bool,
 }
@@ -108,6 +128,8 @@ pub(crate) struct SlicePlan {
     pub(crate) records: std::ops::Range<usize>,
     /// Copy commands it counts against the bound, a fill at its equivalent.
     pub(crate) charge: u64,
+    /// Bytes its GPU-to-GPU copies move.
+    pub(crate) gpu_bytes: u64,
 }
 
 /// Recorded residency writes awaiting one staging allocation and submission.
@@ -117,6 +139,8 @@ pub(crate) struct StagedUploads {
     copies: Vec<StagedCopy>,
     /// Copy commands charged so far, each fill at its equivalent.
     charge: u64,
+    /// Bytes GPU-to-GPU copies move so far.
+    gpu_bytes: u64,
     merge_contiguous: bool,
     /// Closed records; a batch never marked is one record per copy.
     records: Vec<RecordMark>,
@@ -147,6 +171,7 @@ impl StagedUploads {
             bytes: scratch,
             copies: Vec::new(),
             charge: 0,
+            gpu_bytes: 0,
             merge_contiguous: true,
             records: Vec::new(),
             open_record: 0,
@@ -167,6 +192,7 @@ impl StagedUploads {
                 copies_end: self.copies.len(),
                 bytes_end: self.bytes.len(),
                 charge_end: self.charge,
+                gpu_bytes_end: self.gpu_bytes,
                 naming: false,
             });
             self.open_record = self.copies.len();
@@ -189,7 +215,8 @@ impl StagedUploads {
             return false;
         };
         let last = self.records.last();
-        let open_bytes = (self.bytes.len() - last.map_or(0, |mark| mark.bytes_end)) as u64;
+        let open_bytes = (self.bytes.len() - last.map_or(0, |mark| mark.bytes_end)) as u64
+            + (self.gpu_bytes - last.map_or(0, |mark| mark.gpu_bytes_end));
         let open_charge = self.charge - last.map_or(0, |mark| mark.charge_end);
         self.copies.len() > self.open_record
             && (open_bytes + bytes > cap.bytes
@@ -316,6 +343,70 @@ impl StagedUploads {
             take += 1;
         }
         take
+    }
+
+    /// Copy `extent` at `origin` of `source` into the same region of
+    /// `target` on the GPU: one copy command, no staged byte. Both textures
+    /// share a format and that region.
+    pub(crate) fn copy_texture_region(
+        &mut self,
+        source: &wgpu::Texture,
+        target: &wgpu::Texture,
+        origin: wgpu::Origin3d,
+        extent: wgpu::Extent3d,
+    ) {
+        if extent.width == 0 || extent.height == 0 || extent.depth_or_array_layers == 0 {
+            return;
+        }
+        self.charge += 1;
+        self.gpu_bytes += region_bytes(source.format(), extent);
+        self.copies.push(StagedCopy::TextureToTexture {
+            source: source.clone(),
+            target: target.clone(),
+            origin,
+            extent,
+        });
+    }
+
+    /// Copy `size` bytes of `source` from `source_offset` into `target` at
+    /// `target_offset` on the GPU: one copy command, no staged byte.
+    pub(crate) fn copy_buffer_range(
+        &mut self,
+        source: &wgpu::Buffer,
+        source_offset: u64,
+        target: &wgpu::Buffer,
+        target_offset: u64,
+        size: u64,
+    ) -> Result<(), UploadError> {
+        if size == 0 {
+            return Ok(());
+        }
+        let align = BUFFER_ALIGNMENT as u64;
+        if !source_offset.is_multiple_of(align)
+            || !target_offset.is_multiple_of(align)
+            || !size.is_multiple_of(align)
+        {
+            return Err(UploadError::Alignment);
+        }
+        if source_offset
+            .checked_add(size)
+            .is_none_or(|end| end > source.size())
+            || target_offset
+                .checked_add(size)
+                .is_none_or(|end| end > target.size())
+        {
+            return Err(UploadError::Bounds);
+        }
+        self.charge += 1;
+        self.gpu_bytes += size;
+        self.copies.push(StagedCopy::BufferToBuffer {
+            source: source.clone(),
+            source_offset,
+            target: target.clone(),
+            target_offset,
+            size,
+        });
+        Ok(())
     }
 
     /// Stage f16 halves packed two per little-endian word, the low half
@@ -505,8 +596,10 @@ impl StagedUploads {
     #[cfg(debug_assertions)]
     pub(crate) fn touches_buffer(&self, buffer: &wgpu::Buffer) -> bool {
         self.copies.iter().any(|copy| match copy {
-            StagedCopy::Buffer { target, .. } | StagedCopy::Fill { target, .. } => target == buffer,
-            StagedCopy::Texture { .. } => false,
+            StagedCopy::Buffer { target, .. }
+            | StagedCopy::Fill { target, .. }
+            | StagedCopy::BufferToBuffer { target, .. } => target == buffer,
+            StagedCopy::Texture { .. } | StagedCopy::TextureToTexture { .. } => false,
         })
     }
 
@@ -559,6 +652,16 @@ impl StagedUploads {
         self.bytes
             .resize(self.bytes.len().next_multiple_of(BUFFER_ALIGNMENT), 0);
         let len = self.bytes.len() as u64;
+        if len == 0 {
+            // GPU-to-GPU copies alone stage nothing.
+            record_copies(device, encoder, None, &self.copies, 0);
+            self.copies.clear();
+            self.charge = 0;
+            self.gpu_bytes = 0;
+            self.records.clear();
+            self.open_record = 0;
+            return None;
+        }
         let staging = pool.acquire(device, len);
         let mut mapped = gpu_call(|| {
             staging
@@ -570,10 +673,11 @@ impl StagedUploads {
         mapped.copy_from_slice(&self.bytes);
         gpu_call(|| drop(mapped));
         gpu_call(|| staging.unmap());
-        record_copies(device, encoder, &staging, &self.copies, 0);
+        record_copies(device, encoder, Some(&staging), &self.copies, 0);
         self.bytes.clear();
         self.copies.clear();
         self.charge = 0;
+        self.gpu_bytes = 0;
         self.records.clear();
         self.open_record = 0;
         Some(staging)
@@ -597,6 +701,16 @@ impl RecordedUploads {
         }
         self.scratch
     }
+}
+
+/// Bytes a texture region of `extent` holds in `format`.
+fn region_bytes(format: wgpu::TextureFormat, extent: wgpu::Extent3d) -> u64 {
+    let (block_width, block_height) = format.block_dimensions();
+    let block_bytes = u64::from(format.block_copy_size(None).unwrap_or(0));
+    u64::from(extent.width.div_ceil(block_width))
+        * u64::from(extent.height.div_ceil(block_height))
+        * u64::from(extent.depth_or_array_layers)
+        * block_bytes
 }
 
 mod packing;

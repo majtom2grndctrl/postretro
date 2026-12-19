@@ -251,6 +251,17 @@ pub(super) struct SparseInstallUndo {
 }
 
 impl SparsePool {
+    /// Each live row from `row` on, ascending, with its entry and tile
+    /// ranges: what a growth slice copies.
+    pub(super) fn live_rows_from(
+        &self,
+        row: u32,
+    ) -> impl Iterator<Item = (u32, PoolRange, PoolRange)> + '_ {
+        self.live
+            .range(row..)
+            .map(|(&row, ranges)| (row, ranges.entries, ranges.tiles))
+    }
+
     pub(super) fn has_released(&self) -> bool {
         self.entries.has_released() || self.tiles.has_released()
     }

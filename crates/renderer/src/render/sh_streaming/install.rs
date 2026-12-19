@@ -551,9 +551,7 @@ impl ShResidencyState {
     }
 
     pub(super) fn release_retired_generations(&mut self) {
-        if let Some(gpu) = self.gpu.as_mut() {
-            gpu.release_completed_retirement();
-        }
+        self.retire_completed_generations();
     }
 }
 

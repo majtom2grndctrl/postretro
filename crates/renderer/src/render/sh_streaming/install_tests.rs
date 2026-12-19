@@ -570,12 +570,12 @@ struct InstalledMirror {
 
 pub(super) fn mirror(state: &ShResidencyState) -> ResidencyMirror {
     ResidencyMirror {
-        node_slots: state.node_slots.clone(),
-        storage_refs: state.storage_refs.clone(),
-        dense_slots: state.dense_slots.clone(),
+        node_slots: (*state.node_slots).clone(),
+        storage_refs: (*state.storage_refs).clone(),
+        dense_slots: (*state.dense_slots).clone(),
         compose_words: state.compose_words.clone(),
         sampled_words: state.sampled_words.clone(),
-        sparse_pools: state.sparse_pools.clone(),
+        sparse_pools: (*state.sparse_pools).clone(),
         dirty_rows: state.dirty_rows.clone(),
         indirect_dirty_rows: state.indirect_dirty_rows.clone(),
         indirect_resident_rows: state.indirect_resident_rows.clone(),

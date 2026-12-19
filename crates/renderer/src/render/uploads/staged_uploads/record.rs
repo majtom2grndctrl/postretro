@@ -5,10 +5,11 @@ use super::*;
 
 /// Record `copies` in order from `staging`, source offsets less `rebase`:
 /// each consecutive run of fills through one list buffer as one group.
+/// `staging` is `None` only when no copy reads it (GPU copies alone).
 pub(super) fn record_copies(
     device: &GpuDevice,
     encoder: &mut wgpu::CommandEncoder,
-    staging: &wgpu::Buffer,
+    staging: Option<&wgpu::Buffer>,
     copies: &[StagedCopy],
     rebase: u64,
 ) {
@@ -36,6 +37,7 @@ pub(super) fn record_copies(
                 _ => None,
             })
             .collect();
+        let staging = staging.expect("a span fill reads its list from staging");
         record_fills(device, encoder, staging, fill, &records, rebase);
         at += records.len();
     }
@@ -62,10 +64,11 @@ pub(super) fn record_fills(
 fn record_copy(
     device: &GpuDevice,
     encoder: &mut wgpu::CommandEncoder,
-    staging: &wgpu::Buffer,
+    staging: Option<&wgpu::Buffer>,
     copy: &StagedCopy,
     rebase: u64,
 ) {
+    let staged = || staging.expect("a staged copy reads staging");
     #[cfg(test)]
     if !matches!(copy, StagedCopy::Fill { .. }) {
         crate::render::uploads::work_counters::recorded(1);
@@ -83,7 +86,7 @@ fn record_copy(
                 target,
                 entries: *entries,
             };
-            record_fills(device, encoder, staging, fill, &[record], rebase);
+            record_fills(device, encoder, staged(), fill, &[record], rebase);
         }
         StagedCopy::Buffer {
             target,
@@ -92,7 +95,7 @@ fn record_copy(
             size,
         } => gpu_call(|| {
             encoder.copy_buffer_to_buffer(
-                staging,
+                staged(),
                 *source_offset - rebase,
                 target,
                 *target_offset,
@@ -110,7 +113,7 @@ fn record_copy(
         } => gpu_call(|| {
             encoder.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo {
-                    buffer: staging,
+                    buffer: staged(),
                     layout: wgpu::TexelCopyBufferLayout {
                         offset: *source_offset - rebase,
                         bytes_per_row: Some(*bytes_per_row),
@@ -125,6 +128,37 @@ fn record_copy(
                 },
                 *extent,
             )
+        }),
+        StagedCopy::TextureToTexture {
+            source,
+            target,
+            origin,
+            extent,
+        } => gpu_call(|| {
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: source,
+                    mip_level: 0,
+                    origin: *origin,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: target,
+                    mip_level: 0,
+                    origin: *origin,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                *extent,
+            )
+        }),
+        StagedCopy::BufferToBuffer {
+            source,
+            source_offset,
+            target,
+            target_offset,
+            size,
+        } => gpu_call(|| {
+            encoder.copy_buffer_to_buffer(source, *source_offset, target, *target_offset, *size)
         }),
     }
 }

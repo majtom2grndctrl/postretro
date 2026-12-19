@@ -56,6 +56,19 @@ pub(in super::super) struct DirectSparseTargets {
     compaction_entry_offset_words: u32,
 }
 
+impl From<crate::render::sh_streaming::gpu::SparseFamilyBuffers> for DirectSparseTargets {
+    /// A growth's arrived direct backings: an install's second write.
+    fn from(family: crate::render::sh_streaming::gpu::SparseFamilyBuffers) -> Self {
+        Self {
+            row_pairs: family.row_pairs,
+            lights: family.lights,
+            tile_words: family.tiles,
+            compaction_metadata: family.compaction_metadata,
+            compaction_entry_offset_words: family.compaction_entry_offset_words,
+        }
+    }
+}
+
 /// Stage `rows`, each checked at its install's placement, into `targets`:
 /// per record its tiles, lights and entry offsets, then every row pair among
 /// the batch's naming writes, after the data it names. Runs on the stream
@@ -132,7 +145,7 @@ fn stage_direct_row_metadata(
     Ok(())
 }
 
-pub(super) struct StreamingSparseBuffers {
+pub(in crate::render::sh_streaming) struct StreamingSparseBuffers {
     row_pairs: GpuBuffer,
     lights: GpuBuffer,
     tile_words: GpuBuffer,
@@ -148,6 +161,22 @@ pub(super) struct StreamingSparseBuffers {
 /// The four independently grown storage backings of one direct sparse
 /// family. A retirement ticket never retains a bind group, pipeline, dynamic
 /// grid, or dense texture through this type.
+#[cfg(test)]
+impl RetiredDirectSparseResources {
+    pub(super) fn family(
+        &self,
+        compaction_entry_offset_words: u32,
+    ) -> crate::render::sh_streaming::gpu::SparseFamilyBuffers {
+        crate::render::sh_streaming::gpu::SparseFamilyBuffers {
+            row_pairs: self.row_pairs.clone(),
+            lights: self.lights.clone(),
+            tiles: self.tile_words.clone(),
+            compaction_metadata: self.compaction_metadata.clone(),
+            compaction_entry_offset_words,
+        }
+    }
+}
+
 pub(super) struct RetiredDirectSparseResources {
     #[allow(dead_code)]
     row_pairs: GpuBuffer,
@@ -179,6 +208,139 @@ impl RetiredDirectSparseResources {
 }
 
 impl StreamingSparseBuffers {
+    /// One direct family's backings: `layout` raised to `sparse_capacity`,
+    /// the compaction table's per-cell prefix written at creation. What a
+    /// growth's generation creates on the upload thread. Every limit is
+    /// checked before the first buffer is created.
+    pub(in crate::render::sh_streaming) fn new(
+        device: &GpuDevice,
+        limits: &wgpu::Limits,
+        layout: &SparseComposeLayout,
+        sparse_capacity: Option<(u32, u32)>,
+    ) -> Result<Self, ShResidencyDrainError> {
+        let affinity_dims = layout.affinity_dims;
+        let entry_capacity = layout.entry_capacity(sparse_capacity);
+        let tile_f16_capacity = layout.tile_f16_capacity(sparse_capacity);
+        let cells = checked_cell_count(affinity_dims)?;
+        let cells_usize =
+            usize::try_from(cells).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
+        let entry_len =
+            usize::try_from(entry_capacity).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
+        let mut compaction = Vec::with_capacity(
+            cells_usize
+                .checked_mul(3)
+                .and_then(|count| count.checked_add(entry_len))
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+        );
+        for &mask in &layout.valid_probe_masks {
+            compaction.push(mask as u32);
+            compaction.push((mask >> 32) as u32);
+        }
+        compaction.extend(layout.cell_levels.iter().copied().map(u32::from));
+        compaction.resize(
+            compaction
+                .len()
+                .checked_add(entry_len)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+            0,
+        );
+        for (byte_len, reason) in [
+            (
+                u64::from(cells)
+                    .checked_mul(8)
+                    .ok_or(ShResidencyDrainError::SlotOverflow)?,
+                "streamed direct CSR row-pair table exceeds adapter storage limits",
+            ),
+            (
+                u64::from(entry_capacity)
+                    .checked_mul(4)
+                    .ok_or(ShResidencyDrainError::SlotOverflow)?,
+                "streamed direct entry pool exceeds adapter storage limits",
+            ),
+            (
+                u64::from(tile_f16_capacity.div_ceil(2))
+                    .checked_mul(4)
+                    .ok_or(ShResidencyDrainError::SlotOverflow)?,
+                "streamed direct delta tile pool exceeds adapter storage limits",
+            ),
+            (
+                u64::try_from(compaction.len())
+                    .ok()
+                    .and_then(|words| words.checked_mul(4))
+                    .ok_or(ShResidencyDrainError::SlotOverflow)?,
+                "streamed direct compaction table exceeds adapter storage limits",
+            ),
+        ] {
+            validate_storage_buffer_size(limits, byte_len, reason)?;
+        }
+        let row_pairs = buffer_with_zeroes(
+            device,
+            "Streamed Direct SH CSR Row Pairs",
+            usize::try_from(cells)
+                .ok()
+                .and_then(|count| count.checked_mul(8))
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+        );
+        let lights = buffer_with_zeroes(
+            device,
+            "Streamed Direct SH Entry Pool",
+            entry_len
+                .checked_mul(4)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+        );
+        let tile_words = buffer_with_zeroes(
+            device,
+            "Streamed Direct SH Delta Tile Pool",
+            usize::try_from(tile_f16_capacity.div_ceil(2))
+                .ok()
+                .and_then(|count| count.checked_mul(4))
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+        );
+        let compaction_metadata = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Streamed Direct SH Compaction Metadata"),
+            contents: &u32_bytes(&compaction),
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+        });
+        let (fixed_metadata_bytes, active_capacity_bytes) = sparse_ledger_bytes(
+            row_pairs.size(),
+            lights.size(),
+            tile_words.size(),
+            compaction_metadata.size(),
+            entry_capacity,
+            layout.source_present,
+        )?;
+        Ok(Self {
+            row_pairs,
+            lights,
+            tile_words,
+            compaction_metadata,
+            entry_capacity,
+            tile_f16_capacity,
+            compaction_entry_offset_words: cells
+                .checked_mul(3)
+                .ok_or(ShResidencyDrainError::SlotOverflow)?,
+            row_count: cells,
+            fixed_metadata_bytes,
+            active_capacity_bytes,
+        })
+    }
+
+    /// The backings a growth slice copies, and an install's or eviction's
+    /// second write reaches the arrived generation through.
+    pub(in crate::render::sh_streaming) fn family_buffers(
+        &self,
+    ) -> crate::render::sh_streaming::gpu::SparseFamilyBuffers {
+        crate::render::sh_streaming::gpu::SparseFamilyBuffers {
+            row_pairs: self.row_pairs.clone(),
+            lights: self.lights.clone(),
+            tiles: self.tile_words.clone(),
+            compaction_metadata: self.compaction_metadata.clone(),
+            compaction_entry_offset_words: self.compaction_entry_offset_words,
+        }
+    }
+
     pub(super) fn row_pairs(&self) -> &GpuBuffer {
         &self.row_pairs
     }
@@ -270,11 +432,11 @@ impl StreamingSparseBuffers {
         }
     }
 
-    pub(super) const fn entry_capacity(&self) -> u32 {
+    pub(in crate::render::sh_streaming) const fn entry_capacity(&self) -> u32 {
         self.entry_capacity
     }
 
-    pub(super) const fn tile_f16_capacity(&self) -> u32 {
+    pub(in crate::render::sh_streaming) const fn tile_f16_capacity(&self) -> u32 {
         self.tile_f16_capacity
     }
 
@@ -388,97 +550,8 @@ pub(super) fn build_grid_and_sparse(
     sparse_capacity: Option<(u32, u32)>,
 ) -> Result<(ComposeGridParams, StreamingSparseBuffers, GpuBuffer, u64), ShResidencyDrainError> {
     let affinity_dims = layout.affinity_dims;
-    let entry_capacity = layout.entry_capacity(sparse_capacity);
-    let tile_f16_capacity = layout.tile_f16_capacity(sparse_capacity);
     let cells = checked_cell_count(affinity_dims)?;
-    let cells_usize = usize::try_from(cells).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
-    let entry_len =
-        usize::try_from(entry_capacity).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
-    let mut compaction = Vec::with_capacity(
-        cells_usize
-            .checked_mul(3)
-            .and_then(|count| count.checked_add(entry_len))
-            .ok_or(ShResidencyDrainError::SlotOverflow)?,
-    );
-    for &mask in &layout.valid_probe_masks {
-        compaction.push(mask as u32);
-        compaction.push((mask >> 32) as u32);
-    }
-    compaction.extend(layout.cell_levels.iter().copied().map(u32::from));
-    compaction.resize(
-        compaction
-            .len()
-            .checked_add(entry_len)
-            .ok_or(ShResidencyDrainError::SlotOverflow)?,
-        0,
-    );
-    for (byte_len, reason) in [
-        (
-            u64::from(cells)
-                .checked_mul(8)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-            "streamed direct CSR row-pair table exceeds adapter storage limits",
-        ),
-        (
-            u64::from(entry_capacity)
-                .checked_mul(4)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-            "streamed direct entry pool exceeds adapter storage limits",
-        ),
-        (
-            u64::from(tile_f16_capacity.div_ceil(2))
-                .checked_mul(4)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-            "streamed direct delta tile pool exceeds adapter storage limits",
-        ),
-        (
-            u64::try_from(compaction.len())
-                .ok()
-                .and_then(|words| words.checked_mul(4))
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-            "streamed direct compaction table exceeds adapter storage limits",
-        ),
-    ] {
-        validate_storage_buffer_size(limits, byte_len, reason)?;
-    }
-    let row_pairs = buffer_with_zeroes(
-        device,
-        "Streamed Direct SH CSR Row Pairs",
-        usize::try_from(cells)
-            .ok()
-            .and_then(|count| count.checked_mul(8))
-            .ok_or(ShResidencyDrainError::SlotOverflow)?,
-    );
-    let lights = buffer_with_zeroes(
-        device,
-        "Streamed Direct SH Entry Pool",
-        entry_len
-            .checked_mul(4)
-            .ok_or(ShResidencyDrainError::SlotOverflow)?,
-    );
-    let tile_words = buffer_with_zeroes(
-        device,
-        "Streamed Direct SH Delta Tile Pool",
-        usize::try_from(tile_f16_capacity.div_ceil(2))
-            .ok()
-            .and_then(|count| count.checked_mul(4))
-            .ok_or(ShResidencyDrainError::SlotOverflow)?,
-    );
-    let compaction_metadata = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("Streamed Direct SH Compaction Metadata"),
-        contents: &u32_bytes(&compaction),
-        usage: wgpu::BufferUsages::STORAGE
-            | wgpu::BufferUsages::COPY_DST
-            | wgpu::BufferUsages::COPY_SRC,
-    });
-    let (fixed_metadata_bytes, active_capacity_bytes) = sparse_ledger_bytes(
-        row_pairs.size(),
-        lights.size(),
-        tile_words.size(),
-        compaction_metadata.size(),
-        entry_capacity,
-        layout.source_present,
-    )?;
+    let sparse = StreamingSparseBuffers::new(device, limits, layout, sparse_capacity)?;
     let width = shape
         .tiles_per_row
         .checked_mul(8)
@@ -534,25 +607,7 @@ pub(super) fn build_grid_and_sparse(
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    Ok((
-        grid,
-        StreamingSparseBuffers {
-            row_pairs,
-            lights,
-            tile_words,
-            compaction_metadata,
-            entry_capacity,
-            tile_f16_capacity,
-            compaction_entry_offset_words: cells
-                .checked_mul(3)
-                .ok_or(ShResidencyDrainError::SlotOverflow)?,
-            row_count: cells,
-            fixed_metadata_bytes,
-            active_capacity_bytes,
-        },
-        grid_buffer,
-        grid_capacity,
-    ))
+    Ok((grid, sparse, grid_buffer, grid_capacity))
 }
 
 fn sparse_ledger_bytes(

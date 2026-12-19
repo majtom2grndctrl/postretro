@@ -67,6 +67,9 @@ pub(super) struct StreamingPromotionPass {
     grid_upload: DynamicComposeGridUpload,
     /// Id 57's table and the frame's mover t′ (`MoverChannelResources`).
     mover_channel: GpuBuffer,
+    /// While a dense growth spreads: this pass bound to the arrived
+    /// generation's atlases, dispatched over the same rows (`spread.rs`).
+    spread_bind_group: Option<wgpu::BindGroup>,
 }
 
 impl StreamingPromotionPass {
@@ -154,6 +157,7 @@ impl StreamingPromotionPass {
             last_debug_override: initial_debug_override,
             grid_upload: DynamicComposeGridUpload::default(),
             mover_channel: mover_channel.clone(),
+            spread_bind_group: None,
         })
     }
 
@@ -287,7 +291,7 @@ impl StreamingPromotionPass {
             encoder,
             "Streamed Direct SH Promotion",
             &self.pipeline,
-            &self.bind_group,
+            (&self.bind_group, self.spread_bind_group.as_ref()),
             None,
             self.grid,
             &self.grid_buffer,
@@ -353,6 +357,9 @@ pub(super) struct StreamingAnimatedPass {
     light_scale: GpuBuffer,
     last_light_scale: [u8; ANIMATED_LIGHT_SCALE_SIZE],
     grid_upload: DynamicComposeGridUpload,
+    /// While a dense growth spreads: this pass bound to the arrived
+    /// generation's atlases (`spread.rs`).
+    spread_bind_group: Option<wgpu::BindGroup>,
 }
 
 impl StreamingAnimatedPass {
@@ -427,6 +434,7 @@ impl StreamingAnimatedPass {
             light_scale,
             last_light_scale: initial_light_scale,
             grid_upload: DynamicComposeGridUpload::default(),
+            spread_bind_group: None,
         })
     }
 
@@ -469,6 +477,7 @@ impl StreamingAnimatedPass {
 }
 
 mod animated_runtime;
+mod spread;
 
 #[allow(clippy::too_many_arguments)]
 fn dispatch_dynamic_pass(
@@ -476,7 +485,8 @@ fn dispatch_dynamic_pass(
     encoder: &mut wgpu::CommandEncoder,
     label: &'static str,
     pipeline: &wgpu::ComputePipeline,
-    bind_group: &wgpu::BindGroup,
+    // The live generation's, then a spread's arrived one's: the same rows.
+    (bind_group, spread): (&wgpu::BindGroup, Option<&wgpu::BindGroup>),
     uniform_bind_group: Option<&wgpu::BindGroup>,
     grid: ComposeGridParams,
     grid_buffer: &wgpu::Buffer,
@@ -517,16 +527,18 @@ fn dispatch_dynamic_pass(
         timestamp_writes,
     });
     pass.set_pipeline(pipeline);
-    if let Some(uniform_bind_group) = uniform_bind_group {
-        pass.set_bind_group(0, uniform_bind_group, &[]);
-        for dispatch in &upload.dispatches {
-            pass.set_bind_group(1, bind_group, &[dispatch.dynamic_offset]);
-            pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
-        }
-    } else {
-        for dispatch in &upload.dispatches {
-            pass.set_bind_group(0, bind_group, &[dispatch.dynamic_offset]);
-            pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+    for bind_group in std::iter::once(bind_group).chain(spread) {
+        if let Some(uniform_bind_group) = uniform_bind_group {
+            pass.set_bind_group(0, uniform_bind_group, &[]);
+            for dispatch in &upload.dispatches {
+                pass.set_bind_group(1, bind_group, &[dispatch.dynamic_offset]);
+                pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+            }
+        } else {
+            for dispatch in &upload.dispatches {
+                pass.set_bind_group(0, bind_group, &[dispatch.dynamic_offset]);
+                pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+            }
         }
     }
     Ok(upload.dispatches.len())

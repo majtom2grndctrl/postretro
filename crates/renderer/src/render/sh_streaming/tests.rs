@@ -303,7 +303,7 @@ fn sparse_halo_ranges_price_every_family_from_each_clusters_own_rows() {
 
     // A halo-only cluster installs alone, so it names the row in every family
     // and growth can price it with nothing else resident.
-    for storage in &state.cluster_storage {
+    for storage in state.cluster_storage.iter() {
         for section_id in [INDIRECT_DELTA_ID, DIRECT_DELTA_ID, ANIMATED_DIRECT_DELTA_ID] {
             assert!(
                 storage
@@ -444,12 +444,12 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         node_layouts: NodeMap::default(),
         node_index: Default::default(),
         dense_spans: DenseSpans::default(),
-        cluster_storage: Vec::new(),
+        cluster_storage: Default::default(),
         node_slots: Default::default(),
         walk_bases: Default::default(),
-        storage_refs: StorageRefs::with_counts(0, 0),
-        dense_slots: FirstFitRanges::default(),
-        sparse_pools: BTreeMap::new(),
+        storage_refs: Held::new(StorageRefs::with_counts(0, 0)),
+        dense_slots: Default::default(),
+        sparse_pools: Default::default(),
         pool_high_water: ShPoolHighWater::default(),
         compose_words: Vec::new(),
         sampled_words: Vec::new(),
@@ -534,6 +534,8 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         whole_map_refusal_warned: false,
         sparse_compose: Default::default(),
         gpu: None,
+        growth: Default::default(),
+        first_generation_dense_slots: None,
     };
     state.indirect_resident_rows = state.rebuilt_resident_rows()[0].iter().copied().collect();
     assert_eq!(state.indirect_resident_rows, BTreeSet::from([2]));

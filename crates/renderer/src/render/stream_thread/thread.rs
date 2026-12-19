@@ -41,6 +41,8 @@ enum Command {
     /// CPU work the frame thread hands off, run in order with the jobs (a
     /// replacement clear's fresh session), and test handshakes.
     Run(Box<dyn FnOnce() + Send>),
+    /// Wakes the thread to run what waits on its run-ahead channel.
+    Wake,
     /// Test only: end the thread as if it had died.
     #[cfg(test)]
     Exit,
@@ -80,17 +82,23 @@ pub(crate) enum LaneMessage {
 #[derive(Clone)]
 pub(crate) struct StreamThread {
     commands: mpsc::Sender<Command>,
+    ahead: mpsc::Sender<RunAhead>,
     next_lane: Arc<AtomicU64>,
 }
+
+/// Work picked up ahead of every queued job: a growth's sizing.
+type RunAhead = Box<dyn FnOnce() + Send>;
 
 impl StreamThread {
     pub(crate) fn spawn(device: GpuDevice) -> std::io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
+        let (ahead, ahead_receiver) = mpsc::channel();
         std::thread::Builder::new()
             .name("render-stream".into())
-            .spawn(move || run(device, receiver))?;
+            .spawn(move || run(device, receiver, ahead_receiver))?;
         Ok(Self {
             commands,
+            ahead,
             next_lane: Arc::new(AtomicU64::new(0)),
         })
     }
@@ -127,6 +135,7 @@ impl StreamThread {
         StreamLane {
             id: lane,
             commands: self.commands.clone(),
+            ahead: self.ahead.clone(),
             slices: Some(slices),
             cancel,
             next_ticket: 0,
@@ -156,6 +165,7 @@ impl StreamThread {
 pub(crate) struct StreamLane {
     id: u64,
     commands: mpsc::Sender<Command>,
+    ahead: mpsc::Sender<RunAhead>,
     slices: Option<mpsc::Receiver<LaneMessage>>,
     cancel: Arc<AtomicU64>,
     next_ticket: u64,
@@ -250,6 +260,21 @@ impl StreamLane {
             })
     }
 
+    /// Run `work` on the thread ahead of every job queued and not yet
+    /// started: after the build running now, if any, and before the next.
+    /// `Err` hands it back when the thread is gone.
+    pub(crate) fn run_ahead(
+        &self,
+        work: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), Box<dyn FnOnce() + Send>> {
+        self.ahead
+            .send(work)
+            .map_err(|mpsc::SendError(work)| work)?;
+        // An idle thread waits on its command channel: wake it.
+        let _ = self.commands.send(Command::Wake);
+        Ok(())
+    }
+
     /// The thread drops every job, and every slice it builds, with a ticket
     /// below `ticket`.
     pub(crate) fn cancel_below(&self, ticket: u64) {
@@ -300,9 +325,13 @@ struct LaneState {
     clock: BuildClock,
 }
 
-fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
+fn run(device: GpuDevice, commands: mpsc::Receiver<Command>, ahead: mpsc::Receiver<RunAhead>) {
     let mut lanes: HashMap<u64, LaneState> = HashMap::new();
     while let Ok(command) = commands.recv() {
+        // Run-ahead work goes before the next queued command, whatever it is.
+        while let Ok(work) = ahead.try_recv() {
+            work();
+        }
         match command {
             Command::Open {
                 lane,
@@ -345,6 +374,7 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>) {
                 drop(lanes.remove(&lane));
             }
             Command::Run(work) => work(),
+            Command::Wake => {}
             #[cfg(test)]
             Command::Exit => return,
         }
@@ -447,7 +477,7 @@ fn build_slices(
             index: index as u32,
             last: index + 1 == count,
             commands: Some(commands),
-            staging: Some(staging),
+            staging,
             bytes,
             copies,
             build_nanos: 0,

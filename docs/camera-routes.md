@@ -90,7 +90,7 @@ A route made for a different bake of the level is caught when the level loads, n
 
 Rebuilding a level that changes its rooms invalidates the routes made for it. Generate them again.
 
-Only the bundle's authoring engine, `bin/postretro-engine`, which `bin/postretro run` starts, plays and records routes. The release engine, `bin/postretro-engine-release`, is a player build: it logs a warning for `--camera-route`, `--record-camera-route`, `--present-mode` and `--lightmap-first-generation` and runs as if they were not there.
+Only the bundle's authoring engine, `bin/postretro-engine`, which `bin/postretro run` starts, plays and records routes. The release engine, `bin/postretro-engine-release`, is a player build: it logs a warning for `--camera-route`, `--record-camera-route`, `--present-mode`, `--lightmap-first-generation` and `--sh-first-generation` and runs as if they were not there.
 
 A run that can't finish exits with an error and still writes its report, marked aborted with the reason. That happens when the level changes, unloads or reloads mid-run, when you join a game from the menu before or during the run, or when no frame of the run shows before the stall timeout. Closing the window or quitting before the route ends also writes the report marked aborted, and the engine exits with an error. If the engine stops on an error of its own mid-run, the report names that error.
 
@@ -131,6 +131,16 @@ bin/postretro run content/<mod>/maps/<name>.prl --camera-route routes/far-point.
 ```
 
 Leave it off for any run that measures what a player sees.
+
+### Starting the probe lighting pool small for a growth test
+
+`--sh-first-generation <slots>` starts each streamed level's probe lighting pool, the one that holds the ambient light probes, at that many probe slots in place of the size the level asks for. It is for growth tests: a pool started small has to grow as a route walks the level, and the pool grows across several frames while the walk goes on, so the report shows what those frames cost. The figure is a whole number from 1. The pool never starts larger than the level would start it, and the graphics card's limits still apply. It works with or without `--camera-route`:
+
+```bash
+bin/postretro run content/<mod>/maps/<name>.prl --camera-route routes/far-point.txt --sh-first-generation 64
+```
+
+While the pool grows, lighting the route reaches late can show a few frames after it would have. Leave it off for any run that measures what a player sees.
 
 ## The report
 

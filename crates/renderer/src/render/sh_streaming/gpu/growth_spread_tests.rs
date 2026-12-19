@@ -1,0 +1,1073 @@
+//! GPU proofs of a growth across drains: the sizing hold, the size on the
+//! stream thread, the generation created and zeroed on the upload thread,
+//! slices on the write stream, dual writes from arrival, the swap, and every
+//! generation dropped off the frame thread. Fixed counts and handshakes
+//! order them; no test sleeps.
+//! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
+
+use super::limit_tests::finish_retirement;
+use super::pool_admission_tests::{admit, fixture};
+use super::*;
+use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
+use crate::render::sh_streaming::growth::ledger::{CreationHold, GenerationEvent};
+use crate::render::sh_streaming::install_tests::SyntheticMap;
+use crate::render::uploads::stream_landing::LandingPolicy;
+
+const ALL: [u32; 5] = [0, 1, 2, 3, 4];
+/// A model test's fixed count: batches, the size and the generation each
+/// come back this many drains after their request.
+const COUNT: u32 = 2;
+
+/// Five one-brick clusters with direct and animated compose and a sparse row
+/// each, over a pool of two one-brick layers, the first two resident; then
+/// the stream lands at the fixed count.
+fn spread_fixture(device: &GpuDevice, raw: &wgpu::Queue, queue: &UploadQueue) -> UploadOrderSh {
+    spread_fixture_of(device, raw, queue, 5)
+}
+
+fn spread_fixture_of(
+    device: &GpuDevice,
+    raw: &wgpu::Queue,
+    queue: &UploadQueue,
+    clusters: u32,
+) -> UploadOrderSh {
+    let mut f = fixture(
+        device,
+        raw,
+        SyntheticMap::new([4 * clusters, 4, 4], [1, 1, 1]),
+        2,
+    );
+    // Capture's synchronous landing places them, growing the sparse pools
+    // whole if they must: an earlier frame's work.
+    let outcome = f.drain_many(device, queue, &[0, 1]).unwrap();
+    assert_eq!(outcome.placed, [0, 1]);
+    f.compose(device, queue);
+    f.drain_batch(device, queue, ShDrainBatch::default(), &[])
+        .unwrap();
+    // A growth then waits behind no retiring generation.
+    finish_retirement(&mut f, device);
+    f.state.set_landing_policy(LandingPolicy::FixedCount(COUNT));
+    f
+}
+
+fn ids(prepared: &[postretro_level_loader::PreparedShCluster]) -> Vec<u32> {
+    let mut ids: Vec<u32> = prepared
+        .iter()
+        .map(|ready| ready.chunk.cluster_id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// Every byte of `layers` array layers of `texture`, block rows padded out.
+fn texture_layers(
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    texture: &wgpu::Texture,
+    layers: u32,
+) -> Vec<u8> {
+    let format = texture.format();
+    let (block_width, block_height) = format.block_dimensions();
+    let block_bytes = format.block_copy_size(None).unwrap();
+    let size = texture.size();
+    let row_bytes = size.width.div_ceil(block_width) * block_bytes;
+    let padded = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let rows = size.height.div_ceil(block_height);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("SH growth readback"),
+        size: u64::from(padded * rows * layers),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(rows),
+            },
+        },
+        wgpu::Extent3d {
+            depth_or_array_layers: layers,
+            ..size
+        },
+    );
+    queue.submit([encoder.finish()]);
+    map_bytes(device, &buffer)
+}
+
+fn buffer_range(
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    source: &wgpu::Buffer,
+    offset: u64,
+    size: u64,
+) -> Vec<u8> {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("SH growth buffer readback"),
+        size: size.max(4),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(source, offset, &buffer, 0, size);
+    queue.submit([encoder.finish()]);
+    map_bytes(device, &buffer)
+}
+
+fn map_bytes(device: &GpuDevice, buffer: &wgpu::Buffer) -> Vec<u8> {
+    let (send, receive) = std::sync::mpsc::channel();
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            send.send(result).unwrap()
+        });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    receive.recv().unwrap().unwrap();
+    let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+    buffer.unmap();
+    bytes
+}
+
+/// Drain until the swap, composing every frame with the animated light, each
+/// drain's outcome checked: the waiters wait and nothing places.
+fn drain_to_swap(
+    f: &mut UploadOrderSh,
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    ready: &[u32],
+) -> postretro_level_loader::ShDrainOutcome {
+    for _ in 0..64 {
+        let outcome = admit(f, device, queue, &ALL, &[], ready);
+        assert!(
+            outcome.placed.is_empty(),
+            "no waiter places before the drain after the swap"
+        );
+        assert!(!outcome.pool_held);
+        f.compose_frame(device, queue, false);
+        if !outcome.growth_waiters.is_empty() {
+            return outcome;
+        }
+        assert_eq!(
+            ids(&outcome.waiting),
+            ready,
+            "every waiter waits for the swap"
+        );
+    }
+    panic!("the growth never swapped");
+}
+
+/// AC 41, 43, 45, 46, 48, 49, 53, 56: the drain that asks creates and sizes
+/// nothing, and nothing places or evicts after the ask; the stream thread
+/// sizes it and the hold lasts to the size's drain, at the fixed count; the
+/// upload thread creates and zeroes every layer and buffer range before the
+/// generation arrives; slices of whole records copy the rest; a mandatory
+/// install past the old size waits; the swap drain places none of the
+/// waiters; and at the swap the new generation holds what the old held,
+/// composed words an animated light rewrote every frame included.
+#[test]
+fn a_growth_holds_sizes_off_frame_spreads_and_swaps_equal() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth across drains") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw, true);
+    let mut f = spread_fixture(&device, &raw_queue(&queue), &queue);
+    // A node or row a slice, and small zeroing jobs, so both pace.
+    f.state.growth.slice_bound = (1, 1, 4096);
+    f.state.growth.lane.set_zero_bound(4 << 10);
+    let ledger = f.state.growth.lane.ledger();
+
+    // The ask: what fits places, the first that does not asks, and every
+    // later one waits behind it.
+    let sized_here = f.state.growth.frame_sizings;
+    let outcome = admit(&mut f, &device, &queue, &ALL, &[], &[2, 3, 4]);
+    let waiters = ids(&outcome.waiting);
+    assert!(
+        !waiters.is_empty(),
+        "the pool runs short: {:?}",
+        outcome.placed
+    );
+    assert!(outcome.evicted.is_empty());
+    assert!(outcome.pool_held, "the hold runs from the ask");
+    assert!(
+        ledger.lock().unwrap().events.is_empty(),
+        "the asking drain creates nothing"
+    );
+    assert_eq!(
+        f.state.growth.frame_sizings, sized_here,
+        "and sizes nothing on the frame thread"
+    );
+    let slots = f.state.dense_slots.clone();
+    let rows = f.state.sparse_pools.clone();
+    // Held: a departure does not leave, the waiters wait, and no allocator
+    // changes; the stream lands and compose goes on.
+    let outcome = f
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                mandatory: ALL.to_vec(),
+                target_remove: vec![1],
+                evictions: vec![1],
+                ..ShDrainBatch::default()
+            },
+            &waiters,
+        )
+        .unwrap();
+    assert!(outcome.pool_held && outcome.evicted.is_empty() && outcome.placed.is_empty());
+    assert_eq!(ids(&outcome.waiting), waiters);
+    assert_eq!(f.state.dense_slots, slots, "the hold freezes the pool");
+    assert_eq!(f.state.sparse_pools, rows);
+    f.compose_frame(&device, &queue, false);
+    // The size's drain ends the hold.
+    let outcome = f
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                mandatory: ALL.to_vec(),
+                target_add: vec![1],
+                ..ShDrainBatch::default()
+            },
+            &[],
+        )
+        .unwrap();
+    assert!(!outcome.pool_held, "the hold ends in the size's drain");
+    let size = f.state.growth.last_size.clone().expect("the size returned");
+    assert_eq!(size.sized_on.as_deref(), Some("render-stream"));
+    assert_eq!(f.state.growth.frame_sizings, sized_here);
+    assert!(f.state.growth.is_creating());
+
+    let old_layers = f.state.gpu.as_ref().unwrap().shape.layers;
+    let outcome = drain_to_swap(&mut f, &device, &queue, &waiters);
+    assert_eq!(outcome.growth_waiters, waiters);
+    assert_eq!(
+        ids(&outcome.waiting),
+        waiters,
+        "none placed in the swap drain"
+    );
+
+    // The swap: the new generation holds what the old held.
+    let pools = f.state.gpu.as_ref().unwrap();
+    assert!(pools.shape.layers > old_layers);
+    let retired = &pools
+        .retiring_dense
+        .as_ref()
+        .expect("the old generation retires")
+        .dense;
+    let mut pairs = vec![(&retired.base, &pools.base), (&retired.total, &pools.total)];
+    for (old, new) in [
+        (&retired.direct_atlas, &pools.direct_atlas),
+        (&retired.direct_handoff, &pools.direct_handoff),
+        (&retired.direct_intermediate, &pools.direct_intermediate),
+    ] {
+        if let (Some(old), Some(new)) = (old, new) {
+            pairs.push((&old.texture, &new.texture));
+        }
+    }
+    assert!(
+        pairs.len() >= 4,
+        "the direct and animated atlases spread too"
+    );
+    for (old, new) in pairs {
+        assert_eq!(
+            texture_layers(&device, &queue, old, old_layers),
+            texture_layers(&device, &queue, new, old_layers),
+            "{:?}",
+            new.format()
+        );
+    }
+
+    // Each sparse family that grew: its row pairs whole, and each live row's
+    // entries, entry offsets and tiles.
+    let sparse = pools.retired_sparse_pairs();
+    for (section_id, old, new) in &sparse {
+        let size = old.row_pairs.size();
+        assert_eq!(
+            buffer_range(&device, &queue, &old.row_pairs, 0, size),
+            buffer_range(&device, &queue, &new.row_pairs, 0, size),
+            "id-{section_id} row pairs"
+        );
+        for (row, entries, tiles) in f.state.sparse_pools[section_id].live_rows_from(0) {
+            let read = |family: &SparseFamilyBuffers| {
+                let offsets = (u64::from(family.compaction_entry_offset_words)
+                    + u64::from(entries.start))
+                    * 4;
+                [
+                    buffer_range(
+                        &device,
+                        &queue,
+                        &family.lights,
+                        u64::from(entries.start) * 4,
+                        u64::from(entries.len) * 4,
+                    ),
+                    buffer_range(
+                        &device,
+                        &queue,
+                        &family.compaction_metadata,
+                        offsets,
+                        u64::from(entries.len) * 4,
+                    ),
+                    buffer_range(
+                        &device,
+                        &queue,
+                        &family.tiles,
+                        u64::from(tiles.start) * 2,
+                        u64::from(tiles.len) * 2,
+                    ),
+                ]
+            };
+            assert_eq!(read(old), read(new), "id-{section_id} row {row}");
+        }
+    }
+    eprintln!("[ShGrowth] {} sparse families grew", sparse.len());
+
+    // Zeroing: on the upload thread, every dense layer, under its bound,
+    // before the arrival; the slices took one whole record each.
+    let events = ledger.lock().unwrap().events.clone();
+    let arrived = events
+        .iter()
+        .position(|event| matches!(event, GenerationEvent::Arrived { .. }))
+        .expect("the generation arrived");
+    let mut layers_zeroed = 0;
+    for event in &events {
+        match *event {
+            GenerationEvent::Created {
+                on_upload_thread, ..
+            } => assert!(on_upload_thread),
+            GenerationEvent::Zeroed {
+                bytes,
+                items,
+                on_upload_thread,
+                ..
+            } => {
+                assert!(on_upload_thread);
+                assert!(
+                    items == 1 || bytes <= 4 << 10,
+                    "{bytes} bytes in {items} items"
+                );
+                layers_zeroed += items;
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        events[..arrived]
+            .iter()
+            .all(|event| !matches!(event, GenerationEvent::Retired { .. }))
+    );
+    assert!(
+        events[arrived..]
+            .iter()
+            .all(|event| !matches!(event, GenerationEvent::Zeroed { .. })),
+        "every zeroing lands before the arrival"
+    );
+    let pools = f.state.gpu.as_ref().unwrap();
+    let dense_layers: usize = pools
+        .dense_textures()
+        .map(|texture| texture.depth_or_array_layers() as usize)
+        .sum();
+    assert!(
+        layers_zeroed >= dense_layers,
+        "every dense layer zeroed whole"
+    );
+    let log = &f.state.growth.slice_log;
+    assert!(log.len() > 1 && log.last().unwrap().last);
+    assert!(
+        log.iter().all(|slice| slice.nodes + slice.rows <= 1),
+        "{log:?}"
+    );
+
+    // From the next drain the waiters place, and the retired generation
+    // drops off the frame thread.
+    let outcome = admit(&mut f, &device, &queue, &ALL, &[], &waiters);
+    assert_eq!(outcome.placed, waiters);
+    finish_retirement(&mut f, &device);
+    let _ = f.state.growth.lane.settle();
+    let events = ledger.lock().unwrap().events.clone();
+    assert!(events.contains(&GenerationEvent::Retired {
+        on_upload_thread: true
+    }));
+    assert!(events.iter().all(|event| !matches!(
+        event,
+        GenerationEvent::Retired {
+            on_upload_thread: false
+        }
+    )));
+    eprintln!("[ShGrowth] held, sized off frame, spread and swapped equal; ran on GPU");
+}
+
+fn raw_queue(queue: &UploadQueue) -> wgpu::Queue {
+    queue.raw().clone()
+}
+
+/// An upload thread the test holds, so it can wait for every in-play job
+/// queued before: a handshake, never a clock.
+fn attached_uploads(
+    f: &mut UploadOrderSh,
+    device: &GpuDevice,
+    raw: &wgpu::Queue,
+) -> crate::render::UploadThread {
+    let thread = crate::render::UploadThread::spawn(device.clone(), raw.clone()).unwrap();
+    f.state.attach_growth_uploads(thread.submitter().unwrap());
+    thread
+}
+
+fn upload_fence(thread: &crate::render::UploadThread) {
+    let (send, receive) = std::sync::mpsc::channel();
+    assert!(thread.submitter().unwrap().submit_in_play(
+        |_: &crate::render::UploadContext| Ok(()),
+        move |_: Result<(), crate::render::UploadError>| send.send(()).unwrap(),
+    ));
+    receive.recv().unwrap();
+}
+
+/// Ask a growth with `ready` and return the clusters waiting on it.
+fn ask(
+    f: &mut UploadOrderSh,
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    mandatory: &[u32],
+    ready: &[u32],
+) -> Vec<u32> {
+    let outcome = admit(f, device, queue, mandatory, &[], ready);
+    assert!(
+        outcome.pool_held,
+        "placed {:?} waiting {:?} refused {:?} {:?} {:?} deferred {:?}",
+        outcome.placed,
+        ids(&outcome.waiting),
+        outcome.refused,
+        outcome.whole_map_refused,
+        outcome.pool_refused,
+        outcome.deferred.len()
+    );
+    ids(&outcome.waiting)
+}
+
+fn reset_generation(
+    f: &mut UploadOrderSh,
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    clusters: u32,
+) -> postretro_level_loader::ShDrainOutcome {
+    let generation = f.state.generation + 1;
+    f.state
+        .drain(
+            device,
+            queue,
+            &mut f.sh,
+            &f.weights,
+            ShDrainBatch {
+                generation,
+                content_tag: f.state.content_tag,
+                target_reset: Some(vec![(1u64 << clusters) - 1]),
+                ..ShDrainBatch::default()
+            },
+        )
+        .unwrap()
+}
+
+fn created(events: &[GenerationEvent]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, GenerationEvent::Created { .. }))
+        .count()
+}
+
+fn dropped_off_frame(events: &[GenerationEvent]) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            GenerationEvent::Retired {
+                on_upload_thread: true
+            } | GenerationEvent::Dropped {
+                on_upload_thread: true,
+                ..
+            }
+        )
+    }) && !events.iter().any(|event| {
+        matches!(
+            event,
+            GenerationEvent::Retired {
+                on_upload_thread: false
+            } | GenerationEvent::Dropped {
+                on_upload_thread: false,
+                ..
+            }
+        )
+    })
+}
+
+/// AC 50 (P24, P35) and AC 45 (P54): unload mid-spread, a generation reset
+/// before arrival, and a reset while the stream thread sizes each wait on
+/// nothing and drop what the growth made off the frame thread; nothing of it
+/// binds in the next session, and a size back after a reset creates nothing.
+#[test]
+fn session_end_drops_the_generation_off_the_frame_thread() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth session end") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+
+    // Unload mid-spread.
+    let mut f = spread_fixture(&device, &raw, &queue);
+    let uploads = attached_uploads(&mut f, &device, &raw);
+    f.state.growth.slice_bound = (1, 1, 4096);
+    let ledger = f.state.growth.lane.ledger();
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    for _ in 0..32 {
+        if f.state.growth.is_spreading() {
+            break;
+        }
+        admit(&mut f, &device, &queue, &ALL, &[], &waiters);
+    }
+    assert!(f.state.growth.is_spreading());
+    drop(f);
+    upload_fence(&uploads);
+    let events = ledger.lock().unwrap().events.clone();
+    assert_eq!(created(&events), 1);
+    assert!(dropped_off_frame(&events), "{events:?}");
+
+    // A generation reset before the arrival: the creation is built and held
+    // past its cancel check.
+    let mut f = spread_fixture(&device, &raw, &queue);
+    let uploads = attached_uploads(&mut f, &device, &raw);
+    let ledger = f.state.growth.lane.ledger();
+    let (hold, reached, release) = CreationHold::new();
+    f.state.growth.lane.hold_next_creation = Some(hold);
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    for _ in 0..8 {
+        if reached.try_recv().is_ok() {
+            break;
+        }
+        admit(&mut f, &device, &queue, &ALL, &[], &waiters);
+        if f.state.growth.is_creating() && f.state.growth.lane.has_out() {
+            reached.recv().unwrap();
+            break;
+        }
+    }
+    let outcome = reset_generation(&mut f, &device, &queue, 5);
+    assert!(!outcome.pool_held);
+    assert!(!f.state.growth.is_creating() && f.state.gpu.as_ref().unwrap().spread.is_none());
+    release.send(()).unwrap();
+    upload_fence(&uploads);
+    let _ = reset_generation(&mut f, &device, &queue, 5);
+    upload_fence(&uploads);
+    let events = ledger.lock().unwrap().events.clone();
+    assert_eq!(created(&events), 1);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, GenerationEvent::Arrived { .. }))
+    );
+    assert!(dropped_off_frame(&events), "{events:?}");
+    assert!(
+        f.state.gpu.as_ref().unwrap().spread.is_none(),
+        "no pool of the next session binds it"
+    );
+
+    // A reset while the stream thread sizes: the hold ends in that drain and
+    // the size is dropped, nothing created.
+    let mut f = spread_fixture(&device, &raw, &queue);
+    let uploads = attached_uploads(&mut f, &device, &raw);
+    let ledger = f.state.growth.lane.ledger();
+    ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    let outcome = reset_generation(&mut f, &device, &queue, 5);
+    assert!(!outcome.pool_held, "the hold ends in the reset's drain");
+    for _ in 0..4 {
+        let _ = reset_generation(&mut f, &device, &queue, 5);
+    }
+    upload_fence(&uploads);
+    assert_eq!(created(&ledger.lock().unwrap().events), 0);
+    eprintln!("[ShGrowth] session ends dropped every generation off the frame thread; ran on GPU");
+}
+
+/// AC 45 (P60) and AC 54 (P64, P75): a size past the whole map refuses the
+/// clusters that waited on it, there, with nothing created; a size no asker
+/// still waits on is dropped and the hold ends; askers gone after the size
+/// leave the growth to run to its swap, with no waiter named.
+#[test]
+fn refused_and_unasked_sizes_create_nothing() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth refusal") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+
+    // Whole map: the pool is the map.
+    let mut f = spread_fixture(&device, &raw, &queue);
+    let pools = f.state.gpu.as_mut().unwrap();
+    pools.whole_map.dense_slots = pools.shape.slots;
+    let ledger = f.state.growth.lane.ledger();
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    let mut refused: Vec<u32> = Vec::new();
+    for _ in 0..4 {
+        let outcome = admit(&mut f, &device, &queue, &ALL, &[], &[]);
+        refused.extend(
+            outcome
+                .growth_whole_map_refused
+                .iter()
+                .chain(&outcome.growth_refused),
+        );
+        if !refused.is_empty() {
+            assert!(!outcome.pool_held, "the hold ends in the refusal's drain");
+            break;
+        }
+    }
+    // The asker: the clusters the hold kept waiting never asked, and ask
+    // their own as they fail.
+    assert_eq!(refused, waiters[..1]);
+    assert_eq!(created(&ledger.lock().unwrap().events), 0);
+
+    // Every asker left the targets while sizing: the size is dropped.
+    let mut f = spread_fixture(&device, &raw, &queue);
+    let ledger = f.state.growth.lane.ledger();
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    let kept: Vec<u32> = ALL
+        .iter()
+        .copied()
+        .filter(|id| !waiters.contains(id))
+        .collect();
+    f.drain_batch(
+        &device,
+        &queue,
+        ShDrainBatch {
+            mandatory: kept.clone(),
+            target_remove: waiters.clone(),
+            ..ShDrainBatch::default()
+        },
+        &[],
+    )
+    .unwrap();
+    for _ in 0..4 {
+        let outcome = admit(&mut f, &device, &queue, &kept, &[], &[]);
+        assert!(outcome.growth_waiters.is_empty());
+    }
+    assert!(!f.state.growth.holds_pool() && !f.state.growth.is_creating());
+    assert_eq!(created(&ledger.lock().unwrap().events), 0);
+
+    // Askers gone after the size: it runs to its swap, naming no waiter.
+    let mut f = spread_fixture(&device, &raw, &queue);
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    for _ in 0..8 {
+        if f.state.growth.is_creating() {
+            break;
+        }
+        admit(&mut f, &device, &queue, &ALL, &[], &[]);
+    }
+    assert!(f.state.growth.is_creating());
+    f.drain_batch(
+        &device,
+        &queue,
+        ShDrainBatch {
+            mandatory: kept.clone(),
+            target_remove: waiters.clone(),
+            ..ShDrainBatch::default()
+        },
+        &[],
+    )
+    .unwrap();
+    let mut swapped = false;
+    for _ in 0..64 {
+        let before = f.state.growth.counters.swapped;
+        let outcome = admit(&mut f, &device, &queue, &kept, &[], &[]);
+        assert!(outcome.growth_waiters.is_empty());
+        if f.state.growth.counters.swapped > before {
+            swapped = true;
+            break;
+        }
+    }
+    assert!(swapped, "the growth ran to its swap");
+    eprintln!("[ShGrowth] refused and unasked sizes created nothing; ran on GPU");
+}
+
+/// Drain with `ready` until the open growth swaps; returns its waiters.
+fn grow_to_swap(
+    f: &mut UploadOrderSh,
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    mandatory: &[u32],
+    ready: &[u32],
+) -> Vec<u32> {
+    let waiters = ask(f, device, queue, mandatory, ready);
+    for _ in 0..256 {
+        let outcome = admit(f, device, queue, mandatory, &[], &waiters);
+        if !outcome.growth_waiters.is_empty() {
+            return outcome.growth_waiters;
+        }
+    }
+    panic!("the growth never swapped");
+}
+
+/// AC 48 and AC 56: at pool sizes N and 4N, each drain's slice walks and
+/// copies under its bound, a record larger than it alone and none split,
+/// and each zeroing job writes under its own, a layer larger alone.
+#[test]
+fn slices_and_zeroing_stay_under_their_bounds_at_n_and_4n() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth bounds") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    const SLOTS: u32 = 64;
+    const ROW_BYTES: u64 = 256;
+    const WALK: u32 = 8;
+    const ZERO: u64 = 16 << 10;
+    let mut walked = Vec::new();
+    for clusters in [5u32, 20] {
+        let mut f = spread_fixture_of(&device, &raw, &queue, clusters);
+        f.state.growth.slice_bound = (SLOTS, ROW_BYTES, WALK);
+        f.state.growth.lane.set_zero_bound(ZERO);
+        let ledger = f.state.growth.lane.ledger();
+        let all: Vec<u32> = (0..clusters).collect();
+        let ready: Vec<u32> = (2..clusters).collect();
+        grow_to_swap(&mut f, &device, &queue, &all, &ready);
+        let log = f.state.growth.slice_log.clone();
+        for slice in &log {
+            assert!(slice.walked <= WALK, "{slice:?}");
+            assert!(
+                slice.nodes + slice.rows == 1
+                    || (slice.slots <= SLOTS && slice.row_bytes <= ROW_BYTES),
+                "{slice:?}"
+            );
+        }
+        for event in ledger.lock().unwrap().events.iter() {
+            if let GenerationEvent::Zeroed { bytes, items, .. } = *event {
+                assert!(
+                    items == 1 || bytes <= ZERO,
+                    "{bytes} bytes in {items} items"
+                );
+            }
+        }
+        walked.push((log.len(), f.state.growth.counters.max_walked_per_drain));
+    }
+    assert!(walked.iter().all(|&(_, max)| max <= u64::from(WALK)));
+    assert!(
+        walked[1].0 > walked[0].0,
+        "4N takes more drains, each under the same bound: {walked:?}"
+    );
+    eprintln!("[ShGrowth] slices and zeroing bounded at N and 4N: {walked:?}; ran on GPU");
+}
+
+/// AC 51 (P36): a growth asked while the last one's retired generation
+/// awaits its drop creates nothing until the drop has run, on the upload
+/// thread ahead of it; no family holds more than two generations.
+#[test]
+fn a_growth_behind_a_retired_generation_creates_nothing_until_its_drop() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth two generations") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    // The level's set claims the pool, as a level load does: every
+    // generation's rows read in its family from creation.
+    let mut f = {
+        let _claim = postretro_memory::scope(
+            postretro_memory::Family::Sh,
+            postretro_memory::Lifetime::LevelSet(1),
+        );
+        spread_fixture_of(&device, &raw, &queue, 8)
+    };
+    let uploads = attached_uploads(&mut f, &device, &raw);
+    let ledger = f.state.growth.lane.ledger();
+    // One generation's rows: each pooled resource's label, as many times
+    // as a generation holds it (the direct families share labels).
+    let one: std::collections::BTreeMap<String, usize> = sh_rows(&device)
+        .into_iter()
+        .filter(|(label, _)| label.starts_with("Streamed"))
+        .map(|(label, (live, _, _))| (label, live))
+        .collect();
+    assert!(one.keys().any(|label| label.contains("Atlas Pool")));
+    let mut most = 0usize;
+    // At no point more than two generations' rows, live plus retiring.
+    let mut generations = |device: &GpuDevice| {
+        for (label, (live, retiring, _)) in sh_rows(device) {
+            let Some(&per) = one.get(&label) else {
+                continue;
+            };
+            assert!(
+                live + retiring <= 2 * per,
+                "{label}: {live} live + {retiring} retiring of {per}"
+            );
+            most = most.max((live + retiring).div_ceil(per.max(1)));
+        }
+        most
+    };
+    let first: Vec<u32> = (0..5).collect();
+    let asked = ask(&mut f, &device, &queue, &first, &[2, 3, 4]);
+    let mut waiters = Vec::new();
+    for _ in 0..256 {
+        let outcome = admit(&mut f, &device, &queue, &first, &[], &asked);
+        generations(&device);
+        if !outcome.growth_waiters.is_empty() {
+            waiters = outcome.growth_waiters;
+            break;
+        }
+    }
+    let outcome = admit(&mut f, &device, &queue, &first, &[], &waiters);
+    assert_eq!(outcome.placed, waiters);
+    generations(&device);
+    // The upload thread is busy: the retired generation's drop queues
+    // behind a job the test holds.
+    let (blocked, release) = std::sync::mpsc::channel::<()>();
+    uploads.submitter().unwrap().submit_in_play(
+        move |_: &crate::render::UploadContext| {
+            let _ = release.recv();
+            Ok(())
+        },
+        |_: Result<(), crate::render::UploadError>| {},
+    );
+    finish_retirement(&mut f, &device);
+    assert!(
+        f.state.gpu.as_ref().unwrap().retiring_dense.is_none(),
+        "handed to the lane"
+    );
+    // Bounded from here: a fixed count would wait on the held lane.
+    f.state.set_landing_policy(LandingPolicy::Bounded);
+    let all: Vec<u32> = (0..8).collect();
+    let second = ask(&mut f, &device, &queue, &all, &[5, 6, 7]);
+    for _ in 0..8 {
+        admit(&mut f, &device, &queue, &all, &[], &second);
+        generations(&device);
+    }
+    assert!(
+        f.state.growth.is_creating(),
+        "its generation waits on the drop"
+    );
+    assert_eq!(
+        created(&ledger.lock().unwrap().events),
+        1,
+        "nothing created behind the drop"
+    );
+    blocked.send(()).unwrap();
+    for _ in 0..1_000_000 {
+        let outcome = admit(&mut f, &device, &queue, &all, &[], &second);
+        generations(&device);
+        if !outcome.growth_waiters.is_empty() {
+            break;
+        }
+    }
+    upload_fence(&uploads);
+    assert_eq!(
+        generations(&device),
+        2,
+        "the ledger saw two generations at once"
+    );
+    let events = ledger.lock().unwrap().events.clone();
+    assert_eq!(created(&events), 2);
+    let second_created = events
+        .iter()
+        .rposition(|event| matches!(event, GenerationEvent::Created { .. }))
+        .unwrap();
+    assert!(
+        events[..second_created].contains(&GenerationEvent::Retired {
+            on_upload_thread: true
+        }),
+        "the drop ran ahead of the next creation: {events:?}"
+    );
+    eprintln!("[ShGrowth] the next creation waited on the drop; ran on GPU");
+}
+
+/// AC 47 (P33, P55, P56): an eviction batch out when the growth starts, and
+/// one requested mid-spread beside a slice, each reach the new generation:
+/// after the swap it holds the old one's row pairs, and no row they
+/// cleared keeps its pair.
+#[test]
+fn evictions_across_a_growth_reach_both_generations() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth evictions") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture(&device, &raw, &queue);
+    f.state.growth.slice_bound = (1, 1, 4096);
+    let before: Vec<(u32, Vec<u8>)> = [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION]
+        .into_iter()
+        .filter_map(|section| {
+            let family = f.state.gpu.as_ref().unwrap().live_sparse_family(section)?;
+            Some((
+                section,
+                buffer_range(
+                    &device,
+                    &queue,
+                    &family.row_pairs,
+                    0,
+                    family.row_pairs.size(),
+                ),
+            ))
+        })
+        .collect();
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    let mut mandatory: Vec<u32> = ALL.to_vec();
+    // The size's drain: the hold ends, and cluster 1's eviction goes out
+    // before the generation arrives.
+    let mut evicted = Vec::new();
+    for _ in 0..8 {
+        let leaving = !f.state.growth.holds_pool() || evicted.is_empty();
+        let outcome = f
+            .drain_batch(
+                &device,
+                &queue,
+                ShDrainBatch {
+                    mandatory: mandatory.clone(),
+                    target_remove: if evicted.is_empty() { vec![1] } else { vec![] },
+                    evictions: if leaving && evicted.is_empty() {
+                        vec![1]
+                    } else {
+                        vec![]
+                    },
+                    ..ShDrainBatch::default()
+                },
+                &waiters,
+            )
+            .unwrap();
+        mandatory.retain(|&id| id != 1);
+        evicted.extend(outcome.evicted);
+        if !evicted.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(evicted, [1]);
+    assert!(!f.state.growth.is_spreading(), "out before the arrival");
+    // Mid-spread: cluster 0 leaves beside a slice.
+    for _ in 0..32 {
+        if f.state.growth.is_spreading() {
+            break;
+        }
+        admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+    }
+    assert!(f.state.growth.is_spreading());
+    mandatory.retain(|&id| id != 0);
+    let outcome = f
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                mandatory: mandatory.clone(),
+                target_remove: vec![0],
+                evictions: vec![0],
+                ..ShDrainBatch::default()
+            },
+            &waiters,
+        )
+        .unwrap();
+    assert_eq!(outcome.evicted, [0]);
+    let mut swapped = false;
+    for _ in 0..256 {
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+        if !outcome.growth_waiters.is_empty() {
+            swapped = true;
+            break;
+        }
+    }
+    assert!(swapped);
+    let pools = f.state.gpu.as_ref().unwrap();
+    let pairs = pools.retired_sparse_pairs();
+    assert!(!pairs.is_empty());
+    for (section, old, new) in pairs {
+        let size = old.row_pairs.size();
+        let new_pairs = buffer_range(&device, &queue, &new.row_pairs, 0, size);
+        assert_eq!(
+            buffer_range(&device, &queue, &old.row_pairs, 0, size),
+            new_pairs
+        );
+        let (_, earlier) = before.iter().find(|(id, _)| *id == section).unwrap();
+        let cleared = earlier
+            .chunks(8)
+            .zip(new_pairs.chunks(8))
+            .filter(|(was, now)| *was != [0; 8] && *now == [0; 8])
+            .count();
+        assert!(
+            cleared > 0,
+            "id-{section}: the evictions' clears reached the new generation"
+        );
+    }
+    eprintln!("[ShGrowth] evictions across arrival reached both generations; ran on GPU");
+}
+
+/// AC 41 (P38): on the same pool and demand, the stream thread's size,
+/// placed on scratch copies of the shared mirrors, equals today's, placed
+/// in the state, and leaves the mirrors as they were.
+#[test]
+fn the_stream_threads_size_equals_todays() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth sizing equivalence") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    for clusters in [5u32, 20] {
+        let mut f = spread_fixture_of(&device, &raw, &queue, clusters);
+        let all: Vec<u32> = (0..clusters).collect();
+        let demand = f.state.mandatory_demand(&[2, 3]).unwrap();
+        let (slots, rows) = (f.state.dense_slots.clone(), f.state.sparse_pools.clone());
+        let job = f.state.sizing_job(demand.clone(), all.clone());
+        let sized = std::thread::spawn(move || job.size().unwrap())
+            .join()
+            .unwrap();
+        assert_eq!(f.state.dense_slots, slots);
+        assert_eq!(f.state.sparse_pools, rows);
+        let today = f.state.size_growth_here(&demand, &all).unwrap();
+        assert_eq!((sized.needed, sized.wanted), (today.needed, today.wanted));
+    }
+}
+
+/// `--sh-first-generation`: a seeded first dense generation starts at the
+/// seed, never past the level's own sizing.
+#[test]
+fn a_seeded_first_generation_starts_small() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH first generation seed") else {
+        return;
+    };
+    let slots = |seed: Option<u32>| {
+        let map = SyntheticMap::new([20, 4, 4], [1, 1, 1])
+            .direct_base_only()
+            .with_empty_rows(27, &[0, 1, 2, 3, 4]);
+        let mut f = UploadOrderSh::with_map(&device, &raw, 128, map);
+        f.state.pool_bound.dense_slots = 256;
+        f.state.pool_bound.sparse = BTreeMap::from([(27, (0, 0))]);
+        f.state.first_generation_dense_slots = seed;
+        f.state
+            .initialize_gpu_with_limits(
+                &device,
+                &raw,
+                &f.map.base(),
+                &f.map.sources(),
+                false,
+                &mut f.sh,
+                &f.pipelines,
+                &f.weights,
+                &device.limits(),
+            )
+            .unwrap();
+        f.state.gpu.as_ref().unwrap().shape.slots
+    };
+    let own = slots(None);
+    let seeded = slots(Some(1));
+    assert!(seeded < own, "{seeded} < {own}");
+    assert_eq!(
+        slots(Some(u32::MAX)),
+        own,
+        "never past the level's own sizing"
+    );
+}
+
+/// The SH family's ledger rows by label: `(live, retiring, pending free)`.
+fn sh_rows(device: &GpuDevice) -> std::collections::BTreeMap<String, (usize, usize, usize)> {
+    let mut rows = std::collections::BTreeMap::<String, (usize, usize, usize)>::new();
+    for row in device.ledger().snapshot().rows {
+        if row.row.family != postretro_memory::Family::Sh {
+            continue;
+        }
+        let label = row.row.label.as_deref().unwrap_or("?").to_owned();
+        let entry = rows.entry(label).or_default();
+        match (row.state, row.row.lifetime) {
+            (postretro_memory::RowState::PendingFree, _) => entry.2 += 1,
+            (_, postretro_memory::Lifetime::Retiring) => entry.1 += 1,
+            _ => entry.0 += 1,
+        }
+    }
+    rows
+}

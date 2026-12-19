@@ -57,6 +57,8 @@ mod eviction_tests;
 mod frame;
 mod free_ranges;
 mod gpu;
+mod growth;
+mod held;
 mod install;
 mod install_journal;
 #[cfg(test)]
@@ -133,6 +135,7 @@ use gpu::StreamingGpuPools;
 #[cfg(test)]
 pub(in crate::render) use gpu::write_nine_cluster_prl;
 use gpu::{AtlasShape, buffer_with_zeroes, checked_cell_count, u32_bytes};
+use held::Held;
 use install::InstallGpu;
 use install_journal::InstallJournal;
 use mover_cells::MOVER_CHANNEL_ID;
@@ -304,7 +307,8 @@ struct InstalledProbe {
 pub(super) struct ShResidencyState {
     content_tag: [u8; 32],
     base_metadata: postretro_level_loader::ShStreamBaseMetadata,
-    source_metadata: postretro_level_loader::ShStreamSourceMetadata,
+    /// Shared with a growth's sizing on the stream thread.
+    source_metadata: std::sync::Arc<postretro_level_loader::ShStreamSourceMetadata>,
     cluster_count: u32,
     grid_dimensions: [u32; 3],
     generation: u64,
@@ -318,7 +322,7 @@ pub(super) struct ShResidencyState {
     node_layouts: NodeMap<StoredNodeLayout>,
     /// The level's nodes numbered, and each probe's node by number: what
     /// placement and eviction index instead of `dense_node` and the maps.
-    node_index: NodeIndex,
+    node_index: std::sync::Arc<NodeIndex>,
     /// Read only by dev-tools probe classification and the plan summary.
     #[cfg_attr(
         not(any(test, feature = "dev-tools", feature = "test-seams")),
@@ -326,14 +330,14 @@ pub(super) struct ShResidencyState {
     )]
     dense_spans: DenseSpans,
     /// What each cluster names, so growth can price targets not yet read.
-    cluster_storage: Vec<ClusterStorage>,
+    cluster_storage: std::sync::Arc<Vec<ClusterStorage>>,
     /// Each node's live dense range, by ordinal.
-    node_slots: NodeSlots,
+    node_slots: Held<NodeSlots>,
     /// The open placement's closure base per node (`placement_walk.rs`).
     walk_bases: WalkBases,
-    storage_refs: StorageRefs,
-    dense_slots: FirstFitRanges,
-    sparse_pools: BTreeMap<u32, SparsePool>,
+    storage_refs: Held<StorageRefs>,
+    dense_slots: Held<FirstFitRanges>,
+    sparse_pools: Held<BTreeMap<u32, SparsePool>>,
     /// Each pool's peaks, raised as installs land and reset only by a
     /// window snapshot (`pool_rows.rs`).
     pool_high_water: ShPoolHighWater,
@@ -465,6 +469,10 @@ pub(super) struct ShResidencyState {
     /// growth rebuilds carriers without re-deriving them.
     sparse_compose: std::sync::Arc<SparseComposeLayouts>,
     gpu: Option<StreamingGpuPools>,
+    /// The one pool growth open, from its ask to its swap (`growth.rs`).
+    growth: growth::ShGrowth,
+    /// The plan's seed for the first dense generation (growth tests).
+    first_generation_dense_slots: Option<u32>,
     #[cfg(feature = "dev-tools")]
     probe_readback: probe_readback::StreamedProbeReadback,
 }
@@ -592,6 +600,7 @@ impl Renderer {
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
         let stream_thread = &full.sh_stream_thread;
+        let uploads = &full.upload_thread;
         let Some((state, level)) = full.level.as_mut().and_then(|level| {
             let super::LevelResourceSet {
                 sh_streaming,
@@ -616,6 +625,13 @@ impl Renderer {
             });
         };
         state.attach_stream(stream_thread);
+        // A growth's generation builds on the renderer's upload thread, ahead
+        // of any level load queued there.
+        if state.growth_needs_uploads()
+            && let Some(uploads) = uploads.submitter()
+        {
+            state.attach_growth_uploads(uploads);
+        }
         state.meter.open(timed);
         state.set_lightmap_spend(lightmap_spend);
         state.drain(device, queue, level.0, level.1, batch)

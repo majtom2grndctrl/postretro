@@ -74,6 +74,7 @@ impl ShResidencyState {
             sample_regions,
             sparse_compose,
             whole_dense_slots,
+            first_generation_dense_slots,
         } = plan;
         let node_index = NodeIndex::new(&dense_node, &node_layouts, base.grid_dimensions);
         let sparse_pools = sparse_pool_rows
@@ -83,7 +84,7 @@ impl ShResidencyState {
         Self {
             content_tag,
             base_metadata: base.clone(),
-            source_metadata: sources.clone(),
+            source_metadata: std::sync::Arc::new(sources.clone()),
             cluster_count,
             grid_dimensions: base.grid_dimensions,
             generation: 0,
@@ -97,14 +98,17 @@ impl ShResidencyState {
             dense_node_local_slot,
             #[cfg(any(test, feature = "test-seams"))]
             node_layouts,
-            node_slots: NodeSlots::with_nodes(node_index.len()),
+            node_slots: Held::new(NodeSlots::with_nodes(node_index.len())),
             walk_bases: WalkBases::with_nodes(node_index.len()),
-            storage_refs: StorageRefs::with_counts(base.probes.len(), node_index.len()),
-            node_index,
+            storage_refs: Held::new(StorageRefs::with_counts(
+                base.probes.len(),
+                node_index.len(),
+            )),
+            node_index: std::sync::Arc::new(node_index),
             dense_spans,
-            cluster_storage,
-            dense_slots: FirstFitRanges::default(),
-            sparse_pools,
+            cluster_storage: std::sync::Arc::new(cluster_storage),
+            dense_slots: Held::new(FirstFitRanges::default()),
+            sparse_pools: Held::new(sparse_pools),
             pool_high_water: ShPoolHighWater::default(),
             installed: BTreeMap::new(),
             sampleable: BTreeSet::new(),
@@ -184,6 +188,8 @@ impl ShResidencyState {
             whole_map_refusal_warned: false,
             sparse_compose: std::sync::Arc::new(sparse_compose),
             gpu: None,
+            growth: Default::default(),
+            first_generation_dense_slots,
         }
     }
 
@@ -263,7 +269,7 @@ impl ShResidencyState {
         selection_weights: &wgpu::Buffer,
         limits: &wgpu::Limits,
     ) -> Result<(), ShResidencyDrainError> {
-        let initial_pool = plan_initial_pool(
+        let mut initial_pool = plan_initial_pool(
             base,
             sources,
             self.direct_compose_required,
@@ -271,6 +277,16 @@ impl ShResidencyState {
             self.whole_dense_slots,
             limits,
         )?;
+        // A growth test's seed: the first dense generation starts this small
+        // and grows as play needs (`--sh-first-generation`, dev-tools).
+        if let Some(seed) = self.first_generation_dense_slots {
+            initial_pool.dense_slots = seed.clamp(1, initial_pool.dense_slots);
+            log::info!(
+                "[Renderer] streamed SH dense pool seeded at {} slot(s): a growth test, not the \
+                 level's own sizing",
+                initial_pool.dense_slots
+            );
+        }
         log::info!(
             "[Renderer] streamed SH pool from the mandatory bound: {} bytes",
             initial_pool.pool_bytes

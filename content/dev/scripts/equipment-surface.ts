@@ -1,7 +1,7 @@
 // E10 equipment surface, hand-authored beside equipment-surface.luau.
-// Props reuse existing bakes: the rifle's hand bake is also the back placeholder
-// and the plasma rifle's hand prop, so both fire from its muzzle socket; the
-// attachment marker stands in for a visor.
+// Every prop is fitted to the limitator rig. The plasma rifle reuses the rifle's
+// hand bake, so both fire from its muzzle socket; `limitator_back` is the same
+// gun solved flat against `spine_upper`.
 import {
   activation, brain, carries, defineAttack, defineAttackMode, defineEntity,
   defineEquipment, defineGear, defineReaction, npcs, wields,
@@ -86,10 +86,10 @@ export const equipmentSurfaceGrunt = defineEntity({
         {
           item: equipmentSurfaceRifle,
           attachments: { hand_r: "models/ar_4/limitator.gltf" },
-          holstered: { spine_upper: "models/ar_4/limitator.gltf" },
+          holstered: { spine_upper: "models/ar_4/limitator_back.gltf" },
         },
         { item: equipmentSurfacePlasma, attachments: { hand_r: "models/ar_4/limitator.gltf" } },
-        { item: visor, attachments: { head: "models/attachment-marker/hand-prop.gltf" } },
+        { item: visor, attachments: { head: "models/visor/limitator.gltf" } },
       ],
       animations: {
         idle: { clip: "idle", loop: true },

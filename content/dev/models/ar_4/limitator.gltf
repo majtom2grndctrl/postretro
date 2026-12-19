@@ -1,6 +1,6 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v5.2.39",
+    "generator": "Khronos glTF Blender I/O v5.2.41",
     "version": "2.0"
   },
   "scene": 0,
@@ -16,6 +16,25 @@
     {
       "mesh": 0,
       "name": "AR_4",
+      "extras": {
+        "mount": {
+          "barrel": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "euler": [
+            -0.045186,
+            -61.639663,
+            -176.26179
+          ]
+        }
+      },
       "children": [
         1
       ]
@@ -23,9 +42,9 @@
     {
       "name": "muzzle",
       "translation": [
-        -0.03157,
-        0.24838,
-        0.05213
+        -0.05623,
+        0.50703,
+        0.04883
       ],
       "extras": {
         "socket": "muzzle"
@@ -145,23 +164,23 @@
     {
       "bufferView": 0,
       "componentType": 5126,
-      "count": 5467,
+      "count": 5449,
       "max": [
-        0.2932250201702118,
-        0.25418034195899963,
-        0.07333828508853912
+        0.3128696084022522,
+        0.5116488933563232,
+        0.07653845846652985
       ],
       "min": [
-        -0.09929856657981873,
-        -0.31354114413261414,
-        0.00932970829308033
+        -0.16548599302768707,
+        -0.24162021279335022,
+        -0.0032431790605187416
       ],
       "type": "VEC3"
     },
     {
       "bufferView": 1,
       "componentType": 5126,
-      "count": 5467,
+      "count": 5449,
       "type": "VEC3"
     },
     {
@@ -173,23 +192,23 @@
     {
       "bufferView": 3,
       "componentType": 5126,
-      "count": 581,
+      "count": 578,
       "max": [
-        0.3076639771461487,
-        0.24502773582935333,
-        0.06861672550439835
+        0.329534113407135,
+        0.49935483932495117,
+        0.07026448845863342
       ],
       "min": [
-        -0.04001101851463318,
-        -0.32443252205848694,
-        0.00677868677303195
+        -0.07056258618831635,
+        -0.2560172975063324,
+        -0.006399228237569332
       ],
       "type": "VEC3"
     },
     {
       "bufferView": 4,
       "componentType": 5126,
-      "count": 581,
+      "count": 578,
       "type": "VEC3"
     },
     {
@@ -201,23 +220,23 @@
     {
       "bufferView": 6,
       "componentType": 5126,
-      "count": 658,
+      "count": 662,
       "max": [
-        0.252894788980484,
-        0.22758150100708008,
-        0.07574235647916794
+        0.2652014493942261,
+        0.47334012389183044,
+        0.07965072244405746
       ],
       "min": [
-        -0.07804343104362488,
-        -0.22738401591777802,
-        0.01498599536716938
+        -0.12285344302654266,
+        -0.12767811119556427,
+        0.003750761039555073
       ],
       "type": "VEC3"
     },
     {
       "bufferView": 7,
       "componentType": 5126,
-      "count": 658,
+      "count": 662,
       "type": "VEC3"
     },
     {
@@ -229,23 +248,23 @@
     {
       "bufferView": 9,
       "componentType": 5126,
-      "count": 152,
+      "count": 154,
       "max": [
-        0.1499839574098587,
-        0.2139885574579239,
-        0.07405515015125275
+        0.15446969866752625,
+        0.465187132358551,
+        0.0772426426410675
       ],
       "min": [
-        -0.08531103283166885,
-        -0.04277455806732178,
-        0.021366115659475327
+        -0.1290571391582489,
+        0.11270654201507568,
+        0.010758449323475361
       ],
       "type": "VEC3"
     },
     {
       "bufferView": 10,
       "componentType": 5126,
-      "count": 152,
+      "count": 154,
       "type": "VEC3"
     },
     {
@@ -258,95 +277,81 @@
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 65604,
+      "byteLength": 65388,
       "byteOffset": 0,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 65604,
-      "byteOffset": 65604,
+      "byteLength": 65388,
+      "byteOffset": 65388,
       "target": 34962
     },
     {
       "buffer": 0,
       "byteLength": 20760,
-      "byteOffset": 131208,
+      "byteOffset": 130776,
       "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 6972,
-      "byteOffset": 151968,
+      "byteLength": 6936,
+      "byteOffset": 151536,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 6972,
-      "byteOffset": 158940,
+      "byteLength": 6936,
+      "byteOffset": 158472,
       "target": 34962
     },
     {
       "buffer": 0,
       "byteLength": 4224,
-      "byteOffset": 165912,
+      "byteOffset": 165408,
       "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 7896,
-      "byteOffset": 170136,
+      "byteLength": 7944,
+      "byteOffset": 169632,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 7896,
-      "byteOffset": 178032,
+      "byteLength": 7944,
+      "byteOffset": 177576,
       "target": 34962
     },
     {
       "buffer": 0,
       "byteLength": 3948,
-      "byteOffset": 185928,
+      "byteOffset": 185520,
       "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 1824,
-      "byteOffset": 189876,
+      "byteLength": 1848,
+      "byteOffset": 189468,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 1824,
-      "byteOffset": 191700,
+      "byteLength": 1848,
+      "byteOffset": 191316,
       "target": 34962
     },
     {
       "buffer": 0,
       "byteLength": 456,
-      "byteOffset": 193524,
+      "byteOffset": 193164,
       "target": 34963
     }
   ],
   "buffers": [
     {
-      "byteLength": 193980,
+      "byteLength": 193620,
       "uri": "limitator.bin"
-    }
-  ],
-  "images": [
-    {
-      "uri": "Black.png"
-    },
-    {
-      "uri": "Grey.png"
-    },
-    {
-      "uri": "White.png"
-    },
-    {
-      "uri": "Main.png"
     }
   ],
   "textures": [
@@ -367,11 +372,25 @@
       "source": 3
     }
   ],
+  "images": [
+    {
+      "uri": "Black.png"
+    },
+    {
+      "uri": "Grey.png"
+    },
+    {
+      "uri": "White.png"
+    },
+    {
+      "uri": "Main.png"
+    }
+  ],
   "samplers": [
     {
       "magFilter": 9728,
-      "wrapS": 33071,
       "minFilter": 9728,
+      "wrapS": 33071,
       "wrapT": 33071
     }
   ]

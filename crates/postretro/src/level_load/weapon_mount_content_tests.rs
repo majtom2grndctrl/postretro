@@ -438,7 +438,10 @@ fn every_ar_4_bake_loads_with_a_rigid_muzzle_socket() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 3, "limitator, trooper and warrior bakes");
+    assert_eq!(
+        checked, 4,
+        "limitator, trooper and warrior hand bakes, and the limitator's back bake"
+    );
 }
 
 // The built-in-weapon fixture: `cannon_brute` mounts nothing for its one modal

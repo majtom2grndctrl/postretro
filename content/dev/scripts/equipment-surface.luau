@@ -1,5 +1,5 @@
 --!strict
--- Hand-authored twin of equipment-surface.ts; all props reuse shipped bakes.
+-- Hand-authored twin of equipment-surface.ts; the same props.
 local P = require("postretro")
 local ballistic = require("./scripts/damage-types.luau").ballistic
 local Defenses = require("./scripts/defenses.luau")
@@ -91,10 +91,10 @@ M.equipmentSurfaceGrunt = P.defineEntity({
         {
           item = M.equipmentSurfaceRifle,
           attachments = { hand_r = "models/ar_4/limitator.gltf" },
-          holstered = { spine_upper = "models/ar_4/limitator.gltf" },
+          holstered = { spine_upper = "models/ar_4/limitator_back.gltf" },
         },
         { item = M.equipmentSurfacePlasma, attachments = { hand_r = "models/ar_4/limitator.gltf" } },
-        { item = M.visor, attachments = { head = "models/attachment-marker/hand-prop.gltf" } },
+        { item = M.visor, attachments = { head = "models/visor/limitator.gltf" } },
       },
       animations = {
         idle = { clip = "idle", loop = true },

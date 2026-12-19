@@ -16,15 +16,15 @@ Complete any first-launch prompts. The distinct test app names below keep this r
 
 ## M01: keyed placements and equip
 
-The same `equipment_surface_grunt` class appears twice: squad A at editor `(576,256,16)` starts on `rifleKit`; squad B at `(576,512,16)` starts on `plasmaKit`, with the visor and armor40 over base0. The rifle uses its existing limitator bake; the plasma and visor deliberately use attachment-marker placeholders.
+The same `equipment_surface_grunt` class appears twice: squad A at editor `(576,256,16)` starts on `rifleKit`; squad B at `(576,512,16)` starts on `plasmaKit`, with the visor and armor40 over base0. The rifle and the plasma share the limitator hand bake, so they look alike in hand; a carried rifle that is not in hand shows on the back. The visor is a cyan band over the eyes.
 
 Inspect both hands and squad B's head. Turn around at spawn to find the three repeatable west-wall Use switches. From lower to higher editor Y they are Rearm, Draw Rifle, Disarm. Disarm then Rearm gives a repeatable gear/hand change; Rearm alone keeps an already carried gun in hand. Wait at least 250 ms between uses. Record which switch fired, the before/after hand and visor, and any misplaced or stale prop. A projectile/mount-data assertion does not replace this visual check.
 
 ## M02: graph draw clip
 
-Disarm squad B, then Rearm while farther than 12 m from it. The newly equipped plasma is initially in hand; the graph enters `drawRifle`, playing the limitator `reloading` clip with `swap` stamped at 1000 ms. Observe immediately before, at and after that event: the plasma placeholder leaves the hand as the rifle leaves the back and appears in hand. No rendered frame may show both hand guns or neither. The incoming rifle then raises for 180 ms.
+Disarm squad B, then Rearm while farther than 12 m from it. The newly equipped plasma is initially in hand; the graph enters `drawRifle`, playing the limitator `reloading` clip with `swap` stamped at 1000 ms. Observe immediately before, at and after that event: the plasma leaves the hand as the rifle leaves the back and appears in hand; since the two look alike, watch the back empty. No rendered frame may show both hand guns or neither. The incoming rifle then raises for 180 ms.
 
-The Draw Rifle Use switch starts the scripted timer path (350 ms lower), so use the distance-triggered graph draw for this row's clip-event observation. Record video or frame observations around the event if practical. The reused slung bake is a fixture placeholder, not finished art.
+The Draw Rifle Use switch equips `plasmaKit`, then starts the scripted timer path (350 ms lower); a squad B already holding the rifle shows no change. So use the distance-triggered graph draw for this row's clip-event observation. Record video or frame observations around the event if practical.
 
 ## M03: host and two clients at 150 ms RTT
 

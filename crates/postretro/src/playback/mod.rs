@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use postretro_camera_route::PoseFile;
+use postretro_level_format::lightmap_pool::PerPool;
 use postretro_renderer::{PlaybackDrainCounters, PresentChoice};
 
 use crate::app::world_less_frame::HeldLevelView;
@@ -87,6 +88,12 @@ pub(crate) struct Playback {
     /// `--present-mode`: the renderer's present mode from its first frame,
     /// for any session, a route or not.
     present: PresentChoice,
+    /// `--lightmap-first-generation`: each streamed lightmap pool's first
+    /// generation for every level the session loads, for growth tests.
+    lightmap_first_generation: PerPool<Option<u32>>,
+    /// `--sh-first-generation`: each streamed level's first SH dense
+    /// generation, in slots, for growth tests.
+    sh_first_generation: Option<u32>,
 }
 
 struct ActivePlayback {
@@ -134,6 +141,24 @@ impl Playback {
 
     fn from_args(launch: &[String], launched: Instant) -> Result<Self, String> {
         let present = args::present_choice(launch)?;
+        let lightmap_first_generation = args::lightmap_first_generation(launch)?;
+        let sh_first_generation = args::sh_first_generation(launch)?;
+        if let Some(slots) = sh_first_generation {
+            log::info!(
+                "[Playback] SH probe pools seeded at {slots} dense slot(s) for every streamed \
+                 level: a growth test, not the level's own sizing"
+            );
+        }
+        if let PerPool {
+            lightmap: Some(lightmap),
+            mask: Some(mask),
+        } = lightmap_first_generation
+        {
+            log::info!(
+                "[Playback] lightmap pools seeded at {lightmap} lightmap and {mask} mask layer(s) \
+                 for every streamed level: a growth test, not the level's own sizing"
+            );
+        }
         // Output paths are checked now, before any window, so a run never
         // plays to the end to find it cannot write.
         let cwd = || {
@@ -142,6 +167,8 @@ impl Playback {
         let Some(args) = args::playback_args(launch)? else {
             let mut playback = Self {
                 present,
+                lightmap_first_generation,
+                sh_first_generation,
                 ..Self::default()
             };
             if let Some(record) = args::record_args(launch)? {
@@ -180,6 +207,8 @@ impl Playback {
         let record = PlaybackRecord::new(&args, &file);
         let mut playback = Self {
             present,
+            lightmap_first_generation,
+            sh_first_generation,
             ..Self::default()
         };
         playback.arm_stall(launched, args.stall_timeout);
@@ -207,6 +236,16 @@ impl Playback {
     /// The launch present mode the renderer builds its surface with.
     pub(crate) fn present_choice(&self) -> PresentChoice {
         self.present
+    }
+
+    /// Each streamed lightmap pool's first generation for the session's
+    /// levels; `None` keeps a level's own sizing.
+    pub(crate) fn lightmap_first_generation(&self) -> PerPool<Option<u32>> {
+        self.lightmap_first_generation
+    }
+
+    pub(crate) fn sh_first_generation(&self) -> Option<u32> {
+        self.sh_first_generation
     }
 
     /// Arms the stall timeout from launch, for playback or recording.

@@ -247,7 +247,7 @@ fn every_streamed_texel_writer_keeps_e_d_in_r_and_the_tile_in_g() {
             &[0],
         )
         .unwrap();
-    assert_eq!(outcome.accepted, [0]);
+    assert_eq!(outcome.placed, [0]);
     f.compose(&device, &queue);
     f.drain_many(&device, &queue, &[]).unwrap();
     assert!(f.state.sampleable.contains(&0));
@@ -416,19 +416,30 @@ fn a_rewrite_and_its_clusters_promotion_in_one_drain_keep_the_rewrite_in_either_
         rewrite(&mut f, &queue, TILED, Some(1));
         rewrite(&mut f, &queue, UNTILED, Some(0));
         let references = f.sh.depth_tiles.references();
-        let mut uploads = f.state.begin_uploads(0);
+        let mut request = crate::render::sh_streaming::requests::WordRequest::default();
         if flush_first {
             f.state
-                .flush_depth_tile_texels(&mut uploads, references)
+                .flush_depth_tile_texels(Some(&queue), references)
                 .unwrap();
-            f.state.promote_completed(&mut uploads, references).unwrap();
-        } else {
-            f.state.promote_completed(&mut uploads, references).unwrap();
+            f.state.promote_completed(&mut request, references).unwrap();
             f.state
-                .flush_depth_tile_texels(&mut uploads, references)
+                .stage_word_changes(&mut request, references)
+                .unwrap();
+            f.state
+                .send_words(&device, &queue, &f.sh.mover_channel, references, request)
+                .unwrap();
+        } else {
+            f.state.promote_completed(&mut request, references).unwrap();
+            f.state
+                .stage_word_changes(&mut request, references)
+                .unwrap();
+            f.state
+                .send_words(&device, &queue, &f.sh.mover_channel, references, request)
+                .unwrap();
+            f.state
+                .flush_depth_tile_texels(Some(&queue), references)
                 .unwrap();
         }
-        f.state.submit_uploads(uploads, &device, &queue);
         assert!(f.state.sampleable.contains(&0));
         let both = texels(&f, &device, &queue);
         assert_tiled(&f, &both, TILED, 1, true);
@@ -468,11 +479,8 @@ fn a_failed_texel_flush_keeps_its_queue_for_the_next() {
         postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences::from_section(None, 0);
     state.queue_depth_tile_texel(TILED);
     state.queue_depth_tile_texel(1000);
-    let mut uploads = crate::render::uploads::StagedUploads::from_scratch(Vec::new(), 0);
     assert!(
-        state
-            .flush_depth_tile_texels(&mut uploads, &references)
-            .is_err(),
+        state.flush_depth_tile_texels(None, &references).is_err(),
         "a probe past the lattice fails the flush"
     );
     assert_eq!(
@@ -486,7 +494,7 @@ fn a_failed_texel_flush_keeps_its_queue_for_the_next() {
     );
     state.pending_depth_tile_texels.remove(&1000);
     state
-        .flush_depth_tile_texels(&mut uploads, &references)
+        .flush_depth_tile_texels(None, &references)
         .expect("the rest flushes");
     assert!(state.pending_depth_tile_texels.is_empty());
 }

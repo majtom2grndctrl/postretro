@@ -1,6 +1,7 @@
 // Per-frame renderer pass recording factored out of frame orchestration.
 // See: context/lib/rendering_pipeline.md §7.1, §7.6
 
+use super::cpu_stages::RenderStage;
 #[cfg(test)]
 use super::renderer_dynamic_shadow_passes::tally_entity_occluder_submissions;
 use super::*;
@@ -170,6 +171,28 @@ impl Renderer {
 }
 
 impl Renderer {
+    /// Bloom over HDR scene colour: samples it and adds the blurred bright
+    /// contribution back. Capture records it after fog; a windowed frame after
+    /// the viewmodel, so a weapon's glow and highlight bloom.
+    pub(super) fn record_bloom(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene_color: &wgpu::TextureView,
+    ) {
+        let full = self.full();
+        if !full.bloom.enabled() {
+            return;
+        }
+        let _bloom_scope = self.cpu_frame.scope(RenderStage::Bloom);
+        if let Some(timing) = &full.frame_timing {
+            timing.write_encoder_start(encoder, TIMING_PAIR_BLOOM);
+        }
+        full.bloom.record(encoder, scene_color);
+        if let Some(timing) = &full.frame_timing {
+            timing.write_encoder_end(encoder, TIMING_PAIR_BLOOM);
+        }
+    }
+
     /// Wireframe BVH-leaf overlay. The cull-status mode draws every loaded leaf
     /// always-on-top with GPU cull-status tinting. The visible mode draws only
     /// leaves from the frame's CPU `VisibleCells` set, depth-tested, with a flat

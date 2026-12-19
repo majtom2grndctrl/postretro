@@ -106,7 +106,12 @@ impl App {
                 session.last_frame_sh_misses(),
             )
         });
-        let drain = RowDrain::new(active.admission, active.drain_before, after, late);
+        let sh_stream = self
+            .session
+            .as_ref()
+            .and_then(crate::session::Session::last_frame_sh_stream_facts);
+        let drain = RowDrain::new(active.admission, active.drain_before, after, late)
+            .with_sh_stream(sh_stream);
         Some(RowFill::new(self.cpu_timer.committed_record(), drain))
     }
 

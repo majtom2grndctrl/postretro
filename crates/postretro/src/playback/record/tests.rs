@@ -7,10 +7,11 @@ use std::time::{Duration, Instant};
 
 use postretro_renderer::{
     GpuTimingSupport, PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan,
+    PlaybackPoolCounters,
 };
 use postretro_stage_timing::{StageFrame, StageSet};
 
-use super::row::{CPU_COLUMNS, cpu_labels};
+use super::row::{CPU_COLUMNS, RowRepack, cpu_labels};
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::cpu_timing::{CpuFrameTimer, FrameStage, StreamingStage, TimingGate};
@@ -18,6 +19,15 @@ use crate::playback::args::Pacing;
 use crate::playback::route::tests::pose_file;
 use crate::session::level_streaming::DrainAdmission;
 use crate::streaming::shared_drain::ResourceAdmission;
+
+#[path = "gpu_row_tests.rs"]
+mod gpu_rows;
+#[path = "row_drain_tests.rs"]
+mod row_drain;
+#[path = "row_sh_drain_tests.rs"]
+mod row_sh_drain;
+#[path = "write_tests.rs"]
+mod write;
 
 fn args(hold: u32) -> PlaybackArgs {
     PlaybackArgs {
@@ -297,48 +307,6 @@ fn playback_row_cpu_fields_are_absent_with_timing_off_and_carry_fixed_step_and_t
     assert!(on.committed_record().is_none());
 }
 
-#[test]
-fn playback_row_drain_columns_carry_admission_cold_growth_and_late_counts() {
-    let before = PlaybackDrainCounters {
-        lightmap_staging_created: 2,
-        sh_staging_created: 1,
-        lightmap_pool_growths: 0,
-        mask_pool_growths: 0,
-    };
-    let warm = RowDrain::new(
-        crate::streaming::request::PerResource([
-            admission(2, 4_096),
-            admission(3, 65_536),
-            Default::default(),
-        ]),
-        before,
-        before,
-        (Some(4), Some(0)),
-    );
-    assert_eq!(
-        (warm.lightmap_admitted_items, warm.lightmap_admitted_bytes),
-        (3, 65_536)
-    );
-    assert_eq!((warm.sh_admitted_items, warm.sh_admitted_bytes), (2, 4_096));
-    assert!(!warm.cold && !warm.pool_grew);
-    assert_eq!(warm.lightmap_late_block_frames, Some(4));
-
-    let after = PlaybackDrainCounters {
-        sh_staging_created: 2,
-        lightmap_pool_growths: 1,
-        ..before
-    };
-    let cold = RowDrain::new(DrainAdmission::default(), before, after, (None, None));
-    assert!(cold.cold && cold.cold_sh && !cold.cold_lightmap);
-    assert!(cold.pool_grew && cold.lightmap_pool_grew && !cold.mask_pool_grew);
-    let json = serde_json::to_value(cold).unwrap();
-    assert!(
-        json["lightmap_late_block_frames"].is_null(),
-        "a resource that does not stream reads null"
-    );
-    assert_eq!(json["sh_admitted_bytes"], 0);
-}
-
 fn sample(frame: u64, whole: PlaybackGpuSpan) -> PlaybackGpuSample {
     PlaybackGpuSample {
         frame,
@@ -346,66 +314,6 @@ fn sample(frame: u64, whole: PlaybackGpuSpan) -> PlaybackGpuSample {
         lightmap_drain: PlaybackGpuSpan::Nanos(250_000),
         sh_upload: PlaybackGpuSpan::Absent,
     }
-}
-
-#[test]
-fn playback_record_patches_gpu_rows_by_frame_index_and_counts_the_missing() {
-    let file = pose_file(100.0, 3);
-    let mut record = PlaybackRecord::new(&args(1), &file);
-    record.set_timing(true, GpuTimingSupport::Enabled);
-    record.push_row(plan(RowKind::Hold, 0), None, UNMARKED, no_fill());
-    record.push_row(plan(RowKind::NoDraw, 0), None, UNMARKED, no_fill());
-    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
-    record.push_row(plan(RowKind::Route, 1), None, UNMARKED, no_fill());
-
-    // Readbacks land out of order; a no-draw frame has no frame encoder, so
-    // a sample naming it is counted apart, never placed.
-    record.patch_gpu(sample(2, PlaybackGpuSpan::Malformed));
-    record.patch_gpu(sample(0, PlaybackGpuSpan::Nanos(4_000_000)));
-    record.patch_gpu(sample(1, PlaybackGpuSpan::Nanos(1)));
-    record.patch_gpu(sample(9, PlaybackGpuSpan::Nanos(1)));
-    record.finish_gpu(1, 0);
-
-    let rows = record.rows();
-    let hold = rows[0].gpu.expect("frame 0 landed");
-    assert_eq!(hold.frame_us, Some(4_000.0));
-    assert_eq!(hold.lightmap_drain_us, Some(250.0));
-    assert_eq!(
-        hold.sh_upload_us, None,
-        "a drain that did not run is absent"
-    );
-    assert!(rows[1].gpu.is_none());
-    let malformed = rows[2].gpu.expect("frame 2 landed");
-    assert_eq!(
-        malformed.frame_us, None,
-        "malformed reads absent, never zero"
-    );
-    assert!(rows[3].gpu.is_none(), "frame 3's readback never returned");
-
-    let header = record.header_json();
-    let gpu = &header["gpu_timing"];
-    assert_eq!(gpu["state"], "enabled");
-    assert_eq!(
-        gpu["rows_missing"], 1,
-        "route row 3; the no-draw row expects none"
-    );
-    assert_eq!(gpu["malformed_spans"], 1);
-    assert_eq!(gpu["unmatched_samples"], 2);
-    assert_eq!(gpu["readbacks_outstanding"], 1);
-    let json = serde_json::to_value(&record).unwrap();
-    assert!(json["rows"][3]["gpu"].is_null());
-    assert_eq!(json["rows"][0]["gpu"]["frame_us"], 4_000.0);
-}
-
-#[test]
-fn playback_record_counts_no_missing_rows_without_gpu_timing() {
-    let mut record = PlaybackRecord::new(&args(0), &pose_file(100.0, 1));
-    record.set_timing(true, GpuTimingSupport::NotRequested);
-    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
-    record.finish_gpu(0, 0);
-    let header = record.header_json();
-    assert_eq!(header["gpu_timing"]["state"], "disabled");
-    assert!(header["gpu_timing"]["rows_missing"].is_null());
 }
 
 #[test]
@@ -421,7 +329,10 @@ fn playback_record_fills_its_rows_without_allocating() {
         admission(2, 8_192),
         Default::default(),
     ]);
-    let counters = PlaybackDrainCounters::default();
+    let counters = PlaybackDrainCounters {
+        sh_drain: Some(Default::default()),
+        ..PlaybackDrainCounters::default()
+    };
 
     let control = AllocSnapshot::arm();
     std::hint::black_box(Box::new(7_u64));
@@ -445,126 +356,6 @@ fn playback_record_fills_its_rows_without_allocating() {
     assert_eq!(probe.allocs_since(), 0);
     assert_eq!(record.rows().len(), 1_100);
     assert!(record.rows()[1_099].fill.cpu_ns.is_some());
-}
-
-#[test]
-fn playback_record_writes_once_to_its_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.playback.json");
-    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 1));
-    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
-    record.write(&path).unwrap();
-    let written: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(written["rows"].as_array().unwrap().len(), 1);
-    let missing_dir = dir.path().join("absent").join("run.json");
-    assert!(record.write(&missing_dir).unwrap_err().contains("absent"));
-}
-
-#[test]
-fn playback_record_write_is_a_staged_rename() {
-    // A kill between the staged write and the rename leaves no partial file
-    // at the record path and the earlier record whole; the rename then puts
-    // the new record in place in one step and leaves no staged file.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.playback.json");
-    let mut earlier = PlaybackRecord::new(&args(0), &pose_file(90.0, 1));
-    earlier.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
-    earlier.write(&path).unwrap();
-    let earlier_bytes = std::fs::read(&path).unwrap();
-
-    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 2));
-    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
-    record.push_row(plan(RowKind::Route, 1), Some(9), UNMARKED, no_fill());
-    let staged = record.stage(&path).unwrap();
-    let staged_path = staged.staged_path().to_path_buf();
-    assert_eq!(
-        staged_path.parent(),
-        path.parent(),
-        "staged beside the record"
-    );
-    assert_ne!(staged_path, path);
-    // The kill: the process ends here, the rename never runs.
-    std::mem::forget(staged);
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        earlier_bytes,
-        "the earlier record stays whole"
-    );
-    let staged_json: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&staged_path).unwrap()).unwrap();
-    assert_eq!(
-        staged_json["rows"].as_array().unwrap().len(),
-        2,
-        "the staged file is the whole record, flushed"
-    );
-
-    // A later run publishes over both.
-    record.write(&path).unwrap();
-    let written: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(written["rows"].as_array().unwrap().len(), 2);
-    assert_eq!(written["header"]["schema"], SCHEMA);
-    let left: Vec<_> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .collect();
-    assert_eq!(
-        left,
-        [path.file_name().unwrap()],
-        "the publish renamed its own staged file away"
-    );
-
-    // A first run killed before its rename leaves no file at the path.
-    let fresh = dir.path().join("fresh.playback.json");
-    std::mem::forget(record.stage(&fresh).unwrap());
-    assert!(!fresh.exists(), "no partial record at the path");
-}
-
-#[test]
-fn playback_record_failed_rename_keeps_the_staged_record_and_names_it() {
-    // A directory at the record path refuses the rename on every platform.
-    // The staged file is the whole run: it stays, and the error says where.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.playback.json");
-    std::fs::create_dir(&path).unwrap();
-    std::fs::write(path.join("occupant"), b"x").unwrap();
-    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 2));
-    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
-    record.push_row(plan(RowKind::Route, 1), Some(9), UNMARKED, no_fill());
-    let staged = record.stage(&path).unwrap();
-    let staged_path = staged.staged_path().to_path_buf();
-    let error = staged.publish().unwrap_err();
-    assert!(
-        error.contains(&staged_path.display().to_string()),
-        "the error names the kept record: {error}"
-    );
-    let kept: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&staged_path).expect("the staged record stays"))
-            .unwrap();
-    assert_eq!(kept["rows"].as_array().unwrap().len(), 2);
-    assert_eq!(kept["header"]["schema"], SCHEMA);
-}
-
-#[test]
-fn playback_record_written_file_passes_the_launch_overwrite_check() {
-    // The launch check identifies a record by its opening bytes alone: the
-    // header first, its schema as the header's first field. Reordered
-    // fields would leave the next run refusing to overwrite this file.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.playback.json");
-    let mut record = PlaybackRecord::new(&args(0), &pose_file(90.0, 1));
-    record.push_row(plan(RowKind::Route, 0), None, UNMARKED, no_fill());
-    record.write(&path).unwrap();
-    assert_eq!(
-        crate::playback::args::check_report_path(
-            std::path::Path::new("run.playback.json"),
-            std::path::Path::new("cp.txt"),
-            dir.path(),
-        ),
-        Ok(()),
-        "the next run may overwrite a written record"
-    );
 }
 
 #[test]

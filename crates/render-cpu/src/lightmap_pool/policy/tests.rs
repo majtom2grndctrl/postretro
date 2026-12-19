@@ -223,14 +223,14 @@ fn a_failed_install_after_growth_keeps_the_grown_pool_retiring_until_released() 
     assert!(plan.pools[POOL].growth.is_some(), "the new generation stands");
     assert_eq!(plan.installed, vec![0, 1, 3]);
     h.execute();
-    assert!(h.model.pool(POOL).retiring());
+    assert!(h.model.retiring(POOL));
     assert_eq!(h.model.pool(POOL).layers(), 4);
     assert!(!h.model.is_resident(2));
     assert_disjoint_within_layers(&h.model);
 
     // A no-op drain does not release it; only the GPU layer's report does.
     h.drain(&[], &[], &[]);
-    assert!(h.model.pool(POOL).retiring() && h.model.plan().report[POOL].retiring);
+    assert!(h.model.retiring(POOL) && h.model.plan().report[POOL].retiring);
     h.model.release_retirement(POOL);
     let plan = h.drain(&[], &[], &[2]);
     assert!(!plan.report[POOL].retiring);
@@ -244,7 +244,7 @@ fn aborting_a_drain_restores_the_model_it_started_from() {
     for mut h in [fragmented_two_layers(), grown_past_the_pool()] {
         h.model.abort_drain();
         assert!(h.model.plan().uploads.is_empty());
-        assert!(!h.model.pool(POOL).retiring());
+        assert!(!h.model.retiring(POOL));
         h.gpu.assert_matches(&h.model);
     }
     let mut h = fragmented_two_layers();
@@ -430,7 +430,7 @@ fn a_deferral_while_retiring_keeps_the_band_blocks_its_pair_could_not_use() {
     let mut h = band_beside_a_full_pool();
     let band_region = h.model.at(2);
     h.drain(&[mandatory(3)], &[], &[3]);
-    assert!(h.model.pool(POOL).retiring());
+    assert!(h.model.retiring(POOL));
     // Visible 4 fills the growth's margin layer; visible 5 then needs
     // growth.
     let plan = h.drain(&[visible(4)], &[], &[4]);

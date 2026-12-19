@@ -7,14 +7,13 @@ use postretro_render_cpu::frame_uniforms::LightTermMask;
 use postretro_render_cpu::sh_compose::ComposeGridParams;
 use postretro_render_cpu::sh_volume::STREAMED_SH_PHYSICAL_TILE_STRIDE;
 
-use super::super::gpu::StagedUploads;
 use super::super::{ShResidencyDrainError, SparseComposeLayout};
 use super::layout::{
     ANIMATED_LIGHT_SCALE_SIZE, DEBUG_OVERRIDE_SIZE, debug_override_bytes, dynamic_grid_entry,
     sampler_entry, storage_entry, storage_texture_entry, texture_entry, uniform_entry,
 };
 use super::sparse::{
-    DirectSparseRowUpload, RetiredDirectSparseResources, StreamingSparseBuffers,
+    DirectRowPlacement, DirectSparseTargets, RetiredDirectSparseResources, StreamingSparseBuffers,
     build_grid_and_sparse, checked_ledger_sum,
 };
 use super::{AnimatedViews, PromotionOutputs};
@@ -68,6 +67,9 @@ pub(super) struct StreamingPromotionPass {
     grid_upload: DynamicComposeGridUpload,
     /// Id 57's table and the frame's mover t′ (`MoverChannelResources`).
     mover_channel: GpuBuffer,
+    /// While a dense growth spreads: this pass bound to the arrived
+    /// generation's atlases, dispatched over the same rows (`spread.rs`).
+    spread_bind_group: Option<wgpu::BindGroup>,
 }
 
 impl StreamingPromotionPass {
@@ -155,6 +157,7 @@ impl StreamingPromotionPass {
             last_debug_override: initial_debug_override,
             grid_upload: DynamicComposeGridUpload::default(),
             mover_channel: mover_channel.clone(),
+            spread_bind_group: None,
         })
     }
 
@@ -234,30 +237,26 @@ impl StreamingPromotionPass {
         self.bind_group = replacement;
     }
 
-    pub(super) fn upload_sparse_rows(
-        &self,
-        uploads: &mut StagedUploads,
-        rows: &[DirectSparseRowUpload<'_>],
-    ) -> Result<(), ShResidencyDrainError> {
-        self.sparse.upload_rows(uploads, rows)
+    pub(super) fn sparse_targets(&self) -> DirectSparseTargets {
+        self.sparse.stream_targets()
     }
 
     pub(super) fn validate_sparse_rows(
         &self,
-        rows: &[DirectSparseRowUpload<'_>],
+        rows: &[DirectRowPlacement],
         capacity: (u32, u32),
     ) -> Result<(), ShResidencyDrainError> {
         self.sparse.validate_rows(rows, capacity)
     }
 
-    pub(super) fn clear_row_pair(
+    pub(super) fn row_pair_target(
         &self,
-        uploads: &mut StagedUploads,
         row: u32,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.sparse.clear_row_pair(uploads, row)
+    ) -> Result<&crate::render::GpuBuffer, ShResidencyDrainError> {
+        self.sparse.row_pair_target(row)
     }
 
+    #[cfg(test)]
     pub(super) fn clear_all_row_pairs(
         &self,
         queue: &crate::render::uploads::UploadQueue,
@@ -292,7 +291,7 @@ impl StreamingPromotionPass {
             encoder,
             "Streamed Direct SH Promotion",
             &self.pipeline,
-            &self.bind_group,
+            (&self.bind_group, self.spread_bind_group.as_ref()),
             None,
             self.grid,
             &self.grid_buffer,
@@ -358,6 +357,9 @@ pub(super) struct StreamingAnimatedPass {
     light_scale: GpuBuffer,
     last_light_scale: [u8; ANIMATED_LIGHT_SCALE_SIZE],
     grid_upload: DynamicComposeGridUpload,
+    /// While a dense growth spreads: this pass bound to the arrived
+    /// generation's atlases (`spread.rs`).
+    spread_bind_group: Option<wgpu::BindGroup>,
 }
 
 impl StreamingAnimatedPass {
@@ -432,6 +434,7 @@ impl StreamingAnimatedPass {
             light_scale,
             last_light_scale: initial_light_scale,
             grid_upload: DynamicComposeGridUpload::default(),
+            spread_bind_group: None,
         })
     }
 
@@ -474,6 +477,7 @@ impl StreamingAnimatedPass {
 }
 
 mod animated_runtime;
+mod spread;
 
 #[allow(clippy::too_many_arguments)]
 fn dispatch_dynamic_pass(
@@ -481,7 +485,8 @@ fn dispatch_dynamic_pass(
     encoder: &mut wgpu::CommandEncoder,
     label: &'static str,
     pipeline: &wgpu::ComputePipeline,
-    bind_group: &wgpu::BindGroup,
+    // The live generation's, then a spread's arrived one's: the same rows.
+    (bind_group, spread): (&wgpu::BindGroup, Option<&wgpu::BindGroup>),
     uniform_bind_group: Option<&wgpu::BindGroup>,
     grid: ComposeGridParams,
     grid_buffer: &wgpu::Buffer,
@@ -522,16 +527,18 @@ fn dispatch_dynamic_pass(
         timestamp_writes,
     });
     pass.set_pipeline(pipeline);
-    if let Some(uniform_bind_group) = uniform_bind_group {
-        pass.set_bind_group(0, uniform_bind_group, &[]);
-        for dispatch in &upload.dispatches {
-            pass.set_bind_group(1, bind_group, &[dispatch.dynamic_offset]);
-            pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
-        }
-    } else {
-        for dispatch in &upload.dispatches {
-            pass.set_bind_group(0, bind_group, &[dispatch.dynamic_offset]);
-            pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+    for bind_group in std::iter::once(bind_group).chain(spread) {
+        if let Some(uniform_bind_group) = uniform_bind_group {
+            pass.set_bind_group(0, uniform_bind_group, &[]);
+            for dispatch in &upload.dispatches {
+                pass.set_bind_group(1, bind_group, &[dispatch.dynamic_offset]);
+                pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+            }
+        } else {
+            for dispatch in &upload.dispatches {
+                pass.set_bind_group(0, bind_group, &[dispatch.dynamic_offset]);
+                pass.dispatch_workgroups(dispatch.workgroup_count, 1, 1);
+            }
         }
     }
     Ok(upload.dispatches.len())

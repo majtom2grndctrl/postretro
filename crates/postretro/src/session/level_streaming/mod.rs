@@ -323,6 +323,7 @@ impl LevelStreaming {
                 StreamResource::Sh => {
                     if let (Some(streaming), Some(pending)) = (sh.as_mut(), sh_pending.take()) {
                         batch = streaming.finish_drain(pending, &self.drain)?;
+                        batch.settling = frame.settling;
                     }
                 }
                 StreamResource::LightmapBlock => {
@@ -331,6 +332,7 @@ impl LevelStreaming {
                         lightmap.finish_drain(
                             &self.drain,
                             self.reads.as_ref().map(LevelReadIssuer::issuer),
+                            frame.settling,
                         )?;
                     }
                 }

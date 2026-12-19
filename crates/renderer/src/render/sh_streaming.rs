@@ -24,6 +24,7 @@ use super::renderer_types::{
 };
 
 mod allocator;
+mod chunk_check;
 #[cfg(test)]
 mod cluster_demand_tests;
 mod compose_plan;
@@ -40,17 +41,45 @@ mod dense;
 mod depth_tile_texels;
 mod diagnostics;
 mod direct_compose;
+mod drain_limits;
+#[cfg(test)]
+mod drain_limits_tests;
+mod drain_meter;
+#[cfg(test)]
+mod drain_meter_tests;
+mod eviction;
+#[cfg(test)]
+mod eviction_reference;
+mod eviction_runs;
+mod eviction_split;
+#[cfg(test)]
+mod eviction_tests;
 mod frame;
+mod free_ranges;
 mod gpu;
+mod growth;
+mod held;
 mod install;
 mod install_journal;
 #[cfg(test)]
 mod install_tests;
+mod installed_probes;
+mod landing;
 mod lifecycle;
 mod mover_cells;
+mod node_index;
+mod out_texels;
 mod patches;
 mod payload;
 mod pipelines;
+mod placement;
+mod placement_patches;
+#[cfg(test)]
+mod placement_reference;
+#[cfg(test)]
+mod placement_run_tests;
+mod placement_split;
+mod placement_walk;
 mod pool_admission;
 mod pool_demand;
 mod pool_rows;
@@ -59,37 +88,58 @@ mod pool_size;
 mod probe_diagnostics;
 #[cfg(feature = "dev-tools")]
 mod probe_readback;
+mod requests;
 mod row_bitset;
+mod row_ref_counts;
 mod row_refs;
 mod rows;
 mod sample_region_index;
 mod sample_regions;
+mod session_clear;
+#[cfg(test)]
+mod session_clear_tests;
+mod session_fresh;
 mod setup;
+#[cfg(test)]
+mod stream_gate_tests;
 pub(in crate::render) use setup::gate_direct_compose;
 #[cfg(test)]
 pub(in crate::render) use setup::{residency_plan_summary, whole_map_bound_for_test};
 mod sparse_install;
+#[cfg(feature = "dev-tools")]
+mod split_log;
 mod storage_refs;
 #[cfg(test)]
 mod storage_refs_tests;
 mod stored_nodes;
 #[cfg(test)]
 mod tests;
+mod waiting_budget;
+#[cfg(test)]
+mod waiting_budget_tests;
+mod word_changes;
+#[cfg(test)]
+mod word_changes_tests;
 
 use allocator::SparsePool;
 pub(in crate::render) use allocator::{FirstFitRanges, PoolRange};
 use compose_plan::{ComposeFramePlan, RowMembership, StreamedComposePlanner};
 use diagnostics::{InstallCpuCounters, PoolGrowthCounters};
 pub use diagnostics::{ShMissBuckets, ShStreamingLiveDiagnostics};
-use direct_compose::DirectSparseRowUpload;
+use direct_compose::{DirectRowPlacement, DirectSparseRowUpload};
+use drain_meter::ShDrainMeter;
+pub use drain_meter::{ShDrainCounters, ShDrainPhase};
+#[cfg(test)]
 pub(crate) use gpu::StagedUploads;
 use gpu::StreamingGpuPools;
 #[cfg(test)]
 pub(in crate::render) use gpu::write_nine_cluster_prl;
 use gpu::{AtlasShape, buffer_with_zeroes, checked_cell_count, u32_bytes};
+use held::Held;
 use install::InstallGpu;
 use install_journal::InstallJournal;
 use mover_cells::MOVER_CHANNEL_ID;
+use node_index::{NodeIndex, NodeSlots, WalkBases};
 use patches::{ChunkPatches, SlotRun};
 use payload::{ParsedSparseRow, SparseInstallPlan, parse_sparse_rows};
 pub(crate) use pipelines::StreamingShPipelines;
@@ -99,10 +149,15 @@ use pool_size::plan_initial_pool;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
 use row_bitset::{RowBitSet, RowQueue};
-use row_refs::{RowRefTable, RowSet, decrement_row_ref, increment_row_ref, row_counts};
+use row_ref_counts::RowRefCounts;
+#[cfg(test)]
+use row_refs::row_counts;
+use row_refs::{RowRefTable, RowSet};
 use sample_region_index::SampleRegionIndex;
 use storage_refs::StorageRefs;
 use stored_nodes::{StoredNode, StoredNodeLayout, rewrite_slot};
+pub use waiting_budget::ShBudgetInForce;
+use word_changes::DrainWordChanges;
 
 const PROBE_PATCH_BLOCK: u32 = 0;
 const ISOLATED_ATLAS_BLOCK: u32 = 1;
@@ -224,13 +279,19 @@ impl From<crate::render::uploads::UploadError> for ShResidencyDrainError {
 
 #[derive(Debug)]
 struct InstalledCluster {
-    patches: Vec<InstalledProbe>,
-    /// Each of these holds one `StorageRefs` reference, as does every patch's
-    /// word and every sparse row below.
-    referenced_nodes: Vec<StoredNode>,
+    probes: installed_probes::InstalledProbes,
+    /// Node ordinals (`node_index.rs`), ascending. Each of these holds one
+    /// `StorageRefs` reference, as does every patch's word and every sparse
+    /// row below.
+    referenced_nodes: Vec<u32>,
     sparse_rows: Vec<(u32, u32)>,
     required_indirect_epoch: u64,
     required_direct_epoch: u64,
+    /// Which placement this is: a landing commits only its own.
+    serial: u64,
+    /// Its writes have landed and it is in compose; until then nothing
+    /// promotes it.
+    landed: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -246,14 +307,22 @@ struct InstalledProbe {
 pub(super) struct ShResidencyState {
     content_tag: [u8; 32],
     base_metadata: postretro_level_loader::ShStreamBaseMetadata,
-    source_metadata: postretro_level_loader::ShStreamSourceMetadata,
+    /// Shared with a growth's sizing on the stream thread.
+    source_metadata: std::sync::Arc<postretro_level_loader::ShStreamSourceMetadata>,
     cluster_count: u32,
     grid_dimensions: [u32; 3],
     generation: u64,
     targets: BTreeSet<u32>,
+    /// The plan's node tables, which `node_index` numbers; kept for the
+    /// plan summary and the tests that name nodes.
+    #[cfg(any(test, feature = "test-seams"))]
     dense_node: Vec<Option<StoredNode>>,
     dense_node_local_slot: Vec<Option<u32>>,
+    #[cfg(any(test, feature = "test-seams"))]
     node_layouts: NodeMap<StoredNodeLayout>,
+    /// The level's nodes numbered, and each probe's node by number: what
+    /// placement and eviction index instead of `dense_node` and the maps.
+    node_index: std::sync::Arc<NodeIndex>,
     /// Read only by dev-tools probe classification and the plan summary.
     #[cfg_attr(
         not(any(test, feature = "dev-tools", feature = "test-seams")),
@@ -261,11 +330,14 @@ pub(super) struct ShResidencyState {
     )]
     dense_spans: DenseSpans,
     /// What each cluster names, so growth can price targets not yet read.
-    cluster_storage: Vec<ClusterStorage>,
-    node_slots: BTreeMap<StoredNode, PoolRange>,
-    storage_refs: StorageRefs,
-    dense_slots: FirstFitRanges,
-    sparse_pools: BTreeMap<u32, SparsePool>,
+    cluster_storage: std::sync::Arc<Vec<ClusterStorage>>,
+    /// Each node's live dense range, by ordinal.
+    node_slots: Held<NodeSlots>,
+    /// The open placement's closure base per node (`placement_walk.rs`).
+    walk_bases: WalkBases,
+    storage_refs: Held<StorageRefs>,
+    dense_slots: Held<FirstFitRanges>,
+    sparse_pools: Held<BTreeMap<u32, SparsePool>>,
     /// Each pool's peaks, raised as installs land and reset only by a
     /// window snapshot (`pool_rows.rs`).
     pool_high_water: ShPoolHighWater,
@@ -277,18 +349,29 @@ pub(super) struct ShResidencyState {
     /// Probes whose tile reference was rewritten since the last drain; that
     /// drain repacks each one still sampleable (`depth_tile_texels`).
     pending_depth_tile_texels: BTreeSet<u32>,
+    /// Words and texels the open request's promotions and evictions changed,
+    /// captured once before it is sent (`word_changes.rs`).
+    word_changes: DrainWordChanges,
+    /// The level's write stream: requests out, landing in order
+    /// (`landing.rs`).
+    stream: landing::ShStream,
+    /// Whether the pool holds what a session clear leaves, and the
+    /// replacement clear under way (`session_clear.rs`).
+    session_clear: session_clear::SessionClearState,
+    /// The last placement's serial.
+    install_serial: u64,
     dirty_rows: BTreeSet<(u32, u32)>,
     indirect_dirty_rows: BTreeSet<u32>,
     indirect_resident_rows: RowBitSet,
-    indirect_base_row_refs: BTreeMap<u32, u32>,
-    indirect_delta_row_refs: BTreeMap<u32, u32>,
+    indirect_base_row_refs: RowRefCounts,
+    indirect_delta_row_refs: RowRefCounts,
     direct_promotion_dirty_rows: BTreeSet<u32>,
     direct_animated_dirty_rows: BTreeSet<u32>,
     direct_promotion_resident_rows: RowBitSet,
     direct_animated_resident_rows: RowBitSet,
-    direct_base_row_refs: BTreeMap<u32, u32>,
-    direct_promotion_row_refs: BTreeMap<u32, u32>,
-    direct_animated_row_refs: BTreeMap<u32, u32>,
+    direct_base_row_refs: RowRefCounts,
+    direct_promotion_row_refs: RowRefCounts,
+    direct_animated_row_refs: RowRefCounts,
     direct_required: bool,
     direct_compose_required: bool,
     animated_direct_compose_required: bool,
@@ -326,6 +409,57 @@ pub(super) struct ShResidencyState {
     indirect_compose_epoch: u64,
     direct_compose_epoch: u64,
     install_cpu: InstallCpuCounters,
+    /// Each drain's phase split and counted facts (`drain_meter.rs`).
+    meter: ShDrainMeter,
+    /// Each drain's eviction loops timed, logged for a cohort
+    /// (`eviction_split.rs`); empty without `dev-tools`.
+    eviction_split: eviction_split::EvictionSplit,
+    /// Eviction's working storage, kept across a cohort (`eviction_runs.rs`).
+    eviction_scratch: eviction_runs::EvictionScratch,
+    /// The limits play drains run under (`drain_limits.rs`); tests set their
+    /// own.
+    limits: drain_limits::DrainLimits,
+    /// Capture's synchronous path drains with no limit, as Settling does.
+    limits_off: bool,
+    /// The waiting budget's level, carried from one play drain to the next
+    /// (`waiting_budget.rs`).
+    waiting_budget: waiting_budget::WaitingBudget,
+    /// The lightmap drain's frame-thread time this frame, set before each
+    /// drain: what it leaves of the two drains' shared ceiling bounds a
+    /// raised budget.
+    lightmap_spend: std::time::Duration,
+    /// The running drain's budget; unlimited outside a drain.
+    budget: drain_limits::DrainBudget,
+    /// The last drain's limited work (tests).
+    #[cfg(test)]
+    last_drain_work: drain_limits::DrainWork,
+    /// The eviction a limit stopped part-way, resumed first next drain
+    /// (`eviction.rs`).
+    open_eviction: Option<eviction::OpenEviction>,
+    /// The one placement open across drains (`placement.rs`).
+    open_placement: Option<placement::OpenPlacement>,
+    /// Undone placements' journals still unwinding, oldest first: each undo
+    /// runs under the drain's placement limit and resumes next drain, and
+    /// no placement takes a record while one is open (`install_journal.rs`).
+    open_undos: std::collections::VecDeque<install_journal::InstallJournal>,
+    /// The promotion a limit stopped part-way (`rows.rs`).
+    promotion_cursor: Option<rows::PromotionCursor>,
+    /// `place`'s undo list, kept so a placement check allocates nothing.
+    place_undo: Vec<pool_demand::PlaceUndo>,
+    /// Nodes and rows every placement check has placed (tests).
+    #[cfg(test)]
+    place_items: u64,
+    /// Placement churn (tests): allocation passes restarted at the fit
+    /// check, and placements undone whole.
+    #[cfg(test)]
+    placement_churn: placement::PlacementChurn,
+    /// Place per patch, as before runs: the equivalence tests' reference
+    /// (`placement_reference.rs`).
+    #[cfg(test)]
+    placement_reference: bool,
+    /// Every completed placement's writes and landing (tests).
+    #[cfg(test)]
+    placed_log: Vec<placement_run_tests::PlacedLog>,
     /// The stored bound and whole-map figure that size the pool generation.
     pool_bound: ShPoolBound,
     whole_dense_slots: u32,
@@ -335,6 +469,10 @@ pub(super) struct ShResidencyState {
     /// growth rebuilds carriers without re-deriving them.
     sparse_compose: std::sync::Arc<SparseComposeLayouts>,
     gpu: Option<StreamingGpuPools>,
+    /// The one pool growth open, from its ask to its swap (`growth.rs`).
+    growth: growth::ShGrowth,
+    /// The plan's seed for the first dense generation (growth tests).
+    first_generation_dense_slots: Option<u32>,
     #[cfg(feature = "dev-tools")]
     probe_readback: probe_readback::StreamedProbeReadback,
 }
@@ -348,13 +486,21 @@ impl ShResidencyState {
         self.grid_dimensions
     }
 
-    /// Staging buffers this level's SH residency uploads have created;
-    /// `None` before the GPU pools exist.
+    /// Staging buffers this level's SH write stream has created, on the
+    /// stream thread; `None` before its lane opens.
     #[cfg(feature = "dev-tools")]
     pub(in crate::render) fn staging_buffers_created(&self) -> Option<u64> {
-        self.gpu
-            .as_ref()
-            .map(StreamingGpuPools::staging_buffers_created)
+        self.stream_staging_created()
+    }
+
+    /// This level's cumulative SH drain facts and phase times, with the
+    /// stream thread's build time on its lane read now.
+    #[cfg(feature = "dev-tools")]
+    pub(in crate::render) fn drain_counters(&self) -> ShDrainCounters {
+        ShDrainCounters {
+            stream_busy_ns: self.stream_busy_nanos(),
+            ..self.meter.counters()
+        }
     }
 
     /// The manifest base lattice, origin and cell size: what this level's
@@ -367,11 +513,7 @@ impl ShResidencyState {
         let Some(gpu) = self.gpu.as_ref() else {
             return 0;
         };
-        let dense_slots = self
-            .node_slots
-            .values()
-            .try_fold(0u64, |total, range| total.checked_add(u64::from(range.len)))
-            .expect("validated streamed dense ranges must fit the logical ledger");
+        let dense_slots = self.node_slots.live_slots();
         let dense_bytes = dense_slots
             .checked_mul(
                 gpu.logical_bytes_per_dense_slot()
@@ -421,14 +563,32 @@ impl Renderer {
         &mut self,
         batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
-        let outcome = self.drain_streamed_sh(batch)?;
-        self.write_mover_depth_tiles()?;
+        let timed = self.cpu_frame.gate().is_enabled();
+        // Taken on every entry, so a frame with no lightmap drain reads none.
+        let lightmap_spend = std::mem::take(&mut self.lightmap_drain_spend);
+        let outcome = self.drain_streamed_sh(batch, timed, lightmap_spend)?;
+        // The mover flush is frame work, apart from the streaming phases.
+        if let Some(meter) = self.sh_drain_meter() {
+            meter.pin(ShDrainPhase::MoverDepthTiles);
+        }
+        let written = self.write_mover_depth_tiles();
+        if let Some(meter) = self.sh_drain_meter() {
+            meter.close();
+        }
+        written?;
         Ok(outcome)
+    }
+
+    fn sh_drain_meter(&mut self) -> Option<&mut ShDrainMeter> {
+        let level = self.full.as_mut()?.level.as_mut()?;
+        level.sh_streaming.as_mut().map(|state| &mut state.meter)
     }
 
     fn drain_streamed_sh(
         &mut self,
         batch: ShDrainBatch,
+        timed: bool,
+        lightmap_spend: std::time::Duration,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let Self {
             device,
@@ -439,6 +599,8 @@ impl Renderer {
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
+        let stream_thread = &full.sh_stream_thread;
+        let uploads = &full.upload_thread;
         let Some((state, level)) = full.level.as_mut().and_then(|level| {
             let super::LevelResourceSet {
                 sh_streaming,
@@ -462,7 +624,31 @@ impl Renderer {
                 ..ShDrainOutcome::default()
             });
         };
+        state.attach_stream(stream_thread);
+        // A growth's generation builds on the renderer's upload thread, ahead
+        // of any level load queued there.
+        if state.growth_needs_uploads()
+            && let Some(uploads) = uploads.submitter()
+        {
+            state.attach_growth_uploads(uploads);
+        }
+        state.meter.open(timed);
+        state.set_lightmap_spend(lightmap_spend);
         state.drain(device, queue, level.0, level.1, batch)
+    }
+
+    /// Land every SH batch before the drain that asks for it returns:
+    /// capture's synchronous path. Play lands bounded and never waits.
+    pub(super) fn land_sh_synchronously(&mut self) {
+        if let Some(state) = self
+            .full
+            .as_mut()
+            .and_then(|full| full.level.as_mut())
+            .and_then(|level| level.sh_streaming.as_mut())
+        {
+            state.set_landing_policy(super::uploads::stream_landing::LandingPolicy::Synchronous);
+            state.limits_off = true;
+        }
     }
 
     pub fn sh_residency_snapshot(&self) -> Option<ShResidencySnapshot> {
@@ -487,6 +673,44 @@ impl Renderer {
             .sh_streaming
             .as_ref()
             .map(ShResidencyState::snapshot)
+    }
+
+    /// The content checks the active level's streamed SH chunks need, for
+    /// whatever decodes them to run beside the decode: every chunk handed to
+    /// [`Self::drain_sh_residency`] carries its verdict. `None` when the
+    /// level streams nothing the renderer checks.
+    pub fn sh_chunk_checker(
+        &self,
+    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
+        let level = self.full().level.as_ref()?;
+        level.sh_streaming.as_ref()?;
+        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
+    }
+
+    /// [`Self::sh_chunk_checker`] for the built set `id`, active or resident
+    /// and unpublished.
+    pub fn level_set_sh_chunk_checker(
+        &self,
+        id: LevelSetId,
+    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
+        let full = self.full.as_ref()?;
+        let level = full
+            .level
+            .iter()
+            .chain(&full.resident_levels)
+            .find(|level| level.id == id)?;
+        level.sh_streaming.as_ref()?;
+        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
+    }
+
+    /// [`Self::sh_chunk_checker`]'s verdict on `chunk` (tests that hand the
+    /// renderer chunks they decoded themselves).
+    #[cfg(test)]
+    pub(crate) fn check_sh_chunk(
+        &self,
+        chunk: &DecodedClusterShPayload,
+    ) -> postretro_level_loader::ShChunkVerdict {
+        postretro_level_loader::check_sh_chunk(self.sh_chunk_checker().as_deref(), chunk)
     }
 }
 

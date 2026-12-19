@@ -163,9 +163,11 @@ fn compose_gauges_changed_or_active(
         || now.animated_direct_compose != before.animated_direct_compose
 }
 
-fn cumulative_counters(d: &ShStreamingLiveDiagnostics) -> [u64; 18] {
+fn cumulative_counters(d: &ShStreamingLiveDiagnostics) -> [u64; 19] {
     [
         d.misses,
+        // An episode moving into the wait's bucket counts no new miss.
+        d.miss_buckets.waiting_on_stream,
         d.rereads,
         d.installs,
         d.evictions,
@@ -211,12 +213,17 @@ fn format_line(
 ) -> String {
     let delta =
         |pick: fn(&ShStreamingLiveDiagnostics) -> u64| pick(now).saturating_sub(pick(before));
+    // Episode buckets can fall: an episode an earlier window counted
+    // elsewhere moves into the wait's bucket.
+    let bucket = |pick: fn(&ShStreamingLiveDiagnostics) -> u64| {
+        i128::from(pick(now)) - i128::from(pick(before))
+    };
     format!(
         "[SH streaming] last {elapsed_seconds:.1} s: {reads} reads ({coalesced} coalesced) \
          {read_bytes} incl. {gap_bytes} gap, {installs} installs {installed_bytes} decoded, \
          {misses} miss episodes (reach {miss_reach}, pressure {miss_pressure}, in flight \
-         {miss_in_flight}, budget {miss_budget}, compose {miss_compose}, failed {miss_failed}, \
-         device limit {miss_device_limit}, map cap {miss_map_cap}), \
+         {miss_in_flight}, budget {miss_budget}, stream {miss_stream}, compose {miss_compose}, \
+         failed {miss_failed}, device limit {miss_device_limit}, map cap {miss_map_cap}), \
          {rereads} re-reads, {evictions} evictions, {retries} retries, {cancelled} cancelled, \
          {discarded} discarded ({discarded_bytes}), {budget_limited} budget-limited drains, \
          {growths} pool growths (+{growth_bytes}), install CPU {install_ms:.2} ms \
@@ -238,14 +245,15 @@ fn format_line(
         installs = delta(|d| d.installs),
         installed_bytes = format_bytes(delta(|d| d.decoded_bytes_installed)),
         misses = delta(|d| d.misses),
-        miss_reach = delta(|d| d.miss_buckets.outside_reach),
-        miss_pressure = delta(|d| d.miss_buckets.trimmed_by_pressure),
-        miss_in_flight = delta(|d| d.miss_buckets.read_in_flight),
-        miss_budget = delta(|d| d.miss_buckets.held_by_drain_budget),
-        miss_compose = delta(|d| d.miss_buckets.awaiting_compose),
-        miss_failed = delta(|d| d.miss_buckets.failed),
-        miss_device_limit = delta(|d| d.miss_buckets.device_limited),
-        miss_map_cap = delta(|d| d.miss_buckets.at_whole_map_cap),
+        miss_reach = bucket(|d| d.miss_buckets.outside_reach),
+        miss_pressure = bucket(|d| d.miss_buckets.trimmed_by_pressure),
+        miss_in_flight = bucket(|d| d.miss_buckets.read_in_flight),
+        miss_budget = bucket(|d| d.miss_buckets.held_by_drain_budget),
+        miss_stream = bucket(|d| d.miss_buckets.waiting_on_stream),
+        miss_compose = bucket(|d| d.miss_buckets.awaiting_compose),
+        miss_failed = bucket(|d| d.miss_buckets.failed),
+        miss_device_limit = bucket(|d| d.miss_buckets.device_limited),
+        miss_map_cap = bucket(|d| d.miss_buckets.at_whole_map_cap),
         rereads = delta(|d| d.rereads),
         evictions = delta(|d| d.evictions),
         retries = delta(|d| d.retries),
@@ -303,6 +311,10 @@ mod tests {
             permits_in_use: 3,
             counters: ShResidencyCounters {
                 misses: 4,
+                miss_buckets: postretro_renderer::ShMissBuckets {
+                    waiting_on_stream: 3,
+                    ..Default::default()
+                },
                 cancelled_requests: 5,
                 budget_limited_drains: 6,
                 ..ShResidencyCounters::default()
@@ -331,6 +343,10 @@ mod tests {
         assert_eq!(live.coalesced_reads, 2);
         assert_eq!(live.gap_bytes, 9);
         assert_eq!(live.sampleable_clusters, 10, "renderer owns sampleable");
+        assert_eq!(
+            live.miss_buckets.waiting_on_stream, 3,
+            "the live view carries the wait's bucket (AC 35)"
+        );
         assert_eq!(live.install_cpu_total_micros, 11);
 
         // Frames without worker or renderer input keep the last values.
@@ -407,7 +423,29 @@ mod tests {
         window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
         capture.assert_logged_once(
             log::Level::Info,
-            "2 miss episodes (reach 0, pressure 0, in flight 1, budget 1, compose 0",
+            "2 miss episodes (reach 0, pressure 0, in flight 1, budget 1, stream 0, compose 0",
+        );
+    }
+
+    // AC 35 (P69): the line names the wait's bucket beside the others. An
+    // episode an earlier window counted read in flight that moved into the
+    // wait's bucket shows as a fall there and a rise in `stream`, with no
+    // new episode; and a window whose only change is that move still closes.
+    #[test]
+    fn log_line_names_the_wait_bucket_and_a_moved_episode() {
+        let capture = LogCapture::start();
+        let mut window = ShStreamingLogWindow::default();
+        let mut live = ShStreamingLiveDiagnostics::default();
+        window.observe(0.0, &live, || None);
+        live.misses = 1;
+        live.miss_buckets.read_in_flight = 1;
+        window.observe(DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
+        live.miss_buckets.read_in_flight = 0;
+        live.miss_buckets.waiting_on_stream = 1;
+        window.observe(2.0 * DIAGNOSTICS_LOG_INTERVAL_SECONDS, &live, || None);
+        capture.assert_logged_once(
+            log::Level::Info,
+            "0 miss episodes (reach 0, pressure 0, in flight -1, budget 0, stream 1, compose 0",
         );
     }
 

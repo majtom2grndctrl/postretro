@@ -77,6 +77,7 @@ impl Renderer {
         self.commit_native_capture_extents();
         let cpu = std::rc::Rc::clone(&self.cpu_frame);
         let drain_scope = cpu.scope(super::cpu_stages::RenderStage::ShDrain);
+        self.land_sh_synchronously();
         let outcome = self.drain_sh_residency(sh_drain_batch)?;
         drop(drain_scope);
         let mut compose_submitted = false;
@@ -196,6 +197,7 @@ impl Renderer {
         // untimed; clearing keeps a prior sample's stages from reading as its.
         self.cpu_frame.clear();
         self.commit_native_capture_extents();
+        self.land_sh_synchronously();
         let outcome = self.drain_sh_residency(sh_drain_batch)?;
         let frame = (|| -> Result<(Vec<u8>, bool)> {
             self.update_per_frame_uniforms(view_proj, camera_position, animation_time_seconds);

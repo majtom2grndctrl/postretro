@@ -48,6 +48,11 @@ someone holding the previous version's bundle takes.
   `bin/postretro trenchbroom install` again for the `equipment` key in
   TrenchBroom. See "NPC equipment sets" in `docs/scripting-reference.md` and
   "NPC Equipment" in `docs/level_design.md`.
+- Models take the material maps world textures take. Put `_n`, `_s`, `_p`,
+  `_t` and `_e` PNGs beside a model's base-color texture and the character,
+  weapon or prop shows relief, highlights and glow; a glowing weapon in the
+  player's hand blooms. Glow strength is `emissive` in the glTF material's
+  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it
@@ -55,6 +60,43 @@ someone holding the previous version's bundle takes.
   TrenchBroom" in `docs/level_design.md`.
 - `postretro.toml` takes a `[trenchbroom]` table: the game's name, your own
   FGDs, and the scale, offset and rotation a new brush face takes.
+- `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
+  level's lightmap and mask pools at those layer counts, so a camera-route run
+  shows what a pool's growth, and the compactions after it, cost. A player
+  build warns and ignores it. See "Starting the lightmap pools small for a
+  growth test" in `docs/camera-routes.md`.
+- `--sh-first-generation <slots>` starts each streamed level's probe lighting
+  pool at that many probe slots, so a camera-route run shows what its growth
+  costs. The pool now grows across several frames. A player
+  build warns and ignores it. See "Starting the probe lighting pool small for
+  a growth test" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's lightmap installs did. For
+  the lightmap pool and the mask pool: `_repack`, `_repack_copies`,
+  `_compaction_failed`, `_growth_layers_copied` and `_growth_layers_zeroed`.
+  For the lightmap pools' hold: `lightmap_held`, `lightmap_post_hold_delta`,
+  `lightmap_uncharged_bytes`, `lightmap_plan_in_flight` and
+  `lightmap_plan_frames`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's probe lighting drain did,
+  as one group of fields: `sh_phases_ns`, the drain's CPU time per phase;
+  the upload facts, such as `sh_stream_batches`, `sh_stream_build_ns` and
+  `sh_batch_out`; the budget facts, `sh_budget_ns`, `sh_budget_raised` and
+  `sh_landing_bound_bytes`; and the growth facts, such as `sh_growth_asked`,
+  `sh_grew` and `sh_growth_slots_copied`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- `python3 tools/playback_trace_reduce.py stages --record <report>` reads one
+  camera-route report and names each CPU stage's slowest frame, the ten
+  slowest frame times, and what those frames' streaming installs did,
+  including the probe lighting drain's phases and growths. See "Finding the
+  worst frames" in `docs/camera-routes.md`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the lightmap pools' holds: `holds`, `hold_deferrals`, `holds_past_ceiling`
+  and `miss_hold` in `delta` and `total`, and `longest_hold_frames` in `now`.
+- With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
+  probe clusters that waited on the stream as `miss_stream` in `delta` and
+  `total`.
 
 ### Changed
 
@@ -65,6 +107,10 @@ someone holding the previous version's bundle takes.
   match, in every command that reads it. `postretro map refs` refuses a
   project whose `postretro.toml` does not read, where it skipped the project's
   scripts before.
+- Sprites (smoke, sparks) have one lighting path. A map compiled without
+  their baked direct light, which `prl-build` warns about when it withholds
+  it, shows them under ambient and dynamic lights only; a second, older path
+  stood in before.
 
 ## 0.3.0 — 2026-12-12
 

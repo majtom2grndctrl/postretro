@@ -37,13 +37,17 @@ fn reload_while_a_generation_retires_releases_both_pools_and_refuses_the_old_gen
         .expect("install A")
         .0;
     assert_eq!(first.installed, vec![0]);
-    let (grown, meter_changed) = resources
+    let (asked, _) = resources
         .drain_streaming(
             &ctx.device,
             &queue,
             batch(5, None, vec![mandatory(1)], vec![prepared(&level_a, 5, 1)]),
         )
-        .expect("grow for C");
+        .expect("ask to grow for C");
+    assert!(asked.held && !asked.pool.lightmap.grew);
+    let (grown, meter_changed) = drain_out_resources_hold(&ctx, &queue, &mut resources, 5)
+        .pop()
+        .expect("the growth held the level");
     assert!(grown.pool.lightmap.grew && meter_changed);
     let state = resources.stream_state().expect("streamed");
     assert_eq!(state.counters().pool_layers.lightmap, 2);

@@ -8,6 +8,8 @@ mod demand;
 mod per_pool;
 mod sizing;
 
+#[cfg(feature = "work-counters")]
+pub use block_allocator::work_counters;
 pub use block_allocator::{BlockPool, RestoreConflict, ShelfLayer, Slot, StaleFree};
 pub use demand::{AllResidentMasks, BlockMasks, PackScratch, PlanePresence, PoolDemand};
 pub use per_pool::{PerPool, PoolKind, mask_item, mask_item_plane};

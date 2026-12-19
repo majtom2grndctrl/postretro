@@ -401,7 +401,7 @@ fn dynamic_grid_bytes(rows: u32, limits: &wgpu::Limits) -> Result<u64, ShResiden
 mod tests {
     use super::*;
 
-    // AC 30: sparse capacity is two-dimensional, so each figure stops at its
+    // Sparse capacity is two-dimensional, so each figure stops at its
     // own whole-map total, and needing past either refuses.
     #[test]
     fn sparse_growth_stops_at_the_whole_map() {

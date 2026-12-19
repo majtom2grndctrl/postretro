@@ -23,7 +23,21 @@ impl Renderer {
     /// textures. Growth, repack moves, pair uploads and table writes go to
     /// the GPU in one submission; a pair becomes sampleable in the drain that
     /// uploads all of its planes, never with half of them.
+    ///
+    /// Its frame-thread time is kept for the frame's SH drain, which runs
+    /// after it: a raised SH budget gets only what this drain left of the
+    /// two drains' shared ceiling.
     pub fn drain_lightmap_residency(
+        &mut self,
+        batch: LightmapDrainBatch,
+    ) -> Result<LightmapDrainOutcome, LightmapResidencyDrainError> {
+        let started = std::time::Instant::now();
+        let drained = self.drain_lightmap_residency_untimed(batch);
+        self.lightmap_drain_spend = self.lightmap_drain_spend.saturating_add(started.elapsed());
+        drained
+    }
+
+    fn drain_lightmap_residency_untimed(
         &mut self,
         batch: LightmapDrainBatch,
     ) -> Result<LightmapDrainOutcome, LightmapResidencyDrainError> {
@@ -40,6 +54,13 @@ impl Renderer {
         let Some(level) = full.level.as_mut() else {
             return Err(LightmapResidencyDrainError::NotStreaming);
         };
+        // Growth builds on the renderer's upload thread, ahead of any level
+        // load queued there.
+        if level.lightmap_resources.stream_needs_uploads()
+            && let Some(uploads) = full.upload_thread.submitter()
+        {
+            level.lightmap_resources.attach_stream_uploads(uploads);
+        }
         let drained = level
             .lightmap_resources
             .drain_streaming(device, queue, batch);
@@ -60,6 +81,18 @@ impl Renderer {
             );
         }
         drained.map(|(outcome, _)| outcome)
+    }
+
+    /// Wait for the installed level's lightmap repack chain, if one is out on
+    /// its planning worker, so the next drain may land it, and for any pool
+    /// growth job out on the upload thread. Only the synchronous preload and
+    /// test harnesses call this: no frame waits on either. Returns whether
+    /// anything came in.
+    pub fn settle_lightmap_plan(&mut self) -> bool {
+        self.full
+            .as_mut()
+            .and_then(|full| full.level.as_mut())
+            .is_some_and(|level| level.lightmap_resources.settle_stream_plan())
     }
 
     /// Counters of the installed level's streamed lightmap pool, `None` when

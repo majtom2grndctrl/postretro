@@ -1,7 +1,7 @@
 // PRM texture payload sizing, mip slicing, and slot normalization.
 // See: context/lib/rendering_pipeline.md §3
 
-use postretro_level_format::prm::{PrmFormat, PrmReadError, PrmSlot, PrmSlots};
+use postretro_level_format::prm::{PrmFormat, PrmReadError, PrmSlot};
 use postretro_level_format::prm_accounting::mip_level_bytes;
 
 /// Bytes one mip level occupies, for slicing a `.prm` payload into upload
@@ -129,34 +129,23 @@ pub fn header_mip_count(slots: &[Result<PrmSlot, PrmReadError>; 4]) -> u32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureSlotPolicy {
     WorldBundle,
-    ModelDiffuseOnly,
-}
-
-/// Whether a skinned model's materials consume the specular slot, the slot
-/// Surface Depth's surface map rides. While they don't, a model
-/// material binds the single-channel specular placeholder and its uniform
-/// packs flat at every Surface Depth tier, so the tier shapes nothing a model
-/// upload builds. Read from the model slot policy itself, so a policy that
-/// starts consuming specular flips it.
-pub fn model_materials_consume_specular() -> bool {
-    let absent: [Result<PrmSlot, PrmReadError>; 4] =
-        std::array::from_fn(|_| Err(PrmReadError::NotPresent));
-    texture_slot_plan(
-        PrmSlots::all(),
-        &absent,
-        TextureSlotPolicy::ModelDiffuseOnly,
-    )
-    .consume[1]
+    /// A skinned model's material: every slot binds, as a world face's does,
+    /// but the specular slot's G (Surface Depth's height) is never read.
+    /// Models never march, so their relief stays flat and they never reflect.
+    ModelBundle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextureSlotPlan {
     pub consume: [bool; 4],
     pub mip_count: u32,
+    /// Whether the specular slot's surface map (stored height in G) shapes
+    /// the material: its measured relief and whether it reflects. False for
+    /// a model, whose `_h` sibling is ignored.
+    pub reads_surface_map: bool,
 }
 
 pub fn texture_slot_plan(
-    header_slots: PrmSlots,
     slots: &[Result<PrmSlot, PrmReadError>; 4],
     policy: TextureSlotPolicy,
 ) -> TextureSlotPlan {
@@ -164,18 +153,12 @@ pub fn texture_slot_plan(
         TextureSlotPolicy::WorldBundle => TextureSlotPlan {
             consume: [true, true, true, true],
             mip_count: header_mip_count(slots),
+            reads_surface_map: true,
         },
-        TextureSlotPolicy::ModelDiffuseOnly => TextureSlotPlan {
-            consume: [
-                header_slots.contains(PrmSlots::DIFFUSE),
-                false,
-                false,
-                false,
-            ],
-            mip_count: slots[0]
-                .as_ref()
-                .map(|slot| slot.level_count as u32)
-                .unwrap_or(1),
+        TextureSlotPolicy::ModelBundle => TextureSlotPlan {
+            consume: [true, true, true, true],
+            mip_count: header_mip_count(slots),
+            reads_surface_map: false,
         },
     }
 }
@@ -184,13 +167,19 @@ pub fn texture_slot_plan(
 mod tests {
     use super::*;
 
-    // Model materials never consume the specular slot Surface Depth's
-    // surface map rides, so the tier shapes no model upload.
+    // A model binds its whole bundle but never reads the surface map, so
+    // Surface Depth shapes nothing a model upload builds.
     #[test]
-    fn model_materials_never_consume_the_surface_map_slot() {
-        assert!(!model_materials_consume_specular());
+    fn a_model_binds_every_slot_but_never_reads_the_surface_map() {
+        let absent: [Result<PrmSlot, PrmReadError>; 4] =
+            std::array::from_fn(|_| Err(PrmReadError::NotPresent));
+        let plan = texture_slot_plan(&absent, TextureSlotPolicy::ModelBundle);
+        assert_eq!(plan.consume, [true; 4]);
+        assert!(!plan.reads_surface_map);
+        let world = texture_slot_plan(&absent, TextureSlotPolicy::WorldBundle);
+        assert!(world.reads_surface_map);
     }
-    use postretro_level_format::prm::{PrmFile, PrmHeader, STAGE_VERSION};
+    use postretro_level_format::prm::{PrmFile, PrmHeader, PrmSlots, STAGE_VERSION};
 
     fn make_diffuse_only_prm(width: u16, height: u16) -> Vec<u8> {
         let level_count = {
@@ -237,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn model_slot_plan_consumes_only_diffuse_from_richer_world_bundle() {
+    fn model_slot_plan_consumes_the_whole_world_bundle() {
         let file = PrmFile {
             header: PrmHeader {
                 stage_version: STAGE_VERSION,
@@ -282,13 +271,11 @@ mod tests {
         };
         let bytes = file.to_bytes().unwrap();
         let (header, slots) = PrmFile::from_bytes_partial(&bytes);
-        let plan = texture_slot_plan(
-            header.unwrap().slot_mask,
-            &slots,
-            TextureSlotPolicy::ModelDiffuseOnly,
-        );
-        assert_eq!(plan.consume, [true, false, false, false]);
+        assert!(header.is_ok());
+        let plan = texture_slot_plan(&slots, TextureSlotPolicy::ModelBundle);
+        assert_eq!(plan.consume, [true, true, true, true]);
         assert_eq!(plan.mip_count, 3);
+        assert!(!plan.reads_surface_map);
     }
 
     #[test]

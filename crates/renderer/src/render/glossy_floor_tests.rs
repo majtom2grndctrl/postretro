@@ -291,10 +291,10 @@ fn forward_writes_its_colour_and_leaves_its_highlight_out() {
 // The mover's highlight-free value is its colour
 // less exactly the highlight that colour adds (pixel: albedo times the
 // untinted sum plus the tinted sum's tint; smooth: the one specular sum
-// times its colour), and the skinned mesh, which draws none, writes its
-// colour as the highlight-free colour.
+// times its colour), and the skinned mesh writes its colour without its
+// highlight: albedo times light plus glow.
 #[test]
-fn movers_leave_their_highlight_out_and_skinned_meshes_write_their_colour() {
+fn movers_and_skinned_meshes_leave_their_highlight_out() {
     let pixel = squashed(wgsl_function(MOVER_WGSL, "mover_pixel_fragment"));
     assert!(pixel.contains(
         "lethighlight=base_color.rgb*dynamic.untinted_specular\
@@ -317,11 +317,12 @@ fn movers_leave_their_highlight_out_and_skinned_meshes_write_their_colour() {
     assert_eq!(
         squashed(wgsl_function(SKINNED_WGSL, "fs_main_highlight_free")),
         "fnfs_main_highlight_free(in:VertexOutput)->SkinnedHighlightFreeOutput{\
-         letcolour=skinned_shade(in);returnSkinnedHighlightFreeOutput(colour,colour);}"
+         letshaded=skinned_shade(in);\
+         returnSkinnedHighlightFreeOutput(shaded.colour,shaded.highlight_free);}"
     );
     assert_eq!(
         squashed(wgsl_function(SKINNED_WGSL, "fs_main")),
-        "fnfs_main(in:VertexOutput)->@location(0)vec4<f32>{returnskinned_shade(in);}"
+        "fnfs_main(in:VertexOutput)->@location(0)vec4<f32>{returnskinned_shade(in).colour;}"
     );
 }
 

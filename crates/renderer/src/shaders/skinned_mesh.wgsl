@@ -12,14 +12,16 @@
 // `forward.wgsl` so the skinned stream and world stream share one encoding;
 // `gltf_loader.rs` encodes these with the same shared
 // `postretro_level_format::octahedral` helper. `oct_decode` is copied verbatim
-// from forward.wgsl. `tangent_packed` (location 3) is carried but unused by the SH-lit fragment
-// (no normal map yet); its decode lands with the normal-mapping work.
+// from forward.wgsl. `tangent_packed` (location 3) feeds the normal map's TBN.
+//
+// Material: the world vocabulary through `material_shading.wgsl` (normal map,
+// selected-static specular, glow), read by `skinned_mesh_material.wgsl`.
 //
 // Lighting: SH-lit indirect + baked static direct. The fragment samples the
 // material base-color texture (group 1), multiplies it by the baked indirect
-// irradiance (`sample_sh_indirect`), and adds the baked static-direct term
-// (`sample_sh_direct`) from the direct atlas at group 4 binding 15. Both SH
-// reads use the same grid/sampler from the group-4 superset. The depth-aware
+// irradiance, and adds the baked static-direct term from the direct atlas at
+// group 4 binding 15. One probe walk (`sample_sh_baked`) reads
+// both through the same grid/sampler from the group-4 superset. The depth-aware
 // octahedral helper from `sh_sample.wgsl` is appended to this source at
 // pipeline creation (render/mesh_pass.rs), mirroring how forward.wgsl is
 // assembled (render/mod.rs `SHADER_SOURCE`). Group 4 is the `mesh_bind_group`
@@ -30,7 +32,7 @@
 // Entities follow the BILLBOARD precedent, not forward's static-surface variant:
 // `SH_BACKFACE_NONE` (a moving skinned entity is not a static world
 // surface) with Chebyshev probe-occlusion on. Baked static direct is computed
-// here via `sample_sh_direct`; group 2 carries the live dynamic-direct loop
+// here via `sample_sh_baked`; group 2 carries the live dynamic-direct loop
 // (`accumulate_dynamic_direct`) plus the shadow-receipt bindings (b5–b8): the
 // per-fragment runtime records are evaluated with spot/point shadow attenuation
 // and summed into the SH composition: dynamic-tier records first, then the raw
@@ -41,22 +43,57 @@
 // skinning math mirrored across both shaders.
 
 // --- Group 0: camera ---------------------------------------------------------
-// Reuses the renderer's camera uniform (the full forward `Uniforms` buffer).
-// Only `view_proj` at offset 0 is referenced; trailing bytes are ignored, same
-// as depth_prepass.wgsl. WGSL permits binding a larger uniform buffer.
+// Reuses the renderer's camera uniform (the full forward `Uniforms` buffer, at
+// forward's offsets). The mesh reads `view_proj`, the eye and the specular
+// style bit of `spec_shadowmask_flags`; the viewmodel's buffer is the main
+// frame's bytes with only `view_proj` replaced, and the planar mirror's
+// carries the mirror's eye.
 struct CameraUniforms {
     view_proj: mat4x4<f32>,
+    camera_position: vec3<f32>,
+    ambient_floor: f32,
+    light_count: u32,
+    time: f32,
+    light_term_mask: u32,
+    indirect_scale: f32,
+    sdf_shadow_flags: u32,
+    sdf_shadow_mode: u32,
+    sdf_force_visibility_one: u32,
+    direct_scale: f32,
+    has_scatter: u32,
+    has_direct: u32,
+    total_light_count: u32,
+    spec_shadowmask_flags: u32,
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
 
 // --- Group 1: material -------------------------------------------------------
-// Same layout `build_material_bind_group` produces (bindings 0,1,2,3,4,5). The
-// SH-lit fragment samples only diffuse (binding 0) through the character-model
-// sampler (binding 5): nearest magnification, linear minification + mips, no
-// anisotropy. SH irradiance comes from group 4. The other bindings are declared
-// for layout compatibility with the renderer's existing bind group.
+// The layout `build_material_bind_group` produces. Every slot reads through
+// the model's sampler at the mesh UV; `skinned_mesh_material.wgsl` reads them.
+// The uniform is the world `MaterialUniform`'s 32 bytes; a model reads its
+// shininess (the exponent without `_p`) and glow strength, never Surface Depth.
+struct SkinnedMaterialUniform {
+    shininess: f32,
+    emissive_strength: f32,
+    _surface_depth_band: vec2<f32>,
+    _surface_depth: vec4<f32>,
+};
 @group(1) @binding(0) var base_texture: texture_2d<f32>;
-@group(1) @binding(5) var character_model_sampler: sampler;
+@group(1) @binding(1) var emissive_texture: texture_2d<f32>;
+@group(1) @binding(2) var spec_texture: texture_2d<f32>;
+@group(1) @binding(3) var<uniform> material: SkinnedMaterialUniform;
+@group(1) @binding(4) var normal_texture: texture_2d<f32>;
+// Named for `material_shading.wgsl`'s slot; a model binds its character-model
+// sampler here: nearest magnification, linear minification + mips, no
+// anisotropy.
+@group(1) @binding(5) var aniso_sampler: sampler;
+
+// `material_shading.wgsl`'s read hook. A model reads every slot at the mesh UV
+// through its own sampler: no texel-grid warp.
+fn sample_post_retro(tex: texture_2d<f32>, samp: sampler, uv: vec2<f32>,
+                     ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(tex, samp, uv, ddx, ddy);
+}
 
 // --- Group 2: runtime direct lighting ----------------------------------------
 // Filled by the runtime-light upload. Binding map PINNED across both M10 mesh specs (the BGL
@@ -237,10 +274,9 @@ struct ShGridInfo {
 // samples through the shared `sh_sample.wgsl` chain with the same grid/sampler.
 @group(4) @binding(15) var sh_direct_atlas: texture_2d_array<f32>;
 
-// Mesh-only dynamic-direct params (binding 16). The mesh path reads a trimmed
-// group-0 camera uniform (only `view_proj`), so direct scale and `has_direct`
-// reach it through this dedicated uniform instead of the group-0 `Uniforms` tail
-// that billboard.wgsl uses. std140: padded to 16 bytes.
+// Mesh-only dynamic-direct params (binding 16). Direct scale and `has_direct`
+// reach the mesh through this dedicated uniform; of group 0 the mesh reads
+// only the camera fields and the specular style. std140: padded to 16 bytes.
 //   scale      — multiplies the baked direct term (0..1).
 //   has_direct — 0 when the baked DIRECT SH section is absent; the direct term
 //                is forced to 0 (fall back to indirect-only) with no error.
@@ -276,6 +312,10 @@ struct VertexOutput {
     @location(2) world_position: vec3<f32>,
     // Flat per-instance authoring scalar read from Instance.base_and_pad.y.
     @location(3) @interpolate(flat) shadow_bias_scale: f32,
+    // Skinned tangent and bitangent sign, decoded as forward decodes them,
+    // for the normal map's TBN.
+    @location(4) world_tangent: vec3<f32>,
+    @location(5) bitangent_sign: f32,
 };
 
 // Octahedral unit-vector decode — copied verbatim from forward.wgsl so the
@@ -332,9 +372,8 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
     out.uv = in.base_uv;
 
     // Decoded bind-pose normal, transformed by the skin + model upper-3x3. The
-    // SH-lit fragment uses it as both the shading normal (octahedral irradiance
-    // direction lookup) and the geometric normal (the backface test, which the
-    // entity path disables — see `sample_sh_indirect`).
+    // fragment's geometric normal, and its shading normal where the material
+    // has no normal map.
     let n_bind = oct_decode(in.normal_oct);
     let skin3 = mat3x3<f32>(skin[0].xyz, skin[1].xyz, skin[2].xyz);
     let model3 = mat3x3<f32>(instance.model[0].xyz, instance.model[1].xyz, instance.model[2].xyz);
@@ -343,6 +382,16 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
     // the broadening lighting task must make that switch if it introduces
     // non-uniform scale on skinned instances.
     out.world_normal = normalize(model3 * (skin3 * n_bind));
+    // Tangent: forward's decode (15-bit v, sign in the top bit), then the same
+    // skin + model upper-3×3. The fragment re-orthogonalizes it. A reflecting
+    // transform (negative determinant) reverses cross(N, T) against the
+    // transformed bitangent, so it flips the sign to keep relief the right way.
+    let sign_bit = in.tangent_packed.y & 0x8000u;
+    let v_16bit = (in.tangent_packed.y & 0x7FFFu) * 65535u / 32767u;
+    let t_bind = oct_decode(vec2<u32>(in.tangent_packed.x, v_16bit));
+    out.world_tangent = model3 * (skin3 * t_bind);
+    let reflects = determinant(model3) * determinant(skin3) < 0.0;
+    out.bitangent_sign = select(-1.0, 1.0, sign_bit != 0u) * select(1.0, -1.0, reflects);
 
     return out;
 }
@@ -354,15 +403,23 @@ fn vs_main(in: VertexInput, @builtin(instance_index) instance_index: u32) -> Ver
 // derives invalid (in-wall) probes from the depth-moment word, applies moment
 // visibility, and renormalizes survivors.
 
-// Normal-offset wrapper, mirrored from forward.wgsl's `sample_sh_indirect` but
-// with backface rejection OFF (entities are not static surfaces — matches the
-// billboard precedent). Biases the lookup toward the lit side by a fraction of a
-// cell along the surface normal, derives the grid index / sub-cell fraction
-// (clamped to the grid), then defers the corrected 8-corner blend to the shared
-// helper with Chebyshev probe-occlusion gated by `sh_grid.probe_occlusion`.
-fn sample_sh_indirect(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal: vec3<f32>) -> vec3<f32> {
+// Baked indirect (`.a`) and, with `want_direct`, baked static direct (`.b`)
+// from ONE probe walk: one lookup setup, one set of corner weights, both
+// atlases. Without it only the indirect atlas is read and `.b` is 0.
+//
+// Backface rejection is OFF (entities are not static surfaces — the billboard
+// precedent). The lookup is biased toward the lit side by a fraction of a cell
+// along the shading normal and clamped to the grid, then the shared helper
+// blends the 8 corners with Chebyshev probe-occlusion gated by
+// `sh_grid.probe_occlusion`.
+fn sample_sh_baked(
+    world_pos: vec3<f32>,
+    shading_normal: vec3<f32>,
+    geo_normal: vec3<f32>,
+    want_direct: bool,
+) -> ShDirPair {
     if sh_grid.has_sh_volume == 0u {
-        return vec3<f32>(0.0);
+        return ShDirPair(vec3<f32>(0.0), vec3<f32>(0.0));
     }
 
     const SH_NORMAL_OFFSET_M: f32 = 0.1;
@@ -374,55 +431,26 @@ fn sample_sh_indirect(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_norma
     let gf = clamp(cell_coord, vec3<f32>(0.0), gdims_f);
     let gi = vec3<u32>(floor(gf));
     let gfrac = fract(gf);
+    let probe_occlusion = sh_grid.probe_occlusion != 0u;
 
-    return sample_sh_indirect_corners_depth_aware(
-        gi,
-        gfrac,
-        offset_world,
-        shading_normal,
-        geo_normal,
-        SH_BACKFACE_NONE,
-        sh_grid.probe_occlusion != 0u,
-    );
-}
-
-// Baked static direct SH read, the sibling of `sample_sh_indirect` against the
-// direct atlas. Same normal-offset bias and grid derivation (so the direct term
-// lines up with the indirect one), then defers to the shared-weights direct
-// corner blend. Backface rejection stays OFF (entities are not static surfaces)
-// and Chebyshev stays ON, reading the shared `sh_depth_moments`.
-fn sample_sh_direct(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal: vec3<f32>) -> vec3<f32> {
-    if sh_grid.has_sh_volume == 0u {
-        return vec3<f32>(0.0);
+    if want_direct {
+        return sample_sh_indirect_direct_corners(
+            sh_direct_atlas, gi, gfrac, offset_world, shading_normal, geo_normal,
+            SH_BACKFACE_NONE, probe_occlusion,
+        );
     }
-
-    const SH_NORMAL_OFFSET_M: f32 = 0.1;
-    let offset_world = world_pos + shading_normal * SH_NORMAL_OFFSET_M * sh_grid.cell_size;
-    let gdims_u = sh_grid.grid_dimensions;
-    let gdims_f = max(vec3<f32>(gdims_u) - vec3<f32>(1.0), vec3<f32>(0.0));
-    let cell_coord = (offset_world - sh_grid.grid_origin) /
-        max(sh_grid.cell_size, vec3<f32>(1.0e-6));
-    let gf = clamp(cell_coord, vec3<f32>(0.0), gdims_f);
-    let gi = vec3<u32>(floor(gf));
-    let gfrac = fract(gf);
-
-    return sample_sh_direct_corners_depth_aware(
-        sh_direct_atlas,
-        gi,
-        gfrac,
-        offset_world,
-        shading_normal,
-        geo_normal,
-        SH_BACKFACE_NONE,
-        sh_grid.probe_occlusion != 0u,
+    return ShDirPair(
+        sample_sh_indirect_corners_depth_aware(
+            gi, gfrac, offset_world, shading_normal, geo_normal, SH_BACKFACE_NONE, probe_occlusion,
+        ),
+        vec3<f32>(0.0),
     );
 }
 
 // Runtime direct light loop — consumes the dynamic prefix, raw animated-baked
-// tail, and selected-static suffix for entity receivers, but DIFFUSE-ONLY:
-// Lambert against the interpolated skinned
-// normal `n`, no specular and no normal-map perturbation (the mesh path has
-// neither — see rendering_pipeline.md §9). Each per-light term is attenuated by
+// tail, and selected-static suffix for entity receivers: Lambert against the
+// material's shading normal, and selected-static specular only (the dynamic
+// prefix and animated tail stay diffuse-only). Each per-light term is attenuated by
 // the light's shadow map: the spot slot from `cone_angles_and_pad.z` indexes
 // `light_space_matrices` for `sample_spot_shadow`, the cube slot from
 // `cone_angles_and_pad.w` drives `sample_point_shadow` — sentinel 0xFFFFFFFF on
@@ -435,15 +463,27 @@ fn sample_sh_direct(world_pos: vec3<f32>, shading_normal: vec3<f32>, geo_normal:
 // contributes nothing. With `light_count == 0` (or the gate off) the loop returns
 // zero and the composition reduces to indirect + baked direct; the accumulator
 // starts at zero, so a zero-trip loop adds nothing.
+//
+// `n` is the GEOMETRIC normal (shadow receiver offset); diffuse and specular
+// read the material's shading normal `m.n`. Specular follows the mover rule:
+// only selected-static records (`i >= scripted_light_count`), behind mask bit
+// 0x40, at the material's point (`skinned_light_specular`). Such a record is
+// skipped only when neither the fragment nor that point is in its influence.
 fn accumulate_dynamic_direct(
     world_pos: vec3<f32>,
     n: vec3<f32>,
     bias_factor: f32,
     use_dynamic: bool,
-) -> vec3<f32> {
+    use_specular: bool,
+    m: SkinnedMaterial,
+) -> SkinnedDirect {
     var total = vec3<f32>(0.0);
+    var specular = vec3<f32>(0.0);
     let light_count = select(0u, mesh_light_params.light_count, use_dynamic);
     for (var i: u32 = 0u; i < light_count; i = i + 1u) {
+        let texel_specular = use_specular
+            && i >= mesh_light_params.scripted_light_count
+            && m.spec.intensity > 0.0;
         var cache_layer = -1i;
         // Baked promoted records begin after the dynamic prefix. The raw
         // section-45 tail keeps descriptors through `scripted_light_count`,
@@ -460,9 +500,13 @@ fn accumulate_dynamic_direct(
         // Influence-volume early-out: pure optimization — no pixel change.
         let influence = light_influence[i];
         let inf_radius = influence.w;
+        var pixel_reached = true;
         if inf_radius <= 1.0e30 {
             let d = world_pos - influence.xyz;
-            if dot(d, d) > inf_radius * inf_radius {
+            pixel_reached = !(dot(d, d) > inf_radius * inf_radius);
+            let p = m.spec_point.position - influence.xyz;
+            let point_reached = texel_specular && !(dot(p, p) > inf_radius * inf_radius);
+            if !pixel_reached && !point_reached {
                 continue;
             }
         }
@@ -530,6 +574,8 @@ fn accumulate_dynamic_direct(
 
         var L: vec3<f32>;
         var attenuation: f32;
+        // This fragment's own pool shadow, kept apart for the specular term.
+        var light_shadow = 1.0;
 
         switch light_type {
             case 0u: {
@@ -566,6 +612,7 @@ fn accumulate_dynamic_direct(
                         );
                     }
                     attenuation = attenuation * shadow;
+                    light_shadow = shadow;
                 }
             }
             case 1u: {
@@ -606,6 +653,7 @@ fn accumulate_dynamic_direct(
                         );
                     }
                     attenuation = attenuation * shadow;
+                    light_shadow = shadow;
                 }
             }
             default: {
@@ -615,20 +663,24 @@ fn accumulate_dynamic_direct(
             }
         }
 
-        let NdotL = max(dot(n, L), 0.0);
-        total = total + effective_color * attenuation * NdotL;
+        if pixel_reached {
+            let NdotL = max(dot(m.n, L), 0.0);
+            total = total + effective_color * attenuation * NdotL;
+        }
+        if texel_specular {
+            specular = specular + skinned_light_specular(light, light_shadow, m);
+        }
     }
-    return total;
+    return SkinnedDirect(total, specular);
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return skinned_shade(in);
+    return skinned_shade(in).colour;
 }
 
-// At a tier that runs the glossy floor layer: the same colour, written again
-// as the highlight-free colour. The mesh draws no highlight, so it clears the
-// separation where it draws (rendering_pipeline.md §7.3a, Glossy world
+// At a tier that runs the glossy floor layer: the colour, then the colour
+// with its highlight left out (rendering_pipeline.md §7.3a, Glossy world
 // faces, Floors).
 struct SkinnedHighlightFreeOutput {
     @location(0) colour: vec4<f32>,
@@ -637,44 +689,53 @@ struct SkinnedHighlightFreeOutput {
 
 @fragment
 fn fs_main_highlight_free(in: VertexOutput) -> SkinnedHighlightFreeOutput {
-    let colour = skinned_shade(in);
-    return SkinnedHighlightFreeOutput(colour, colour);
+    let shaded = skinned_shade(in);
+    return SkinnedHighlightFreeOutput(shaded.colour, shaded.highlight_free);
 }
 
-fn skinned_shade(in: VertexOutput) -> vec4<f32> {
+fn skinned_shade(in: VertexOutput) -> SkinnedShaded {
     // SH-lit: sample base color, multiply by baked indirect irradiance, then add
     // the baked static-direct term (group 4 binding 15; gated by `has_direct`).
     // The runtime dynamic-direct term (group 2) is summed below before the albedo
     // multiply, via `accumulate_dynamic_direct`.
-    // The skinned world normal drives the octahedral direction lookup and
-    // (unused, backface rejection off) the geometric backface test.
-    let base_color = textureSample(base_texture, character_model_sampler, in.uv);
+    // The material's shading normal drives the octahedral direction lookup;
+    // the skinned vertex normal is the (unused, backface rejection off)
+    // geometric one.
+    let base_color = textureSample(base_texture, aniso_sampler, in.uv);
     let n = normalize(in.world_normal);
-    let indirect = sample_sh_indirect(in.world_position, n, n)
-        * mesh_light_params.indirect_scale;
-    // Baked static direct SH term, sampled with the same normal/grid as the
-    // indirect read (corners-depth-aware, backface rejection off). The direct
-    // term is gated off (0) when the baked DIRECT section is absent
-    // (`has_direct == 0`) — the absent-section fallback to indirect-only.
-    var direct = vec3<f32>(0.0);
-    if dynamic_direct.has_direct != 0u {
-        direct = dynamic_direct.scale * sample_sh_direct(in.world_position, n, n);
-    }
+    // Every material slot is read here, in uniform control flow and ahead of
+    // the light loop.
+    let m = skinned_material(
+        in,
+        n,
+        dpdx(in.uv),
+        dpdy(in.uv),
+        dpdx(in.world_position),
+        dpdy(in.world_position),
+    );
+    // Baked indirect and static direct share one probe walk: same point, same
+    // normal, same weights. Without a baked DIRECT section (`has_direct == 0`)
+    // only the indirect atlas is read and the direct term is 0.
+    let baked = sample_sh_baked(in.world_position, m.n, n, dynamic_direct.has_direct != 0u);
+    let indirect = baked.a * mesh_light_params.indirect_scale;
+    let direct = dynamic_direct.scale * baked.b;
     // SH indirect and baked-direct isolation happens in their respective atlas
     // compose passes. The mesh only gates its in-shader ambient and runtime-direct
     // terms with the per-frame snapshot it receives at group 2.
     let light_terms = mesh_light_params.light_term_mask;
     let use_ambient_floor = (light_terms & 0x01u) != 0u;
     let use_dynamic = (light_terms & 0x20u) != 0u;
+    let use_specular = (light_terms & 0x40u) != 0u;
 
     // Runtime dynamic-direct term, summed alongside the baked indirect + direct
     // terms (forward adds dynamic into the composition; it does not re-weight).
-    // Diffuse-only against the interpolated skinned normal `n`.
     let dynamic = accumulate_dynamic_direct(
         in.world_position,
         n,
         in.shadow_bias_scale,
         use_dynamic,
+        use_specular,
+        m,
     );
 
     var lighting = indirect + direct;
@@ -686,6 +747,7 @@ fn skinned_shade(in: VertexOutput) -> vec4<f32> {
     if use_ambient_floor {
         lighting = vec3<f32>(mesh_light_params.ambient_floor) + lighting;
     }
-    lighting = lighting + dynamic;
-    return vec4<f32>(base_color.rgb * lighting, base_color.a);
+    lighting = lighting + dynamic.diffuse;
+    // Glow sits outside the light-term mask; the highlight inside it.
+    return skinned_compose(base_color, lighting, dynamic.specular, m);
 }

@@ -1,0 +1,143 @@
+//! Visible misses: each drawn, not-Sampleable cluster's cause, counted once
+//! per continuous visible episode and, for the walk's tally, once per frame.
+//! An episode counts in its first missing frame's bucket, unless any of its
+//! frames waits: then it counts in the wait's bucket and in no other.
+//! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
+
+use std::collections::BTreeSet;
+
+use postretro_renderer::ShMissBuckets;
+
+use super::*;
+
+/// The one bucket a visible miss lands in; see `ShMissBuckets`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MissCause {
+    OutsideReach,
+    TrimmedByPressure,
+    ReadInFlight,
+    HeldByDrainBudget,
+    WaitingOnStream,
+    AwaitingCompose,
+    Failed,
+    DeviceLimited,
+    AtWholeMapCap,
+}
+
+impl MissCause {
+    fn bucket(self, buckets: &mut ShMissBuckets) -> &mut u64 {
+        match self {
+            Self::OutsideReach => &mut buckets.outside_reach,
+            Self::TrimmedByPressure => &mut buckets.trimmed_by_pressure,
+            Self::ReadInFlight => &mut buckets.read_in_flight,
+            Self::HeldByDrainBudget => &mut buckets.held_by_drain_budget,
+            Self::WaitingOnStream => &mut buckets.waiting_on_stream,
+            Self::AwaitingCompose => &mut buckets.awaiting_compose,
+            Self::Failed => &mut buckets.failed,
+            Self::DeviceLimited => &mut buckets.device_limited,
+            Self::AtWholeMapCap => &mut buckets.at_whole_map_cap,
+        }
+    }
+}
+
+impl ShResidencyController {
+    /// Count a miss once for each continuous visible episode. Counting every
+    /// render frame would turn refresh rate into a diagnostic input and would
+    /// hide the useful question: how often did a drawn cluster lack sampleable
+    /// residency?
+    ///
+    /// `drawn` is the frame's real drawn set, whatever targeting may read of
+    /// it. Each miss lands in one bucket, read from the cluster's state before
+    /// this frame retargets it: the episode's first missing frame's, until a
+    /// frame of the episode waits on the stream or the renderer's limits,
+    /// which moves the episode into the wait's bucket for good (`open_misses`
+    /// keeps where each open episode is filed). Test builds also classify
+    /// every missing drawn cluster at this same point, episode or not.
+    pub(super) fn record_visible_misses(
+        &mut self,
+        drawn: &BTreeSet<u32>,
+    ) -> Result<(), ShResidencyControllerError> {
+        self.open_misses.retain(|id, _| drawn.contains(id));
+        let mut not_sampleable = 0u32;
+        for &cluster_id in drawn {
+            let state = &self.states[cluster_id as usize];
+            let missing = state.state != ClusterResidencyState::Sampleable || state.evicting;
+            if !missing {
+                continue;
+            }
+            not_sampleable += 1;
+            let cause = self.miss_cause(cluster_id);
+            #[cfg(test)]
+            {
+                *cause.bucket(&mut self.latest_update_miss_frames) += 1;
+            }
+            match self.open_misses.get(&cluster_id).copied() {
+                None => {
+                    Self::increment_counter(&mut self.counters.misses, "visible misses")?;
+                    Self::increment_counter(
+                        cause.bucket(&mut self.counters.miss_buckets),
+                        "visible miss bucket",
+                    )?;
+                    self.open_misses.insert(cluster_id, cause);
+                }
+                Some(filed)
+                    if cause == MissCause::WaitingOnStream
+                        && filed != MissCause::WaitingOnStream =>
+                {
+                    let from = filed.bucket(&mut self.counters.miss_buckets);
+                    *from = from.checked_sub(1).ok_or(
+                        ShResidencyControllerError::AccountingUnderflow("visible miss bucket"),
+                    )?;
+                    Self::increment_counter(
+                        cause.bucket(&mut self.counters.miss_buckets),
+                        "visible miss bucket",
+                    )?;
+                    self.open_misses.insert(cluster_id, cause);
+                }
+                Some(_) => {}
+            }
+        }
+        self.counters.last_frame_drawn_not_resident = not_sampleable;
+        Ok(())
+    }
+
+    /// The cluster's own state names the cause: no cluster waits on another.
+    /// An absent drawn cluster a held frame will not read reads as outside
+    /// the reach, because only the reach reads there.
+    fn miss_cause(&self, cluster_id: u32) -> MissCause {
+        let state = &self.states[cluster_id as usize];
+        // Waiting on the stream or on the renderer's limits, its eviction
+        // stopped part-way included: the wait's bucket.
+        if Self::waits_on_stream(state) || state.evicting {
+            return MissCause::WaitingOnStream;
+        }
+        match state.state {
+            ClusterResidencyState::Failed => self.failure_miss_cause(cluster_id),
+            ClusterResidencyState::InstalledUncomposed => MissCause::AwaitingCompose,
+            ClusterResidencyState::Queued => MissCause::ReadInFlight,
+            ClusterResidencyState::Placed => MissCause::WaitingOnStream,
+            ClusterResidencyState::Ready => MissCause::HeldByDrainBudget,
+            ClusterResidencyState::Absent | ClusterResidencyState::Sampleable => {
+                if state.suppressed {
+                    MissCause::TrimmedByPressure
+                } else if self.targets.contains(&cluster_id) {
+                    // Targeted and waiting for a permit or the issuer.
+                    MissCause::ReadInFlight
+                } else {
+                    MissCause::OutsideReach
+                }
+            }
+        }
+    }
+
+    fn failure_miss_cause(&self, cluster_id: u32) -> MissCause {
+        match self.states[cluster_id as usize]
+            .failure
+            .map(|failure| failure.cause)
+        {
+            Some(FailureCause::DeviceLimit { .. }) => MissCause::DeviceLimited,
+            Some(FailureCause::WholeMapCap { .. }) => MissCause::AtWholeMapCap,
+            _ => MissCause::Failed,
+        }
+    }
+}

@@ -147,8 +147,10 @@ pub struct Pool {
     pub rows: Vec<PoolRow>,
     /// Bytes a grown-out generation holds until its submitted work is done.
     pub retiring_bytes: u64,
-    /// The peak of active plus retiring bytes since the window baseline,
-    /// so growth that retired inside a window still shows.
+    /// The peak of active, retiring and growing bytes since the window
+    /// baseline: a generation asked for and not yet live counts with the
+    /// active and retiring ones, so growth that retired inside a window
+    /// still shows.
     pub footprint_high_water_bytes: u64,
     /// The baseline this pool's high-water figures count from, as it stood
     /// before this read: a peeking reader cannot otherwise tell a peak since

@@ -1,16 +1,18 @@
-//! Loader-to-renderer drain lifecycle and synchronous proof gate.
+//! A cluster's way to the drain: requests, the synchronous proof gate, and
+//! admission of read, failed or cancelled completions.
 //! See: context/lib/rendering_pipeline.md §4
 
-use std::collections::BTreeSet;
-
 use super::*;
+use postretro_level_loader::{ShChunkChecker, check_sh_chunk};
 
 impl ShResidencyController {
-    /// Reads at most one target chunk synchronously. This is intentionally a
-    /// proof-only entry point (sync-proof mode); in async mode the workers
-    /// read.
+    /// Reads at most one target chunk synchronously, running `checker` (the
+    /// renderer's content checks) beside its decode, as a worker does. This
+    /// is intentionally a proof-only entry point (sync-proof mode); in async
+    /// mode the workers read.
     pub(crate) fn read_one_sync_at_target_time(
         &mut self,
+        checker: Option<&dyn ShChunkChecker>,
     ) -> Result<SyncReadResult, ShResidencyControllerError> {
         if self.manifest.is_none() {
             return Err(ShResidencyControllerError::MissingManifest);
@@ -31,16 +33,19 @@ impl ShResidencyController {
             Ok(chunk) => {
                 self.cpu.decoding.add(decoded_len, "decoding bytes")?;
                 self.cpu.decoding.remove(decoded_len, "decoding bytes")?;
+                let verdict = check_sh_chunk(checker, &chunk);
                 let admission = self.admit_prepared(PreparedShCluster {
                     generation: request.generation,
                     content_tag: request.content_tag,
                     chunk,
+                    verdict,
                 })?;
                 debug_assert_eq!(admission, ShDrainAdmission::Ready);
                 Ok(SyncReadResult::Prepared(request.cluster_id))
             }
             Err(error) => {
                 let _ = self.mark_failed(request.cluster_id)?;
+                self.refresh_index();
                 Err(ShResidencyControllerError::SourceRead(error))
             }
         }
@@ -55,6 +60,7 @@ impl ShResidencyController {
         if self.permits_in_use >= MAX_STREAM_PERMITS {
             return Ok(None);
         }
+        self.refresh_index();
         let Some(cluster_id) = self.next_request_cluster() else {
             return Ok(None);
         };
@@ -62,8 +68,9 @@ impl ShResidencyController {
             Self::increment_counter(&mut self.counters.rereads, "stream re-reads")?;
         }
         self.permits_in_use += 1;
+        self.set_state(cluster_id, ClusterResidencyState::Queued);
+        self.refresh_index();
         let state = &mut self.states[cluster_id as usize];
-        state.state = ClusterResidencyState::Queued;
         state.evicted = false;
         // A requested cluster is targeted, so it has a class; Hysteresis, the
         // least urgent targeted class, should it ever lack one.
@@ -96,7 +103,8 @@ impl ShResidencyController {
         let mut cancelled_requests = self.counters.cancelled_requests;
         Self::increment_counter(&mut cancelled_requests, "cancelled requests")?;
         self.release_permit()?;
-        self.states[request.cluster_id as usize].state = ClusterResidencyState::Absent;
+        self.set_state(request.cluster_id, ClusterResidencyState::Absent);
+        self.refresh_index();
         self.counters.cancelled_requests = cancelled_requests;
         Ok(())
     }
@@ -115,10 +123,13 @@ impl ShResidencyController {
         }
         if !self.targets.contains(&request.cluster_id) {
             self.release_permit()?;
-            self.states[request.cluster_id as usize].state = ClusterResidencyState::Absent;
+            self.set_state(request.cluster_id, ClusterResidencyState::Absent);
+            self.refresh_index();
             return Ok(false);
         }
-        self.mark_failed(request.cluster_id)
+        let warn = self.mark_failed(request.cluster_id);
+        self.refresh_index();
+        warn
     }
 
     #[cfg(test)]
@@ -181,7 +192,8 @@ impl ShResidencyController {
         if !self.targets.contains(&cluster_id) {
             if state.state == ClusterResidencyState::Queued {
                 self.release_permit()?;
-                self.states[cluster_id as usize].state = ClusterResidencyState::Absent;
+                self.set_state(cluster_id, ClusterResidencyState::Absent);
+                self.refresh_index();
             }
             return Ok(ShDrainAdmission::DroppedNotTargeted);
         }
@@ -200,268 +212,20 @@ impl ShResidencyController {
                 byte_charge,
             },
         );
-        self.states[cluster_id as usize].state = ClusterResidencyState::Ready;
+        let sizing = self.renderer_sizing;
+        let state = &mut self.states[cluster_id as usize];
+        // A fresh payload: nothing an earlier read's wait left applies. Held
+        // back by the in-hand cap only once an offer leaves it out.
+        state.clear_ready_flags();
+        // Held out of the hand-off while the renderer sizes a growth.
+        state.sizing_held = sizing;
+        self.set_state(cluster_id, ClusterResidencyState::Ready);
+        // While a replacement clear is out, it rides each hand-off uncharged
+        // if the in-hand cap leaves room, and is held back by the cap if not.
+        if self.renderer_clearing {
+            self.ride_under_clear();
+        }
+        self.refresh_index();
         Ok(ShDrainAdmission::Ready)
-    }
-
-    /// Applies renderer ownership transfer after one drain. Deferred chunks
-    /// are returned intact by the renderer and continue retaining their permit.
-    pub(crate) fn apply_drain_outcome(
-        &mut self,
-        outcome: ShDrainOutcome,
-    ) -> Result<(), ShResidencyControllerError> {
-        validate_outcome_lists(&outcome)?;
-        if outcome
-            .evicted
-            .iter()
-            .any(|cluster_id| !self.may_evict_this_drain(*cluster_id))
-        {
-            return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "renderer released a cluster that this drain did not request for eviction".into(),
-            ));
-        }
-        let expected: BTreeSet<_> = self.in_drain.keys().copied().collect();
-        let returned: BTreeSet<_> = outcome
-            .accepted
-            .iter()
-            .chain(&outcome.dropped)
-            .chain(&outcome.refused)
-            .chain(&outcome.whole_map_refused)
-            .chain(&outcome.pool_refused)
-            .copied()
-            .chain(
-                outcome
-                    .deferred
-                    .iter()
-                    .map(|prepared| prepared.chunk.cluster_id),
-            )
-            .collect();
-        if expected != returned {
-            return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "outcome does not account for every drained cluster exactly once".into(),
-            ));
-        }
-        if outcome
-            .accepted
-            .iter()
-            .any(|cluster_id| !self.targets.contains(cluster_id))
-        {
-            return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "renderer accepted a cluster that is no longer targeted".into(),
-            ));
-        }
-        for prepared in &outcome.deferred {
-            let cluster_id = prepared.chunk.cluster_id;
-            let byte_charge = u64::try_from(prepared.chunk.bytes.len()).map_err(|_| {
-                ShResidencyControllerError::AccountingOverflow("deferred chunk byte length")
-            })?;
-            if prepared.generation != self.generation
-                || prepared.content_tag != self.content_tag
-                || !self.targets.contains(&cluster_id)
-                || self.in_drain.get(&cluster_id) != Some(&byte_charge)
-            {
-                return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                    "deferred chunk does not match the current drain".into(),
-                ));
-            }
-        }
-        self.preflight_drain_outcome(&outcome)?;
-        self.pool_holds_whole_map = outcome.pool_holds_whole_map;
-
-        // The renderer reports only actual releases; a cluster it kept stays
-        // resident and is retried later.
-        for &cluster_id in &outcome.evicted {
-            self.states[cluster_id as usize].state = ClusterResidencyState::Absent;
-            self.states[cluster_id as usize].evicted = true;
-            Self::increment_counter(&mut self.counters.evictions, "stream evictions")
-                .expect("preflight validated eviction counter");
-            if self.in_drain_victims.contains(&cluster_id) {
-                self.yield_capacity_victim(cluster_id);
-            }
-        }
-        self.in_drain_evictions.clear();
-        self.in_drain_victims.clear();
-
-        for cluster_id in outcome.accepted {
-            let byte_charge = self
-                .in_drain
-                .remove(&cluster_id)
-                .expect("outcome ids were checked");
-            self.release_ready_charge(byte_charge)
-                .expect("preflight validated accepted ready bytes");
-            self.release_permit()
-                .expect("preflight validated accepted permit");
-            self.states[cluster_id as usize].state = ClusterResidencyState::InstalledUncomposed;
-            Self::increment_counter(&mut self.counters.installs, "stream installs")
-                .expect("preflight validated install counter");
-        }
-        for cluster_id in outcome.dropped {
-            let byte_charge = self
-                .in_drain
-                .remove(&cluster_id)
-                .expect("outcome ids were checked");
-            self.release_ready_charge(byte_charge)
-                .expect("preflight validated dropped ready bytes");
-            self.release_permit()
-                .expect("preflight validated dropped permit");
-            self.states[cluster_id as usize].state = ClusterResidencyState::Absent;
-        }
-        for cluster_id in outcome.refused {
-            let refused_at = self.last_time.expect("drained target has an update time");
-            self.fail_refused(cluster_id, FailureCause::DeviceLimit { refused_at });
-        }
-        for cluster_id in outcome.whole_map_refused {
-            let refused_at = self.last_time.expect("drained target has an update time");
-            self.fail_refused(cluster_id, FailureCause::WholeMapCap { refused_at });
-        }
-        for cluster_id in outcome.pool_refused {
-            let byte_charge = self
-                .in_drain
-                .remove(&cluster_id)
-                .expect("outcome ids were checked");
-            self.release_ready_charge(byte_charge)
-                .expect("preflight validated pool-refused ready bytes");
-            self.release_permit()
-                .expect("preflight validated pool-refused permit");
-            self.states[cluster_id as usize].state = ClusterResidencyState::Absent;
-            self.yield_capacity_victim(cluster_id);
-        }
-        for prepared in outcome.deferred {
-            let cluster_id = prepared.chunk.cluster_id;
-            let tracked = self
-                .in_drain
-                .remove(&cluster_id)
-                .expect("outcome ids were checked");
-            let byte_charge = u64::try_from(prepared.chunk.bytes.len())
-                .expect("preflight validated deferred chunk byte length");
-            debug_assert_eq!(
-                byte_charge, tracked,
-                "preflight validated deferred byte charge"
-            );
-            self.ready.insert(
-                cluster_id,
-                ReadyCluster {
-                    prepared,
-                    byte_charge,
-                },
-            );
-            self.states[cluster_id as usize].state = ClusterResidencyState::Ready;
-        }
-        Ok(())
-    }
-
-    /// A refused install releases its payload and fails only this cluster.
-    fn fail_refused(&mut self, cluster_id: u32, cause: FailureCause) {
-        let byte_charge = self
-            .in_drain
-            .remove(&cluster_id)
-            .expect("outcome ids were checked");
-        self.release_ready_charge(byte_charge)
-            .expect("preflight validated refused ready bytes");
-        self.mark_failure(cluster_id, cause)
-            .expect("preflight validated refused permit");
-    }
-
-    /// Validate every arithmetic transition before mutating controller state.
-    /// Renderer outcomes cross a subsystem boundary: an overflow must reject
-    /// the entire outcome, not release an eviction and then fail an install.
-    fn preflight_drain_outcome(
-        &self,
-        outcome: &ShDrainOutcome,
-    ) -> Result<(), ShResidencyControllerError> {
-        let mut cpu = self.cpu;
-        let mut permits = self.permits_in_use;
-        let mut counters = self.counters;
-
-        for &cluster_id in &outcome.evicted {
-            if self.topology.hints.pinned.contains(&cluster_id)
-                || self.states[cluster_id as usize]
-                    .class
-                    .is_some_and(TargetClass::is_mandatory)
-            {
-                return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                    "renderer attempted to evict a protected SH target".into(),
-                ));
-            }
-            if self.states[cluster_id as usize].state != ClusterResidencyState::Sampleable {
-                return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                    "renderer released a controller-nonresident cluster".into(),
-                ));
-            }
-            Self::increment_counter(&mut counters.evictions, "stream evictions")?;
-        }
-        for &cluster_id in &outcome.accepted {
-            self.preflight_drained_ready_state(cluster_id)?;
-            let byte_charge = self.in_drain[&cluster_id];
-            cpu.ready.remove(byte_charge, "ready bytes")?;
-            permits =
-                permits
-                    .checked_sub(1)
-                    .ok_or(ShResidencyControllerError::AccountingUnderflow(
-                        "stream permits",
-                    ))?;
-            Self::increment_counter(&mut counters.installs, "stream installs")?;
-        }
-        for &cluster_id in outcome
-            .dropped
-            .iter()
-            .chain(&outcome.refused)
-            .chain(&outcome.whole_map_refused)
-            .chain(&outcome.pool_refused)
-        {
-            self.preflight_drained_ready_state(cluster_id)?;
-            let byte_charge = self.in_drain[&cluster_id];
-            cpu.ready.remove(byte_charge, "ready bytes")?;
-            permits =
-                permits
-                    .checked_sub(1)
-                    .ok_or(ShResidencyControllerError::AccountingUnderflow(
-                        "stream permits",
-                    ))?;
-        }
-        for prepared in &outcome.deferred {
-            let cluster_id = prepared.chunk.cluster_id;
-            self.preflight_drained_ready_state(cluster_id)?;
-            let byte_charge = u64::try_from(prepared.chunk.bytes.len()).map_err(|_| {
-                ShResidencyControllerError::AccountingOverflow("deferred chunk byte length")
-            })?;
-            if self.in_drain.get(&cluster_id) != Some(&byte_charge) {
-                return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                    "deferred chunk changed its accounted byte length".into(),
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    fn preflight_drained_ready_state(
-        &self,
-        cluster_id: u32,
-    ) -> Result<(), ShResidencyControllerError> {
-        if self.states[cluster_id as usize].state != ClusterResidencyState::Ready {
-            return Err(ShResidencyControllerError::InvalidDrainOutcome(
-                "renderer outcome names a controller-nonready drained cluster".into(),
-            ));
-        }
-        Ok(())
-    }
-
-    /// The renderer calls this only at the next pre-compose drain after the
-    /// prior frame's compose submission. That one-frame delay is what keeps a
-    /// newly installed cluster's sample word invalid during its compose work.
-    pub(crate) fn promote_composed_clusters(&mut self) {
-        for state in &mut self.states {
-            if state.state == ClusterResidencyState::InstalledUncomposed {
-                state.state = ClusterResidencyState::Sampleable;
-            }
-        }
-    }
-
-    /// A horizon change makes optional work eligible again: the pool may have
-    /// room for a new view, and only the renderer can say.
-    pub(crate) fn clear_optional_suppression(&mut self) {
-        for state in &mut self.states {
-            state.suppressed = false;
-        }
     }
 }

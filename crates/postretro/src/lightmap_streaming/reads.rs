@@ -347,10 +347,12 @@ impl LightmapResidencyController {
         self.in_hand_row.set_reserved(self.in_hand_bytes);
     }
 
-    /// Returns one pair's permit, in-hand bytes, and charge.
+    /// Returns one pair's permit, in-hand bytes, and charge. A released pair
+    /// waits on no hold.
     pub(super) fn release_in_hand(&mut self, block: u32) {
         let facts = *self.map.facts(block);
         let slot = &mut self.slots[block as usize];
+        slot.waiting = false;
         match std::mem::replace(&mut slot.charge, PairCharge::None) {
             PairCharge::None => {}
             PairCharge::Band => {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Join a camera-route playback record with a Metal System Trace export, or,
-in `memory` mode, summarize what used memory over the run (see Memory mode).
+in `memory` mode, summarize what used memory over the run (see Memory mode),
+or, in `stages` mode, report each CPU stage's worst frame (see Stages mode).
 
 A playback run (`--camera-route`) writes a per-frame record (schema v2; v1
 reads the same) and wraps each frame's drain and frame encoders in a
@@ -222,6 +223,59 @@ bytes, host rows, and `unattributed`, device and host. It writes
 
 A refused or unreadable input exits 2; any summary, partial included, exits 0.
 
+Stages mode
+-----------
+`stages` reads one `postretro.camera_route_playback.v2` record alone, no trace
+and no telemetry, and writes `postretro.playback_stages.v1`, text by default or
+JSON with `--json`. Figures cover unmarked route rows: route phase, no change
+mark, no gap.
+
+* Charging. Row k's `interval_us` is frame k - 1's time; row k's `cpu_ns` and
+  `drain` are frame k's own. A frame's worst-stage entry names the row after
+  it as its interval row; a worst-interval entry names the frame before it as
+  the charged frame.
+* Window close. A row whose frame is a positive multiple of 120 carries the
+  playback window's close (log lines, telemetry, memory snapshot) in its
+  interval, unmarked. Such rows are flagged, and every figure is also given
+  without them: interval median, p99 and max, each stage's worst frame (left
+  out when its interval row is a window close), and the worst rows.
+* Per stage: every `cpu_ns` column the rows carry, the frames it ran on, its
+  worst frame, that frame's interval row and interval, and its drain facts:
+  admitted items and bytes per resource; each pool's repack kind and the
+  copies recorded that frame (a spread repack's later slices read `slice`); a
+  compaction that found no copy order; growth, and the layers copied and
+  zeroed; cold staging; and the lightmap hold: held, plan in flight, the
+  drains a landed plan took, the post-hold delta and the uncharged bytes the
+  first batch after a hold carried; and the SH drain's evicted, installed,
+  released, staged and copied counts with its phase times, and its write
+  stream: slices landed, batches built and their build time, carried
+  departures, clusters waiting with the longest wait, bytes in hand and
+  whether a batch was out. A drain field the
+  record lacks reads `?` in text and `null` in JSON, never zero.
+* SH phases: `render_sh_drain`'s worst frame, and its worst without
+  window-close rows, by phase, with `unattributed` the drain's time outside
+  every phase. Over the run, each phase's median and worst over the drains
+  that ran it, its time per installed MiB over install drains, and the phase
+  that dominates install drains and eviction drains (evicted, installed
+  nothing).
+* SH write stream: the in-hand peak; the longest stream wait in drains, over
+  all and for mandatory clusters; carried departures; the slowest and the
+  largest landing (drains from placement), and landings of clusters of 4 MiB
+  or more; the stream thread's build time per landed MiB with the staging it
+  created. With CPU timing: frames whose `render_sh_drain` passed SH's 1 ms
+  share, the worst `render_sh_drain` that admitted no SH cluster, and `work`
+  less both streaming drains, and each other stage, median and p99 on frames
+  the stream thread built during (`sh_stream_busy_ns` above zero) against
+  frames it idled, window-close rows left out. A record from before the
+  stream's fields reads it unavailable.
+* Summed worst frames: by `lightmap_drain` + `render_sh_drain` CPU time, and
+  by `gpu.lightmap_drain_us` + `gpu.sh_upload_us` when rows carry GPU times;
+  a drain that did not run adds nothing to its frame's sum.
+* Absent is not zero. With CPU timing off the stages read unavailable with the
+  header's reason; a column that ran on no unmarked route frame says so.
+* The ten worst intervals, each with its charged frame's CPU split and drain
+  facts.
+
 Standard library only. Usage:
 
     python3 tools/playback_trace_reduce.py --record <playback.json> \
@@ -230,6 +284,7 @@ Standard library only. Usage:
         [--all-frames] [--json]
     python3 tools/playback_trace_reduce.py memory --record <playback.json> \
         --events <telemetry.jsonl> --run <run id> [--samples <samples.jsonl>] [--json]
+    python3 tools/playback_trace_reduce.py stages --record <playback.json> [--json]
 """
 
 import argparse
@@ -256,6 +311,7 @@ from playback_reduce.clock import clock_summary, parse_ioreg, route_span_ns  # n
 from playback_reduce.join import reduce_run  # noqa: E402
 from playback_reduce.memory_render import memory_main, reduce_memory  # noqa: E402,F401
 from playback_reduce.render import render_text  # noqa: E402
+from playback_reduce.stages_render import reduce_stages, stages_main  # noqa: E402,F401
 from playback_reduce.trace_input import find_exports, read_toc_start, read_trace  # noqa: E402
 
 
@@ -298,6 +354,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["memory"]:
         return memory_main(argv[1:])
+    if argv[:1] == ["stages"]:
+        return stages_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Join a camera-route playback record with a Metal System Trace export.")
     parser.add_argument("--record", type=Path, required=True, help="playback record JSON")

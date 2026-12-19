@@ -25,6 +25,7 @@ const PLAYBACK_ITEMS: &[&str] = &[
     "RouteRun",
     "Recorder",
     "PlaybackDrainCounters",
+    "PlaybackPoolCounters",
     "playback_drain_counters",
     "set_frame_mark",
     "enable_playback_gpu_timing",
@@ -44,6 +45,7 @@ const RENDERER_PLAYBACK_ITEMS: &[&str] = &[
     "enable_playback",
     "playback_post_submit",
     "PlaybackDrainCounters",
+    "PlaybackPoolCounters",
     "playback_drain_counters",
     "PlaybackGpu",
 ];

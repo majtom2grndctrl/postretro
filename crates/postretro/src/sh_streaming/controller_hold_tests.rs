@@ -83,10 +83,11 @@ fn stream_until_idle(controller: &mut ShResidencyController) {
             );
         }
         let batch = controller.take_async_drain_batch().unwrap();
-        let accepted = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
+        let accepted: Vec<u32> = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
         controller
             .apply_drain_outcome(ShDrainOutcome {
-                accepted,
+                placed: accepted.clone(),
+                installed: accepted,
                 ..ShDrainOutcome::default()
             })
             .unwrap();
@@ -120,6 +121,7 @@ fn assert_buckets_sum_to_misses(controller: &ShResidencyController) {
             + b.trimmed_by_pressure
             + b.read_in_flight
             + b.held_by_drain_budget
+            + b.waiting_on_stream
             + b.awaiting_compose
             + b.failed
             + b.device_limited
@@ -180,9 +182,10 @@ fn held_frame_protects_a_drawn_cluster_on_its_way() {
         }
         if state == ClusterResidencyState::InstalledUncomposed {
             let batch = c.take_async_drain_batch().unwrap();
-            let accepted = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
+            let accepted: Vec<u32> = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
             c.apply_drain_outcome(ShDrainOutcome {
-                accepted,
+                placed: accepted.clone(),
+                installed: accepted,
                 ..ShDrainOutcome::default()
             })
             .unwrap();
@@ -464,9 +467,10 @@ fn teleport_during_hold_follows_the_new_cell() {
             );
         }
         let batch = c.take_async_drain_batch().unwrap();
-        let accepted = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
+        let accepted: Vec<u32> = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
         c.apply_drain_outcome(ShDrainOutcome {
-            accepted,
+            placed: accepted.clone(),
+            installed: accepted,
             ..ShDrainOutcome::default()
         })
         .unwrap();
@@ -644,7 +648,8 @@ fn evict_and_rerequest_counts_references_once() {
     let batch = c.take_async_drain_batch().unwrap();
     assert_eq!(batch.ready.len(), 1);
     c.apply_drain_outcome(ShDrainOutcome {
-        accepted: vec![3],
+        placed: vec![3],
+        installed: vec![3],
         ..ShDrainOutcome::default()
     })
     .unwrap();
@@ -669,9 +674,10 @@ fn read_finishing_after_eviction_is_dropped() {
         }
     }
     let batch = c.take_async_drain_batch().unwrap();
-    let accepted = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
+    let accepted: Vec<u32> = batch.ready.iter().map(|p| p.chunk.cluster_id).collect();
     c.apply_drain_outcome(ShDrainOutcome {
-        accepted,
+        placed: accepted.clone(),
+        installed: accepted,
         ..ShDrainOutcome::default()
     })
     .unwrap();

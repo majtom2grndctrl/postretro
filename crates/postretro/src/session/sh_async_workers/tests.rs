@@ -28,6 +28,8 @@ struct RecordingSource {
     reads: Mutex<Vec<Range<u64>>>,
     read_threads: Mutex<Vec<String>>,
     decode_threads: Mutex<Vec<String>>,
+    /// Where each chunk's content checks ran.
+    check_threads: Mutex<Vec<String>>,
     hold_first_read: bool,
     /// Every physical read fails after it is recorded.
     fail_reads: bool,
@@ -49,6 +51,7 @@ impl RecordingSource {
             reads: Mutex::new(Vec::new()),
             read_threads: Mutex::new(Vec::new()),
             decode_threads: Mutex::new(Vec::new()),
+            check_threads: Mutex::new(Vec::new()),
             hold_first_read,
             fail_reads,
             gate: (Mutex::new(false), Condvar::new()),
@@ -131,6 +134,16 @@ impl ShWorkerSource for RecordingSource {
             blocks: Vec::new(),
         })
     }
+
+    /// Odd clusters are refused, so a test can tell verdicts apart.
+    fn check(&self, chunk: &DecodedClusterShPayload) -> ShChunkVerdict {
+        self.check_threads.lock().unwrap().push(thread_name());
+        if chunk.cluster_id % 2 == 1 {
+            ShChunkVerdict::Refused(format!("cluster {}", chunk.cluster_id))
+        } else {
+            ShChunkVerdict::Valid
+        }
+    }
 }
 
 fn request(cluster_id: u32, mandatory: bool) -> ShClusterRequest {
@@ -174,7 +187,7 @@ fn prepared_bytes(completions: &[ShWorkerCompletion], cluster_id: u32) -> &[u8] 
         .find(|completion| completion.request.cluster_id == cluster_id)
         .expect("completion for cluster");
     match &completion.result {
-        ShWorkerResult::Prepared(chunk) => &chunk.bytes,
+        ShWorkerResult::Prepared(chunk, _) => &chunk.bytes,
         other => panic!("cluster {cluster_id} completed {other:?}"),
     }
 }
@@ -303,7 +316,7 @@ fn span_cap_is_respected_and_an_oversized_chunk_is_read_alone() {
     assert!(
         completions
             .iter()
-            .all(|completion| matches!(completion.result, ShWorkerResult::Prepared(_)))
+            .all(|completion| matches!(completion.result, ShWorkerResult::Prepared(..)))
     );
     assert_eq!(workers.stats().coalesced_reads, 1);
     workers.stop();
@@ -390,6 +403,9 @@ fn a_canonical_empty_cluster_is_decoded_without_a_read() {
     workers.stop();
 }
 
+/// The renderer's content checks run beside each decode, on its pool
+/// thread, never the frame (here the test) thread; each completion carries
+/// its chunk's verdict.
 #[test]
 fn decode_runs_on_a_pool_thread_never_the_issuer() {
     let ranges: Vec<_> = (0..4).map(|i| i * 10 * MIB..i * 10 * MIB + 64).collect();
@@ -401,8 +417,28 @@ fn decode_runs_on_a_pool_thread_never_the_issuer() {
             .submit(request(cluster_id, cluster_id % 2 == 0))
             .unwrap();
     }
-    wait_completions(&workers, 4);
+    let completions = wait_completions(&workers, 4);
     workers.stop();
+    for completion in &completions {
+        let cluster_id = completion.request.cluster_id;
+        let ShWorkerResult::Prepared(_, verdict) = &completion.result else {
+            panic!("cluster {cluster_id} completed {:?}", completion.result);
+        };
+        let expected = if cluster_id % 2 == 1 {
+            ShChunkVerdict::Refused(format!("cluster {cluster_id}"))
+        } else {
+            ShChunkVerdict::Valid
+        };
+        assert_eq!(*verdict, expected);
+    }
+    let mut check_threads = source.check_threads.lock().unwrap().clone();
+    let mut decoded_on = source.decode_threads.lock().unwrap().clone();
+    check_threads.sort();
+    decoded_on.sort();
+    assert_eq!(
+        check_threads, decoded_on,
+        "each check on its decode's thread"
+    );
 
     let read_threads = source.read_threads.lock().unwrap().clone();
     let decode_threads = source.decode_threads.lock().unwrap().clone();
@@ -551,7 +587,7 @@ mod positional {
         let completion = wait_completions(&workers, 1).pop().unwrap();
         assert_eq!(completion.request, request);
         match completion.result {
-            ShWorkerResult::Prepared(chunk) => assert_eq!(chunk.bytes, b"payload"),
+            ShWorkerResult::Prepared(chunk, _) => assert_eq!(chunk.bytes, b"payload"),
             other => panic!("unexpected {other:?}"),
         }
         assert_eq!(executions.load(Ordering::SeqCst), 1);

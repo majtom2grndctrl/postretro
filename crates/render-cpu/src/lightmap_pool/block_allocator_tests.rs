@@ -1,6 +1,8 @@
 // Shelf allocator tests, moved with the allocator from the level compiler's
 // residency dry run.
 
+use std::sync::atomic::AtomicBool;
+
 use super::{BlockPool, RestoreConflict, ShelfLayer, Slot, StaleFree};
 use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 
@@ -136,6 +138,40 @@ fn a_refused_restore_leaves_the_layer_untouched() {
     );
 }
 
+// A compaction builds its finished allocator in an emptied pool instead of
+// freeing the live one and replaying onto it: the two must be one state, owner
+// ids included, or the next allocation sequence diverges.
+#[test]
+fn emptied_pool_equals_the_pool_with_every_allocation_freed() {
+    let mut pool = BlockPool::new(64, Some(4));
+    let extents = [
+        (32, 24),
+        (16, 16),
+        (64, 8),
+        (8, 40),
+        (40, 40),
+        (24, 64),
+        (4, 4),
+    ];
+    let mut slots: Vec<Slot> = extents
+        .iter()
+        .map(|&(w, h)| pool.allocate(w, h).unwrap())
+        .collect();
+    pool.free(slots.remove(2)).unwrap();
+    slots.push(pool.allocate(16, 8).unwrap());
+    assert!(pool.extent() > 1, "the blocks span layers");
+    let emptied = pool.emptied();
+    for slot in [5, 0, 3, 6, 1, 2, 4].map(|at| slots[at]) {
+        pool.free(slot).unwrap();
+    }
+    assert_eq!(pool, emptied);
+    assert_eq!(
+        pool.allocate(8, 8),
+        emptied.clone().allocate(8, 8),
+        "same next owner"
+    );
+}
+
 #[test]
 fn allocate_at_rebuilds_a_packed_layer_on_another_layer_and_refuses_taken_rects() {
     let mut packed = BlockPool::new(64, None);
@@ -159,4 +195,56 @@ fn allocate_at_rebuilds_a_packed_layer_on_another_layer_and_refuses_taken_rects(
         Err(RestoreConflict),
         "an occupied rect is refused"
     );
+}
+
+// A raised cancel flag stops each walk at its first check as the call's
+// normal refusal, with the pool exactly as it was: no slot placed, freed or
+// restored, no layer opened, no owner id spent.
+#[test]
+fn a_stopped_allocator_call_refuses_and_changes_nothing() {
+    let stop = AtomicBool::new(true);
+    let mut pool = BlockPool::new(LIGHTMAP_POOL_LAYER_EDGE, None);
+    let kept = pool
+        .allocate(512, 512)
+        .expect("an empty pool places a block");
+    let freed = pool.allocate(256, 256).expect("the first layer has room");
+    pool.free(freed).expect("a live slot frees");
+    let before = pool.clone();
+
+    assert_eq!(pool.allocate_within(64, 64, None, Some(&stop)), None);
+    assert_eq!(pool, before, "a stopped allocate places nothing");
+    assert_eq!(pool.free_checked(kept, Some(&stop)), Err(StaleFree));
+    assert_eq!(pool, before, "a stopped free frees nothing");
+    assert_eq!(
+        pool.restore_checked(freed, Some(&stop)),
+        Err(RestoreConflict)
+    );
+    assert_eq!(pool, before, "a stopped restore restores nothing");
+    assert!(!pool.can_restore_checked(freed, Some(&stop)));
+    let unopened = Slot { layer: 3, ..freed };
+    assert_eq!(
+        pool.restore_checked(unopened, Some(&stop)),
+        Err(RestoreConflict)
+    );
+    assert_eq!(
+        pool, before,
+        "a stopped restore past the open layers opens none"
+    );
+    assert_eq!(
+        pool.allocate_at_checked(3, 0, 0, 64, 64, Some(&stop)),
+        Err(RestoreConflict)
+    );
+    assert_eq!(pool, before, "a stopped claim spends no owner id");
+
+    // The same calls with no flag behave as before the checks existed.
+    let placed = pool
+        .allocate_within(64, 64, None, None)
+        .expect("room remains");
+    assert_eq!(
+        placed.owner,
+        before.clone().allocate(64, 64).expect("room remains").owner
+    );
+    pool.free_checked(kept, None).expect("a live slot frees");
+    pool.restore_checked(kept, None)
+        .expect("its rect is free again");
 }

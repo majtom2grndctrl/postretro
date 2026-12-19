@@ -74,6 +74,7 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
     }
     let mut ready: Vec<_> = (0..cluster_count)
         .map(|cluster_id| PreparedShCluster {
+            verdict: Default::default(),
             generation: 1,
             content_tag: manifest.content_tag(),
             chunk: manifest
@@ -81,6 +82,9 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
                 .expect("real positional campaign SH chunk"),
         })
         .collect();
+    for prepared in &mut ready {
+        prepared.verdict = renderer.check_sh_chunk(&prepared.chunk);
+    }
     let mut installed = 0usize;
     let mut reset = Some(targets);
     renderer.set_force_full_resident_sh_compose(true);
@@ -99,7 +103,7 @@ fn real_map_streamed_scene_stages_every_indirect_promotion_and_animated_writer()
             outcome.dropped.is_empty(),
             "valid targeted campaign chunks must not be dropped"
         );
-        installed += outcome.accepted.len();
+        installed += outcome.installed.len();
         ready = outcome.deferred;
         // A dependent requires its canonical owners to be sampleable, not
         // merely installed. Record the real compose work before the next

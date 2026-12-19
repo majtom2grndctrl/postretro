@@ -15,28 +15,37 @@ pub struct LightmapStreamCounters {
     pub installs: u64,
     /// Pairs whose payload did not match their block, failed whole.
     pub failed_installs: u64,
-    /// Never-refused pairs deferred because growth waited on a retiring pool
-    /// or would pass the device's array-layer limit.
+    /// Pairs deferred: never-refused ones because growth waited on a
+    /// retiring pool or would pass the device's array-layer limit, and any
+    /// pair while a repack spreads across drains.
     pub deferred_pairs: u64,
     /// Blocks released: untargeted, or evicted for room.
     pub evictions: u64,
     /// Drains that repacked each pool in place through its spare layer, by
-    /// either pass.
+    /// either pass: each counts in the drain that plans it, however many
+    /// drains its copies spread over.
     pub repacks: PerPool<u64>,
     /// Of those, drains that escalated to compaction.
     pub compactions: PerPool<u64>,
     /// Compactions that found no copy order: the layout stood, and the drain
     /// fell back to the downward pass, then growth.
     pub compaction_rollbacks: PerPool<u64>,
-    /// Same-texture moves those repacks recorded. A move within one layer
-    /// stages through the spare layer and takes two; a move to another layer
-    /// takes one, or more when the item parks on the way.
+    /// Same-texture moves those repacks recorded, each in the drain that
+    /// records it. A move within one layer stages through the spare layer and
+    /// takes two; a move to another layer takes one, or more when the item
+    /// parks on the way.
     pub repack_copy_commands: PerPool<u64>,
-    /// Drains that grew a new generation of each pool.
+    /// Drains whose swap made a grown generation of each pool live.
     pub growths: PerPool<u64>,
-    /// Texture sets created for each pool on this level: the first plus one
-    /// per growth, none for a pool with nothing to hold. A repack never adds
-    /// one.
+    /// Live layers growth slices copied into new generations, each in the
+    /// drain that records it.
+    pub growth_layers_copied: PerPool<u64>,
+    /// Layers of new generations at or past the live count, spare included,
+    /// the upload thread zeroed: counted as their jobs report.
+    pub growth_layers_zeroed: PerPool<u64>,
+    /// Texture sets asked for each pool on this level: the first plus one
+    /// per growth, counted in the drain that asks, none for a pool with
+    /// nothing to hold. A repack never adds one.
     pub pool_texture_sets: PerPool<u32>,
     /// Usable layers of each pool's live generation (its textures have one
     /// more).
@@ -45,7 +54,11 @@ pub struct LightmapStreamCounters {
     pub active_pool_bytes: PerPool<u64>,
     /// Requested bytes of each pool's retiring generation, zero when none.
     pub retiring_pool_bytes: PerPool<u64>,
-    /// Largest live-plus-retiring bytes both pools held at once after a growth.
+    /// Requested bytes of each pool's generation created and not yet live,
+    /// zero when none.
+    pub growing_pool_bytes: PerPool<u64>,
+    /// Largest live, growing and retiring bytes both pools held at once,
+    /// read as a generation arrives and at each swap.
     pub growth_transient_peak_bytes: u64,
     /// Block-table entries written, the install's whole table included.
     pub table_entries_written: u64,
@@ -60,11 +73,36 @@ pub struct LightmapStreamCounters {
     pub last_drain_install_micros: u64,
     /// Largest such drain time, in microseconds.
     pub max_drain_install_micros: u64,
+    /// Drains after which the level's pools were held: a repack was out,
+    /// from the drain that planned it to the one before its last slice, or
+    /// a growth was, from the drain that asked for its generation to the one
+    /// before its swap.
+    pub held_drains: u64,
+    /// Target changes the first batch after each hold carried, set and
+    /// removed: the delta the controller withheld while the pools held still.
+    pub post_hold_target_deltas: u64,
+    /// Pairs that waited a hold and rode a later batch uncharged, and their
+    /// payload bytes.
+    pub waiter_pairs: u64,
+    pub waiter_bytes: u64,
+    /// Repack chains asked of the planning worker, landed, and dropped by a
+    /// reset before landing.
+    pub plans_requested: u64,
+    pub plans_landed: u64,
+    pub plans_dropped: u64,
+    /// Drains after which a chain was asked for and not yet landed.
+    pub plan_in_flight_drains: u64,
+    /// Drains from the last landed chain's request to its landing.
+    pub last_plan_drains: u64,
+    /// Chains that landed past the fixed landing count of a harness.
+    pub plan_overruns: u64,
 }
 
 impl LightmapStreamCounters {
-    /// Live and retiring bytes of both pools.
+    /// Live, growing and retiring bytes of both pools.
     pub fn held_bytes(&self) -> u64 {
-        self.active_pool_bytes.total() + self.retiring_pool_bytes.total()
+        self.active_pool_bytes.total()
+            + self.growing_pool_bytes.total()
+            + self.retiring_pool_bytes.total()
     }
 }

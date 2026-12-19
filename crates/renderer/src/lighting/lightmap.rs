@@ -205,7 +205,8 @@ impl LightmapResources {
                 )
             }
             StaticPool::Streaming(plan) => {
-                let state = LightmapStreamState::new(device, plan, generation_floor);
+                let mut state = LightmapStreamState::new(device, plan, generation_floor);
+                state.warm_staging(device);
                 mask_pool_bound = state.shadowmask().is_some();
                 let shadowmask = match state.shadowmask() {
                     Some(shadowmask) => shadowmask.clone(),
@@ -306,6 +307,28 @@ impl LightmapResources {
             .map_or(self.generation_high_water, |stream| {
                 stream.generation_high_water()
             })
+    }
+
+    /// Wait for the streamed pools' repack chain out on the planning worker,
+    /// if one is. Only the synchronous preload and harnesses call this.
+    pub(crate) fn settle_stream_plan(&mut self) -> bool {
+        self.stream
+            .as_mut()
+            .is_some_and(LightmapStreamState::settle_plan)
+    }
+
+    /// Whether the streamed pools have no upload thread to grow on yet.
+    pub(crate) fn stream_needs_uploads(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(LightmapStreamState::needs_uploads)
+    }
+
+    /// Grow the streamed pools on the renderer's upload thread.
+    pub(crate) fn attach_stream_uploads(&mut self, uploads: crate::render::UploadSubmitter) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.attach_uploads(uploads);
+        }
     }
 
     /// Counters of the streamed pool, `None` when the level does not stream.

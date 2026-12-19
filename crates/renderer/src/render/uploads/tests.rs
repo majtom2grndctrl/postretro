@@ -637,3 +637,40 @@ fn larger_return_evicts_enough_smaller_buffers_to_preserve_the_byte_cap() {
         "[UploadProof] byte-cap admission: 1 adapter case ran; two small buffers evicted, larger identity reused, renderer callbacks allocate nothing"
     );
 }
+
+#[test]
+fn a_warmed_pool_serves_acquires_up_to_its_size_without_creating_and_stops_at_its_bounds() {
+    let Some(ctx) = try_init_gpu() else {
+        return;
+    };
+    const MIB: u64 = 1024 * 1024;
+    let mut pool = StagingPool::bounded(MIB, 64 * MIB, 64);
+    pool.warm(&ctx.device, 3 * MIB, 3);
+    assert_eq!(pool.counts().1, 3, "three buffers created at warm");
+    assert_eq!(pool.counts().2, 3, "all three warmed buffers are live");
+    let (free_count, _, free_bytes) = pool.free_storage();
+    assert_eq!(free_count, 3, "all three sit free");
+    assert_eq!(free_bytes, 12 * MIB, "each holds its 4 MiB class");
+    let buffers: Vec<_> = (0..3)
+        .map(|_| pool.acquire(&ctx.device, 3 * MIB + MIB / 2))
+        .collect();
+    assert!(buffers.iter().all(|buffer| buffer.size() == 4 * MIB));
+    assert_eq!(pool.counts().1, 3, "every acquire reused a warmed buffer");
+    let (free_count, _, free_bytes) = pool.free_storage();
+    assert_eq!(free_count, 0, "the acquires took every free buffer");
+    assert_eq!(free_bytes, 0, "no free bytes remain");
+    let _fourth = pool.acquire(&ctx.device, 8);
+    assert_eq!(
+        pool.counts().1,
+        4,
+        "with every warmed buffer out, one is created"
+    );
+
+    // Warming stops at the pool's bounds: here two 4 MiB buffers fill 8 MiB.
+    let mut bounded = StagingPool::bounded(MIB, 8 * MIB, 64);
+    bounded.warm(&ctx.device, 4 * MIB, 3);
+    assert_eq!(bounded.counts().1, 2);
+    let mut counted = StagingPool::bounded(MIB, 64 * MIB, 1);
+    counted.warm(&ctx.device, MIB, 3);
+    assert_eq!(counted.counts().1, 1);
+}

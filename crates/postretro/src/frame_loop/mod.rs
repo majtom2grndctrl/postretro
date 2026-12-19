@@ -3058,7 +3058,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 acquire,
             );
         }
-        let compose_submitted = sh_frame_result.compose_submitted;
         if let Err(err) = session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer) {
             app.exit_result = Err(err);
             event_loop.exit();
@@ -3085,7 +3084,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         session
             .emissive_volume_bridge
             .finish_presentation(presented);
-        session.mark_sh_streaming_compose_submitted(compose_submitted);
         // Read back the focus rect list the renderer just exported
         // for the top stack layer (the gameplay render above laid it
         // out). The focus engine consumes it next frame's game-logic

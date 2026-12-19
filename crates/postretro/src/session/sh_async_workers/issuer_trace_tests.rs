@@ -373,7 +373,7 @@ fn run_schedule() -> String {
     for completion in &completions {
         let cluster_id = completion.request.cluster_id;
         match &completion.result {
-            ShWorkerResult::Prepared(chunk) => {
+            ShWorkerResult::Prepared(chunk, _) => {
                 let range = &ranges[cluster_id as usize];
                 assert_eq!(chunk.bytes.len() as u64, range.end - range.start);
                 match chunk.bytes.first() {

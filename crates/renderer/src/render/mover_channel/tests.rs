@@ -812,7 +812,6 @@ mod arrival {
     use super::*;
     use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip};
     use crate::render::sh_residency::ShAllocationLedger;
-    use crate::render::uploads::UploadQueue;
     use postretro_level_format::mover_probe_channel::MoverStreamedRow;
 
     /// Cell 0: a record borrowing from id 41, ungated with no id 41, so the
@@ -890,8 +889,6 @@ mod arrival {
             &mut ledger,
         )
         .expect("the streamed structure lays out");
-        channel.size_streamed_pools(&ctx.device, 1.0);
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let cluster = ClusterTermRows {
             channel_rows: rows
                 .iter()
@@ -905,7 +902,7 @@ mod arrival {
         };
         let first: Vec<u32> = rows.iter().map(|(cell, _)| *cell).collect();
         let arrival = channel
-            .stage_cluster(&ctx.device, &uploads, &cluster, &first)
+            .stage_checked(&cluster, &first)
             .map(|_| ())
             .map_err(|error| error.to_string());
         [whole, arrival]
@@ -994,24 +991,22 @@ mod arrival {
         }
     }
 
-    /// `section` laid out as a streamed level lays it out, its pools sized
-    /// for the whole map.
+    /// `section` laid out as a streamed level lays it out: its pools hold
+    /// the whole payload from load.
     fn streamed_channel<'a>(
         ctx: &GpuCtx,
         section: &'a MoverProbeChannelSection,
         static_terms: Option<TermFamily<'a>>,
     ) -> MoverChannelResources {
         let mut ledger = ShAllocationLedger::new();
-        let mut channel = MoverChannelResources::new(
+        MoverChannelResources::new(
             &ctx.device,
             &inputs(section, static_terms),
             true,
             |_, _| None,
             &mut ledger,
         )
-        .expect("the streamed structure lays out");
-        channel.size_streamed_pools(&ctx.device, 1.0);
-        channel
+        .expect("the streamed structure lays out")
     }
 
     /// Each arriving copy of a cell's bounce bytes is checked finite, as the
@@ -1025,22 +1020,17 @@ mod arrival {
             return;
         };
         let section = streamed_bounce(false);
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let (finite, bad) = (bounce_bytes(None), bounce_bytes(Some(0x7e00)));
 
         let mut channel = streamed_channel(&ctx, &section, None);
-        let error = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bad), &[0])
-            .unwrap_err();
+        let error = channel.stage_checked(&bounce_row(&bad), &[0]).unwrap_err();
         assert!(error.to_string().contains("non-finite"), "{error}");
 
         let writes = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&finite), &[0])
+            .stage_checked(&bounce_row(&finite), &[0])
             .expect("the first copy places the cell");
         channel.commit_cluster(&writes);
-        let error = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bad), &[])
-            .unwrap_err();
+        let error = channel.stage_checked(&bounce_row(&bad), &[]).unwrap_err();
         assert!(
             error.to_string().contains("non-finite"),
             "a resident cell's later copy is checked too: {error}"
@@ -1057,26 +1047,25 @@ mod arrival {
             return;
         };
         let section = streamed_bounce(false);
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let bytes = bounce_bytes(None);
         let payload = bytes.len() as u64;
         let mut channel = streamed_channel(&ctx, &section, None);
 
         let fresh = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_checked(&bounce_row(&bytes), &[0])
             .expect("the cell places");
         assert_eq!(channel.pool_bytes().1, payload);
         channel.undo_cluster(&fresh);
         assert_eq!(channel.pool_bytes().1, 0, "a fresh placement is undone");
 
         let first = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_checked(&bounce_row(&bytes), &[0])
             .expect("the cell places");
         channel.commit_cluster(&first);
         // Its last cluster left (release pending); another references it
         // again, then fails a later install step.
         let again = channel
-            .stage_cluster(&ctx.device, &uploads, &bounce_row(&bytes), &[0])
+            .stage_checked(&bounce_row(&bytes), &[0])
             .expect("the resident range is found");
         channel.undo_cluster(&again);
         assert_eq!(
@@ -1087,7 +1076,7 @@ mod arrival {
 
         let mut batch = crate::render::uploads::StagedUploads::from_scratch(Vec::new(), 0);
         channel
-            .release_cell(&mut batch, 0)
+            .release_cell_into(&mut batch, 0)
             .expect("the pending release flushes");
         assert_eq!(channel.pool_bytes().1, 0, "the release frees it");
     }
@@ -1115,12 +1104,147 @@ mod arrival {
             }],
             ..ClusterTermRows::default()
         };
-        let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let writes = channel
-            .stage_cluster(&ctx.device, &uploads, &rows, &[])
+            .stage_checked(&rows, &[])
             .expect("the held direct payload writes with no bounce bytes");
         channel.commit_cluster(&writes);
         assert!(!channel.wants_terms(&[]), "the cell is written");
+    }
+
+    /// A whole direct cell marked written when its install was placed, then
+    /// dropped by a generation reset before its writes landed, is handed
+    /// back: the next session's cluster carrying its term writes it.
+    #[test]
+    fn a_whole_direct_cell_a_reset_dropped_is_written_by_the_next_carrier() {
+        let Some(ctx) =
+            gpu_or_skip("a_whole_direct_cell_a_reset_dropped_is_written_by_the_next_carrier")
+        else {
+            return;
+        };
+        let section = streamed_bounce(true);
+        let family = StaticFamily::new(1, F16_QUARTER);
+        let whole = WholeTermRows::new(family.family(), &family.tiles);
+        let term = whole.row(0).expect("id 41 holds cell 0");
+        let mut channel = streamed_channel(&ctx, &section, Some(family.family()));
+        let rows = ClusterTermRows {
+            static_rows: vec![super::super::ClusterSparseRow {
+                cell: 0,
+                entry_offsets: term.entry_offsets,
+                tiles: term.tiles,
+            }],
+            ..ClusterTermRows::default()
+        };
+        // The first carrier is placed: the cell is marked, so no carrier
+        // placed behind it writes it again.
+        let first = channel.stage_checked(&rows, &[]).expect("the cell places");
+        let marked = channel.commit_cluster(&first);
+        assert_eq!(marked.len(), 1, "the placement marked the cell");
+        assert!(!channel.wants_terms(&[]), "marked at placement");
+        // A reset drops the first install before it lands: the cell goes
+        // back, and the next session's carrier writes it.
+        channel.hand_back_cells(&marked);
+        assert!(channel.wants_terms(&[]), "the cell waits again");
+        let next = channel.stage_checked(&rows, &[]).expect("the cell places");
+        assert_eq!(
+            channel.commit_cluster(&next),
+            marked,
+            "the next carrier writes the handed-back cell"
+        );
+        assert!(!channel.wants_terms(&[]), "written once more");
+        channel.hand_back_cells(&[]);
+        assert!(
+            !channel.wants_terms(&[]),
+            "nothing handed back stays written"
+        );
+    }
+
+    /// The checker a session takes is built from load facts: one taken
+    /// after the last waiting whole cell was marked, as a session replacing
+    /// another takes it before the reset drain hands that cell back, still
+    /// checks the borrowed id-41 terms the handed-back cell's next carrier
+    /// brings, so its chunk arrives with a verdict and places. Run with the
+    /// whole direct table alone, where marking the last cell leaves no
+    /// streamed cell, and beside a pooled bounce table.
+    #[test]
+    fn a_checker_taken_before_a_hand_back_checks_the_handed_back_cell() {
+        let Some(ctx) =
+            gpu_or_skip("a_checker_taken_before_a_hand_back_checks_the_handed_back_cell")
+        else {
+            return;
+        };
+        let direct_only = fixture_section(
+            [1, 1, 1],
+            &[record(
+                0,
+                MoverLightNamespace::StaticLight,
+                5,
+                None,
+                0b1,
+                vec![(7, 0, 255)],
+            )],
+        );
+        let family = StaticFamily::new(1, F16_QUARTER);
+        let whole = WholeTermRows::new(family.family(), &family.tiles);
+        let term = whole.row(0).expect("id 41 holds cell 0");
+        let mut bad_family = StaticFamily::new(1, F16_QUARTER);
+        bad_family.tiles[3] = 0x7e00;
+        let bad_whole = WholeTermRows::new(bad_family.family(), &bad_family.tiles);
+        let bad_term = bad_whole.row(0).expect("id 41 holds cell 0");
+        fn carrier(term: super::super::layout::TermRow<'_>) -> ClusterTermRows<'_> {
+            ClusterTermRows {
+                static_rows: vec![super::super::ClusterSparseRow {
+                    cell: 0,
+                    entry_offsets: term.entry_offsets,
+                    tiles: term.tiles,
+                }],
+                ..ClusterTermRows::default()
+            }
+        }
+        let (rows, bad_rows) = (carrier(term), carrier(bad_term));
+        for (name, section, pooled) in [
+            ("whole direct alone", direct_only, false),
+            ("beside a pooled bounce table", streamed_bounce(true), true),
+        ] {
+            let mut channel = streamed_channel(&ctx, &section, Some(family.family()));
+            assert_eq!(channel.pool_bytes().0 > 0, pooled, "{name}");
+            let first = channel
+                .stage_checked(&rows, &[])
+                .unwrap_or_else(|error| panic!("{name}: the cell places: {error}"));
+            let marked = channel.commit_cluster(&first);
+            assert_eq!(marked.len(), 1, "{name}: the last waiting cell is marked");
+            assert_eq!(
+                channel.has_streamed_cells(),
+                pooled,
+                "{name}: only a pool is left to bring now"
+            );
+
+            // The replacing session takes its checker here, then the reset
+            // drain drops the install and hands the cell back.
+            let checks = channel
+                .cell_checks()
+                .unwrap_or_else(|| panic!("{name}: the level's chunks carry checks"));
+            assert!(checks.reads_terms(), "{name}: borrowed terms are read");
+            channel.hand_back_cells(&marked);
+            assert!(channel.wants_terms(&[]), "{name}: the cell waits again");
+            assert!(channel.checks_streamed_chunks(), "{name}: a verdict is due");
+
+            let error = checks.check_rows(&bad_rows).unwrap_err();
+            assert!(
+                error.to_string().contains("borrows a non-finite term"),
+                "{name}: the session's checker reads the borrowed term: {error}"
+            );
+            checks
+                .check_rows(&rows)
+                .unwrap_or_else(|error| panic!("{name}: a valid carrier passes: {error}"));
+            let next = channel
+                .stage_cluster(&rows, &[])
+                .unwrap_or_else(|error| panic!("{name}: the checked carrier places: {error}"));
+            assert_eq!(
+                channel.commit_cluster(&next),
+                marked,
+                "{name}: the checked carrier writes the handed-back cell"
+            );
+        }
     }
 
     /// A streamed load whose id-40 selection the loader cleared still lists

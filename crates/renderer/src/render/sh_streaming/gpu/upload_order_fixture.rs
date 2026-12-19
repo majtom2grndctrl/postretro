@@ -3,9 +3,11 @@
 //! ordering observable without corrupting any resident row's light index.
 
 use crate::render::GpuDevice;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use postretro_level_format::cluster_sh_payloads::CLUSTER_SH_SPARSE_ROW_RECORD_SIZE;
+use postretro_level_format::cluster_sh_payloads::{
+    CLUSTER_SH_SPARSE_ROW_RECORD_SIZE, DecodedClusterShBlock,
+};
 
 use super::*;
 use crate::render::sh_streaming::install_tests::SyntheticMap;
@@ -38,6 +40,10 @@ pub(crate) struct UploadOrderSh {
     weights: wgpu::Buffer,
     /// What [`Self::prepared`] writes into atlas texels and sparse tiles.
     pub(in crate::render::sh_streaming) payload_fill: PayloadFill,
+    /// Id-57 rows, `(affinity cell, direct bytes, bounce bytes)`: each chunk
+    /// whose sparse rows cover a cell carries its row, as a streamed
+    /// level's chunks do.
+    pub(in crate::render::sh_streaming) mover_rows: Vec<(u32, Vec<u8>, Vec<u8>)>,
 }
 
 impl UploadOrderSh {
@@ -174,6 +180,7 @@ impl UploadOrderSh {
             uniforms,
             weights,
             payload_fill: PayloadFill::default(),
+            mover_rows: Vec::new(),
         };
         // Only the initial capacities are reduced. Allocation, installation,
         // growth, retirement and submission all run through production code.
@@ -204,6 +211,14 @@ impl UploadOrderSh {
         // The 128 above fixes geometry. These pools undersize their map on
         // purpose, so growth here answers to the device alone.
         fixture.state.gpu.as_mut().unwrap().whole_map = WholeMapCap::uncapped();
+        // Small fixtures evict few spans: fill them all, so every fixture
+        // test lands its zeroing through the span fill.
+        fixture
+            .state
+            .gpu
+            .as_mut()
+            .unwrap()
+            .set_span_fill_min_spans(1);
         fixture.state.mover_channel_rows = fixture.sh.mover_channel.rows().clone();
         fixture
     }
@@ -270,7 +285,56 @@ impl UploadOrderSh {
             }
             block.body = start..bytes.len();
         }
+        // The chunk's id-57 rows: every listed cell its sparse rows cover.
+        let covered: BTreeSet<u32> = ready
+            .chunk
+            .blocks
+            .iter()
+            .filter(|block| block.kind == crate::render::sh_streaming::SPARSE_ROWS_BLOCK)
+            .flat_map(|block| {
+                let body = &bytes[block.body.clone()];
+                let word = |offset: usize| {
+                    u32::from_le_bytes(body[offset..offset + 4].try_into().unwrap())
+                };
+                (0..word(0) as usize)
+                    .map(move |row| word(16 + row * CLUSTER_SH_SPARSE_ROW_RECORD_SIZE))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let rows: Vec<_> = self
+            .mover_rows
+            .iter()
+            .filter(|(cell, _, _)| covered.contains(cell))
+            .collect();
+        if !rows.is_empty() {
+            let start = bytes.len();
+            bytes.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&0u32.to_le_bytes());
+            for (cell, direct, bounce) in &rows {
+                for word in [*cell, direct.len() as u32, bounce.len() as u32, 0] {
+                    bytes.extend_from_slice(&word.to_le_bytes());
+                }
+            }
+            for (_, direct, bounce) in &rows {
+                bytes.extend_from_slice(direct);
+                bytes.extend_from_slice(bounce);
+            }
+            ready.chunk.blocks.push(DecodedClusterShBlock {
+                section_id: postretro_level_format::SectionId::MoverProbeChannel as u32,
+                kind: postretro_level_format::cluster_sh_payloads::CLUSTER_SH_MOVER_ROWS_BLOCK_KIND,
+                element_count: rows.len() as u32,
+                body: start..bytes.len(),
+            });
+        }
         ready.chunk.bytes = bytes;
+        // The verdict the decode workers would reach for this chunk.
+        ready.verdict = postretro_level_loader::check_sh_chunk(
+            crate::render::sh_streaming::chunk_check::ShChunkChecks::for_level(
+                &self.sh.mover_channel,
+            )
+            .as_deref(),
+            &ready.chunk,
+        );
         ready
     }
 
@@ -278,7 +342,7 @@ impl UploadOrderSh {
         let outcome = self
             .drain_many(device, queue, &[cluster])
             .expect("production SH drain");
-        assert_eq!(outcome.accepted, [cluster]);
+        assert_eq!(outcome.placed, [cluster]);
     }
 
     /// Every ready cluster is mandatory here: the old contract's "may grow".
@@ -336,14 +400,25 @@ impl UploadOrderSh {
     ) {
         let ready = self.prepared(cluster);
         self.state.targets.remove(&cluster);
-        let mut uploads = self.state.begin_uploads(0);
+        let mut request = crate::render::sh_streaming::requests::WordRequest::default();
         self.state
-            .evict(&mut uploads, self.sh.depth_tiles.references(), cluster)
+            .evict(&mut request, self.sh.depth_tiles.references(), cluster)
             .unwrap();
         self.state
-            .flush_mover_releases(&mut uploads, &mut self.sh.mover_channel)
+            .stage_word_changes(&mut request, self.sh.depth_tiles.references())
             .unwrap();
-        self.state.submit_uploads(uploads, device, queue);
+        self.state
+            .flush_mover_releases(&mut request, &mut self.sh.mover_channel)
+            .unwrap();
+        self.state
+            .send_words(
+                device,
+                queue,
+                &self.sh.mover_channel,
+                self.sh.depth_tiles.references(),
+                request,
+            )
+            .unwrap();
         self.state.targets.insert(cluster);
         let mut gpu = super::super::InstallGpu {
             device,
@@ -358,6 +433,17 @@ impl UploadOrderSh {
     }
 
     pub(crate) fn compose(&mut self, device: &GpuDevice, queue: &UploadQueue) {
+        self.compose_frame(device, queue, true);
+    }
+
+    /// One frame's compose, `expect_rows` asserting it composed something
+    /// (a stream history's frame may find every dirty row's data still out).
+    pub(in crate::render::sh_streaming) fn compose_frame(
+        &mut self,
+        device: &GpuDevice,
+        queue: &UploadQueue,
+        expect_rows: bool,
+    ) {
         use crate::render::animated_direct_sh_compose::AnimatedDirectShDebugOverride;
         use crate::render::direct_sh_compose::DirectShDebugOverride;
         use crate::render::{ShSampleRegion, ShSampleRegionSets};
@@ -439,18 +525,22 @@ impl UploadOrderSh {
                     None,
                 )
                 .expect("real streamed promotion and animated compose dispatch");
-            assert!(self.state.snapshot().static_direct_compose.rows_composed > 0);
-            assert!(self.state.snapshot().animated_direct_compose.rows_composed > 0);
+            assert!(!expect_rows || self.state.snapshot().static_direct_compose.rows_composed > 0);
+            assert!(
+                !expect_rows || self.state.snapshot().animated_direct_compose.rows_composed > 0
+            );
         }
-        assert!(self.state.snapshot().indirect_compose.rows_composed > 0);
+        assert!(!expect_rows || self.state.snapshot().indirect_compose.rows_composed > 0);
         assert!(
-            queue.counts().writes > before.writes,
+            !expect_rows || queue.counts().writes > before.writes,
             "streamed compose grid stages its actual writer"
         );
         assert_eq!(queue.counts().direct_writes, before.direct_writes);
         queue.submit([encoder.finish()]);
         queue.assert_empty("streamed compose frame exit");
-        assert_eq!(queue.counts().batches, before.batches + 1);
+        if expect_rows {
+            assert_eq!(queue.counts().batches, before.batches + 1);
+        }
     }
 
     pub(crate) fn growth_events(&self) -> u64 {
@@ -458,22 +548,36 @@ impl UploadOrderSh {
     }
 }
 
+#[path = "carried_victim_tests.rs"]
+mod carried_victim_tests;
 #[path = "depth_tile_texel_tests.rs"]
 mod depth_tile_texel_tests;
 #[path = "direct_split_tests.rs"]
 mod direct_split_tests;
+#[path = "eviction_equivalence_tests.rs"]
+mod eviction_equivalence_tests;
+#[path = "growth_spread_tests.rs"]
+mod growth_spread_tests;
 #[path = "install_cost_measurement.rs"]
 mod install_cost_measurement;
 #[path = "limit_tests.rs"]
 mod limit_tests;
 #[path = "mover_depth_tile_tests.rs"]
 mod mover_depth_tile_tests;
+#[path = "placement_progress_tests.rs"]
+mod placement_progress_tests;
 #[path = "pool_admission_tests.rs"]
 mod pool_admission_tests;
 #[path = "pool_rows_tests.rs"]
 mod pool_rows_tests;
+#[path = "session_clear_tests.rs"]
+mod session_clear_tests;
 #[path = "shared_storage_tests.rs"]
 mod shared_storage_tests;
+#[path = "stream_tests.rs"]
+mod stream_tests;
+#[path = "word_changes_tests.rs"]
+mod word_changes_tests;
 
 #[cfg(test)]
 #[path = "mover_channel_tests.rs"]

@@ -25,32 +25,28 @@ const CELL: f32 = 2.0;
 const GRID_ORIGIN: [f32; 3] = [-3.0, 1.0, 0.5];
 const GRID_DIMENSIONS: [u32; 3] = [8, 8, 8];
 
-/// The mover pass's lookup setup: both SH reads lift the lookup, record the
-/// lift above the geometric plane and derive the cell from it identically.
+/// The mover pass's lookup setup: its one baked-light walk lifts the lookup,
+/// records the lift above the geometric plane and derives the cell from it.
+/// Indirect and direct share it, so the two cannot set up differently.
 fn mover_lookup_setup() -> &'static str {
-    let setup = |name: &str| {
-        let body = wgsl_function(KINEMATIC_WGSL, name);
-        let start = body
-            .find("    const SH_NORMAL_OFFSET_M")
-            .expect("the mover read lifts its lookup");
-        let end_marker = "let gfrac = fract(gf);\n";
-        let end = body[start..]
-            .find(end_marker)
-            .expect("the mover read derives gfrac")
-            + start
-            + end_marker.len();
-        &body[start..end]
-    };
-    let indirect = setup("sample_sh_indirect");
+    let body = wgsl_function(KINEMATIC_WGSL, "sample_sh_baked");
+    let start = body
+        .find("    const SH_NORMAL_OFFSET_M")
+        .expect("the mover read lifts its lookup");
+    let end_marker = "let gfrac = fract(gf);\n";
+    let end = body[start..]
+        .find(end_marker)
+        .expect("the mover read derives gfrac")
+        + start
+        + end_marker.len();
+    let setup = &body[start..end];
+    assert!(setup.contains("sh_receiver_lookup_lift = dot(offset_world - world_pos, geo_normal);"));
     assert_eq!(
-        indirect,
-        setup("sample_sh_direct"),
-        "both mover SH reads set up their lookup identically"
+        KINEMATIC_WGSL.matches("sh_receiver_lookup_lift =").count(),
+        1,
+        "the mover sets its lookup up once, in the one walk"
     );
-    assert!(
-        indirect.contains("sh_receiver_lookup_lift = dot(offset_world - world_pos, geo_normal);")
-    );
-    indirect
+    setup
 }
 
 fn shader_source() -> String {

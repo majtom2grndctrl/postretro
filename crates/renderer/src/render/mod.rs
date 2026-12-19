@@ -31,6 +31,7 @@ mod glossy_overlay;
 pub(crate) mod gpu_create;
 pub(crate) mod gpu_device;
 pub(crate) mod gpu_tracked;
+pub(crate) mod growth_lane;
 pub(crate) mod install_pipelines;
 mod install_prep;
 #[cfg(test)]
@@ -86,6 +87,7 @@ mod shadow_tier;
 mod shadowmask;
 mod smoke;
 mod splash_pass;
+pub(crate) mod stream_thread;
 pub(crate) mod texture_bytes;
 mod ui;
 mod upload_thread;
@@ -134,6 +136,8 @@ mod shadowmask_union_fixtures;
 mod shadowmask_union_harness;
 #[cfg(test)]
 mod shadowmask_union_test;
+#[cfg(test)]
+mod skinned_material_frame_test;
 #[cfg(test)]
 mod specular_slot_fixtures;
 #[cfg(test)]
@@ -309,9 +313,9 @@ use postretro_render_data::material::TextureMaterial;
 use postretro_visibility::{CameraCullVisibility, VisibleCells};
 pub use renderer_resources::{LevelInstallError, lightmap_family_inputs};
 pub use upload_thread::UPLOAD_SUBMIT_CHUNK_BYTES;
-pub(crate) use upload_thread::UploadThread;
 #[cfg(feature = "test-seams")]
 pub use upload_thread::UploadWrites;
+pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
 
 pub use crate::lighting::lightmap::{LightmapResidencyDrainError, LightmapStreamCounters};
@@ -363,7 +367,7 @@ pub use reflection_probe_streaming::{
     ReflectionProbeDrainOutcome, ReflectionProbeInstall,
 };
 #[cfg(feature = "dev-tools")]
-pub use renderer_playback::PlaybackDrainCounters;
+pub use renderer_playback::{PlaybackDrainCounters, PlaybackPoolCounters};
 pub use renderer_render_frame::{FrameScene, ShDrainFrameResult};
 pub use renderer_splash::PresentationDrawInput;
 pub use residency::{
@@ -379,8 +383,8 @@ pub use sh_residency::{
 };
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
-    ShComposePassDiagnostics, ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot,
-    ShStreamingLiveDiagnostics,
+    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShMissBuckets,
+    ShResidencyDrainError, ShResidencySnapshot, ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;

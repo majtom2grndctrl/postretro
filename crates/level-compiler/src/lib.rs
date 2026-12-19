@@ -41,6 +41,10 @@ pub(crate) mod mover_pose;
 pub mod navmesh_bake;
 pub mod partition;
 pub mod texture_mips;
+/// The model bake checks its siblings' colour space; only the binary walks a
+/// texture root.
+#[allow(dead_code)]
+pub(crate) mod texture_validation;
 
 // `texture_mips` derives bounce stats while it bakes, so the library needs this
 // module; the parent's footprint sampler serves reflection capture, which only

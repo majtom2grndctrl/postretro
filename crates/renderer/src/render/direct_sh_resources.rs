@@ -30,7 +30,7 @@ use super::sh_volume::AnimatedLightBuffers;
 ///
 /// Compose writes two atlases. The promotion-free direct atlas (`atlas_view`,
 /// shared group-3 binding 15) carries every baked direct light whatever the
-/// promotion weights; fluid and legacy billboards sample it. The promotion
+/// promotion weights; fluid samples it. The promotion
 /// handoff atlas (`handoff_atlas_view`, mesh-superset binding 15) subtracts
 /// promoted lights for movers and skinned meshes, which add them back through
 /// their shadowed runtime term. Without a compose both name the base.
@@ -267,8 +267,8 @@ impl DirectShResources {
 /// extension here makes the direct-resource seam the sole owner of future
 /// billboard direct textures while preserving the shared builder's callers.
 ///
-/// VERTEX only here: billboard and fluid read the direct atlas from `vs_main`,
-/// and forward and fog never declare it, so no fragment stage sharing this
+/// VERTEX only here: fluid reads the direct atlas from `vs_main`, and forward,
+/// billboard and fog never declare it, so no fragment stage sharing this
 /// layout samples it. That frees forward's fragment slot for the depth tiles
 /// (binding 18). Movers (both beauty entries, through `mover_surface`) and
 /// skinned meshes (`fs_main`) sample it in their fragment stage, and their
@@ -289,7 +289,7 @@ pub(super) fn append_shared_bind_group_layout_entries(
 }
 
 /// The shared group-3 entry for binding 15: the promotion-free direct atlas.
-/// Fluid and legacy billboards read it, so promotion never changes them.
+/// Fluid reads it, so promotion never changes a fluid.
 pub(super) fn shared_direct_atlas_entry(view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding: BIND_SH_DIRECT_ATLAS,

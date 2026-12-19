@@ -160,9 +160,18 @@ Require back what it found, what it changed, and what it left for a decision. Re
 
 A track that lands mid-session can take the same brief on `sonnet` as a cheap early pass. Accuracy holds at lower cost, so a quick pass per track and a thorough one at landing beats a single review at the end.
 
-Then `/preflight` once, as the single full-suite gate.
+Then `/preflight` once, as the single full-suite gate. Report the branch, each acceptance row's result, what the review fixed, what it left, and outstanding manual proof. Wait for the owner to say "land the plane."
 
-Record each acceptance row's result and any outstanding manual proof in the PR body. Move the contract to `context/plans/done/`, or delete it once `context/lib/` absorbs it.
+### Land the plane
+
+Follow `build-brief` §Land the plane (`.claude/skills/build-brief/SKILL.md`). Landing ends at an open pull request; merging is the owner's. Once the owner reports the merge, follow its §Merged. In both sections, substitute:
+
+| `build-brief` says | Here |
+|---|---|
+| the brief | the contract. If `context/lib/` has absorbed it, delete it instead of moving it, and §Merged confirms it is gone |
+| `plan.md` | none; use the contract and the session |
+| AC-to-proof table | the contract's acceptance rows and their results |
+| `/review-panel` | the review track |
 
 ## Reporting to the owner
 

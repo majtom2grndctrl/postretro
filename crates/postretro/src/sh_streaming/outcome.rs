@@ -176,6 +176,7 @@ impl ShResidencyController {
             outcome.waiting,
             outcome.open_placement,
             &outcome.waiting_blocked,
+            &outcome.charge_spent,
         );
         // A growth refused under ready clusters the drain did not carry: each
         // fails as the growing drain's own refusal does.
@@ -390,6 +391,14 @@ pub(super) fn validate_outcome_lists(
         if !waiting || !blocked.insert(cluster_id) || outcome.open_placement == Some(cluster_id) {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
                 "a blocked id is not a waiting cluster, repeats, or is the open placement".into(),
+            ));
+        }
+    }
+    let mut spent = BTreeSet::new();
+    for &cluster_id in &outcome.charge_spent {
+        if !blocked.contains(&cluster_id) || !spent.insert(cluster_id) {
+            return Err(ShResidencyControllerError::InvalidDrainOutcome(
+                "a spent charge names no blocked waiting cluster, or repeats".into(),
             ));
         }
     }

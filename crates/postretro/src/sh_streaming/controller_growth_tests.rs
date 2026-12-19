@@ -319,6 +319,67 @@ fn a_charged_waiter_the_drain_never_tried_keeps_its_charge() {
     );
 }
 
+/// Two charged waiters of one class, the shared budget room for one a
+/// drain: the first, short of room, asks a growth the renderer defers until
+/// the second has tried. Its deferred ask spends its charge
+/// (`charge_spent`), so it rides as a blocked waiter, uncharged, and the
+/// second is admitted and tries in the next drain; then the first asks.
+#[test]
+fn a_charged_waiter_whose_ask_is_deferred_spends_its_charge() {
+    use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN as BUDGET;
+    let mut c = independent(2);
+    let bytes = [BUDGET, BUDGET];
+    view(&mut c, &[0, 1], 0.0);
+    ready_sized(&mut c, &bytes);
+    let (batch, _) = hand_off(&mut c);
+    assert_eq!(ids(&batch), [0], "the budget's one item");
+    // 0 waits on a growth; 1 joins it.
+    reply(&mut c, batch, &[0], &[], ShDrainOutcome::default());
+    let (batch, _) = hand_off(&mut c);
+    assert_eq!(ids(&batch), [0, 1]);
+    reply(&mut c, batch, &[0, 1], &[], ShDrainOutcome::default());
+    // The swap.
+    let (batch, _) = hand_off(&mut c);
+    let swapped = ShDrainOutcome {
+        waiting_blocked: vec![0, 1],
+        growth_waiters: vec![0, 1],
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[0, 1], &[], swapped);
+    assert!(c.states[0].growth_charged && c.states[1].growth_charged);
+
+    // Each drain the renderer replies as it does: a charged waiter short of
+    // room asks, deferred while another has yet to try.
+    let mut tried_by = None;
+    for drain in 0..4 {
+        let (batch, charged) = hand_off(&mut c);
+        let handed = ids(&batch);
+        if handed.contains(&1) {
+            assert_eq!(charged, BUDGET, "the rider 0 rides uncharged");
+            tried_by = Some(drain);
+            break;
+        }
+        assert_eq!(handed, [0], "the budget's one item");
+        let spent = ShDrainOutcome {
+            waiting_blocked: vec![0],
+            charge_spent: vec![0],
+            ..ShDrainOutcome::default()
+        };
+        reply(&mut c, batch, &[0], &[], spent);
+        let state = &c.states[0];
+        assert!(
+            !state.growth_charged && state.waiting,
+            "spent, still waiting"
+        );
+        assert!(c.states[1].growth_charged);
+    }
+    assert_eq!(
+        tried_by,
+        Some(1),
+        "1 tries the drain after 0's ask is deferred"
+    );
+}
+
 /// A growth's refusals name only ready clusters the drain did not carry,
 /// each once; a blocked id is a waiting cluster other than the open
 /// placement, named once.

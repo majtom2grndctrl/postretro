@@ -76,12 +76,15 @@ impl ShResidencyController {
     /// admission, they ride each hand-off the in-hand cap leaves them room
     /// in, until placed, dropped or refused.
     /// `open_placement` names the one whose placement is open; `blocked`
-    /// those the drain never tried.
+    /// those the drain never tried, or whose ask it deferred; of those,
+    /// `charge_spent` the growth's charged waiters whose deferred ask spent
+    /// their charge.
     pub(super) fn apply_waiting(
         &mut self,
         waiting: Vec<PreparedShCluster>,
         open_placement: Option<u32>,
         blocked: &[u32],
+        charge_spent: &[u32],
     ) {
         for prepared in waiting {
             let cluster_id = prepared.chunk.cluster_id;
@@ -105,8 +108,9 @@ impl ShResidencyController {
             state.waiting_mandatory = mandatory;
             state.waiting_tried = mandatory && tried;
             // A growth's charged waiter leaves the charged set once its own
-            // try fails to place it; one the drain never tried keeps it.
-            state.growth_charged &= !tried;
+            // try fails to place it, a deferred ask included; one the drain
+            // never tried keeps it.
+            state.growth_charged &= !tried && !charge_spent.contains(&cluster_id);
             state.placing = open_placement == Some(cluster_id);
             state.cap_held = false;
             self.set_state(cluster_id, ClusterResidencyState::Ready);

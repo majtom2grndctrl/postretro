@@ -253,11 +253,14 @@ impl ShResidencyController {
     }
 
     /// A rider every hand-off carries, one the renderer is still working
-    /// on: its placement is open, or it is mandatory work that tried and
-    /// still waits (`waiting_tried`), its room being made or a growth's
-    /// swap awaited. The renderer must see an open placement to finish or
-    /// yield it, or it undoes it. Each rode the last hand-off, so the cap
-    /// already counts it.
+    /// on: its placement is open, or it is mandatory work that tried in the
+    /// last drain and still waits (`waiting_tried`): its room being made by
+    /// a placement the renderer does not name, or a growth it has just
+    /// asked or joined. (From the next drain the renderer holds a growth's
+    /// waiter back before its try, so it goes through the cap as any other
+    /// cluster.) The renderer must see an open placement to finish or yield
+    /// it, or it undoes it. Each rode the last hand-off, so the cap already
+    /// counts it.
     fn rides_always(state: &ClusterState) -> bool {
         state.waiting
             && (state.placing
@@ -266,15 +269,19 @@ impl ShResidencyController {
 
     /// The in-hand cap's one rule, for offers and riders alike. The riders
     /// the renderer is still working on ride first (`rides_always`). Every
-    /// other ready cluster, a rider or not, is taken in the order the
-    /// renderer tries them (a growth's charged waiters, then today's order)
-    /// while it fits the room the cap leaves after the placed clusters,
-    /// those riders and everything taken before it. The first that does not
-    /// fit, and every later one, is held back by the cap (`cap_held`),
-    /// waiting uncharged. Today's order puts mandatory classes first, so no
-    /// optional bytes but an open placement's ever keep mandatory work out;
-    /// a charged waiter ahead of all means no asker the renderer defers for
-    /// it (held back before its try, so not riding always) keeps it out.
+    /// other ready cluster, a rider or not, is taken in one order (a
+    /// growth's charged waiters, then today's order) while it fits the room
+    /// the cap leaves after the placed clusters, those riders and everything
+    /// taken before it. The first that does not fit, and every later one, is
+    /// held back by the cap (`cap_held`), waiting uncharged. The renderer
+    /// tries the hand-off in its own order, riders ahead of admitted offers,
+    /// but which clusters are taken does not depend on it, so their bytes
+    /// stay within the cap. Today's order puts mandatory classes first, so
+    /// no optional bytes but an open placement's ever keep mandatory work
+    /// out. Charged waiters first means no other cluster takes the room of a
+    /// waiter every growth ask waits on: an asker the renderer defers for it
+    /// returns blocked and goes through the cap behind it, and a charged
+    /// waiter whose own ask was deferred has spent its charge.
     /// With the stream empty (nothing placed, no such rider), the first
     /// cluster fits alone, however large, and nothing after it. Returns the
     /// taken clusters that are not riders, to offer, and whether the first

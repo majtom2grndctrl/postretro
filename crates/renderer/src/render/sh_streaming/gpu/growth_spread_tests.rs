@@ -1057,6 +1057,43 @@ fn a_charged_waiter_left_out_of_the_hand_off_defers_every_ask_until_it_tries() {
     eprintln!("[ShGrowth] a charged waiter left out of the hand-off defers every ask; GPU");
 }
 
+/// A swap's charged waiter short of room, tried while another waiter has
+/// yet to try (the controller's budget left it out), asks a growth the
+/// drain defers: it returns blocked with its charge spent (`charge_spent`),
+/// and no growth is asked. The others try and place; then it asks.
+#[test]
+fn a_charged_waiters_deferred_ask_spends_its_charge() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth charged deferred asker")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture_of(&device, &raw, &queue, 6);
+    let mandatory: Vec<u32> = (0..6).collect();
+    let (waiters, asked) = swap_with_a_deferred_asker(&mut f, &device, &queue, &mandatory);
+    let (&asker, rest) = waiters.split_first().expect("a waiter");
+    f.state.growth.short.clear();
+    f.state.growth.short.insert(asker);
+
+    // Only the asker rides: the others are still to try.
+    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &[asker]);
+    assert!(outcome.placed.is_empty());
+    assert_eq!(outcome.waiting_blocked, [asker], "deferred, blocked");
+    assert_eq!(outcome.charge_spent, [asker], "its charge is spent");
+    assert!(!outcome.pool_held, "no growth asked");
+    assert_eq!(f.state.growth.counters.asked, asked);
+
+    // The others try and place; the asker, charged no more, asks after.
+    let mut ready = rest.to_vec();
+    ready.push(asker);
+    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &ready);
+    assert_eq!(outcome.placed, rest);
+    assert!(outcome.charge_spent.is_empty());
+    assert!(outcome.pool_held, "the asker asked");
+    assert_eq!(f.state.growth.counters.asked, asked + 1);
+    eprintln!("[ShGrowth] a charged waiter's deferred ask spends its charge; GPU");
+}
+
 /// A swap's waiter that leaves the targets before it tries is charged no
 /// more: it defers no ask, so the asker asks in the drain the remaining
 /// waiters place.

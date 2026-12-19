@@ -414,10 +414,15 @@ impl ShResidencyState {
                     // Its room lies past the pool's size: it waits for a
                     // growth's swap, a counted miss. An ask the drain
                     // deferred (`ask_growth`) returns blocked, holding
-                    // nothing, and asks again next drain.
+                    // nothing, and asks again next drain; a charged waiter's
+                    // ask spends its charge, so the waiters still untried go
+                    // ahead of it and its ask is not deferred for ever.
                     Err(ShResidencyDrainError::GrowthWait) => {
                         if self.growth.take_ask_deferred() {
                             outcome.waiting_blocked.push(cluster_id);
+                            if charged {
+                                outcome.charge_spent.push(cluster_id);
+                            }
                         }
                         outcome.waiting.push(prepared);
                         continue;

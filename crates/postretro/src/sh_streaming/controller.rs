@@ -160,10 +160,12 @@ struct ClusterState {
     /// It waited as mandatory work: should it stop being mandatory, it
     /// leaves the wait and is offered and charged as optional work.
     waiting_mandatory: bool,
-    /// It returned to wait as mandatory work after its own try, not held
-    /// back before it: its room is being made (an open placement the
-    /// renderer does not name, `ShDrainOutcome::open_placement`) or it
-    /// waits on a growth's swap. It rides every hand-off while mandatory.
+    /// It returned to wait as mandatory work after its own try in the last
+    /// drain, not held back before it: its room is being made (an open
+    /// placement the renderer does not name,
+    /// `ShDrainOutcome::open_placement`), or it has just asked or joined a
+    /// growth, which from the next drain holds it back before its try and
+    /// so ends this. While set and mandatory, it rides every hand-off.
     waiting_tried: bool,
     /// Ready while the renderer holds its pool for a growth's sizing: no
     /// hand-off carries it, and its miss counts in the wait's bucket.
@@ -658,6 +660,10 @@ mod stream_tests;
 #[cfg(test)]
 #[path = "controller_in_hand_tests.rs"]
 mod in_hand_tests;
+
+#[cfg(test)]
+#[path = "controller_in_hand_mix_tests.rs"]
+mod in_hand_mix_tests;
 
 #[cfg(test)]
 #[path = "controller_limit_tests.rs"]

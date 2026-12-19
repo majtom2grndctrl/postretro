@@ -241,6 +241,11 @@ pub struct ShDrainOutcome {
     /// `waiting` and not here failed to place itself and leaves the charged
     /// set. Never the open placement.
     pub waiting_blocked: Vec<u32>,
+    /// Clusters of `waiting_blocked` whose own try ran as a growth's charged
+    /// waiter and asked a growth the drain deferred (another waiter had yet
+    /// to try): their charge is spent. Each leaves the charged set and waits
+    /// as a blocked cluster does, so the waiters still untried go first.
+    pub charge_spent: Vec<u32>,
     /// The one placement open after the drain, a cluster of `waiting`: its
     /// records part-taken under its journal. It rides every later hand-off
     /// while it stays a target, whatever its class, so it is never undone
@@ -302,6 +307,7 @@ impl ShDrainOutcome {
             deferred,
             waiting,
             waiting_blocked,
+            charge_spent,
             open_placement,
             evicted,
             evicting,
@@ -321,6 +327,7 @@ impl ShDrainOutcome {
             whole_map_refused,
             pool_refused,
             waiting_blocked,
+            charge_spent,
             evicted,
             evicting,
             growth_waiters,
@@ -401,7 +408,7 @@ mod outcome_tests {
             ..ShDrainOutcome::default()
         };
         assert!(flags.names_no_cluster(), "flags name no cluster");
-        let lists: [fn(&mut ShDrainOutcome) -> &mut Vec<u32>; 13] = [
+        let lists: [fn(&mut ShDrainOutcome) -> &mut Vec<u32>; 14] = [
             |o| &mut o.placed,
             |o| &mut o.installed,
             |o| &mut o.sampleable,
@@ -410,6 +417,7 @@ mod outcome_tests {
             |o| &mut o.whole_map_refused,
             |o| &mut o.pool_refused,
             |o| &mut o.waiting_blocked,
+            |o| &mut o.charge_spent,
             |o| &mut o.evicted,
             |o| &mut o.evicting,
             |o| &mut o.growth_waiters,

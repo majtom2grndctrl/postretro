@@ -187,11 +187,10 @@ impl ShResidencyController {
             Self::increment_counter(&mut counters.budget_limited_drains, "budget-limited drains")?;
         }
         self.counters = counters;
-        // Waiting clusters ride ahead of everything admitted, uncharged, as
-        // far as the in-hand cap leaves room beside it; none while the
-        // renderer holds its pool for a sizing.
+        // The riders the in-hand cap took go ahead of everything admitted,
+        // uncharged; none while the renderer holds its pool for a sizing.
         if !self.renderer_sizing {
-            self.hand_off_waiting(batch, share.bytes);
+            self.hand_off_waiting(batch);
         }
         for cluster_id in drain.admitted_keys(StreamResource::Sh) {
             let ready = self

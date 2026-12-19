@@ -1,9 +1,8 @@
 //! Clusters the renderer's per-drain limits hold back: ready clusters that
-//! wait with the controller and ride every hand-off, and clusters whose
+//! wait with the controller and ride the hand-off, and clusters whose
 //! eviction a limit stopped part-way.
 //! See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds, Bounded SH pool)
 
-use super::in_hand::MAX_SH_IN_HAND_BYTES;
 use super::*;
 use crate::streaming::drain_budget::DrainRank;
 
@@ -52,6 +51,7 @@ impl ShResidencyController {
             let state = &mut self.states[cluster_id as usize];
             state.waiting = state.placing;
             state.waiting_mandatory = false;
+            state.waiting_tried = false;
             state.growth_charged = mandatory && !state.placing;
         }
     }
@@ -73,7 +73,8 @@ impl ShResidencyController {
 
     /// The renderer's waiting clusters return to the ready set, keeping
     /// their permit and ready charge, flagged to wait: offered to no
-    /// admission, they ride each hand-off until placed, dropped or refused.
+    /// admission, they ride each hand-off the in-hand cap leaves them room
+    /// in, until placed, dropped or refused.
     /// `open_placement` names the one whose placement is open; `blocked`
     /// those the drain never tried.
     pub(super) fn apply_waiting(
@@ -99,11 +100,13 @@ impl ShResidencyController {
                 },
             );
             let state = &mut self.states[cluster_id as usize];
+            let tried = !blocked.contains(&cluster_id);
             state.waiting = true;
             state.waiting_mandatory = mandatory;
+            state.waiting_tried = mandatory && tried;
             // A growth's charged waiter leaves the charged set once its own
             // try fails to place it; one the drain never tried keeps it.
-            state.growth_charged &= blocked.contains(&cluster_id);
+            state.growth_charged &= !tried;
             state.placing = open_placement == Some(cluster_id);
             state.cap_held = false;
             self.set_state(cluster_id, ClusterResidencyState::Ready);
@@ -150,66 +153,42 @@ impl ShResidencyController {
             let state = &mut self.states[cluster_id as usize];
             state.waiting = state.placing;
             state.waiting_mandatory = false;
+            state.waiting_tried = false;
             state.growth_charged = false;
         }
     }
 
-    /// The waiting clusters move into the hand-off ahead of admitted work,
-    /// in today's order, outside admission and uncharged, as far as the
-    /// in-hand cap leaves room beside the placed clusters and the
-    /// `admitted` SH bytes. A mandatory rider, or one whose placement is
-    /// open, always rides: every offer's room counted it, and the renderer
-    /// must see an open placement to finish or yield it. An optional rider
-    /// rides while room remains after those; the first that does not fit,
-    /// and every later optional one, is held back by the cap this drain
-    /// (`cap_held`), still waiting, uncharged and in the wait's bucket. A
-    /// mandatory offer's room leaves them out, so only one admitted beside
-    /// them holds them back. Walks the ready set, which the stream permits
-    /// bound.
-    pub(super) fn hand_off_waiting(&mut self, batch: &mut ShDrainBatch, admitted: u64) {
-        let always = |state: &ClusterState| {
-            state.placing || state.class.is_some_and(TargetClass::is_mandatory)
-        };
-        let mut kept = 0u64;
-        let mut waiting: Vec<(DrainRank, u32)> = Vec::new();
-        for (&cluster_id, ready) in &self.ready {
-            let state = &self.states[cluster_id as usize];
-            if !state.waiting {
-                continue;
-            }
-            if always(state) {
-                kept = kept.saturating_add(ready.byte_charge);
-            }
-            waiting.push((
-                DrainRank::sh(
-                    state.class.unwrap_or(TargetClass::Hysteresis).drain_class(),
-                    state.effective_priority,
-                    cluster_id,
-                ),
-                cluster_id,
-            ));
-        }
-        waiting.sort_unstable();
-        let mut room = MAX_SH_IN_HAND_BYTES.saturating_sub(
-            self.in_hand_bytes()
-                .saturating_add(kept)
-                .saturating_add(admitted),
-        );
-        let mut held = false;
-        for (_, cluster_id) in waiting {
-            let bytes = self.ready[&cluster_id].byte_charge;
-            if !always(&self.states[cluster_id as usize]) {
-                held |= bytes > room;
-                self.states[cluster_id as usize].cap_held = held;
-                if held {
-                    continue;
-                }
-                room -= bytes;
-            }
+    /// The riders move into the hand-off ahead of admitted work, in today's
+    /// order, outside admission and uncharged: those the in-hand cap's one
+    /// rule took this drain (`fit_under_cap`), beside the offers it left
+    /// room for, so placed, unlanded, riding and admitted bytes never pass
+    /// the cap, a lone cluster apart. A rider it held back (`cap_held`)
+    /// stays waiting, uncharged and in the wait's bucket. Walks the ready
+    /// set, which the stream permits bound.
+    pub(super) fn hand_off_waiting(&mut self, batch: &mut ShDrainBatch) {
+        let mut riding: Vec<(DrainRank, u32)> = self
+            .ready
+            .keys()
+            .filter_map(|&cluster_id| {
+                let state = &self.states[cluster_id as usize];
+                (state.waiting && !state.cap_held).then(|| {
+                    (
+                        DrainRank::sh(
+                            state.class.unwrap_or(TargetClass::Hysteresis).drain_class(),
+                            state.effective_priority,
+                            cluster_id,
+                        ),
+                        cluster_id,
+                    )
+                })
+            })
+            .collect();
+        riding.sort_unstable();
+        for (_, cluster_id) in riding {
             let ready = self
                 .ready
                 .remove(&cluster_id)
-                .expect("a waiting cluster is in the ready set");
+                .expect("a riding cluster is in the ready set");
             self.in_drain.insert(cluster_id, ready.byte_charge);
             batch.ready.push(ready.prepared);
         }

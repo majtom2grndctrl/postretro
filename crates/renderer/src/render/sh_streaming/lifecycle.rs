@@ -285,7 +285,10 @@ impl ShResidencyState {
         }
         // After a swap, its waiters try first: riders ahead of them would
         // otherwise ask a growth whose hold keeps them out of this drain.
-        self.growth.begin_charged_drain(&mut ready);
+        self.growth
+            .begin_charged_drain(&mut ready, &self.targets, |cluster_id| {
+                admission.is_mandatory(cluster_id)
+            });
         if let Some(open) = self.open_placement_cluster()
             && let Some(at) = ready
                 .iter()
@@ -295,7 +298,6 @@ impl ShResidencyState {
             ready.insert(0, first);
         }
         if ready.is_empty() {
-            self.growth.end_charged_drain();
             return Ok(());
         }
         let started = std::time::Instant::now();
@@ -305,7 +307,7 @@ impl ShResidencyState {
                 self.meter.placement.step(PlacementStep::Other);
                 self.meter.enter(ShDrainPhase::InstallPlacement);
                 let cluster_id = prepared.chunk.cluster_id;
-                self.growth.tried(cluster_id);
+                let charged = self.growth.tried(cluster_id);
                 if prepared.generation != self.generation
                     || prepared.content_tag != self.content_tag
                     || !self.targets.contains(&cluster_id)
@@ -356,6 +358,9 @@ impl ShResidencyState {
                     || self.growth.is_waiter(cluster_id)
                     || self.growth.holds_pool()
                 {
+                    if charged {
+                        self.growth.untried(cluster_id);
+                    }
                     outcome.waiting_blocked.push(cluster_id);
                     outcome.waiting.push(prepared);
                     continue;
@@ -389,6 +394,9 @@ impl ShResidencyState {
                     // An undo or another cluster's open placement held it
                     // back before it tried.
                     Ok(Admit::Blocked) => {
+                        if charged {
+                            self.growth.untried(cluster_id);
+                        }
                         outcome.waiting_blocked.push(cluster_id);
                         outcome.waiting.push(prepared);
                         continue;
@@ -432,7 +440,6 @@ impl ShResidencyState {
             }
             Ok(())
         })();
-        self.growth.end_charged_drain();
         let grew_pool = self.pool_growth_events() != growth_events_before;
         self.install_cpu.record_drain(started.elapsed(), grew_pool);
         result

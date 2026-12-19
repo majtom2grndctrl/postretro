@@ -117,13 +117,12 @@ struct PendingRetirement {
 pub(super) struct ShGrowth {
     pub(super) lane: GenerationLane,
     open: Option<OpenGrowth>,
-    /// A swapped growth's waiters, for the drain after the swap: their
-    /// charged drain, where they try first.
+    /// A swapped growth's waiters not yet tried, from the drain after the
+    /// swap: each tries first in the drain that carries it, and until each
+    /// has tried or is a mandatory target no more, no cluster asks a growth,
+    /// whose sizing hold would keep it out of the hand-off. One the
+    /// controller's in-hand cap or budget leaves out of a drain stays.
     charged: BTreeSet<u32>,
-    /// Those of them not yet tried in their charged drain: until each has
-    /// tried, no cluster asks a growth, whose sizing hold would keep them
-    /// out of the next hand-off too.
-    untried_charged: BTreeSet<u32>,
     /// The ask just made was deferred: its cluster waits, blocked, and asks
     /// again next drain.
     ask_deferred: bool,
@@ -188,7 +187,6 @@ impl Default for ShGrowth {
             lane: GenerationLane::new(GROWTH_ZERO_BYTES),
             open: None,
             charged: BTreeSet::new(),
-            untried_charged: BTreeSet::new(),
             ask_deferred: false,
             retirement_deferred: BTreeSet::new(),
             slices_out: 0,
@@ -239,30 +237,37 @@ impl ShGrowth {
             .is_some_and(|open| open.waiters.contains(&cluster_id))
     }
 
-    /// The drain after a swap is its waiters' charged drain: those in
-    /// `ready` move to its front, in their order, behind only the open
-    /// placement the caller moves first, and no cluster asks a growth until
-    /// each has tried ([`Self::tried`]). One the hand-off left out defers
-    /// every ask to the next drain.
-    pub(super) fn begin_charged_drain(&mut self, ready: &mut [PreparedShCluster]) {
-        self.untried_charged = std::mem::take(&mut self.charged);
-        if self.untried_charged.is_empty() {
+    /// From the drain after a swap: its waiters still untried and still
+    /// mandatory targets (`targets`, `mandatory`) stay charged, and those
+    /// in `ready` move to its front, in their order, behind only the open
+    /// placement the caller moves first. No cluster asks a growth until
+    /// each has tried ([`Self::tried`]); one the hand-off left out defers
+    /// every ask to a later drain.
+    pub(super) fn begin_charged_drain(
+        &mut self,
+        ready: &mut [PreparedShCluster],
+        targets: &BTreeSet<u32>,
+        mandatory: impl Fn(u32) -> bool,
+    ) {
+        self.charged
+            .retain(|&cluster_id| targets.contains(&cluster_id) && mandatory(cluster_id));
+        if self.charged.is_empty() {
             return;
         }
         // Stable: charged clusters first, each group in its own order.
-        let charged = &self.untried_charged;
+        let charged = &self.charged;
         ready.sort_by_key(|prepared| !charged.contains(&prepared.chunk.cluster_id));
     }
 
-    /// `cluster_id` reached its try this drain.
-    pub(super) fn tried(&mut self, cluster_id: u32) {
-        self.untried_charged.remove(&cluster_id);
+    /// `cluster_id` reached its try: returns whether it was charged.
+    pub(super) fn tried(&mut self, cluster_id: u32) -> bool {
+        self.charged.remove(&cluster_id)
     }
 
-    /// The drain's installs are done: its charged drain, if it was one, is
-    /// over.
-    pub(super) fn end_charged_drain(&mut self) {
-        self.untried_charged.clear();
+    /// `cluster_id`, charged, was held back before its try after all (an
+    /// open placement or an undo): it stays charged.
+    pub(super) fn untried(&mut self, cluster_id: u32) {
+        self.charged.insert(cluster_id);
     }
 
     /// The ask just made was deferred, once: its cluster waits blocked.
@@ -377,17 +382,17 @@ impl ShResidencyState {
     /// it waits for the swap (`GrowthWait`). Asking takes the drain's
     /// mandatory set: nothing places after the ask.
     ///
-    /// No ask is made in a swap's drain, nor in the next drain before each
-    /// of the swap's waiters has tried there: the new growth's sizing hold
-    /// would keep them out of their charged drain. The asker waits, blocked
-    /// and holding nothing, and asks again next drain.
+    /// No ask is made in a swap's drain, nor while any of the swap's
+    /// waiters, still a mandatory target, has yet to try: the new growth's
+    /// sizing hold would keep it out of the hand-off. The asker waits,
+    /// blocked and holding nothing, and asks again next drain.
     pub(super) fn ask_growth(
         &mut self,
         cluster_id: u32,
         demand: &PoolDemand,
         mandatory: &mut Vec<u32>,
     ) -> ShResidencyDrainError {
-        if self.growth.swapped || !self.growth.untried_charged.is_empty() {
+        if self.growth.swapped || !self.growth.charged.is_empty() {
             self.growth.ask_deferred = true;
             return ShResidencyDrainError::GrowthWait;
         }
@@ -688,13 +693,15 @@ impl ShResidencyState {
     }
 
     /// At the drain's end: a swapped growth closes, its waiters named for
-    /// the controller to charge and kept for their charged drain. The rest
+    /// the controller to charge and kept charged until each tries. The rest
     /// of the outcome's growth facts: the hold, and refusals of clusters
     /// the drain did not carry.
     pub(super) fn finish_growth_drain(&mut self, outcome: &mut ShDrainOutcome) {
         if std::mem::take(&mut self.growth.swapped) {
             self.growth.open = None;
-            self.growth.charged = self.growth.released.iter().copied().collect();
+            self.growth
+                .charged
+                .extend(self.growth.released.iter().copied());
         }
         outcome.growth_waiters = std::mem::take(&mut self.growth.released);
         for (cluster_id, refusal) in std::mem::take(&mut self.growth.refusals) {
@@ -716,7 +723,6 @@ impl ShResidencyState {
     pub(super) fn reset_growth(&mut self) {
         self.growth.open = None;
         self.growth.charged.clear();
-        self.growth.untried_charged.clear();
         self.growth.ask_deferred = false;
         self.growth.retirement_deferred.clear();
         self.growth.slices_out = 0;

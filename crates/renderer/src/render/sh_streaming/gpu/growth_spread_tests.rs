@@ -917,28 +917,22 @@ fn the_old_generation_retires_only_after_requests_sent_before_the_swap_land() {
     eprintln!("[ShGrowth] the retirement fence follows the last request sent before the swap; GPU");
 }
 
-/// A cluster that runs short in a swap's drain does not ask there: it
-/// returns blocked, holding nothing, and the drain holds no pool, so the
-/// controller offers and charges the swap's waiters in the next drain.
-/// There they try first, ahead of the asker riding the hand-off, and
-/// place; the asker asks after them, and the new growth is sized from that
-/// drain's end.
-#[test]
-fn an_ask_in_the_swap_drain_waits_for_the_waiters_charged_drain() {
-    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth ask in the swap drain")
-    else {
-        return;
-    };
-    let queue = UploadQueue::new(&device, raw.clone(), true);
-    let mut f = spread_fixture_of(&device, &raw, &queue, 6);
+/// Six clusters, three of them waiting on a growth; drained to its swap,
+/// where cluster 5 runs short and is deferred, blocked. Returns the swap's
+/// waiters and the growth asks counted so far.
+fn swap_with_a_deferred_asker(
+    f: &mut UploadOrderSh,
+    device: &GpuDevice,
+    queue: &UploadQueue,
+    mandatory: &[u32],
+) -> (Vec<u32>, u64) {
     f.state.growth.slice_bound = (1, 1, 4096);
-    let mandatory: Vec<u32> = (0..6).collect();
-    let waiters = ask(&mut f, &device, &queue, &mandatory, &[2, 3, 4]);
+    let waiters = ask(f, device, queue, mandatory, &[2, 3, 4]);
     for _ in 0..256 {
         if f.state.growth.is_swapping() {
             break;
         }
-        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+        let outcome = admit(f, device, queue, mandatory, &[], &waiters);
         assert!(
             outcome.growth_waiters.is_empty(),
             "no swap before the last slice"
@@ -947,7 +941,7 @@ fn an_ask_in_the_swap_drain_waits_for_the_waiters_charged_drain() {
     assert!(f.state.growth.is_swapping(), "the last slice went out");
     // The last slice lands `COUNT` drains after the drain that sent it.
     for _ in 1..COUNT {
-        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+        let outcome = admit(f, device, queue, mandatory, &[], &waiters);
         assert!(outcome.growth_waiters.is_empty(), "the last slice is out");
     }
 
@@ -956,7 +950,7 @@ fn an_ask_in_the_swap_drain_waits_for_the_waiters_charged_drain() {
     let asked = f.state.growth.counters.asked;
     let mut ready = waiters.clone();
     ready.push(5);
-    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &ready);
+    let outcome = admit(f, device, queue, mandatory, &[], &ready);
     assert_eq!(outcome.growth_waiters, waiters, "the swap's drain");
     assert_eq!(
         ids(&outcome.waiting),
@@ -977,6 +971,25 @@ fn an_ask_in_the_swap_drain_waits_for_the_waiters_charged_drain() {
         "no ask in the swap's drain"
     );
     assert!(!f.state.growth.is_waiter(5), "5 waits on no growth");
+    (waiters, asked)
+}
+
+/// A cluster that runs short in a swap's drain does not ask there: it
+/// returns blocked, holding nothing, and the drain holds no pool, so the
+/// controller offers and charges the swap's waiters in the next drain.
+/// There they try first, ahead of the asker riding the hand-off, and
+/// place; the asker asks after them, and the new growth is sized from that
+/// drain's end.
+#[test]
+fn an_ask_in_the_swap_drain_waits_for_the_waiters_charged_drain() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth ask in the swap drain")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture_of(&device, &raw, &queue, 6);
+    let mandatory: Vec<u32> = (0..6).collect();
+    let (waiters, asked) = swap_with_a_deferred_asker(&mut f, &device, &queue, &mandatory);
 
     // The charged drain: the asker rides ahead, as the controller hands it
     // off; the swap's waiters still try first and place, then 5 asks.
@@ -1005,6 +1018,79 @@ fn an_ask_in_the_swap_drain_waits_for_the_waiters_charged_drain() {
         .expect("the new growth was sized");
     assert_eq!(size.sized_on.as_deref(), Some("render-stream"));
     eprintln!("[ShGrowth] an ask in the swap's drain waits for the waiters' charged drain; GPU");
+}
+
+/// A swap's waiter the controller's in-hand cap leaves out of the hand-off
+/// stays charged: every ask waits, drain after drain, until it rides and
+/// tries, so no sizing hold keeps it out. Then it places and the asker
+/// asks.
+#[test]
+fn a_charged_waiter_left_out_of_the_hand_off_defers_every_ask_until_it_tries() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth charged waiter left out")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture_of(&device, &raw, &queue, 6);
+    let mandatory: Vec<u32> = (0..6).collect();
+    let (waiters, asked) = swap_with_a_deferred_asker(&mut f, &device, &queue, &mandatory);
+    let (left_out, carried) = waiters.split_last().expect("a waiter");
+
+    // Two drains without it: the others place, and 5 never asks.
+    let mut ready = vec![5];
+    ready.extend(carried);
+    for others in [carried, &[][..]] {
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &ready);
+        assert_eq!(outcome.placed, others);
+        assert_eq!(ids(&outcome.waiting), [5]);
+        assert!(outcome.waiting_blocked.contains(&5), "5 deferred again");
+        assert!(!outcome.pool_held, "no hold");
+        assert_eq!(f.state.growth.counters.asked, asked);
+        ready = vec![5];
+    }
+
+    // It rides: it tries first and places, then 5 asks.
+    let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &[5, *left_out]);
+    assert_eq!(outcome.placed, [*left_out]);
+    assert!(outcome.pool_held, "5 asked after it");
+    assert_eq!(f.state.growth.counters.asked, asked + 1);
+    eprintln!("[ShGrowth] a charged waiter left out of the hand-off defers every ask; GPU");
+}
+
+/// A swap's waiter that leaves the targets before it tries is charged no
+/// more: it defers no ask, so the asker asks in the drain the remaining
+/// waiters place.
+#[test]
+fn a_charged_waiter_gone_from_the_targets_defers_no_ask() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth charged waiter gone")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture_of(&device, &raw, &queue, 6);
+    let mandatory: Vec<u32> = (0..6).collect();
+    let (waiters, asked) = swap_with_a_deferred_asker(&mut f, &device, &queue, &mandatory);
+    let (&gone, carried) = waiters.split_last().expect("a waiter");
+
+    let mut ready = vec![5];
+    ready.extend(carried);
+    let mandatory: Vec<u32> = mandatory.into_iter().filter(|&id| id != gone).collect();
+    let outcome = f
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                mandatory: mandatory.clone(),
+                target_remove: vec![gone],
+                ..ShDrainBatch::default()
+            },
+            &ready,
+        )
+        .unwrap();
+    assert_eq!(outcome.placed, carried);
+    assert!(outcome.pool_held, "5 asked: the gone waiter defers nothing");
+    assert_eq!(f.state.growth.counters.asked, asked + 1);
+    eprintln!("[ShGrowth] a charged waiter gone from the targets defers no ask; GPU");
 }
 
 /// A growth's waiter demoted to optional work leaves the growth's waiters:

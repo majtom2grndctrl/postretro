@@ -13,19 +13,19 @@ use crate::streaming::shared_drain::SharedDrain;
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
 use postretro_visibility::VisibleCells;
 
-const MIB: u64 = 1024 * 1024;
+pub(super) const MIB: u64 = 1024 * 1024;
 
-fn independent(count: usize) -> ShResidencyController {
+pub(super) fn independent(count: usize) -> ShResidencyController {
     controller(topology((0..count as u32).collect(), vec![vec![]; count]))
 }
 
-fn view(c: &mut ShResidencyController, visible: &[u32], now: f64) {
+pub(super) fn view(c: &mut ShResidencyController, visible: &[u32], now: f64) {
     c.update_targets(&VisibleCells::Culled(visible.to_vec()), None, now)
         .unwrap();
 }
 
 /// Read every requested cluster, each `bytes[id]` decoded bytes.
-fn ready_all(c: &mut ShResidencyController, bytes: &[u64]) {
+pub(super) fn ready_all(c: &mut ShResidencyController, bytes: &[u64]) {
     for request in c.take_requests().unwrap() {
         let id = request.cluster_id;
         admit(c, id, bytes[id as usize]);
@@ -33,7 +33,7 @@ fn ready_all(c: &mut ShResidencyController, bytes: &[u64]) {
 }
 
 /// Complete one requested cluster's read with `bytes` decoded bytes.
-fn admit(c: &mut ShResidencyController, id: u32, bytes: u64) {
+pub(super) fn admit(c: &mut ShResidencyController, id: u32, bytes: u64) {
     let prepared = PreparedShCluster {
         verdict: Default::default(),
         generation: c.generation(),
@@ -49,7 +49,7 @@ fn admit(c: &mut ShResidencyController, id: u32, bytes: u64) {
 
 /// One drain through the shared admission, returning the hand-off and the
 /// bytes it charged.
-fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
+pub(super) fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     let mut drain = SharedDrain::default();
     let mut batch = c.begin_drain(true, &mut drain).unwrap();
     drain.admit().unwrap();
@@ -57,13 +57,13 @@ fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     (batch, drain.admission(StreamResource::Sh).bytes)
 }
 
-fn ids(batch: &ShDrainBatch) -> Vec<u32> {
+pub(super) fn ids(batch: &ShDrainBatch) -> Vec<u32> {
     batch.ready.iter().map(|p| p.chunk.cluster_id).collect()
 }
 
 /// One drain whose renderer places every handed cluster and lands those in
 /// `landing`.
-fn place(c: &mut ShResidencyController, landing: &[u32]) -> Vec<u32> {
+pub(super) fn place(c: &mut ShResidencyController, landing: &[u32]) -> Vec<u32> {
     let batch = c.take_async_drain_batch().unwrap();
     let placed = ids(&batch);
     c.apply_drain_outcome(ShDrainOutcome {
@@ -75,7 +75,7 @@ fn place(c: &mut ShResidencyController, landing: &[u32]) -> Vec<u32> {
     placed
 }
 
-fn land(c: &mut ShResidencyController, installed: &[u32]) -> ShDrainBatch {
+pub(super) fn land(c: &mut ShResidencyController, installed: &[u32]) -> ShDrainBatch {
     let batch = c.take_async_drain_batch().unwrap();
     c.apply_drain_outcome(ShDrainOutcome {
         placed: ids(&batch),
@@ -397,7 +397,7 @@ fn riders_and_offers_together_stay_within_the_in_hand_cap() {
 /// One drain through the shared admission, checking the in-hand cap holds
 /// strictly: bytes placed and unlanded before it, with every rider and
 /// offer it hands off, stay within the cap.
-fn hand_off_within_cap(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
+pub(super) fn hand_off_within_cap(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     let in_hand = c.in_hand_bytes();
     let (batch, charged) = hand_off(c);
     let handed: u64 = batch.ready.iter().map(|p| p.chunk.bytes.len() as u64).sum();
@@ -409,7 +409,7 @@ fn hand_off_within_cap(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
 }
 
 /// The renderer's reply placing every handed cluster, landing `landing`.
-fn reply_placed(c: &mut ShResidencyController, batch: &ShDrainBatch, landing: &[u32]) {
+pub(super) fn reply_placed(c: &mut ShResidencyController, batch: &ShDrainBatch, landing: &[u32]) {
     c.apply_drain_outcome(ShDrainOutcome {
         placed: ids(batch),
         installed: landing.to_vec(),
@@ -661,6 +661,53 @@ fn a_mandatory_wait_resumes_across_a_finished_eviction_and_its_read() {
         ),
         (0, 0)
     );
+}
+
+/// A mandatory wait set aside, whose cluster is then placed and lands in
+/// the same drain, is never seen waiting again: it counts in that drain's
+/// facts, from the drain it began, as it would had it landed a drain later.
+#[test]
+fn a_set_aside_wait_that_lands_in_its_placing_drain_counts_that_drain() {
+    let mut c = independent(2);
+    view(&mut c, &[0, 1], 0.0);
+    ready_all(&mut c, &[4, 4]);
+    place(&mut c, &[0, 1]);
+    c.promote_composed_clusters();
+    view(&mut c, &[1], 1.0);
+    view(&mut c, &[1], 1.0 + HYSTERESIS_SECONDS + 0.1);
+    let batch = c.take_async_drain_batch().unwrap();
+    assert_eq!(batch.evictions, [0]);
+    c.apply_drain_outcome(ShDrainOutcome {
+        evicting: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    // Drawn again part-way: mandatory, waiting on its eviction two drains.
+    view(&mut c, &[0, 1], 4.0);
+    for _ in 0..2 {
+        c.take_async_drain_batch().unwrap();
+        c.apply_drain_outcome(ShDrainOutcome::default()).unwrap();
+    }
+    c.take_async_drain_batch().unwrap();
+    c.apply_drain_outcome(ShDrainOutcome {
+        evicted: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    assert_eq!(c.stream_facts().waiting_clusters, 0, "set aside");
+    ready_all(&mut c, &[4, 4]);
+
+    // Placed and landed in one drain, four drains after its wait began.
+    assert_eq!(place(&mut c, &[0]), [0]);
+    assert_eq!(c.state(0), Some(ClusterResidencyState::InstalledUncomposed));
+    let facts = c.stream_facts();
+    assert_eq!(facts.waiting_clusters, 0);
+    assert_eq!(facts.longest_wait_drains, 4);
+    assert_eq!(facts.longest_mandatory_wait_drains, 4);
+    assert_eq!(facts.longest_wait_while_mandatory_drains, 4);
+    // Over: the next drain reads no wait.
+    land(&mut c, &[]);
+    assert_eq!(c.stream_facts().longest_wait_while_mandatory_drains, 0);
 }
 
 /// A departure counts as carried until a drain confirms its eviction: one

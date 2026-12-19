@@ -6,15 +6,13 @@ use super::*;
 use crate::streaming::drain_budget::{DrainItem, DrainRank};
 use crate::streaming::shared_drain::SharedDrain;
 
-/// The most SH payload bytes in hand: placed and unlanded, with the waiting
-/// clusters riding the hand-off (for a mandatory offer, only the riders that
-/// are mandatory or whose placement is open). At the cap no SH item is
-/// offered to the shared drain; a cluster larger than the cap is offered
-/// alone once the stream is empty, nothing placed and none of the riders its
-/// room counts. Four play drains' budget, as the lightmap's in-hand pair cap
-/// is: 32 MiB. Camera-route replays peaked at 31.2 MiB in hand on the Mac's
-/// glossy route and 27.8 MiB on the GTX 1660 Super's. Provisional, the
-/// owner's.
+/// The most SH payload bytes in hand: placed and unlanded, with every
+/// cluster the hand-off carries, riders and offers alike. A cluster larger
+/// than the cap goes alone once the stream is empty: nothing placed and no
+/// rider the renderer is still working on. Four play drains' budget, as the
+/// lightmap's in-hand pair cap is: 32 MiB. Camera-route replays peaked at
+/// 31.2 MiB in hand on the Mac's glossy route and 27.8 MiB on the GTX 1660
+/// Super's. Provisional, the owner's.
 pub(crate) const MAX_SH_IN_HAND_BYTES: u64 =
     4 * crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 
@@ -70,10 +68,11 @@ impl ShResidencyController {
     /// left out of a drain) is set aside with both starts, and resumes from
     /// them when it waits again: the player sees one late cluster, so the
     /// wait while mandatory counts from the drain it became mandatory. A
-    /// turn optional, a landing or a failure ends it. Walks the ready and
-    /// placed clusters, each holding a stream permit, those part-evicted,
-    /// which the eviction limit bounds, and the waits set aside, which only
-    /// mandatory targets keep.
+    /// turn optional, a landing or a failure ends it; one that ends by
+    /// landing in the drain that placed it counts that drain. Walks the
+    /// ready and placed clusters, each holding a stream permit, those
+    /// part-evicted, which the eviction limit bounds, and the waits set
+    /// aside, which only mandatory targets keep.
     pub(super) fn refresh_stream_facts(&mut self, carried: usize) {
         let drain = self.drains;
         let states = &self.states;
@@ -135,13 +134,30 @@ impl ShResidencyController {
                 );
             }
         }
-        self.paused_waits.retain(|&cluster_id, _| {
-            is_mandatory(cluster_id) && Self::resumes_wait(&states[cluster_id as usize])
+        // A wait set aside whose cluster was placed and landed in this
+        // drain ends here, still mandatory: it counts this drain, as it
+        // would had its landing come a drain later.
+        let mut landed = Vec::new();
+        self.paused_waits.retain(|&cluster_id, &mut paused| {
+            let state = &states[cluster_id as usize];
+            let keeps = is_mandatory(cluster_id) && Self::resumes_wait(state);
+            if !keeps && is_mandatory(cluster_id) && Self::landed(state) {
+                landed.push((cluster_id, paused));
+            }
+            keeps
         });
         let waits = &self.stream_waits;
         self.mandatory_waits
             .retain(|&cluster_id, _| waits.contains_key(&cluster_id) && is_mandatory(cluster_id));
         let (mut longest, mut mandatory) = (0, 0);
+        let mut while_mandatory = 0;
+        for (cluster_id, paused) in landed {
+            let wait = drain - paused.since + 1;
+            self.report_wait_past_ceiling(cluster_id, paused.paused_at - paused.since, wait);
+            longest = longest.max(wait);
+            mandatory = mandatory.max(wait);
+            while_mandatory = while_mandatory.max(drain - paused.mandatory_since + 1);
+        }
         for (&cluster_id, &since) in &self.stream_waits {
             let wait = drain - since + 1;
             let before = resumed.get(&cluster_id).copied().unwrap_or(wait - 1);
@@ -156,8 +172,7 @@ impl ShResidencyController {
             .mandatory_waits
             .values()
             .map(|&since| drain - since + 1)
-            .max()
-            .unwrap_or(0);
+            .fold(while_mandatory, u64::max);
         self.stream_facts = ShStreamFacts {
             carried_departures: u32::try_from(carried).unwrap_or(u32::MAX),
             waiting_clusters: u32::try_from(self.stream_waits.len()).unwrap_or(u32::MAX),
@@ -167,6 +182,14 @@ impl ShResidencyController {
             in_hand_bytes: self.in_hand_bytes(),
             ..self.stream_facts
         };
+    }
+
+    /// Its writes have landed: installed, composed or not.
+    fn landed(state: &ClusterState) -> bool {
+        matches!(
+            state.state,
+            ClusterResidencyState::InstalledUncomposed | ClusterResidencyState::Sampleable
+        )
     }
 
     /// A cluster out of the stream wait still on its way to it: absent (its
@@ -181,14 +204,13 @@ impl ShResidencyController {
         )
     }
 
-    /// Offer the ready clusters to `drain` in today's order while they fit
-    /// the in-hand cap's room (`fit_under_cap`): the first that does not fit
-    /// stops the offer, and it and every later one wait with the controller,
-    /// uncharged (counted in the stream-wait bucket). Below the cap with room
-    /// for them all, the offer is today's. A growth's charged waiter is
-    /// offered, never carried: left out by the budget, it waits on the
-    /// budget, not the stream. Returns whether a mandatory cluster was held
-    /// back only by an optional rider whose placement is open
+    /// Offer the ready clusters the in-hand cap leaves room for
+    /// (`fit_under_cap`) to `drain`; the riders it leaves room for ride the
+    /// hand-off (`hand_off_waiting`). Below the cap with room for them all,
+    /// the offer is today's. A growth's charged waiter is offered, never
+    /// carried: left out by the budget, it waits on the budget, not the
+    /// stream. Returns whether a mandatory cluster was held back only by an
+    /// optional rider whose placement is open
     /// (`ShDrainBatch::mandatory_cap_held`).
     pub(super) fn offer_ready(&mut self, drain: &mut SharedDrain) -> bool {
         for &cluster_id in self.ready.keys() {
@@ -196,10 +218,11 @@ impl ShResidencyController {
             if state.growth_charged {
                 state.waiting = false;
                 state.waiting_mandatory = false;
+                state.waiting_tried = false;
             }
         }
-        let (fits, mandatory_cap_held) = self.fit_under_cap();
-        for (rank, bytes) in fits {
+        let (offers, mandatory_cap_held) = self.fit_under_cap();
+        for (rank, bytes) in offers {
             drain.offer(DrainItem { rank, bytes });
         }
         mandatory_cap_held
@@ -219,6 +242,7 @@ impl ShResidencyController {
             if !state.placing {
                 state.waiting = false;
                 state.waiting_mandatory = false;
+                state.waiting_tried = false;
             }
         }
         for (rank, _) in self.fit_under_cap().0 {
@@ -228,89 +252,93 @@ impl ShResidencyController {
         }
     }
 
-    /// The ready clusters not riding, in today's order, while they fit the
-    /// room the in-hand cap leaves after the placed clusters and the riders:
-    /// for a mandatory cluster only the riders that are mandatory or whose
-    /// placement is open, so optional riders never keep mandatory work out
-    /// of the hand-off (where an optional placement at its fit yields to
-    /// it); for any other, every rider. The first that does not fit, and
-    /// every later one, is held back by the cap (`cap_held`). With the stream
-    /// empty for the first cluster (nothing placed, none of the riders its
-    /// room counts), one larger than the cap fits alone, and nothing after
-    /// it. Mandatory clusters come first in today's order, so an optional
-    /// one's smaller room never holds one back. Also returns whether the
-    /// first mandatory cluster held back would have fit without the
-    /// optional riders whose placement is open: the renderer then yields
-    /// that placement, so the room returns next drain.
+    /// A rider every hand-off carries, one the renderer is still working
+    /// on: its placement is open, or it is mandatory work that tried and
+    /// still waits (`waiting_tried`), its room being made or a growth's
+    /// swap awaited. The renderer must see an open placement to finish or
+    /// yield it, or it undoes it. Each rode the last hand-off, so the cap
+    /// already counts it.
+    fn rides_always(state: &ClusterState) -> bool {
+        state.waiting
+            && (state.placing
+                || (state.waiting_tried && state.class.is_some_and(TargetClass::is_mandatory)))
+    }
+
+    /// The in-hand cap's one rule, for offers and riders alike. The riders
+    /// the renderer is still working on ride first (`rides_always`). Every
+    /// other ready cluster, a rider or not, is taken in the order the
+    /// renderer tries them (a growth's charged waiters, then today's order)
+    /// while it fits the room the cap leaves after the placed clusters,
+    /// those riders and everything taken before it. The first that does not
+    /// fit, and every later one, is held back by the cap (`cap_held`),
+    /// waiting uncharged. Today's order puts mandatory classes first, so no
+    /// optional bytes but an open placement's ever keep mandatory work out;
+    /// a charged waiter ahead of all means no asker the renderer defers for
+    /// it (held back before its try, so not riding always) keeps it out.
+    /// With the stream empty (nothing placed, no such rider), the first
+    /// cluster fits alone, however large, and nothing after it. Returns the
+    /// taken clusters that are not riders, to offer, and whether the first
+    /// mandatory cluster held back would have fit with the optional open
+    /// placement yielded: the renderer then yields it, so the room returns
+    /// next drain. Walks the ready set, which the stream permits bound.
     fn fit_under_cap(&mut self) -> (Vec<(DrainRank, u64)>, bool) {
-        // Every rider's bytes, those a mandatory offer's room counts, and
-        // of those the optional ones whose placement is open.
-        let (mut riders, mut mandatory_riders, mut optional_placing) = (0u64, 0u64, 0u64);
+        let (mut carried, mut optional_placing) = (0u64, 0u64);
+        let mut candidates: Vec<(bool, DrainRank, u64)> = Vec::with_capacity(self.ready.len());
         for (&cluster_id, ready) in &self.ready {
-            let state = &self.states[cluster_id as usize];
-            if state.waiting {
-                riders = riders.saturating_add(ready.byte_charge);
-                let mandatory = state.class.is_some_and(TargetClass::is_mandatory);
-                if state.placing || mandatory {
-                    mandatory_riders = mandatory_riders.saturating_add(ready.byte_charge);
-                }
-                if state.placing && !mandatory {
+            let state = &mut self.states[cluster_id as usize];
+            if Self::rides_always(state) {
+                state.cap_held = false;
+                carried = carried.saturating_add(ready.byte_charge);
+                if !state.class.is_some_and(TargetClass::is_mandatory) {
                     optional_placing = optional_placing.saturating_add(ready.byte_charge);
                 }
+                continue;
             }
+            candidates.push((
+                !state.growth_charged,
+                DrainRank::sh(
+                    state.class.unwrap_or(TargetClass::Hysteresis).drain_class(),
+                    Self::offer_priority(state),
+                    cluster_id,
+                ),
+                ready.byte_charge,
+            ));
         }
-        let mut offers: Vec<(DrainRank, u64)> = self
-            .ready
-            .iter()
-            .filter(|&(&cluster_id, _)| !self.states[cluster_id as usize].waiting)
-            .map(|(&cluster_id, ready)| {
-                let state = &self.states[cluster_id as usize];
-                (
-                    DrainRank::sh(
-                        state.class.unwrap_or(TargetClass::Hysteresis).drain_class(),
-                        Self::offer_priority(state),
-                        cluster_id,
-                    ),
-                    ready.byte_charge,
-                )
-            })
-            .collect();
-        offers.sort_unstable();
+        candidates.sort_unstable();
         let in_hand = self.in_hand_bytes();
         let placed_empty = self.placed.is_empty();
-        let mut fits = Vec::with_capacity(offers.len());
-        let mut offered = 0u64;
+        let room = MAX_SH_IN_HAND_BYTES.saturating_sub(in_hand.saturating_add(carried));
+        // The room with the optional open placement yielded.
+        let yielded = carried - optional_placing;
+        let room_yielded = MAX_SH_IN_HAND_BYTES.saturating_sub(in_hand.saturating_add(yielded));
+        let mut offers = Vec::with_capacity(candidates.len());
+        let mut taken = 0u64;
         let mut held = false;
         let mut mandatory_cap_held = false;
-        for (index, (rank, bytes)) in offers.into_iter().enumerate() {
+        for (index, (_, rank, bytes)) in candidates.into_iter().enumerate() {
             let state = &mut self.states[rank.key() as usize];
-            let mandatory = state.class.is_some_and(TargetClass::is_mandatory);
-            let counted = if mandatory { mandatory_riders } else { riders };
-            let room = MAX_SH_IN_HAND_BYTES.saturating_sub(in_hand.saturating_add(counted));
-            let alone = placed_empty && counted == 0 && index == 0;
-            let fits_room = alone || offered.saturating_add(bytes) <= room;
-            if !held && !fits_room && mandatory {
-                // Held here first: would it fit with the optional open
-                // placements yielded?
-                let counted = counted.saturating_sub(optional_placing);
-                let room = MAX_SH_IN_HAND_BYTES.saturating_sub(in_hand.saturating_add(counted));
+            let alone = placed_empty && carried == 0 && index == 0;
+            let fits = alone || taken.saturating_add(bytes) <= room;
+            if !held && !fits && state.class.is_some_and(TargetClass::is_mandatory) {
                 mandatory_cap_held = optional_placing > 0
-                    && ((placed_empty && counted == 0 && index == 0)
-                        || offered.saturating_add(bytes) <= room);
+                    && ((placed_empty && yielded == 0 && index == 0)
+                        || taken.saturating_add(bytes) <= room_yielded);
             }
-            held |= !fits_room;
+            held |= !fits;
             state.cap_held = held;
             if held {
                 continue;
             }
-            offered = offered.saturating_add(bytes);
-            fits.push((rank, bytes));
+            taken = taken.saturating_add(bytes);
+            if !state.waiting {
+                offers.push((rank, bytes));
+            }
             if alone && bytes > room {
                 // Over the cap: it goes alone.
                 held = true;
             }
         }
-        (fits, mandatory_cap_held)
+        (offers, mandatory_cap_held)
     }
 
     /// The outcome's placed clusters leave the ready phase for the stream:

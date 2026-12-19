@@ -147,20 +147,24 @@ struct ClusterState {
     failure: Option<FailureState>,
     /// Evicted since its last read: the next request is a re-read.
     evicted: bool,
-    /// Ready, and the in-hand cap kept it from the latest offer, or kept it,
-    /// an optional rider or one chosen under a replacement clear, from
-    /// riding.
+    /// Ready, and the in-hand cap held it out of the latest hand-off, as an
+    /// offer or a rider (`in_hand.rs`).
     cap_held: bool,
     /// Ready, and returned by the renderer to wait: its placement is open,
     /// its room is being made, or it waits on one that is or on a growth; or
     /// a replacement clear is out and the in-hand cap leaves it room. It is
-    /// offered to no admission and rides every hand-off ahead of admitted
-    /// work, uncharged (`waits.rs`), except a growth's charged waiter, which
-    /// is offered and charged.
+    /// offered to no admission and rides each hand-off the cap leaves it
+    /// room in, ahead of admitted work, uncharged (`waits.rs`), except a
+    /// growth's charged waiter, which is offered and charged.
     waiting: bool,
     /// It waited as mandatory work: should it stop being mandatory, it
     /// leaves the wait and is offered and charged as optional work.
     waiting_mandatory: bool,
+    /// It returned to wait as mandatory work after its own try, not held
+    /// back before it: its room is being made (an open placement the
+    /// renderer does not name, `ShDrainOutcome::open_placement`) or it
+    /// waits on a growth's swap. It rides every hand-off while mandatory.
+    waiting_tried: bool,
     /// Ready while the renderer holds its pool for a growth's sizing: no
     /// hand-off carries it, and its miss counts in the wait's bucket.
     sizing_held: bool,
@@ -199,6 +203,7 @@ impl Default for ClusterState {
             cap_held: false,
             waiting: false,
             waiting_mandatory: false,
+            waiting_tried: false,
             sizing_held: false,
             growth_charged: false,
             placing: false,
@@ -215,6 +220,7 @@ impl ClusterState {
         self.cap_held = false;
         self.waiting = false;
         self.waiting_mandatory = false;
+        self.waiting_tried = false;
         self.sizing_held = false;
         self.growth_charged = false;
         self.placing = false;
@@ -648,6 +654,10 @@ mod hold_tests;
 #[cfg(test)]
 #[path = "controller_stream_tests.rs"]
 mod stream_tests;
+
+#[cfg(test)]
+#[path = "controller_in_hand_tests.rs"]
+mod in_hand_tests;
 
 #[cfg(test)]
 #[path = "controller_limit_tests.rs"]

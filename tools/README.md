@@ -45,7 +45,7 @@ write, hand-painted or not, is deleted. Bake the model afterwards with
 ### `gen_dev_model_material_maps.py`
 
 Regenerates the sibling maps of every model under `content/dev/models`, and
-records how each was made: painted weapons, flat or shaded characters, a
+records how each was made: painted weapons, characters read as named surfaces (cloth, armour, skin), a
 glTF normal and metallic-roughness set, and `exo_red`'s authored maps. It
 runs from any directory.
 

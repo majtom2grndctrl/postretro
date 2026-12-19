@@ -9,8 +9,9 @@ by what the model shipped with:
   painted   A flat-painted texture and nothing else: every map comes from its
             material classes (gen_model_material_maps.py). Weapons take drawn
             panel seams as relief. A character's texture is too fine for
-            that, so it takes no `_n`. The mutant's is photo detail, so its
-            highlight follows brightness (`--shaded`).
+            that, so it takes no `_n`.
+  surfaces  A character's shaded texture, read as what each part is made of:
+            cloth matte, armour polished, skin soft (SURFACES below).
   pbr       glTF normal and metallic-roughness maps, converted by the table in
             docs/level_design.md, Model Materials.
   exo_red   Authored normal and specular maps plus a fabric mask.
@@ -40,13 +41,7 @@ FLAT = [
     "ar_4/Grey.png",
     "ar_4/Main.png",
     "ar_4/White.png",
-    "cyberpunk_warrior_f/warrior_rebaked_baseColor.png",
-    "limitator/LimitatorBodyFinalGreyCombinedt1.png",
-    "limitator/LimitatorHeadFinalCombined1.png",
-    "mutant/Mutant_diffuse.png",
     "mutant_arm_cannon/ArmCannon_diffuse.png",
-    "mutant_arm_cannon/Mutant_diffuse.png",
-    "rodin_sci-fi_trooper_m/trooper_rebaked_baseColor.png",
 ]
 
 # The shotgun's glow predates the general rule and was tuned by eye: every
@@ -59,11 +54,56 @@ GLOW_OVERRIDES = {
     ),
 }
 
-# Photo-detail textures: classes would speckle.
-SHADED = {
-    "mutant/Mutant_diffuse.png",
-    "mutant_arm_cannon/Mutant_diffuse.png",
+
+def ramp(value: np.ndarray, low: float, high: float) -> np.ndarray:
+    """0 below `low`, 1 above `high`, smooth between."""
+    x = np.clip((value - low) / (high - low), 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+# A character's texture, read as what each part is made of. The first entry
+# is the base material; each later surface is laid over it by a weight from
+# 0 to 1, so a material fades in across painted shading and never speckles.
+# A weight sees the texel's brightness `v` (largest channel), saturation `s`
+# and channels `r`, `g`, `b`, all 0-1. Values are (highlight brightness,
+# smoothness, tint) bytes: tint 0 glints white, 255 in the paint's own hue.
+def neutral(f, low, high):
+    return ramp(f["v"], low, high) * (1.0 - ramp(f["s"], 0.2, 0.4))
+
+
+SURFACES = {
+    "cyberpunk_warrior_f/warrior_rebaked_baseColor.png": [
+        ("bodysuit fabric", None, (14, 70, 0)),
+        ("silver armour plate", lambda f: neutral(f, 0.42, 0.62), (150, 205, 0)),
+        ("skin", lambda f: ramp(f["s"], 0.12, 0.25) * ramp(f["v"], 0.35, 0.5)
+            * (f["r"] >= f["g"]) * (f["g"] >= f["b"]), (22, 95, 0)),
+        ("neon trim", lambda f: ramp(f["s"], 0.45, 0.6) * ramp(f["v"], 0.55, 0.7), (90, 190, 255)),
+    ],
+    "rodin_sci-fi_trooper_m/trooper_rebaked_baseColor.png": [
+        ("undersuit", None, (16, 75, 0)),
+        ("white armour shell", lambda f: neutral(f, 0.5, 0.75), (110, 215, 0)),
+        ("blue plate", lambda f: ramp(f["s"], 0.2, 0.35) * (f["b"] > f["r"])
+            * ramp(f["v"], 0.2, 0.35), (70, 160, 190)),
+    ],
+    "limitator/LimitatorBodyFinalGreyCombinedt1.png": [
+        ("combat cloth", None, (12, 60, 0)),
+        ("pads and webbing", lambda f: ramp(f["v"], 0.14, 0.24), (45, 120, 0)),
+    ],
+    "limitator/LimitatorHeadFinalCombined1.png": [
+        ("mask rubber", None, (30, 110, 0)),
+        ("fittings and hose ribs", lambda f: ramp(f["v"], 0.2, 0.4), (90, 180, 0)),
+    ],
+    "mutant/Mutant_diffuse.png": [
+        ("hide in shadow", None, (12, 110, 0)),
+        ("moist hide", lambda f: ramp(f["v"], 0.2, 0.7), (60, 135, 0)),
+        ("bone", lambda f: neutral(f, 0.6, 0.8), (70, 150, 0)),
+        ("denim", lambda f: ramp(f["s"], 0.2, 0.35) * (f["b"] > f["r"])
+            * (1.0 - ramp(f["v"], 0.4, 0.55)), (8, 50, 0)),
+        ("crystal", lambda f: ramp(f["s"], 0.45, 0.6) * ramp(f["v"], 0.55, 0.7)
+            * (f["g"] > f["r"]), (170, 225, 220)),
+    ],
 }
+SURFACES["mutant_arm_cannon/Mutant_diffuse.png"] = SURFACES["mutant/Mutant_diffuse.png"]
 
 # The trooper's only bright saturated texels are stray specks.
 NO_GLOW = {"rodin_sci-fi_trooper_m/trooper_rebaked_baseColor.png"}
@@ -97,9 +137,35 @@ def gen_painted(name: str, normal: bool, previews: Path | None) -> None:
         preview = previews / (name.replace("/", "_").removesuffix(".png") + "_preview.png")
     options = dict(glow_max_area=painted.GLOW_MAX_AREA)
     options.update(GLOW_OVERRIDES.get(name, {}))
+    painted.generate(MODELS / name, normal, GLOW_CLASSES, preview=preview, **options)
+
+
+def gen_surfaces(name: str) -> None:
+    texture = MODELS / name
+    rgba = np.asarray(Image.open(texture).convert("RGBA"))
+    rgb = rgba[..., :3].astype(np.float32) / 255.0
+    features = dict(v=rgb.max(axis=-1), s=painted.saturation(rgb),
+                    r=rgb[..., 0], g=rgb[..., 1], b=rgb[..., 2])
+    surfaces = SURFACES[name]
+    planes = [np.full(rgb.shape[:2], value, dtype=np.float32) for value in surfaces[0][2]]
+    for label, weight, values in surfaces[1:]:
+        w = weight(features).astype(np.float32)
+        print(f"  {label}: {float(w.mean()) * 100.0:.1f}% of the sheet")
+        planes = [plane * (1.0 - w) + value * w for plane, value in zip(planes, values)]
+    mapped = rgba[..., 3] > 0
+    stem = texture.with_suffix("")
+    save(Path(f"{stem}_s.png"), np.where(mapped, planes[0], 0.0), "L")
+    save(Path(f"{stem}_p.png"), planes[1], "L")
+    save(Path(f"{stem}_t.png"), planes[2], "L")
+
+    cls = painted.classify(rgba)
     classes = [] if name in NO_GLOW else GLOW_CLASSES
-    painted.generate(MODELS / name, normal, classes, preview=preview,
-                     shaded=name in SHADED, **options)
+    glow = painted.glow_mask(rgba, cls, classes, painted.GLOW_MAX_AREA)
+    emissive = Path(f"{stem}_e.png")
+    if glow.any():
+        save(emissive, np.where(glow[..., None], rgba[..., :3], 0).astype(np.float32), "RGB")
+    else:
+        emissive.unlink(missing_ok=True)
 
 
 def gen_pbr(base: Path, normal: Path, metallic_roughness: Path) -> None:
@@ -163,6 +229,9 @@ def main() -> None:
     for name in FLAT:
         if args.only in name:
             gen_painted(name, False, args.previews)
+    for name in SURFACES:
+        if args.only in name:
+            gen_surfaces(name)
     if args.only in "decraniated_low_poly_retro_pixel":
         textures = MODELS / "decraniated_low_poly_retro_pixel" / "textures"
         gen_pbr(

@@ -132,9 +132,10 @@ work lands in new modules.
 
 ## Status
 
-Tracks 1–3 landed and passed review and preflight on 2026-12-18. Track 4
-landed the same day, after the owner read the proof slice. The contract stays
-here until the manual proof below is done.
+Done. Tracks 1–3 landed and passed review and preflight on 2026-12-18. Track 4
+landed the same day, after the owner read the proof slice. The owner landed the
+work on 2026-12-19; the manual checks below not marked done went with the pull
+request.
 
 Track 4: `tools/gen_dev_model_material_maps.py` regenerates every dev model's
 sibling maps and reproduces the proof slice's byte for byte, save the

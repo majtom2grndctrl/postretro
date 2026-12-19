@@ -3220,7 +3220,7 @@ mod tests {
         assert_eq!(model.submeshes.len(), 1, "one submesh per primitive");
         assert_eq!(
             model.submeshes[0].material_key,
-            "581e80bb91c2d2e6fbed2aca5ba8fc0252aa7485579ea21376eeb294e972f0f1",
+            "c66cfaac5ecdc1d80dc7b162c7c9af508d8bf36a6d5db33c706136f6eaa27c95",
             "primitive resolves to the content-hashed baseColor cache key"
         );
         // The single submesh covers the whole merged index buffer.

@@ -22,6 +22,7 @@
 		{
 			"doubleSided": true,
 			"name": "Material.049",
+			"extras": { "emissive": 3.0 },
 			"pbrMetallicRoughness": {
 				"baseColorTexture": {
 					"index": 0

@@ -190,9 +190,13 @@ pub(super) fn upload_prepared_texture(
         emissive_texture,
         emissive_view,
         mip_count: plan.mip_count,
-        // A model plan never consumes specular, so models stay flat.
-        surface_relief: specular_surface_relief(&slots[1], plan.consume[1]),
-        reflects: specular_slot_reflects_in(&slots[1], plan.consume[1]),
+        // A model plan binds specular but never reads its surface map, so
+        // models stay flat and never reflect.
+        surface_relief: specular_surface_relief(
+            &slots[1],
+            plan.consume[1] && plan.reads_surface_map,
+        ),
+        reflects: specular_slot_reflects_in(&slots[1], plan.consume[1] && plan.reads_surface_map),
         normal_mapped: plan.consume[2] && slots[2].is_ok(),
     }
 }
@@ -753,6 +757,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let plan = TextureSlotPlan {
                 consume: [true; 4],
                 mip_count: header_mip_count(&slots),
+                reads_surface_map: true,
             };
             let prepared = PreparedTexture::Bundle {
                 name: format!("test/{case}"),

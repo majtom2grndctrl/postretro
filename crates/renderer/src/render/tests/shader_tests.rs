@@ -223,8 +223,8 @@ fn count_split_shader_consumers_use_expected_loop_bounds() {
         "forward world lighting must not evaluate promoted static records",
     );
 
-    // Billboards (both paths) and fluid read the promotion-free direct atlas,
-    // so a promoted record in their runtime loop would count its light twice.
+    // Billboard scatter and fluid's direct atlas are promotion-free, so a
+    // promoted record in their runtime loop would count its light twice.
     for (label, src) in [
         ("billboard", include_str!("../../shaders/billboard.wgsl")),
         (
@@ -300,8 +300,11 @@ fn billboard_light_term_mask_gates_vertex_and_shimmer_terms() {
     );
 }
 
+/// A billboard has one lighting path. Its only baked direct is the normal-free
+/// scatter volume; a level without a usable one gives its billboards no baked
+/// direct, and no second set of rules.
 #[test]
-fn billboard_scatter_shader_is_normal_free_and_keeps_legacy_direct_path() {
+fn billboard_baked_direct_is_scatter_only_and_normal_free() {
     let src = include_str!("../../shaders/billboard.wgsl");
     assert!(
         src.contains("@group(3) @binding(17) var billboard_direct_scatter: texture_3d<f32>;")
@@ -314,61 +317,64 @@ fn billboard_scatter_shader_is_normal_free_and_keeps_legacy_direct_path() {
             ),
         "scatter must use the depth-aware SH weighting convention without supplying a sprite normal",
     );
+    let code = strip_line_comments(src);
     assert!(
-        src.contains(
-            "direct_scatter = uniforms.direct_scale * sample_billboard_direct_scatter(sprite_pos);"
-        ) && src.contains("} else if has_direct_sh() {")
-            && src.contains("sh_direct = uniforms.direct_scale * sample_sh_direct(sprite_pos, N);"),
-        "scatter must replace only the static direct-SH read; unavailable maps retain legacy direct SH",
+        code.contains("if uniforms.has_scatter != 0u {\n        if use_baked_direct_scatter {")
+            && code.contains(
+                "direct_scatter = uniforms.direct_scale * sample_billboard_direct_scatter(sprite_pos);"
+            )
+            && code.contains("let sh_lighting = sh_ambient + direct_scatter;"),
+        "scatter is the only baked direct, and the dummy volume of a level without it is never read",
     );
+    for gone in [
+        "sh_direct_atlas",
+        "sample_sh_direct",
+        "uniforms.has_direct",
+        "NdotL",
+    ] {
+        assert!(
+            !code.contains(gone),
+            "the billboard keeps no direct-SH path: found `{gone}`"
+        );
+    }
     assert!(
-        src.contains("if uniforms.has_scatter != 0u && !spec_light_is_sdf(sl)")
-            && src.contains("for (var i: u32 = 0u; i < uniforms.light_count; i = i + 1u)")
-            && !src.contains("i < uniforms.total_light_count"),
-        "scatter and legacy direct-SH must both cover only the dynamic prefix: their baked direct terms already carry every promoted light",
+        code.contains("for (var i: u32 = 0u; i < uniforms.light_count; i = i + 1u)")
+            && !code.contains("i < uniforms.total_light_count"),
+        "the runtime loop covers only the dynamic prefix: scatter already carries every promoted light",
     );
 
-    // Regression: section 47 bakes only static-light-map transport. Gating the
-    // whole spec_lights loop on the legacy branch dropped static SDF lights.
-    let static_specular = src
+    // Regression: section 47 bakes only static-light-map transport. Dropping
+    // the whole spec_lights loop under scatter lost static SDF lights.
+    let static_specular = code
         .split("var static_specular = vec3<f32>(0.0);")
         .nth(1)
         .expect("billboard shader must retain the static specular loop")
-        .split("// Dynamic direct")
+        .split("var dynamic_diffuse")
         .next()
         .expect("static specular loop must precede dynamic direct");
     assert!(
-        static_specular.contains("if uniforms.has_scatter != 0u && !spec_light_is_sdf(sl) {")
+        static_specular.contains("if !spec_light_is_sdf(sl) {")
             && static_specular.contains("continue;")
+            && !static_specular.contains("has_scatter")
             && src.contains("fn spec_light_is_sdf(sl: SpecLight) -> bool {")
             && src.contains("return sl.color_and_pad.w > 0.5;"),
-        "scatter must retain SDF SpecLight handling and skip only static-light-map records",
+        "isotropic static specular keeps SDF records and skips static-light-map ones, on every level",
     );
 
-    let runtime_direct = src
+    let runtime_direct = code
         .split("fn billboard_direct_light(")
         .nth(1)
         .expect("billboard shader must retain the runtime direct helper")
         .split("fn falloff(")
         .next()
         .expect("billboard runtime direct helper must precede falloff");
-    let scatter_dynamic = runtime_direct
-        .split("if uniforms.has_scatter != 0u {")
-        .nth(1)
-        .expect("dynamic scatter branch must exist")
-        .split("// Legacy direct-SH billboards retain")
-        .next()
-        .expect("dynamic scatter branch must close before legacy branch");
     assert!(
-        scatter_dynamic.contains("light.color_and_falloff_model.xyz * attenuation")
-            && !scatter_dynamic.contains("NdotL")
-            && runtime_direct.contains("let NdotL = max(dot(N, L), 0.0);")
-            && runtime_direct
-                .contains("return light.color_and_falloff_model.xyz * attenuation * NdotL;")
+        runtime_direct.contains("return light.color_and_falloff_model.xyz * attenuation;")
+            && !runtime_direct.contains("has_scatter")
             && runtime_direct.contains("let influence = light_influence[light_idx];")
-            && src.contains("if inf_radius <= 1.0e30 {")
-            && src.contains("let cone = cone_attenuation("),
-        "scatter dynamic lighting must preserve influence/range/cone rejection without a Lambert cosine, while legacy direct-SH retains its camera-facing cosine",
+            && runtime_direct.contains("if inf_radius <= 1.0e30 {")
+            && runtime_direct.contains("let cone = cone_attenuation("),
+        "dynamic lighting keeps influence, range and cone rejection and takes no Lambert cosine",
     );
 }
 
@@ -444,7 +450,7 @@ fn skinned_shader_projects_and_shades_the_same_world_position() {
     assert!(mesh_src.contains("let world_pos = instance.model * skinned_pos;"));
     assert!(mesh_src.contains("out.clip_position = camera.view_proj * world_pos;"));
     assert!(mesh_src.contains("out.world_position = world_pos.xyz;"));
-    assert!(mesh_src.contains("sample_sh_indirect(in.world_position"));
+    assert!(mesh_src.contains("sample_sh_baked(in.world_position"));
     assert!(mesh_src.contains("accumulate_dynamic_direct(\n        in.world_position,"));
 }
 
@@ -1297,6 +1303,10 @@ fn sh_grid_info_consumer_shaders_match_cpu_layout() {
     const SKINNED_MESH_SHADER_SOURCE: &str = concat!(
         include_str!("../../shaders/skinned_mesh.wgsl"),
         "\n",
+        include_str!("../../shaders/material_shading.wgsl"),
+        "\n",
+        include_str!("../../shaders/skinned_mesh_material.wgsl"),
+        "\n",
         include_str!("../../shaders/sh_indirection.wgsl"),
         "\n",
         include_str!("../../shaders/sh_sample.wgsl"),
@@ -1528,6 +1538,56 @@ fn wgsl_struct_has_member(source: &str, name: &str, member_name: &str, label: &s
         .any(|line| line.starts_with(&format!("{member_name}:")))
 }
 
+/// A reader of baked indirect and baked direct takes both from one probe walk.
+/// A second walk repeats the lookup setup, the corner weights and the depth
+/// visibility for a byte-identical frame: it cost 12% of the mesh pass and 21%
+/// of the mover pass. Each reader has one entry, declared once and called
+/// once; inside it the pair helper serves a level with baked direct and the
+/// indirect-only helper one without. No direct-only walk exists to pair with
+/// an indirect read.
+#[test]
+fn every_reader_of_baked_indirect_and_direct_walks_the_probes_once() {
+    for (name, source, entry) in [
+        (
+            "mesh",
+            include_str!("../../shaders/skinned_mesh.wgsl"),
+            "sample_sh_baked(",
+        ),
+        (
+            "mover",
+            include_str!("../../shaders/kinematic_brush.wgsl"),
+            "sample_sh_baked(",
+        ),
+        (
+            "fluid",
+            include_str!("../../shaders/fluid_surface.wgsl"),
+            "fluid_sample_sh(",
+        ),
+    ] {
+        let code = strip_line_comments(source);
+        assert_eq!(
+            code.matches(entry).count(),
+            2,
+            "{name} declares its baked-light walk once and calls it once"
+        );
+        assert_eq!(
+            code.matches("sample_sh_indirect_direct_corners(").count(),
+            1,
+            "{name} reads indirect and direct through the shared pair, once"
+        );
+        assert_eq!(
+            code.matches("sample_sh_indirect_corners_depth_aware(")
+                .count(),
+            1,
+            "{name} reads indirect alone only where no direct is baked"
+        );
+    }
+    assert!(
+        !include_str!("../../shaders/sh_sample.wgsl").contains("fn sample_sh_direct"),
+        "a direct-only walk beside an indirect read is the double walk"
+    );
+}
+
 // Regression: entities sampled unscaled SH while world and fluid used the slider.
 #[test]
 fn every_surface_sh_consumer_applies_its_renderer_indirect_scale_and_fog_ignores_it() {
@@ -1547,13 +1607,13 @@ fn every_surface_sh_consumer_applies_its_renderer_indirect_scale_and_fog_ignores
         (
             "mover",
             include_str!("../../shaders/kinematic_brush.wgsl"),
-            "sample_sh_indirect(in.world_position, n, n_bump, mesh_n)",
+            "baked.a",
             "kinematic_light_params.indirect_scale",
         ),
         (
             "mesh",
             include_str!("../../shaders/skinned_mesh.wgsl"),
-            "sample_sh_indirect(in.world_position, n, n)",
+            "baked.a",
             "mesh_light_params.indirect_scale",
         ),
         (

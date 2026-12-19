@@ -14,10 +14,12 @@ pub(crate) mod gltf_clips;
 pub(crate) mod gltf_extras;
 pub mod gltf_loader;
 pub mod mesh;
+pub(crate) mod model_material;
 pub mod mount;
 pub mod pose_modifier;
 pub mod sample_params;
 pub mod skeleton;
+pub(crate) mod tangents;
 
 use std::sync::Arc;
 

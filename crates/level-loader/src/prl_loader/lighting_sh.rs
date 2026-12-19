@@ -352,8 +352,8 @@ pub(super) fn decode_sh_companions(
     // The id-45 layout is authoritative whenever present. A static-only map
     // needs only id 47; an animated map needs both the usable id-45 layout and
     // its id-48 dense companion. Id 48 without id 45 is likewise an invalid
-    // pair. Keep both fields absent so downstream code cannot accidentally mix
-    // scatter with the legacy animated-direct path.
+    // pair. Keep both fields absent so downstream code never binds half a
+    // scatter pair: the level's billboards then take no baked direct.
     let scatter_pair_is_usable = match (id45_present, id48_present) {
         (false, false) => true,
         (true, true) => parsed_animated_billboard_direct_scatter_delta_volumes.is_some(),

@@ -4,7 +4,7 @@
 //! See: context/plans/done/level-load-pipeline/index.md (Model cache) · context/lib/resource_management.md §7
 
 use postretro_model::gltf_loader::ModelSources;
-use postretro_render_cpu::loaded_texture::model_materials_consume_specular;
+use postretro_render_cpu::material_plan::model_materials_shape_surface_depth;
 use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
 use postretro_render_cpu::texture_prep::ModelSidecars;
 
@@ -14,7 +14,7 @@ use crate::render::ModelContentKey;
 /// it whenever what the key covers, or how the parse and upload turn those
 /// inputs into a model (the glTF loader, the material plan, the uniform
 /// packing, `Material::Default`), changes: every older entry then misses.
-pub(crate) const MODEL_CONTENT_KEY_VERSION: u32 = 2;
+pub(crate) const MODEL_CONTENT_KEY_VERSION: u32 = 4;
 
 /// Every install-time parameter that shapes a model upload beyond its files.
 ///
@@ -22,10 +22,10 @@ pub(crate) const MODEL_CONTENT_KEY_VERSION: u32 = 2;
 /// models render at their authored scale with no import scale or pivot
 /// (`resource_management.md` §7); model materials bind `Material::Default`,
 /// a constant the key version covers; and their uniforms pack flat at every
-/// Surface Depth tier, because the model slot policy never consumes the
-/// specular slot the two-channel surface map rides, so the bound specular is
-/// the single-channel placeholder. The Surface Depth tier enters the key only
-/// while that policy consumes specular ([`Self::at_tier`]).
+/// Surface Depth tier, because a model never reads its specular slot's
+/// surface map (models never march). The Surface Depth tier enters the key
+/// only while the model uniform plan says it shapes those bytes
+/// ([`Self::at_tier`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ModelInstallParams {
     /// The Surface Depth tier, when it shapes model materials; `None` while
@@ -53,7 +53,7 @@ impl ModelInstallParams {
     /// its models at.
     pub(crate) fn at_tier(surface_depth: SurfaceDepthQuality) -> Self {
         Self {
-            surface_depth: model_materials_consume_specular().then_some(surface_depth),
+            surface_depth: model_materials_shape_surface_depth().then_some(surface_depth),
             build_tier: surface_depth,
         }
     }
@@ -95,8 +95,9 @@ impl ModelInstallParams {
 ///   every buffer it references, likewise. A static model's named library is
 ///   neither read nor keyed;
 /// - each primitive's material key of the mesh the loader selects, in
-///   primitive order: blake3 of that material's base-color PNG, which names
-///   the sidecar the material reads (the PNG shapes nothing else);
+///   primitive order: the bundle key over that material's base-color PNG and
+///   every sibling beside it, which names the sidecar the material reads (the
+///   PNGs shape nothing else), so an added, removed or edited sibling misses;
 /// - each distinct material sidecar the upload reads (`<key>.prm`): its key,
 ///   whether it could be read, and its bytes;
 /// - `params`.

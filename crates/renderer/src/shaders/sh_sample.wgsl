@@ -642,30 +642,6 @@ fn sample_sh_indirect_direct_corners(
     return result;
 }
 
-// Direct-only corner blend (the `.b` of the shared-weights pair). The shared
-// word-derived validity and renormalizing weight sum are retained.
-fn sample_sh_direct_corners_depth_aware(
-    direct_atlas: texture_2d_array<f32>,
-    gi: vec3<u32>,
-    gfrac: vec3<f32>,
-    sample_world: vec3<f32>,
-    shading_normal: vec3<f32>,
-    geo_normal: vec3<f32>,
-    backface_mode: u32,
-    probe_occlusion_enabled: bool,
-) -> vec3<f32> {
-    return sample_sh_indirect_direct_corners(
-        direct_atlas,
-        gi,
-        gfrac,
-        sample_world,
-        shading_normal,
-        geo_normal,
-        backface_mode,
-        probe_occlusion_enabled,
-    ).b;
-}
-
 fn sample_sh_indirect_corners_depth_aware(
     gi: vec3<u32>,
     gfrac: vec3<f32>,

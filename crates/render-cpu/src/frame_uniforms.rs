@@ -205,6 +205,8 @@ impl Default for LightTermMask {
 
 /// Level-load-fixed interpretation of the `has_scatter` ABI word. Both real
 /// resource modes stay nonzero so existing availability checks remain valid.
+/// `Unavailable` billboards take no baked direct light: scatter is their only
+/// baked direct, with no second path behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum BillboardScatterMode {
@@ -258,17 +260,18 @@ pub struct FrameUniforms {
     /// render (disjoint sets guarantee no re-weighting). Encoded as a u32
     /// (0 = normal, non-zero = forced) into the uniform's first pad slot.
     pub sdf_force_visibility_one: bool,
-    /// DYNAMIC baked-static-direct SH scale (0..1). Multiplies the direct term
-    /// for the billboard path (the mesh path reads its own copy from the
-    /// group-4 `DynamicDirectParams`). Repurposes the former `_sdf_pad1` slot.
+    /// Baked direct scale (0..1). Multiplies fluid's direct SH term and the
+    /// billboard's direct scatter term (the mesh path reads its own copy from
+    /// the group-4 `DynamicDirectParams`). Repurposes the former `_sdf_pad1` slot.
     pub dynamic_direct_scale: f32,
     /// Level-load-fixed billboard scatter resource mode. Zero means the dummy
-    /// binding and legacy path; nonzero values select a real base or composed
-    /// group-3 texture without changing this ABI slot.
+    /// binding, never read: billboards take no baked direct. Nonzero values
+    /// select a real base or composed group-3 texture without changing this
+    /// ABI slot.
     pub has_scatter: BillboardScatterMode,
     /// Whether a baked DIRECT SH section is present. Bit 0 retains this flag
     /// at byte 116. The remaining bits carry the raw section-45
-    /// `AnimatedBakedLights` tail count so world/billboard consumers can skip
+    /// `AnimatedBakedLights` tail count so world consumers can skip
     /// the mover-only runtime records without changing the fixed frame-uniform
     /// layout. Owned here (and mirrored in the mesh uniform).
     pub has_direct: bool,

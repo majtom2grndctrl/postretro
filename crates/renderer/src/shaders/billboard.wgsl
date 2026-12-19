@@ -1,16 +1,16 @@
 // Billboard sprite pass: camera-facing quads for env_smoke_emitter entities,
-// lit by the full lighting stack (ambient floor, SH ambient, static multi-source
-// specular via the chunk light list, and dynamic direct diffuse). Isotropic
-// collections keep static specular per vertex; NORMAL-slot shimmer collections
-// reconstruct it per fragment. Alpha-additive, depth test enabled, depth write
-// disabled.
+// lit by the full lighting stack (ambient floor, SH ambient, normal-free baked
+// direct scatter, static specular via the chunk light list, and dynamic direct
+// diffuse). Isotropic collections keep static specular per vertex; NORMAL-slot
+// shimmer collections reconstruct it per fragment. Alpha-additive, depth test
+// enabled, depth write disabled.
 //
 // See: context/lib/rendering_pipeline.md §7.4
 
 // --- Group 0: camera uniforms (shared with forward pass) ---
 // Shares the forward pass's group-0 uniform buffer. The billboard path reads
 // `view_proj`, `camera_position`, `light_term_mask`, `light_count`, `indirect_scale`, and
-// the dynamic-direct tail (`direct_scale` / `has_scatter` / `has_direct`); the rest are declared
+// the dynamic-direct tail (`direct_scale` / `has_scatter`); the rest are declared
 // so the field offsets line up with the Rust `Uniforms` writer (a 4-way byte
 // contract: Rust writer + forward.wgsl + billboard.wgsl + wireframe.wgsl).
 struct Uniforms {
@@ -25,16 +25,17 @@ struct Uniforms {
     sdf_shadow_mode: u32,
     sdf_force_visibility_one: u32,
     // --- dynamic-direct tail (baked-static-direct-sh Task 6) ---
-    // Multiplies the baked DIRECT SH term (0..1).
+    // Multiplies the baked direct scatter term (0..1).
     direct_scale: f32,
-    // Load-fixed scatter mode: 0 unavailable, 1 static base, 2 composed animated.
+    // Load-fixed scatter mode: 0 unavailable (no baked direct on billboards),
+    // 1 static base, 2 composed animated.
     has_scatter: u32,
     // Bit 0 says a baked DIRECT SH section is present; bits 1..31 carry the
-    // raw section-45 AnimatedBakedLights tail count.
+    // raw section-45 AnimatedBakedLights tail count. Not read here.
     has_direct: u32,
     // Dynamic tier, then mover-only animated-baked tail, then promoted static.
     // Billboards read only the dynamic prefix (`light_count`); promoted lights
-    // reach them through the promotion-free baked direct term or scatter.
+    // reach them through scatter.
     total_light_count: u32,
     // `spec_shadowmask_flags` in forward.wgsl (offset 124..128), inert
     // here so the shared group-0 Uniforms layout remains 128 bytes.
@@ -42,10 +43,6 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-
-fn has_direct_sh() -> bool {
-    return (uniforms.has_direct & 1u) != 0u;
-}
 
 
 // --- Group 1: sprite-frame texture array + sampler ---
@@ -138,16 +135,11 @@ struct AnimationDescriptor {
 @group(3) @binding(14) var sh_depth_moments: texture_3d<u32>;
 // Per-direction depth tiles (id 59); a tiled probe's moment G names its tile.
 @group(3) @binding(18) var sh_depth_tiles: texture_2d<f32>;
-// The promotion-free direct SH atlas: every baked direct light at full weight.
-// Bound at `BIND_SH_DIRECT_ATLAS` (binding 15) on the SHARED `ShVolumeResources` bind
-// group layout, where it is VERTEX-only; billboard reads it from `vs_main` —
-// declared here at group 3, the same group billboard binds
-// `sh_total_atlas` in. Same octahedral tile geometry as `sh_total_atlas`, so it
-// samples through the shared `sh_sample.wgsl` chain with the same grid/sampler.
-@group(3) @binding(15) var sh_direct_atlas: texture_2d_array<f32>;
-// Normal-free static direct-scatter volume. Static-only maps bind section 47;
-// animated maps bind the section-48 compose result; unavailable maps bind a
-// 1×1×1 dummy and take the legacy path below. Vertex-only by layout contract.
+// Normal-free static direct-scatter volume: a billboard's only baked direct.
+// Static-only maps bind section 47; animated maps bind the section-48 compose
+// result; unavailable maps bind a 1×1×1 dummy that is never read. Vertex-only
+// by layout contract. The shared group's direct SH atlas (binding 15) is not
+// declared: a billboard never reads it.
 @group(3) @binding(17) var billboard_direct_scatter: texture_3d<f32>;
 
 // --- Group 6: sprite instance storage buffer ---
@@ -184,8 +176,8 @@ struct VertexOutput {
     @location(0) uv: vec2<f32>,
     @location(1) world_position: vec3<f32>,
     @location(2) opacity: f32,
-    // Per-vertex lighting: ambient floor + pre-composed indirect/direct SH +
-    // isotropic multi-source static-specular + dynamic-direct diffuse. Shimmer
+    // Per-vertex lighting: ambient floor + SH indirect + baked direct scatter +
+    // isotropic SDF static specular + dynamic-direct diffuse. Shimmer
     // adds its normal-mapped static-specular lobe in `fs_main` instead.
     // Every lighting input derives from the sprite center
     // (`world_position`, identical at all four quad corners) and the
@@ -285,11 +277,11 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     // Each decoded frame occupies one texture-array layer, so the UV remains
     // within the frame's native dimensions.
 
-    // Per-vertex lighting. SH indirect/direct, isotropic static-specular, and
-    // runtime-direct branches use the sprite center (`sprite_pos`) and
-    // camera-facing normal `N = V`. Shimmer skips this static-specular loop and
-    // evaluates it per fragment from the normal-map tangent frame. The scatter
-    // baked direct and runtime-direct branches are normal-free. The SH reads use
+    // Per-vertex lighting, at the sprite center (`sprite_pos`). SH indirect and
+    // isotropic static specular use the camera-facing normal `N = V`. Shimmer
+    // skips this static-specular loop and evaluates it per fragment from the
+    // normal-map tangent frame. The scatter baked direct and runtime-direct
+    // terms are normal-free. The SH reads use
     // `textureSampleLevel`/`textureLoad` and the loops
     // use only arithmetic / buffer reads (no implicit derivatives), all valid in
     // the vertex stage. Loop control flow stays uniform: every iteration count
@@ -314,26 +306,23 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     let use_specular = (light_terms & LIGHT_TERM_SPECULAR) != 0u;
 
     let sh_ambient = sample_sh_indirect(sprite_pos, N) * uniforms.indirect_scale;
-    var sh_direct = vec3<f32>(0.0);
+    // Scatter is the only baked direct a billboard reads: the static-light-map
+    // transport, normal-free and with no promotion subtraction, so promoted
+    // static records never enter the runtime light loop. A level without a
+    // usable scatter volume (`has_scatter == 0`) binds a dummy that is never
+    // read: its billboards take no baked direct. Static SDF lights remain in
+    // the spec_lights loop below.
     var direct_scatter = vec3<f32>(0.0);
     if uniforms.has_scatter != 0u {
         if use_baked_direct_scatter {
             direct_scatter = uniforms.direct_scale * sample_billboard_direct_scatter(sprite_pos);
         }
-    } else if has_direct_sh() {
-        sh_direct = uniforms.direct_scale * sample_sh_direct(sprite_pos, N);
     }
-    // Scatter contains the static-light-map baked direct transport for the
-    // scatter path. It is deliberately normal-free and has no promotion
-    // subtraction, so promoted static records never enter that path's runtime
-    // light loop; the legacy path's direct SH is promotion-free for the same
-    // reason. Static SDF lights remain in the spec_lights loop below.
-    let sh_lighting = sh_ambient + sh_direct + direct_scatter;
+    let sh_lighting = sh_ambient + direct_scatter;
 
-    // Multi-source static specular via the chunk light list, hoisted from the
-    // fragment stage. Evaluated at the sprite center `sprite_pos`. Legacy maps
-    // consume every static record; scatter maps retain only SDF records because
-    // section 47 replaces static-light-map direct transport.
+    // Static specular via the chunk light list, hoisted from the fragment
+    // stage. Evaluated at the sprite center `sprite_pos`. Only SDF records:
+    // scatter carries the static-light-map lights' direct transport.
     //
     // Chunk-list fallback: when `has_chunk_grid == 0` (no chunk index built),
     // fall back to SH + dynamic only. Iterating the full spec buffer here would
@@ -357,7 +346,7 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
             for (var j: u32 = 0u; j < chunk_count; j = j + 1u) {
                 let light_idx = chunk_indices[chunk_offset + j];
                 let sl = spec_lights[light_idx];
-                if uniforms.has_scatter != 0u && !spec_light_is_sdf(sl) {
+                if !spec_light_is_sdf(sl) {
                     continue;
                 }
                 let to_light = sl.position_and_range.xyz - sprite_pos;
@@ -383,14 +372,13 @@ fn vs_main(@builtin(vertex_index) vidx: u32) -> VertexOutput {
     }
 
     // Dynamic direct (diffuse only — sharp specular highlights on billboards
-    // read as artifact), over the dynamic prefix only on both paths. Scatter's
-    // baked transport and the legacy path's binding 15 (the promotion-free
-    // direct atlas) already carry every promoted static and animated light at
+    // read as artifact), over the dynamic prefix only. Scatter's baked
+    // transport already carries every promoted static and animated light at
     // full weight, so their appended runtime records never enter this loop.
     var dynamic_diffuse = vec3<f32>(0.0);
     if use_dynamic_direct {
         for (var i: u32 = 0u; i < uniforms.light_count; i = i + 1u) {
-            dynamic_diffuse = dynamic_diffuse + billboard_direct_light(i, sprite_pos, N);
+            dynamic_diffuse = dynamic_diffuse + billboard_direct_light(i, sprite_pos);
         }
     }
 
@@ -449,7 +437,9 @@ fn blinn_phong(L: vec3<f32>, V: vec3<f32>, N: vec3<f32>,
     return color * pow(NdH, spec_exp) * spec_int;
 }
 
-fn billboard_direct_light(light_idx: u32, sprite_pos: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
+// One dynamic light on a sprite: influence, range and cone rejection, and no
+// Lambert cosine. A sprite has no surface normal to face a light with.
+fn billboard_direct_light(light_idx: u32, sprite_pos: vec3<f32>) -> vec3<f32> {
     let influence = light_influence[light_idx];
     let inf_radius = influence.w;
     if inf_radius <= 1.0e30 {
@@ -462,19 +452,16 @@ fn billboard_direct_light(light_idx: u32, sprite_pos: vec3<f32>, N: vec3<f32>) -
     let light = lights[light_idx];
     let light_type = bitcast<u32>(light.position_and_type.w);
     let falloff_model = bitcast<u32>(light.color_and_falloff_model.w);
-    var L: vec3<f32>;
     var attenuation: f32;
     switch light_type {
         case 0u: {
-            let to_light = light.position_and_type.xyz - sprite_pos;
-            let dist = length(to_light);
-            L = to_light / max(dist, 0.0001);
+            let dist = length(light.position_and_type.xyz - sprite_pos);
             attenuation = falloff(dist, light.direction_and_range.w, falloff_model);
         }
         case 1u: {
             let to_light = light.position_and_type.xyz - sprite_pos;
             let dist = length(to_light);
-            L = to_light / max(dist, 0.0001);
+            let L = to_light / max(dist, 0.0001);
             let dist_falloff = falloff(dist, light.direction_and_range.w, falloff_model);
             let cone = cone_attenuation(
                 L,
@@ -485,21 +472,10 @@ fn billboard_direct_light(light_idx: u32, sprite_pos: vec3<f32>, N: vec3<f32>) -
             attenuation = dist_falloff * cone;
         }
         default: {
-            L = -light.direction_and_range.xyz;
             attenuation = 1.0;
         }
     }
-
-    if uniforms.has_scatter != 0u {
-        // Normal-free scatter carries the baked static transport. Runtime
-        // dynamic lights keep influence/range/cone rejection but no longer
-        // borrow a camera-facing Lambert cosine.
-        return light.color_and_falloff_model.xyz * attenuation;
-    }
-
-    // Legacy direct-SH billboards retain the prior camera-facing disk cosine.
-    let NdotL = max(dot(N, L), 0.0);
-    return light.color_and_falloff_model.xyz * attenuation * NdotL;
+    return light.color_and_falloff_model.xyz * attenuation;
 }
 
 fn falloff(distance: f32, range: f32, model: u32) -> f32 {
@@ -560,34 +536,6 @@ fn sample_sh_indirect(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     let gfrac = fract(clamped);
 
     return sample_sh_indirect_corners_depth_aware(
-        gi,
-        gfrac,
-        world_pos,
-        normal,
-        normal,
-        SH_BACKFACE_NONE,
-        sh_grid.probe_occlusion != 0u,
-    );
-}
-
-// Baked static direct SH read — the sibling of billboard's `sample_sh_indirect`
-// against the direct atlas. Single-normal convention: the caller passes
-// camera-forward (`N = V`) and this fills both the shading- and geo-normal slots
-// (`SH_BACKFACE_NONE`, so the geo-normal arg is inert). Grid derivation
-// is identical to the indirect wrapper so the two terms line up; the shared
-// direct corner blend keeps Chebyshev ON, reading the shared `sh_depth_moments`.
-fn sample_sh_direct(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    if sh_grid.has_sh_volume == 0u {
-        return vec3<f32>(0.0);
-    }
-    let cell_coord = (world_pos - sh_grid.grid_origin) /
-        max(sh_grid.cell_size, vec3<f32>(1.0e-6));
-    let clamped = max(cell_coord, vec3<f32>(0.0));
-    let gi = vec3<u32>(floor(clamped));
-    let gfrac = fract(clamped);
-
-    return sample_sh_direct_corners_depth_aware(
-        sh_direct_atlas,
         gi,
         gfrac,
         world_pos,

@@ -864,27 +864,12 @@ impl Renderer {
 
         drop(fog_scope);
 
-        // Bloom samples HDR scene color after fog and adds the blurred bright
-        // contribution back before capture. The capture return below therefore
-        // sees bloom, while wireframe/debug/viewmodel/UI remain un-bloomed.
-        if self.full().bloom.enabled() {
-            let _bloom_scope = cpu.scope(RenderStage::Bloom);
-            let full = self
-                .full
-                .as_ref()
-                .expect("renderer full-init must complete before full-ready paths run");
-            if let Some(timing) = &full.frame_timing {
-                timing.write_encoder_start(encoder, TIMING_PAIR_BLOOM);
-            }
-            full.bloom.record(encoder, &scene_color);
-            if let Some(timing) = &full.frame_timing {
-                timing.write_encoder_end(encoder, TIMING_PAIR_BLOOM);
-            }
-        }
-
         // Offscreen capture stops after fog and bloom. The windowed-only
         // wireframe/debug/viewmodel/UI/resolve tail must not enter capture bytes.
         let Some(view) = swapchain_view else {
+            // Bloom samples HDR scene color after fog and adds the blurred
+            // bright contribution back, so capture bytes carry it.
+            self.record_bloom(encoder, &scene_color);
             // Capture still records the streamed SH compose work above; its
             // separate submission path uses this result to decide whether that
             // compose may be promoted after the command buffer retires.
@@ -965,6 +950,10 @@ impl Renderer {
                 ColourOutputs::Colour,
             );
         }
+
+        // Windowed bloom runs after the viewmodel, so a weapon's glow and
+        // highlight bloom like the world's; wireframe and debug lines bloom too.
+        self.record_bloom(encoder, &scene_color);
 
         // Game UI records into its native-res layer, never into `scene_color`,
         // so the tonemap and scene-only effects leave it untouched.
@@ -1159,7 +1148,8 @@ mod tests {
             "self.record_cube_shadow_depth(",
             "self.record_depth_and_sdf_passes(",
             "render_pass_writes(",
-            "write_encoder_start(",
+            // Bloom writes its own encoder timestamps inside the helper.
+            "self.record_bloom(",
             "render_pass_writes(TIMING_PAIR_RESOLVE)",
             "timing.encode_resolve(encoder)",
         ] {

@@ -24,6 +24,11 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- Models take the material maps world textures take. Put `_n`, `_s`, `_p`,
+  `_t` and `_e` PNGs beside a model's base-color texture and the character,
+  weapon or prop shows relief, highlights and glow; a glowing weapon in the
+  player's hand blooms. Glow strength is `emissive` in the glTF material's
+  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it
@@ -75,6 +80,10 @@ someone holding the previous version's bundle takes.
   match, in every command that reads it. `postretro map refs` refuses a
   project whose `postretro.toml` does not read, where it skipped the project's
   scripts before.
+- Sprites (smoke, sparks) have one lighting path. A map compiled without
+  their baked direct light, which `prl-build` warns about when it withholds
+  it, shows them under ambient and dynamic lights only; a second, older path
+  stood in before.
 
 ## 0.3.0 — 2026-12-12
 

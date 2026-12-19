@@ -13,7 +13,7 @@ use postretro_level_format::map_entity::{MapEntityRecord, MapEntitySection};
 use postretro_model::ModelHandle;
 use postretro_model::gltf_loader::LoadedModel;
 use postretro_render_cpu::material_plan::{parse_blake3_key, plan_submesh_materials};
-use postretro_render_cpu::texture_prep::prepare_model_diffuse_texture;
+use postretro_render_cpu::texture_prep::prepare_model_texture;
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 
 use super::model_prediction::predict_level_models;
@@ -333,7 +333,7 @@ fn hit_zone_summary(store: &HitZoneStore, handle: &str) -> Option<String> {
 
 // Every prepared model equals the oracle sweep's: the parse, the clip entry
 // (read back from the renderer's cache after the oracle's upload when an
-// adapter exists), the hit-zone entry, and the material plan and diffuse CPU
+// adapter exists), the hit-zone entry, and the material plan and texture bundle CPU
 // products the renderer's upload builds. A model that fails to parse carries
 // the parse error, the empty clip entry with zero bounds, and no hit zones,
 // as the oracle leaves it; it fails nothing. Results keep predicted order
@@ -439,15 +439,15 @@ fn prepared_models_match_the_oracle_sweep() {
                 );
                 let plan = plan_submesh_materials(&loaded.submeshes);
                 assert_eq!(upload.materials.plan, plan, "{}: plan", model.handle);
-                let diffuse: Vec<_> = plan
+                let textures: Vec<_> = plan
                     .distinct_keys
                     .iter()
-                    .map(|key| prepare_model_diffuse_texture(key, parse_blake3_key(key), &prm_root))
+                    .map(|key| prepare_model_texture(key, parse_blake3_key(key), &prm_root))
                     .collect();
                 assert_eq!(
-                    texture_summary(&upload.materials.diffuse),
-                    texture_summary(&diffuse),
-                    "{}: diffuse",
+                    texture_summary(&upload.materials.textures),
+                    texture_summary(&textures),
+                    "{}: textures",
                     model.handle
                 );
             }

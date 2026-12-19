@@ -2,9 +2,11 @@
 // draw submission, and UV normalization.
 // See: context/lib/resource_management.md
 
+use super::material_plan::build_material_bind_group_with_plan;
 use super::mesh_pass::{MeshPass, ModelAnimationData};
 use super::*;
 use crate::render::GpuDevice;
+use postretro_render_cpu::material_plan::model_material_uniform_plan;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_materials};
 
 impl Renderer {
@@ -345,14 +347,10 @@ impl Renderer {
     }
 }
 
-/// Every skinned model material. Models load only their diffuse slot
-/// (`TextureSlotPolicy::ModelDiffuseOnly`), so a model texture's `_e` sibling
-/// never binds and its uniform packs no glow.
-pub(in crate::render) const SKINNED_MODEL_MATERIAL: TextureMaterial = TextureMaterial::DEFAULT;
-
 /// One skinned model's GPU entry: its prepared materials uploaded and bound
-/// (one bind group per distinct key, shared by the submeshes that reuse it)
-/// and its mesh uploaded with the skeleton, clips and pose stack cloned in.
+/// (one texture bundle per distinct key, one bind group per distinct (key,
+/// glow strength) material, shared by the submeshes that reuse it) and its
+/// mesh uploaded with the skeleton, clips and pose stack cloned in.
 /// The character-model samplers it needs that `bind`'s renderer maps lack are
 /// created into `samplers`. Shared by `upload_parsed_skinned_model` and the
 /// upload thread's model part.
@@ -360,8 +358,8 @@ pub(in crate::render) const SKINNED_MODEL_MATERIAL: TextureMaterial = TextureMat
 /// Dedup: the dedup + range bookkeeping and each key's sidecar read, parse
 /// and plan are the GPU-free [`prepare_model_materials`], which a level load
 /// runs on its pool; this is the thin GPU layer. A key whose sidecar is
-/// absent or garbled already degraded to a placeholder there. Model materials
-/// consume only diffuse; specular and normal use neutral placeholders.
+/// absent or garbled already degraded to a placeholder there. A model binds
+/// every slot of its bundle; the shader never reads the surface map.
 pub(in crate::render) fn build_model_entry(
     device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
@@ -370,37 +368,42 @@ pub(in crate::render) fn build_model_entry(
     model: &postretro_model::gltf_loader::LoadedModel,
     materials: PreparedModelMaterials,
 ) -> super::mesh_pass::ModelEntry {
-    let PreparedModelMaterials { plan, diffuse } = materials;
-    // Build one material bind group per distinct key (deduped). Indexed
-    // parallel to `plan.distinct_keys` so each submesh draw indexes into it.
-    // Each material's textures stay on the entry, beside the bind group that
-    // keeps them alive on the GPU, so their ledger rows live as long.
-    let mut material_textures = Vec::with_capacity(diffuse.len());
-    let mut material_uniforms = Vec::with_capacity(diffuse.len());
-    let distinct_bind_groups: Vec<wgpu::BindGroup> = plan
-        .distinct_keys
+    let PreparedModelMaterials { plan, textures } = materials;
+    // One texture bundle per distinct key, parallel to `plan.distinct_keys`.
+    // Each stays on the entry, beside the bind groups that keep it alive on
+    // the GPU, so its ledger rows live as long.
+    let material_textures: Vec<LoadedTexture> = textures
         .iter()
-        .zip(&diffuse)
-        .map(|(key_hex, prepared)| {
-            let tex = upload_prepared_texture(device, queue, prepared);
+        .map(|prepared| upload_prepared_texture(device, queue, prepared))
+        .collect();
+    // One bind group per distinct (key, glow strength) material, parallel to
+    // `plan.materials`, so each submesh draw indexes into it.
+    let mut material_uniforms = Vec::with_capacity(plan.materials.len());
+    let material_bind_groups: Vec<wgpu::BindGroup> = plan
+        .materials
+        .iter()
+        .map(|material| {
+            let tex = &material_textures[material.texture];
+            let key_hex = &plan.distinct_keys[material.texture];
             let character_model_sampler =
                 samplers.character(bind.renderer_samplers, device, tex.mip_count);
             // Skinned models are outside Surface Depth's scope: they never
-            // bind the world material bundle's surface map — the model
-            // diffuse plan binds the neutral single-channel specular
-            // placeholder — so their uniform is flat whatever the switch
-            // says, and nothing rewrites it. Its buffer is held beside the
-            // textures only so its ledger row lives as long as the group.
-            let binding = build_material_bind_group(
+            // read the bundle's surface map, so their uniform is flat
+            // whatever the switch says, and nothing rewrites it. Its buffer
+            // is held beside the textures only so its ledger row lives as
+            // long as the group.
+            let binding = build_material_bind_group_with_plan(
                 device,
                 bind.texture_bgl,
-                &tex,
+                tex,
                 &character_model_sampler,
-                SKINNED_MODEL_MATERIAL,
+                model_material_uniform_plan(material.emissive_strength),
                 bind.surface_depth_quality,
-                &format!("Skinned Model Material {key_hex}"),
+                &format!(
+                    "Skinned Model Material {key_hex} glow {}",
+                    material.emissive_strength
+                ),
             );
-            material_textures.push(tex);
             material_uniforms.push(binding.uniform_buffer);
             binding.bind_group
         })
@@ -411,7 +414,7 @@ pub(in crate::render) fn build_model_entry(
     let submesh_materials = plan
         .draws
         .into_iter()
-        .map(|draw| (distinct_bind_groups[draw.distinct].clone(), draw.indices))
+        .map(|draw| (material_bind_groups[draw.material].clone(), draw.indices))
         .collect();
 
     let postretro_model::gltf_loader::LoadedModel {
@@ -463,32 +466,24 @@ pub(super) fn loaded_texture_dimensions(textures: &[LoadedTexture]) -> Vec<[u32;
 
 #[cfg(test)]
 mod skinned_model_material_tests {
-    use super::SKINNED_MODEL_MATERIAL;
-    use postretro_level_format::prm::{PrmReadError, PrmSlot, PrmSlots};
+    use postretro_level_format::prm::{PrmReadError, PrmSlot};
     use postretro_render_cpu::loaded_texture::{TextureSlotPolicy, texture_slot_plan};
-    use postretro_render_cpu::material_plan::MaterialUniformPlan;
-    use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceReliefLevels};
+    use postretro_render_cpu::material_plan::model_material_uniform_plan;
+    use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
 
-    // Acceptance A1a: a skinned model with an `_e` sibling still packs 0.
+    // A skinned model binds its `_e` slot, and its uniform packs the
+    // submesh's own glow strength at every Surface Depth tier.
     #[test]
-    fn a_skinned_model_with_an_emissive_sibling_still_packs_zero_glow() {
+    fn a_skinned_model_binds_its_emissive_sibling_and_packs_its_strength() {
         let absent: [Result<PrmSlot, PrmReadError>; 4] =
             std::array::from_fn(|_| Err(PrmReadError::NotPresent));
-        let plan = texture_slot_plan(
-            PrmSlots::DIFFUSE | PrmSlots::EMISSIVE,
-            &absent,
-            TextureSlotPolicy::ModelDiffuseOnly,
-        );
-        assert!(!plan.consume[3], "a model never binds its `_e` slot");
-        let uniform = MaterialUniformPlan::new(
-            SKINNED_MODEL_MATERIAL.material,
-            SKINNED_MODEL_MATERIAL.emissive_strength,
-            false,
-            1,
-            SurfaceReliefLevels::FLAT,
-        );
-        for quality in SurfaceDepthQuality::ALL {
-            assert_eq!(uniform.uniform_bytes(quality)[4..8], 0.0f32.to_le_bytes());
+        let plan = texture_slot_plan(&absent, TextureSlotPolicy::ModelBundle);
+        assert!(plan.consume[3], "a model binds its `_e` slot");
+        for strength in [0.0f32, 3.0] {
+            let uniform = model_material_uniform_plan(strength);
+            for quality in SurfaceDepthQuality::ALL {
+                assert_eq!(uniform.uniform_bytes(quality)[4..8], strength.to_le_bytes());
+            }
         }
     }
 }

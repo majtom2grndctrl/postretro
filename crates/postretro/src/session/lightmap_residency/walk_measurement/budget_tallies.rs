@@ -6,10 +6,12 @@
 // cluster-frames (a drawn cluster not Sampleable at the frame's first target
 // update, once per frame); SH's episode buckets count episodes, each filed by
 // its first frame, or in the wait's bucket (`waiting_on_stream`) if any of
-// its frames waited. An episode the spawn step filed elsewhere can move into
-// the wait's bucket after it, so an after-spawn bucket can be negative; the
-// buckets still sum to the episodes. The spawn step admits a level-entry burst at the play cap,
-// which production settles at its own cap and presents nothing, so its
+// its frames waited.
+//
+// An episode the spawn step filed elsewhere can move into the wait's bucket
+// after it, so an after-spawn bucket can be negative; the buckets still sum
+// to the episodes. The spawn step admits a level-entry burst at the play
+// cap, which production settles at its own cap and presents nothing, so its
 // figures stay out of the after-spawn totals.
 
 use postretro_renderer::{LightmapMissBuckets, ShMissBuckets};

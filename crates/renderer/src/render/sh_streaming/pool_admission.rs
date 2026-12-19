@@ -86,6 +86,10 @@ pub(super) enum Admit {
     /// Its placement is open, or its room is still being made: it waits
     /// with the controller, uncharged, and rides the next hand-off.
     Waiting,
+    /// It never tried: an undo the limit stopped, or another cluster's open
+    /// placement, holds placement this drain. It waits as `Waiting` does,
+    /// named in `ShDrainOutcome::waiting_blocked`.
+    Blocked,
 }
 
 /// How a walk for room ended.
@@ -121,13 +125,19 @@ impl ShResidencyState {
         // A part-undone journal still holds storage: nothing places until
         // its undo is done.
         if !self.continue_undos(gpu.as_deref_mut())? {
-            return Ok(Admit::Waiting);
+            // Its own restart's undo is its own placement waiting; anyone
+            // else's holds it back untried.
+            return Ok(if self.open_placement_cluster() == Some(cluster_id) {
+                Admit::Waiting
+            } else {
+                Admit::Blocked
+            });
         }
         let mut open = match self.open_placement.take() {
             Some(open) if open.cluster_id == cluster_id => open,
             Some(other) => {
                 self.open_placement = Some(other);
-                return Ok(Admit::Waiting);
+                return Ok(Admit::Blocked);
             }
             None => {
                 self.meter.placement.step(PlacementStep::Begin);
@@ -135,6 +145,14 @@ impl ShResidencyState {
                 self.mark_pool_written();
                 if let Some(placement) = self.place_if_empty(prepared) {
                     return Ok(Admit::Placed(Box::new(placement)));
+                }
+                // A chunk the decode workers refused fails here, before it
+                // holds the placement or evicts anything.
+                if gpu
+                    .as_ref()
+                    .is_some_and(|gpu| gpu.sh.mover_channel.has_streamed_cells())
+                {
+                    super::mover_cells::check_chunk_verdict(prepared)?;
                 }
                 let has_dense = self.validate_isolated_atlases(cluster_id, &prepared.chunk)?;
                 OpenPlacement::new(prepared, has_dense)
@@ -166,6 +184,48 @@ impl ShResidencyState {
                 Err(error)
             }
         }
+    }
+
+    /// The open placement yields to mandatory work ready this drain when it
+    /// is optional work still at the fit, its journal empty: evictions that
+    /// make room for mandatory work go first. It is undone with its walk,
+    /// and any room its walk made returns to the pool, so the mandatory
+    /// install takes the placement, that room and the eviction limit.
+    /// Returns its cluster, which waits with the controller this drain,
+    /// uncharged, as any cluster an open placement holds back does.
+    pub(super) fn yield_optional_placement(
+        &mut self,
+        gpu: Option<&mut InstallGpu<'_>>,
+        ready: &[PreparedShCluster],
+        admission: &PoolAdmission,
+    ) -> Result<Option<u32>, ShResidencyDrainError> {
+        let Some(open) = self.open_placement.as_ref() else {
+            return Ok(None);
+        };
+        let cluster_id = open.cluster_id;
+        if open.phase != PlacePhase::Fit
+            || !open.journal.is_empty()
+            || admission.is_mandatory(cluster_id)
+        {
+            return Ok(None);
+        }
+        let mandatory_ready = ready.iter().any(|prepared| {
+            let id = prepared.chunk.cluster_id;
+            id != cluster_id
+                && admission.is_mandatory(id)
+                && prepared.generation == self.generation
+                && prepared.content_tag == self.content_tag
+                && self.targets.contains(&id)
+                && !self.installed.contains_key(&id)
+                && self.open_eviction_cluster() != Some(id)
+                && !self.growth.is_waiter(id)
+        });
+        if !mandatory_ready {
+            return Ok(None);
+        }
+        let open = self.open_placement.take().expect("checked open");
+        self.abandon_placement(open, gpu)?;
+        Ok(Some(cluster_id))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -260,22 +320,22 @@ impl ShResidencyState {
         let gpu = gpu.ok_or(ShResidencyDrainError::GpuCapacity {
             reason: "streamed capacity admission requires device handles",
         })?;
-        if !open.walking {
-            // Work behind a retiring generation waits for it, evicting
-            // nothing and starting no growth, however many frames that
-            // takes. Its generation was sized to the mandatory tier, so it
-            // usually needs neither.
-            if mandatory && let Some(family) = self.retirement_wait_for(&placement)? {
-                return Err(ShResidencyDrainError::GpuRetirementPressure { family });
-            }
-            open.walking = true;
+        // Mandatory work behind a retiring generation waits for it, evicting
+        // nothing and starting no growth, however many frames that takes. Its
+        // generation was sized to the mandatory tier, so it usually needs
+        // neither. Checked on every mandatory fit, not only as a walk
+        // begins: a walk begun as optional, or before a growth's swap began
+        // a retirement, waits as well once it is mandatory work.
+        if mandatory && let Some(family) = self.retirement_wait_for(&placement)? {
+            return Err(ShResidencyDrainError::GpuRetirementPressure { family });
         }
+        open.walking = true;
         match self.walk_for_room(gpu, demand, mandatory, admission, departures, outcome)? {
             Walk::Placed => Ok(true),
             Walk::Stopped => Ok(false),
             // A growth open past its size, or the ask of one: the install
             // waits for the swap, its open placement ending with nothing
-            // held (P49, P61). Capture's synchronous path grows here.
+            // held. Capture's synchronous path grows here.
             Walk::Exhausted if mandatory && !self.grows_whole() => {
                 Err(self.ask_growth(open.cluster_id, demand, &mut admission.mandatory))
             }

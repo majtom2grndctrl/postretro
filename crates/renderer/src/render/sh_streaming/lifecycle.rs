@@ -79,13 +79,14 @@ impl ShResidencyState {
         }
         self.budget = DrainBudget::unlimited();
         let mut outcome = drained?;
-        // A growth asked this drain is sized from here, after everything
-        // the drain placed (P49).
+        // A swapped growth closes; a growth asked this drain is sized from
+        // here, after everything the drain placed.
         if self.growth.has_work() {
             let resume = self.meter.enter(ShDrainPhase::PoolGrowth);
-            self.send_growth_sizing();
             self.finish_growth_drain(&mut outcome);
+            let sent = self.send_growth_sizing();
             self.meter.enter(resume);
+            sent?;
         }
         self.meter.enter(ShDrainPhase::Other);
         // After eviction, growth and every install: a growth's retiring
@@ -213,7 +214,7 @@ impl ShResidencyState {
         outcome: &mut ShDrainOutcome,
     ) -> Result<(), ShResidencyDrainError> {
         // The sizing hold: nothing leaves until the size returns, and the
-        // controller requests the departures again (P22, P49).
+        // controller requests the departures again.
         if self.growth.holds_pool() {
             return Ok(());
         }
@@ -243,7 +244,9 @@ impl ShResidencyState {
     /// moves to the stream thread; it is installed in the drain its batch
     /// lands (`outcome.installed`). While one placement is open, its room
     /// made or being made, it goes first and every other install waits with
-    /// the controller (`outcome.waiting`). A drain with no ready clusters
+    /// the controller (`outcome.waiting`), unless it is optional work still
+    /// at the fit and mandatory work is ready: then it yields
+    /// (`yield_optional_placement`). A drain with no ready clusters
     /// records nothing, so the last-drain figure always describes real work.
     pub(super) fn install_ready(
         &mut self,
@@ -259,9 +262,12 @@ impl ShResidencyState {
             self.wait_on_session_clear(ready, outcome);
             return Ok(());
         }
-        // The sizing hold: every ready cluster waits, and nothing of the
-        // pool changes, an undo or a release included (P22, P49).
+        // The sizing hold: every ready cluster waits, untried, and nothing
+        // of the pool changes, an undo or a release included.
         if self.growth.holds_pool() {
+            outcome
+                .waiting_blocked
+                .extend(ready.iter().map(|prepared| prepared.chunk.cluster_id));
             outcome.waiting.extend(ready);
             return Ok(());
         }
@@ -269,6 +275,13 @@ impl ShResidencyState {
         // places.
         self.continue_undos(gpu.as_deref_mut())?;
         self.release_unheld_placement(gpu.as_deref_mut(), &ready, &admission)?;
+        let yielded = self.yield_optional_placement(gpu.as_deref_mut(), &ready, &admission)?;
+        if let Some(at) = ready
+            .iter()
+            .position(|prepared| Some(prepared.chunk.cluster_id) == yielded)
+        {
+            outcome.waiting.push(ready.remove(at));
+        }
         if let Some(open) = self.open_placement_cluster()
             && let Some(at) = ready
                 .iter()
@@ -320,14 +333,16 @@ impl ShResidencyState {
                     None => {}
                 }
                 // An open placement goes first; a growth's waiter waits for
-                // its swap, and through the drain that swaps (P59); and a
-                // growth asked this drain holds the pool from the ask (P49).
+                // its swap, and through the drain that swaps; and a growth
+                // asked this drain holds the pool from the ask. Each waits
+                // untried.
                 if self
                     .open_placement_cluster()
                     .is_some_and(|open| open != cluster_id)
                     || self.growth.is_waiter(cluster_id)
                     || self.growth.holds_pool()
                 {
+                    outcome.waiting_blocked.push(cluster_id);
                     outcome.waiting.push(prepared);
                     continue;
                 }
@@ -357,6 +372,13 @@ impl ShResidencyState {
                         outcome.waiting.push(prepared);
                         continue;
                     }
+                    // An undo or another cluster's open placement held it
+                    // back before it tried.
+                    Ok(Admit::Blocked) => {
+                        outcome.waiting_blocked.push(cluster_id);
+                        outcome.waiting.push(prepared);
+                        continue;
+                    }
                     // A growth transaction may be blocked behind its one
                     // retiring generation. Keep the ready payload/permit in
                     // the outcome rather than treating capacity pressure as a
@@ -367,7 +389,7 @@ impl ShResidencyState {
                         continue;
                     }
                     // Its room lies past the pool's size: it waits for a
-                    // growth's swap, a counted miss (P61).
+                    // growth's swap, a counted miss.
                     Err(ShResidencyDrainError::GrowthWait) => {
                         outcome.waiting.push(prepared);
                         continue;
@@ -452,15 +474,20 @@ impl ShResidencyState {
             // open eviction, placement and promotion end with it: the clear
             // resets every mirror they touched. A pool still in the state a
             // clear leaves (a level's first generation) needs no clear.
-            self.reset_stream();
+            let handed_back = self.reset_stream();
+            let mut mover_channel = mover_channel;
+            if let Some(mover_channel) = mover_channel.as_deref_mut() {
+                mover_channel.hand_back_cells(&handed_back);
+            }
             self.reset_growth();
             self.open_eviction = None;
             self.open_placement = None;
             self.open_undos.clear();
             self.promotion_cursor = None;
             let resume = self.meter.pin(ShDrainPhase::Targets);
-            self.begin_session_clear(mover_channel);
+            let begun = self.begin_session_clear(mover_channel);
             self.meter.unpin(resume);
+            begun?;
             self.generation = batch.generation;
             self.generation_has_reset = false;
         }
@@ -540,8 +567,8 @@ impl ShResidencyState {
     }
 
     /// While a replacement clear is out: a ready cluster the drain would
-    /// drop is dropped as ever; every other waits, uncharged, riding the
-    /// next hand-off.
+    /// drop is dropped as ever; every other waits, untried and uncharged,
+    /// riding the next hand-off.
     pub(super) fn wait_on_session_clear(
         &mut self,
         ready: Vec<PreparedShCluster>,
@@ -556,6 +583,7 @@ impl ShResidencyState {
                 outcome.dropped.push(cluster_id);
                 continue;
             }
+            outcome.waiting_blocked.push(cluster_id);
             outcome.waiting.push(prepared);
         }
     }

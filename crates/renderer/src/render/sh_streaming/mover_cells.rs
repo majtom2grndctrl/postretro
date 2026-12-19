@@ -42,25 +42,8 @@ impl ShResidencyState {
         if !gpu.sh.mover_channel.has_streamed_cells() {
             return Ok(ClusterChannelWrites::default());
         }
-        let refuse = |error: &dyn std::fmt::Display| {
-            log::error!("[Renderer] streamed cluster {cluster_id}: {error}");
-            malformed(
-                cluster_id,
-                "MoverProbeChannel (id 57) cell is malformed or incomplete",
-            )
-        };
-        match &prepared.verdict {
-            ShChunkVerdict::Valid => {}
-            ShChunkVerdict::Refused(reason) => return Err(refuse(reason)),
-            // Whatever decodes a streamed level's chunks runs the checker the
-            // renderer names for it: a chunk without one breaks the contract.
-            ShChunkVerdict::Unchecked => {
-                return Err(ShResidencyDrainError::InvalidBatch(format!(
-                    "cluster {cluster_id} arrived without the content checks its \
-                     MoverProbeChannel (id 57) cells need"
-                )));
-            }
-        }
+        let refuse = |error: &dyn std::fmt::Display| refuse_channel_cell(cluster_id, error);
+        check_chunk_verdict(prepared)?;
         let channel_rows = match prepared.chunk.mover_channel_rows() {
             Some(block) => postretro_level_format::mover_probe_channel::parse_streamed_rows(block)
                 .map_err(|error| refuse(&error))?,
@@ -211,6 +194,35 @@ pub(super) fn cluster_term_rows<'a, T>(
         }
     }
     rows
+}
+
+/// The decode workers' verdict on `prepared`, on a level with streamed id-57
+/// cells: a refused chunk is refused as a malformed row always was, and one
+/// with no verdict breaks the drain's contract. Placement checks it as it
+/// opens, before it holds the placement or evicts anything, and again where
+/// the cells are staged.
+pub(super) fn check_chunk_verdict(
+    prepared: &PreparedShCluster,
+) -> Result<(), ShResidencyDrainError> {
+    let cluster_id = prepared.chunk.cluster_id;
+    match &prepared.verdict {
+        ShChunkVerdict::Valid => Ok(()),
+        ShChunkVerdict::Refused(reason) => Err(refuse_channel_cell(cluster_id, reason)),
+        // Whatever decodes a streamed level's chunks runs the checker the
+        // renderer names for it: a chunk without one breaks the contract.
+        ShChunkVerdict::Unchecked => Err(ShResidencyDrainError::InvalidBatch(format!(
+            "cluster {cluster_id} arrived without the content checks its \
+             MoverProbeChannel (id 57) cells need"
+        ))),
+    }
+}
+
+fn refuse_channel_cell(cluster_id: u32, error: &dyn std::fmt::Display) -> ShResidencyDrainError {
+    log::error!("[Renderer] streamed cluster {cluster_id}: {error}");
+    malformed(
+        cluster_id,
+        "MoverProbeChannel (id 57) cell is malformed or incomplete",
+    )
 }
 
 #[cfg(test)]

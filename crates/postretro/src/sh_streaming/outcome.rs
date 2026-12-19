@@ -97,10 +97,17 @@ impl ShResidencyController {
             }
         }
         self.apply_evicting(&outcome.evicting);
-        // A departure the renderer did not release stays resident and is
-        // requested again next drain, or, stopped part-way, finishes
-        // leaving: carried over.
-        let carried = self.departures_requested.take().unwrap_or(0) - departed;
+        // A departure counts as carried until it is evicted: one the renderer
+        // did not release stays resident and is requested again next drain,
+        // and one stopped part-way, this drain or an earlier one, finishes
+        // leaving. An earlier one is in no hand-off's departure order.
+        let leaving_since_earlier = self
+            .part_evicted
+            .iter()
+            .filter(|&(&cluster_id, &departure)| departure && !self.requested_departure(cluster_id))
+            .count();
+        let carried =
+            self.departures_requested.take().unwrap_or(0) - departed + leaving_since_earlier;
         self.victims_requested = false;
 
         // Placed first: one placed and landed in the same drain is placed,
@@ -117,6 +124,7 @@ impl ShResidencyController {
                 .expect("preflight validated dropped ready bytes");
             self.release_permit()
                 .expect("preflight validated dropped permit");
+            self.states[cluster_id as usize].clear_ready_flags();
             self.set_state(cluster_id, ClusterResidencyState::Absent);
         }
         for cluster_id in outcome.refused {
@@ -136,6 +144,7 @@ impl ShResidencyController {
                 .expect("preflight validated pool-refused ready bytes");
             self.release_permit()
                 .expect("preflight validated pool-refused permit");
+            self.states[cluster_id as usize].clear_ready_flags();
             self.set_state(cluster_id, ClusterResidencyState::Absent);
             self.yield_capacity_victim(cluster_id);
         }
@@ -158,18 +167,18 @@ impl ShResidencyController {
                     byte_charge,
                 },
             );
-            let state = &mut self.states[cluster_id as usize];
             // Parked behind a retirement: charged as today's deferral is, a
-            // growth's waiter out of its charged set (P65).
-            state.waiting = false;
-            state.waiting_mandatory = false;
-            state.growth_charged = false;
-            state.placing = false;
+            // growth's waiter out of its charged set.
+            self.states[cluster_id as usize].clear_ready_flags();
             self.set_state(cluster_id, ClusterResidencyState::Ready);
         }
-        self.apply_waiting(outcome.waiting, outcome.open_placement);
+        self.apply_waiting(
+            outcome.waiting,
+            outcome.open_placement,
+            &outcome.waiting_blocked,
+        );
         // A growth refused under ready clusters the drain did not carry: each
-        // fails as the growing drain's own refusal does (P60).
+        // fails as the growing drain's own refusal does.
         for cluster_id in outcome.growth_refused {
             let refused_at = self.last_time.expect("drained target has an update time");
             self.fail_ready_refused(cluster_id, FailureCause::DeviceLimit { refused_at });
@@ -179,7 +188,7 @@ impl ShResidencyController {
             self.fail_ready_refused(cluster_id, FailureCause::WholeMapCap { refused_at });
         }
         self.apply_growth_waiters(&outcome.growth_waiters);
-        self.mark_sizing_held();
+        self.mark_held();
         self.refresh_stream_facts(carried);
         self.refresh_index();
         Ok(())
@@ -194,7 +203,8 @@ impl ShResidencyController {
         }
     }
 
-    /// A refused install releases its payload and fails only this cluster.
+    /// A refused install releases its payload and fails only this cluster,
+    /// out of any wait it rode in.
     fn fail_refused(&mut self, cluster_id: u32, cause: FailureCause) {
         let byte_charge = self
             .in_drain
@@ -202,6 +212,7 @@ impl ShResidencyController {
             .expect("outcome ids were checked");
         self.release_ready_charge(byte_charge)
             .expect("preflight validated refused ready bytes");
+        self.states[cluster_id as usize].clear_ready_flags();
         self.mark_failure(cluster_id, cause)
             .expect("preflight validated refused permit");
     }
@@ -214,12 +225,7 @@ impl ShResidencyController {
         };
         self.release_ready_charge(ready.byte_charge)
             .expect("a ready cluster's charge is held");
-        let state = &mut self.states[cluster_id as usize];
-        state.waiting = false;
-        state.waiting_mandatory = false;
-        state.growth_charged = false;
-        state.sizing_held = false;
-        state.placing = false;
+        self.states[cluster_id as usize].clear_ready_flags();
         self.mark_failure(cluster_id, cause)
             .expect("a ready cluster holds its permit");
     }
@@ -359,6 +365,31 @@ pub(super) fn validate_outcome_lists(
         if !ids.insert(prepared.chunk.cluster_id) {
             return Err(ShResidencyControllerError::InvalidDrainOutcome(
                 "deferred id overlaps another outcome".into(),
+            ));
+        }
+    }
+    // A growth's refusals fail ready clusters the drain did not carry: none
+    // is placed, returned or named twice.
+    for &cluster_id in outcome
+        .growth_refused
+        .iter()
+        .chain(&outcome.growth_whole_map_refused)
+    {
+        if !ids.insert(cluster_id) {
+            return Err(ShResidencyControllerError::InvalidDrainOutcome(
+                "a growth refusal names a cluster the drain carried, or repeats".into(),
+            ));
+        }
+    }
+    let mut blocked = BTreeSet::new();
+    for &cluster_id in &outcome.waiting_blocked {
+        let waiting = outcome
+            .waiting
+            .iter()
+            .any(|prepared| prepared.chunk.cluster_id == cluster_id);
+        if !waiting || !blocked.insert(cluster_id) || outcome.open_placement == Some(cluster_id) {
+            return Err(ShResidencyControllerError::InvalidDrainOutcome(
+                "a blocked id is not a waiting cluster, repeats, or is the open placement".into(),
             ));
         }
     }

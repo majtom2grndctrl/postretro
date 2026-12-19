@@ -1,6 +1,6 @@
-//! A playback row's SH drain columns (streaming-frame-bounds--sh-pool Task
-//! 2): the frame's evictions, releases, staging and installs, and its drain's
-//! CPU time per phase under CPU timing.
+//! A playback row's SH drain columns: the frame's evictions, releases,
+//! staging and installs, and its drain's CPU time per phase under CPU
+//! timing.
 //! Split from `tests.rs`; its fixtures are in scope.
 //! See: context/lib/testing_guide.md
 
@@ -179,6 +179,7 @@ fn a_row_carries_its_frames_sh_stream_facts() {
         slices_landed: 5 * scale,
         stream_batches: 2 * scale,
         stream_build_ns: 700_000 * scale,
+        stream_batch_bytes: (1 << 20) * scale,
         stream_busy_ns: 900_000 * scale,
         drains_with_batch_out: out_drains,
         ..sh_counters(scale)
@@ -209,6 +210,11 @@ fn a_row_carries_its_frames_sh_stream_facts() {
         (row.sh_stream_build_ns, row.sh_stream_busy_ns),
         (1_400_000, 1_800_000)
     );
+    assert_eq!(
+        row.sh_stream_batch_bytes,
+        2 << 20,
+        "landed batches' whole bytes"
+    );
     assert!(row.sh_batch_out);
     assert_eq!(row.sh_stream_staging_created, 1);
 
@@ -217,6 +223,7 @@ fn a_row_carries_its_frames_sh_stream_facts() {
         ("sh_slices_landed", 10),
         ("sh_stream_batches", 4),
         ("sh_stream_build_ns", 1_400_000),
+        ("sh_stream_batch_bytes", 2 << 20),
         ("sh_stream_busy_ns", 1_800_000),
         ("sh_stream_staging_created", 1),
         ("sh_carried_clusters", 3),

@@ -7,10 +7,9 @@ use super::*;
 use crate::streaming::drain_budget::DrainRank;
 
 /// How many drains a cluster may wait on the stream before the wait is
-/// reported: `lightmap-pool`'s hold ceiling, held to the worst-frame
+/// reported: the lightmap pool's hold ceiling, held to the worst-frame
 /// ceiling's standard. A wait past it is logged and stops for the owner;
-/// nothing cuts it short. Provisional (`streaming-frame-bounds--sh-pool`
-/// Task 7).
+/// nothing cuts it short. Provisional, the owner's.
 pub(crate) const SH_WAIT_CEILING_DRAINS: u64 = 24;
 
 /// How many drains a mandatory cluster may wait on the stream before the
@@ -19,18 +18,17 @@ pub(crate) const SH_WAIT_CEILING_DRAINS: u64 = 24;
 /// wait passes this count, until no mandatory wait does. Two drains: a
 /// cluster that places within its first two drains at base never raises the
 /// budget, and one that will not reaches the cap three drains later, well
-/// inside the wait ceiling. Task 8a's Mac replay at six drains spent a
+/// inside the wait ceiling. At six drains, a Mac camera-route replay spent a
 /// quarter of the ceiling at base before the first step. The count is the
 /// whole stream wait, so a cluster that waited long as optional raises the
-/// budget the drain it turns mandatory. Provisional
-/// (`streaming-frame-bounds--sh-pool` Task 8a, AC 67): the 1660's replay may
-/// move it.
+/// budget the drain it turns mandatory. Provisional: a GTX 1660 Super replay
+/// may move it.
 pub(crate) const SH_WAIT_BUDGET_TRIGGER_DRAINS: u64 = 2;
 
 impl ShResidencyController {
     /// The priority a ready cluster is offered at: a growth's waiter, charged
     /// after its swap, goes ahead of every other SH item of its class, at
-    /// that class's rank across resources (P52).
+    /// that class's rank across resources.
     pub(super) fn offer_priority(state: &ClusterState) -> u32 {
         if state.growth_charged {
             u32::MAX
@@ -39,38 +37,50 @@ impl ShResidencyController {
         }
     }
 
-    /// A swap's waiters leave the wait to be charged, from the next drain
-    /// until each is placed (P52). One the swap's outcome returned in no list
-    /// left the ready set, or the targets: it is charged nothing (P75).
+    /// A swap's waiters leave the wait, from the next drain until each is
+    /// placed. One still a mandatory target is charged, ahead of its class;
+    /// one demoted meanwhile is offered and charged as ordinary work. One the
+    /// swap's outcome returned in no list left the ready set, or the targets:
+    /// it is charged nothing.
     pub(super) fn apply_growth_waiters(&mut self, waiters: &[u32]) {
         for &cluster_id in waiters {
             if !self.ready.contains_key(&cluster_id) {
                 continue;
             }
+            let mandatory = self.is_mandatory_target(cluster_id);
             let state = &mut self.states[cluster_id as usize];
             state.waiting = state.placing;
             state.waiting_mandatory = false;
-            state.growth_charged = !state.placing;
+            state.growth_charged = mandatory && !state.placing;
         }
     }
 
-    /// While the renderer holds its pool for a sizing, every ready cluster
-    /// is held out of the hand-off, in the wait's bucket; after it, none is.
-    pub(super) fn mark_sizing_held(&mut self) {
-        let held = self.renderer_sizing;
+    /// After an outcome: while the renderer holds its pool for a sizing,
+    /// every ready cluster is held out of the hand-off; while a replacement
+    /// clear is out, every ready cluster waits, riding each hand-off
+    /// uncharged. Either way it counts in the wait's bucket.
+    pub(super) fn mark_held(&mut self) {
+        let (sizing, clearing) = (self.renderer_sizing, self.renderer_clearing);
         for &cluster_id in self.ready.keys() {
-            self.states[cluster_id as usize].sizing_held = held;
+            let state = &mut self.states[cluster_id as usize];
+            state.sizing_held = sizing;
+            if clearing && !state.waiting {
+                state.waiting = true;
+                state.waiting_mandatory = state.class.is_some_and(TargetClass::is_mandatory);
+            }
         }
     }
 
     /// The renderer's waiting clusters return to the ready set, keeping
     /// their permit and ready charge, flagged to wait: offered to no
     /// admission, they ride each hand-off until placed, dropped or refused.
-    /// `open_placement` names the one whose placement is open.
+    /// `open_placement` names the one whose placement is open; `blocked`
+    /// those the drain never tried.
     pub(super) fn apply_waiting(
         &mut self,
         waiting: Vec<PreparedShCluster>,
         open_placement: Option<u32>,
+        blocked: &[u32],
     ) {
         for prepared in waiting {
             let cluster_id = prepared.chunk.cluster_id;
@@ -91,9 +101,9 @@ impl ShResidencyController {
             let state = &mut self.states[cluster_id as usize];
             state.waiting = true;
             state.waiting_mandatory = mandatory;
-            // Returned unplaced: a growth's charged waiter leaves the
-            // charged set (P65, P76).
-            state.growth_charged = false;
+            // A growth's charged waiter leaves the charged set once its own
+            // try fails to place it; one the drain never tried keeps it.
+            state.growth_charged &= blocked.contains(&cluster_id);
             state.placing = open_placement == Some(cluster_id);
             state.cap_held = false;
             self.set_state(cluster_id, ClusterResidencyState::Ready);
@@ -102,23 +112,29 @@ impl ShResidencyController {
 
     /// Clusters whose eviction a limit stopped part-way: Sampleable no more,
     /// and no longer anyone's departure or victim. A capacity victim yields
-    /// now, its room already going to the install that asked for it.
+    /// now, its room already going to the install that asked for it; a
+    /// departure stays carried until a drain confirms it.
     pub(super) fn apply_evicting(&mut self, evicting: &[u32]) {
         for &cluster_id in evicting {
-            if !self.states[cluster_id as usize].evicting && self.requested_victim(cluster_id) {
-                self.yield_capacity_victim(cluster_id);
+            if !self.states[cluster_id as usize].evicting {
+                if self.requested_victim(cluster_id) {
+                    self.yield_capacity_victim(cluster_id);
+                }
+                let departure = self.requested_departure(cluster_id);
+                self.part_evicted.insert(cluster_id, departure);
             }
             self.set_evicting(cluster_id, true);
         }
     }
 
-    /// Before a drain: a mandatory waiter that is mandatory no more leaves
-    /// the wait, to be offered and charged as optional work; except the one
-    /// whose placement is open past its room, which keeps riding uncharged,
-    /// charged once already, so its records are not undone and taken again
-    /// (the renderer names no open placement that still holds mandatory
-    /// room: that one's room returns to the pool). Walks the ready set,
-    /// which the stream permits bound.
+    /// Before a drain: a mandatory waiter, or a growth's charged waiter,
+    /// that is mandatory no more leaves the wait and the charge, to be
+    /// offered and charged as optional work; except the one whose placement
+    /// is open past its room, which keeps riding uncharged, charged once
+    /// already, so its records are not undone and taken again (the renderer
+    /// names no open placement that still holds mandatory room: that one's
+    /// room returns to the pool). Walks the ready set, which the stream
+    /// permits bound.
     pub(super) fn release_demoted_waiters(&mut self) {
         let demoted: Vec<u32> = self
             .ready
@@ -126,8 +142,7 @@ impl ShResidencyController {
             .copied()
             .filter(|&cluster_id| {
                 let state = &self.states[cluster_id as usize];
-                state.waiting
-                    && state.waiting_mandatory
+                ((state.waiting && state.waiting_mandatory) || state.growth_charged)
                     && !state.class.is_some_and(TargetClass::is_mandatory)
             })
             .collect();
@@ -135,6 +150,7 @@ impl ShResidencyController {
             let state = &mut self.states[cluster_id as usize];
             state.waiting = state.placing;
             state.waiting_mandatory = false;
+            state.growth_charged = false;
         }
     }
 

@@ -170,19 +170,51 @@ impl MoverChannelResources {
         }
     }
 
-    /// The cluster's writes were sent: a whole table's cells never rewrite.
-    pub(in crate::render) fn commit_cluster(&mut self, writes: &ClusterChannelWrites) {
+    /// The cluster's placement completed: a whole table's cells it writes
+    /// are marked written, so no later cluster writes them again. Returns
+    /// the plans it marked, which [`Self::hand_back_cells`] takes back if
+    /// the install is dropped before its writes land.
+    pub(in crate::render) fn commit_cluster(
+        &mut self,
+        writes: &ClusterChannelWrites,
+    ) -> Vec<usize> {
         let Some(streamed) = self.streamed.as_mut() else {
-            return;
+            return Vec::new();
         };
         let Some(written) = streamed.direct_written.as_mut() else {
-            return;
+            return Vec::new();
         };
+        let mut marked = Vec::new();
         for write in writes.writes.iter().filter(|write| !write.pooled) {
-            written[write.plan] = true;
+            if !std::mem::replace(&mut written[write.plan], true) {
+                marked.push(write.plan);
+            }
         }
         if written.iter().all(|written| *written) {
             streamed.direct_written = None;
+        }
+        marked
+    }
+
+    /// Whole direct cells a dropped install had marked written (a reset
+    /// before its writes landed): each waits again for the next cluster
+    /// carrying its terms. The whole table outlives the session, so a cell
+    /// whose writes landed stays written.
+    pub(in crate::render) fn hand_back_cells(&mut self, plans: &[usize]) {
+        if plans.is_empty() {
+            return;
+        }
+        let cells = self.layout.cell_count();
+        let Some(streamed) = self.streamed.as_mut() else {
+            return;
+        };
+        let written = streamed
+            .direct_written
+            .get_or_insert_with(|| vec![true; cells]);
+        for &plan in plans {
+            if let Some(written) = written.get_mut(plan) {
+                *written = false;
+            }
         }
     }
 

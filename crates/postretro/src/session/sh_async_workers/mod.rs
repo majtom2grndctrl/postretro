@@ -51,8 +51,7 @@ pub(in crate::session) trait ShWorkerSource: Send + Sync {
     ) -> Result<DecodedClusterShPayload, PrlLoadError>;
     /// The renderer's content checks of a decoded chunk, on the decode
     /// worker: none when the level's renderer names no checker.
-    fn check(&self, chunk: &DecodedClusterShPayload) -> ShChunkVerdict {
-        let _ = chunk;
+    fn check(&self, _chunk: &DecodedClusterShPayload) -> ShChunkVerdict {
         ShChunkVerdict::Unchecked
     }
 }

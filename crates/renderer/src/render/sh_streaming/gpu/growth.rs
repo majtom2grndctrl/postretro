@@ -15,12 +15,14 @@ mod swap;
 mod whole;
 
 pub(in crate::render::sh_streaming) use slice_job::{
-    GrowthSliceRequest, GrowthSliceTargets, SliceRow, write_growth_slice,
+    GrowthSliceRequest, GrowthSliceTargets, SliceRow, row_copies, slot_region_count,
+    write_growth_slice,
 };
 
 pub(in crate::render::sh_streaming) use generation::{
     DenseGeneration, GenerationSpec, GrowthPlan, ShGeneration, ZeroItem,
 };
+pub(in crate::render::sh_streaming) use swap::arm_retirement;
 
 use crate::render::GpuBuffer;
 

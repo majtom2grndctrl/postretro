@@ -9,14 +9,33 @@ use std::time::{Duration, Instant};
 /// share, out of SH's 1 ms CPU share; targets, send, landing and release
 /// take the rest. The base: while a mandatory cluster waits, the waiting
 /// budget raises it, and scales [`DrainCeilings`] with it
-/// (`waiting_budget.rs`). Provisional (`streaming-frame-bounds--sh-pool`
-/// Task 7), the owner's to change.
+/// (`waiting_budget.rs`). Provisional, the owner's to change.
 pub(super) const SH_DRAIN_TIME_BUDGET: Duration = Duration::from_micros(600);
 
 /// How often a step that works in cheap records (probe patches, promoted
 /// probes) reads the clock: it stops at most this many records past the
 /// budget, a few microseconds.
 pub(super) const CHEAP_RECORDS_PER_CLOCK_READ: u64 = 16;
+
+/// The most probe words one record of a run takes: an eviction's run piece,
+/// a placement's write piece and so the undo record that piece leaves. The
+/// clock is read only between records, and a cluster's probes can be one
+/// run of consecutive words, so without a cap one record could take a whole
+/// ceiling: 18,432 words, about 1.2 ms of eviction on the GTX 1660 Super,
+/// twice the budget. Eviction released about 66 ns a word there (543,059
+/// words in about 36 ms), so 1,024 words is about 0.07 ms, a ninth of the
+/// base budget: the most one record carries a drain past its budget. A
+/// replacement clear's record is the same 1,024 probes (`CLEAR_RECORD`).
+/// Provisional, the owner's to change.
+///
+/// [`CLEAR_RECORD`]: super::session_clear::CLEAR_RECORD
+pub(super) const RUN_PIECE_WORDS: u32 = 1_024;
+
+/// A cheap step's run piece longer than this reads the clock at the next
+/// record boundary ([`DrainBudget::may_continue_run`]): between two reads go
+/// at most fifteen pieces this long and one capped piece, about 2,000
+/// words, rather than sixteen capped pieces.
+const RUN_WORDS_PER_CLOCK_READ: u32 = RUN_PIECE_WORDS / CHEAP_RECORDS_PER_CLOCK_READ as u32;
 
 /// One step of a drain that the limits bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +52,7 @@ pub(super) enum LimitedStep {
 /// Provisional, the owner's to change. Each is about twice what the GTX 1660
 /// Super does in [`SH_DRAIN_TIME_BUDGET`], so on a fast machine the clock
 /// stops a drain first and the ceiling bounds what one drain hands the
-/// stream. From `streaming-frame-bounds--sh-pool` Tasks 7 and 7a:
+/// stream. From measured replays on the 1660 and a Mac:
 ///
 /// - Eviction. The burst route's 146-cluster cohort released 543,059 probe
 ///   words and cleared 10,376 sparse rows in about 36 ms of eviction on the
@@ -48,13 +67,13 @@ pub(super) enum LimitedStep {
 ///   budget buys in that kind, never from a MiB's average mix: a cluster
 ///   richer than average in rows or nodes would otherwise stop at a ceiling
 ///   with most of the budget unspent, so a large cluster places over more
-///   drains than its time needs. (Task 8's first counts, 128 row and 128 node
-///   records, did just that: on the Mac's burst route about 30% of placement
+///   drains than its time needs. (Earlier counts of 128 row and 128 node
+///   records did just that: on the Mac's burst route about 30% of placement
 ///   drains stopped under 0.2 ms with no other step using the budget, 36–43
 ///   µs on the drain after each placement, so placement averaged 0.31–0.41
-///   ms a drain.) The cheapest record of each kind on the
-///   Mac's showcase burst replay at Task 8, with the 1660 taken at twice the
-///   Mac's per-record speed (Task 7 placed a MiB 1.7–4× faster there):
+///   ms a drain.) The cheapest record of each kind on the Mac's showcase
+///   burst replay, with the 1660 taken at twice the Mac's per-record speed
+///   (it placed a MiB 1.7–4× faster than the Mac):
 ///   - row records: a row header about 0.24 µs (128 in about 30 µs past the
 ///     drain's fixed cost), about 2,500 in the budget; the 1660's 5,000
 ///     twice is 10,000, rounded down to 8,192;
@@ -67,7 +86,7 @@ pub(super) enum LimitedStep {
 ///
 ///   The heavier record of each kind (a row allocated, a node referenced, a
 ///   patch rewritten, 2–3× the cost) meets the clock sooner still. Since
-///   placement works in runs (Task 8a) a patch is two records, its walk and
+///   placement works in runs a patch is two records, its walk and
 ///   its run's write, each cheaper than a closure-walk record was, so a fast
 ///   machine may meet the patch ceiling before the clock: the replay refits
 ///   it.
@@ -320,6 +339,18 @@ impl DrainBudget {
         !self.time_spent()
     }
 
+    /// [`Self::may_continue_cheap`] for a step whose records are run pieces
+    /// of probe words, `last_words` the size of the piece it took last this
+    /// drain: a long piece costs what the records between clock reads do,
+    /// so the clock is read after one ([`RUN_WORDS_PER_CLOCK_READ`]).
+    pub(super) fn may_continue_run(&mut self, step: LimitedStep, last_words: u32) -> bool {
+        if last_words > RUN_WORDS_PER_CLOCK_READ {
+            self.may_continue(step)
+        } else {
+            self.may_continue_cheap(step)
+        }
+    }
+
     /// How many cheap records `step` may take before it must ask again:
     /// what [`Self::may_continue_cheap`] would allow record by record, up to
     /// the next clock read and at most `room` (its ceiling's room, at least
@@ -534,5 +565,29 @@ mod tests {
             records += 1;
         }
         assert_eq!(records, CHEAP_RECORDS_PER_CLOCK_READ);
+    }
+
+    // A step working in run pieces reads the clock every sixteen records
+    // after short pieces, and at the next boundary after a long one.
+    #[test]
+    fn a_long_run_piece_reads_the_clock_at_the_next_boundary() {
+        let (limits, clock) =
+            DrainLimits::on_test_clock(DrainCeilings::UNLIMITED, Duration::from_nanos(50), 0);
+        let mut budget = DrainBudget::play(&limits);
+        clock.set(1_000);
+        assert!(
+            budget.may_continue_run(LimitedStep::Placement, 0),
+            "first record"
+        );
+        budget.record(LimitedStep::Placement);
+        assert!(
+            budget.may_continue_run(LimitedStep::Placement, RUN_WORDS_PER_CLOCK_READ),
+            "a short piece reads no clock"
+        );
+        budget.record(LimitedStep::Placement);
+        assert!(
+            !budget.may_continue_run(LimitedStep::Placement, RUN_PIECE_WORDS),
+            "a long piece reads it"
+        );
     }
 }

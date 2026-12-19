@@ -155,7 +155,7 @@ class SummedZeroingTests(unittest.TestCase):
 
 
 class GrowthFixtureCliTests(unittest.TestCase):
-    """AC 57 and 58: the stage view and its JSON read the growth fields from
+    """The stage view and its JSON read the growth fields from
     a record file."""
 
     def test_text_and_json_from_a_grown_record(self):

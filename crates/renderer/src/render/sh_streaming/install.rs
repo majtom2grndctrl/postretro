@@ -140,6 +140,7 @@ impl ShResidencyState {
                 effects: ComposeEffects::default(),
                 payload_bytes: prepared.chunk.bytes.len() as u64,
                 empty: true,
+                whole_direct: Vec::new(),
             },
             writes: None,
         })
@@ -202,10 +203,13 @@ impl ShResidencyState {
         };
         let local_slots = std::mem::take(&mut staged.local_slots);
         let sparse = std::mem::take(&mut staged.sparse_plan);
-        let landing = self.place_install(cluster_id, staged, &mut journal, prepared);
+        let mut landing = self.place_install(cluster_id, staged, &mut journal, prepared);
         #[cfg(test)]
         self.log_landing(&landing);
-        gpu.sh.mover_channel.commit_cluster(&channel_writes);
+        // Whole direct cells it completes are marked now, so no later
+        // placement writes them again; a reset before its landing hands them
+        // back (`reset_stream`).
+        landing.whole_direct = gpu.sh.mover_channel.commit_cluster(&channel_writes);
         self.observe_mover_pool(&gpu.sh.mover_channel);
         Ok(Placement {
             landing,
@@ -269,10 +273,10 @@ impl ShResidencyState {
         self.send_install(gpu, placement, prepared.chunk.clone())
     }
 
-    /// The compose words an install first writes, bridged as a frame-packed
-    /// install bridged them, with their values from the mirror: what its
-    /// request publishes once its tiles and rows have landed. Its words come
-    /// as runs, so bridging them is a pass over runs.
+    /// The compose words an install first writes, runs closer than
+    /// [`WORD_SPAN_MAX_GAP`] bridged into one span, with their values from
+    /// the mirror: what its request publishes once its tiles and rows have
+    /// landed. Its words come as runs, so bridging them is a pass over runs.
     fn capture_install_compose(
         &self,
         staged: &StagedInstall,
@@ -342,6 +346,7 @@ impl ShResidencyState {
             effects: journal.take_compose_effects(),
             payload_bytes: prepared.chunk.bytes.len() as u64,
             empty: false,
+            whole_direct: Vec::new(),
         };
         self.installed.insert(
             cluster_id,
@@ -533,8 +538,8 @@ impl ShResidencyState {
         Ok(true)
     }
 
-    /// Start a batch the frame thread packs, with room for about `reserve`
-    /// bytes, its records cut at the landing bound (tests that stage by hand).
+    /// Test-only: start a batch packed by hand, with room for about
+    /// `reserve` bytes, its records cut at the landing bound.
     #[cfg(test)]
     pub(super) fn begin_uploads(&mut self, reserve: usize) -> StagedUploads {
         let bound = self.landing_bound();

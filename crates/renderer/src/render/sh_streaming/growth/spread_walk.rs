@@ -1,6 +1,9 @@
-//! A spread's slices: each drain, the frame thread walks the live records
-//! from its cursor, a bounded count of node ordinals and rows, and names the
-//! live ones in one request the stream thread records as GPU copies.
+//! A spread's slices: in each drain with no slice out, the frame thread
+//! walks the live records from its cursor, a bounded count of node ordinals
+//! and rows, and names the live ones in one request the stream thread
+//! records as GPU copies. The next slice waits for the last one's landing:
+//! a slice can take more than one drain's landing bound, and slices sent
+//! faster than they land would queue every later request behind them.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use std::sync::Arc;
@@ -38,17 +41,22 @@ impl SpreadCursor {
     }
 }
 
-/// One drain's walk: the records it names and what it walked.
+/// One drain's walk: the records it names, what it walked, and the copy
+/// commands its records make.
 #[derive(Debug, Default)]
 struct Walked {
     request: GrowthSliceRequest,
     walked: u32,
+    copies: u32,
     done: bool,
 }
 
 impl ShResidencyState {
     /// Walk the cursor under the slice bound: whole records only, the first
-    /// taken whatever its size. Returns the slice and whether it is the last.
+    /// taken whatever its size. Slots, row bytes and the walk are bounded,
+    /// and so are copy commands, at the base landing bound's, so one slice
+    /// lands in about one drain. Returns the slice and whether it is the
+    /// last.
     fn walk_spread(&self, cursor: &mut SpreadCursor) -> Walked {
         #[cfg(test)]
         let (slot_bound, row_bound, walk_bound) = self.growth.slice_bound;
@@ -58,10 +66,25 @@ impl ShResidencyState {
             super::GROWTH_SLICE_ROW_BYTES,
             super::GROWTH_SLICE_WALK,
         );
+        #[cfg(test)]
+        let copy_bound = self
+            .growth
+            .slice_copies
+            .unwrap_or(self.landing_bound().copies);
+        #[cfg(not(test))]
+        let copy_bound = self.landing_bound().copies;
+        // Each node copies its regions once per dense atlas pair; no pools,
+        // no copies (model tests).
+        let (shape, pairs) = self.gpu.as_ref().map_or((None, 0), |pools| {
+            (Some(pools.shape), pools.spread_dense_pair_count())
+        });
         let mut out = Walked::default();
         let (mut slots, mut bytes) = (0u32, 0u64);
         let room = |slots: u32, bytes: u64, out: &Walked| {
-            out.walked < walk_bound && slots < slot_bound && bytes < row_bound
+            out.walked < walk_bound
+                && slots < slot_bound
+                && bytes < row_bound
+                && out.copies < copy_bound
         };
         if cursor.dense {
             let nodes = self.node_slots.ordinals();
@@ -72,11 +95,17 @@ impl ShResidencyState {
                 let ordinal = cursor.next_node;
                 out.walked += 1;
                 if let Some(range) = self.node_slots.get(ordinal) {
+                    let copies = shape.map_or(0, |shape| {
+                        super::super::gpu::slot_region_count(shape, range.start, range.len) * pairs
+                    });
                     let empty = out.request.dense.is_empty() && out.request.rows.is_empty();
-                    if !empty && slots + range.len > slot_bound {
+                    if !empty
+                        && (slots + range.len > slot_bound || out.copies + copies > copy_bound)
+                    {
                         return out;
                     }
                     slots += range.len;
+                    out.copies += copies;
                     out.request.dense.push(range);
                 }
                 cursor.next_node += 1;
@@ -92,12 +121,19 @@ impl ShResidencyState {
                     }
                     out.walked += 1;
                     let row_bytes = u64::from(entries.len) * 8 + u64::from(tiles.len) * 2 + 8;
+                    let copies = if self.gpu.is_some() {
+                        super::super::gpu::row_copies(entries.len, tiles.len)
+                    } else {
+                        0
+                    };
                     let empty = out.request.dense.is_empty() && out.request.rows.is_empty();
-                    if !empty && bytes + row_bytes > row_bound {
+                    if !empty && (bytes + row_bytes > row_bound || out.copies + copies > copy_bound)
+                    {
                         cursor.next_row = row;
                         return out;
                     }
                     bytes += row_bytes;
+                    out.copies += copies;
                     out.request.rows.push(SliceRow {
                         section_id,
                         row,
@@ -113,14 +149,17 @@ impl ShResidencyState {
         out
     }
 
-    /// The drain's slice: walk on from the cursor and send what it names as
-    /// one request, in order with every other. The last one makes the swap
-    /// due in the drain it lands.
+    /// The drain's slice, unless the last one is still out: walk on from the
+    /// cursor and send what it names as one request, in order with every
+    /// other. The last one makes the swap due in the drain it lands.
     pub(super) fn send_growth_slice(
         &mut self,
         device: &GpuDevice,
         queue: &crate::render::uploads::UploadQueue,
     ) -> Result<(), ShResidencyDrainError> {
+        if self.growth.slices_out > 0 {
+            return Ok(());
+        }
         let Some(open) = self.growth.open.as_mut() else {
             return Ok(());
         };
@@ -153,6 +192,7 @@ impl ShResidencyState {
                 .iter()
                 .map(|row| u64::from(row.entries.len) * 8 + u64::from(row.tiles.len) * 2 + 8)
                 .sum(),
+            copies: walked.copies,
             last: walked.done,
         });
         let open = self.growth.open.as_mut().expect("checked open");
@@ -171,6 +211,12 @@ impl ShResidencyState {
                 .sum(),
             rows: walked.request.rows.len() as u64,
         };
+        // Out from here: a note-only slice may land before the send returns.
+        self.growth.slices_out += 1;
+        #[cfg(test)]
+        {
+            self.growth.most_slices_out = self.growth.most_slices_out.max(self.growth.slices_out);
+        }
         let empty = walked.request.dense.is_empty() && walked.request.rows.is_empty();
         let Some(pools) = self.gpu.as_ref().filter(|_| !empty) else {
             return self.send_note(Some(queue), note);

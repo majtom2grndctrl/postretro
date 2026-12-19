@@ -105,6 +105,23 @@ impl StreamingGpuPools {
         pairs
     }
 
+    /// How many dense atlas pairs a slice copies each node's slots between:
+    /// [`Self::spread_dense_pairs`]' count, taken without its handles.
+    pub(in crate::render::sh_streaming) fn spread_dense_pair_count(&self) -> u32 {
+        let Some(dense) = self
+            .spread
+            .as_ref()
+            .and_then(|generation| generation.dense.as_ref())
+        else {
+            return 0;
+        };
+        let next = &dense.textures;
+        2 + u32::from(self.direct_base.is_some() && next.direct_base.is_some())
+            + u32::from(self.direct_atlas.is_some() && next.direct_atlas.is_some())
+            + u32::from(self.direct_handoff.is_some() && next.direct_handoff.is_some())
+            + u32::from(self.direct_intermediate.is_some() && next.direct_intermediate.is_some())
+    }
+
     /// The live and arrived backings of each sparse family the growth
     /// grows, for its slices.
     pub(in crate::render::sh_streaming) fn spread_sparse_pairs(

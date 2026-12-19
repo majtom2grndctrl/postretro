@@ -76,7 +76,8 @@ pub(in crate::render::sh_streaming) use capacity::{
 };
 pub(in crate::render::sh_streaming) use growth::{
     DenseGeneration, GenerationSpec, GrowthPlan, GrowthSliceRequest, GrowthSliceTargets,
-    ShGeneration, SliceRow, SparseFamilyBuffers, ZeroItem,
+    ShGeneration, SliceRow, SparseFamilyBuffers, ZeroItem, arm_retirement, row_copies,
+    slot_region_count,
 };
 
 pub(crate) use crate::render::uploads::StagedUploads;
@@ -196,7 +197,8 @@ pub(super) struct StreamingGpuPools {
     /// under the level's claim; it moves to the stream thread when the
     /// level's lane opens.
     staging: Option<StagingPool>,
-    /// Reused CPU vector a batch the frame thread packs writes into.
+    /// Reused CPU vector a batch packed by hand writes into: tests only, as
+    /// every production batch is built on the stream thread.
     upload_scratch: Vec<u8>,
     /// The retained upload scratch's reservation, as the device ledger's
     /// host row.

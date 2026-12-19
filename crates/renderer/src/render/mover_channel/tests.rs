@@ -1111,6 +1111,53 @@ mod arrival {
         assert!(!channel.wants_terms(&[]), "the cell is written");
     }
 
+    /// A whole direct cell marked written when its install was placed, then
+    /// dropped by a generation reset before its writes landed, is handed
+    /// back: the next session's cluster carrying its term writes it.
+    #[test]
+    fn a_whole_direct_cell_a_reset_dropped_is_written_by_the_next_carrier() {
+        let Some(ctx) =
+            gpu_or_skip("a_whole_direct_cell_a_reset_dropped_is_written_by_the_next_carrier")
+        else {
+            return;
+        };
+        let section = streamed_bounce(true);
+        let family = StaticFamily::new(1, F16_QUARTER);
+        let whole = WholeTermRows::new(family.family(), &family.tiles);
+        let term = whole.row(0).expect("id 41 holds cell 0");
+        let mut channel = streamed_channel(&ctx, &section, Some(family.family()));
+        let rows = ClusterTermRows {
+            static_rows: vec![super::super::ClusterSparseRow {
+                cell: 0,
+                entry_offsets: term.entry_offsets,
+                tiles: term.tiles,
+            }],
+            ..ClusterTermRows::default()
+        };
+        // The first carrier is placed: the cell is marked, so no carrier
+        // placed behind it writes it again.
+        let first = channel.stage_checked(&rows, &[]).expect("the cell places");
+        let marked = channel.commit_cluster(&first);
+        assert_eq!(marked.len(), 1, "the placement marked the cell");
+        assert!(!channel.wants_terms(&[]), "marked at placement");
+        // A reset drops the first install before it lands: the cell goes
+        // back, and the next session's carrier writes it.
+        channel.hand_back_cells(&marked);
+        assert!(channel.wants_terms(&[]), "the cell waits again");
+        let next = channel.stage_checked(&rows, &[]).expect("the cell places");
+        assert_eq!(
+            channel.commit_cluster(&next),
+            marked,
+            "the next carrier writes the handed-back cell"
+        );
+        assert!(!channel.wants_terms(&[]), "written once more");
+        channel.hand_back_cells(&[]);
+        assert!(
+            !channel.wants_terms(&[]),
+            "nothing handed back stays written"
+        );
+    }
+
     /// A streamed load whose id-40 selection the loader cleared still lists
     /// id 41's metadata, but the table reads no id-41 term: its ledger row
     /// names no id-41 source. With the selection, it does.

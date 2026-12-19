@@ -323,10 +323,7 @@ impl ShResidencyController {
                 .expect("id came from ready map");
             self.release_ready_charge(ready.byte_charge)?;
             self.release_permit()?;
-            let state = &mut self.states[cluster_id as usize];
-            state.waiting = false;
-            state.waiting_mandatory = false;
-            state.placing = false;
+            self.states[cluster_id as usize].clear_ready_flags();
             self.set_state(cluster_id, ClusterResidencyState::Absent);
         }
         Ok(())

@@ -388,14 +388,34 @@ impl ShResidencyState {
         let mut orphans = Orphans::default();
         let mut released = Vec::new();
         let mut records = 0u64;
+        // The run of probe words undone last this call: a long one reads the
+        // clock next.
+        let mut last_words = 0;
         let done = loop {
-            if journal.undo.is_empty() {
+            let Some(&head) = journal.undo.last() else {
                 break true;
-            }
-            if !self.budget.may_continue_cheap(LimitedStep::Placement) {
+            };
+            // A run of probe words is a cheap record, its length capped at
+            // its write piece's (`RUN_PIECE_WORDS`); a node or a sparse row,
+            // with its slot or allocation, reads the clock each record.
+            let may = match head {
+                Undo::WordRun { .. } => self
+                    .budget
+                    .may_continue_run(LimitedStep::Placement, last_words),
+                #[cfg(test)]
+                Undo::WordRef { .. } | Undo::ComposeWord { .. } => {
+                    self.budget.may_continue_cheap(LimitedStep::Placement)
+                }
+                _ => self.budget.may_continue(LimitedStep::Placement),
+            };
+            if !may {
                 break false;
             }
-            let head = journal.undo.pop().expect("checked non-empty");
+            journal.undo.pop();
+            last_words = match head {
+                Undo::WordRun { len, .. } => len,
+                _ => 0,
+            };
             self.undo_entry(head, journal, &mut orphans, &mut released);
             match head {
                 // A first writer's node: its slot, then its range, undo with

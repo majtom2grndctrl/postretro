@@ -324,3 +324,53 @@ fn a_part_evicted_cluster_finishes_leaving_before_it_is_read_again() {
         .collect();
     assert_eq!(reads, [0], "read again once it has left");
 }
+
+// A waiter the renderer drops or refuses leaves the wait with its payload.
+// Read again, it is fresh work: offered and charged, never carried
+// uncharged as a waiter.
+#[test]
+fn a_refused_or_dropped_waiter_read_again_is_offered_and_charged() {
+    let mut c = independent(2);
+    view(&mut c, &[0, 1], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[0, 1]);
+    for id in [0, 1] {
+        let state = &c.states[id as usize];
+        assert!(state.waiting && state.waiting_mandatory, "cluster {id}");
+    }
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![0, 1], 0), "both ride");
+    c.apply_drain_outcome(ShDrainOutcome {
+        whole_map_refused: vec![0],
+        dropped: vec![1],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    assert_eq!(c.state(0), Some(ClusterResidencyState::Failed));
+    assert_eq!(c.state(1), Some(ClusterResidencyState::Absent));
+    for id in [0, 1] {
+        let state = &c.states[id as usize];
+        assert!(
+            !state.waiting && !state.waiting_mandatory,
+            "cluster {id} left the wait"
+        );
+    }
+
+    // The dropped one is read again at once.
+    ready_all(&mut c);
+    assert_eq!(c.state(1), Some(ClusterResidencyState::Ready));
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![1], 4), "offered and charged");
+    reply(&mut c, batch, &[]);
+
+    // The refused one is read again once its retry is due.
+    view(&mut c, &[0, 1], HYSTERESIS_SECONDS);
+    assert_eq!(c.state(0), Some(ClusterResidencyState::Absent));
+    ready_all(&mut c);
+    assert!(!c.states[0].waiting);
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![0], 4), "offered and charged");
+    reply(&mut c, batch, &[]);
+    assert_eq!(c.state(0), Some(ClusterResidencyState::InstalledUncomposed));
+}

@@ -1,25 +1,26 @@
 //! A growth's swap: the drain that lands its last slice moves the arrived
 //! generation in, family by family, and retires the displaced one until the
-//! submissions that read it complete. Moves and rebinds only.
+//! submissions that write or read it complete. Moves and rebinds only.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use super::super::*;
 use crate::render::GpuDevice;
 
 impl StreamingGpuPools {
-    /// Swap the spread's generation in. Every slice and every request that
-    /// writes the displaced generation has been submitted, so it retires
-    /// behind a fence registered here; its drop goes off the frame thread
-    /// once that completes. Returns the families swapped.
+    /// Swap the spread's generation in. Every slice has been submitted, but
+    /// requests sent before the swap named the displaced generation as
+    /// their target, and some may still be out: the caller arms the
+    /// returned completion flag ([`arm_retirement`]) once the last of them
+    /// lands, and the displaced generation drops off the frame thread once
+    /// that fence completes. `None` with no generation to swap.
     pub(in crate::render::sh_streaming) fn swap_in_spread(
         &mut self,
         device: &GpuDevice,
-        queue: &crate::render::uploads::UploadQueue,
         sh: &ShVolumeResources,
         selection_weights: &wgpu::Buffer,
-    ) -> Result<usize, ShResidencyDrainError> {
+    ) -> Result<Option<Arc<AtomicBool>>, ShResidencyDrainError> {
         let Some(generation) = self.take_spread() else {
-            return Ok(0);
+            return Ok(None);
         };
         let started = std::time::Instant::now();
         let previous_active_capacity = self.active_capacity_bytes;
@@ -120,17 +121,13 @@ impl StreamingGpuPools {
                 .as_ref()
                 .map_or(0, StreamingDirectCompose::active_capacity_bytes),
         )?;
-        let callback_complete = Arc::clone(&complete);
-        queue.raw().on_submitted_work_done(move || {
-            callback_complete.store(true, Ordering::Release);
-        });
         self.growth.record(
             families,
             previous_active_capacity,
             self.active_capacity_bytes,
             started.elapsed(),
         );
-        Ok(families)
+        Ok(Some(complete))
     }
 
     /// Move the arrived dense generation in, retiring the live one.
@@ -205,4 +202,17 @@ impl StreamingGpuPools {
                 )
             })
     }
+}
+
+/// A swap's retirement fence: `complete` turns true once every submission
+/// made so far completes. Armed only in the drain that lands the last
+/// request sent before the swap, after that drain's submit, so no request
+/// still out can write the retired generation once it drops.
+pub(in crate::render::sh_streaming) fn arm_retirement(
+    queue: &crate::render::uploads::UploadQueue,
+    complete: Arc<AtomicBool>,
+) {
+    queue.raw().on_submitted_work_done(move || {
+        complete.store(true, Ordering::Release);
+    });
 }

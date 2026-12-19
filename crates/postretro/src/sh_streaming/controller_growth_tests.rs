@@ -227,3 +227,145 @@ fn a_charged_waiter_past_the_budget_enters_alone_first() {
     assert_eq!(charged, 2 * BUDGET, "charged whole, past the budget");
     assert!(c.ready.contains_key(&1), "the smaller one waits behind it");
 }
+
+/// A swap's waiter that stopped being mandatory before the swap is not
+/// charged ahead of its class: it is offered and charged as ordinary work.
+#[test]
+fn a_demoted_growth_waiter_is_offered_as_ordinary_work() {
+    let mut c = independent(2);
+    view(&mut c, &[0, 1], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[1], &[], ShDrainOutcome::default());
+    // Out of view before the swap: hysteresis keeps it a target, optional.
+    view(&mut c, &[0], 0.1);
+    let (batch, _) = hand_off(&mut c);
+    assert_eq!(ids(&batch), [1]);
+    let swapped = ShDrainOutcome {
+        growth_waiters: vec![1],
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[1], &[], swapped);
+    let state = &c.states[1];
+    assert!(!state.growth_charged && !state.waiting, "ordinary work");
+    assert_eq!(
+        ShResidencyController::offer_priority(state),
+        state.effective_priority
+    );
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![1], 4), "offered and charged");
+
+    // Charged already, a waiter demoted after the swap leaves the charge.
+    let mut c = independent(2);
+    view(&mut c, &[0, 1], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[1], &[], ShDrainOutcome::default());
+    let (batch, _) = hand_off(&mut c);
+    let swapped = ShDrainOutcome {
+        growth_waiters: vec![1],
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[1], &[], swapped);
+    assert!(c.states[1].growth_charged);
+    view(&mut c, &[0], 0.1);
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![1], 4));
+    assert!(!c.states[1].growth_charged, "out of the charged set");
+}
+
+/// A charged waiter the drain never tried, behind another's open
+/// placement, keeps its charge: offered and charged first again next drain,
+/// and counted in the wait's bucket meanwhile. One whose own try left it
+/// unplaced leaves the charged set.
+#[test]
+fn a_charged_waiter_the_drain_never_tried_keeps_its_charge() {
+    let mut c = independent(3);
+    view(&mut c, &[0, 1, 2], 0.0);
+    ready_all(&mut c);
+    let (batch, _) = hand_off(&mut c);
+    reply(&mut c, batch, &[1, 2], &[], ShDrainOutcome::default());
+    let (batch, _) = hand_off(&mut c);
+    let swapped = ShDrainOutcome {
+        growth_waiters: vec![1, 2],
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[1, 2], &[], swapped);
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!((ids(&batch), charged), (vec![1, 2], 8), "both charged");
+    // 1's placement opens and holds the drain; 2 is never tried.
+    let blocked = ShDrainOutcome {
+        open_placement: Some(1),
+        waiting_blocked: vec![2],
+        ..ShDrainOutcome::default()
+    };
+    reply(&mut c, batch, &[1, 2], &[], blocked);
+    let (tried, untried) = (&c.states[1], &c.states[2]);
+    assert!(!tried.growth_charged && tried.placing, "its own try failed");
+    assert!(untried.growth_charged, "never tried: still charged");
+    assert_eq!(ShResidencyController::offer_priority(untried), u32::MAX);
+    assert!(ShResidencyController::waits_on_stream(untried));
+    view(&mut c, &[0, 1, 2], 0.1);
+    assert_eq!(
+        c.latest_update_miss_frames().waiting_on_stream,
+        3,
+        "0 with its writes out, 1 placing, 2 behind it"
+    );
+    let (batch, charged) = hand_off(&mut c);
+    assert_eq!(
+        (ids(&batch), charged),
+        (vec![1, 2], 4),
+        "the open placement rides uncharged; the untried waiter is charged"
+    );
+}
+
+/// A growth's refusals name only ready clusters the drain did not carry,
+/// each once; a blocked id is a waiting cluster other than the open
+/// placement, named once.
+#[test]
+fn growth_refusals_and_blocked_waiters_name_only_what_they_may() {
+    let c = independent(3);
+    let waiting = |ids: &[u32]| -> Vec<PreparedShCluster> {
+        ids.iter()
+            .map(|&id| super::tests::prepared(&c, id))
+            .collect()
+    };
+    let valid = |outcome: ShDrainOutcome| super::outcome::validate_outcome_lists(&outcome).is_ok();
+    assert!(valid(ShDrainOutcome {
+        waiting: waiting(&[0, 1]),
+        open_placement: Some(1),
+        waiting_blocked: vec![0],
+        growth_refused: vec![2],
+        ..ShDrainOutcome::default()
+    }));
+    assert!(!valid(ShDrainOutcome {
+        waiting: waiting(&[0]),
+        growth_refused: vec![0],
+        ..ShDrainOutcome::default()
+    }));
+    assert!(!valid(ShDrainOutcome {
+        placed: vec![0],
+        growth_whole_map_refused: vec![0],
+        ..ShDrainOutcome::default()
+    }));
+    assert!(!valid(ShDrainOutcome {
+        growth_refused: vec![2],
+        growth_whole_map_refused: vec![2],
+        ..ShDrainOutcome::default()
+    }));
+    assert!(!valid(ShDrainOutcome {
+        waiting_blocked: vec![0],
+        ..ShDrainOutcome::default()
+    }));
+    assert!(!valid(ShDrainOutcome {
+        waiting: waiting(&[0]),
+        open_placement: Some(0),
+        waiting_blocked: vec![0],
+        ..ShDrainOutcome::default()
+    }));
+    assert!(!valid(ShDrainOutcome {
+        waiting: waiting(&[0]),
+        waiting_blocked: vec![0, 0],
+        ..ShDrainOutcome::default()
+    }));
+}

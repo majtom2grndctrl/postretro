@@ -59,8 +59,7 @@ pub(super) struct OpenPlacement {
     pub(super) has_dense_payload: bool,
     pub(super) phase: PlacePhase,
     pub(super) journal: InstallJournal,
-    /// Room was short and the walk for it has begun: a retirement check is
-    /// behind it.
+    /// Room was short and the walk for it has begun.
     pub(super) walking: bool,
     /// It walked as mandatory work: the room it made is held for it until it
     /// is placed, leaves the hand-off, or stops being mandatory.
@@ -105,18 +104,22 @@ pub(super) struct OpenPlacement {
     pub(super) reference: Option<Box<super::placement_reference::ReferencePlacement>>,
 }
 
-/// How a block's rows are checked for repeats: a canonical block lists its
-/// rows ascending, so a repeat is a row not above the last one; a block out
-/// of that order is checked against every row it named.
+/// How each family's rows are checked for repeats, across every block of
+/// the family: a canonical chunk lists a family's rows ascending, so a
+/// repeat is a row not above the last one; once a family's rows stop
+/// ascending, it is checked against every row it named.
 #[derive(Debug, Default)]
 pub(super) struct RowsSeen {
-    /// The current block's highest row while its rows ascend.
-    last: Option<u32>,
-    /// The current block's rows once they stopped ascending, or since a
-    /// block of the same family came before it.
-    named: Option<BTreeSet<u32>>,
-    /// Where the current block's rows begin in `rows`.
-    block_start: usize,
+    /// `(family, rows)`: the few families a chunk names.
+    families: Vec<(u32, FamilyRows)>,
+}
+
+#[derive(Debug)]
+enum FamilyRows {
+    /// The family's highest row while its rows ascend.
+    Ascending(u32),
+    /// Every row the family named, once they stopped ascending.
+    Named(BTreeSet<u32>),
 }
 
 /// How often placements threw work away (tests).
@@ -333,7 +336,6 @@ impl ShResidencyState {
                     self.check_sparse_source(cluster_id, block.section_id)?;
                     let reader = SparseHeaderReader::new(cluster_id, bytes)?;
                     open.rows.reserve(reader.row_count() as usize);
-                    open.rows_seen.begin_block(&open.rows, block.section_id);
                     open.reader.insert(reader)
                 }
             };
@@ -348,7 +350,14 @@ impl ShResidencyState {
                 };
                 self.budget.work.place_rows += 1;
                 self.budget.record(LimitedStep::Placement);
-                if !open.rows_seen.admit(&open.rows, row.row) {
+                let (new, gathered) = open.rows_seen.admit(&open.rows, block.section_id, row.row);
+                if gathered > 0 {
+                    // The rows read so far, passed over once when a family
+                    // stopped ascending: counted as row records.
+                    self.budget.work.place_rows += gathered;
+                    self.budget.record_many(LimitedStep::Placement, gathered);
+                }
+                if !new {
                     return Err(malformed(cluster_id, "chunk repeats a sparse row"));
                 }
                 open.rows.push((block.section_id, row));
@@ -588,39 +597,38 @@ impl ShResidencyState {
 }
 
 impl RowsSeen {
-    /// A block of `section_id` begins at the end of `rows`. If an earlier
-    /// block named the same family, its rows count as named already.
-    fn begin_block(&mut self, rows: &[(u32, SparseRowHeader)], section_id: u32) {
-        self.last = None;
-        self.block_start = rows.len();
-        let earlier: BTreeSet<u32> = rows
+    /// Whether `row` is new to `section_id`'s family, `rows` holding every
+    /// row read so far, and how many of those rows it passed over. A family
+    /// gathers its rows once, the first time they stop ascending, so a
+    /// chunk's gathering is at most one pass over the rows read so far per
+    /// family (three), which the caller counts as row records; every other
+    /// row costs one comparison or one set insert.
+    fn admit(&mut self, rows: &[(u32, SparseRowHeader)], section_id: u32, row: u32) -> (bool, u64) {
+        let Some(at) = self
+            .families
             .iter()
-            .filter(|(section, _)| *section == section_id)
-            .map(|(_, row)| row.row)
-            .collect();
-        self.named = (!earlier.is_empty()).then_some(earlier);
-    }
-
-    /// Whether `row` is new to the current block's family; `rows` holds
-    /// every row read so far.
-    fn admit(&mut self, rows: &[(u32, SparseRowHeader)], row: u32) -> bool {
-        if let Some(named) = self.named.as_mut() {
-            return named.insert(row);
-        }
-        match self.last {
-            Some(last) if row <= last => {
-                // Out of order: from here the block checks every row.
-                let mut named: BTreeSet<u32> = rows[self.block_start..]
+            .position(|(family, _)| *family == section_id)
+        else {
+            self.families.push((section_id, FamilyRows::Ascending(row)));
+            return (true, 0);
+        };
+        let family = &mut self.families[at].1;
+        match family {
+            FamilyRows::Named(named) => (named.insert(row), 0),
+            FamilyRows::Ascending(last) if row > *last => {
+                *last = row;
+                (true, 0)
+            }
+            FamilyRows::Ascending(_) => {
+                // Out of order: from here the family checks every row.
+                let mut named: BTreeSet<u32> = rows
                     .iter()
+                    .filter(|(section, _)| *section == section_id)
                     .map(|(_, header)| header.row)
                     .collect();
                 let new = named.insert(row);
-                self.named = Some(named);
-                new
-            }
-            _ => {
-                self.last = Some(row);
-                true
+                *family = FamilyRows::Named(named);
+                (new, rows.len() as u64)
             }
         }
     }

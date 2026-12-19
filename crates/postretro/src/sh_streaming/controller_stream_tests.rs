@@ -265,9 +265,9 @@ fn work_the_cap_holds_back_leaves_every_other_admission_as_if_absent() {
     assert_eq!(today.state(0), Some(ClusterResidencyState::Placed));
 }
 
-/// Camera-route playback's stream facts (Task 12's row fields): clusters in
-/// the stream wait and how long, in drains, the longest has waited; bytes in
-/// hand; the largest landing's drains; and departures carried over.
+/// Camera-route playback's stream facts (the row's stream fields): clusters
+/// in the stream wait and how long, in drains, the longest has waited; bytes
+/// in hand; the largest landing's drains; and departures carried over.
 #[test]
 fn stream_facts_count_waits_in_drains_landings_and_carried_departures() {
     let cap = MAX_SH_IN_HAND_BYTES;
@@ -330,4 +330,125 @@ fn stream_facts_count_waits_in_drains_landings_and_carried_departures() {
     })
     .unwrap();
     assert_eq!(c.stream_facts().carried_departures, 0);
+}
+
+/// The waiting clusters a hand-off carries count against the in-hand cap
+/// beside the placed ones: the offer fits the room they leave, so riders
+/// and offers together stay at or under the cap, and with a rider out the
+/// stream is not empty, so a cluster over the cap is not offered alone.
+#[test]
+fn riders_and_offers_together_stay_within_the_in_hand_cap() {
+    let cap = MAX_SH_IN_HAND_BYTES;
+    let wait = |c: &mut ShResidencyController| {
+        let batch = c.take_async_drain_batch().unwrap();
+        assert_eq!(ids(&batch), [0]);
+        c.apply_drain_outcome(ShDrainOutcome {
+            waiting: batch.ready,
+            ..ShDrainOutcome::default()
+        })
+        .unwrap();
+        assert!(c.states[0].waiting);
+    };
+
+    let mut c = independent(3);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c, &[cap - 2 * MIB, 0, 0]);
+    wait(&mut c);
+    view(&mut c, &[0, 1, 2], 1.0);
+    ready_all(&mut c, &[0, MIB, 2 * MIB]);
+    let mut drain = SharedDrain::default();
+    let mut batch = c.begin_drain(true, &mut drain).unwrap();
+    drain.admit().unwrap();
+    c.finish_drain(&mut batch, &drain).unwrap();
+    assert_eq!(ids(&batch), [0, 1], "the rider, then what fits beside it");
+    assert_eq!(drain.admission(StreamResource::Sh).bytes, MIB);
+    assert!(c.states[2].cap_held, "past the room the rider leaves");
+    let handed: u64 = batch.ready.iter().map(|p| p.chunk.bytes.len() as u64).sum();
+    assert!(c.in_hand_bytes() + handed <= cap);
+
+    // Nothing placed, but a rider out: no cluster over the cap goes alone.
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c, &[MIB, 0]);
+    wait(&mut c);
+    view(&mut c, &[0, 1], 1.0);
+    ready_all(&mut c, &[0, cap + MIB]);
+    assert_eq!(c.in_hand_bytes(), 0);
+    let batch = c.take_async_drain_batch().unwrap();
+    assert_eq!(ids(&batch), [0], "only the rider");
+    assert!(c.states[1].cap_held);
+}
+
+/// A departure counts as carried until a drain confirms its eviction: one
+/// the limit stopped part-way is in no later hand-off's departure order,
+/// and still carried there.
+#[test]
+fn a_departure_stopped_part_way_stays_carried_until_evicted() {
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c, &[4, 0]);
+    place(&mut c, &[0]);
+    c.promote_composed_clusters();
+    view(&mut c, &[1], 1.0);
+    view(&mut c, &[1], 1.0 + HYSTERESIS_SECONDS + 0.1);
+    let batch = c.take_async_drain_batch().unwrap();
+    assert_eq!(batch.evictions, [0]);
+    c.apply_drain_outcome(ShDrainOutcome {
+        evicting: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    assert_eq!(c.stream_facts().carried_departures, 1);
+    for _ in 0..2 {
+        let batch = c.take_async_drain_batch().unwrap();
+        assert!(batch.evictions.is_empty(), "requested of nobody");
+        c.apply_drain_outcome(ShDrainOutcome::default()).unwrap();
+        assert_eq!(c.stream_facts().carried_departures, 1, "still leaving");
+    }
+    c.take_async_drain_batch().unwrap();
+    c.apply_drain_outcome(ShDrainOutcome {
+        evicted: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    assert_eq!(c.stream_facts().carried_departures, 0);
+}
+
+/// A target whose eviction is still finishing waits on the stream, as its
+/// miss bucket says: the stream facts count it, and a mandatory one's wait
+/// raises the waiting budget past the trigger. A departure leaving waits on
+/// nothing.
+#[test]
+fn a_target_whose_eviction_is_finishing_waits_on_the_stream() {
+    use super::waits::SH_WAIT_BUDGET_TRIGGER_DRAINS as TRIGGER;
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c, &[4, 0]);
+    place(&mut c, &[0]);
+    c.promote_composed_clusters();
+    view(&mut c, &[1], 1.0);
+    view(&mut c, &[1], 1.0 + HYSTERESIS_SECONDS + 0.1);
+    let batch = c.take_async_drain_batch().unwrap();
+    assert_eq!(batch.evictions, [0]);
+    c.apply_drain_outcome(ShDrainOutcome {
+        evicting: vec![0],
+        ..ShDrainOutcome::default()
+    })
+    .unwrap();
+    assert_eq!(c.stream_facts().waiting_clusters, 0, "a departure");
+
+    // Drawn again part-way: mandatory, and waiting on its eviction.
+    view(&mut c, &[0, 1], 4.0);
+    let mut flags = Vec::new();
+    for _ in 0..=TRIGGER + 1 {
+        let batch = c.take_async_drain_batch().unwrap();
+        flags.push(batch.mandatory_wait_past_trigger);
+        c.apply_drain_outcome(ShDrainOutcome::default()).unwrap();
+    }
+    let facts = c.stream_facts();
+    assert_eq!(facts.waiting_clusters, 1);
+    assert_eq!(facts.longest_mandatory_wait_drains, TRIGGER + 2);
+    let mut expected = vec![false; TRIGGER as usize + 1];
+    expected.push(true);
+    assert_eq!(flags, expected, "named once the wait passed the trigger");
 }

@@ -314,3 +314,59 @@ fn a_replacement_clears_waiters_ride_uncharged_in_the_wait_bucket_and_hold_the_s
     assert_eq!(c.unsettled_targets(), Some(2), "the clear is done");
     assert!(c.take_requests().unwrap().is_empty(), "none was read again");
 }
+
+/// A cluster read while a replacement clear is out is offered to no
+/// admission: it rides each hand-off uncharged beside the clear's other
+/// waiters, each drawn frame of it counts in the wait's bucket, and the
+/// drain that lands the clear's last batch places it.
+#[test]
+fn a_cluster_readied_mid_clear_rides_uncharged_in_the_wait_bucket() {
+    use crate::streaming::request::StreamResource;
+    use crate::streaming::shared_drain::SharedDrain;
+    let mut c = independent(2);
+    view(&mut c, &[0], 0.0);
+    ready_all(&mut c);
+    drain(&mut c, |batch| ShDrainOutcome {
+        waiting: std::mem::take(&mut batch.ready),
+        clearing: true,
+        ..ShDrainOutcome::default()
+    });
+    // Read after the clear began.
+    view(&mut c, &[0, 1], 0.1);
+    ready_all(&mut c);
+    assert_eq!(c.state(1), Some(ClusterResidencyState::Ready));
+    assert!(c.states[1].waiting, "it waits with the clear");
+    view(&mut c, &[0, 1], 0.2);
+    assert_eq!(
+        c.latest_update_miss_frames(),
+        only(|b| &mut b.waiting_on_stream, 2)
+    );
+    assert_eq!(episodes(&c), only(|b| &mut b.waiting_on_stream, 2));
+    for clearing in [true, false] {
+        let mut shared = SharedDrain::default();
+        let mut batch = c.begin_drain(true, &mut shared).unwrap();
+        shared.admit().unwrap();
+        c.finish_drain(&mut batch, &shared).unwrap();
+        assert_eq!(handed(&batch), [0, 1], "both ride");
+        assert_eq!(
+            shared.admission(StreamResource::Sh).bytes,
+            0,
+            "nothing is charged"
+        );
+        let outcome = if clearing {
+            ShDrainOutcome {
+                waiting: std::mem::take(&mut batch.ready),
+                clearing: true,
+                ..ShDrainOutcome::default()
+            }
+        } else {
+            // The clear's last batch lands: both are placed.
+            ShDrainOutcome {
+                placed: handed(&batch),
+                ..ShDrainOutcome::default()
+            }
+        };
+        c.apply_drain_outcome(outcome).unwrap();
+    }
+    assert_eq!(c.state(1), Some(ClusterResidencyState::Placed));
+}

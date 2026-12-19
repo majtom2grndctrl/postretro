@@ -1,5 +1,6 @@
-//! Pure cluster-target policy and the synchronous SH streaming proof gate.
-//! See: context/lib/rendering_pipeline.md §4
+//! The SH residency controller: per-cluster state and the ledgers its
+//! targeting, drain, lifecycle and outcome modules share.
+//! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Bounded SH pool)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -149,9 +150,10 @@ struct ClusterState {
     /// Ready, and the latest drain's in-hand cap kept it from the offer.
     cap_held: bool,
     /// Ready, and returned by the renderer to wait: its placement is open,
-    /// its room is being made, or it waits on one that is. It is offered to
-    /// no admission and rides every hand-off ahead of admitted work,
-    /// uncharged (`waits.rs`).
+    /// its room is being made, it waits on one that is or on a growth, or a
+    /// replacement clear is out. It is offered to no admission and rides
+    /// every hand-off ahead of admitted work, uncharged (`waits.rs`), except
+    /// a growth's charged waiter, which is offered and charged.
     waiting: bool,
     /// It waited as mandatory work: should it stop being mandatory, it
     /// leaves the wait and is offered and charged as optional work.
@@ -159,9 +161,10 @@ struct ClusterState {
     /// Ready while the renderer holds its pool for a growth's sizing: no
     /// hand-off carries it, and its miss counts in the wait's bucket.
     sizing_held: bool,
-    /// It waited on a growth that has swapped: charged in every drain until
-    /// placed, ahead of other SH items of its class (`waits.rs`). It leaves
-    /// the charged set the first drain it returns unplaced.
+    /// It waited on a growth that has swapped and is still mandatory:
+    /// charged in every drain until placed, ahead of other SH items of its
+    /// class (`waits.rs`). It leaves the charged set the first drain its own
+    /// try fails to place it, or once it stops being mandatory.
     growth_charged: bool,
     /// Waiting, and the renderer's one open placement is its: it rides
     /// every hand-off while it stays a target, whatever its class, so its
@@ -202,6 +205,19 @@ impl Default for ClusterState {
     }
 }
 
+impl ClusterState {
+    /// Leaving the ready phase, or entering it with a fresh payload: no wait,
+    /// charge or placement an earlier pass through it set still applies.
+    fn clear_ready_flags(&mut self) {
+        self.cap_held = false;
+        self.waiting = false;
+        self.waiting_mandatory = false;
+        self.sizing_held = false;
+        self.growth_charged = false;
+        self.placing = false;
+    }
+}
+
 #[derive(Debug)]
 struct ReadyCluster {
     prepared: PreparedShCluster,
@@ -212,7 +228,7 @@ struct ReadyCluster {
 /// hints once per load, checked there, and handed to the controller that
 /// the level's streaming session builds. Pure CPU and `Send`, so load prep
 /// derives it off the main thread after the parse installs the manifest's
-/// cluster topology (pin P19).
+/// cluster topology.
 #[derive(Debug)]
 pub(crate) struct ShLevelTopology {
     topology: PlannerTopology,
@@ -274,6 +290,10 @@ pub(crate) struct ShResidencyController {
     ready: BTreeMap<u32, ReadyCluster>,
     /// Placed clusters whose writes are out: what the in-hand cap counts.
     placed: BTreeMap<u32, in_hand::PlacedCluster>,
+    /// Clusters whose eviction a limit stopped part-way, until a drain
+    /// confirms it, each with whether the hand-off named it a departure.
+    /// Bounded by what the eviction limit leaves open.
+    part_evicted: BTreeMap<u32, bool>,
     /// Outcomes applied: the controller's drain count.
     drains: u64,
     /// Clusters in the stream wait, by the drain whose outcome first found
@@ -396,6 +416,7 @@ impl ShResidencyController {
             sent_targets: BTreeSet::new(),
             ready: BTreeMap::new(),
             placed: BTreeMap::new(),
+            part_evicted: BTreeMap::new(),
             drains: 0,
             stream_waits: BTreeMap::new(),
             mandatory_waits: BTreeMap::new(),

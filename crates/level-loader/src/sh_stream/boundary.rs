@@ -227,6 +227,13 @@ pub struct ShDrainOutcome {
     /// every later hand-off ahead of admitted work, uncharged, until it is
     /// placed, dropped or refused. Disjoint from the other lists.
     pub waiting: Vec<PreparedShCluster>,
+    /// Clusters of `waiting` the drain never tried to place: another
+    /// cluster's open placement went first, a growth asked earlier in the
+    /// drain or not yet swapped held them, or a replacement clear is out.
+    /// A growth's charged waiter named here keeps its charge; one in
+    /// `waiting` and not here failed to place itself and leaves the charged
+    /// set. Never the open placement.
+    pub waiting_blocked: Vec<u32>,
     /// The one placement open after the drain, a cluster of `waiting`: its
     /// records part-taken under its journal. It rides every later hand-off
     /// while it stays a target, whatever its class, so it is never undone
@@ -270,6 +277,55 @@ pub struct ShDrainOutcome {
     /// As `growth_refused`, a growth past the whole map: failed as
     /// `whole_map_refused` is.
     pub growth_whole_map_refused: Vec<u32>,
+}
+
+impl ShDrainOutcome {
+    /// Names no cluster in any list. A renderer with no streaming session
+    /// returns only such an outcome. Every field is named, so a new list
+    /// cannot slip past this check.
+    pub fn names_no_cluster(&self) -> bool {
+        let Self {
+            placed,
+            installed,
+            sampleable,
+            dropped,
+            refused,
+            whole_map_refused,
+            pool_refused,
+            deferred,
+            waiting,
+            waiting_blocked,
+            open_placement,
+            evicted,
+            evicting,
+            clearing: _,
+            pool_holds_whole_map: _,
+            pool_held: _,
+            growth_waiters,
+            growth_refused,
+            growth_whole_map_refused,
+        } = self;
+        [
+            placed,
+            installed,
+            sampleable,
+            dropped,
+            refused,
+            whole_map_refused,
+            pool_refused,
+            waiting_blocked,
+            evicted,
+            evicting,
+            growth_waiters,
+            growth_refused,
+            growth_whole_map_refused,
+        ]
+        .iter()
+        .all(|ids| ids.is_empty())
+            && deferred.is_empty()
+            && waiting.is_empty()
+            && open_placement.is_none()
+    }
 }
 
 pub(super) fn validate_sorted_cluster_ids(
@@ -322,4 +378,66 @@ pub(super) fn sorted_lists_intersect(left: &[u32], right: &[u32]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::*;
+
+    #[test]
+    fn an_outcome_naming_any_cluster_is_not_empty() {
+        assert!(ShDrainOutcome::default().names_no_cluster());
+        let flags = ShDrainOutcome {
+            clearing: true,
+            pool_holds_whole_map: true,
+            pool_held: true,
+            ..ShDrainOutcome::default()
+        };
+        assert!(flags.names_no_cluster(), "flags name no cluster");
+        let lists: [fn(&mut ShDrainOutcome) -> &mut Vec<u32>; 13] = [
+            |o| &mut o.placed,
+            |o| &mut o.installed,
+            |o| &mut o.sampleable,
+            |o| &mut o.dropped,
+            |o| &mut o.refused,
+            |o| &mut o.whole_map_refused,
+            |o| &mut o.pool_refused,
+            |o| &mut o.waiting_blocked,
+            |o| &mut o.evicted,
+            |o| &mut o.evicting,
+            |o| &mut o.growth_waiters,
+            |o| &mut o.growth_refused,
+            |o| &mut o.growth_whole_map_refused,
+        ];
+        for (index, list) in lists.into_iter().enumerate() {
+            let mut outcome = ShDrainOutcome::default();
+            list(&mut outcome).push(3);
+            assert!(!outcome.names_no_cluster(), "list {index}");
+        }
+        let prepared = || PreparedShCluster {
+            verdict: ShChunkVerdict::default(),
+            generation: 1,
+            content_tag: [0; 32],
+            chunk: DecodedClusterShPayload {
+                cluster_id: 3,
+                bytes: Vec::new(),
+                blocks: Vec::new(),
+            },
+        };
+        let deferred = ShDrainOutcome {
+            deferred: vec![prepared()],
+            ..ShDrainOutcome::default()
+        };
+        assert!(!deferred.names_no_cluster());
+        let waiting = ShDrainOutcome {
+            waiting: vec![prepared()],
+            ..ShDrainOutcome::default()
+        };
+        assert!(!waiting.names_no_cluster());
+        let open = ShDrainOutcome {
+            open_placement: Some(3),
+            ..ShDrainOutcome::default()
+        };
+        assert!(!open.names_no_cluster());
+    }
 }

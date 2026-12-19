@@ -1,5 +1,5 @@
 // One lane's build time on the stream thread, readable from the frame thread while a build runs.
-// See: context/lib/rendering_pipeline.md §12 (Camera-Route Playback)
+// See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds), §12 (Camera-Route Playback)
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;

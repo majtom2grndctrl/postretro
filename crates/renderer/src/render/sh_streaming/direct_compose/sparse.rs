@@ -80,6 +80,8 @@ pub(in super::super) fn write_direct_sparse_rows(
 ) -> Result<(), ShResidencyDrainError> {
     let mut lights = Vec::new();
     let mut offsets = Vec::new();
+    // The open record's lights and entry offsets, staged only as it closes.
+    let mut pending_bytes = 0u64;
     let mut pairs = Vec::new();
     for row in rows {
         if row.lights.len() != row.entry_count as usize
@@ -93,12 +95,15 @@ pub(in super::super) fn write_direct_sparse_rows(
         if row.entry_count == 0 {
             continue;
         }
-        // A record holds whole rows: tiles, lights and entry offsets.
-        let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4
-            + (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
-        if would_close_record(uploads, row_bytes, 3) {
+        // A record holds whole rows: tiles, lights and entry offsets. The
+        // open record's metadata counts before it is staged.
+        let metadata_bytes = (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
+        let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4 + metadata_bytes;
+        if would_close_record(uploads, row_bytes + pending_bytes, 3) {
             stage_direct_row_metadata(uploads, targets, &mut lights, &mut offsets)?;
+            pending_bytes = 0;
         }
+        pending_bytes += metadata_bytes;
         // Tile payloads stage straight into the batch, ahead of every
         // entry table and CSR pair below.
         uploads.write_buffer_f16(
@@ -738,5 +743,71 @@ mod tests {
             checked_sparse_backing_bytes([u64::MAX, 1, 0, 0]),
             Err(ShResidencyDrainError::SlotOverflow)
         );
+    }
+
+    /// A record stages its rows' lights and entry offsets only as it
+    /// closes, so the record cap counts them before: no slice of rows passes
+    /// the cap, a row smaller than it never standing alone past it.
+    #[test]
+    fn a_sparse_row_record_counts_its_pending_metadata_under_the_cap() {
+        use crate::render::gpu_create::GpuCreate;
+        use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip};
+        use crate::render::uploads::SliceBound;
+        let Some(GpuCtx { device, .. }) =
+            gpu_or_skip("a_sparse_row_record_counts_its_pending_metadata_under_the_cap")
+        else {
+            return;
+        };
+        let buffer = |label: &'static str| {
+            device.new_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: 1 << 20,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let targets = DirectSparseTargets {
+            row_pairs: buffer("row pairs"),
+            lights: buffer("lights"),
+            tile_words: buffer("tiles"),
+            compaction_metadata: buffer("compaction"),
+            compaction_entry_offset_words: 0,
+        };
+        // Each row: 512 B of tiles and 1,600 B of lights and offsets, so its
+        // metadata is most of it.
+        const ENTRIES: u32 = 200;
+        const TILES: u32 = 256;
+        let lights = vec![7u32; ENTRIES as usize];
+        let tiles = vec![1u16; TILES as usize];
+        let rows: Vec<DirectSparseRowUpload<'_>> = (0..8u32)
+            .map(|row| DirectSparseRowUpload {
+                row,
+                entry_start: row * ENTRIES,
+                entry_end: (row + 1) * ENTRIES,
+                tile_f16_start: row * TILES,
+                entry_count: ENTRIES,
+                tile_f16_count: TILES,
+                lights: &lights,
+                entry_tile_f16_offsets: (0..ENTRIES).collect(),
+                tile_f16: &tiles,
+            })
+            .collect();
+        let cap = SliceBound {
+            bytes: 4096,
+            copies: 512,
+        };
+        let mut uploads = StagedUploads::from_scratch(Vec::new(), 0);
+        uploads.set_record_cap(cap);
+        write_direct_sparse_rows(&mut uploads, &targets, &rows).expect("the rows stage");
+        let slices = uploads.plan_slices(cap);
+        assert!(slices.len() > 2, "the rows span records: {}", slices.len());
+        for slice in &slices {
+            let (bytes, _) = uploads.slice_size(slice);
+            assert!(
+                bytes <= cap.bytes,
+                "{bytes} bytes in records {:?}",
+                slice.records
+            );
+        }
     }
 }

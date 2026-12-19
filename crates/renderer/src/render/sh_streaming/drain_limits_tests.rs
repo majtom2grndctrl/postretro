@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use super::drain_limits::{
     CHEAP_RECORDS_PER_CLOCK_READ, DrainBudget, DrainCeilings, DrainLimits, DrainWork, LimitedStep,
+    RUN_PIECE_WORDS,
 };
 use super::eviction_tests::EvictionSnapshot;
 use super::free_ranges;
@@ -240,6 +241,47 @@ fn a_spent_clock_stops_eviction_at_the_next_record_having_done_one() {
         // The record, and the finish of its cluster when it was the last.
         assert!((1..=2).contains(&records), "{work:?}");
     }
+}
+
+// A run of consecutive probe words longer than a record's cap leaves as
+// several records of at most `RUN_PIECE_WORDS` words each, so the clock can
+// stop it part-way: unlimited, one drain takes the run in two pieces; on a
+// spent clock, each drain releases one piece.
+#[test]
+fn a_long_run_leaves_as_several_capped_records() {
+    // One cluster spanning the grid's width and height: its 2,048 probes are
+    // one run of dense indices.
+    let map = || SyntheticMap::new([32, 16, 4], [8, 4, 1]);
+    assert_eq!(map().cluster_probes(0).len(), 2 * RUN_PIECE_WORDS as usize);
+    let mut model = Model::resident(map());
+    let installed = &model.state.installed[&0];
+    assert_eq!(installed.probes.run_count(), 1, "one run");
+    let (nodes, rows) = (
+        installed.referenced_nodes.len() as u64,
+        installed.sparse_rows.len() as u64,
+    );
+    let drains = model.depart(&[0]);
+    assert_eq!(drains.len(), 1);
+    let work = &drains[0].1;
+    assert_eq!(work.evict_released_words, 2 * u64::from(RUN_PIECE_WORDS));
+    // Two word pieces, a record per node and row, and the cluster's finish.
+    assert_eq!(
+        work.records[LimitedStep::Eviction as usize],
+        2 + nodes + rows + 1,
+        "{work:?}"
+    );
+
+    let mut model = Model::resident(map());
+    let (limits, _clock) =
+        DrainLimits::on_test_clock(DrainCeilings::UNLIMITED, Duration::from_nanos(1), 1_000);
+    model.state.limits = limits;
+    let drains = model.depart(&[0]);
+    let released: Vec<u64> = drains
+        .iter()
+        .map(|(_, work)| work.evict_released_words)
+        .take_while(|&words| words > 0)
+        .collect();
+    assert_eq!(released, [u64::from(RUN_PIECE_WORDS); 2], "a piece a drain");
 }
 
 /// `clusters` placed one drain after another while they wait, then composed

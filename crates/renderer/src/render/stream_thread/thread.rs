@@ -39,8 +39,12 @@ enum Command {
     /// The lane's owner is gone: drop its pool, scratch and everything out.
     Close { lane: u64, leftovers: Leftovers },
     /// CPU work the frame thread hands off, run in order with the jobs (a
-    /// replacement clear's fresh session), and test handshakes.
-    Run(Box<dyn FnOnce() + Send>),
+    /// replacement clear's fresh session), and test handshakes (`lane`
+    /// `None`). A panic in it fails its lane, as a failed build does.
+    Run {
+        lane: Option<u64>,
+        work: Box<dyn FnOnce() + Send>,
+    },
     /// Wakes the thread to run what waits on its run-ahead channel.
     Wake,
     /// Test only: end the thread as if it had died.
@@ -63,7 +67,7 @@ pub(crate) struct BuiltSlice {
     pub(crate) copies: u32,
     /// On the last slice: the whole batch's build time on the stream thread.
     pub(crate) build_nanos: u64,
-    /// On the last slice of a batch the frame thread packed: its byte vector.
+    /// On the last slice of a batch packed by hand (tests): its byte vector.
     pub(crate) scratch: Option<Vec<u8>>,
     /// The batch records this slice lands (test slice log).
     #[cfg(test)]
@@ -73,7 +77,12 @@ pub(crate) struct BuiltSlice {
 /// What a lane receives, in request order.
 pub(crate) enum LaneMessage {
     Slice(BuiltSlice),
-    Failed { ticket: u64, reason: String },
+    /// A build failed (`ticket`), or work handed to the lane panicked
+    /// (`None`): either is fatal to the lane.
+    Failed {
+        ticket: Option<u64>,
+        reason: String,
+    },
 }
 
 /// The renderer's one stream thread. Cheap to clone: every clone and every
@@ -86,8 +95,9 @@ pub(crate) struct StreamThread {
     next_lane: Arc<AtomicU64>,
 }
 
-/// Work picked up ahead of every queued job: a growth's sizing.
-type RunAhead = Box<dyn FnOnce() + Send>;
+/// Work picked up ahead of every queued job, a growth's sizing, with the
+/// lane a panic in it fails.
+type RunAhead = (u64, Box<dyn FnOnce() + Send>);
 
 impl StreamThread {
     pub(crate) fn spawn(device: GpuDevice) -> std::io::Result<Self> {
@@ -149,7 +159,10 @@ impl StreamThread {
     /// handshakes: park, wait for idle).
     #[cfg(test)]
     pub(crate) fn run_on_thread(&self, work: impl FnOnce() + Send + 'static) {
-        let _ = self.commands.send(Command::Run(Box::new(work)));
+        let _ = self.commands.send(Command::Run {
+            lane: None,
+            work: Box::new(work),
+        });
     }
 
     /// End the thread after everything sent before it (test only).
@@ -220,8 +233,8 @@ impl StreamLane {
         }
     }
 
-    /// Wait for the next message: capture's synchronous path, the fixed-count
-    /// landing of tests, and an SH growth's flush.
+    /// Wait for the next message: capture's synchronous path and the
+    /// fixed-count landing of tests.
     pub(crate) fn recv(&mut self) -> Result<LaneMessage, ThreadGone> {
         let Some(slices) = self.slices.as_ref() else {
             return Err(ThreadGone);
@@ -247,29 +260,21 @@ impl StreamLane {
     }
 
     /// Run `work` on the thread after every job sent before it and before
-    /// any sent after. `Err` hands it back when the thread is gone.
-    pub(crate) fn run(
-        &self,
-        work: Box<dyn FnOnce() + Send>,
-    ) -> Result<(), Box<dyn FnOnce() + Send>> {
+    /// any sent after. `Err` when the thread is gone: the work drops unrun.
+    pub(crate) fn run(&self, work: Box<dyn FnOnce() + Send>) -> Result<(), ThreadGone> {
         self.commands
-            .send(Command::Run(work))
-            .map_err(|mpsc::SendError(command)| match command {
-                Command::Run(work) => work,
-                _ => unreachable!("the command sent"),
+            .send(Command::Run {
+                lane: Some(self.id),
+                work,
             })
+            .map_err(|_| ThreadGone)
     }
 
     /// Run `work` on the thread ahead of every job queued and not yet
     /// started: after the build running now, if any, and before the next.
-    /// `Err` hands it back when the thread is gone.
-    pub(crate) fn run_ahead(
-        &self,
-        work: Box<dyn FnOnce() + Send>,
-    ) -> Result<(), Box<dyn FnOnce() + Send>> {
-        self.ahead
-            .send(work)
-            .map_err(|mpsc::SendError(work)| work)?;
+    /// `Err` when the thread is gone: the work drops unrun.
+    pub(crate) fn run_ahead(&self, work: Box<dyn FnOnce() + Send>) -> Result<(), ThreadGone> {
+        self.ahead.send((self.id, work)).map_err(|_| ThreadGone)?;
         // An idle thread waits on its command channel: wake it.
         let _ = self.commands.send(Command::Wake);
         Ok(())
@@ -329,8 +334,8 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>, ahead: mpsc::Receiv
     let mut lanes: HashMap<u64, LaneState> = HashMap::new();
     while let Ok(command) = commands.recv() {
         // Run-ahead work goes before the next queued command, whatever it is.
-        while let Ok(work) = ahead.try_recv() {
-            work();
+        while let Ok((lane, work)) = ahead.try_recv() {
+            run_handed_off(&lanes, Some(lane), work);
         }
         match command {
             Command::Open {
@@ -373,11 +378,41 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>, ahead: mpsc::Receiv
                 drop(leftovers);
                 drop(lanes.remove(&lane));
             }
-            Command::Run(work) => work(),
+            Command::Run { lane, work } => run_handed_off(&lanes, lane, work),
             Command::Wake => {}
             #[cfg(test)]
-            Command::Exit => return,
+            Command::Exit => break,
         }
+    }
+    // The command channels close before any lane's: a lane that finds its
+    // own closed knows nothing more it sends can reach the thread.
+    drop((commands, ahead));
+    drop(lanes);
+}
+
+/// Run work handed to the thread. A panic in it is caught, so the thread
+/// lives on for every other lane, and fails `lane`, as a failed build does:
+/// the frame thread reads it as a fatal stream error.
+fn run_handed_off(
+    lanes: &HashMap<u64, LaneState>,
+    lane: Option<u64>,
+    work: Box<dyn FnOnce() + Send>,
+) {
+    let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) else {
+        return;
+    };
+    let reason = format!(
+        "work handed to the stream thread panicked: {}",
+        crate::render::upload_thread::panic_message(payload.as_ref())
+    );
+    match lane.and_then(|lane| lanes.get(&lane)) {
+        Some(state) => {
+            let _ = state.out.send(LaneMessage::Failed {
+                ticket: None,
+                reason,
+            });
+        }
+        None => log::error!("[Renderer] {reason}"),
     }
 }
 
@@ -418,7 +453,10 @@ fn build(device: &GpuDevice, state: &mut LaneState, ticket: u64, job: Box<dyn St
         Ok(built) => built,
         Err(reason) => {
             state.scratch_row.set_reserved(0);
-            let _ = state.out.send(LaneMessage::Failed { ticket, reason });
+            let _ = state.out.send(LaneMessage::Failed {
+                ticket: Some(ticket),
+                reason,
+            });
             return;
         }
     };

@@ -38,7 +38,7 @@ someone holding the previous version's bundle takes.
   growth test" in `docs/camera-routes.md`.
 - `--sh-first-generation <slots>` starts each streamed level's probe lighting
   pool at that many probe slots, so a camera-route run shows what its growth
-  costs. The pool now grows across several frames, without a hitch. A player
+  costs. The pool now grows across several frames. A player
   build warns and ignores it. See "Starting the probe lighting pool small for
   a growth test" in `docs/camera-routes.md`.
 - Camera-route report rows say what each frame's lightmap installs did. For
@@ -49,13 +49,25 @@ someone holding the previous version's bundle takes.
   `lightmap_plan_frames`. The schema stays
   `postretro.camera_route_playback.v2`, and no field is removed. See "The
   report" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's probe lighting drain did,
+  as one group of fields: `sh_phases_ns`, the drain's CPU time per phase;
+  the upload facts, such as `sh_stream_batches`, `sh_stream_build_ns` and
+  `sh_batch_out`; the budget facts, `sh_budget_ns`, `sh_budget_raised` and
+  `sh_landing_bound_bytes`; and the growth facts, such as `sh_growth_asked`,
+  `sh_grew` and `sh_growth_slots_copied`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
 - `python3 tools/playback_trace_reduce.py stages --record <report>` reads one
   camera-route report and names each CPU stage's slowest frame, the ten
-  slowest frame times, and what those frames' streaming installs did. See
-  "Finding the worst frames" in `docs/camera-routes.md`.
+  slowest frame times, and what those frames' streaming installs did,
+  including the probe lighting drain's phases and growths. See "Finding the
+  worst frames" in `docs/camera-routes.md`.
 - With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
   the lightmap pools' holds: `holds`, `hold_deferrals`, `holds_past_ceiling`
   and `miss_hold` in `delta` and `total`, and `longest_hold_frames` in `now`.
+- With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
+  probe clusters that waited on the stream as `miss_stream` in `delta` and
+  `total`.
 
 ### Changed
 

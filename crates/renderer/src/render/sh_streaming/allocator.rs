@@ -16,6 +16,10 @@ pub(in crate::render) struct PoolRange {
 /// reproducible in CPU tests.
 #[derive(Debug, Clone, Default)]
 pub(in crate::render) struct FirstFitRanges {
+    /// The address high-water: the end of the highest live range, or of a
+    /// reserved sentinel. No free range ends here: a range coming back at
+    /// the top lowers it instead, so a pool's room check never counts
+    /// addresses nothing holds.
     pub(in crate::render) capacity: u32,
     /// Indexed, so first fit costs one descent however fragmented the pool
     /// is (`free_ranges.rs`).
@@ -45,9 +49,9 @@ impl PartialEq for FirstFitRanges {
 
 impl Eq for FirstFitRanges {}
 
-/// The exact inverse of one [`FirstFitRanges::allocate_undoable`]. Unlike
-/// `release`, it also restores the address high-water, so a rolled-back
-/// allocation leaves no trailing free range behind.
+/// The exact inverse of one [`FirstFitRanges::allocate_undoable`]: it
+/// restores the free list, the address high-water and the live count as they
+/// stood, and counts no release.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::render) struct AllocationUndo {
     previous_capacity: u32,
@@ -86,20 +90,12 @@ impl FirstFitRanges {
             return Ok((PoolRange { start, len }, undo));
         }
 
-        // A free range touching the high-water extends past it, so a release
-        // at the tail still counts toward an allocation larger than itself.
-        let tail = self
-            .free
-            .last()
-            .filter(|&(start, available)| start.checked_add(available) == Some(self.capacity));
-        let start = tail.map_or(self.capacity, |(start, _)| start);
+        // No free range ends at the high-water (`capacity`), so a range no
+        // hole fits starts there.
+        let start = self.capacity;
         self.capacity = start
             .checked_add(len)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
-        if let Some((tail_start, _)) = tail {
-            self.free.remove(tail_start);
-            undo.consumed_free = tail;
-        }
         self.live += len;
         Ok((PoolRange { start, len }, undo))
     }
@@ -126,7 +122,7 @@ impl FirstFitRanges {
     }
 
     /// Every free range below the address high-water as `(start, len)`, in
-    /// address order. One ending at the high-water starts the tail run.
+    /// address order. None ends at the high-water.
     pub(super) fn free_ranges(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.free.iter()
     }
@@ -138,8 +134,9 @@ impl FirstFitRanges {
 
     /// Give back `range`, which an allocation took, without counting a
     /// release: the undo of an allocation whose exact inverse no longer
-    /// applies because ranges came back since (`epoch`). The high-water
-    /// stays where it is; a free tail at it extends as any does.
+    /// applies because ranges came back since (`epoch`). A range at the top
+    /// lowers the high-water as a release does, so an undone allocation that
+    /// ran past the pool leaves the high-water inside it again.
     pub(super) fn return_range(&mut self, range: PoolRange) -> Result<(), ShResidencyDrainError> {
         let released = self.released;
         self.release(range)?;
@@ -147,6 +144,9 @@ impl FirstFitRanges {
         Ok(())
     }
 
+    /// Give back `range`, joining its free neighbours. A free run that then
+    /// ends at the high-water is dropped and the high-water falls to its
+    /// start.
     pub(in crate::render) fn release(
         &mut self,
         range: PoolRange,
@@ -177,7 +177,15 @@ impl FirstFitRanges {
                 .checked_add(next_len)
                 .ok_or(ShResidencyDrainError::SlotOverflow)?;
         }
-        self.free.insert(start, len);
+        let end = start
+            .checked_add(len)
+            .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        if end >= self.capacity {
+            // The run below is live, or it would have joined this one.
+            self.capacity = start;
+        } else {
+            self.free.insert(start, len);
+        }
         Ok(())
     }
 }
@@ -470,12 +478,20 @@ pub(super) fn reserved_tile_f16(tile_f16: u32) -> Result<u32, ShResidencyDrainEr
 mod tests {
     use super::*;
 
+    // A range coming back at the top joins the free run below it, and the
+    // run leaves the free list: the high-water falls to its start, so an
+    // allocation no hole fits starts there.
     #[test]
-    fn an_allocation_outgrowing_a_free_tail_extends_it_instead_of_stranding_it() {
+    fn a_range_coming_back_at_the_top_lowers_the_high_water() {
         let mut pool = FirstFitRanges::default();
         pool.allocate(3).unwrap();
+        let hole = pool.allocate(2).unwrap();
         let tail = pool.allocate(2).unwrap();
+        pool.release(hole).unwrap();
+        assert_eq!(pool.capacity, 7);
         pool.release(tail).unwrap();
+        assert_eq!(pool.capacity, 3);
+        assert_eq!(pool.free_ranges().count(), 0);
         let before = pool.clone();
 
         let (range, undo) = pool.allocate_undoable(4).unwrap();
@@ -483,6 +499,47 @@ mod tests {
         assert_eq!(pool.capacity, 7);
         pool.undo_allocation(undo);
         assert_eq!(pool, before);
+    }
+
+    // An undo that can no longer be exact, a release having moved the epoch
+    // since its allocation, still takes the high-water back down: an
+    // allocation that ran past a pool's size leaves the high-water inside it
+    // again, and a demand that fits a hole leaves it there.
+    #[test]
+    fn an_inexact_undo_lowers_the_high_water_its_allocation_raised() {
+        let mut pool = FirstFitRanges::default();
+        let hole = pool.allocate(2).unwrap();
+        pool.allocate(4).unwrap();
+        let epoch = pool.epoch();
+        let (past, _exact) = pool.allocate_undoable(5).unwrap();
+        assert_eq!(pool.capacity, 11);
+        pool.release(hole).unwrap();
+        assert_ne!(pool.epoch(), epoch, "the exact undo no longer applies");
+        pool.return_range(past).unwrap();
+        assert_eq!(pool.capacity, 6);
+        assert_eq!(pool.free_ranges().collect::<Vec<_>>(), [(0, 2)]);
+        assert_eq!(pool.live_units(), 4);
+        let (fits, undo) = pool.allocate_undoable(2).unwrap();
+        assert_eq!(fits, PoolRange { start: 0, len: 2 });
+        assert_eq!(pool.capacity, 6, "a hole holds the demand");
+        pool.undo_allocation(undo);
+
+        // A sparse row undone after its family released: both parts.
+        let mut sparse = SparsePool::new(2);
+        sparse.install(0, 2, 4).unwrap();
+        let epochs = (sparse.entries.epoch(), sparse.tiles.epoch());
+        let (entries, tiles, undo) = sparse.install_undoable(1, 3, 6).unwrap();
+        assert_eq!((sparse.entries.capacity, sparse.tiles.capacity), (6, 12));
+        sparse.evict(0).unwrap();
+        sparse.undo_install_since(undo, (entries, tiles), epochs);
+        assert_eq!(
+            (sparse.entries.capacity, sparse.tiles.capacity),
+            (SENTINEL_ENTRIES, SENTINEL_TILE_F16),
+            "the evicted row's hole joins the returned row's range"
+        );
+        assert_eq!(sparse.entries.free_ranges().count(), 0);
+        assert_eq!(sparse.tiles.free_ranges().count(), 0);
+        assert_eq!(sparse.row_pairs, [[0, 0], [0, 0]]);
     }
 
     #[test]

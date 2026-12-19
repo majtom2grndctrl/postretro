@@ -134,7 +134,7 @@ Leave it off for any run that measures what a player sees.
 
 ### Starting the probe lighting pool small for a growth test
 
-`--sh-first-generation <slots>` starts each streamed level's probe lighting pool, the one that holds the ambient light probes, at that many probe slots in place of the size the level asks for. It is for growth tests: a pool started small has to grow as a route walks the level, and the pool grows across several frames while the walk goes on, so the report shows what those frames cost. The figure is a whole number from 1. The pool never starts larger than the level would start it, and the graphics card's limits still apply. It works with or without `--camera-route`:
+`--sh-first-generation <slots>` starts each streamed level's probe lighting pool, the one that holds the ambient light probes, at that many probe slots in place of the size the level asks for. It is for growth tests: a pool started small has to grow as a route walks the level, and the pool grows across several frames while the walk goes on, so the report shows what those frames cost. The figure is a whole number from 1. The pool is made of whole layers whose size the level sets, so it starts at that many slots rounded up to at least one whole layer. The pool never starts larger than the level would start it, and the graphics card's limits still apply. It works with or without `--camera-route`:
 
 ```bash
 bin/postretro run content/<mod>/maps/<name>.prl --camera-route routes/far-point.txt --sh-first-generation 64
@@ -175,18 +175,18 @@ It then holds one row per held or flown frame. Each row has:
   - `sh_installed_clusters` and `sh_installed_bytes`: the placed clusters whose data reached the GPU that frame, and their bytes, whichever frame placed them. A cluster is lit a frame or more after it is installed.
   - `sh_evicted_clusters`: probe clusters the frame finished removing, whether they had left the camera's reach or made room for one the camera needed. A large cluster can take several frames to remove; it counts in the last.
   - `sh_released_words` and `sh_released_rows`: the probe entries and light rows the frame's removals freed, counted in the frame that frees them. Storage another installed cluster still uses stays, and isn't counted.
-  - `sh_staged_bytes` and `sh_copy_commands`: the bytes of probe-lighting uploads the frame handed to the GPU, and their copy commands. A pass that clears many ranges at once counts as the copies its GPU time equals. A background thread prepares them, so they count in the frame they reach the GPU, not the frame that asked for them. The movers' lighting depth-tile updates go with the frame's other small uploads and are not counted.
+  - `sh_staged_bytes` and `sh_copy_commands`: the bytes of probe-lighting uploads the frame handed to the GPU, and their copy commands. A pass that clears many ranges at once counts as the copies its GPU time equals. A background thread prepares them, and each piece counts in the frame it reaches the GPU, not the frame that asked for it, so a large upload's bytes spread over the frames that hand it over. The movers' lighting depth-tile updates go with the frame's other small uploads and are not counted.
   - `sh_slices_landed`: how many pieces of prepared upload the frame handed to the GPU. The background thread cuts a large upload into pieces, and each frame hands over a limited amount, so one upload can take several frames.
   - `sh_batch_out`: whether an upload the probe lighting asked for, that frame or earlier, had not fully reached the GPU when the frame's drain ended. It may still be being prepared, waiting to be prepared, or prepared with pieces still to hand over.
-  - `sh_stream_batches` and `sh_stream_build_ns`: the uploads that finished reaching the GPU that frame, and how long the background thread spent preparing them, in nanoseconds. Both count in the frame an upload's last piece reaches the GPU.
+  - `sh_stream_batches`, `sh_stream_build_ns` and `sh_stream_batch_bytes`: the uploads that finished reaching the GPU that frame, how long the background thread spent preparing them, in nanoseconds, and their whole bytes. All three count in the frame an upload's last piece reaches the GPU, so the report divides preparation time by the bytes it prepared.
   - `sh_stream_busy_ns`: how long the background thread spent preparing probe-lighting uploads while the frame ran, in nanoseconds, counting a preparation still under way when the frame ended. Above 0 means the background thread was busy during that frame; 0 means it was idle.
   - `sh_stream_staging_created`: how many upload buffers the background thread created while the frame ran. Creating one is slower than reusing one, but it costs the background thread time, not the frame.
   - `sh_growth_asked`: whether the frame's drain asked for a bigger probe-lighting pool: a cluster the camera can see or is about to reach found no room, even after removing others, and no growth was under way.
-  - `sh_grew`: whether a bigger probe-lighting pool took over that frame. A growth is spread over several frames: its size is worked out and the bigger pool is made and cleared in the background, its contents are copied across a bounded amount a frame, and `sh_grew` is true on the frame it takes over. The clusters that waited for it can be placed from the next frame.
+  - `sh_grew`: whether a bigger probe-lighting pool took over that frame. A growth is spread over several frames: its size is worked out and the bigger pool is made and cleared in the background, its contents are copied across a piece at a time, each piece about as much as one frame hands to the GPU and the next once the last has reached it, and `sh_grew` is true on the frame it takes over. The clusters that waited for it can be placed from the next frame, and the old pool is let go once every upload asked for before the takeover has reached the GPU.
   - `sh_growth_slots_copied` and `sh_growth_rows_copied`: how many probe slots and light rows the growth's copies moved into the bigger pool that frame. Like other uploads, they count in the frame they reach the GPU.
   - `sh_growth_zeroed_bytes`: how many bytes of the bigger pool the background cleared, counted on the frame that learned of it. Clearing has no GPU time of its own in the report.
-  - `sh_carried_clusters`: probe clusters the frame's drain was asked to remove but kept for now, such as one whose data was still on its way to the GPU. They are asked for again next frame.
-  - `sh_waiting_clusters`: probe clusters waiting on the background uploads after the frame's drain: given room, with their data still on its way to the GPU, or ready but held back because too much data was already on its way. A waiting cluster the frame draws counts as late.
+  - `sh_carried_clusters`: probe clusters the frame's drain was asked to remove but not yet removed: still in place because the drain's limit for removals ran out or a pool growth held everything still, or part-removed, a large cluster finishing over several frames. They are asked for again next frame.
+  - `sh_waiting_clusters`: probe clusters waiting on the background uploads after the frame's drain: given room, with their data still on its way to the GPU; ready but held back because too much data was already on its way, counting what other waiting clusters bring; waiting for its own placement, for another cluster's placement to finish first, or for room the drain's limits stopped part-way; waiting while the clear that empties the probe lighting lands; held back while a pool growth works out its size, or waiting for its bigger pool to take over; or wanted again while still leaving, its removal finishing first. A waiting cluster the frame draws counts as late.
   - `sh_longest_wait_drains` and `sh_longest_mandatory_wait_drains`: how long the longest of those waits has lasted so far, in drains (one a frame), the drain it began in included; the second counts only clusters the camera can see or is about to reach, but counts each one's whole wait, the drains before it was in view included. 0 when nothing waits.
   - `sh_longest_wait_while_mandatory_drains`: the longest wait of a cluster the camera can see or is about to reach, counted only from the drain it came into view or reach: how late its lighting is as a player sees it. A cluster that leaves view and comes back starts again. 0 when no such cluster waits.
   - `sh_in_hand_bytes`: the bytes of probe clusters given room whose data had not yet reached the GPU after the frame's drain.
@@ -198,12 +198,12 @@ It then holds one row per held or flown frame. Each row has:
 
     | Phase | Time spent |
     |---|---|
-    | `targets` | checking the drain's request and updating which clusters are wanted; when streaming restarts on a level already in play, asking for the next part of the clear that empties the probe lighting, a little each frame |
+    | `targets` | checking the drain's request and updating which clusters are wanted; when streaming restarts on a level already in play, building the next part of the clear that empties the probe lighting, a little each frame (handing each part to the background thread counts in `stream_send`) |
     | `promotion` | making installed clusters visible once their lighting is ready |
     | `eviction_bookkeeping` | freeing a removed cluster's storage |
     | `eviction_packing` | writing that cleared storage into the upload; when the same drain also makes clusters visible, their entries are written here too |
-    | `install_placement` | finding room for a cluster and recording where it went, removing clusters to make room included; and undoing a cluster's half-finished placement when it is no longer wanted, a little each drain |
-    | `stream_send` | handing an upload, or a placed cluster's data, to the background thread that prepares it |
+    | `install_placement` | finding room for a cluster and recording where it went; and undoing a cluster's half-finished placement when it is no longer wanted, a little each drain |
+    | `stream_send` | handing an upload, a placed cluster's data, or a part of the clear that empties the probe lighting to the background thread that prepares it |
     | `staging_acquire` | 0: a background thread now takes the upload buffers |
     | `staging_copy` | 0: the background thread copies the upload |
     | `copy_recording` | 0: the background thread records the copy commands |
@@ -213,7 +213,7 @@ It then holds one row per held or flown frame. Each row has:
     | `release` | freeing the data of each cluster the frame didn't place; a placed cluster's data is freed in the background |
     | `pool_growth` | a probe-lighting pool's growth: asking for it, taking the bigger pool once the background has made it, choosing each frame's part to copy, letting the bigger pool take over, and letting go of the old one. Working out the size, making the pool and copying happen in the background. |
     | `mover_depth_tiles` | updating the movers' lighting depth tiles |
-    | `diagnostics` | preparing the developer log lines that break placement and removal down; writing them happens off the frame |
+    | `diagnostics` | preparing the developer log lines that break placement and removal down, and checking the lighting probes' readback against what the engine expects; writing the lines happens off the frame |
     | `other` | everything else in the drain |
 - how many lightmap blocks and probe clusters the frame drew before they were ready
 

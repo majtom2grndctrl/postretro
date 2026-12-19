@@ -4,7 +4,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Bounded SH pool)
 
 use super::allocator::SparseEvictScratch;
-use super::drain_limits::LimitedStep;
+use super::drain_limits::{LimitedStep, RUN_PIECE_WORDS};
 use super::eviction_runs::EvictionScratch;
 use super::eviction_split::{EvictionStep, SplitLap};
 use super::requests::WordRequest;
@@ -197,8 +197,10 @@ impl ShResidencyState {
         {
             let (start, moments) = open.installed.probes.run_at(open.run, open.moment_at);
             let left = moments.len() as u32 - open.offset;
-            let take =
-                left.min(u32::try_from(self.budget.eviction_walk_room()).unwrap_or(u32::MAX));
+            // A piece is one record, capped so the clock can stop a long run.
+            let take = left
+                .min(u32::try_from(self.budget.eviction_walk_room()).unwrap_or(u32::MAX))
+                .min(RUN_PIECE_WORDS);
             let piece = start + open.offset;
             let from = scratch.released.len();
             self.storage_refs
@@ -209,6 +211,16 @@ impl ShResidencyState {
                     .released_moments
                     .extend_from_slice(&moments[(begin - start) as usize..(end - start) as usize]);
                 released += u64::from(end - begin);
+            }
+            // A run the cap cut joins back where its pieces meet, so what is
+            // zeroed and recorded does not depend on the cut. Its moment
+            // pairs already lie in order.
+            if let Some(joined) = from.checked_sub(1)
+                && from < scratch.released.len()
+                && scratch.released[joined].1 == scratch.released[from].0
+            {
+                scratch.released[joined].1 = scratch.released[from].1;
+                scratch.released.remove(from);
             }
             let work = &mut self.budget.work;
             work.evict_walked += u64::from(take);

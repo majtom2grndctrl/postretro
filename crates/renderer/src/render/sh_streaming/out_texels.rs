@@ -23,17 +23,23 @@ struct OutRequest {
 }
 
 impl OutRequest {
-    /// The word `probe` held before this request, if the request writes it.
-    fn prior(&mut self, probe: u32) -> Option<u32> {
+    /// Its probes sorted, each with its first prior.
+    fn sorted(&mut self) -> &[(u32, u32)] {
         if !self.sorted {
             self.probes.sort_by_key(|&(dense, _)| dense);
             self.probes.dedup_by_key(|&mut (dense, _)| dense);
             self.sorted = true;
         }
-        self.probes
+        &self.probes
+    }
+
+    /// The word `probe` held before this request, if the request writes it.
+    fn prior(&mut self, probe: u32) -> Option<u32> {
+        let probes = self.sorted();
+        probes
             .binary_search_by_key(&probe, |&(dense, _)| dense)
             .ok()
-            .map(|index| self.probes[index].1)
+            .map(|index| probes[index].1)
     }
 
     fn writes(&mut self, probe: u32) -> bool {
@@ -107,9 +113,24 @@ impl OutTexels {
     }
 
     /// Drop every request out and every queued rewrite, as a reset does.
+    #[cfg(test)]
     pub(super) fn clear(&mut self) {
         self.out.clear();
         self.rewrite_at_landing.clear();
+    }
+
+    /// Drop every request out and every queued rewrite, as a reset does,
+    /// returning each probe they write with the word the GPU still holds
+    /// for it: its prior in the oldest request out that writes it.
+    pub(super) fn take_gpu_words(&mut self) -> Vec<(u32, u32)> {
+        let mut held = std::collections::BTreeMap::new();
+        for mut request in self.out.drain(..) {
+            for &(probe, word) in request.sorted() {
+                held.entry(probe).or_insert(word);
+            }
+        }
+        self.rewrite_at_landing.clear();
+        held.into_iter().collect()
     }
 }
 
@@ -123,8 +144,8 @@ mod tests {
         requeue.into_iter().collect()
     }
 
-    // P12: a texel the frame rewrites while an older request writing it is
-    // out is queued again at that request's landing, and only then.
+    // A texel the frame rewrites while an older request writing it is out
+    // is queued again at that request's landing, and only then.
     fn probes(dense: &[u32]) -> Vec<(u32, u32)> {
         dense.iter().map(|&probe| (probe, 0)).collect()
     }
@@ -158,6 +179,21 @@ mod tests {
     }
 
     // A reset drops the requests out and the rewrites they held.
+    // A reset hands back, per probe, the word before the oldest request out
+    // writing it: what the GPU holds once none of them lands. Within one
+    // request the first prior stands.
+    #[test]
+    fn a_reset_returns_the_word_the_gpu_holds_for_each_probe() {
+        const VALID: u32 = 0x4 | (7 << 5);
+        let mut texels = OutTexels::default();
+        texels.sent(0, vec![(3, VALID), (8, 0)]);
+        texels.sent(1, vec![(3, 0), (9, VALID), (9, 0)]);
+        texels.frame_wrote(3);
+        assert_eq!(texels.take_gpu_words(), [(3, VALID), (8, 0), (9, VALID)]);
+        assert_eq!(texels.frame_wrote(3), None, "nothing out after it");
+        assert!(texels.take_gpu_words().is_empty());
+    }
+
     #[test]
     fn a_reset_drops_every_request_out_and_its_rewrites() {
         let mut texels = OutTexels::default();
@@ -173,11 +209,11 @@ mod tests {
         );
     }
 
-    // AC 15: while requests writing a probe's texel are out, the frame
-    // writes the word before the oldest of them (what the GPU holds), so a
-    // promotion out keeps the probe invalid and an eviction out keeps it
-    // valid; within one request the first prior stands; with none out there
-    // is no held word.
+    // While requests writing a probe's texel are out, the frame writes the
+    // word before the oldest of them (what the GPU holds), so a promotion
+    // out keeps the probe invalid and an eviction out keeps it valid; within
+    // one request the first prior stands; with none out there is no held
+    // word.
     #[test]
     fn a_rewrite_writes_the_word_before_the_oldest_request_out() {
         const VALID: u32 = 0x4 | (7 << 5);

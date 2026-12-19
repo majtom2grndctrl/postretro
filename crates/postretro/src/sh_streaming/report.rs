@@ -42,12 +42,16 @@ pub(crate) struct ShResidencyCounters {
 /// drain, one drain a frame: camera-route playback reads it per row.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ShStreamFacts {
-    /// Departures the drain requested that the renderer did not release:
-    /// still resident, requested again next drain.
+    /// Departures requested and not yet evicted: still resident and
+    /// requested again next drain, or with their eviction stopped part-way.
     pub(crate) carried_departures: u32,
     /// Clusters in the stream wait, the `waiting on stream` miss bucket's
-    /// cause: placed with their writes out, or ready and held back by the
-    /// in-hand cap.
+    /// causes: placed with their writes out; ready and held back by the
+    /// in-hand cap, held out of the hand-off by a growth's sizing, or
+    /// returned to wait (its placement open, its room being made under the
+    /// eviction limit, behind another's open placement, on a growth, or
+    /// under a replacement clear); or a target whose own eviction is still
+    /// finishing.
     pub(crate) waiting_clusters: u32,
     /// The longest of those waits so far, in drains, the drain that began it
     /// counted; 0 with none waiting.

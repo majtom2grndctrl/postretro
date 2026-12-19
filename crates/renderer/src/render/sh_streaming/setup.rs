@@ -279,18 +279,12 @@ impl ShResidencyState {
         )?;
         // A growth test's seed: the first dense generation starts this small
         // and grows as play needs (`--sh-first-generation`, dev-tools).
-        if let Some(seed) = self.first_generation_dense_slots {
-            initial_pool.dense_slots = seed.clamp(1, initial_pool.dense_slots);
-            log::info!(
-                "[Renderer] streamed SH dense pool seeded at {} slot(s): a growth test, not the \
-                 level's own sizing",
-                initial_pool.dense_slots
-            );
-        }
-        log::info!(
-            "[Renderer] streamed SH pool from the mandatory bound: {} bytes",
-            initial_pool.pool_bytes
-        );
+        let seeded = self.first_generation_dense_slots.map(|seed| {
+            let asked = seed.clamp(1, initial_pool.dense_slots);
+            initial_pool.dense_slots = asked;
+            asked
+        });
+        let bound_bytes = initial_pool.pool_bytes;
         // A streamed id-57 payload's tables hold the whole payload from their
         // creation: the pool's share the snapshot reports.
         self.observe_mover_pool(&sh.mover_channel);
@@ -307,6 +301,25 @@ impl ShResidencyState {
             pipelines,
             selection_weights,
         )?);
+        // What the pool holds as created: the dense pool rounds its slots up
+        // to whole layers, so a seed reads as the slots and bytes it got.
+        let created = self.gpu.as_ref().expect("created above");
+        match seeded {
+            Some(asked) => log::info!(
+                "[Renderer] streamed SH dense pool seeded at {asked} slot(s), created with {} \
+                 slot(s) in {} layer(s), {} bytes: a growth test, not the level's own sizing \
+                 ({bound_bytes} bytes from the mandatory bound)",
+                created.shape.slots,
+                created.shape.layers,
+                created.active_capacity_bytes
+            ),
+            None => log::info!(
+                "[Renderer] streamed SH pool from the mandatory bound: {bound_bytes} bytes, \
+                 created with {} dense slot(s), {} bytes",
+                created.shape.slots,
+                created.active_capacity_bytes
+            ),
+        }
         self.mover_channel_rows = sh.mover_channel.rows().clone();
         Ok(())
     }

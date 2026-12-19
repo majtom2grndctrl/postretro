@@ -1,5 +1,5 @@
 """Stages mode's waiting-budget view, what a replay of the SH drain's waiting
-budget reports (AC 67 of `streaming-frame-bounds--sh-pool`): lateness as a
+budget reports: lateness as a
 player sees it (the longest wait while mandatory, late cluster-frames in
 total and the longest unbroken run of frames drawing a late cluster), the
 longest mandatory wait counted whole, how high the drain's time budget peaked

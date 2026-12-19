@@ -339,8 +339,14 @@ impl ShResidencyController {
     }
 
     /// Whether the cluster is evicting: no departure, victim or sample.
+    /// Kept in `part_evicted` meanwhile, a departure by default.
     pub(super) fn set_evicting(&mut self, cluster_id: u32, evicting: bool) {
         self.states[cluster_id as usize].evicting = evicting;
+        if evicting {
+            self.part_evicted.entry(cluster_id).or_insert(false);
+        } else {
+            self.part_evicted.remove(&cluster_id);
+        }
         self.mark_dirty(cluster_id);
     }
 

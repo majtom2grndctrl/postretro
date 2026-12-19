@@ -218,6 +218,11 @@ fn a_replacement_clear_runs_under_the_limits_and_its_waiters_place_after_its_las
                 [0, 1],
                 "{x_probes}: drain {at}: every ready cluster waits"
             );
+            assert_eq!(
+                drain.outcome.waiting_blocked,
+                [0, 1],
+                "{x_probes}: drain {at}: none of them tried to place"
+            );
             assert!(drain.outcome.clearing);
             assert!(drain.outcome.dropped.is_empty() && drain.outcome.pool_refused.is_empty());
         }
@@ -295,4 +300,77 @@ fn a_settling_drain_asks_the_whole_replacement_clear() {
     });
     assert!(!outcome.clearing, "landed in the next drain");
     assert!(state.pool_clean());
+}
+
+/// A generation reset drops every request out. Each sampled word a dropped
+/// request changed goes back to the word the GPU holds, so the replacement
+/// clear's texel prior for it, the word a mover's rewrite writes while the
+/// clear is out, is one the GPU actually got.
+#[test]
+fn a_reset_leaves_each_dropped_word_at_the_word_the_gpu_holds() {
+    let (map, mut state) = live(256);
+    state.set_landing_policy(LandingPolicy::FixedCount(3));
+    let probes = state.sampled_words.len() as u32;
+    let references = super::eviction_tests::every_seventh_tiled(probes);
+    const HELD: u32 = 0x4 | (7 << 5);
+    const DROPPED: u32 = 0x4 | (9 << 5);
+    // The GPU holds HELD at probe 7; a request out (never to land) writes
+    // DROPPED there, and the mirror runs ahead of it.
+    state.sampled_words[7] = DROPPED;
+    let serial = state.note_texel_request(&references, vec![(7, HELD)]);
+    state
+        .send_note(
+            None,
+            super::landing::LandingNote::Words {
+                serial,
+                promoted: Vec::new(),
+            },
+        )
+        .unwrap();
+    assert_eq!(state.stream_out(), 1, "the request is out");
+
+    // The reset: its clear's first range captures probe 7's prior.
+    let batch = reset(&state, &map, &[]);
+    state.validate_batch_contract(&batch).unwrap();
+    state.apply_targets(&batch, None).unwrap();
+    assert_eq!(state.stream_out(), 0, "the reset dropped it");
+    assert_eq!(
+        state.sampled_words[7], HELD,
+        "the mirror holds the GPU's word"
+    );
+    state.budget = DrainBudget::unlimited();
+    state
+        .continue_session_clear_without_gpu(&references)
+        .unwrap();
+    assert_eq!(
+        state.rewrite_texel_after_stream(7),
+        Some(HELD),
+        "a rewrite while the clear is out writes the word the GPU holds"
+    );
+}
+
+/// A generation reset hands back the whole direct mover cells an install it
+/// dropped had marked written: the dropped notes name them, once. (The
+/// channel's half, a handed-back cell written by its next carrier, is
+/// `mover_channel::tests`.)
+#[test]
+fn a_reset_hands_back_a_dropped_installs_whole_direct_cells() {
+    let (_map, mut state) = live(256);
+    state.set_landing_policy(LandingPolicy::FixedCount(3));
+    let landing = super::landing::InstallLanding {
+        cluster_id: 0,
+        serial: state.next_install_serial(),
+        wrote_dense: false,
+        sparse_sections: Vec::new(),
+        effects: Default::default(),
+        payload_bytes: 0,
+        empty: true,
+        whole_direct: vec![2, 5],
+    };
+    state
+        .send_note(None, super::landing::LandingNote::Install(landing))
+        .unwrap();
+    assert_eq!(state.stream_out(), 1, "placed, not landed");
+    assert_eq!(state.reset_stream(), [2, 5], "the dropped install's cells");
+    assert!(state.reset_stream().is_empty(), "handed back once");
 }

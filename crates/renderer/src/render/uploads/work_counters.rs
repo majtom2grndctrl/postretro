@@ -1,8 +1,8 @@
-//! Test-only per-thread counts of streaming upload work: payload body bytes
-//! read, bytes staged, staging buffers created, copies and span-fill
-//! dispatches recorded and encoders finished, counted only inside a streaming scope. The SH drain opens one on the frame thread
-//! and the stream thread opens one around each build, so a test proves which
-//! thread did the byte work (`streaming-frame-bounds--sh-pool` AC 4).
+//! Test-only per-thread counts of streaming upload work, inside a streaming
+//! scope: payload bytes read, bytes staged, staging buffers created, copies
+//! and span fills recorded, encoders finished. The SH drain opens a scope on
+//! the frame thread and the stream thread one per build, so a test proves
+//! which thread did the byte work.
 //! See: context/lib/testing_guide.md §Resource bounds
 
 use std::cell::Cell;

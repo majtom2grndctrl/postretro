@@ -6,12 +6,13 @@ use super::*;
 use crate::streaming::drain_budget::{DrainItem, DrainRank};
 use crate::streaming::shared_drain::SharedDrain;
 
-/// The most placed, unlanded SH payload bytes the stream holds. At the cap
-/// no SH item is offered to the shared drain; a cluster larger than the cap
-/// is offered alone once the stream is empty. Four play drains' budget, as
-/// the lightmap's in-hand pair cap is: 32 MiB. Task 7's replay peaked at
-/// 31.2 MiB in hand on the Mac's glossy route and 27.8 MiB on the 1660's.
-/// Provisional (`streaming-frame-bounds--sh-pool` Task 7), the owner's.
+/// The most SH payload bytes in hand: placed and unlanded, with the waiting
+/// clusters riding the hand-off. At the cap no SH item is offered to the
+/// shared drain; a cluster larger than the cap is offered alone once the
+/// stream is empty and nothing rides. Four play drains' budget, as the
+/// lightmap's in-hand pair cap is: 32 MiB. Camera-route replays peaked at
+/// 31.2 MiB in hand on the Mac's glossy route and 27.8 MiB on the GTX 1660
+/// Super's. Provisional, the owner's.
 pub(crate) const MAX_SH_IN_HAND_BYTES: u64 =
     4 * crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 
@@ -36,25 +37,35 @@ impl ShResidencyController {
         self.stream_facts
     }
 
-    /// Ready or placed, the cluster waits on the stream: the `waiting on
-    /// stream` miss bucket's cause.
+    /// The cluster waits on the stream or the renderer's limits: the
+    /// `waiting on stream` miss bucket's cause. Placed with its writes out;
+    /// ready and held back by the in-hand cap, returned to wait (its
+    /// placement open, its room being made, behind another's placement or a
+    /// growth, or under a replacement clear) or held out by a growth's
+    /// sizing; or a target whose eviction is still finishing.
     pub(super) fn waits_on_stream(state: &ClusterState) -> bool {
         state.state == ClusterResidencyState::Placed
             || (state.state == ClusterResidencyState::Ready
                 && (state.cap_held || state.waiting || state.sizing_held))
+            || (state.evicting && state.class.is_some())
     }
 
     /// After a drain's outcome: each cluster in the stream wait keeps the
     /// drain its wait began, and each of a mandatory class the drain it was
     /// first found mandatory there, and the facts read the longest of each.
     /// Walks only the ready and placed clusters, each holding a stream
-    /// permit, so the walk is bounded by the permits.
+    /// permit, and those part-evicted, which the eviction limit bounds.
     pub(super) fn refresh_stream_facts(&mut self, carried: usize) {
         let drain = self.drains;
         let states = &self.states;
         self.stream_waits
             .retain(|&cluster_id, _| Self::waits_on_stream(&states[cluster_id as usize]));
-        for &cluster_id in self.placed.keys().chain(self.ready.keys()) {
+        for &cluster_id in self
+            .placed
+            .keys()
+            .chain(self.ready.keys())
+            .chain(self.part_evicted.keys())
+        {
             if Self::waits_on_stream(&states[cluster_id as usize]) {
                 self.stream_waits.entry(cluster_id).or_insert(drain);
             }
@@ -95,12 +106,26 @@ impl ShResidencyController {
     }
 
     /// Offer the ready clusters to `drain` in today's order while they fit
-    /// the room the in-hand cap leaves: the first that does not fit stops the
-    /// offer, and it and every later one wait with the controller, uncharged
-    /// (counted in the stream-wait bucket). With the stream empty, a first
-    /// cluster larger than the cap is offered alone. Below the cap with room
-    /// for them all, the offer is today's.
+    /// the room the in-hand cap leaves after the placed clusters and the
+    /// waiting ones this hand-off carries: the first that does not fit stops
+    /// the offer, and it and every later one wait with the controller,
+    /// uncharged (counted in the stream-wait bucket). With the stream empty
+    /// and nothing riding, a first cluster larger than the cap is offered
+    /// alone. Below the cap with room for them all, the offer is today's. A
+    /// growth's charged waiter is offered, never carried: left out by the
+    /// budget, it waits on the budget, not the stream.
     pub(super) fn offer_ready(&mut self, drain: &mut SharedDrain) {
+        let mut riders = 0u64;
+        for (&cluster_id, ready) in &self.ready {
+            let state = &mut self.states[cluster_id as usize];
+            if state.growth_charged {
+                state.waiting = false;
+                state.waiting_mandatory = false;
+            }
+            if state.waiting {
+                riders = riders.saturating_add(ready.byte_charge);
+            }
+        }
         let mut offers: Vec<(DrainRank, u64)> = self
             .ready
             .iter()
@@ -118,8 +143,8 @@ impl ShResidencyController {
             })
             .collect();
         offers.sort_unstable();
-        let stream_empty = self.placed.is_empty();
-        let room = MAX_SH_IN_HAND_BYTES.saturating_sub(self.in_hand_bytes());
+        let stream_empty = self.placed.is_empty() && riders == 0;
+        let room = MAX_SH_IN_HAND_BYTES.saturating_sub(self.in_hand_bytes().saturating_add(riders));
         let mut offered = 0u64;
         let mut held = false;
         for (index, (rank, bytes)) in offers.into_iter().enumerate() {
@@ -153,12 +178,7 @@ impl ShResidencyController {
                     drain: self.drains,
                 },
             );
-            let state = &mut self.states[cluster_id as usize];
-            state.cap_held = false;
-            state.waiting = false;
-            state.waiting_mandatory = false;
-            state.growth_charged = false;
-            state.placing = false;
+            self.states[cluster_id as usize].clear_ready_flags();
             self.set_state(cluster_id, ClusterResidencyState::Placed);
         }
     }

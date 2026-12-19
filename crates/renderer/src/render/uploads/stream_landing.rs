@@ -42,13 +42,24 @@ impl LandingPolicy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StreamFailed(pub(crate) String);
 
-/// One landed batch's facts: what it staged and how long it took to build.
+/// One landed batch's facts: what it staged in all and how long it took to
+/// build, read where its last slice lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct LandedBatch {
     pub(crate) ticket: u64,
     pub(crate) bytes: u64,
     pub(crate) copies: u64,
     pub(crate) build_nanos: u64,
+}
+
+/// The slices one or more landings submitted: those with GPU work, and the
+/// bytes and copies every slice staged, each counted in the landing that
+/// submits it, a batch's last or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct LandedSlices {
+    pub(crate) slices: u64,
+    pub(crate) bytes: u64,
+    pub(crate) copies: u64,
 }
 
 /// One submitted slice, for tests reading landing order and bounds.
@@ -94,8 +105,12 @@ pub(crate) struct StreamLanding<N> {
     drains: u64,
     failed: Option<String>,
     landed_batches: Vec<LandedBatch>,
-    /// Slices with GPU work submitted since the last take.
-    landed_slices: u64,
+    /// Slices submitted since the last take.
+    landed_slices: LandedSlices,
+    /// Requests made, and requests landed or dropped by a reset: a request
+    /// numbered `n` (counted from one) has settled once `settled >= n`.
+    requested: u64,
+    settled: u64,
     returned_scratch: Vec<Vec<u8>>,
     #[cfg(test)]
     pub(crate) log: Vec<SliceLog>,
@@ -111,7 +126,9 @@ impl<N> StreamLanding<N> {
             drains: 0,
             failed: None,
             landed_batches: Vec::new(),
-            landed_slices: 0,
+            landed_slices: LandedSlices::default(),
+            requested: 0,
+            settled: 0,
             returned_scratch: Vec::new(),
             #[cfg(test)]
             log: Vec::new(),
@@ -123,30 +140,34 @@ impl<N> StreamLanding<N> {
     }
 
     /// Run `work` on the lane's thread, after every request sent before it
-    /// and before any sent after; with no lane (tests with no GPU) or a gone
-    /// thread, here.
-    pub(crate) fn hand_off(&self, work: Box<dyn FnOnce() + Send>) {
-        let work = match self.lane.as_ref() {
-            Some(lane) => match lane.run(work) {
-                Ok(()) => return,
-                Err(work) => work,
-            },
-            None => work,
+    /// and before any sent after; with no lane (a state with no GPU pools),
+    /// here. A gone thread is fatal: the work never runs on this thread,
+    /// where it could cost a frame what the stream thread exists to keep out.
+    pub(crate) fn hand_off(&mut self, work: Box<dyn FnOnce() + Send>) -> Result<(), StreamFailed> {
+        self.check()?;
+        let Some(lane) = self.lane.as_ref() else {
+            work();
+            return Ok(());
         };
-        work();
+        if lane.run(work).is_err() {
+            return Err(self.fail("the stream thread is gone".to_owned()));
+        }
+        Ok(())
     }
 
     /// Run `work` on the lane's thread ahead of every queued build, after the
-    /// one running; with no lane or a gone thread, here.
-    pub(crate) fn run_ahead(&self, work: Box<dyn FnOnce() + Send>) {
-        let work = match self.lane.as_ref() {
-            Some(lane) => match lane.run_ahead(work) {
-                Ok(()) => return,
-                Err(work) => work,
-            },
-            None => work,
+    /// one running; with no lane, here. A gone thread is fatal, as for
+    /// [`Self::hand_off`].
+    pub(crate) fn run_ahead(&mut self, work: Box<dyn FnOnce() + Send>) -> Result<(), StreamFailed> {
+        self.check()?;
+        let Some(lane) = self.lane.as_ref() else {
+            work();
+            return Ok(());
         };
-        work();
+        if lane.run_ahead(work).is_err() {
+            return Err(self.fail("the stream thread is gone".to_owned()));
+        }
+        Ok(())
     }
 
     /// Drop `leftovers` on the lane's thread; with no lane, here.
@@ -202,6 +223,7 @@ impl<N> StreamLanding<N> {
             }
             (None, _) => None,
         };
+        self.requested += 1;
         self.pending.push_back(Pending {
             ticket,
             requested: self.drains,
@@ -218,6 +240,17 @@ impl<N> StreamLanding<N> {
     #[cfg(test)]
     pub(crate) fn out(&self) -> usize {
         self.pending.len()
+    }
+
+    /// Requests made so far: the number the latest one carries.
+    pub(crate) fn requested(&self) -> u64 {
+        self.requested
+    }
+
+    /// Whether every request up to the one numbered `request` (see
+    /// [`Self::requested`]) has landed, or a reset dropped it.
+    pub(crate) fn settled_through(&self, request: u64) -> bool {
+        self.settled >= request
     }
 
     /// The ticket the lane's next job takes (tests).
@@ -269,7 +302,7 @@ impl<N> StreamLanding<N> {
     }
 
     /// Land every request out, waiting on the stream thread for each build:
-    /// capture's synchronous path, and an SH growth's flush.
+    /// capture's synchronous path.
     pub(crate) fn land_all(&mut self, queue: Option<&UploadQueue>) -> Result<Vec<N>, StreamFailed> {
         self.pump()?;
         for index in 0..self.pending.len() {
@@ -289,7 +322,8 @@ impl<N> StreamLanding<N> {
                 slices.extend(pending.slices);
                 pending.note
             })
-            .collect();
+            .collect::<Vec<_>>();
+        self.settled = self.requested;
         if let Some(lane) = self.lane.as_ref() {
             lane.cancel_below(lane.next_ticket());
             if !slices.is_empty() {
@@ -304,13 +338,13 @@ impl<N> StreamLanding<N> {
         std::mem::take(&mut self.landed_batches)
     }
 
-    /// Slices with GPU work submitted since the last take; an empty batch's
-    /// marker slice submits nothing and is not counted.
-    pub(crate) fn take_landed_slices(&mut self) -> u64 {
+    /// Slices submitted since the last take, with what they staged; an
+    /// empty batch's marker slice submits nothing and is not counted.
+    pub(crate) fn take_landed_slices(&mut self) -> LandedSlices {
         std::mem::take(&mut self.landed_slices)
     }
 
-    /// Byte vectors the consumer packed on this thread, back once built.
+    /// Byte vectors of batches packed by hand (tests), back once built.
     pub(crate) fn take_returned_scratch(&mut self) -> Option<Vec<u8>> {
         self.returned_scratch
             .drain(..)
@@ -362,19 +396,27 @@ impl<N> StreamLanding<N> {
 
     fn route(&mut self, message: LaneMessage) {
         let ticket = match &message {
-            LaneMessage::Slice(slice) => slice.ticket,
+            LaneMessage::Slice(slice) => Some(slice.ticket),
             LaneMessage::Failed { ticket, .. } => *ticket,
         };
         let pending = self
             .pending
             .iter_mut()
-            .find(|pending| pending.ticket == Some(ticket));
+            .find(|pending| ticket.is_some() && pending.ticket == ticket);
         match (message, pending) {
             (LaneMessage::Slice(slice), Some(pending)) => {
                 pending.received_last |= slice.last;
                 pending.slices.push_back(slice);
             }
-            (LaneMessage::Failed { reason, .. }, Some(_)) => {
+            // A request's build failed, or work handed to the lane panicked.
+            (LaneMessage::Failed { reason, .. }, Some(_))
+            | (
+                LaneMessage::Failed {
+                    ticket: None,
+                    reason,
+                },
+                None,
+            ) => {
                 self.failed.get_or_insert(reason);
             }
             // A dropped request's work, built before the thread saw the reset.
@@ -442,6 +484,7 @@ impl<N> StreamLanding<N> {
                 }
             }
             let front = self.pending.pop_front().expect("checked front");
+            self.settled += 1;
             landed.push(front.note);
         }
         self.submit_slices(queue, taken);
@@ -466,9 +509,11 @@ impl<N> StreamLanding<N> {
                 records: slice.records.clone(),
             });
             if let Some(slice_commands) = slice.commands.take() {
-                self.landed_slices += 1;
+                self.landed_slices.slices += 1;
                 commands.push(slice_commands);
             }
+            self.landed_slices.bytes += slice.bytes;
+            self.landed_slices.copies += u64::from(slice.copies);
             staging.extend(slice.staging.take());
             if let Some(scratch) = slice.scratch.take() {
                 self.returned_scratch.push(scratch);

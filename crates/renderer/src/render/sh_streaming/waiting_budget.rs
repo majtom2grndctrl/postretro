@@ -16,25 +16,23 @@ use crate::render::uploads::SliceBound;
 /// How far one drain's budget rises above the previous drain's while a
 /// mandatory cluster waits past the trigger, and falls back once none does:
 /// 0.8 ms, so the cap is three steps above the 0.6 ms base (1.4, 2.2, 3.0
-/// ms). Task 8a's Mac replay at 0.4 ms took six drains to reach the cap
-/// while the longest mandatory waits ran 15–59 drains; at Task 8a's 1.0 ms
-/// per placed MiB, the first raised drain places about 1.4 MiB. Provisional
-/// (`streaming-frame-bounds--sh-pool` Task 8a, AC 67): the 1660's replay
-/// may move it.
+/// ms). On a Mac replay a 0.4 ms step took six drains to reach the cap
+/// while the longest mandatory waits ran 15–59 drains; at that replay's 1.0
+/// ms per placed MiB, the first raised drain places about 1.4 MiB.
+/// Provisional: a GTX 1660 Super replay may move it.
 pub(super) const SH_WAIT_BUDGET_STEP: Duration = Duration::from_micros(800);
 
 /// The most a raised budget reaches: five times the base, leaving 1 ms of the
-/// two drains' 4 ms to SH's fixed work and the lightmap drain. Task 8a's Mac
-/// replay placed about 1.0 ms per MiB once placement worked per run, so the
-/// cap places about 3 MiB a drain. Provisional: kept at Task 8a's replay,
-/// the 1660's may move it.
+/// two drains' 4 ms to SH's fixed work and the lightmap drain. A Mac replay
+/// placed about 1.0 ms per MiB once placement worked per run, so the cap
+/// places about 3 MiB a drain. Provisional: kept after that replay; a GTX
+/// 1660 Super replay may move it.
 pub(super) const SH_WAIT_BUDGET_CAP: Duration = Duration::from_millis(3);
 
 /// The most a raised landing bound reaches, its own GPU cap: on the GTX 1660
-/// Super a 4 MiB / 2,048-copy slice cost 1.4–1.9 ms of GPU
-/// (`streaming-frame-bounds--sh-pool` Task 7), against the base bound's
-/// 0.35–0.48 ms. Provisional: kept at Task 8a's replay, the 1660's may move
-/// it.
+/// Super a 4 MiB / 2,048-copy slice cost 1.4–1.9 ms of GPU, against the
+/// base bound's 0.35–0.48 ms. Provisional: kept after a Mac replay; a 1660
+/// replay may move it.
 pub(super) const SH_LANDING_GPU_CAP: SliceBound = SliceBound {
     bytes: 4 * 1024 * 1024,
     copies: 2_048,

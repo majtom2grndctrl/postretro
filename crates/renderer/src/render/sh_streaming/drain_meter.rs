@@ -11,8 +11,9 @@ use super::waiting_budget::{FixedWorkClock, ShBudgetInForce};
 /// meter charges every moment of an open drain to exactly one of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShDrainPhase {
-    /// Batch validation, the target transition, and a new generation's
-    /// session clear with its own uploads.
+    /// Batch validation, the target transition, and a replacement clear's
+    /// record building, its first request's included. Each request a clear
+    /// sends counts in `StreamSend`.
     Targets,
     /// Publishing installs whose compose ran: their words and moment texels,
     /// packed into the drain's first batch when no eviction shares it.
@@ -29,7 +30,8 @@ pub enum ShDrainPhase {
     /// victims walked and capacity checked for it included.
     InstallPlacement,
     /// A request handed to the stream thread: its job queued, its targets
-    /// taken, and the moment texels it writes noted for a frame rewrite.
+    /// taken, and the moment texels it writes noted for a frame rewrite. A
+    /// replacement clear's requests and a growth's slices count here too.
     StreamSend,
     /// A batch's staging buffer taken from the pool, or created. Since the
     /// write stream, the stream thread's: no SH drain charges it.
@@ -61,10 +63,10 @@ pub enum ShDrainPhase {
     /// The mover depth live tiles and every tile-reference texel they queue,
     /// with the flush's own upload batch.
     MoverDepthTiles,
-    /// Dev-tools diagnostics the drain runs on the frame thread: the
-    /// `[SH placement split]` and `[SH eviction split]` log lines, written
-    /// synchronously to the log, and the probe readback's reconcile. Absent
-    /// without `dev-tools`.
+    /// Dev-tools diagnostics the drain runs on the frame thread: formatting
+    /// the `[SH placement split]` and `[SH eviction split]` lines, which a
+    /// logging thread writes (`split_log.rs`), and the probe readback's
+    /// reconcile. Absent without `dev-tools`.
     Diagnostics,
     /// The rest of an open drain: budget and landing bookkeeping, the pool
     /// high-water and the whole-map check.
@@ -138,7 +140,9 @@ pub struct ShDrainCounters {
     pub released_words: u64,
     /// Sparse rows whose last reference left, each clearing its row pair.
     pub released_rows: u64,
-    /// Bytes every SH batch staged, the mover depth-tile flush's included.
+    /// Bytes the SH write stream's slices staged, and their copy commands,
+    /// each slice counted in the drain that submits it. The mover depth-tile
+    /// flush writes through the frame's own upload and is not counted.
     pub staged_bytes: u64,
     pub copy_commands: u64,
     /// Ready clusters placed: addresses taken, every check made, the request
@@ -158,6 +162,10 @@ pub struct ShDrainCounters {
     /// staging acquisition, copy into staging, copy recording and encoder
     /// finish, none of it the frame thread's.
     pub stream_build_ns: u64,
+    /// Those batches' staged bytes, each batch whole: what their build time
+    /// built, for build time per byte. `staged_bytes` counts the same bytes
+    /// slice by slice, where each lands.
+    pub stream_batch_bytes: u64,
     /// Slices with GPU work the drains submitted, a batch's slices counted
     /// in the drain each lands, whether or not it is the batch's last.
     pub slices_landed: u64,
@@ -210,6 +218,9 @@ impl ShDrainCounters {
             installed_bytes: self.installed_bytes.saturating_sub(before.installed_bytes),
             stream_batches: self.stream_batches.saturating_sub(before.stream_batches),
             stream_build_ns: self.stream_build_ns.saturating_sub(before.stream_build_ns),
+            stream_batch_bytes: self
+                .stream_batch_bytes
+                .saturating_sub(before.stream_batch_bytes),
             slices_landed: self.slices_landed.saturating_sub(before.slices_landed),
             drains_with_batch_out: self
                 .drains_with_batch_out
@@ -369,21 +380,26 @@ impl ShDrainMeter {
         self.counters.released_rows += 1;
     }
 
-    /// A batch whose last slice the drain submitted: its staged bytes and
-    /// copies count where they land, its build time is the stream thread's.
+    /// A batch whose last slice the drain submitted: its build time, the
+    /// stream thread's, and the bytes it built.
     pub(in crate::render) fn count_landed(
         &mut self,
         batch: crate::render::uploads::stream_landing::LandedBatch,
     ) {
-        self.counters.staged_bytes += batch.bytes;
-        self.counters.copy_commands += batch.copies;
         self.counters.stream_batches += 1;
         self.counters.stream_build_ns += batch.build_nanos;
+        self.counters.stream_batch_bytes += batch.bytes;
     }
 
-    /// Slices with GPU work a landing submitted.
-    pub(in crate::render) fn count_slices(&mut self, slices: u64) {
-        self.counters.slices_landed += slices;
+    /// The slices a landing submitted: those with GPU work, and the bytes
+    /// and copies they staged, counted where each lands.
+    pub(in crate::render) fn count_slices(
+        &mut self,
+        slices: crate::render::uploads::stream_landing::LandedSlices,
+    ) {
+        self.counters.slices_landed += slices.slices;
+        self.counters.staged_bytes += slices.bytes;
+        self.counters.copy_commands += slices.copies;
     }
 
     /// A drain ended; `batch_out` when a request had not landed.
@@ -462,11 +478,15 @@ mod tests {
         meter.count_eviction();
         meter.count_landed(crate::render::uploads::stream_landing::LandedBatch {
             ticket: 0,
-            bytes: 4_096,
-            copies: 3,
+            bytes: 8_192,
+            copies: 5,
             build_nanos: 7,
         });
-        meter.count_slices(2);
+        meter.count_slices(crate::render::uploads::stream_landing::LandedSlices {
+            slices: 2,
+            bytes: 4_096,
+            copies: 3,
+        });
         meter.count_drain_end(true);
         meter.count_drain_end(false);
         meter.close();
@@ -480,8 +500,12 @@ mod tests {
             (counters.evicted_clusters, counters.staged_bytes),
             (1, 4_096)
         );
-        assert_eq!(counters.copy_commands, 3);
+        assert_eq!(counters.copy_commands, 3, "copies count per slice");
         assert_eq!((counters.stream_batches, counters.stream_build_ns), (1, 7));
+        assert_eq!(
+            counters.stream_batch_bytes, 8_192,
+            "the batch's whole bytes count apart, where it lands"
+        );
     }
 
     // A pinned phase takes the time of the steps nested inside it, as a

@@ -93,10 +93,9 @@ impl StreamingGpuPools {
     }
 }
 
-/// Stage `request` into `uploads`, in the order a frame-packed install
-/// staged it: every node's tiles across both atlases, the sparse rows of each
-/// family, the mover cells' payloads, then the naming writes (row pairs,
-/// compose words, mover bases) in the last slice. Every check that can refuse
+/// Stage `request` into `uploads`: every node's tiles across both atlases,
+/// the sparse rows of each family, the mover cells' payloads, then the naming
+/// writes (row pairs, compose words, mover bases) in the last slice. Every check that can refuse
 /// the cluster ran at its placement; a failure here is the build's, and fatal.
 pub(in crate::render::sh_streaming) fn write_install(
     uploads: &mut StagedUploads,

@@ -472,9 +472,9 @@ fn open_portal_beside_closed_seam_keeps_its_cells_visible_and_seam_far_side_out(
     );
 }
 
-/// Cross-crate fixture proof: this PRL was baked from Task 4's committed
-/// doorway source, then loaded through the public loader before the planner
-/// sees its validated seam endpoints. The blocked door exercises the same
+/// Cross-crate fixture proof: this PRL was baked from the committed doorway
+/// source, then loaded through the public loader before the planner sees its
+/// validated seam endpoints. The blocked door exercises the same
 /// render-preparation visibility path used by the app.
 #[test]
 fn compiled_hinted_doorway_keeps_closed_visibility_and_far_cluster_resident_before_door_opens() {
@@ -523,7 +523,7 @@ fn compiled_hinted_doorway_keeps_closed_visibility_and_far_cluster_resident_befo
             .cluster_hints
             .iter()
             .any(|hint| hint.flags != 0),
-        "fixture keeps Task 4 pin coverage while leaving the seam far side unpinned"
+        "fixture keeps pin coverage while leaving the seam far side unpinned"
     );
     assert!(
         manifest
@@ -531,7 +531,7 @@ fn compiled_hinted_doorway_keeps_closed_visibility_and_far_cluster_resident_befo
             .cluster_hints
             .iter()
             .any(|hint| hint.priority == 3),
-        "fixture keeps Task 4 priority coverage"
+        "fixture keeps priority coverage"
     );
 
     let portal = &world.portals[seam.portal_id as usize];

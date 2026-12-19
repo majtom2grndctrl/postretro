@@ -31,7 +31,7 @@ pub(crate) trait StreamJob: Send + 'static {
 /// What a job wrote.
 pub(crate) struct BuiltBatch {
     pub(crate) uploads: StagedUploads,
-    /// The batch's byte vector goes back to the job's sender once built (a
-    /// batch the frame thread packed), not to the lane's scratch.
+    /// The batch's byte vector goes back to the job's sender once built,
+    /// not to the lane's scratch: only a batch a test packed by hand.
     pub(crate) return_scratch: bool,
 }

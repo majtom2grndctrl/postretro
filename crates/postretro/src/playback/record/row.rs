@@ -103,8 +103,10 @@ pub(crate) struct RowDrain {
     /// Either drain's staging pool created a buffer.
     pub(crate) cold: bool,
     pub(crate) cold_lightmap: bool,
-    /// The SH drain's staging pool created a buffer, the mover depth-tile
-    /// flushes made at the SH drain included.
+    /// The SH write stream's staging pool created a buffer during the
+    /// frame's interval, on the stream thread: `sh_stream_staging_created`
+    /// above zero. Mover depth-tile texels stage in the per-frame upload
+    /// pool, which never counts.
     pub(crate) cold_sh: bool,
     /// A lightmap drain grew the lightmap or the mask pool.
     pub(crate) pool_grew: bool,
@@ -164,10 +166,11 @@ pub(crate) struct RowDrain {
     /// Sparse rows whose last reference they released, each clearing its
     /// row pair.
     pub(crate) sh_released_rows: u64,
-    /// Bytes the SH drain's upload batches staged, the mover depth-tile
-    /// flush's included, as `cold_sh` counts it.
+    /// Bytes the SH write stream's slices staged, each slice counted in the
+    /// drain that submits it, a batch's last or not. Mover depth-tile texels
+    /// are frame work in the per-frame upload and are not counted.
     pub(crate) sh_staged_bytes: u64,
-    /// Copy commands those batches recorded.
+    /// Copy commands those slices recorded, counted likewise.
     pub(crate) sh_copy_commands: u64,
     /// Ready clusters the SH drain placed, and their payload bytes: the
     /// placement work this frame did. An admitted cluster may instead be
@@ -185,10 +188,13 @@ pub(crate) struct RowDrain {
     /// its batch building, waiting to build, or built with slices still to
     /// land.
     pub(crate) sh_batch_out: bool,
-    /// Batches whose last slice landed this frame, and their build time on
-    /// the stream thread, counted when they land.
+    /// Batches whose last slice landed this frame, their build time on the
+    /// stream thread, and their staged bytes, each batch whole: all three
+    /// counted when the batch lands, so the reducer's build time per MiB
+    /// divides like by like.
     pub(crate) sh_stream_batches: u64,
     pub(crate) sh_stream_build_ns: u64,
+    pub(crate) sh_stream_batch_bytes: u64,
     /// The stream thread's time building SH batches during the frame's
     /// interval (its two counter reads), a build still running at the
     /// second read counted to it. Non-zero: the stream thread built while
@@ -212,12 +218,18 @@ pub(crate) struct RowDrain {
     /// frame whose drain took its report.
     pub(crate) sh_growth_zeroed_bytes: u64,
     /// The SH controller's view after the frame's drain (`null` when the
-    /// level's SH does not stream): departures requested and not released,
+    /// level's SH does not stream): departures requested and not yet
+    /// evicted, still resident or with their eviction stopped part-way,
     /// carried to the next drain.
     pub(crate) sh_carried_clusters: Option<u32>,
-    /// Clusters in the stream wait (placed with writes out, or held back by
-    /// the in-hand cap), and the longest of their waits so far in drains,
-    /// over all and over mandatory-class clusters alone.
+    /// Clusters in the stream wait, the wait miss bucket's causes, and the
+    /// longest of their waits so far in drains, over all and over
+    /// mandatory-class clusters alone. A cluster waits while placed with its
+    /// writes out; while ready and held back by the in-hand cap, held out of
+    /// the hand-off by a growth's sizing, or returned to wait (its placement
+    /// open, its room being made under the eviction limit, behind another's
+    /// open placement, on a growth, or under a replacement clear); or, as a
+    /// target, while its own eviction finishes.
     pub(crate) sh_waiting_clusters: Option<u32>,
     pub(crate) sh_longest_wait_drains: Option<u64>,
     pub(crate) sh_longest_mandatory_wait_drains: Option<u64>,
@@ -360,6 +372,7 @@ impl RowDrain {
             sh_batch_out: sh_counts.drains_with_batch_out > 0,
             sh_stream_batches: sh_counts.stream_batches,
             sh_stream_build_ns: sh_counts.stream_build_ns,
+            sh_stream_batch_bytes: sh_counts.stream_batch_bytes,
             sh_stream_busy_ns: sh_counts.stream_busy_ns,
             sh_stream_staging_created: after
                 .sh_staging_created
@@ -444,8 +457,9 @@ pub(crate) struct RowGpu {
     /// The lightmap drain's span: its first command to its last, idle gaps
     /// between its submissions included.
     pub(crate) lightmap_drain_us: Option<f64>,
-    /// The SH upload copies' span, likewise, the mover depth-tile flushes
-    /// made at the SH drain included.
+    /// The SH write stream's landed slices' span, likewise, a pool growth's
+    /// copies included. Mover depth-tile texels ride the per-frame upload copies,
+    /// recorded ahead of the span's mark, so they fall outside it.
     pub(crate) sh_upload_us: Option<f64>,
     /// Spans that decoded malformed.
     #[serde(skip)]

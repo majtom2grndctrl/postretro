@@ -513,7 +513,9 @@ fn placement_reads_no_id_57_byte_on_the_frame_thread_at_n_and_4n() {
 /// A chunk the decode workers' checks refused is refused at placement in
 /// the drain that admits it, as a malformed row always was: nothing
 /// installs and no cell is resident. A chunk handed in with no verdict on a
-/// level whose id-57 cells need one breaks the drain's contract.
+/// level whose id-57 cells need one breaks the drain's contract. Either
+/// fails as its placement opens: it holds no placement and takes no
+/// placement or eviction record.
 #[test]
 fn placement_refuses_from_the_decode_workers_verdict() {
     use postretro_level_loader::ShChunkVerdict;
@@ -566,6 +568,18 @@ fn placement_refuses_from_the_decode_workers_verdict() {
     );
     assert!(f.state.installed.is_empty(), "nothing installs");
     assert_eq!(f.sh.mover_channel.pool_bytes().1, 0, "no cell is resident");
+    let nothing_taken = |f: &UploadOrderSh| {
+        assert!(f.state.open_placement.is_none(), "no placement held");
+        let work = f.state.last_drain_work;
+        let taken = [
+            work.place_rows,
+            work.place_patches,
+            work.place_nodes,
+            work.evict_walked,
+        ];
+        assert_eq!(taken, [0; 4], "failed as its placement opened: {work:?}");
+    };
+    nothing_taken(&f);
 
     prepared.verdict = ShChunkVerdict::Unchecked;
     let error = drain(&mut f, prepared).expect_err("no verdict");
@@ -573,4 +587,5 @@ fn placement_refuses_from_the_decode_workers_verdict() {
         matches!(error, ShResidencyDrainError::InvalidBatch(_)),
         "{error:?}"
     );
+    nothing_taken(&f);
 }

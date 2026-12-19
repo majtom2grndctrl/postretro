@@ -518,6 +518,8 @@ pub(in crate::render::sh_streaming) fn write_indirect_sparse_rows(
 ) -> Result<(), ShResidencyDrainError> {
     let mut lights = Vec::new();
     let mut offsets = Vec::new();
+    // The open record's lights and entry offsets, staged only as it closes.
+    let mut pending_bytes = 0u64;
     let mut pairs = Vec::new();
     for &(plan, row) in rows {
         if row.lights.len() != row.entry_count as usize
@@ -532,12 +534,15 @@ pub(in crate::render::sh_streaming) fn write_indirect_sparse_rows(
         }
         let entry_start = plan.entries.start;
         let tile_f16_start = plan.tiles.start;
-        // A record holds whole rows: tiles, lights and entry offsets.
-        let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4
-            + (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
-        if would_close_record(uploads, row_bytes, 3) {
+        // A record holds whole rows: tiles, lights and entry offsets. The
+        // open record's metadata counts before it is staged.
+        let metadata_bytes = (row.lights.len() + row.entry_tile_f16_offsets.len()) as u64 * 4;
+        let row_bytes = (row.tile_f16.len() as u64).div_ceil(2) * 4 + metadata_bytes;
+        if would_close_record(uploads, row_bytes + pending_bytes, 3) {
             stage_indirect_row_metadata(uploads, targets, &mut lights, &mut offsets)?;
+            pending_bytes = 0;
         }
+        pending_bytes += metadata_bytes;
         if !row.lights.is_empty() {
             lights.push(BufferWrite {
                 offset: u64::from(entry_start) * 4,

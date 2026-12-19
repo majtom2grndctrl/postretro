@@ -47,7 +47,7 @@ DRAIN = dict(
 SH_PHASES = ("targets", "promotion", "eviction_bookkeeping", "eviction_packing",
              "install_placement", "stream_send", "staging_acquire",
              "staging_copy", "copy_recording", "encoder_finish", "submit", "stream_land",
-             "release", "pool_growth", "mover_depth_tiles", "other")
+             "release", "pool_growth", "mover_depth_tiles", "diagnostics", "other")
 
 
 def sh_phases(**ns):
@@ -582,7 +582,7 @@ class ShDrainTests(unittest.TestCase):
 # nothing waits, the stream thread idle.
 STREAM = dict(
     sh_slices_landed=0, sh_batch_out=False, sh_stream_batches=0, sh_stream_build_ns=0,
-    sh_stream_busy_ns=0, sh_stream_staging_created=0, sh_carried_clusters=0,
+    sh_stream_batch_bytes=0, sh_stream_busy_ns=0, sh_stream_staging_created=0, sh_carried_clusters=0,
     sh_waiting_clusters=0, sh_longest_wait_drains=0, sh_longest_mandatory_wait_drains=0,
     sh_longest_wait_while_mandatory_drains=0, sh_in_hand_bytes=0, sh_largest_landed_bytes=0,
     sh_largest_landed_drains=0)
@@ -612,12 +612,16 @@ class ShStreamTests(unittest.TestCase):
         # Frame 5 lands a 15 MiB cluster four drains after its placement.
         rows[5]["drain"].update(sh_largest_landed_bytes=15 * MIB, sh_largest_landed_drains=4,
                                 sh_stream_batches=2, sh_stream_build_ns=6_000_000,
-                                sh_staged_bytes=12 * MIB, sh_stream_staging_created=1,
+                                sh_stream_batch_bytes=12 * MIB, sh_staged_bytes=MIB,
+                                sh_stream_staging_created=1,
                                 sh_installed_clusters=2, sh_installed_bytes=16 * MIB)
         # Frame 6 lands a small cluster, slowest of all.
         rows[6]["drain"].update(sh_largest_landed_bytes=MIB, sh_largest_landed_drains=6,
                                 sh_stream_batches=1, sh_stream_build_ns=1_000_000,
-                                sh_staged_bytes=4 * MIB)
+                                sh_stream_batch_bytes=4 * MIB, sh_staged_bytes=MIB)
+        # Frame 9 lands a slice of a batch still building: staged bytes,
+        # no batch, which build time per MiB leaves out.
+        rows[9]["drain"].update(sh_staged_bytes=2 * MIB, sh_slices_landed=2)
         # Frames 7 and 8 pass SH's 1 ms share; only 8 admitted nothing.
         with_cpu(rows[7], render_sh_drain=3_000_000)
         rows[7]["drain"].update(sh_admitted_items=1, sh_admitted_bytes=MIB)
@@ -643,7 +647,8 @@ class ShStreamTests(unittest.TestCase):
     def test_build_cost_per_mib_and_staging_created(self):
         build = self.stream["build"]
         self.assertEqual((build["batches"], build["build_ns"]), (3, 7_000_000))
-        self.assertEqual(build["staged_bytes"], 16 * MIB)
+        self.assertEqual(build["batch_bytes"], 16 * MIB,
+                         "each batch's whole bytes, not the slices staged where they land")
         self.assertAlmostEqual(build["build_ns_per_mib"], 7_000_000 / 16)
         self.assertEqual((build["staging_created"], build["staging_created_frames"]), (1, [5]))
 
@@ -679,7 +684,7 @@ class ShStreamTests(unittest.TestCase):
                      "in hand peak: 40.0 MiB (frame 3)",
                      "longest wait: 5 drains (frame 4); mandatory: 2 drains (frame 3)",
                      "large clusters (>= 4.0 MiB): 1 landed, median 4 drains, max 4 drains",
-                     "3 batches, 7.000 ms for 16.0 MiB staged, 0.438 ms per MiB; "
+                     "3 batches, 7.000 ms for 16.0 MiB built, 0.438 ms per MiB; "
                      "1 staging buffers created (frames 5)",
                      "render_sh_drain over SH's 1.000 ms share: 2 of 12 frames, worst "
                      "3.000 ms (frame 7)",
@@ -719,7 +724,7 @@ BUDGET = dict(sh_budget_ns=600_000, sh_budget_raised=False, sh_landing_bound_byt
 
 
 class WaitingBudgetTests(unittest.TestCase):
-    """The waiting budget's replay figures (AC 67): lateness as a player
+    """The waiting budget's replay figures: lateness as a player
     sees it (the longest wait while mandatory with the budget then, late
     cluster-frames in total and the longest unbroken late run), the longest
     mandatory wait with the budget then, the budget's peak and how long it

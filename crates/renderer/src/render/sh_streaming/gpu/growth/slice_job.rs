@@ -33,9 +33,15 @@ pub(in crate::render::sh_streaming) struct GrowthSliceTargets {
 impl StreamingGpuPools {
     /// The live and arrived handles a slice sent now copies between.
     pub(in crate::render::sh_streaming) fn growth_slice_targets(&self) -> GrowthSliceTargets {
+        let dense = self.spread_dense_pairs();
+        debug_assert_eq!(
+            dense.len() as u32,
+            self.spread_dense_pair_count(),
+            "the walk counts the pairs a slice copies between"
+        );
         GrowthSliceTargets {
             shape: self.shape,
-            dense: self.spread_dense_pairs(),
+            dense,
             sparse: self.spread_sparse_pairs(),
         }
     }
@@ -49,14 +55,45 @@ pub(in crate::render::sh_streaming) fn slot_regions(
     start: u32,
     len: u32,
 ) -> Vec<(wgpu::Origin3d, wgpu::Extent3d)> {
+    let mut regions = Vec::new();
+    for_each_slot_region(shape, start, len, |origin, extent| {
+        regions.push((origin, extent));
+    });
+    regions
+}
+
+/// How many regions [`slot_regions`] makes, with no allocation: a node's
+/// copies per dense atlas, which the frame thread counts as it walks a
+/// slice.
+pub(in crate::render::sh_streaming) fn slot_region_count(
+    shape: AtlasShape,
+    start: u32,
+    len: u32,
+) -> u32 {
+    let mut count = 0;
+    for_each_slot_region(shape, start, len, |_, _| count += 1);
+    count
+}
+
+/// The copies one live sparse row's record makes: its pair, and its
+/// entries, entry offsets and tiles where it has any.
+pub(in crate::render::sh_streaming) fn row_copies(entries: u32, tiles: u32) -> u32 {
+    1 + 2 * u32::from(entries > 0) + u32::from(tiles > 0)
+}
+
+fn for_each_slot_region(
+    shape: AtlasShape,
+    start: u32,
+    len: u32,
+    mut region: impl FnMut(wgpu::Origin3d, wgpu::Extent3d),
+) {
     let tile = super::super::atlas_shape::PHYSICAL_TILE_DIMENSION;
     let per_row = shape.tiles_per_row;
     let per_layer = shape.tiles_per_layer;
-    let mut regions = Vec::new();
     let mut slot = start;
     let end = start + len;
     let mut push = |layer: u32, row: u32, column: u32, columns: u32, rows: u32| {
-        regions.push((
+        region(
             wgpu::Origin3d {
                 x: column * tile,
                 y: row * tile,
@@ -67,7 +104,7 @@ pub(in crate::render::sh_streaming) fn slot_regions(
                 height: rows * tile,
                 depth_or_array_layers: 1,
             },
-        ));
+        );
     };
     while slot < end {
         let layer = slot / per_layer;
@@ -86,7 +123,6 @@ pub(in crate::render::sh_streaming) fn slot_regions(
         push(layer, row, 0, per_row, rows);
         slot += rows * per_row;
     }
-    regions
 }
 
 /// Stage `request`'s copies: each node a record (its slots in every dense
@@ -175,13 +211,18 @@ mod tests {
         slots
     }
 
-    // AC 48 (P34): a node's slots map to whole regions, a node straddling a
-    // layer included, each slot once and no other.
+    // A node's slots map to whole regions, a node straddling a layer
+    // included, each slot once and no other.
     #[test]
     fn a_slot_run_maps_to_regions_covering_exactly_its_slots() {
         for (start, len) in [(0, 1), (3, 2), (0, 16), (5, 20), (14, 4), (2, 40), (47, 1)] {
             let regions = slot_regions(shape(), start, len);
             assert_eq!(covered(&regions), (start..start + len).collect::<Vec<_>>());
+            assert_eq!(
+                slot_region_count(shape(), start, len) as usize,
+                regions.len(),
+                "the frame thread counts the copies the build makes"
+            );
             // Per layer at most a partial row, full rows, a partial row.
             let layers = (start + len - 1) / 16 - start / 16 + 1;
             assert!(

@@ -21,9 +21,9 @@ pub(in crate::render::sh_streaming) use span_packing::{
 const MAX_RETAINED_UPLOAD_SCRATCH_BYTES: usize = 16 * 1024 * 1024;
 
 impl StreamingGpuPools {
-    /// Start a batch the frame thread packs (an install, a session clear's
-    /// staged part) on the pools' reused byte vector. Its records are cut at
-    /// `record_cap`, the landing bound, so its slices stay within it.
+    /// Test-only: start a batch packed by hand on the pools' reused byte
+    /// vector. Its records are cut at `record_cap`, the landing bound, so its
+    /// slices stay within it.
     #[cfg(test)]
     pub(in crate::render::sh_streaming) fn begin_uploads(
         &mut self,
@@ -36,8 +36,8 @@ impl StreamingGpuPools {
         uploads
     }
 
-    /// Keep a packed batch's byte vector, back from the stream thread, for
-    /// the next, unless it grew past the retention cap.
+    /// Keep a hand-packed batch's byte vector (tests), back from the stream
+    /// thread, for the next, unless it grew past the retention cap.
     pub(in crate::render::sh_streaming) fn keep_upload_scratch(&mut self, scratch: Vec<u8>) {
         if scratch.capacity() <= MAX_RETAINED_UPLOAD_SCRATCH_BYTES
             && scratch.capacity() >= self.upload_scratch.capacity()
@@ -48,14 +48,14 @@ impl StreamingGpuPools {
             .set_reserved(self.upload_scratch.capacity() as u64);
     }
 
-    /// The residency staging pool, moved to the stream thread when the
-    /// level's lane opens; `None` once taken.
     /// Staging buffers the pool created while the frame thread held it.
     #[cfg(test)]
     pub(in crate::render::sh_streaming) fn frame_staging_created(&self) -> u64 {
         self.staging.as_ref().map_or(0, |pool| pool.counts().1)
     }
 
+    /// The residency staging pool, moved to the stream thread when the
+    /// level's lane opens; `None` once taken.
     pub(in crate::render::sh_streaming) fn take_staging(&mut self) -> Option<StagingPool> {
         self.staging.take()
     }

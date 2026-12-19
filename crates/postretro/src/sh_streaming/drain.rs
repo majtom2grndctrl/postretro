@@ -124,7 +124,11 @@ impl ShResidencyController {
             self.sent_targets = self.targets.clone();
         }
         self.drop_departed_ready()?;
-        self.release_demoted_waiters();
+        // While a replacement clear is out every ready cluster waits, the
+        // demoted included: none is offered until it lands.
+        if !self.renderer_clearing {
+            self.release_demoted_waiters();
+        }
         self.refresh_index();
         batch.mandatory_wait_past_trigger = self.mandatory_wait_past_trigger();
 
@@ -148,8 +152,10 @@ impl ShResidencyController {
         // `drop_departed_ready` above left only targeted payloads, and no
         // cluster waits on another, so every one of them is installable, as
         // far as the stream's in-hand cap leaves room. While the renderer
-        // holds its pool for a sizing, the hand-off carries none (P74).
-        if !self.renderer_sizing {
+        // holds its pool for a sizing the hand-off carries none, and while a
+        // replacement clear is out every ready cluster rides uncharged:
+        // neither offers any.
+        if !self.renderer_sizing && !self.renderer_clearing {
             self.offer_ready(drain);
         }
         Ok(batch)

@@ -2,8 +2,8 @@
 //! split]` or `[SH eviction split]` line and hands it here, and one logging
 //! thread writes it. A log write is a synchronous file write that on the Mac
 //! perf target takes about 0.1 ms and, about once in 500 writes, stalls
-//! 5–18 ms; on the frame thread it held the SH drain in `other`
-//! (`streaming-frame-bounds--sh-pool` Task 8a's replay). Off it, the drain
+//! 5–18 ms; on the frame thread it held the SH drain in `other`, 16–18 ms on
+//! a Mac camera-route replay. Off it, the drain
 //! keeps only the line's formatting and the send, metered as `diagnostics`.
 //! See: context/lib/rendering_pipeline.md §12 (CPU Stage Timing)
 

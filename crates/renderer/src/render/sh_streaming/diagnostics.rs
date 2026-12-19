@@ -86,9 +86,12 @@ pub struct ShMissBuckets {
     pub held_by_drain_budget: u64,
     /// The wait's bucket: read and waiting on the write stream or the
     /// renderer's per-drain limits. Its install batch is out (placed, not
-    /// yet landed), the in-hand cap kept it from being offered, its
-    /// placement or room is being made across drains, or a limit stopped its
-    /// eviction part-way.
+    /// yet landed); the in-hand cap kept it from being offered; its own
+    /// placement or room is being made across drains, or another cluster's
+    /// open placement went first; a replacement clear is out; a growth's
+    /// sizing held it out of the hand-off, or it waits for a growth's swap;
+    /// or, a target, its own eviction a limit stopped part-way is still
+    /// finishing.
     pub waiting_on_stream: u64,
     /// Installed, waiting for its compose to be submitted.
     pub awaiting_compose: u64,

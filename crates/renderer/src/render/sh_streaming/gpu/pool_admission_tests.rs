@@ -1038,3 +1038,98 @@ fn reload_mid_flight_leaves_nothing_from_the_old_level() {
         "[ShPoolProof] reload cleared references, words and the retiring generation; ran on GPU"
     );
 }
+
+// An undo that can no longer be exact, a departure's release having moved
+// the dense allocator's epoch since the allocation, takes back the
+// high-water an allocation past the pool's slots raised. A placement whose
+// node records allocated past the slots, once storage its fit counted live
+// had left, comes up short at its finish and restarts; one whose cluster
+// leaves the targets is abandoned. After either, the pool's room check
+// reads within its slots again, so a cluster fitting the departure's hole
+// places there with no victim and no growth.
+#[test]
+fn an_inexact_undo_leaves_the_high_water_inside_the_pool() {
+    use crate::render::sh_streaming::placement::{OpenPlacement, PlaceAdvance, PlacePhase};
+    use crate::render::sh_streaming::requests::WordRequest;
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH inexact undo high-water") else {
+        return;
+    };
+    let mut f = fixture(&device, &raw, bricks(5), 3);
+    let queue = UploadQueue::new(&device, raw, true);
+    settle_residents(&mut f, &device, &queue, &[0, 1, 2]);
+    let slots = f.state.gpu.as_ref().unwrap().shape.slots;
+    assert_eq!(f.state.dense_slots.capacity, slots, "a full pool");
+
+    // `cluster`'s placement, its node records taken past the pool's slots
+    // and its next phase due, left open as a drain would leave it.
+    let open_past_slots = |f: &mut UploadOrderSh, cluster: u32| {
+        let prepared = f.prepared(cluster);
+        let mut open = OpenPlacement::new(&prepared, true);
+        assert!(matches!(
+            f.state.advance_placement(&mut open, &prepared).unwrap(),
+            PlaceAdvance::Open
+        ));
+        assert_eq!(open.phase, PlacePhase::Fit);
+        open.phase = PlacePhase::NodeRefs;
+        assert!(f.state.place_node_refs(&mut open).unwrap());
+        open.phase = PlacePhase::ClosureOrder;
+        assert!(
+            f.state.dense_slots.capacity > slots,
+            "an allocation crossed the pool's slots"
+        );
+        f.state.open_placement = Some(open);
+    };
+    // A departure leaves whole: its release moves the epoch.
+    let depart = |f: &mut UploadOrderSh, cluster: u32| {
+        let epoch = f.state.dense_slots.epoch();
+        f.state.targets.remove(&cluster);
+        let mut request = WordRequest::default();
+        let references = f.sh.depth_tiles.references();
+        assert!(f.state.evict(&mut request, references, cluster).unwrap());
+        f.state
+            .stage_word_changes(&mut request, references)
+            .unwrap();
+        f.state
+            .flush_mover_releases(&mut request, &mut f.sh.mover_channel)
+            .unwrap();
+        f.state
+            .send_words(
+                &device,
+                &queue,
+                &f.sh.mover_channel,
+                f.sh.depth_tiles.references(),
+                request,
+            )
+            .unwrap();
+        assert_ne!(f.state.dense_slots.epoch(), epoch, "the epoch moved");
+    };
+
+    // A restart: short at the finish, undone, the fit finds the hole.
+    open_past_slots(&mut f, 3);
+    depart(&mut f, 0);
+    let restarts = f.state.placement_churn.restarts;
+    let outcome = admit(&mut f, &device, &queue, &[3], &[], &[3]);
+    assert_eq!(f.state.placement_churn.restarts, restarts + 1, "restarted");
+    assert_eq!(outcome.placed, [3]);
+    assert!(outcome.evicted.is_empty());
+    assert_eq!(f.growth_events(), 0);
+    assert!(f.state.dense_slots.capacity <= slots, "restart");
+
+    // An abandon: the cluster left the targets mid-placement.
+    open_past_slots(&mut f, 4);
+    depart(&mut f, 1);
+    f.state.targets.remove(&4);
+    let abandons = f.state.placement_churn.abandons;
+    f.drain_batch(&device, &queue, ShDrainBatch::default(), &[])
+        .unwrap();
+    assert_eq!(f.state.placement_churn.abandons, abandons + 1, "abandoned");
+    assert!(f.state.open_placement.is_none() && f.state.open_undos.is_empty());
+    assert!(f.state.dense_slots.capacity <= slots, "abandon");
+    f.state.targets.insert(4);
+    let outcome = admit(&mut f, &device, &queue, &[4], &[], &[4]);
+    assert_eq!(outcome.placed, [4]);
+    assert!(outcome.evicted.is_empty());
+    assert_eq!(f.growth_events(), 0);
+    assert!(f.state.dense_slots.capacity <= slots);
+    eprintln!("[ShPoolProof] an inexact undo left the high-water inside the pool; ran on GPU");
+}

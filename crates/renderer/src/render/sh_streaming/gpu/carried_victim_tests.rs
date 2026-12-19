@@ -310,6 +310,113 @@ fn departures_leave_while_an_install_waits_out_a_retirement() {
     eprintln!("[ShPoolProof] departures left while a retirement held; ran on GPU");
 }
 
+// A walk begun as optional work honours a retirement once its cluster is
+// mandatory: parked behind the retiring generation every drain, it evicts
+// no victim, while the departure it began with keeps leaving.
+#[test]
+fn a_walk_begun_optional_waits_out_a_retirement_once_mandatory() {
+    let Some(GpuCtx { device, queue: raw }) =
+        bc_gpu_or_skip("SH optional walk turned mandatory during retirement")
+    else {
+        return;
+    };
+    // Cluster 3 names brick 2 as well: two bricks, more than the departure
+    // frees.
+    let mut f = fixture(&device, &raw, bricks(4).with_halo_brick(3, 2), 1);
+    let queue = UploadQueue::new(&device, raw, true);
+    settle_residents(&mut f, &device, &queue, &[0]);
+    let outcome = admit(&mut f, &device, &queue, &[0, 1], &[], &[1]);
+    assert_eq!(outcome.placed, [1]);
+    assert_eq!(f.growth_events(), 1);
+    let retirement = hold_dense_retirement(&mut f);
+    walk_limited(&mut f);
+    f.compose(&device, &queue);
+    f.drain_batch(&device, &queue, ShDrainBatch::default(), &[])
+        .unwrap();
+    f.state.targets.remove(&0);
+    // Optional: it walks the departure, and the limit stops it at the fit.
+    let outcome = drain(&mut f, &device, &queue, &[0], &[], &[], &[3]);
+    assert_eq!(waiting_ids(&outcome), [3]);
+    assert!(
+        f.state
+            .open_placement
+            .as_ref()
+            .is_some_and(|open| open.cluster_id == 3 && open.walking),
+        "its walk has begun"
+    );
+    // Mandatory from here: parked, its victim untouched.
+    for _ in 0..12 {
+        let outcome = drain(&mut f, &device, &queue, &[0], &[3], &[1], &[3]);
+        assert_eq!(deferred_ids(&outcome), [3], "parked behind the retirement");
+        assert!(!outcome.evicted.contains(&1) && !outcome.evicting.contains(&1));
+        assert!(f.state.installed.contains_key(&1), "no victim walked");
+    }
+    assert!(
+        !f.state.installed.contains_key(&0),
+        "the departure left meanwhile"
+    );
+    assert_eq!(f.growth_events(), 1);
+    assert!(!retirement.load(Ordering::Acquire));
+    retirement.store(true, Ordering::Release);
+    finish_retirement(&mut f, &device);
+    eprintln!("[ShPoolProof] a walk begun optional parked behind a retirement; ran on GPU");
+}
+
+// Evictions that make room for mandatory work go first: an optional install
+// still making its room at the fit when mandatory work is ready yields its
+// placement, undone with nothing held, and waits with the controller,
+// uncharged. The mandatory install takes the placement and the eviction
+// limit, and is placed first; no target leaves.
+#[test]
+fn an_optional_placement_at_the_fit_yields_to_ready_mandatory_work() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH optional yields to mandatory")
+    else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = full_pool(&device, &raw, &queue);
+    walk_limited(&mut f);
+    for cluster in [0, 2] {
+        f.state.targets.remove(&cluster);
+    }
+    let outcome = drain(&mut f, &device, &queue, &[0, 2], &[], &[], &[4]);
+    assert_eq!(waiting_ids(&outcome), [4]);
+    assert_eq!(f.state.open_placement_cluster(), Some(4));
+    let abandons = f.state.placement_churn.abandons;
+    // Mandatory work is ready; the open optional placement rides first.
+    let outcome = drain(&mut f, &device, &queue, &[0, 2], &[5], &[1], &[4, 5]);
+    assert_eq!(
+        f.state.placement_churn.abandons,
+        abandons + 1,
+        "the optional placement was undone"
+    );
+    assert_eq!(waiting_ids(&outcome), [4, 5]);
+    assert_eq!(f.state.open_placement_cluster(), Some(5));
+    let mut order = Vec::new();
+    for _ in 0..80 {
+        let ready: Vec<u32> = [4, 5]
+            .into_iter()
+            .filter(|cluster| !order.contains(cluster))
+            .collect();
+        if ready.is_empty() {
+            break;
+        }
+        // Victims name mandatory work, so they leave the batch with it.
+        let (mandatory, victims): (&[u32], &[u32]) = if order.contains(&5) {
+            (&[], &[])
+        } else {
+            (&[5], &[1])
+        };
+        let outcome = drain(&mut f, &device, &queue, &[0, 2], mandatory, victims, &ready);
+        assert!(outcome.pool_refused.is_empty());
+        order.extend(outcome.placed.iter().copied());
+    }
+    assert_eq!(order, [5, 4], "the mandatory install first");
+    assert!(f.state.installed.contains_key(&1), "no target left");
+    assert_eq!(f.growth_events(), 0);
+    eprintln!("[ShPoolProof] an optional placement yielded to mandatory work; ran on GPU");
+}
+
 // AC 23 (P91), the limits' half: a Settling drain evicts and places with no
 // limit; the first drain of a frame that draws a world is limited again.
 #[test]

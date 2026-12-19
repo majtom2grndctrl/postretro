@@ -47,8 +47,9 @@ const BUFFER_ALIGNMENT: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
 // memory epoch, so a target dropped meanwhile still leaves the ledger only
 // after the work that copies into it completes. A streamed batch records on
 // the stream thread and lands drains later: its job holds the tracked
-// handles of its targets until it is built, and a target's owner lands every
-// slice still out before it drops one (an SH growth's flush).
+// handles of its targets until it is built, and a target's owner keeps it
+// until every request naming it has landed and that submission completed (an
+// SH growth's retired generation drops behind a fence armed then).
 enum StagedCopy {
     Buffer {
         target: wgpu::Buffer,

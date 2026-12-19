@@ -456,6 +456,96 @@ fn a_failed_build_is_fatal_and_nothing_after_it_lands() {
     }
 }
 
+/// Work handed to the lane that panics, in order or ahead of the queue,
+/// fails the lane as a failed build does: the landing reports it, and the
+/// thread lives on to serve another lane.
+#[test]
+fn handed_off_work_that_panics_fails_its_lane_and_the_thread_lives_on() {
+    let Some(ctx) = try_init_gpu() else {
+        return;
+    };
+    let bound = SliceBound {
+        bytes: 1 << 20,
+        copies: 1024,
+    };
+    for ahead in [false, true] {
+        let (thread, mut landing, queue) = rig(&ctx, bound);
+        // The lane is open on the thread before the work can reach it.
+        wait_idle(&thread);
+        let work: Box<dyn FnOnce() + Send> = Box::new(|| panic!("injected panic"));
+        if ahead {
+            landing.run_ahead(work).unwrap();
+        } else {
+            landing.hand_off(work).unwrap();
+        }
+        wait_idle(&thread);
+        let reason = landing
+            .land_all(Some(&queue))
+            .expect_err("the panic reaches the landing")
+            .0;
+        assert!(reason.contains("panicked"), "ahead {ahead}: {reason}");
+        assert!(landing.request(None, 0).is_err(), "the lane stays failed");
+        // The thread still builds for a lane opened after.
+        let lane = thread.open_lane(
+            StagingPool::default(),
+            bound,
+            "stream thread proof",
+            postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
+        );
+        let mut other = StreamLanding::new(Some(lane), bound, MarkSite::ShUploads);
+        let buffer = writable(&ctx);
+        other
+            .request(Some(job(&buffer, vec![record(0, 6, 256)], Vec::new())), 7)
+            .unwrap();
+        assert_eq!(other.land_all(Some(&queue)).unwrap(), [7]);
+        assert!(read(&queue, &ctx, &buffer)[..256].iter().all(|&b| b == 6));
+    }
+}
+
+/// Once the thread is gone, handed-off and run-ahead work never runs on the
+/// frame thread: the landing reports the fatal error instead.
+#[test]
+fn a_gone_thread_never_runs_handed_off_work_here() {
+    let Some(ctx) = try_init_gpu() else {
+        return;
+    };
+    let bound = SliceBound {
+        bytes: 1 << 20,
+        copies: 1024,
+    };
+    let (thread, mut landing, queue) = rig(&ctx, bound);
+    let lane = thread.open_lane(
+        StagingPool::default(),
+        bound,
+        "stream thread proof",
+        postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
+    );
+    let mut witness = StreamLanding::<u32>::new(Some(lane), bound, MarkSite::ShUploads);
+    thread.exit();
+    // The witness lane's landing waits until the thread has gone: its
+    // command channel closes before any lane's.
+    let buffer = writable(&ctx);
+    let gone = witness
+        .request(Some(job(&buffer, vec![record(0, 1, 256)], Vec::new())), 0)
+        .and_then(|()| witness.land_all(Some(&queue)).map(drop));
+    assert!(gone.is_err(), "the thread is gone");
+    let here = std::thread::current().id();
+    let ran_on = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = std::sync::Arc::clone(&ran_on);
+    let handed = landing.hand_off(Box::new(move || {
+        log.lock().unwrap().push(std::thread::current().id());
+    }));
+    let log = std::sync::Arc::clone(&ran_on);
+    let ahead = landing.run_ahead(Box::new(move || {
+        log.lock().unwrap().push(std::thread::current().id());
+    }));
+    assert!(handed.is_err() && ahead.is_err(), "a gone thread is fatal");
+    assert!(
+        !ran_on.lock().unwrap().contains(&here),
+        "nothing ran on the frame thread"
+    );
+}
+
 /// A gone thread fails the next request or landing rather than hanging.
 #[test]
 fn a_gone_thread_fails_the_stream() {
@@ -612,7 +702,7 @@ fn the_build_clock_runs_while_a_build_runs_and_slices_count_where_they_land() {
             .unwrap()
             .is_empty()
     );
-    assert_eq!(landing.take_landed_slices(), 0);
+    assert_eq!(landing.take_landed_slices().slices, 0);
     release.send(()).unwrap();
     wait_idle(&thread);
     let built = landing.build_busy_nanos().unwrap();
@@ -626,15 +716,26 @@ fn the_build_clock_runs_while_a_build_runs_and_slices_count_where_they_land() {
 
     assert_eq!(landing.land_all(Some(&queue)).unwrap(), [1]);
     assert!(!landing.has_out());
+    let slices = landing.take_landed_slices();
+    assert_eq!(slices.slices, 2, "four 256-byte records at 512 B a slice");
+    assert_eq!(
+        (slices.bytes, slices.copies),
+        (1024, 4),
+        "the slices count what each staged"
+    );
     assert_eq!(
         landing.take_landed_slices(),
-        2,
-        "four 256-byte records at 512 B a slice"
+        Default::default(),
+        "taken once"
     );
-    assert_eq!(landing.take_landed_slices(), 0, "taken once");
     let batch = landing.take_landed_batches();
     assert_eq!(batch.len(), 1);
     assert!(batch[0].build_nanos <= built);
+    assert_eq!(
+        (batch[0].bytes, batch[0].copies),
+        (1024, 4),
+        "the batch's own total, for build time per byte"
+    );
 }
 
 /// AC 41 (P50): run-ahead work, a growth's sizing, is picked up ahead of
@@ -672,15 +773,21 @@ fn run_ahead_work_goes_ahead_of_every_queued_build_and_behind_the_running_one() 
     started_rx.recv().expect("the held build started");
     // Builds and work queued behind it.
     let queued = std::sync::Arc::clone(&log);
-    landing.hand_off(Box::new(move || queued.lock().unwrap().push("queued 1")));
+    landing
+        .hand_off(Box::new(move || queued.lock().unwrap().push("queued 1")))
+        .unwrap();
     landing
         .request(Some(job(&buffer, vec![record(0, 2, 256)], Vec::new())), 1)
         .unwrap();
     let queued = std::sync::Arc::clone(&log);
-    landing.hand_off(Box::new(move || queued.lock().unwrap().push("queued 2")));
+    landing
+        .hand_off(Box::new(move || queued.lock().unwrap().push("queued 2")))
+        .unwrap();
     // Run-ahead work sent last.
     let ahead = std::sync::Arc::clone(&log);
-    landing.run_ahead(Box::new(move || ahead.lock().unwrap().push("ahead")));
+    landing
+        .run_ahead(Box::new(move || ahead.lock().unwrap().push("ahead")))
+        .unwrap();
     log.lock().unwrap().push("running build released");
     release.send(()).unwrap();
     wait_idle(&thread);

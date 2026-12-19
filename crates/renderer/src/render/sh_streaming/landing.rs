@@ -3,8 +3,6 @@
 //! makes true.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency, Streaming frame bounds)
 
-#[cfg(test)]
-use super::gpu::StagedUploads;
 use super::gpu::{PayloadHold, ShStreamJob};
 use super::install_journal::ComposeEffects;
 use super::out_texels::OutTexels;
@@ -15,11 +13,14 @@ use crate::render::stream_thread::StreamThread;
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamLanding};
 use crate::render::uploads::{MarkSite, SliceBound, UploadQueue};
 
+#[cfg(test)]
+mod test_hooks;
+
 /// The most SH streaming lands in one play drain: staged bytes and copy
 /// commands, at least one slice a drain. Against SH's 0.5 ms GPU share: on
-/// the GTX 1660 Super a 4 MiB / 2,048-copy slice cost 1.4–1.9 ms of GPU
-/// (`streaming-frame-bounds--sh-pool` Task 7), so a quarter of it, 1 MiB /
-/// 512 copies, lands in about 0.35–0.48 ms. The base, and the size the
+/// the GTX 1660 Super a 4 MiB / 2,048-copy slice measured 1.4–1.9 ms of GPU,
+/// so a quarter of it, 1 MiB / 512 copies, lands in about 0.35–0.48 ms. The
+/// base, and the size the
 /// stream thread cuts slices to: the waiting budget raises a drain's bound
 /// in proportion to its time budget (`waiting_budget.rs`). Provisional, the
 /// owner's to change.
@@ -73,6 +74,10 @@ pub(super) struct InstallLanding {
     pub(super) payload_bytes: u64,
     /// A canonical empty cluster: it writes nothing and waits on no compose.
     pub(super) empty: bool,
+    /// The whole direct mover cells (layout plans) its placement marked
+    /// written: a reset that drops the install before it lands hands them
+    /// back, so the next cluster carrying their terms writes them.
+    pub(super) whole_direct: Vec<usize>,
 }
 
 /// One level's SH stream: its lane's landing queue, and the texels a frame
@@ -122,9 +127,24 @@ impl ShStream {
     }
 
     /// Run `work` on the stream thread ahead of every queued build, after
-    /// the one running (here, with no lane): a growth's sizing.
-    pub(super) fn run_ahead(&self, work: Box<dyn FnOnce() + Send>) {
-        self.landing.run_ahead(work);
+    /// the one running (here, with no lane): a growth's sizing. A gone
+    /// thread is fatal; the work never runs on the frame thread.
+    pub(super) fn run_ahead(
+        &mut self,
+        work: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), ShResidencyDrainError> {
+        self.landing.run_ahead(work).map_err(stream_failed)
+    }
+
+    /// Requests sent so far: the number the latest carries.
+    pub(super) fn requested(&self) -> u64 {
+        self.landing.requested()
+    }
+
+    /// Every request up to the one numbered `request` has landed, or a
+    /// reset dropped it.
+    pub(super) fn settled_through(&self, request: u64) -> bool {
+        self.landing.settled_through(request)
     }
 }
 
@@ -183,9 +203,13 @@ impl ShResidencyState {
     }
 
     /// Run `work` on the stream thread, in order with the requests sent
-    /// before and after it (here when there is no lane).
-    pub(super) fn hand_off_to_stream(&self, work: Box<dyn FnOnce() + Send>) {
-        self.stream.landing.hand_off(work);
+    /// before and after it (here when there is no lane). A gone thread is
+    /// fatal; the work never runs on the frame thread.
+    pub(super) fn hand_off_to_stream(
+        &mut self,
+        work: Box<dyn FnOnce() + Send>,
+    ) -> Result<(), ShResidencyDrainError> {
+        self.stream.landing.hand_off(work).map_err(stream_failed)
     }
 
     /// Drop `leftovers` on the stream thread (here when there is no lane).
@@ -198,26 +222,9 @@ impl ShResidencyState {
         self.stream.bound
     }
 
-    /// A test's own landing bound, set before the lane opens.
-    #[cfg(test)]
-    pub(super) fn set_landing_bound(&mut self, bound: SliceBound) {
-        assert!(
-            !self.stream.landing.has_lane(),
-            "the landing bound is set before the first drain"
-        );
-        self.stream.bound = bound;
-        self.stream.landing = StreamLanding::new(None, bound, MarkSite::ShUploads);
-    }
-
     /// When this level's batches land (tests and capture's synchronous path).
     pub(in crate::render) fn set_landing_policy(&mut self, policy: LandingPolicy) {
         self.stream.policy = policy;
-    }
-
-    /// Requests out, not yet landed.
-    #[cfg(test)]
-    pub(in crate::render) fn stream_out(&self) -> usize {
-        self.stream.landing.out()
     }
 
     /// The lane's staging buffers created so far.
@@ -322,21 +329,6 @@ impl ShResidencyState {
         Some(LandingNote::Words { serial, promoted })
     }
 
-    /// `send_words` for a state with no GPU pools: the note alone, landed
-    /// at once under the synchronous test policy.
-    #[cfg(test)]
-    pub(super) fn send_words_without_gpu(
-        &mut self,
-        references: &ProbeDepthTileReferences,
-        request: WordRequest,
-    ) -> Result<(), ShResidencyDrainError> {
-        assert!(self.gpu.is_none(), "a GPU state sends through send_words");
-        match self.word_note(references, request.is_empty()) {
-            Some(note) => self.send_note(None, note),
-            None => Ok(()),
-        }
-    }
-
     /// Send a placed install's request: its payload moves to the stream
     /// thread, which parses, packs and stages it, and drops it there.
     pub(super) fn send_install_request(
@@ -371,30 +363,6 @@ impl ShResidencyState {
         sent
     }
 
-    /// Install payload bytes in the stream, from send until each drops on
-    /// the stream thread: the stream payload row's figure.
-    #[cfg(test)]
-    pub(super) fn stream_payload_bytes(&self) -> u64 {
-        self.stream.payload_row.reserved()
-    }
-
-    /// The lane's recycled staging bytes: allocated, held by no batch.
-    #[cfg(test)]
-    pub(super) fn stream_staging_free_bytes(&self) -> u64 {
-        self.stream.landing.staging_free_bytes()
-    }
-
-    /// Install requests sent since the state was made.
-    #[cfg(test)]
-    pub(super) fn installs_sent(&self) -> u64 {
-        self.stream.installs_sent
-    }
-
-    #[cfg(test)]
-    pub(super) fn count_install_sent(&mut self) {
-        self.stream.installs_sent += 1;
-    }
-
     /// Clusters whose install landed since the last call: the drain's
     /// `installed`.
     pub(super) fn take_landed_installs(&mut self) -> Vec<u32> {
@@ -405,26 +373,6 @@ impl ShResidencyState {
     /// `sampleable`.
     pub(super) fn take_landed_promotions(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.stream.landed_promotions)
-    }
-
-    /// Send a batch a test packed by hand.
-    #[cfg(test)]
-    pub(super) fn send_packed(
-        &mut self,
-        device: &GpuDevice,
-        queue: &UploadQueue,
-        uploads: StagedUploads,
-        note: LandingNote,
-    ) -> Result<(), ShResidencyDrainError> {
-        let resume = self.meter.enter(ShDrainPhase::StreamSend);
-        self.ensure_lane(device);
-        let job = (!uploads.is_empty()).then(|| {
-            Box::new(ShStreamJob::Packed(uploads))
-                as Box<dyn crate::render::stream_thread::StreamJob>
-        });
-        let sent = self.request(job, note, Some(queue));
-        self.meter.enter(resume);
-        sent
     }
 
     /// Send `job` as one request, landing in order with every other.
@@ -485,16 +433,6 @@ impl ShResidencyState {
         applied
     }
 
-    /// One drain's landing for a state with no GPU pools (model tests):
-    /// its notes, at the policy's count.
-    #[cfg(test)]
-    pub(super) fn land_stream_without_gpu(&mut self) -> Result<(), ShResidencyDrainError> {
-        assert!(self.gpu.is_none(), "a GPU state lands through its drain");
-        let policy = self.stream.policy;
-        let landed = self.stream.landing.land_within(None, policy, None);
-        self.apply_landed(landed)
-    }
-
     fn flush_stream_with(
         &mut self,
         queue: Option<&UploadQueue>,
@@ -508,11 +446,27 @@ impl ShResidencyState {
     }
 
     /// Drop every request out, as a generation reset does: none of it lands.
-    pub(super) fn reset_stream(&mut self) {
-        drop(self.stream.landing.reset());
-        self.stream.out_texels.clear();
+    /// Each sampled word a dropped request changed goes back to the word the
+    /// GPU holds, its prior from the oldest such request, so a texel written
+    /// from the mirror (a mover's rewrite, a clear's prior) never names a
+    /// word the GPU never got. Returns the whole direct mover cells the
+    /// dropped installs had marked written, for the channel to take back.
+    pub(super) fn reset_stream(&mut self) -> Vec<usize> {
+        let dropped = self.stream.landing.reset();
+        for (probe, word) in self.stream.out_texels.take_gpu_words() {
+            if let Some(sampled) = self.sampled_words.get_mut(probe as usize) {
+                *sampled = word;
+            }
+        }
         self.stream.landed_installs.clear();
         self.stream.landed_promotions.clear();
+        dropped
+            .into_iter()
+            .flat_map(|note| match note {
+                LandingNote::Install(install) => install.whole_direct,
+                _ => Vec::new(),
+            })
+            .collect()
     }
 
     /// The frame writes a probe's texel now: if a request out writes it
@@ -596,6 +550,7 @@ impl ShResidencyState {
             effects,
             payload_bytes,
             empty,
+            whole_direct: _,
         } = install;
         let waiting = self
             .installed
@@ -635,63 +590,6 @@ impl ShResidencyState {
         self.stream.landed_installs.push(cluster_id);
         self.meter.count_install(payload_bytes);
         Ok(())
-    }
-
-    /// Fail the next build on this level's lane (tests: a failed build is
-    /// fatal).
-    #[cfg(test)]
-    pub(super) fn send_failing_build(
-        &mut self,
-        device: &GpuDevice,
-        queue: &UploadQueue,
-    ) -> Result<(), ShResidencyDrainError> {
-        self.ensure_lane(device);
-        self.request(
-            Some(Box::new(ShStreamJob::Fail(
-                "injected build failure".to_owned(),
-            ))),
-            LandingNote::Packed,
-            Some(queue),
-        )
-    }
-
-    /// Send a batch a test staged by hand; under the test default it lands
-    /// before this returns.
-    #[cfg(test)]
-    pub(super) fn submit_test_uploads(
-        &mut self,
-        device: &GpuDevice,
-        queue: &UploadQueue,
-        uploads: StagedUploads,
-    ) {
-        self.send_packed(device, queue, uploads, LandingNote::Packed)
-            .expect("a test batch lands");
-    }
-
-    /// Every staging buffer this level's SH writes have created, on the
-    /// stream thread or (before its lane opens) the frame thread.
-    #[cfg(test)]
-    pub(super) fn sh_staging_created(&self) -> u64 {
-        self.stream
-            .landing
-            .staging_counts()
-            .map_or(0, |counts| counts.1)
-            + self
-                .gpu
-                .as_ref()
-                .map_or(0, StreamingGpuPools::frame_staging_created)
-    }
-
-    /// The ticket this level's next streamed job takes (tests).
-    #[cfg(test)]
-    pub(super) fn stream_next_ticket(&self) -> u64 {
-        self.stream.landing.next_ticket().unwrap_or(0)
-    }
-
-    /// The landing queue's slice log (tests).
-    #[cfg(test)]
-    pub(super) fn stream_log(&self) -> &[crate::render::uploads::stream_landing::SliceLog] {
-        &self.stream.landing.log
     }
 }
 

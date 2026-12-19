@@ -14,15 +14,7 @@ impl super::super::Session {
         renderer: &Renderer,
     ) -> Result<()> {
         let Some(streaming) = self.sh_streaming.as_mut() else {
-            if outcome.placed.is_empty()
-                && outcome.installed.is_empty()
-                && outcome.dropped.is_empty()
-                && outcome.refused.is_empty()
-                && outcome.whole_map_refused.is_empty()
-                && outcome.pool_refused.is_empty()
-                && outcome.deferred.is_empty()
-                && outcome.evicted.is_empty()
-            {
+            if outcome.names_no_cluster() {
                 return Ok(());
             }
             bail!(

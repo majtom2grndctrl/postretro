@@ -3,7 +3,7 @@
 //! under the drain's placement limit and the open placement's journal.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool, Write stream)
 
-use super::drain_limits::LimitedStep;
+use super::drain_limits::{LimitedStep, RUN_PIECE_WORDS};
 use super::eviction_runs::AffinityRowCounts;
 use super::placement::OpenPlacement;
 use super::placement_split::PlacementStep;
@@ -33,13 +33,20 @@ impl ShResidencyState {
         if open.run == 0 && open.run_offset == 0 {
             open.patches.probes.reserve_runs(open.runs.len());
         }
+        // The piece taken last this drain: a long one reads the clock next.
+        let mut last = 0;
         while open.run < open.runs.len() {
-            if !self.budget.may_continue_cheap(LimitedStep::Placement) {
+            if !self.budget.may_continue_run(LimitedStep::Placement, last) {
                 return Ok(false);
             }
             let run = open.runs[open.run];
             let from = open.run_offset;
-            let take = (run.len - from).min(self.budget.place_patch_room());
+            // A piece is one record and, undone, one undo record: capped so
+            // the clock can stop a long run either way.
+            let take = (run.len - from)
+                .min(self.budget.place_patch_room())
+                .min(RUN_PIECE_WORDS);
+            last = take;
             self.place_run_piece(open, run, from, take)?;
             self.meter.placement.count_patch_piece(take, from == 0);
             self.budget.work.place_patches += u64::from(take);

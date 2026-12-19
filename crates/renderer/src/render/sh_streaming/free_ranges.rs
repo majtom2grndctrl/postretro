@@ -287,6 +287,7 @@ impl FreeRanges {
     }
 
     /// The highest-starting range.
+    #[cfg(test)]
     pub(super) fn last(&self) -> Option<(u32, u32)> {
         let mut node = self.root;
         let mut last = None;

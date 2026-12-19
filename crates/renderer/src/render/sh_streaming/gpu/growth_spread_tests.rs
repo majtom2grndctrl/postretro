@@ -224,6 +224,10 @@ fn a_growth_holds_sizes_off_frame_spreads_and_swaps_equal() {
         .unwrap();
     assert!(outcome.pool_held && outcome.evicted.is_empty() && outcome.placed.is_empty());
     assert_eq!(ids(&outcome.waiting), waiters);
+    assert_eq!(
+        outcome.waiting_blocked, waiters,
+        "the hold keeps every waiter from trying"
+    );
     assert_eq!(f.state.dense_slots, slots, "the hold freezes the pool");
     assert_eq!(f.state.sparse_pools, rows);
     f.compose_frame(&device, &queue, false);
@@ -777,6 +781,10 @@ fn slices_and_zeroing_stay_under_their_bounds_at_n_and_4n() {
                 );
             }
         }
+        assert_eq!(
+            f.state.growth.most_slices_out, 1,
+            "a slice waits for the last one's landing: none queues ahead"
+        );
         walked.push((log.len(), f.state.growth.counters.max_walked_per_drain));
     }
     assert!(walked.iter().all(|&(_, max)| max <= u64::from(WALK)));
@@ -785,6 +793,173 @@ fn slices_and_zeroing_stay_under_their_bounds_at_n_and_4n() {
         "4N takes more drains, each under the same bound: {walked:?}"
     );
     eprintln!("[ShGrowth] slices and zeroing bounded at N and 4N: {walked:?}; ran on GPU");
+}
+
+/// Each slice stops at a record boundary once its copy commands reach the
+/// base landing bound's, dense and sparse alike, so a slice lands in about
+/// one drain and holds no later request behind a backlog of its own; a
+/// record larger than that goes alone. At N and 4N clusters.
+#[test]
+fn a_slices_copies_stay_under_the_landing_bound() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth slice copies") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    // Small enough that copies, not slots, rows or the walk, cut slices.
+    const COPIES: u32 = 6;
+    for clusters in [5u32, 20] {
+        let mut f = spread_fixture_of(&device, &raw, &queue, clusters);
+        f.state.growth.slice_bound = (4096, 1 << 30, 4096);
+        f.state.growth.slice_copies = Some(COPIES);
+        let all: Vec<u32> = (0..clusters).collect();
+        let ready: Vec<u32> = (2..clusters).collect();
+        grow_to_swap(&mut f, &device, &queue, &all, &ready);
+        let log = f.state.growth.slice_log.clone();
+        assert!(log.last().is_some_and(|slice| slice.last), "{log:?}");
+        assert!(
+            log.iter().any(|slice| slice.nodes > 0 && slice.copies > 0)
+                && log.iter().any(|slice| slice.rows > 0 && slice.copies > 0),
+            "dense and sparse slices both counted: {log:?}"
+        );
+        for slice in &log {
+            assert!(
+                slice.copies <= COPIES || slice.nodes + slice.rows == 1,
+                "{clusters}: a slice passed the copy bound with more than one record: {slice:?}"
+            );
+        }
+        assert!(
+            log.iter()
+                .filter(|slice| !slice.last)
+                .any(|slice| slice.copies > COPIES / 2),
+            "{clusters}: the copy bound, not another, cut the slices: {log:?}"
+        );
+    }
+    eprintln!("[ShGrowth] each slice's copies within the landing bound at N and 4N; ran on GPU");
+}
+
+/// A request sent after the last slice, before the swap, still names the
+/// old generation: it lands after the swap, and the old generation's fence
+/// is armed only in the drain it lands, so the old generation never retires
+/// ahead of it.
+#[test]
+fn the_old_generation_retires_only_after_requests_sent_before_the_swap_land() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth retirement fence") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture(&device, &raw, &queue);
+    f.state.growth.slice_bound = (1, 1, 4096);
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    // Drain until the last slice is out.
+    for _ in 0..256 {
+        if f.state.growth.is_swapping() {
+            break;
+        }
+        let outcome = admit(&mut f, &device, &queue, &ALL, &[], &waiters);
+        assert!(
+            outcome.growth_waiters.is_empty(),
+            "no swap before the last slice"
+        );
+    }
+    assert!(f.state.growth.is_swapping(), "the last slice went out");
+    // A departure's zeroing, sent after the last slice: it names the live
+    // generation, which the next drain's swap displaces.
+    let outcome = f
+        .drain_batch(
+            &device,
+            &queue,
+            ShDrainBatch {
+                mandatory: ALL.to_vec(),
+                target_remove: vec![1],
+                evictions: vec![1],
+                ..ShDrainBatch::default()
+            },
+            &waiters,
+        )
+        .unwrap();
+    assert_eq!(outcome.evicted, [1], "the eviction request went out");
+    assert!(outcome.growth_waiters.is_empty());
+    let out_before_swap = f.state.stream_out();
+    assert!(
+        out_before_swap >= 2,
+        "the last slice and the eviction are out"
+    );
+    // The swap: the last slice lands, the eviction does not.
+    let outcome = admit(&mut f, &device, &queue, &ALL, &[], &waiters);
+    assert!(!outcome.growth_waiters.is_empty(), "the swap's drain");
+    assert!(f.state.stream_out() >= 1, "the eviction is still out");
+    assert!(
+        f.state.growth.retirement_pending(),
+        "the fence waits for the eviction's landing"
+    );
+    finish_retirement(&mut f, &device);
+    assert!(
+        f.state.gpu.as_ref().unwrap().retiring_dense.is_some(),
+        "the old generation outlives the request that names it"
+    );
+    // The eviction lands: the fence is armed after its submit, and the old
+    // generation retires once that completes.
+    let rest: Vec<u32> = outcome.growth_waiters.clone();
+    admit(&mut f, &device, &queue, &ALL, &[], &rest);
+    assert!(
+        !f.state.growth.retirement_pending(),
+        "armed in the landing drain"
+    );
+    finish_retirement(&mut f, &device);
+    assert!(
+        f.state.gpu.as_ref().unwrap().retiring_dense.is_none(),
+        "retired once the eviction's submission completed"
+    );
+    eprintln!("[ShGrowth] the retirement fence follows the last request sent before the swap; GPU");
+}
+
+/// A growth's waiter demoted to optional work leaves the growth's waiters:
+/// it is no longer held for the swap, and the swap names it among none of
+/// the waiters the controller charges.
+#[test]
+fn a_waiter_demoted_to_optional_leaves_the_growth() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth demoted waiter") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture(&device, &raw, &queue);
+    f.state.growth.slice_bound = (1, 1, 4096);
+    let waiters = ask(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    let demoted = *waiters.last().expect("a cluster waits");
+    for _ in 0..64 {
+        if f.state.growth.waiters().contains(&demoted) {
+            break;
+        }
+        admit(&mut f, &device, &queue, &ALL, &[], &waiters);
+    }
+    assert!(
+        f.state.growth.waiters().contains(&demoted),
+        "{demoted} joined the growth: {:?}",
+        f.state.growth.waiters()
+    );
+    let mandatory: Vec<u32> = ALL.iter().copied().filter(|&id| id != demoted).collect();
+    admit(&mut f, &device, &queue, &mandatory, &[], &waiters);
+    assert!(
+        !f.state.growth.is_waiter(demoted),
+        "demoted, it waits for no swap"
+    );
+    let rest: Vec<u32> = waiters
+        .iter()
+        .copied()
+        .filter(|&id| id != demoted)
+        .collect();
+    for _ in 0..256 {
+        let outcome = admit(&mut f, &device, &queue, &mandatory, &[], &rest);
+        if !outcome.growth_waiters.is_empty() {
+            assert!(
+                !outcome.growth_waiters.contains(&demoted),
+                "the swap charges no demoted waiter: {:?}",
+                outcome.growth_waiters
+            );
+            return;
+        }
+    }
+    panic!("the growth never swapped");
 }
 
 /// AC 51 (P36): a growth asked while the last one's retired generation

@@ -254,9 +254,8 @@ impl ShStreamingSession {
         }
     }
 
-    /// Prepares the bounded loader-to-renderer handoff after target/read work.
-    /// A cluster becomes sampleable only when a drain's outcome says its
-    /// promotion landed.
+    /// Prepares the bounded loader-to-renderer hand-off after target and read
+    /// work, through the controller's drain for the session's mode.
     #[cfg(feature = "capture")]
     pub(crate) fn prepare_batch(&mut self) -> Result<ShDrainBatch> {
         match self.mode {
@@ -266,10 +265,11 @@ impl ShStreamingSession {
         }
     }
 
-    /// Applies the renderer's ownership result before the caller inspects or
-    /// propagates a later scene/surface failure. The current snapshot feeds
-    /// the diagnostics only after the renderer has accepted/deferred/dropped
-    /// this batch.
+    /// Applies the renderer's drain outcome before the caller inspects or
+    /// propagates a later scene or surface failure. A cluster becomes
+    /// sampleable only when an outcome says its promotion landed. The
+    /// current snapshot feeds the diagnostics only after the outcome's
+    /// placed, installed, waiting, refused and evicted clusters apply.
     pub(crate) fn apply_outcome(
         &mut self,
         outcome: ShDrainOutcome,

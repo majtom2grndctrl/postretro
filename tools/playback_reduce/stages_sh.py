@@ -6,9 +6,10 @@ against while it idles."""
 
 from .common import is_int, nearest_rank
 
-# The SH drain's counted facts, `drain.sh_<name>` on a row. The write
-# stream's: slices landed, batches landed and their build time, the stream
-# thread's busy time and the staging it created over the frame's interval,
+# The SH drain's counted facts, `drain.sh_<name>` on a row. Staged bytes and
+# copies count per slice, where each lands. The write stream's: slices
+# landed, batches landed with their build time and their whole staged bytes,
+# the stream thread's busy time and the staging it created over the frame's interval,
 # and the controller's view after the drain (carried departures, clusters in
 # the stream wait and the longest waits in drains, bytes in hand, and the
 # largest cluster installed with the drains it took to land); the waiting
@@ -19,7 +20,7 @@ from .common import is_int, nearest_rank
 SH_FACTS = ("evicted_clusters", "released_words", "released_rows", "staged_bytes",
             "copy_commands", "placed_clusters", "placed_bytes", "installed_clusters",
             "installed_bytes", "slices_landed", "stream_batches", "stream_build_ns",
-            "stream_busy_ns", "stream_staging_created", "carried_clusters",
+            "stream_batch_bytes", "stream_busy_ns", "stream_staging_created", "carried_clusters",
             "waiting_clusters", "longest_wait_drains", "longest_mandatory_wait_drains",
             "longest_wait_while_mandatory_drains", "in_hand_bytes", "largest_landed_bytes",
             "largest_landed_drains", "budget_ns", "landing_bound_bytes",
@@ -29,7 +30,7 @@ SH_FACTS = ("evicted_clusters", "released_words", "released_rows", "staged_bytes
 SH_FLAGS = ("batch_out", "budget_raised", "growth_asked", "grew")
 MIB = 1 << 20
 # SH's share of a frame's CPU on the frame thread (the owner's split with the
-# lightmap drain, `streaming-frame-bounds--sh-pool`).
+# lightmap drain).
 SH_CPU_SHARE_NS = 1_000_000
 # A cluster at least this large counts as large for landing times: half the
 # default 8 MiB play drain cap.
@@ -201,18 +202,18 @@ def landing_summary(route):
 
 def build_summary(route):
     """The stream thread's build time per landed MiB, with the batches and the
-    staging buffers it created. Build time and staged bytes both count in the
-    drain a batch's last slice lands."""
+    staging buffers it created. Build time and each batch's whole staged bytes
+    count in the drain its last slice lands; per-slice staged bytes do not
+    match a batch's build, so they are not the divisor."""
     carried = [row for row in route if sh_value(row, "stream_batches") is not None]
     if not carried:
         return None
     batches = sum(sh_value(row, "stream_batches") for row in carried)
     build_ns = sum(sh_value(row, "stream_build_ns") or 0 for row in carried)
-    staged = sum(sh_value(row, "staged_bytes") or 0 for row in carried
-                 if sh_value(row, "stream_batches"))
+    built = sum(sh_value(row, "stream_batch_bytes") or 0 for row in carried)
     created = [row for row in carried if sh_value(row, "stream_staging_created")]
-    return {"batches": batches, "build_ns": build_ns, "staged_bytes": staged,
-            "build_ns_per_mib": build_ns / (staged / MIB) if staged else None,
+    return {"batches": batches, "build_ns": build_ns, "batch_bytes": built,
+            "build_ns_per_mib": build_ns / (built / MIB) if built else None,
             "staging_created": sum(sh_value(row, "stream_staging_created") for row in created),
             "staging_created_frames": [row["frame"] for row in created]}
 
@@ -433,8 +434,7 @@ def render_phase_summary(summary, ns_ms, table):
 
 
 def render_stream(stream, ns_ms, size_text, table):
-    """The write stream's figures: what AC 60 and AC 61 of
-    `streaming-frame-bounds--sh-pool` read from a stream run."""
+    """The write stream's figures, read from a stream run."""
     out = ["SH write stream over unmarked route rows"]
     if stream is None:
         return out + ["  unavailable: no unmarked route row carries the stream's fields"]
@@ -467,7 +467,7 @@ def render_stream(stream, ns_ms, size_text, table):
     else:
         per_mib = build["build_ns_per_mib"]
         out.append(f"  stream build: {build['batches']} batches, {ns_ms(build['build_ns'])} ms "
-                   f"for {size_text(build['staged_bytes'])} staged, "
+                   f"for {size_text(build['batch_bytes'])} built, "
                    f"{'-' if per_mib is None else ns_ms(per_mib)} ms per MiB; "
                    f"{build['staging_created']} staging buffers created"
                    + (f" (frames {', '.join(map(str, build['staging_created_frames']))})"

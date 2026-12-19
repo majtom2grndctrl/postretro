@@ -98,14 +98,15 @@ impl ShResidencyState {
     /// a clear it replaces left unrequested. Only fixed-size state resets
     /// here: the grid's word mirrors reset a range at a time with their
     /// requests, and the stream thread builds the fresh session mirrors
-    /// unless a build is already on its way or the mirrors are fresh.
+    /// unless a build is already on its way or the mirrors are fresh. A gone
+    /// stream thread is fatal: the build never runs on the frame thread.
     pub(super) fn begin_session_clear(
         &mut self,
         mover_channel: Option<&mut MoverChannelResources>,
-    ) {
+    ) -> Result<(), ShResidencyDrainError> {
         if self.session_clear.clean {
             self.session_clear.open = None;
-            return;
+            return Ok(());
         }
         self.reset_fixed_session_state();
         if !self.session_clear.cpu_fresh && self.session_clear.fresh.is_none() {
@@ -113,7 +114,7 @@ impl ShResidencyState {
             let (send, receive) = std::sync::mpsc::channel();
             self.hand_off_to_stream(Box::new(move || {
                 let _ = send.send(SessionMirrors::fresh(&sizes));
-            }));
+            }))?;
             self.session_clear.fresh = Some(receive);
         }
         let mover = if let Some(mover_channel) = mover_channel.filter(|_| self.gpu.is_some()) {
@@ -147,6 +148,7 @@ impl ShResidencyState {
             sent_all: false,
             landed: false,
         });
+        Ok(())
     }
 
     /// A replacement clear has requests still to send or land: the new
@@ -179,7 +181,8 @@ impl ShResidencyState {
         {
             return Ok(());
         }
-        // A clear is the target transition's: its own requests count there.
+        // A clear is the target transition's: building its records counts
+        // there, and sending the request in `stream_send`.
         let resume = self.meter.pin(ShDrainPhase::Targets);
         let references = sh.depth_tiles.references();
         let built = self.take_clear_records(references);
@@ -250,12 +253,19 @@ impl ShResidencyState {
                 push_zero_span(&mut request.sampled, start, end);
                 updates.clear();
                 updates.extend((start..end).map(|dense| (dense, 0u16, 0u16)));
-                request.moments.extend(super::gpu::capture_moment_texels(
+                match super::gpu::capture_moment_texels(
                     &self.sampled_words,
                     &updates,
                     grid,
                     references,
-                )?);
+                ) {
+                    Ok(texels) => request.moments.extend(texels),
+                    Err(error) => {
+                        // Fatal, but the clear stays open, as it stood.
+                        self.session_clear.open = Some(open);
+                        return Err(error);
+                    }
+                }
                 self.budget.work.clear_words += u64::from(end - start);
                 open.next_dense = end;
                 continue;

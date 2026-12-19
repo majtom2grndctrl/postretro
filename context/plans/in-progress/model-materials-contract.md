@@ -133,8 +133,17 @@ work lands in new modules.
 ## Status
 
 Tracks 1–3 landed and passed review and preflight on 2026-12-18. Track 4
-waits on the owner's read of the proof slice. The contract stays here until
-Track 4 lands.
+landed the same day, after the owner read the proof slice. The contract stays
+here until the manual proof below is done.
+
+Track 4: `tools/gen_dev_model_material_maps.py` regenerates every dev model's
+sibling maps and reproduces the proof slice's byte for byte, save the
+shotgun's `_n`: drawn linework now takes a groove along its whole length,
+where a faint outline took stray texels. All 29 dev glTFs bake with no
+warning. `content/dev/maps/model-materials-gallery.map` stands every model in
+a row; seven captures along it were looked at and no model draws a
+placeholder or reads worse than its diffuse. Glow rules are taste: a model's
+entry in the dev generator is where to change them.
 
 Results, GTX 1660 Super, Vulkan:
 

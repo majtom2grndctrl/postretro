@@ -28,6 +28,26 @@ more of a sign's pattern. How strongly the result glows is the mod's
 regardless of PNG color-space metadata. Run with `python3 tools/gen_emissive.py
 --help` for usage.
 
+### `gen_model_material_maps.py`
+
+Generates a model's `_s`, `_p`, `_t`, `_e` and `_n` siblings from one
+flat-painted diffuse texture. It reads the paint as material classes (black,
+grey metal, white, warm, green, blue), each with one highlight brightness,
+smoothness and tint. Small bright saturated regions glow; a large one is a
+painted panel and does not. Relief is a groove narrower than a texel along
+hard paint steps and along drawn linework, averaged per texel. `--no-normal`
+suits a texture too fine for drawn seams, `--shaded` one with painted shading
+or photo detail. Bake the model afterwards with
+`postretro bake-model-textures`. Its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_model_material_maps.py`.
+
+### `gen_dev_model_material_maps.py`
+
+Regenerates the sibling maps of every model under `content/dev/models`, and
+records how each was made: painted weapons, flat or shaded characters, a
+glTF normal and metallic-roughness set, and `exo_red`'s authored maps. Run it
+from the workspace root.
+
 ### `migrate_neon_prefix.py`
 
 Moves a mod off the retired `neon_` texture prefix, which once gave a texture a

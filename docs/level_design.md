@@ -1391,6 +1391,14 @@ Each map follows the rules in its section above: the same resolution as the base
 | Emissive | `_e.png` | None |
 | Specular | `_s.png` | Keep one channel, as grayscale |
 
+**Starting from a painted texture.** For a model with only a flat-painted base color, `tools/gen_model_material_maps.py` writes a starting set: highlight maps from the paint's colors, glow from its small bright details, and relief along its panel lines.
+
+```bash
+python3 tools/gen_model_material_maps.py <content-root>/models/guard/body.png
+```
+
+Pass `--no-normal` for a texture too detailed for drawn panel lines, and `--shaded` for one with painted shading or photo detail. Repaint any map it gets wrong, then bake.
+
 **How models differ from walls:**
 
 - **No tangents needed.** The engine works out each model's normal-map directions from its UVs, so export without tangents. One case needs care: where a model mirrors its UVs, so its left and right halves share one part of the texture, split the UVs along the mirror seam. An unsplit seam leaves the relief skewed on the row of triangles that touch it.

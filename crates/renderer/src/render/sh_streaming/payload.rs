@@ -357,6 +357,15 @@ fn parse_sparse_block(
         expected_entry = expected_entry
             .checked_add(count)
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
+        // The block's length was proven against `entry_count`, so no row can
+        // hold more entries than the header names. Refuse before reserving
+        // from a count the file has not yet agreed to.
+        if expected_entry > entry_count {
+            return Err(malformed(
+                cluster_id,
+                "sparse row count disagrees with entry count",
+            ));
+        }
         rows.push(ParsedSparseRow {
             row,
             entry_count: count,

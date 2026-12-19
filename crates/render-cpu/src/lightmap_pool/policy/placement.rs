@@ -4,6 +4,7 @@
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::{LightmapDrainBatch, LightmapRefusal, LightmapTarget};
 
+use super::drain_steps::{DrainStep, DrainSteps};
 use super::journal::half_at;
 use super::plan::{BlockUpload, PlannedEviction, RepackKind};
 use super::reservation::RepackScope;
@@ -111,6 +112,7 @@ impl LightmapPoolModel {
         self.clear_ended_spread();
         self.touched.clear();
         self.plan.clear();
+        self.steps = DrainSteps::default();
         #[cfg(test)]
         {
             self.scratch.victims_built = false;
@@ -144,12 +146,14 @@ impl LightmapPoolModel {
         }
         self.apply_targets(request);
         self.classify_ready(request.ready, request.waiters);
-        self.seat_waiters();
+        self.timed(DrainStep::Waiters, Self::seat_waiters);
         if self.scratch.demand_changed {
-            self.demand_pass();
+            self.timed(DrainStep::RoomHolding, Self::demand_pass);
         }
-        self.place_never_refused();
-        self.place_band();
+        self.timed(DrainStep::Placement, |model| {
+            model.place_never_refused();
+            model.place_band();
+        });
         self.finish();
         &self.plan
     }
@@ -546,8 +550,13 @@ impl LightmapPoolModel {
                     .all(|&k| self.plan.pools[k].copies.is_empty()),
             "no copy runs while a reset's old entries remain"
         );
-        self.clear_old_entries();
+        self.timed(DrainStep::ResetClearing, Self::clear_old_entries);
         self.rebuild_table_writes();
+        // Read once the writes are built: an upload's own write clears an old
+        // entry the slice did not reach.
+        if self.reset_spreading() {
+            self.note_ceiling(DrainStep::ResetClearing);
+        }
         self.plan.installed.sort_unstable();
         self.plan.refused.sort_unstable_by_key(|r| r.block);
         self.plan.deferred.sort_unstable();

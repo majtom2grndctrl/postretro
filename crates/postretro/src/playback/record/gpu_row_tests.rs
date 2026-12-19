@@ -27,6 +27,7 @@ fn playback_record_patches_gpu_rows_by_frame_index_and_counts_the_missing() {
     let hold = rows[0].gpu.expect("frame 0 landed");
     assert_eq!(hold.frame_us, Some(4_000.0));
     assert_eq!(hold.lightmap_drain_us, Some(250.0));
+    assert_eq!(hold.probe_writes_us, Some(40.0));
     assert_eq!(
         hold.sh_upload_us, None,
         "a drain that did not run is absent"

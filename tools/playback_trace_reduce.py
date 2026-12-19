@@ -264,13 +264,17 @@ mark, no gap.
   or more; the stream thread's build time per landed MiB with the staging it
   created. With CPU timing: frames whose `render_sh_drain` passed SH's 1 ms
   share, the worst `render_sh_drain` that admitted no SH cluster, and `work`
-  less both streaming drains, and each other stage, median and p99 on frames
+  less the streaming drains, and each other stage, median and p99 on frames
   the stream thread built during (`sh_stream_busy_ns` above zero) against
   frames it idled, window-close rows left out. A record from before the
   stream's fields reads it unavailable.
-* Summed worst frames: by `lightmap_drain` + `render_sh_drain` CPU time, and
-  by `gpu.lightmap_drain_us` + `gpu.sh_upload_us` when rows carry GPU times;
-  a drain that did not run adds nothing to its frame's sum.
+* Summed worst frames: by `lightmap_drain` + `probe_drain` + `render_sh_drain`
+  CPU time, and by `gpu.lightmap_drain_us` + `gpu.probe_writes_us` +
+  `gpu.sh_upload_us` when rows carry GPU times; a drain that did not run, or
+  whose column the record predates, adds nothing to its frame's sum.
+* Streaming steps: the lightmap drain's bounded steps (`lightmap_steps_ns`),
+  its time outside them, the drains a count stopped each step in with work
+  left, SH's included, pairs and probes installed, and late block-frames.
 * Absent is not zero. With CPU timing off the stages read unavailable with the
   header's reason; a column that ran on no unmarked route frame says so.
 * The ten worst intervals, each with its charged frame's CPU split and drain

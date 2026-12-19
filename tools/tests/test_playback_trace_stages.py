@@ -383,7 +383,7 @@ class AbsentStageTests(unittest.TestCase):
 
 class ShDrainTests(unittest.TestCase):
     """The SH drain's facts and phases on its worst frames, the summed worst
-    frames of both streaming drains, and the phase summary over the run."""
+    frames of the streaming drains, and the phase summary over the run."""
 
     INSTALL_BYTES = 15_464_856
 
@@ -449,7 +449,7 @@ class ShDrainTests(unittest.TestCase):
         self.assertEqual(SR.facts_text(S.drain_facts(self.rows()[2])), "lm 0/0 B, sh 0/0 B",
                          "a drain that did nothing says nothing more of SH")
 
-    def test_the_summed_worst_frames_add_both_drains_cpu_and_gpu(self):
+    def test_the_summed_worst_frames_add_the_drains_cpu_and_gpu(self):
         summed = self.summary["summed_worst"]
         cpu = summed["cpu_ns"]["worst"]
         self.assertEqual((cpu["frame"], cpu["sum"]), (6, 10_500_000))
@@ -465,8 +465,8 @@ class ShDrainTests(unittest.TestCase):
         gpu = S.summarize_stages(record(rows))["summed_worst"]["gpu_us"]["worst"]
         self.assertEqual((gpu["frame"], gpu["sum"], gpu["sh"]), (6, 1_000.0, None))
         rendered = SR.render_stages_text(self.summary)
-        self.assertIn("Worst frames by both streaming drains summed", rendered)
-        self.assertIn("CPU lightmap_drain + render_sh_drain", rendered)
+        self.assertIn("Worst frames by every streaming drain summed", rendered)
+        self.assertIn("CPU lightmap_drain + probe_drain + render_sh_drain", rendered)
 
     def test_the_phase_summary_reads_medians_worsts_cost_per_mib_and_dominant_phases(self):
         phases = self.summary["sh_phases"]
@@ -827,7 +827,7 @@ class WaitingBudgetTests(unittest.TestCase):
                      "longest mandatory wait: 30 drains (frame 7), budget 3.000 ms raised then",
                      "budget peak: 3.000 ms (frame 6); landing bound peak: 4.0 MiB (frame 6)",
                      "raised: 8 of 16 drains in 2 runs; longest 7 drains (frames 3..9)",
-                     "lightmap_drain + render_sh_drain over 4.000 ms: 2 of 16 frames, over by "
+                     "lightmap_drain + probe_drain + render_sh_drain over 4.000 ms: 2 of 16 frames, over by "
                      "median 0.500 ms, max 1.200 ms; worst: frame 6 5.200 ms, frame 5 4.500 ms",
                      "SH GPU upload over 0.500 ms: 1 of 3 frames, over by median 1.100 ms, max "
                      "1.100 ms; worst: frame 6 1.600 ms"):

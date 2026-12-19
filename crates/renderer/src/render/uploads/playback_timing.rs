@@ -17,8 +17,8 @@ use crate::render::gpu_create::GpuCreate;
 /// practice.
 pub(crate) const RING_FRAMES: usize = 8;
 
-/// Three spans per frame, a begin and an end slot each.
-pub(super) const QUERIES_PER_FRAME: u32 = 6;
+/// Four spans per frame, a begin and an end slot each.
+pub(super) const QUERIES_PER_FRAME: u32 = 8;
 /// One timestamp is a little-endian `u64`.
 const QUERY_SIZE: wgpu::BufferAddress = size_of::<u64>() as wgpu::BufferAddress;
 const GROUP_BYTES: wgpu::BufferAddress = QUERIES_PER_FRAME as wgpu::BufferAddress * QUERY_SIZE;
@@ -59,6 +59,8 @@ pub struct PlaybackGpuSample {
     /// the Mac reducer's union. The copies include mover depth-tile flushes
     /// made at the SH drain.
     pub sh_upload: PlaybackGpuSpan,
+    /// The probe drain's copies, inside the batch that carries them.
+    pub probe_writes: PlaybackGpuSpan,
 }
 
 /// The playback ring on the GPU. Built when a run enables it, with every
@@ -145,6 +147,25 @@ impl PlaybackTiming {
         for span in begin.into_iter().flatten() {
             self.write(encoder, group, span.begin_slot());
         }
+    }
+
+    /// Claims the marked frame's probe span for copies staged now; `false`
+    /// when no frame records. Their batch writes both edges as it records.
+    pub(crate) fn reserve_probe_writes(&mut self) -> bool {
+        self.ring.reserve_probe_writes()
+    }
+
+    /// The claimed copies begin (`opens`) or end in `encoder`.
+    pub(crate) fn probe_writes_edge(&mut self, encoder: &mut wgpu::CommandEncoder, opens: bool) {
+        let Some(group) = self.ring.probe_group else {
+            return;
+        };
+        let slot = if opens {
+            Span::ProbeWrites.begin_slot()
+        } else {
+            Span::ProbeWrites.end_slot()
+        };
+        self.write(encoder, group, slot);
     }
 
     /// A marked encoder closes. A drain encoder ends its span; every later

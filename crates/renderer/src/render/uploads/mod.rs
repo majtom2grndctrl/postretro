@@ -211,6 +211,26 @@ impl UploadQueue {
         false
     }
 
+    /// Run the probe drain's `write`, timing its staged copies apart while a
+    /// marked frame records into the playback ring. They stay in the frame's
+    /// one batch, in order, so timing them adds no submission. They carry
+    /// timestamps alone: a Metal trace would charge a debug group the whole
+    /// encoder.
+    pub(crate) fn probe_writes<T>(&self, write: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "dev-tools")]
+        if let Some(timing) = self.playback_timing.borrow_mut().as_mut() {
+            let start = self.batch.borrow().copy_count();
+            let out = write();
+            let mut batch = self.batch.borrow_mut();
+            let end = batch.copy_count();
+            if end > start && timing.reserve_probe_writes() {
+                batch.mark_copies(start..end);
+            }
+            return out;
+        }
+        write()
+    }
+
     pub(crate) fn close_frame_mark(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -394,7 +414,13 @@ impl UploadQueue {
                     label: Some("Per-frame Upload Copies"),
                 });
             let staging = batch
-                .record_reusing(&mut pool, &self.device, &mut encoder)
+                .record_marked(&mut pool, &self.device, &mut encoder, |encoder, opens| {
+                    #[cfg(feature = "dev-tools")]
+                    if let Some(timing) = self.playback_timing.borrow_mut().as_mut() {
+                        timing.probe_writes_edge(encoder, opens);
+                    }
+                    let _ = (encoder, opens);
+                })
                 .expect("nonempty upload batch records a staging buffer");
             Some((encoder.finish(), staging))
         };

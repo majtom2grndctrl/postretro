@@ -160,6 +160,8 @@ impl ReflectionProbeResources {
                     .map(|probe| (drain.class, probe)),
             );
         }
+        self.drained.installed += outcome.installed as u64;
+        self.drained.evicted += outcome.evicted as u64;
         Ok(outcome)
     }
 
@@ -247,6 +249,6 @@ impl Renderer {
         // one batch in issue order, so each eviction's entry clears before
         // its slot is reused and an install's tiles and row land before its
         // entry, all ahead of the frame's own commands.
-        probes.drain(&*queue, batch)
+        queue.probe_writes(|| probes.drain(&*queue, batch))
     }
 }

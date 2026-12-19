@@ -8,6 +8,7 @@ from pathlib import Path
 from .common import ReduceError, table
 from .stages_budget import render_waiting_budget
 from .stages_growth import render_growth
+from .stages_lightmap import render_streaming_steps
 from .stages_sh import (render_phase_summary, render_sh_worst_phases, render_stream,
                         sh_facts_text)
 from .stages_summed import render_summed
@@ -15,7 +16,8 @@ from .stages_summary import POOLS, WINDOW_ROWS, summarize_stages
 
 # The charged frame's columns the worst-rows table shows; the JSON carries its
 # whole split.
-ROW_STAGES = ("total", "work", "lightmap_drain", "lightmap_residency", "render_sh_drain")
+ROW_STAGES = ("total", "work", "lightmap_drain", "lightmap_residency", "probe_drain",
+              "render_sh_drain")
 # Aggregates and the vsync wait never name a frame's largest stage.
 NOT_A_STAGE = frozenset({"total", "work", "wait", "wait_acquire", "wait_present",
                          "unattributed"})
@@ -226,6 +228,8 @@ def render_stages_text(s):
 
     out += render_summed(s["summed_worst"], ns_ms, us_ms, interval_cell, facts_text, size_text,
                          table)
+    out.append("")
+    out += render_streaming_steps(s["streaming_steps"], ns_ms, table)
     out.append("")
     if not s["stages_unavailable"]:
         out += render_phase_summary(s["sh_phases"], ns_ms, table)

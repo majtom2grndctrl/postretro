@@ -4,6 +4,7 @@
 mod compaction;
 mod copy_order;
 mod demand_pass;
+mod drain_steps;
 mod gated;
 mod growth;
 mod growth_spread;
@@ -34,6 +35,7 @@ use super::block_table_bytes;
 use super::{BlockAddresses, BlockPlacement, BlockTableEntry, MaskAddresses, Slot};
 use compaction::CompactionScratch;
 pub use copy_order::CopyOrderStats;
+pub use drain_steps::{DrainStep, DrainSteps};
 pub use growth::POOL_POLICY_IDENTITY;
 pub use growth_spread::{GROWTH_LAYERS_PER_DRAIN, GrowthSlice};
 use journal::{JournalOp, Touched};
@@ -217,6 +219,8 @@ pub struct LightmapPoolModel {
     deferred_stamp: Vec<u64>,
     scratch: Scratch,
     plan: DrainPlan,
+    /// What the drain's bounded steps took (`drain_steps.rs`).
+    steps: DrainSteps,
     /// Passes reserving room for the demand, for the proof that a drain with
     /// unchanged targets runs none.
     #[cfg(test)]
@@ -294,6 +298,7 @@ impl LightmapPoolModel {
             deferred_stamp: vec![u64::MAX; count],
             scratch: Scratch::default(),
             plan: DrainPlan::default(),
+            steps: DrainSteps::default(),
             #[cfg(test)]
             demand_passes: 0,
         }

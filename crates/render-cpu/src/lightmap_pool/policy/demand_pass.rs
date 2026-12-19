@@ -27,7 +27,7 @@
 
 use postretro_level_format::lightmap_pool::{BlockPool, PoolKind, packing_order_key};
 
-use super::{JournalOp, LightmapPoolModel};
+use super::{DrainStep, JournalOp, LightmapPoolModel};
 
 /// Tried targets without room a changed drain tries again, per pool, once
 /// room was freed since their try. Targets that changed this drain are all
@@ -118,9 +118,12 @@ impl LightmapPoolModel {
         }
         let mut pending = std::mem::take(&mut self.scratch.unseated);
         pending.clear();
-        self.pools[kind]
+        let more_due = self.pools[kind]
             .roomless
             .take_candidates(&mut pending, ROOM_RETRIES_PER_DRAIN);
+        if more_due {
+            self.note_ceiling(DrainStep::RoomHolding);
+        }
         count_demand_work(0, pending.len());
         self.sort_tallest_first(kind, &mut pending);
         for &item in &pending {

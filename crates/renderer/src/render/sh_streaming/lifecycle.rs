@@ -77,6 +77,7 @@ impl ShResidencyState {
         {
             self.last_drain_work = self.budget.work;
         }
+        self.meter.note_ceilings(self.budget.at_ceiling);
         self.budget = DrainBudget::unlimited();
         let mut outcome = drained?;
         // A swapped growth closes; a growth asked this drain is sized from

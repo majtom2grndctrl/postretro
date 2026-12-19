@@ -154,6 +154,9 @@ pub(crate) struct StagedUploads {
     /// Where a writer that groups its units into records closes one: the
     /// landing bound, so a slice of whole records fits it.
     record_cap: Option<SliceBound>,
+    /// Copies one writer staged into a shared batch, timed apart where they
+    /// record ([`Self::mark_copies`]).
+    marked: Option<std::ops::Range<usize>>,
     #[cfg(test)]
     record_windows: u64,
     #[cfg(test)]
@@ -178,6 +181,7 @@ impl StagedUploads {
             open_record: 0,
             naming: None,
             record_cap: None,
+            marked: None,
             #[cfg(test)]
             record_windows: 0,
             #[cfg(test)]
@@ -611,10 +615,32 @@ impl StagedUploads {
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Option<GpuBuffer> {
+        self.record_marked(pool, device, encoder, |_, _| {})
+    }
+
+    /// Mark the nonempty copies `range` for [`Self::record_marked`]; a batch
+    /// marks one range. A batch that merges contiguous writes may fold the
+    /// range's first copy into the one before, so only an unmerged batch,
+    /// as the frame's is, marks.
+    #[cfg(feature = "dev-tools")]
+    pub(super) fn mark_copies(&mut self, range: std::ops::Range<usize>) {
+        debug_assert!(!self.merge_contiguous);
+        self.marked = Some(range);
+    }
+
+    /// [`Self::record_reusing`], calling `edge` as the marked copies begin
+    /// (`true`) and end (`false`).
+    pub(super) fn record_marked(
+        &mut self,
+        pool: &mut StagingPool,
+        device: &GpuDevice,
+        encoder: &mut wgpu::CommandEncoder,
+        edge: impl FnMut(&mut wgpu::CommandEncoder, bool),
+    ) -> Option<GpuBuffer> {
         #[cfg(test)]
         {
             let (result, allocs) = super::allocation_tests::measure_storage(|| {
-                self.record_reusing_inner(pool, device, encoder)
+                self.record_reusing_inner(pool, device, encoder, edge)
             });
             self.record_windows += 1;
             self.record_allocs += allocs as u64;
@@ -622,7 +648,7 @@ impl StagedUploads {
         }
         #[cfg(not(test))]
         {
-            self.record_reusing_inner(pool, device, encoder)
+            self.record_reusing_inner(pool, device, encoder, edge)
         }
     }
 
@@ -642,7 +668,9 @@ impl StagedUploads {
         pool: &mut StagingPool,
         device: &GpuDevice,
         encoder: &mut wgpu::CommandEncoder,
+        mut edge: impl FnMut(&mut wgpu::CommandEncoder, bool),
     ) -> Option<GpuBuffer> {
+        let marked = self.marked.take();
         if self.naming.is_some() {
             // Its naming writes go last, as its slices would land them.
             self.seal();
@@ -674,7 +702,18 @@ impl StagedUploads {
         mapped.copy_from_slice(&self.bytes);
         gpu_call(|| drop(mapped));
         gpu_call(|| staging.unmap());
-        record_copies(device, encoder, Some(&staging), &self.copies, 0);
+        match marked {
+            Some(range) => {
+                let (before, rest) = self.copies.split_at(range.start);
+                let (named, after) = rest.split_at(range.len());
+                record_copies(device, encoder, Some(&staging), before, 0);
+                edge(encoder, true);
+                record_copies(device, encoder, Some(&staging), named, 0);
+                edge(encoder, false);
+                record_copies(device, encoder, Some(&staging), after, 0);
+            }
+            None => record_copies(device, encoder, Some(&staging), &self.copies, 0),
+        }
         self.bytes.clear();
         self.copies.clear();
         self.charge = 0;

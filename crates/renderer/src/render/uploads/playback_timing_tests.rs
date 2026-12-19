@@ -9,11 +9,12 @@ use super::*;
 use crate::render::gpu_test_harness::timestamp_gpu_or_skip;
 use crate::render::uploads::UploadQueue;
 
-fn ticks(pairs: [(u64, u64); 3]) -> [u64; 6] {
-    // Slot order: lightmap, SH, whole frame.
-    [
-        pairs[0].0, pairs[0].1, pairs[1].0, pairs[1].1, pairs[2].0, pairs[2].1,
-    ]
+/// Slot order: lightmap, SH, probes, whole frame.
+fn ticks(pairs: [(u64, u64); 4]) -> [u64; 8] {
+    std::array::from_fn(|slot| {
+        let (begin, end) = pairs[slot / 2];
+        if slot % 2 == 0 { begin } else { end }
+    })
 }
 
 #[test]
@@ -52,6 +53,7 @@ fn playback_ring_does_no_query_work_without_a_marked_frame() {
         assert!(ring.open(site).is_none());
         assert!(ring.close_drain(site).is_none());
     }
+    assert!(!ring.reserve_probe_writes());
     assert!(ring.close_frame().is_none());
     // A mark cleared before the frame encoder (no surface) resolves nothing
     // and gives its group back.
@@ -79,23 +81,33 @@ fn playback_ring_begins_the_whole_frame_on_the_first_marked_encoder_and_each_dra
         [None, None],
         "a second SH encoder extends the span"
     );
+    assert!(ring.reserve_probe_writes());
     let (_, frame) = ring.open(MarkSite::Frame).unwrap();
     assert_eq!(frame, [None, None]);
     let (group, unwritten) = ring.close_frame().unwrap();
-    assert_eq!(unwritten, [None, None], "both drains wrote their slots");
-    assert_eq!(ring.ran[group], [true, true]);
+    assert_eq!(unwritten, [None; 3], "every drain wrote its slots");
+    assert_eq!(ring.ran[group], [true; 3]);
+    assert_eq!(
+        ring.probe_group,
+        Some(group),
+        "a batch recorded after the close still finds its slots"
+    );
 
     // A frame with no drain begins the whole frame on its frame encoder and
-    // writes zero-length pairs for both drains before resolving.
+    // writes zero-length pairs for every drain before resolving.
     ring.begin_frame(5);
     let (_, frame) = ring.open(MarkSite::Frame).unwrap();
     assert_eq!(frame, [Some(Span::WholeFrame), None]);
     let (group, unwritten) = ring.close_frame().unwrap();
     assert_eq!(
         unwritten,
-        [Some(Span::LightmapDrain), Some(Span::ShUploads)]
+        [
+            Some(Span::LightmapDrain),
+            Some(Span::ShUploads),
+            Some(Span::ProbeWrites)
+        ]
     );
-    assert_eq!(ring.ran[group], [false, false]);
+    assert_eq!(ring.ran[group], [false; 3]);
 }
 
 #[test]
@@ -103,23 +115,30 @@ fn playback_ring_decodes_spans_and_marks_absent_and_malformed_apart() {
     let period = 1.0;
     let sample = decode_group(
         12,
-        &ticks([(100, 400), (500, 900), (50, 2_000)]),
-        [true, true],
+        &ticks([(100, 400), (500, 900), (950, 1_000), (50, 2_000)]),
+        [true; 3],
         period,
     );
     assert_eq!(sample.frame, 12);
     assert_eq!(sample.lightmap_drain, PlaybackGpuSpan::Nanos(300));
     assert_eq!(sample.sh_upload, PlaybackGpuSpan::Nanos(400));
+    assert_eq!(sample.probe_writes, PlaybackGpuSpan::Nanos(50));
     assert_eq!(sample.whole_frame, PlaybackGpuSpan::Nanos(1_950));
 
-    let absent = decode_group(1, &ticks([(9, 9), (9, 9), (1, 2)]), [false, false], period);
+    let absent = decode_group(
+        1,
+        &ticks([(9, 9), (9, 9), (9, 9), (1, 2)]),
+        [false; 3],
+        period,
+    );
     assert_eq!(absent.lightmap_drain, PlaybackGpuSpan::Absent, "never zero");
     assert_eq!(absent.sh_upload, PlaybackGpuSpan::Absent);
+    assert_eq!(absent.probe_writes, PlaybackGpuSpan::Absent);
 
     let over_a_second = decode_group(
         2,
-        &ticks([(1, 1_000_000_002), (0, 5), (10, 5)]),
-        [true, true],
+        &ticks([(1, 1_000_000_002), (0, 5), (1, 2), (10, 5)]),
+        [true; 3],
         period,
     );
     assert_eq!(over_a_second.lightmap_drain, PlaybackGpuSpan::Malformed);
@@ -135,7 +154,12 @@ fn playback_ring_decodes_spans_and_marks_absent_and_malformed_apart() {
     );
 
     // The period converts ticks to nanoseconds.
-    let scaled = decode_group(3, &ticks([(1, 1), (1, 1), (10, 20)]), [false, false], 2.5);
+    let scaled = decode_group(
+        3,
+        &ticks([(1, 1), (1, 1), (1, 1), (10, 20)]),
+        [false; 3],
+        2.5,
+    );
     assert_eq!(scaled.whole_frame, PlaybackGpuSpan::Nanos(25));
 }
 
@@ -174,11 +198,26 @@ fn playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu() {
             queue.close_frame_mark(&mut lightmap, MarkSite::LightmapDrain, marked);
             queue.submit(std::iter::once(lightmap.finish()));
         }
-        let mut sh = encoder(&ctx.device, "Streamed SH Upload Copies");
-        let marked = queue.open_frame_mark(&mut sh, MarkSite::ShUploads);
-        clear(&mut sh, &buffer);
-        queue.close_frame_mark(&mut sh, MarkSite::ShUploads, marked);
-        queue.submit(std::iter::once(sh.finish()));
+        // Probes write on frames 1 and 3, between two writes that are not
+        // theirs. Frame 1's batch rides SH's submit; frame 3 runs no SH, so
+        // the frame's own submit carries it, recorded after its encoder.
+        queue.write_buffer(&buffer, 0, &[0; 64]);
+        let submits = queue.counts().submits;
+        let payload = if frame % 2 == 1 {
+            vec![1; 4 << 20]
+        } else {
+            Vec::new()
+        };
+        queue.probe_writes(|| queue.write_buffer(&buffer, 64, &payload));
+        queue.write_buffer(&buffer, 8 << 20, &[0; 64]);
+        assert_eq!(queue.counts().submits, submits, "timing submits nothing");
+        if frame != 3 {
+            let mut sh = encoder(&ctx.device, "Streamed SH Upload Copies");
+            let marked = queue.open_frame_mark(&mut sh, MarkSite::ShUploads);
+            clear(&mut sh, &buffer);
+            queue.close_frame_mark(&mut sh, MarkSite::ShUploads, marked);
+            queue.submit(std::iter::once(sh.finish()));
+        }
         let mut frame_encoder = encoder(&ctx.device, "Frame Encoder");
         let marked = queue.open_frame_mark(&mut frame_encoder, MarkSite::Frame);
         clear(&mut frame_encoder, &buffer);
@@ -229,7 +268,20 @@ fn playback_ring_times_marked_drain_and_frame_encoders_on_the_gpu() {
     for sample in &samples {
         let frame = sample.frame;
         positive_under_a_second(sample.whole_frame, &format!("frame {frame} whole"));
-        positive_under_a_second(sample.sh_upload, &format!("frame {frame} SH"));
+        if frame == 3 {
+            assert_eq!(sample.sh_upload, PlaybackGpuSpan::Absent);
+        } else {
+            positive_under_a_second(sample.sh_upload, &format!("frame {frame} SH"));
+        }
+        if frame % 2 == 1 {
+            positive_under_a_second(sample.probe_writes, &format!("frame {frame} probes"));
+        } else {
+            assert_eq!(
+                sample.probe_writes,
+                PlaybackGpuSpan::Absent,
+                "frame {frame} wrote no probe"
+            );
+        }
         if frame == 2 {
             assert_eq!(sample.lightmap_drain, PlaybackGpuSpan::Absent);
         } else {

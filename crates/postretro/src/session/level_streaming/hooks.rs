@@ -76,7 +76,7 @@ impl crate::session::Session {
         // The lightmap and probe drains run before the frame records its
         // passes, so the frame samples what they made resident.
         self.drain_lightmap_streaming(renderer, cpu, now_seconds)?;
-        self.drain_probe_streaming(renderer, level);
+        self.drain_probe_streaming(renderer, level, cpu);
         Ok(LevelStreamingStep {
             sh_batch,
             admission,
@@ -174,10 +174,12 @@ impl crate::session::Session {
         &mut self,
         renderer: &mut Renderer,
         level: Option<&LevelWorld>,
+        cpu: &StageFrame<StreamingStage>,
     ) {
         let Some(probe) = self.level_streaming.probe_mut() else {
             return;
         };
+        let _scope = cpu.scope(StreamingStage::ProbeDrain);
         let records = level
             .and_then(|world| world.reflection_probes.as_ref())
             .map_or(&[][..], |section| section.probes.as_slice());

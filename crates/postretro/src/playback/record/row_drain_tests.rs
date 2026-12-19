@@ -133,3 +133,77 @@ fn playback_row_drain_columns_carry_each_pools_repack_kind_copies_and_growth_lay
     assert_eq!(row["mask_pool_growth_layers_zeroed"], 4);
     assert_eq!(row["mask_pool_compaction_failed"], true);
 }
+
+// The lightmap drain's bounded steps, its installs and the probe drain's
+// work ride the row as its frame's share of the level's counts.
+#[test]
+fn playback_row_drain_columns_carry_lightmap_steps_installs_and_probe_records() {
+    use postretro_renderer::{PlaybackStepCounters, ProbeDrainCounters};
+
+    let before = PlaybackDrainCounters {
+        lightmap_installs: 10,
+        lightmap_waiter_pairs: 1,
+        lightmap_steps: Some(PlaybackStepCounters {
+            ns: [10, 20, 30, 40],
+            ceiling_stops: [0, 0, 3, 0],
+        }),
+        probes: ProbeDrainCounters {
+            installed: 5,
+            evicted: 2,
+        },
+        ..PlaybackDrainCounters::default()
+    };
+    let after = PlaybackDrainCounters {
+        lightmap_installs: 42,
+        lightmap_waiter_pairs: 4,
+        lightmap_steps: Some(PlaybackStepCounters {
+            ns: [10, 1_020, 130, 41],
+            ceiling_stops: [0, 0, 3, 1],
+        }),
+        probes: ProbeDrainCounters {
+            installed: 21,
+            evicted: 5,
+        },
+        ..before
+    };
+    let admission = crate::streaming::request::PerResource([
+        Default::default(),
+        Default::default(),
+        admission(16, 1_048_576),
+    ]);
+    let row = serde_json::to_value(RowDrain::new(admission, before, after, (None, None))).unwrap();
+    assert_eq!(row["lightmap_installed_pairs"], 32);
+    assert_eq!(row["lightmap_waiter_pairs"], 3);
+    assert_eq!(
+        row["lightmap_steps_ns"],
+        serde_json::json!({
+            "waiters": 0, "placement": 1_000, "room_holding": 100, "reset_clearing": 1
+        })
+    );
+    assert_eq!(
+        row["lightmap_steps_at_ceiling"],
+        serde_json::json!({
+            "waiters": false, "placement": false, "room_holding": false, "reset_clearing": true
+        }),
+        "an earlier frame's stop is not this frame's"
+    );
+    assert_eq!(
+        (&row["probe_installed"], &row["probe_evicted"]),
+        (&16.into(), &3.into())
+    );
+    assert_eq!(row["probe_admitted_items"], 16);
+    assert_eq!(row["probe_admitted_bytes"], 1_048_576);
+
+    let unstreamed = serde_json::to_value(RowDrain::new(
+        DrainAdmission::default(),
+        PlaybackDrainCounters::default(),
+        PlaybackDrainCounters::default(),
+        (None, None),
+    ))
+    .unwrap();
+    assert!(
+        unstreamed["lightmap_steps_ns"].is_null(),
+        "absent, never zero"
+    );
+    assert!(unstreamed["lightmap_steps_at_ceiling"].is_null());
+}

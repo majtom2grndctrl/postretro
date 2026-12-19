@@ -231,18 +231,12 @@ impl ProbeStreamingSession {
         Ok(())
     }
 
-    /// Second half: the admitted records and every pool's departures become
-    /// this drain's plans, parked for the renderer, then new reads go to the
-    /// issuer. `scene_time` is the current frame's scene clock (its frame
-    /// uniforms' `time`): an install in play fades in from weight 0 on the
-    /// frame that first draws it. A settling install draws at full weight.
-    pub(crate) fn finish_drain(
-        &mut self,
-        drain: &SharedDrain,
-        issuer: Option<&ReadIssuer>,
-        settling: bool,
-        scene_time: f32,
-    ) -> Result<()> {
+    /// The admitted records and every pool's departures become this drain's
+    /// plans, parked for the renderer. `scene_time` is the current frame's
+    /// scene clock (its frame uniforms' `time`): an install in play fades in
+    /// from weight 0 on the frame that first draws it. A settling install
+    /// draws at full weight.
+    pub(crate) fn plan_drain(&mut self, drain: &SharedDrain, settling: bool, scene_time: f32) {
         if self.awaiting_renderer.is_none() {
             let mut admitted = self.reads.take_admitted(drain);
             let plans = PerClass {
@@ -265,6 +259,10 @@ impl ProbeStreamingSession {
                 });
             }
         }
+    }
+
+    /// Submits the reads the permits allow to the issuer.
+    pub(crate) fn request_reads(&mut self, issuer: Option<&ReadIssuer>) -> Result<()> {
         if let Some(issuer) = issuer {
             let source = &self.source;
             self.reads

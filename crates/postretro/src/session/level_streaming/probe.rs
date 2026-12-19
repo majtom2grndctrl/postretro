@@ -11,6 +11,7 @@ use postretro_renderer::{ReflectionProbeDrainError, ReflectionProbeDrainOutcome}
 use super::sessions::MAX_CONSECUTIVE_ROLLED_BACK_DRAINS;
 use super::settle::ResourceSettle;
 use super::{LevelReadIssuer, LevelStreaming, StreamingFrame};
+use crate::cpu_timing::StreamingStage;
 use crate::probe_streaming::controller::ProbeDemandFrame;
 use crate::session::probe_residency::{ProbeRendererFailure, ProbeStreamingSession};
 
@@ -81,12 +82,11 @@ impl LevelStreaming {
         let Some(probe) = self.probe.as_mut().filter(|session| !session.is_declined()) else {
             return Ok(());
         };
-        probe.finish_drain(
-            &self.drain,
-            issuer,
-            frame.settling,
-            frame.monotonic_seconds as f32,
-        )
+        {
+            let _scope = frame.cpu.scope(StreamingStage::ProbeDrain);
+            probe.plan_drain(&self.drain, frame.settling, frame.monotonic_seconds as f32);
+        }
+        probe.request_reads(issuer)
     }
 
     /// Applies the renderer's answer to the probe session's drain. A refused

@@ -362,12 +362,13 @@ pub use reflection_probe_residency::{
     REFLECTION_PROBE_WORLD_SUMS, ReflectionProbePoolOccupancy, ReflectionProbeResidencyReport,
     pool_label as reflection_probe_pool_label,
 };
+pub use reflection_probe_resources::ProbeDrainCounters;
 pub use reflection_probe_streaming::{
     ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainError,
     ReflectionProbeDrainOutcome, ReflectionProbeInstall,
 };
 #[cfg(feature = "dev-tools")]
-pub use renderer_playback::{PlaybackDrainCounters, PlaybackPoolCounters};
+pub use renderer_playback::{PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters};
 pub use renderer_render_frame::{FrameScene, ShDrainFrameResult};
 pub use renderer_splash::PresentationDrawInput;
 pub use residency::{
@@ -383,8 +384,8 @@ pub use sh_residency::{
 };
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
-    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShMissBuckets,
-    ShResidencyDrainError, ShResidencySnapshot, ShStreamingLiveDiagnostics,
+    ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
+    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;

@@ -1,7 +1,7 @@
 // Always-on counters of streamed lightmap pool work, read by diagnostics.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use postretro_render_cpu::lightmap_pool::PerPool;
+use postretro_render_cpu::lightmap_pool::{DrainStep, PerPool};
 
 /// Cumulative and last-drain figures of the renderer's streamed lightmap and
 /// mask pools. Plain values: callers never see a pool slot or a GPU handle.
@@ -96,6 +96,11 @@ pub struct LightmapStreamCounters {
     pub last_plan_drains: u64,
     /// Chains that landed past the fixed landing count of a harness.
     pub plan_overruns: u64,
+    /// Frame-thread nanoseconds of the drains' bounded steps, by
+    /// [`DrainStep`]; the rest of a drain is its fixed work.
+    pub step_ns: [u64; DrainStep::COUNT],
+    /// Drains in which a count stopped each step with work left.
+    pub step_ceiling_stops: [u64; DrainStep::COUNT],
 }
 
 impl LightmapStreamCounters {

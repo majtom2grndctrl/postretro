@@ -3,10 +3,11 @@
 // filling a row allocates nothing.
 // See: context/lib/rendering_pipeline.md §12
 
+use postretro_render_cpu::lightmap_pool::DrainStep;
 use postretro_renderer::cpu_stages::RenderStage;
 use postretro_renderer::{
     PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan, PlaybackPoolCounters,
-    ShDrainCounters, ShDrainPhase,
+    PlaybackStepCounters, ShDrainCounters, ShDrainPhase, ShLimitedStep,
 };
 use postretro_stage_timing::{FrameRecord, StageKind, StageSet};
 use serde::Serialize;
@@ -18,8 +19,8 @@ use crate::sh_streaming::controller::ShStreamFacts;
 use crate::streaming::request::StreamResource;
 
 /// The derived frame split, every top-level time stage but `ticks`, and the
-/// three streaming stages.
-pub(crate) const CPU_COLUMNS: usize = 6 + 14 + 3;
+/// four streaming stages.
+pub(crate) const CPU_COLUMNS: usize = 6 + 14 + 4;
 
 /// The CPU columns a row copies, in order.
 pub(crate) fn cpu_labels() -> impl Iterator<Item = &'static str> {
@@ -100,6 +101,8 @@ pub(crate) struct RowDrain {
     pub(crate) lightmap_admitted_bytes: u64,
     pub(crate) sh_admitted_items: usize,
     pub(crate) sh_admitted_bytes: u64,
+    pub(crate) probe_admitted_items: usize,
+    pub(crate) probe_admitted_bytes: u64,
     /// Either drain's staging pool created a buffer.
     pub(crate) cold: bool,
     pub(crate) cold_lightmap: bool,
@@ -153,6 +156,19 @@ pub(crate) struct RowDrain {
     /// request to its landing; 0 on every other frame. It counts drains, so a
     /// frame with no lightmap drain adds nothing.
     pub(crate) lightmap_plan_frames: u64,
+    /// Lightmap pairs that became sampleable this frame.
+    pub(crate) lightmap_installed_pairs: u64,
+    /// Pairs that waited a hold and rode this frame's batch, their bytes in
+    /// `lightmap_uncharged_bytes`.
+    pub(crate) lightmap_waiter_pairs: u64,
+    /// The lightmap drain's frame-thread time per bounded step, and whether
+    /// a count stopped each with work left. The rest of `lightmap_drain` is
+    /// its fixed work. `null` when the level's lightmap does not stream.
+    pub(crate) lightmap_steps_ns: Option<RowByLabel<{ DrainStep::COUNT }, u64>>,
+    pub(crate) lightmap_steps_at_ceiling: Option<RowByLabel<{ DrainStep::COUNT }, bool>>,
+    /// Probe-class records the probe drain installed and evicted.
+    pub(crate) probe_installed: u64,
+    pub(crate) probe_evicted: u64,
     /// Lightmap blocks the frame drew while not installed; `null` when the
     /// level's lightmap does not stream.
     pub(crate) lightmap_late_block_frames: Option<u32>,
@@ -255,25 +271,41 @@ pub(crate) struct RowDrain {
     /// The SH drain's CPU time per phase; `null` with CPU timing off, on a
     /// frame whose `render_sh_drain` did not run, and when the level's SH
     /// does not stream.
-    pub(crate) sh_phases_ns: Option<RowShPhases>,
+    pub(crate) sh_phases_ns: Option<RowByLabel<{ ShDrainPhase::COUNT }, u64>>,
+    /// Whether a counted ceiling stopped each of the SH drain's limited
+    /// steps, work left, before its clock did. `null` when the level's SH
+    /// does not stream.
+    pub(crate) sh_steps_at_ceiling: Option<RowByLabel<{ ShLimitedStep::COUNT }, bool>>,
 }
 
-/// One SH drain's CPU nanoseconds per phase, keyed by phase label in phase
-/// order. A phase the drain never entered reads zero.
+/// One value per phase or step of a drain, serialized as an object keyed by
+/// its label, in order. A phase the drain never entered reads zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RowShPhases([u64; ShDrainPhase::COUNT]);
+pub(crate) struct RowByLabel<const N: usize, T> {
+    labels: [&'static str; N],
+    values: [T; N],
+}
 
-impl RowShPhases {
-    pub(crate) fn value(&self, phase: ShDrainPhase) -> u64 {
-        self.0[phase as usize]
+impl<const N: usize, T: Copy> RowByLabel<N, T> {
+    fn new(labels: [&'static str; N], values: [T; N]) -> Self {
+        Self { labels, values }
+    }
+
+    /// The value under `label`.
+    #[cfg(test)]
+    pub(crate) fn value(&self, label: &str) -> Option<T> {
+        self.labels
+            .iter()
+            .position(|known| *known == label)
+            .map(|at| self.values[at])
     }
 }
 
-impl Serialize for RowShPhases {
+impl<const N: usize, T: Serialize> Serialize for RowByLabel<N, T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(ShDrainPhase::COUNT))?;
-        for phase in ShDrainPhase::ALL {
-            map.serialize_entry(phase.label(), &self.value(phase))?;
+        let mut map = serializer.serialize_map(Some(N))?;
+        for (label, value) in self.labels.iter().zip(&self.values) {
+            map.serialize_entry(label, value)?;
         }
         map.end()
     }
@@ -322,11 +354,17 @@ impl RowDrain {
         let sh_counts = sh.unwrap_or_default();
         // A gauge: the latest drain's, kept through the difference.
         let budget = sh.and_then(|counts| counts.budget);
+        let steps = after.lightmap_steps.map(|steps: PlaybackStepCounters| {
+            steps.since(before.lightmap_steps.unwrap_or_default())
+        });
+        let step_labels = DrainStep::ALL.map(DrainStep::label);
         Self {
             lightmap_admitted_items: admission[StreamResource::LightmapBlock].admitted,
             lightmap_admitted_bytes: admission[StreamResource::LightmapBlock].bytes,
             sh_admitted_items: admission[StreamResource::Sh].admitted,
             sh_admitted_bytes: admission[StreamResource::Sh].bytes,
+            probe_admitted_items: admission[StreamResource::ReflectionProbe].admitted,
+            probe_admitted_bytes: admission[StreamResource::ReflectionProbe].bytes,
             cold: cold_lightmap || cold_sh,
             cold_lightmap,
             cold_sh,
@@ -357,6 +395,21 @@ impl RowDrain {
             } else {
                 0
             },
+            lightmap_installed_pairs: after
+                .lightmap_installs
+                .saturating_sub(before.lightmap_installs),
+            lightmap_waiter_pairs: after
+                .lightmap_waiter_pairs
+                .saturating_sub(before.lightmap_waiter_pairs),
+            lightmap_steps_ns: steps.map(|steps| RowByLabel::new(step_labels, steps.ns)),
+            lightmap_steps_at_ceiling: steps.map(|steps| {
+                RowByLabel::new(step_labels, steps.ceiling_stops.map(|stops| stops > 0))
+            }),
+            probe_installed: after
+                .probes
+                .installed
+                .saturating_sub(before.probes.installed),
+            probe_evicted: after.probes.evicted.saturating_sub(before.probes.evicted),
             lightmap_late_block_frames: late.0,
             sh_late_cluster_frames: late.1,
             sh_evicted_clusters: sh_counts.evicted_clusters,
@@ -393,7 +446,15 @@ impl RowDrain {
             sh_budget_ns: budget.map(|budget| budget.time_ns),
             sh_budget_raised: budget.map(|budget| budget.raised),
             sh_landing_bound_bytes: budget.map(|budget| budget.landing_bytes),
-            sh_phases_ns: sh.map(|counts: ShDrainCounters| RowShPhases(counts.phase_ns)),
+            sh_phases_ns: sh.map(|counts: ShDrainCounters| {
+                RowByLabel::new(ShDrainPhase::ALL.map(ShDrainPhase::label), counts.phase_ns)
+            }),
+            sh_steps_at_ceiling: sh.map(|counts| {
+                RowByLabel::new(
+                    ShLimitedStep::ALL.map(ShLimitedStep::label),
+                    counts.ceiling_stops.map(|stops| stops > 0),
+                )
+            }),
         }
     }
 
@@ -461,6 +522,8 @@ pub(crate) struct RowGpu {
     /// copies included. Mover depth-tile texels ride the per-frame upload
     /// copies, recorded ahead of the span's mark, so they fall outside it.
     pub(crate) sh_upload_us: Option<f64>,
+    /// The probe drain's copies, inside the batch that carries them.
+    pub(crate) probe_writes_us: Option<f64>,
     /// Spans that decoded malformed.
     #[serde(skip)]
     pub(crate) malformed: u8,
@@ -468,7 +531,12 @@ pub(crate) struct RowGpu {
 
 impl From<PlaybackGpuSample> for RowGpu {
     fn from(sample: PlaybackGpuSample) -> Self {
-        let spans = [sample.whole_frame, sample.lightmap_drain, sample.sh_upload];
+        let spans = [
+            sample.whole_frame,
+            sample.lightmap_drain,
+            sample.sh_upload,
+            sample.probe_writes,
+        ];
         let micros = |span: PlaybackGpuSpan| match span {
             PlaybackGpuSpan::Nanos(ns) => Some(ns as f64 / 1_000.0),
             PlaybackGpuSpan::Absent | PlaybackGpuSpan::Malformed => None,
@@ -477,6 +545,7 @@ impl From<PlaybackGpuSample> for RowGpu {
             frame_us: micros(sample.whole_frame),
             lightmap_drain_us: micros(sample.lightmap_drain),
             sh_upload_us: micros(sample.sh_upload),
+            probe_writes_us: micros(sample.probe_writes),
             malformed: spans
                 .iter()
                 .filter(|span| **span == PlaybackGpuSpan::Malformed)

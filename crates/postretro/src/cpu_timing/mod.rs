@@ -138,8 +138,8 @@ impl StageSet for PredictionStage {
     }
 }
 
-/// Streamed lightmap residency inside the render-prep stage. Both are roots,
-/// placed under `render_prep` by label.
+/// Streamed lightmap and probe residency inside the render-prep stage. All
+/// are roots, placed under `render_prep` by label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StreamingStage {
     /// The lightmap controller's per-frame CPU: demand update, completion
@@ -149,10 +149,17 @@ pub(crate) enum StreamingStage {
     /// The renderer's lightmap drain: placement planning, staging, recording
     /// and submission of the frame's batch.
     LightmapDrain,
+    /// The reflection-probe drain: the controller's plan over the admitted
+    /// records, then the renderer's checks and writes.
+    ProbeDrain,
 }
 
 impl StageSet for StreamingStage {
-    const ALL: &'static [Self] = &[Self::LightmapResidency, Self::LightmapDrain];
+    const ALL: &'static [Self] = &[
+        Self::LightmapResidency,
+        Self::LightmapDrain,
+        Self::ProbeDrain,
+    ];
 
     fn index(self) -> usize {
         self as usize
@@ -162,6 +169,7 @@ impl StageSet for StreamingStage {
         match self {
             Self::LightmapResidency => "lightmap_residency",
             Self::LightmapDrain => "lightmap_drain",
+            Self::ProbeDrain => "probe_drain",
         }
     }
 }

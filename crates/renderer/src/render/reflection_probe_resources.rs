@@ -180,6 +180,15 @@ pub(crate) struct ReflectionProbeResources {
     /// How the level's probes reside, `None` for the dummies. Only `Stream`
     /// pools take drains.
     mode: Option<ReflectionProbeStreamingMode>,
+    /// What the probe drains did since the pools were built.
+    pub(super) drained: ProbeDrainCounters,
+}
+
+/// Cumulative probe-class records a level's drains installed and evicted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProbeDrainCounters {
+    pub installed: u64,
+    pub evicted: u64,
 }
 
 impl ReflectionProbeResources {
@@ -222,6 +231,7 @@ impl ReflectionProbeResources {
             water,
             world,
             mode: Some(ReflectionProbeStreamingMode::AllResident),
+            drained: ProbeDrainCounters::default(),
         }
     }
 
@@ -252,6 +262,7 @@ impl ReflectionProbeResources {
             water: pool(ReflectionProbeClass::Water),
             world: pool(ReflectionProbeClass::World),
             mode: Some(ReflectionProbeStreamingMode::Stream),
+            drained: ProbeDrainCounters::default(),
         }
     }
 
@@ -283,6 +294,7 @@ impl ReflectionProbeResources {
             water: dummy(ReflectionProbeClass::Water),
             world: dummy(ReflectionProbeClass::World),
             mode: None,
+            drained: ProbeDrainCounters::default(),
         }
     }
 

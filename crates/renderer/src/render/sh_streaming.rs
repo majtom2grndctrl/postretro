@@ -127,6 +127,7 @@ use compose_plan::{ComposeFramePlan, RowMembership, StreamedComposePlanner};
 use diagnostics::{InstallCpuCounters, PoolGrowthCounters};
 pub use diagnostics::{ShMissBuckets, ShStreamingLiveDiagnostics};
 use direct_compose::{DirectRowPlacement, DirectSparseRowUpload};
+pub use drain_limits::LimitedStep as ShLimitedStep;
 use drain_meter::ShDrainMeter;
 pub use drain_meter::{ShDrainCounters, ShDrainPhase};
 #[cfg(test)]

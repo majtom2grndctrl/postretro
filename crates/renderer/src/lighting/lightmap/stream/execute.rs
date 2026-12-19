@@ -220,6 +220,11 @@ impl LightmapStreamState {
             c.last_drain_install_micros = micros;
             c.max_drain_install_micros = c.max_drain_install_micros.max(micros);
         }
+        let steps = self.model.drain_steps();
+        for step in 0..steps.ns.len() {
+            c.step_ns[step] += steps.ns[step];
+            c.step_ceiling_stops[step] += u64::from(steps.at_ceiling[step]);
+        }
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
             // A repack counts once, in the drain that plans it; its copies

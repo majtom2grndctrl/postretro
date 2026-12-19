@@ -12,8 +12,8 @@ by what the model shipped with:
             that, so it takes no `_n`.
   surfaces  A character's shaded texture, read as what each part is made of:
             cloth matte, armour polished, skin soft (SURFACES below).
-  pbr       glTF normal and metallic-roughness maps, converted by the table in
-            docs/level_design.md, Model Materials.
+            The decraniated model also keeps its own normal map; its
+            metallic-roughness map says nothing useful.
   exo_red   Authored normal and specular maps plus a fabric mask.
 
 After a run, bake each changed model: `postretro bake-model-textures <gltf>`.
@@ -105,6 +105,16 @@ SURFACES = {
 }
 SURFACES["mutant_arm_cannon/Mutant_diffuse.png"] = SURFACES["mutant/Mutant_diffuse.png"]
 
+# Dead skin dries out; what lies open under it stays wet. Wet surfaces carry
+# a water film: bright, sharp, and white whatever colour is underneath.
+DECRANIATED = "decraniated_low_poly_retro_pixel/textures/Scene_-_Root_baseColor.png"
+SURFACES[DECRANIATED] = [
+    ("dried hide", None, (10, 55, 0)),
+    ("raw membrane", lambda f: ramp(f["v"], 0.45, 0.6), (75, 165, 0)),
+    ("open flesh", lambda f: (1.0 - ramp(f["v"], 0.14, 0.26)) * ramp(f["s"], 0.3, 0.5),
+        (180, 190, 0)),
+]
+
 # The trooper's only bright saturated texels are stray specks.
 NO_GLOW = {"rodin_sci-fi_trooper_m/trooper_rebaked_baseColor.png"}
 
@@ -168,19 +178,10 @@ def gen_surfaces(name: str) -> None:
         emissive.unlink(missing_ok=True)
 
 
-def gen_pbr(base: Path, normal: Path, metallic_roughness: Path) -> None:
-    """glTF maps to siblings of `base`. The glTF set carries no highlight
-    brightness, so `_s` is built from the other two: smooth and metallic
-    texels glint."""
-    stem = base.with_suffix("")
+def gen_gltf_normal(base: Path, normal: Path) -> None:
+    """A glTF normal map to the `_n` sibling of `base`."""
     size = Image.open(base).size
-    save(Path(f"{stem}_n.png"), flip_green(load_rgb(normal, size)), "RGB")
-    packed = load_rgb(metallic_roughness, size)
-    smoothness = 255.0 - packed[..., 1]
-    metallic = packed[..., 2]
-    save(Path(f"{stem}_p.png"), smoothness, "L")
-    save(Path(f"{stem}_t.png"), metallic, "L")
-    save(Path(f"{stem}_s.png"), 0.35 * smoothness + 0.45 * metallic, "L")
+    save(Path(f"{base.with_suffix('')}_n.png"), flip_green(load_rgb(normal, size)), "RGB")
 
 
 def gen_exo_red() -> None:
@@ -209,9 +210,8 @@ def gen_exo_red() -> None:
     save(src / "EXO_diffuse_s.png", spec * np.where(metal, 0.6, 0.3), "L")
     # Metal polished, fabric satin.
     save(src / "EXO_diffuse_p.png", np.where(metal, 170.0, 100.0), "L")
-    # Metal's glint is half white, half the albedo's hue; fabric's is mostly
-    # the albedo's hue, like the painted blue class.
-    save(src / "EXO_diffuse_t.png", np.where(metal, 120.0, 220.0), "L")
+    # Metal glints in its own hue; fabric's glint is nearly white.
+    save(src / "EXO_diffuse_t.png", np.where(metal, 200.0, 40.0), "L")
 
 
 def main() -> None:
@@ -232,13 +232,11 @@ def main() -> None:
     for name in SURFACES:
         if args.only in name:
             gen_surfaces(name)
-    if args.only in "decraniated_low_poly_retro_pixel":
-        textures = MODELS / "decraniated_low_poly_retro_pixel" / "textures"
-        gen_pbr(
-            textures / "Scene_-_Root_baseColor.png",
-            textures / "Scene_-_Root_normal.png",
-            textures / "Scene_-_Root_metallicRoughness.png",
-        )
+    if args.only in DECRANIATED:
+        # Its metallic-roughness map is fully rough with speckled metal, so
+        # only the normal map is taken from the model.
+        base = MODELS / DECRANIATED
+        gen_gltf_normal(base, base.with_name("Scene_-_Root_normal.png"))
     if args.only in "exo_red":
         gen_exo_red()
 

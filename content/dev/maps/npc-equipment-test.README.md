@@ -12,7 +12,7 @@ CARGO_INCREMENTAL=0 cargo run -p xtask -- run --features dev-tools -- content/de
 Turn around at the player spawn to reach the three west-wall use switches. From lower to higher map Y:
 
 - **Rearm squad B** equips `plasmaKit`. A weapon still carried stays in hand.
-- **Draw squad B rifle** requests the rifle through the scripted switch timers.
+- **Draw squad B rifle** equips `plasmaKit`, then draws the rifle through the scripted switch timers. It works on a disarmed squad B too; with the rifle already in hand it changes nothing.
 - **Disarm squad B** equips the explicit weight-zero empty set, removing its weapons and visor.
 
 Disarm then rearm gives a repeatable gear/capacity change. The switches can be reused after 250 ms. Restart the map if a subject dies.

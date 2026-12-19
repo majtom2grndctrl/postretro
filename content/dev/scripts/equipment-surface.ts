@@ -145,6 +145,12 @@ export const equipmentSurfaceGrunt = defineEntity({
 export const equipmentSurfaceReactions = [
   defineReaction("equipment.disarm", npcs({ tag: "squad_b" }).equip(disarmedKit)),
   defineReaction("equipment.rearm", npcs({ tag: "squad_b" }).equip(plasmaKit)),
-  defineReaction("equipment.sling", npcs({ tag: "squad_b" }).wield(equipmentSurfaceRifle)),
+  // `wield` skips an NPC that does not carry the weapon, so equip the kit first:
+  // the switch then draws the rifle for a disarmed squad too. An armed one keeps
+  // the gun in hand through the equip.
+  defineReaction("equipment.sling", [
+    npcs({ tag: "squad_b" }).equip(plasmaKit),
+    npcs({ tag: "squad_b" }).wield(equipmentSurfaceRifle),
+  ]),
 ];
 export const equipmentSurfaceEntities = [equipmentSurfaceRifle, equipmentSurfacePlasma, equipmentSurfaceGrunt];

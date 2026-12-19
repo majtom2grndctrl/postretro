@@ -24,7 +24,7 @@ Inspect both hands and squad B's head. Turn around at spawn to find the three re
 
 Disarm squad B, then Rearm while farther than 12 m from it. The newly equipped plasma is initially in hand; the graph enters `drawRifle`, playing the limitator `reloading` clip with `swap` stamped at 1000 ms. Observe immediately before, at and after that event: the plasma leaves the hand as the rifle leaves the back and appears in hand; since the two look alike, watch the back empty. No rendered frame may show both hand guns or neither. The incoming rifle then raises for 180 ms.
 
-The Draw Rifle Use switch starts the scripted timer path (350 ms lower), so use the distance-triggered graph draw for this row's clip-event observation. Record video or frame observations around the event if practical.
+The Draw Rifle Use switch equips `plasmaKit`, then starts the scripted timer path (350 ms lower); a squad B already holding the rifle shows no change. So use the distance-triggered graph draw for this row's clip-event observation. Record video or frame observations around the event if practical.
 
 ## M03: host and two clients at 150 ms RTT
 

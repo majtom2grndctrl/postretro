@@ -149,7 +149,13 @@ M.equipmentSurfaceGrunt = P.defineEntity({
 M.equipmentSurfaceReactions = {
   P.defineReaction("equipment.disarm", P.npcs({ tag = "squad_b" }):equip(M.disarmedKit)),
   P.defineReaction("equipment.rearm", P.npcs({ tag = "squad_b" }):equip(M.plasmaKit)),
-  P.defineReaction("equipment.sling", P.npcs({ tag = "squad_b" }):wield(M.equipmentSurfaceRifle)),
+  -- `wield` skips an NPC that does not carry the weapon, so equip the kit first:
+  -- the switch then draws the rifle for a disarmed squad too. An armed one keeps
+  -- the gun in hand through the equip.
+  P.defineReaction("equipment.sling", {
+    P.npcs({ tag = "squad_b" }):equip(M.plasmaKit),
+    P.npcs({ tag = "squad_b" }):wield(M.equipmentSurfaceRifle),
+  }),
 }
 M.equipmentSurfaceEntities = { M.equipmentSurfaceRifle, M.equipmentSurfacePlasma, M.equipmentSurfaceGrunt }
 return M

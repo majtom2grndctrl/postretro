@@ -177,56 +177,56 @@ The Mac's first set on this build (`stream2`) is not comparable: it ran near 4.7
 
 Numbered in the brief's order.
 
-| AC | Proof | Status |
-|---|---|---|
-| 1 | Frame thread does no lightmap or probe upload work (P1): per-thread work counters with the stream parked, lightmap and probe | achievable as stated |
-| 2 | Placed pair is a stream-wait miss until landing, never sampled earlier (P3): GPU pool-sample harness with a held stream; controller bucket test | achievable as stated |
-| 3 | Slices land in planned order, own texels after each landing, upload before the copy that moves it (P4): GPU pool-sample harness | achievable as stated |
-| 4 | Request order within a resource, one batch a drain, no resource holds another (P5): three-lane handshake stream test | achievable as stated |
-| 5 | Failed drain sends nothing; refusals before any request; failed build or gone thread fatal (P6): stream tests with injected failure and a dropped thread | achievable as stated |
-| 6 | Reset with batches out leaves no entry on a rect a newer pair took (P7): model invariant per submission + GPU harness | achievable as stated |
-| 7 | Hold ends at the landing; past the ceiling logged and counted (P8): stream + controller test | achievable as stated |
-| 8 | New generation live only in its last copy's landing drain (P20): stream test with a held stream, rebind counted | achievable as stated |
-| 9 | Controller replaced with batches out (P35): stream + controller test, GPU harness for texels | achievable as stated |
-| 10 | Untargeted while out: installed, then freed, once each (P21): controller + stream test | achievable as stated |
-| 11 | Pair bytes to landing, its permit to placement, probe permit and charge to landing; stream bytes bounded at N and 4N and back to start (P22): handshake test reading ledger rows, lightmap and probe | achievable as stated |
-| 12 | Unload, level change and decline (P23): session lifecycle tests with a held stream | achievable as stated |
-| 13 | Reset drops a growth's unsubmitted copies; its drop waits on submitted work only (P24): stream test on the growth ledger | achievable as stated |
-| 14 | Queues keyed by load (P44): applies only if E25 lands first, then a two-load stream test | not applicable: E25 lands after both parts (owner, 2026-12-19) |
-| 15 | Each batch submitted once; fixed landing count in tests (P32): stream test + repeat-run test | achievable as stated |
-| 16 | Budget edge, shared across steps, one unit each, waiters spend it (P9): model tests on a test clock | achievable as stated |
-| 17 | Ceilings hold on a frozen clock; GPU counts on a frozen and a spent one (P10): model tests | achievable as stated |
-| 18 | Cut pair's return, order, buckets and charges (P11): model + controller tests | achievable as stated |
-| 19 | Pair cut at a hold's start rides the first batch after it, counted as a hold wait (P25, P38): controller + model tests | achievable as stated |
-| 20 | Waiters processed whole on a spent clock (P38): model test | achievable as stated |
-| 21 | SH's raised budget takes what all the frame's drains left (P45): waiting-budget tests with scripted times, and a frame with no SH drain | achievable as stated |
-| 22 | Harnesses repeat (P37): dry run, bake-gap gate and completed-reads walk each run twice and compared per drain (the walk and gate `#[ignore]`-gated, on demand) | achievable as stated |
-| 23 | Cut pair's wait bound; past the ceiling logged and counted (P39): model + controller test | achievable as stated |
-| 24 | Target slices (P40): controller + model tests | achievable as stated |
-| 25 | Pair against an unsent target (P43): controller tests, reset and unload included | achievable as stated |
-| 26 | Untried target goes before older retries (P12): model test | achievable as stated |
-| 27 | Two slices ready, one lands (P30): handshake stream test | achievable as stated |
-| 28 | Settling lifts budgets and landing limit, not probe capacity; capture's preload returns installed (P13): session + capture tests | achievable as stated |
-| 29 | Lightmap settle waits for landings (P26): session test | achievable as stated |
-| 30 | Entry and fade start at landing (P14): slot-map test + fade frame test | achievable as stated |
-| 31 | Probe that left its slot gets no entry (P15): slot-map test + pool frame test | achievable as stated |
-| 32 | Probe budget (P41): controller tests on a test clock | achievable as stated |
-| 33 | Refused batch rolls back; eighth declines (P16): existing session tests kept, with a batch out | achievable as stated |
-| 34 | Probe settle reads landed (P17): session test + reveal frame test | achievable as stated |
-| 35 | Planned settling, landed in play: fades in (P27): session test | achievable as stated |
-| 36 | Eviction against an out batch (P28): slot-map test, both orders | achievable as stated |
-| 37 | Same probe installed twice (P34): slot-map test | achievable as stated |
-| 38 | Eviction never ahead of an earlier batch (P36): stream test | achievable as stated |
-| 39 | Consecutive probe batches land one a drain with their own clocks (P29): handshake test | achievable as stated |
-| 40 | Report (P18): row-field tests, reducer unittests over a fixture record, one test per bucket surface | achievable as stated |
-| 41 | Grep gates (P19): source-scan tests | achievable as stated |
-| 42 | Baseline, after the stream move, after the time budget: playback on both targets, and the completed-reads walk | manual (executor-run; stops listed in the brief) |
-| 43 | Mid-level reset and teleport on the stress map, both targets | manual (executor-run) |
-| 44 | CPU-loaded run on the 1660 | manual (Windows agent) |
-| 45 | Probe burst at the largest tile, permits full, both targets; gives the probe share | manual (executor-run) |
-| 46 | Playtest: stress map and burst route | manual, owner in-engine |
+| AC | Proof | Status | Part 1 result |
+|---|---|---|---|
+| 1 | Frame thread does no lightmap or probe upload work (P1): per-thread work counters with the stream parked, lightmap and probe | achievable as stated | pass: work counters with the stream parked, and source gates over the lightmap and probe stream code (review fix) |
+| 2 | Placed pair is a stream-wait miss until landing, never sampled earlier (P3): GPU pool-sample harness with a held stream; controller bucket test | achievable as stated | pass |
+| 3 | Slices land in planned order, own texels after each landing, upload before the copy that moves it (P4): GPU pool-sample harness | achievable as stated | pass |
+| 4 | Request order within a resource, one batch a drain, no resource holds another (P5): three-lane handshake stream test | achievable as stated | pass |
+| 5 | Failed drain sends nothing; refusals before any request; failed build or gone thread fatal (P6): stream tests with injected failure and a dropped thread | achievable as stated | pass: injected failed builds through both drains and a gone thread (review fix); session classes `Stream` fatal |
+| 6 | Reset with batches out leaves no entry on a rect a newer pair took (P7): model invariant per submission + GPU harness | achievable as stated | pass: GPU harness with repack slices out and a second reset (review fix) |
+| 7 | Hold ends at the landing; past the ceiling logged and counted (P8): stream + controller test | achievable as stated | pass |
+| 8 | New generation live only in its last copy's landing drain (P20): stream test with a held stream, rebind counted | achievable as stated | pass |
+| 9 | Controller replaced with batches out (P35): stream + controller test, GPU harness for texels | achievable as stated | pass |
+| 10 | Untargeted while out: installed, then freed, once each (P21): controller + stream test | achievable as stated | pass |
+| 11 | Pair bytes to landing, its permit to placement, probe permit and charge to landing; stream bytes bounded at N and 4N and back to start (P22): handshake test reading ledger rows, lightmap and probe | achievable as stated | pass: lightmap staging and payload bounded at 1, 4 and 16 pairs (review fix); probes at landing |
+| 12 | Unload, level change and decline (P23): session lifecycle tests with a held stream | achievable as stated | pass: a next level on the same stream thread gets no old batch, both resources |
+| 13 | Reset drops a growth's unsubmitted copies; its drop waits on submitted work only (P24): stream test on the growth ledger | achievable as stated | pass: the upload lane's drop read while the stream is parked. A queued copy job can hold the textures until the next landing (comment, §4) |
+| 14 | Queues keyed by load (P44): applies only if E25 lands first, then a two-load stream test | not applicable: E25 lands after both parts (owner, 2026-12-19) | not applicable |
+| 15 | Each batch submitted once; fixed landing count in tests (P32): stream test + repeat-run test | achievable as stated | pass for submit-once and the fixed landing count (`PoolMirror`, model fixtures); the run-twice comparison is Task 12's |
+| 16 | Budget edge, shared across steps, one unit each, waiters spend it (P9): model tests on a test clock | achievable as stated | part 2 |
+| 17 | Ceilings hold on a frozen clock; GPU counts on a frozen and a spent one (P10): model tests | achievable as stated | part 2 |
+| 18 | Cut pair's return, order, buckets and charges (P11): model + controller tests | achievable as stated | part 2 |
+| 19 | Pair cut at a hold's start rides the first batch after it, counted as a hold wait (P25, P38): controller + model tests | achievable as stated | part 2 |
+| 20 | Waiters processed whole on a spent clock (P38): model test | achievable as stated | part 2 |
+| 21 | SH's raised budget takes what all the frame's drains left (P45): waiting-budget tests with scripted times, and a frame with no SH drain | achievable as stated | pass: probe planning time now reaches the sum (review fix) |
+| 22 | Harnesses repeat (P37): dry run, bake-gap gate and completed-reads walk each run twice and compared per drain (the walk and gate `#[ignore]`-gated, on demand) | achievable as stated | part 2 |
+| 23 | Cut pair's wait bound; past the ceiling logged and counted (P39): model + controller test | achievable as stated | part 2 |
+| 24 | Target slices (P40): controller + model tests | achievable as stated | part 2 |
+| 25 | Pair against an unsent target (P43): controller tests, reset and unload included | achievable as stated | part 2 |
+| 26 | Untried target goes before older retries (P12): model test | achievable as stated | part 2 |
+| 27 | Two slices ready, one lands (P30): handshake stream test | achievable as stated | pass |
+| 28 | Settling lifts budgets and landing limit, not probe capacity; capture's preload returns installed (P13): session + capture tests | achievable as stated | part 1 half pass: settling lifts the one-batch limit for both, capture lands each batch; the budget half is part 2 |
+| 29 | Lightmap settle waits for landings (P26): session test | achievable as stated | pass |
+| 30 | Entry and fade start at landing (P14): slot-map test + fade frame test | achievable as stated | pass |
+| 31 | Probe that left its slot gets no entry (P15): slot-map test + pool frame test | achievable as stated | pass |
+| 32 | Probe budget (P41): controller tests on a test clock | achievable as stated | part 2 |
+| 33 | Refused batch rolls back; eighth declines (P16): existing session tests kept, with a batch out | achievable as stated | pass |
+| 34 | Probe settle reads landed (P17): session test + reveal frame test | achievable as stated | pass |
+| 35 | Planned settling, landed in play: fades in (P27): session test | achievable as stated | pass |
+| 36 | Eviction against an out batch (P28): slot-map test, both orders | achievable as stated | pass |
+| 37 | Same probe installed twice (P34): slot-map test | achievable as stated | pass |
+| 38 | Eviction never ahead of an earlier batch (P36): stream test | achievable as stated | pass |
+| 39 | Consecutive probe batches land one a drain with their own clocks (P29): handshake test | achievable as stated | pass |
+| 40 | Report (P18): row-field tests, reducer unittests over a fixture record, one test per bucket surface | achievable as stated | partial: probe CPU stage, budgeted-step times, ceiling stops, landed counts and stream-wait bucket on every miss surface pass; lightmap and probe stream-wait counts and batches out in the row moved to Task 12 |
+| 41 | Grep gates (P19): source-scan tests | achievable as stated | part 2 |
+| 42 | Baseline, after the stream move, after the time budget: playback on both targets, and the completed-reads walk | manual (executor-run; stops listed in the brief) | baseline and after-the-move figures on both machines (Measurements); after-the-budget is part 2 |
+| 43 | Mid-level reset and teleport on the stress map, both targets | manual (executor-run) | baseline and after-the-move figures (Measurements); part 2 reports slices |
+| 44 | CPU-loaded run on the 1660 | manual (Windows agent) | one 5.22 ms frame stopped for the owner; a 20+20 loaded A/B did not repeat it and the baseline stretched more (Measurements). Owner's to accept |
+| 45 | Probe burst at the largest tile, permits full, both targets; gives the probe share | manual (executor-run) | probe share figure taken (1.3 ms CPU, 0.18 ms GPU); applied in part 2 |
+| 46 | Playtest: stress map and burst route | manual, owner in-engine | outstanding: owner playtest of part 1 (`target/measure/play.sh`) |
 
-No row needs restatement.
+No row needs restatement. Part 1's full gate at 5b470baba: 24,999 tests passed with the GPU required; one failed, an SH install-cost test that flakes under parallel GPU load on origin/main too. Clippy with `dev-tools,capture --all-targets` fails only on main's `model_cache_tests.rs:409`.
 
 ## Tasks
 
@@ -242,7 +242,7 @@ Task 1 is not the first slice. The riskiest premise, that one arrival-order stre
 | 6 | **Probes on the stream.** Split `reflection_probe_streaming.rs` if it grows past ~800 lines. `ProbeSlotMap` plans requests and writes entries at landing with serials; evictions ride the queue; a landing call every frame with the scene clock; controller states planned and landed; permits held to landing; settle and preload read landed. AC 1, 4, 11, 12, 30, 31, 33–39. | worker in its own worktree (probe files do not overlap 4 and 5), merged by the integrating executor | 3 | done by a worker, reviewed and merged. Proofs listed under AC 30–39 in its tests: `reflection_probe_streaming/stream_tests`, `probe_residency/{tests,settle_tests}`, `reflection_probe_pool/landing_tests`. |
 | 7 | **One ceiling over every drain.** Each streaming drain reports its time, probe planning included; SH's leftover reads the sum; spend reset each frame. Three-resource order test. AC 4, 21. | integrating executor | 5, 6 | done. `render/streaming_spend.rs`; the probe drain reports from `hooks.rs`. The review found the plan's own time missing from the sum; the session now hands it over (`take_plan_time`). |
 | 8 | **Stream replay (checkpoint 2).** Task 2's set again on both targets. Judge starvation from each resource's stream-wait count. Report the probe share, lightmap's reduced share, the probes' GPU share, both time budgets and the budgeted steps' p99 on the slower target. Any stop in AC 42, or a budget its steps' p99 does not fit, waits for the owner. | integrating executor, Windows agent | 7 | done on both machines; permit ruling built. One loaded 1660 frame of 5.22 ms waits for the owner (AC 44). |
-| 8a | **Land part 1.** Owner playtest of the burst route and the stress map; `/preflight`, `/review-panel`, `/fix-review-findings`; §4 updated for what part 1 built; PR on the owner's word. | integrating executor, owner | 8 | |
+| 8a | **Land part 1.** Owner playtest of the burst route and the stress map; `/preflight`, `/review-panel`, `/fix-review-findings`; §4 updated for what part 1 built; PR on the owner's word. | integrating executor, owner | 8 | gate, review panel, fixes and §4 done (Part 1 review; results column). Waiting on the owner: playtest, AC 44, the fence tightening, then "land the plane". |
 | 9 | **Target slices.** Deltas and reset targets in slices of one count, removes first, then by rank; the wire contract's order; pairs, waiters and cut pairs held for an unsent delta. AC 24, 25. | worker (controller), integrating executor (model) | 8a | |
 | 10 | **Lightmap time budget.** The shared budget type; the steps in the order under Owner rulings, with today's order measured beside it on the walk; cut pairs returned by identity with their own mark and bucket; ceilings from structural bounds; contiguous clears merged; the wait ceiling. AC 16–20, 23, 26, 28. | integrating executor | 9 | |
 | 11 | **Probe time budget.** The plan stops between probes, commits what it reached, keeps the rest. AC 32. | worker | 10 | |

@@ -110,7 +110,7 @@ Stops raised for the owner:
 | 48 permits | 135 | 1591 | 2106 | 218 | 48 |
 | 64 permits | 424 | not run | not run | not run | not run |
 
-2. **One frame in 18 runs passed lightmap's 3 ms share**: 4.16 ms on stress far-point run 3, from 13 of 18 runs with such a frame at baseline. All of it is pair placement: 32 pairs tried in a full pool, then a repack asked for. Baseline has the same step at 4.11 ms. The time budget of Task 10 cuts it.
+2. **One frame in 18 runs passed lightmap's 3 ms share**: 4.16 ms on stress far-point run 3, where 15 of 18 runs had such a frame at baseline. All of it is pair placement: 32 pairs tried in a full pool, then a repack asked for. Baseline has the same step at 4.11 ms. The time budget of Task 10 cuts it.
 
 ## AC-to-proof
 

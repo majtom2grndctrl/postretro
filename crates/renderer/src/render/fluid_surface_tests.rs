@@ -6254,6 +6254,11 @@ fn the_sums_ip_fences_hold() {
         assert_eq!(stage.matches(write).count(), 1, "`stage`'s `{write}`");
     }
     assert_eq!(
+        stage.matches("uploads.").count(),
+        2,
+        "`stage` calls its uploads for those two writes alone"
+    );
+    assert_eq!(
         job_code.matches("uploads").count(),
         stage.matches("uploads").count()
             + "usecrate::render::uploads::UploadError; letmutuploads class.stage(&mutuploads) uploads,"
@@ -6276,6 +6281,35 @@ fn the_sums_ip_fences_hold() {
             "create_",
         ] {
             assert!(!source.contains(other), "a probe record's path has {other}");
+        }
+    }
+    // The install targets carry the pool's handles out of its file: only the
+    // job and the landing that fills it in may name them, and the landing and
+    // the drain around it write, copy and clear nothing themselves.
+    let naming: Vec<String> = production_renderer_sources()
+        .into_iter()
+        .filter(|(_, source)| {
+            let code = code_only(source);
+            code.contains("ProbeInstallTargets") || code.contains("pool.install_targets(")
+        })
+        .map(|(file, _)| file)
+        .collect();
+    assert_eq!(
+        naming,
+        [
+            "render/reflection_probe_resources.rs",
+            "render/reflection_probe_resources/pool.rs",
+            "render/reflection_probe_streaming/install_job.rs",
+            "render/reflection_probe_streaming/landing.rs",
+        ]
+    );
+    for source in [
+        include_str!("reflection_probe_streaming.rs"),
+        include_str!("reflection_probe_streaming/landing.rs"),
+    ] {
+        let code = code_only(production(source));
+        for other in ["write_", "copy_", "clear_", "ComputePass", "RenderPass"] {
+            assert!(!code.contains(other), "a probe landing has {other}");
         }
     }
     let probes = code_only(production(include_str!("reflection_probe_resources.rs")));

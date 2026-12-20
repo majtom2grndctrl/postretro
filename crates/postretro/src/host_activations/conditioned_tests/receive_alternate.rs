@@ -390,6 +390,7 @@ impl Fixture {
             prediction,
             &receive.client_descriptors,
             &self.zones,
+            &Default::default(),
             None,
             &self.world,
             &no_volumes,

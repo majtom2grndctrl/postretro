@@ -71,6 +71,7 @@ pub(crate) fn movement_descriptor(
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

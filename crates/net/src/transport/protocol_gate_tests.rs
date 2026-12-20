@@ -45,6 +45,8 @@ const PRLG_45: u64 = (0x_5052_4C47_u64 << 32) | 45;
 const PRLG_46: u64 = (0x_5052_4C47_u64 << 32) | 46;
 /// A mixed pair: the selection press's wire version under the old app id.
 const PRLG_47: u64 = (0x_5052_4C47_u64 << 32) | 47;
+/// The build before NPC equipment on entity records: PRLH / wire 47.
+const PRLH_47: u64 = (0x_5052_4C48_u64 << 32) | 47;
 
 const STEP: Duration = Duration::from_millis(16);
 /// Polls before the matching peer must have connected.
@@ -159,7 +161,7 @@ fn poll_past_connect(mut poll: impl FnMut() -> bool) -> bool {
 // on the same host and the same polls connects: refusal, not a silent link.
 #[test]
 fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one() {
-    assert_eq!(transport_protocol_id(), (0x_5052_4C48_u64 << 32) | 47);
+    assert_eq!(transport_protocol_id(), (0x_5052_4C48_u64 << 32) | 48);
     let socket = loopback_socket();
     let server_addr = socket.local_addr().expect("server address");
     let mut server = NetServer::new(socket, server_addr, 8, Duration::from_secs(1), None)
@@ -195,6 +197,7 @@ fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one(
         (119, PRLG_45),
         (120, PRLG_46),
         (121, PRLG_47),
+        (122, PRLH_47),
     ]
     .into_iter()
     .map(|(id, protocol_id)| (protocol_id, RawClient::new(server_addr, id, protocol_id)))
@@ -209,7 +212,7 @@ fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one(
         matching.is_connected()
     });
 
-    assert!(reached, "the matching PRLH / 47 client connects");
+    assert!(reached, "the matching PRLH / 48 client connects");
     assert_eq!(server.connected_clients(), vec![7]);
     for (protocol_id, client) in &stale {
         assert!(
@@ -220,13 +223,13 @@ fn netcode_handshake_refuses_stale_protocol_clients_and_connects_a_matching_one(
 }
 
 // The same gate from the other side: this build's client never connects to a
-// PRLB / 32, PRLC / 33 to 39, PRLD / 39, PRLE / 39 or 40, PRLF / 40 or
-// PRLG / 41 to 47 host, while that build's own client does.
+// PRLB / 32, PRLC / 33 to 39, PRLD / 39, PRLE / 39 or 40, PRLF / 40,
+// PRLG / 41 to 47 or PRLH / 47 host, while that build's own client does.
 #[test]
 fn netcode_handshake_never_connects_to_a_stale_pair_host() {
     for stale in [
         PRLB_32, PRLC_33, PRLC_34, PRLC_35, PRLC_36, PRLC_37, PRLC_38, PRLC_39, PRLD_39, PRLE_39,
-        PRLE_40, PRLF_40, PRLG_41, PRLG_42, PRLG_43, PRLG_44, PRLG_45, PRLG_46, PRLG_47,
+        PRLE_40, PRLF_40, PRLG_41, PRLG_42, PRLG_43, PRLG_44, PRLG_45, PRLG_46, PRLG_47, PRLH_47,
     ] {
         let mut host = RawServer::new(stale);
         let mut current = NetClient::new(

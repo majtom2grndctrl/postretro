@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::activity_motion::validate_reposition;
 use super::attack_turn_marks::validate_attack_turn_marks;
-use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_at_name};
+use super::clip_timed_actions::{imply_attack_turn, reject_row_at, validate_action};
 use super::stance_defaults::MAX_RELEASE_REPEAT;
 use super::{
     ActionVerb, AttackParams, FacingPolicy, MotionVerb, PatrolDescriptor, RepositionParams,
@@ -83,6 +83,12 @@ pub struct BehaviorGraphEnvelope {
     #[serde(deserialize_with = "deserialize_activities")]
     pub activities: BTreeMap<String, BehaviorActivityDescriptor>,
     pub transitions: BTreeMap<String, Vec<GuardedRow>>,
+    /// Lowering-only stance rest exits, excluding generated breakOn rows.
+    /// Wildcard and ancestor exits remain in their envelopes' normal rows.
+    /// scripting-core `runtime/attack_availability.rs` reads this for the
+    /// stuck-rest check.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rest_exits: BTreeMap<String, Vec<String>>,
 }
 
 /// A leaf (animation plus optional motion/action sugar) or a composite
@@ -350,6 +356,8 @@ struct RawBehaviorGraphDescriptor {
     activities: BTreeMap<String, BehaviorActivityDescriptor>,
     transitions: BTreeMap<String, Vec<GuardedRow>>,
     #[serde(default)]
+    rest_exits: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
     candidate_filter: Option<IrNode>,
     #[serde(default)]
     retaliation: Option<RetaliationDescriptor>,
@@ -377,6 +385,7 @@ impl<'de> Deserialize<'de> for BehaviorGraphDescriptor {
         Ok(Self {
             knockback: raw.knockback,
             envelope: BehaviorGraphEnvelope {
+                rest_exits: raw.rest_exits,
                 initial: raw.initial,
                 activities: raw.activities,
                 transitions: raw.transitions,
@@ -463,7 +472,7 @@ impl BehaviorGraphDescriptor {
                 .get(name)
                 .and_then(|attack| attack.engagement_radius.or(attack.max_range))
                 .unwrap_or_else(|| self.engagement_radius()),
-            None => self.engagement_radius(),
+            None | Some(ActionVerb::Wield { .. }) => self.engagement_radius(),
         }
     }
 
@@ -515,7 +524,7 @@ impl BehaviorGraphDescriptor {
                 .get(name)
                 .and_then(|attack| attack.standoff_distance)
                 .unwrap_or_else(|| self.engagement_radius_for_action(action)),
-            None => self.engagement_radius_for_action(None),
+            None | Some(ActionVerb::Wield { .. }) => self.engagement_radius_for_action(None),
         }
     }
 
@@ -887,11 +896,12 @@ fn validate_activity(
             });
         }
         if activity.action.is_some() {
-            return Err(DescriptorError::InvalidShape {
-                reason: format!(
-                    "`{path}.action` belongs to a leaf; composites author an `offense` layer"
-                ),
-            });
+            let reason = if matches!(activity.action, Some(ActionVerb::Wield { .. })) {
+                format!("`{path}.wield` belongs only to a leaf activity's own action")
+            } else {
+                format!("`{path}.action` belongs to a leaf; composites author an `offense` layer")
+            };
+            return Err(DescriptorError::InvalidShape { reason });
         }
         if activity.on_enter.is_some() {
             return Err(DescriptorError::InvalidShape {
@@ -1208,29 +1218,6 @@ fn validate_guard(when: &IrNode, path: &str) -> Result<(), DescriptorError> {
     Ok(())
 }
 
-fn validate_action(
-    action: &ActionVerb,
-    path: &str,
-    attacks: &BTreeMap<String, AttackParams>,
-) -> Result<(), DescriptorError> {
-    let ActionVerb::Attack { name, .. } = action;
-    if attacks.is_empty() {
-        return Err(DescriptorError::InvalidShape {
-            reason: format!(
-                "`{path}.attack` names \"{name}\", so `components.behavior.attacks` must declare at least one entry"
-            ),
-        });
-    }
-    if !attacks.contains_key(name) {
-        return Err(DescriptorError::InvalidShape {
-            reason: format!(
-                "`{path}.attack` names \"{name}\", which is not declared in `components.behavior.attacks`"
-            ),
-        });
-    }
-    validate_at_name(action, path)
-}
-
 /// A leaf's own `leap`: it paces itself to arrive by its own attack's clip
 /// moment, so the leaf's action must fire `at` a clip event, and the moment
 /// comes once: a repeating release (`passes` above 1) has no one moment to
@@ -1493,6 +1480,7 @@ mod tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "idle".to_string(),
                 activities: BTreeMap::new(),
                 transitions: BTreeMap::new(),

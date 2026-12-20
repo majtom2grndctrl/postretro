@@ -88,6 +88,7 @@ pub fn spawn_net_slot_pawn_with_carried_loadout(
         true,
         DescriptorSpawnPath::NetworkSlot,
         agent_params,
+        &super::npc_equipment::resolved_weapon_names(descriptors),
     ) else {
         log::warn!(
             "[Net] {origin}: entity registry exhausted; dropping net-slot pawn `{entity_class}`",
@@ -376,6 +377,7 @@ fn materialize_net_local_wieldable_at_slot(
         true,
         DescriptorSpawnPath::DefaultWeapon,
         None,
+        &super::npc_equipment::resolved_weapon_names(descriptors),
     ) else {
         return false;
     };
@@ -707,7 +709,9 @@ fn clamp_tuning_nonnegative(value: f32) -> f32 {
 ///
 /// This attaches ONLY the descriptor's mesh block (`MeshComponent`, including its
 /// declared animation states + default state and any descriptor-driven render-origin
-/// offset, via the same path `attach_descriptor_components` uses). It deliberately
+/// offset, via `descriptor_mesh_component`, the item-less form of the builder
+/// `attach_descriptor_components` uses; an NPC's mounts are recomposed from its
+/// received carried items in the same snapshot apply). It deliberately
 /// attaches NONE of `Brain`, `Agent`, `Health`, `Weapon`, or `PlayerMovement`: those
 /// are host-authoritative and a client carries no shadow copy.
 ///
@@ -907,6 +911,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -978,6 +983,7 @@ mod tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "idle".to_string(),
                 activities: std::collections::BTreeMap::from([(
                     "idle".to_string(),
@@ -1286,6 +1292,7 @@ mod tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "idle".to_string(),
                 activities: std::collections::BTreeMap::from([(
                     "idle".to_string(),
@@ -1453,6 +1460,7 @@ mod tests {
             ghost: false,
             touchable: None,
             mesh: None,
+            equipment: None,
             ..enemy_mesh_descriptor("meshless_enemy", false)
         }];
         let mut reg = EntityRegistry::new();
@@ -1537,6 +1545,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1558,6 +1567,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1611,6 +1621,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 

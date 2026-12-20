@@ -225,6 +225,8 @@ export type PostretroModule = {
   --- Pure state-store builder returning a flattened, frozen schema-keyed handle.
   defineStore: typeof(defineStore),
   defineDefenseLayer: typeof(defineDefenseLayer),
+  defineGear: typeof(defineGear),
+  defineEquipment: typeof(defineEquipment),
   defineDamageType: typeof(defineDamageType),
   defineStatus: typeof(defineStatus),
   --- Declare an attack token by its default budget.
@@ -268,6 +270,10 @@ export type PostretroModule = {
   attackTurnHeld: typeof(attackTurnHeld),
   --- Build an `@attackTurnFree.<attack>` guard input leaf from one of the archetype's attack handles.
   attackTurnFree: typeof(attackTurnFree),
+  --- `true` while the brain entity currently carries `weapon`, wielded or holstered.
+  carries: typeof(carries),
+  --- `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried.
+  wields: typeof(wields),
   emitter: typeof(emitter),
   smokeEmitter: typeof(smokeEmitter),
   sparkEmitter: typeof(sparkEmitter),

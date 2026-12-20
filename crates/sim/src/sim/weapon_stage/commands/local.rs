@@ -238,31 +238,35 @@ fn run_local_weapon_command_inner(
     let block_during_reload = weapon_component
         .block_during_reload
         .unwrap_or(mod_block_during_reload);
-    let begin_lower = pawn.is_none_or(|pawn| {
+    let may_switch = pawn.is_none_or(|pawn| {
         crate::sim::player_life::permits(
             &registry,
             pawn,
             postretro_foundation::Capability::SwitchWeapon,
         )
-    }) && inventory.as_ref().is_some_and(|inventory| {
-        select_slot.is_some_and(|slot| {
-            slot < inventory.wieldables.len()
-                && slot != inventory.active_slot
-                && inventory.wieldables[slot].is_some()
-                && inventory.switch_target != Some(slot)
-                && !(block_during_reload && weapon_component.state.is_reload_activity())
-        })
-    });
+    }) && !(block_during_reload && weapon_component.state.is_reload_activity());
+    let switch_request = inventory
+        .as_ref()
+        .filter(|_| may_switch)
+        .and_then(|inventory| {
+            crate::sim::wieldable_switch_request(
+                inventory.active_slot,
+                inventory.switch_target,
+                select_slot
+                    .filter(|&slot| inventory.wieldables.get(slot).copied().flatten().is_some()),
+            )
+        });
+    let begin_lower = switch_request.is_some();
     // An atomic reload already due this tick resolves before the accepted switch
     // owns the state machine. This preserves its credit and terminal delivery;
     // non-expired reloads still take the normal preempt-to-lower path below.
     let complete_reload_before_lower =
         begin_lower && crate::sim::wieldable_reload_due(&weapon_component, tick_dt);
-    if begin_lower && let Some(inventory) = inventory.as_mut() {
+    if let (Some(request), Some(inventory)) = (switch_request, inventory.as_mut()) {
         // Each accepted declaration supersedes the rollback origin retained for
         // the prior one. Correlated refusals ignore the older declaration.
-        inventory.switch_origin = Some(inventory.active_slot);
-        inventory.switch_target = select_slot;
+        inventory.switch_origin = Some(request.origin);
+        inventory.switch_target = Some(request.target);
     }
     if begin_lower && !complete_reload_before_lower {
         crate::sim::begin_wieldable_lower(&mut weapon_component);
@@ -369,9 +373,7 @@ fn run_local_weapon_command_inner(
                 std::mem::take(&mut weapon_component.primary_held_past_selection);
             incoming.secondary_held_past_selection =
                 std::mem::take(&mut weapon_component.secondary_held_past_selection);
-            incoming.cooldown_remaining_ms =
-                incoming.cooldown_remaining_ms.max(incoming.raise_ms as f32);
-            begin_raising(&mut incoming);
+            crate::sim::begin_wieldable_raise(&mut incoming);
             inventory.active_slot = target_slot;
             inventory.switch_target = None;
             let _ = registry.set_component(incoming_id, incoming);

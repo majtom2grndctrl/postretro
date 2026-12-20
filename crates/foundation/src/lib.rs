@@ -28,7 +28,7 @@ pub use weapon_activation::*;
 
 pub use behavior_draws::{
     BEHAVIOR_DRAW_STREAMS, BehaviorDrawSalt, BehaviorDrawStream, BehaviorDraws, behavior_draw_seed,
-    behavior_draw_unit, hold_release_range, release_draw,
+    behavior_draw_unit, equipment_draw_index, hold_release_range, release_draw,
 };
 pub use brain::{
     ARCHETYPE_TOLERANCE_STATE_FIELD, ATTACK_TURN_FREE_INPUT_PREFIX, ATTACK_TURN_HELD_INPUT_PREFIX,
@@ -43,7 +43,8 @@ pub use brain::{
     BRAIN_TARGET_MAX_HEALTH_INPUT, BRAIN_TARGET_REACHABLE_INPUT, BRAIN_TARGET_VISIBLE_INPUT,
     BRAIN_TIME_IN_ACTIVITY_MS_INPUT, BRAIN_TIME_SINCE_DAMAGE_MS_INPUT,
     BRAIN_TIME_SINCE_TARGET_VISIBLE_INPUT, BrainInputRef, BrainValidationScope,
-    FACTION_STATE_FIELD, attack_turn_input, bind_brain_guard, resolve_brain_input,
+    CARRIES_INPUT_PREFIX, FACTION_STATE_FIELD, WIELDS_INPUT_PREFIX, attack_turn_input,
+    bind_brain_guard, equipment_input, resolve_brain_input,
 };
 pub use candidate::{
     CANDIDATE_DAMAGE_DEALT_TO_ME_INPUT, CANDIDATE_DIED_INPUT, CANDIDATE_DISTANCE_INPUT,

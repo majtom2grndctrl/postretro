@@ -279,6 +279,7 @@ fn enemy(registry: &mut EntityRegistry, at: Vec3) -> EntityId {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "watch".into(),
             activities: BTreeMap::from([(
                 "watch".into(),

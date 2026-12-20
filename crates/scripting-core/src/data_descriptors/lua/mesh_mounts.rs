@@ -73,9 +73,9 @@ pub(super) fn string_map_from_lua(
     Ok(out)
 }
 
-/// Read `components.mesh.mounts`: a sequence of `{ item, attachments }` or `{ item, muzzleSocket }`
-/// entries whose `item` the SDK has lowered to a canonical name. Shape
-/// errors name the character; the shared rules run in `MeshDescriptor::build`.
+/// Read ordered hand/holstered maps or body-muzzle entries. The SDK lowers
+/// each item to its identity name. Shape errors name the character; shared
+/// rules run in `MeshDescriptor::build`.
 pub(super) fn mounts_from_lua(
     owner: &str,
     raw: LuaValue,
@@ -83,7 +83,7 @@ pub(super) fn mounts_from_lua(
     let not_a_list = || {
         mount_shape_error(
             owner,
-            "`components.mesh.mounts` must be an array of `{ item, attachments }` or `{ item, muzzleSocket }` entries",
+            "`components.mesh.mounts` must be an array of item entries with `attachments` and/or `holstered`, or `muzzleSocket`",
         )
     };
     let LuaValue::Table(list) = raw else {
@@ -111,7 +111,7 @@ pub(super) fn mounts_from_lua(
             return Err(mount_shape_error(
                 owner,
                 format_args!(
-                    "`{path}` must be an object `{{ item, attachments }}` or `{{ item, muzzleSocket }}`"
+                    "`{path}` must be an item object with `attachments` and/or `holstered`, or `muzzleSocket`"
                 ),
             ));
         };
@@ -124,7 +124,7 @@ pub(super) fn mounts_from_lua(
                 return Err(mount_shape_error(
                     owner,
                     format_args!(
-                        "`{path}.item` must be a weapon name; `defineEntity` lowers a weapon descriptor to its canonical name"
+                        "`{path}.item` must be a weapon or gear name; `defineEntity` lowers a weapon's `defineEntity` value or a `defineGear` handle to its name"
                     ),
                 ));
             }
@@ -133,6 +133,13 @@ pub(super) fn mounts_from_lua(
             LuaValue::Nil => None,
             attachments => Some(
                 string_map_from_lua(attachments, &format!("{path}.attachments"))
+                    .map_err(|reason| mount_shape_error(owner, reason))?,
+            ),
+        };
+        let holstered = match entry.raw_get::<LuaValue>("holstered").map_err(lua_err)? {
+            LuaValue::Nil => None,
+            holstered => Some(
+                string_map_from_lua(holstered, &format!("{path}.holstered"))
                     .map_err(|reason| mount_shape_error(owner, reason))?,
             ),
         };
@@ -149,6 +156,7 @@ pub(super) fn mounts_from_lua(
         entries.push(MountDescriptor {
             item,
             attachments,
+            holstered,
             muzzle_socket,
         });
     }

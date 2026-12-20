@@ -457,6 +457,7 @@ fn engaged_outcome(
         combat_slot: None,
         engaged_ring: None,
         graph_reseated: false,
+        entry_depth: None,
         state_changed: false,
         attack: None,
         path_attack: None,

@@ -724,6 +724,7 @@ fn late_baseline_receive_keeps_newer_slots_factions_and_presentation_clock() {
             &mut prediction,
             &[],
             &hit_zones,
+            &Default::default(),
             None,
             &collision,
             &postretro_collision::EnvironmentVolumes::empty(),

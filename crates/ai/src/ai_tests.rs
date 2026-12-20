@@ -106,6 +106,7 @@ macro_rules! test_behavior_graph {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: $initial,
                 activities: $activities,
                 transitions: $transitions,
@@ -8043,6 +8044,7 @@ fn an_aggro_gate_reseat_emits_the_initial_leaf_on_enter() {
 #[test]
 fn an_immediate_child_transition_preserves_a_fresh_parent_selector_action_once() {
     let phase = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "first".to_string(),
         activities: BTreeMap::from([
             (
@@ -9095,7 +9097,30 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
         }),
         BehaviorSelectorEntry::Motion(MotionVerb::ChaseTarget),
     ]);
+    // Authored rest exits in source order, without the generated breakOn
+    // flinch rows. Keep this independent transcription beside the oracle.
+    let exits = |targets: &[&str]| targets.iter().map(|target| (*target).to_string()).collect();
     let offense = BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: BTreeMap::from([
+            (
+                "overhead".to_string(),
+                exits(&["slam_overhead", "lunge_overhead", "approach", "approach"]),
+            ),
+            (
+                "cock".to_string(),
+                exits(&["jab_cock", "approach", "approach"]),
+            ),
+            ("bellow".to_string(), exits(&["charge_bellow", "approach"])),
+            (
+                "flurry".to_string(),
+                exits(&["combo_flurry", "approach", "approach"]),
+            ),
+            (
+                "crouch".to_string(),
+                exits(&["leap_crouch", "approach", "approach"]),
+            ),
+            ("coil".to_string(), exits(&["approach"])),
+        ]),
         initial: "approach".to_string(),
         activities: BTreeMap::from([
             ("approach".to_string(), activity("run", None)),
@@ -9361,6 +9386,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: BTreeMap::from([
                 (
@@ -11214,6 +11240,7 @@ fn projectile_weapon_descriptor(
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -11247,6 +11274,7 @@ fn committed_aim_graph(aim_ms: f32, fire_ms: f32) -> BehaviorGraphDescriptor {
         }),
     };
     let offense = BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "aim".to_string(),
         activities: BTreeMap::from([
             (
@@ -12074,6 +12102,13 @@ fn persistent_enemy_weapon_replacement_cancels_waits_and_death_releases_storage(
             .projectile_spawns
             .is_empty()
     );
+    assert!(
+        runtime.weapons.weapon(enemy, "enemy.rifle").is_some(),
+        "zero HP before the death sweep retains resources"
+    );
+    crate::scripting_systems::health::sweep_deaths_for_test(&mut registry);
+    assert!(registry.npc_death_has_settled(enemy));
+    tick_persistent_enemy_weapon(&mut registry, &mut runtime, &descriptors, 2);
     assert!(runtime.weapons.weapon(enemy, "enemy.rifle").is_none());
 }
 

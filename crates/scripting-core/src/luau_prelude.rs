@@ -98,8 +98,20 @@ const DATA_SCRIPT_LUAU_SRC: &str = include_str!("../../../sdk/lib/data_script.lu
 /// temporary [`DATA_SCRIPT_PARTS_GLOBAL`] bridge carries them (and the shared
 /// subject tokens and dispatch params) across chunks and is cleared once the
 /// main module returns. `(bridge key, source, sdk/lib-relative path)`.
-/// Both event chunks come before `commands`, which reads their builders at load.
+/// `equipment` comes first: `entityReferences` and `commands` read its
+/// builders at load. Both event chunks come before `commands`, which reads
+/// their builders at load.
 const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[
+    (
+        "equipment",
+        include_str!("../../../sdk/lib/data_script/equipment.luau"),
+        "data_script/equipment.luau",
+    ),
+    (
+        "entityReferences",
+        include_str!("../../../sdk/lib/data_script/entity_references.luau"),
+        "data_script/entity_references.luau",
+    ),
     (
         "impactEvents",
         include_str!("../../../sdk/lib/data_script/impact_events.luau"),
@@ -252,6 +264,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",
+    "defineGear",
+    "defineEquipment",
     "defineDamageType",
     "defineStatus",
     "defineAttackToken",
@@ -378,6 +392,8 @@ const BRAIN_LUAU_FIELDS: &[&str] = &[
     "state",
     "attackTurnHeld",
     "attackTurnFree",
+    "carries",
+    "wields",
 ];
 
 /// Audio SDK fields exported through `require("postretro/audio")`.
@@ -494,6 +510,8 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",
+    "defineGear",
+    "defineEquipment",
     "defineDamageType",
     "defineStatus",
     "defineAttackToken",
@@ -516,6 +534,8 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "state",
     "attackTurnHeld",
     "attackTurnFree",
+    "carries",
+    "wields",
     "emitter",
     "smokeEmitter",
     "sparkEmitter",

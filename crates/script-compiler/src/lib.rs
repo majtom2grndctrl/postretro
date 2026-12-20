@@ -28,6 +28,9 @@ use swc_ecma_transforms_base::resolver;
 use swc_ecma_transforms_typescript::strip;
 use swc_ecma_visit::{VisitMut, VisitMutWith};
 
+mod binding_name_sugar;
+use binding_name_sugar::apply_binding_name_sugar;
+
 pub mod light_membership;
 #[cfg(test)]
 mod sdk_tsconfig_tests;
@@ -511,68 +514,6 @@ impl VisitMut for BindingNameSugar {
             }
         }
     }
-}
-
-fn apply_binding_name_sugar(var: &mut swc_ecma_ast::VarDecl) {
-    for declarator in &mut var.decls {
-        let Pat::Ident(BindingIdent { id, .. }) = &declarator.name else {
-            continue;
-        };
-        let Some(init) = &mut declarator.init else {
-            continue;
-        };
-        let Expr::Call(call) = &mut **init else {
-            continue;
-        };
-        let swc_ecma_ast::Callee::Expr(callee) = &call.callee else {
-            continue;
-        };
-        let Expr::Ident(callee) = &**callee else {
-            continue;
-        };
-
-        // The arity-keyed definers take one argument fewer than their named
-        // form. The defense, attack-token, attack, stance and attack-mode definers end in
-        // an object, so arity cannot tell `(matrix, options)` from
-        // `(name, matrix)`; they key on an object-literal first argument
-        // instead, and any other first argument is the explicit form.
-        let qualifies = match callee.sym.as_ref() {
-            "defineStore" | "definePresentationTemplate" => call.args.len() == 1,
-            "defineImpactEvent" => call.args.len() == 2,
-            "defineDamageType" => {
-                (1..=2).contains(&call.args.len()) && first_arg_is_object_literal(&call.args)
-            }
-            "defineStatus" => call.args.len() == 1 && first_arg_is_object_literal(&call.args),
-            "defineDefenseLayer" | "defineAttackToken" => {
-                call.args.is_empty()
-                    || (call.args.len() == 1 && first_arg_is_object_literal(&call.args))
-            }
-            "defineAttack" | "defineStance" | "defineAttackMode" => {
-                call.args.len() == 1 && first_arg_is_object_literal(&call.args)
-            }
-            _ => continue,
-        };
-        if !qualifies {
-            continue;
-        }
-
-        call.args.insert(
-            0,
-            swc_ecma_ast::ExprOrSpread {
-                spread: None,
-                expr: Box::new(Expr::Lit(swc_ecma_ast::Lit::Str(swc_ecma_ast::Str {
-                    span: id.span,
-                    value: id.sym.clone().into(),
-                    raw: None,
-                }))),
-            },
-        );
-    }
-}
-
-fn first_arg_is_object_literal(args: &[swc_ecma_ast::ExprOrSpread]) -> bool {
-    args.first()
-        .is_some_and(|arg| arg.spread.is_none() && matches!(*arg.expr, Expr::Object(_)))
 }
 
 /// Rewrites every surviving named-export form into a bare statement (or
@@ -1482,6 +1423,41 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn npc_equipment_sdk_binding_sugar_names_direct_sets_and_gear_only() {
+        let dir = unique_tempdir("equipment-binding-sugar");
+        let entry = dir.join("entry.ts");
+        fs::write(
+            &entry,
+            r#"
+          export const visor = defineGear();
+          export const empty = defineEquipment();
+          const kit = defineEquipment({ weapons: [] });
+          const explicit = defineEquipment("named", {});
+          const namedGear = defineGear("namedVisor");
+          const held = {}; const unsugared = defineEquipment(held);
+          const nested = { kit: defineEquipment({}) };
+          const objGear = defineGear({});
+        "#,
+        )
+        .unwrap();
+        let js = bundle_entry(&fs::canonicalize(&entry).unwrap()).unwrap();
+        for (call, name) in [
+            ("defineGear", "visor"),
+            ("defineGear", "namedVisor"),
+            ("defineEquipment", "empty"),
+            ("defineEquipment", "kit"),
+            ("defineEquipment", "named"),
+        ] {
+            assert!(js.contains(&format!("{call}(\"{name}\"")), "{js}");
+        }
+        assert!(!js.contains("defineEquipment(\"unsugared\""), "{js}");
+        assert!(!js.contains("defineEquipment(\"nested\""), "{js}");
+        // Gear takes no options, so an object argument is not the sugar form.
+        assert!(!js.contains("defineGear(\"objGear\""), "{js}");
+        let _ = fs::remove_dir_all(dir);
     }
 
     // `defineAttackToken` names a token by its binding when called with no

@@ -109,6 +109,7 @@ impl Fixture {
                 ai: Default::default(),
                 knockback: Default::default(),
                 envelope: postretro_foundation::BehaviorGraphEnvelope {
+                    rest_exits: Default::default(),
                     initial: "idle".into(),
                     activities: std::collections::BTreeMap::from([(
                         "idle".into(),

@@ -107,8 +107,21 @@ const DATA_SCRIPT_LUAU: &str = include_str!("../../../sdk/lib/data_script.luau")
 /// `data_script.luau` part chunks, evaluated in this order before it and
 /// published through the temporary `__postretroDataScriptParts` bridge,
 /// mirroring scripting-core's `evaluate_data_script_sdk`.
-/// Both event chunks come before `commands`, which reads their builders at load.
+/// `equipment` comes first: `entityReferences` and `commands` read its
+/// builders at load. Both event chunks come before `commands`, which reads
+/// their builders at load. Order must match scripting-core's
+/// `DATA_SCRIPT_PART_SOURCES`; a test enforces it.
 const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
+    (
+        "equipment",
+        include_str!("../../../sdk/lib/data_script/equipment.luau"),
+        "sdk/lib/data_script/equipment.luau",
+    ),
+    (
+        "entityReferences",
+        include_str!("../../../sdk/lib/data_script/entity_references.luau"),
+        "sdk/lib/data_script/entity_references.luau",
+    ),
     (
         "impactEvents",
         include_str!("../../../sdk/lib/data_script/impact_events.luau"),
@@ -631,6 +644,8 @@ const BRAIN_LUAU_FIELDS: &[&str] = &[
     "state",
     "attackTurnHeld",
     "attackTurnFree",
+    "carries",
+    "wields",
 ];
 
 fn install_lua_game_state(lua: &Lua) -> mlua::Result<()> {
@@ -751,6 +766,8 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",
+    "defineGear",
+    "defineEquipment",
     "defineDamageType",
     "defineStatus",
     "defineAttackToken",
@@ -3700,6 +3717,28 @@ mod tests {
             .collect()
     }
 
+    /// Ordered bridge keys of the runtime `DATA_SCRIPT_PART_SOURCES`.
+    fn runtime_prelude_part_keys() -> Vec<String> {
+        const RUNTIME_PRELUDE: &str = include_str!("../../scripting-core/src/luau_prelude.rs");
+        let marker = "const DATA_SCRIPT_PART_SOURCES: &[(&str, &str, &str)] = &[";
+        let start = RUNTIME_PRELUDE
+            .find(marker)
+            .expect("runtime luau_prelude.rs no longer defines `DATA_SCRIPT_PART_SOURCES`")
+            + marker.len();
+        let body = &RUNTIME_PRELUDE[start..];
+        let body = &body[..body.find("\n];").expect("runtime part list is terminated")];
+        // Each entry opens with `(` on its own line, then the key on the next.
+        let mut keys = Vec::new();
+        let mut lines = body.lines();
+        while let Some(line) = lines.next() {
+            if line.trim() == "(" {
+                let key_line = lines.next().expect("part entry has a key line").trim();
+                keys.push(key_line.trim_end_matches(',').trim_matches('"').to_owned());
+            }
+        }
+        keys
+    }
+
     // Drift guard: the build-side Luau SDK must expose exactly what the
     // runtime prelude exposes — bare data-script globals and the
     // `postretro` / `postretro/ui` / `postretro/audio` module tables — or a level script using a
@@ -3713,6 +3752,17 @@ mod tests {
         install_lua_primitives(&lua, world, Rc::new(RefCell::new(BTreeSet::new())))
             .expect("primitives");
         install_lua_prelude(&lua, Path::new(".")).expect("prelude");
+
+        // Part keys and their order derive from the runtime source.
+        let runtime_part_keys = runtime_prelude_part_keys();
+        let build_part_keys: Vec<String> = DATA_SCRIPT_PART_LUAU
+            .iter()
+            .map(|(key, _, _)| (*key).to_owned())
+            .collect();
+        assert_eq!(
+            build_part_keys, runtime_part_keys,
+            "build-side DATA_SCRIPT_PART_LUAU drifted from the runtime DATA_SCRIPT_PART_SOURCES"
+        );
 
         let globals = lua.globals();
         for name in runtime_prelude_list("DATA_SCRIPT_FIELDS") {

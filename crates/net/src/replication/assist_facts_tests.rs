@@ -50,6 +50,7 @@ fn pawn(network_id: u32, owner: Option<u64>) -> EntitySnapshot {
         last_processed_client_tick: None,
         entity_class: Some("player".into()),
         active_weapon_archetype: None,
+        npc_equipment: None,
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,

@@ -16,7 +16,9 @@ use postretro_entities::{
 use postretro_foundation::Capability;
 
 use crate::collision::{COS_WALKABLE, CollisionWorld, SKIN_DISTANCE, cast_ray, sphere_fits_world};
-use crate::scripting::builtins::data_archetype::{descriptor_mesh_component, find_descriptor};
+use crate::scripting::builtins::data_archetype::{
+    descriptor_mesh_component_with_equipment, find_descriptor,
+};
 use crate::scripting::builtins::wieldable_inventory::{acquire_wieldable, release_wieldable};
 use crate::sim::weapon_stage::transition_to_idle;
 use crate::trigger_system::{
@@ -360,7 +362,13 @@ impl TouchSystem {
             let _ = registry.set_component(item, TouchableComponent::from_descriptor(touchable));
 
             let _ = registry.remove_component::<MeshComponent>(item);
-            if let Some(mesh) = descriptor_mesh_component(descriptor, None) {
+            if let Some(mesh) = descriptor_mesh_component_with_equipment(
+                descriptor,
+                None,
+                registry
+                    .npc_equipment(item)
+                    .map(|equipment| equipment.items()),
+            ) {
                 let _ = registry.set_component(item, mesh);
                 // A dropped enemy's brain accounts for the fresh mesh and
                 // draws its state on it again.
@@ -967,6 +975,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 

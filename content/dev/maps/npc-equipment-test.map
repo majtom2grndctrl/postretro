@@ -1,0 +1,157 @@
+// Game: Postretro
+// Format: Standard
+// E10 NPC equipment: two keyed copies, with use switches near the player spawn.
+// West-wall switches from lower to higher Y: rearm, draw rifle, disarm squad_b.
+// Disarm then rearm makes gear/capacity changes repeatable; equip preserves a carried hand.
+{
+"classname" "worldspawn"
+"wad" ""
+"_tb_mod" "dev"
+// floor
+{
+( 816 -48 -48 ) ( 816 816 0 ) ( 816 816 -48 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 816 -48 ) ( -48 -48 0 ) ( -48 -48 -48 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 816 -48 ) ( -48 816 0 ) ( -48 816 -48 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 -48 -48 ) ( 816 -48 0 ) ( 816 -48 -48 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 816 0 ) ( 816 -48 0 ) ( -48 -48 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 -48 -48 ) ( 816 816 -48 ) ( -48 816 -48 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// ceiling
+{
+( 816 -48 384 ) ( 816 816 432 ) ( 816 816 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 816 384 ) ( -48 -48 432 ) ( -48 -48 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 816 384 ) ( -48 816 432 ) ( -48 816 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 -48 384 ) ( 816 -48 432 ) ( 816 -48 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 816 432 ) ( 816 -48 432 ) ( -48 -48 432 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 -48 384 ) ( 816 816 384 ) ( -48 816 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// west wall
+{
+( 0 -48 0 ) ( 0 816 384 ) ( 0 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 816 0 ) ( -48 -48 384 ) ( -48 -48 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 816 0 ) ( -48 816 384 ) ( -48 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 -48 0 ) ( 0 -48 384 ) ( 0 -48 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 816 384 ) ( 0 -48 384 ) ( -48 -48 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -48 -48 0 ) ( 0 816 0 ) ( -48 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// east wall
+{
+( 816 -48 0 ) ( 816 816 384 ) ( 816 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 768 816 0 ) ( 768 -48 384 ) ( 768 -48 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 816 816 0 ) ( 768 816 384 ) ( 768 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 768 -48 0 ) ( 816 -48 384 ) ( 816 -48 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 768 816 384 ) ( 816 -48 384 ) ( 768 -48 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 768 -48 0 ) ( 816 816 0 ) ( 768 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// south wall
+{
+( 768 -48 0 ) ( 768 0 384 ) ( 768 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 -48 384 ) ( 0 -48 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 768 0 0 ) ( 0 0 384 ) ( 0 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -48 0 ) ( 768 -48 384 ) ( 768 -48 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 384 ) ( 768 -48 384 ) ( 0 -48 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -48 0 ) ( 768 0 0 ) ( 0 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// north wall
+{
+( 768 768 0 ) ( 768 816 384 ) ( 768 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 816 0 ) ( 0 768 384 ) ( 0 768 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 768 816 0 ) ( 0 816 384 ) ( 0 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 768 0 ) ( 768 768 384 ) ( 768 768 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 816 384 ) ( 768 768 384 ) ( 0 768 384 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 768 0 ) ( 768 816 0 ) ( 0 816 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+}
+{
+"classname" "player_spawn"
+"origin" "96 384 24"
+"angles" "0 0 0"
+}
+{
+"classname" "player_spawn"
+"origin" "96 320 24"
+"angles" "0 0 0"
+}
+{
+"classname" "player_spawn"
+"origin" "96 448 24"
+"angles" "0 0 0"
+}
+{
+"classname" "equipment_surface_grunt"
+"origin" "576 256 16"
+"angles" "0 180 0"
+"equipment" "rifleKit"
+"_tags" "squad_a"
+"enabled_on_spawn" "true"
+}
+{
+"classname" "equipment_surface_grunt"
+"origin" "576 512 16"
+"angles" "0 180 0"
+"equipment" "plasmaKit"
+"_tags" "squad_b"
+"enabled_on_spawn" "true"
+}
+{
+"classname" "switch"
+"name" "Rearm squad B"
+"on_fire" "equipment.rearm"
+"use_reach" "32"
+"fire_mode" "multiple"
+"rearm_ms" "250"
+{
+( 16 304 32 ) ( 16 336 64 ) ( 16 336 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 336 32 ) ( 0 304 64 ) ( 0 304 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 16 336 32 ) ( 0 336 64 ) ( 0 336 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 304 32 ) ( 16 304 64 ) ( 16 304 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 336 64 ) ( 16 304 64 ) ( 0 304 64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 304 32 ) ( 16 336 32 ) ( 0 336 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+}
+{
+"classname" "switch"
+"name" "Draw squad B rifle"
+"on_fire" "equipment.sling"
+"use_reach" "32"
+"fire_mode" "multiple"
+"rearm_ms" "250"
+{
+( 16 432 32 ) ( 16 464 64 ) ( 16 464 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 464 32 ) ( 0 432 64 ) ( 0 432 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 16 464 32 ) ( 0 464 64 ) ( 0 464 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 432 32 ) ( 16 432 64 ) ( 16 432 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 464 64 ) ( 16 432 64 ) ( 0 432 64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 432 32 ) ( 16 464 32 ) ( 0 464 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+}
+{
+"classname" "switch"
+"name" "Disarm squad B"
+"on_fire" "equipment.disarm"
+"use_reach" "32"
+"fire_mode" "multiple"
+"rearm_ms" "250"
+{
+( 16 560 32 ) ( 16 592 64 ) ( 16 592 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 592 32 ) ( 0 560 64 ) ( 0 560 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 16 592 32 ) ( 0 592 64 ) ( 0 592 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 560 32 ) ( 16 560 64 ) ( 16 560 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 592 64 ) ( 16 560 64 ) ( 0 560 64 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 560 32 ) ( 16 592 32 ) ( 0 592 32 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+}
+{
+"classname" "light"
+"origin" "192 192 240"
+"light" "500"
+"_color" "255 255 255"
+"_falloff_range" "768"
+}
+{
+"classname" "light"
+"origin" "576 576 240"
+"light" "500"
+"_color" "255 255 255"
+"_falloff_range" "768"
+}

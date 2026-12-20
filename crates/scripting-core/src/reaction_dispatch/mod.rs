@@ -408,6 +408,8 @@ fn is_trigger_consequential_primitive(primitive: &str) -> bool {
             | "addSlot"
             | "setAnimationState"
             | "updateNpcState"
+            | "equipNpc"
+            | "wieldNpc"
             | "spawnFromSpawner"
             | "fireTrap"
             | "startTrap"

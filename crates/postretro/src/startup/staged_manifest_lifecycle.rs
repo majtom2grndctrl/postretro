@@ -143,6 +143,8 @@ pub(crate) fn staged_mover_auto_close_ms(
 impl App {
     /// Recompose and validate installed-level reactions after a successful mod
     /// commit, before subscribers and trigger bindings copy validated bodies.
+    /// The spawn authority first refreshes its spawn cache and rebinds the
+    /// mounts of NPCs whose carried items the commit changed.
     pub(crate) fn rebuild_reactions_after_staged_commit(&mut self) {
         // A parked tail is a snapshot of a body the author may have just
         // edited away, so a hot reload drops every pending instance (O40) —
@@ -156,7 +158,16 @@ impl App {
                 session
                     .scripting
                     .spawn_context
-                    .refresh_npc_life_states(&data.entities);
+                    .refresh_npc_descriptors(&data.entities);
+                // Reload exceptions change canonical carried items even in a
+                // frame with no fixed tick. Rebind their CPU mounts before
+                // presentation.
+                postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
+                    &mut session.scripting.script_ctx.registry.borrow_mut(),
+                    &data.entities,
+                    &session.mesh_clip_tables,
+                    &session.hit_zone_store,
+                );
             }
         }
         if let Some(session) = self.session.as_ref() {
@@ -946,6 +957,76 @@ mod tests {
         assert!(
             client_facts.receive(stale),
             "true participation reset starts a fresh lifecycle"
+        );
+    }
+
+    // The commit-path drain alone rebinds a reload's mount change in a frame
+    // that runs no fixed tick; the per-tick drain is covered by inspection.
+    #[test]
+    fn staged_commit_rebinds_marked_npc_mounts_without_a_fixed_tick() {
+        use crate::scripting::builtins::data_archetype_test_fixtures::mesh_descriptor;
+        use postretro_entities::components::mesh::MeshComponent;
+        use postretro_entities::data_descriptors::MountDescriptor;
+        use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+        use postretro_entities::{NpcEquipmentItems, NpcEquipmentSpawn, Transform};
+
+        let mut app = crate::startup::lifecycle::tests::test_app();
+        let ctx = crate::startup::lifecycle::tests::script_ctx(&app);
+        let hand = ("hand_r".to_owned(), "rifle_hand.gltf".to_owned());
+        let mut descriptor = mesh_descriptor("grunt", false);
+        descriptor.mesh.as_mut().unwrap().mounts = Some(vec![MountDescriptor {
+            item: "rifle".into(),
+            attachments: Some([hand.clone()].into_iter().collect()),
+            holstered: None,
+            muzzle_socket: None,
+        }]);
+        ctx.data_registry.borrow_mut().entities = vec![descriptor];
+        let npc = {
+            let mut registry = ctx.registry.borrow_mut();
+            let npc = registry.spawn(Transform::default());
+            registry
+                .set_component(
+                    npc,
+                    DescriptorProvenance {
+                        canonical_name: "grunt".into(),
+                        owned_components: Default::default(),
+                        map_overrides: Default::default(),
+                        spawn_path: DescriptorSpawnPath::MapPlacement,
+                    },
+                )
+                .unwrap();
+            let body = MeshComponent::stateless("decraniated".into());
+            registry
+                .set_component(npc, body.with_attachments([hand]))
+                .unwrap();
+            registry
+                .install_npc_equipment(
+                    npc,
+                    NpcEquipmentItems {
+                        carried_weapons: vec!["rifle".into()],
+                        wielded_weapon: Some("rifle".into()),
+                        ..Default::default()
+                    },
+                    NpcEquipmentSpawn {
+                        draw_seed: 0,
+                        key: None,
+                        spawner: None,
+                    },
+                )
+                .unwrap();
+            // A reload that strips the rifle marks this NPC's mounts changed.
+            let stripped = NpcEquipmentItems::default();
+            assert!(registry.replace_npc_equipment_items(npc, stripped));
+            npc
+        };
+
+        app.rebuild_reactions_after_staged_commit();
+
+        let registry = ctx.registry.borrow();
+        let mesh = registry.get_component::<MeshComponent>(npc).unwrap();
+        assert!(
+            mesh.attachments.is_empty(),
+            "the commit drops the stripped rifle from the hand"
         );
     }
 }

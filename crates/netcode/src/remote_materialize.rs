@@ -365,6 +365,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -505,9 +506,9 @@ mod tests {
         .expect("registry has room for one entity")
     }
 
-    // A connected client composes an NPC's mounted attachments from the same
-    // descriptor and function the host spawns with: nothing about the mounts
-    // crosses the wire, yet both peers hold the same list.
+    // An NPC without equipment: a connected client composes its mounted
+    // attachments from the same descriptor and function the host spawns with.
+    // Nothing about the mounts crosses the wire, yet both peers hold the same list.
     #[test]
     fn a_remote_npc_composes_the_same_mounted_attachments_as_the_host() {
         use crate::scripting::builtins::data_archetype_test_fixtures::behavior_enemy_descriptor;
@@ -532,6 +533,7 @@ mod tests {
                 "models/ar_4/trooper.gltf".to_string(),
             )])),
             muzzle_socket: None,
+            holstered: None,
         }]);
         let host = compose_attachments(&descriptor, descriptor.mesh.as_ref().unwrap());
         assert_eq!(
@@ -553,6 +555,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             },
             &descriptors,
             &mut reg,
@@ -592,6 +596,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             },
             &descriptors,
             &mut reg,
@@ -641,6 +647,8 @@ mod tests {
             initial_animation_state: None,
             active_weapon_archetype: None,
             weapon_attachment_changed: false,
+            npc_equipment: None,
+            npc_equipment_changed: false,
         };
 
         assert!(materialize_armed_remote_projectile(
@@ -756,6 +764,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             };
             let made =
                 materialize_armed_remote_projectile(&request, &descriptors, &mut reg, 42, None);
@@ -814,6 +824,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             },
             &descriptors,
             &mut reg,
@@ -846,6 +858,8 @@ mod tests {
             initial_animation_state: None,
             active_weapon_archetype: None,
             weapon_attachment_changed: false,
+            npc_equipment: None,
+            npc_equipment_changed: false,
         };
 
         materialize_armed_remote_enemy(&request, &descriptors, &mut reg, None);
@@ -879,6 +893,8 @@ mod tests {
             initial_animation_state: None,
             active_weapon_archetype: None,
             weapon_attachment_changed: false,
+            npc_equipment: None,
+            npc_equipment_changed: false,
         };
 
         assert!(materialize_armed_remote_player(
@@ -912,6 +928,8 @@ mod tests {
             initial_animation_state: None,
             active_weapon_archetype: None,
             weapon_attachment_changed: false,
+            npc_equipment: None,
+            npc_equipment_changed: false,
         };
 
         assert!(materialize_armed_remote_player(
@@ -952,6 +970,8 @@ mod tests {
                 initial_animation_state: None,
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             },
             &descriptors,
             &mut reg,
@@ -1060,6 +1080,8 @@ mod tests {
             initial_animation_state: None,
             active_weapon_archetype: None,
             weapon_attachment_changed: false,
+            npc_equipment: None,
+            npc_equipment_changed: false,
         }
     }
 
@@ -1271,6 +1293,8 @@ mod tests {
                 initial_animation_state: Some("jab_quick".to_string()),
                 active_weapon_archetype: None,
                 weapon_attachment_changed: false,
+                npc_equipment: None,
+                npc_equipment_changed: false,
             },
             &descriptors,
             &mut reg,

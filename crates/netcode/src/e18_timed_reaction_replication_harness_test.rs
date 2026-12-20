@@ -822,6 +822,7 @@ impl ReplicatedStateFrame for TimedAlarmHarness {
                 &mut self.client_prediction,
                 &[],
                 &crate::scripting_systems::hit_zones::HitZoneStore::new(),
+                &Default::default(),
                 None,
                 &collision,
                 &postretro_collision::EnvironmentVolumes::empty(),

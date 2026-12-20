@@ -61,8 +61,8 @@ defineEntity({
     behavior: {
       initial: "idle",
       moveSpeed: 3,
+      // @ts-expect-error `action.attack` takes an attack handle, not its name.
       activities: {
-        // @ts-expect-error `action.attack` takes an attack handle, not its name.
         idle: { animation: "idle", action: { attack: "slam" } },
       },
       transitions: {},
@@ -75,8 +75,8 @@ defineEntity({
     behavior: {
       initial: "idle",
       moveSpeed: 3,
+      // @ts-expect-error `attackTurn` takes an attack handle, not its name.
       activities: {
-        // @ts-expect-error `attackTurn` takes an attack handle, not its name.
         idle: { animation: "idle", attackTurn: "slam" },
       },
       transitions: {},

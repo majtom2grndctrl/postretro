@@ -1,0 +1,2718 @@
+{
+  "base": "cfbcaad14",
+  "head": "26a1227f8993f605ea940f555029eb9e88fbdd30",
+  "slices": [
+    {
+      "name": "Author docs and executable dev fixture",
+      "files": [
+        {
+          "path": "content/dev/maps/npc-equipment-test.README.md",
+          "added": 28,
+          "deleted": 0,
+          "changed": 28,
+          "status": "A"
+        },
+        {
+          "path": "content/dev/maps/npc-equipment-test.map",
+          "added": 157,
+          "deleted": 0,
+          "changed": 157,
+          "status": "A"
+        },
+        {
+          "path": "content/dev/models/clip_libraries/mixamo_rifle/library.gltf",
+          "added": 9,
+          "deleted": 1,
+          "changed": 10,
+          "status": "M"
+        },
+        {
+          "path": "content/dev/models/limitator/model.gltf",
+          "added": 4,
+          "deleted": 2,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "content/dev/scripts/equipment-surface.luau",
+          "added": 154,
+          "deleted": 0,
+          "changed": 154,
+          "status": "A"
+        },
+        {
+          "path": "content/dev/scripts/equipment-surface.ts",
+          "added": 148,
+          "deleted": 0,
+          "changed": 148,
+          "status": "A"
+        },
+        {
+          "path": "content/dev/start-script.ts",
+          "added": 3,
+          "deleted": 0,
+          "changed": 3,
+          "status": "M"
+        },
+        {
+          "path": "docs/level_design.md",
+          "added": 34,
+          "deleted": 0,
+          "changed": 34,
+          "status": "M"
+        },
+        {
+          "path": "docs/scripting-reference.md",
+          "added": 281,
+          "deleted": 24,
+          "changed": 305,
+          "status": "M"
+        },
+        {
+          "path": "docs/weapon-mounts.md",
+          "added": 74,
+          "deleted": 31,
+          "changed": 105,
+          "status": "M"
+        }
+      ],
+      "changed": 950,
+      "id": "S01",
+      "flows": [
+        "Fixture start-script \u2192 equipment-surface TS/Luau reactions \u2192 keyed map NPCs and clip library swap event."
+      ],
+      "contracts": [
+        "Human authoring: equipment key, defineGear/defineEquipment, holstered mounts, equip/wield examples."
+      ],
+      "exits": [
+        "S16 SDK; S17 lowering; S26 spawn; S06 clip timing."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier"
+    },
+    {
+      "name": "Ephemeral plan and acceptance inventory",
+      "files": [
+        {
+          "path": "context/plans/in-progress/E10--npc-equipment-sets/capacity.md",
+          "added": 22,
+          "deleted": 0,
+          "changed": 22,
+          "status": "A"
+        },
+        {
+          "path": "context/plans/in-progress/E10--npc-equipment-sets/manual-runbook.md",
+          "added": 56,
+          "deleted": 0,
+          "changed": 56,
+          "status": "A"
+        },
+        {
+          "path": "context/plans/in-progress/E10--npc-equipment-sets/plan.md",
+          "added": 553,
+          "deleted": 0,
+          "changed": 553,
+          "status": "A"
+        },
+        {
+          "path": "context/plans/in-progress/E10--npc-equipment-sets/proof-map.md",
+          "added": 168,
+          "deleted": 0,
+          "changed": 168,
+          "status": "A"
+        },
+        {
+          "path": "context/plans/in-progress/E10--npc-equipment-sets/task6-lifecycle-notes.md",
+          "added": 17,
+          "deleted": 0,
+          "changed": 17,
+          "status": "A"
+        }
+      ],
+      "changed": 816,
+      "id": "S02",
+      "flows": [],
+      "contracts": [],
+      "exits": [
+        "Proof links leave to every production/test slice; M01\u2013M03 explicitly remain owner proof."
+      ],
+      "classification": "mechanical documentation only",
+      "proposed_depth_lenses": "mechanical"
+    },
+    {
+      "name": "AI equipment controller and lifecycle",
+      "files": [
+        {
+          "path": "crates/ai/src/ai_tests.rs",
+          "added": 35,
+          "deleted": 0,
+          "changed": 35,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/apply.rs",
+          "added": 9,
+          "deleted": 1,
+          "changed": 10,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/attack_turns/lifecycle.rs",
+          "added": 37,
+          "deleted": 17,
+          "changed": 54,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/attack_turns/tests/tick/lifetime.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/attack_turns/tests/tick/mod.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/attack_turns/tests/tick/queued_rows.rs",
+          "added": 13,
+          "deleted": 2,
+          "changed": 15,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/attack_turns/tests/tick/refresh.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/attack_turns/tests/tick/reload.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/brain_programs.rs",
+          "added": 20,
+          "deleted": 4,
+          "changed": 24,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/brain_programs/equipment.rs",
+          "added": 207,
+          "deleted": 0,
+          "changed": 207,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/brain_programs/equipment/tests.rs",
+          "added": 233,
+          "deleted": 0,
+          "changed": 233,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/brain_programs/projectile_attacks.rs",
+          "added": 29,
+          "deleted": 20,
+          "changed": 49,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/brain_scope.rs",
+          "added": 7,
+          "deleted": 66,
+          "changed": 73,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/brain_scope/binding.rs",
+          "added": 79,
+          "deleted": 0,
+          "changed": 79,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/brain_scope/equipment.rs",
+          "added": 47,
+          "deleted": 0,
+          "changed": 47,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/clip_clock.rs",
+          "added": 13,
+          "deleted": 1,
+          "changed": 14,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/clip_timed_tests.rs",
+          "added": 10,
+          "deleted": 0,
+          "changed": 10,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/held_world_participation_tests.rs",
+          "added": 4,
+          "deleted": 3,
+          "changed": 7,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/lib.rs",
+          "added": 8,
+          "deleted": 2,
+          "changed": 10,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/npc_equipment.rs",
+          "added": 108,
+          "deleted": 0,
+          "changed": 108,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/npc_muzzle_tests.rs",
+          "added": 71,
+          "deleted": 21,
+          "changed": 92,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/stance_pose_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/targeting.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/weapon_controller.rs",
+          "added": 29,
+          "deleted": 135,
+          "changed": 164,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/weapon_controller/lifecycle.rs",
+          "added": 240,
+          "deleted": 0,
+          "changed": 240,
+          "status": "A"
+        }
+      ],
+      "changed": 1477,
+      "id": "S03",
+      "flows": [
+        "brain_programs/equipment.rs::EquipmentSnapshot \u2192 brain_scope/equipment.rs guard refresh \u2192 projectile_attacks fireability and attack_turns/lifecycle.rs arbitration; weapon_controller/lifecycle.rs reconciles per-carried resources through descriptor/death changes."
+      ],
+      "contracts": [
+        "carries/wields facts, attack readiness, no-equipment fallback, held/down/death resource retention."
+      ],
+      "exits": [
+        "S09 registry; S10 mode resolution; S04 switching; S07 graph; S28 queued mutations."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    },
+    {
+      "name": "AI equipment controller and lifecycle",
+      "files": [
+        {
+          "path": "crates/ai/src/weapon_controller/switching.rs",
+          "added": 197,
+          "deleted": 0,
+          "changed": 197,
+          "status": "A"
+        }
+      ],
+      "changed": 197,
+      "id": "S04",
+      "flows": [
+        "weapon_controller/switching.rs::replay_operations \u2192 advance_switch \u2192 swap_hand/settle_switch/request_graph_switch \u2192 readiness and released turns."
+      ],
+      "contracts": [
+        "Lower/raise start tick, captured duration, request refusal/retarget and graph versus script source semantics."
+      ],
+      "exits": [
+        "S09 registry phases/operations; S24 shared component switch policy; S06 clip event; S03 controller."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    },
+    {
+      "name": "AI clip-clock queue and switch timing",
+      "files": [
+        {
+          "path": "crates/ai/src/clip_clock/npc_equipment_reload_tests.rs",
+          "added": 482,
+          "deleted": 0,
+          "changed": 482,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/clip_clock/npc_equipment_runtime_tests.rs",
+          "added": 502,
+          "deleted": 0,
+          "changed": 502,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/clip_clock/queue_resource_tests.rs",
+          "added": 433,
+          "deleted": 0,
+          "changed": 433,
+          "status": "A"
+        }
+      ],
+      "changed": 1417,
+      "id": "S05",
+      "flows": [
+        "npc_equipment_runtime_tests tick_run and npc_equipment_reload_tests tick_reload_run \u2192 real AI controller switch/fire; queue_resource_tests full_tick \u2192 retained/dropped bursts and resource state."
+      ],
+      "contracts": [
+        "Executable proofs of timers, missing/repointed descriptors, captured recovery and reaction-tick versus apply-tick firing."
+      ],
+      "exits": [
+        "S03/S04 implementation; S19/S21 reload; S28 request application."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer"
+    },
+    {
+      "name": "AI clip-clock queue and switch timing",
+      "files": [
+        {
+          "path": "crates/ai/src/clip_clock/queue_stage_timing_tests.rs",
+          "added": 211,
+          "deleted": 0,
+          "changed": 211,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/clip_clock/wield.rs",
+          "added": 129,
+          "deleted": 0,
+          "changed": 129,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/clip_clock/wield_tests.rs",
+          "added": 252,
+          "deleted": 0,
+          "changed": 252,
+          "status": "A"
+        }
+      ],
+      "changed": 592,
+      "id": "S06",
+      "flows": [
+        "clip_clock/wield.rs::wield_event \u2192 per-entry event window; warn_unclipped_wields \u2192 explicit-event diagnostics; queue_stage_timing_tests exercise pre/post-AI down, pickup and death."
+      ],
+      "contracts": [
+        "Default swap silence, explicit at warning once, entry/loop window and timer fallback."
+      ],
+      "exits": [
+        "S04 settles returned WieldEvent; S24 death sweep/held changes; S01 glTF authored event."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+verifier"
+    },
+    {
+      "name": "AI graph entry and availability",
+      "files": [
+        {
+          "path": "crates/ai/src/compute.rs",
+          "added": 42,
+          "deleted": 207,
+          "changed": 249,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/compute/behavior_step.rs",
+          "added": 269,
+          "deleted": 0,
+          "changed": 269,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/graph_eval.rs",
+          "added": 21,
+          "deleted": 347,
+          "changed": 368,
+          "status": "M"
+        },
+        {
+          "path": "crates/ai/src/graph_eval/availability.rs",
+          "added": 56,
+          "deleted": 0,
+          "changed": 56,
+          "status": "A"
+        },
+        {
+          "path": "crates/ai/src/graph_eval/transitions.rs",
+          "added": 375,
+          "deleted": 0,
+          "changed": 375,
+          "status": "A"
+        }
+      ],
+      "changed": 1317,
+      "id": "S07",
+      "flows": [
+        "compute.rs::evaluate \u2192 compute/behavior_step.rs::evaluate \u2192 graph_eval/transitions.rs::first_enabled_target/selection \u2192 graph_eval/availability.rs whole initial descent and active-path eligibility."
+      ],
+      "contracts": [
+        "Unavailable attack/wield rows skipped before selection; active invalid path exits on decide; selectors do not evict enclosing activity."
+      ],
+      "exits": [
+        "S03 bound facts and turns; S04 graph switch start; S20 load-time matching availability."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    },
+    {
+      "name": "AI graph entry and availability",
+      "files": [
+        {
+          "path": "crates/ai/src/npc_availability_tests.rs",
+          "added": 415,
+          "deleted": 0,
+          "changed": 415,
+          "status": "A"
+        }
+      ],
+      "changed": 415,
+      "id": "S08",
+      "flows": [
+        "npc_availability_tests::tick_generation \u2192 direct/wildcard/queued/nested transition, selector, active mark/hold/release and burst cancellation proofs."
+      ],
+      "contracts": [
+        "Runtime unavailable rows, mode-specific projectile fireability, turn release and stable-tick allocation evidence."
+      ],
+      "exits": [
+        "S07 implementation; S03 projectile resolver/turns; S10 shared mode contract."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer"
+    },
+    {
+      "name": "Canonical descriptors and carried storage",
+      "files": [
+        {
+          "path": "crates/entities/src/attack_mode_numbers.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/components/brain.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/data_descriptors/mod.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/data_descriptors/types/entity.rs",
+          "added": 40,
+          "deleted": 2,
+          "changed": 42,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/data_descriptors/types/equipment.rs",
+          "added": 293,
+          "deleted": 0,
+          "changed": 293,
+          "status": "A"
+        },
+        {
+          "path": "crates/entities/src/data_descriptors/types/mounts.rs",
+          "added": 67,
+          "deleted": 58,
+          "changed": 125,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/data_registry.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/lib.rs",
+          "added": 3,
+          "deleted": 1,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/life_state_table.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/registry.rs",
+          "added": 12,
+          "deleted": 0,
+          "changed": 12,
+          "status": "M"
+        },
+        {
+          "path": "crates/entities/src/registry/npc_equipment.rs",
+          "added": 347,
+          "deleted": 0,
+          "changed": 347,
+          "status": "A"
+        },
+        {
+          "path": "crates/entities/src/registry/npc_equipment/requests.rs",
+          "added": 75,
+          "deleted": 0,
+          "changed": 75,
+          "status": "A"
+        },
+        {
+          "path": "crates/entities/src/registry/npc_equipment/switching.rs",
+          "added": 321,
+          "deleted": 0,
+          "changed": 321,
+          "status": "A"
+        },
+        {
+          "path": "crates/entities/src/registry/npc_lifecycle.rs",
+          "added": 12,
+          "deleted": 0,
+          "changed": 12,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/behavior_draws.rs",
+          "added": 20,
+          "deleted": 2,
+          "changed": 22,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/behavior_draws/equipment.rs",
+          "added": 109,
+          "deleted": 0,
+          "changed": 109,
+          "status": "A"
+        },
+        {
+          "path": "crates/foundation/src/brain.rs",
+          "added": 51,
+          "deleted": 5,
+          "changed": 56,
+          "status": "M"
+        }
+      ],
+      "changed": 1424,
+      "id": "S09",
+      "flows": [
+        "validate_equipment_entries/set_bodies \u2192 canonical descriptors; registry/npc_equipment.rs install/replace \u2192 requests.rs ordered queue and switching.rs phase/operation state; behavior_draws/equipment.rs weighted selection."
+      ],
+      "contracts": [
+        "Canonical set/gear/layer descriptors; per-instance carried/worn/hand identities, request lifetime and behavior-draw stream."
+      ],
+      "exits": [
+        "S16/S17 authored producers; S26 spawn; S28 apply; S03/S04 AI consumers; S11 wire identities."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier+tracer+adversarial"
+    },
+    {
+      "name": "Canonical descriptors and carried storage",
+      "files": [
+        {
+          "path": "crates/foundation/src/data_descriptors/types/behavior.rs",
+          "added": 79,
+          "deleted": 25,
+          "changed": 104,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/data_descriptors/types/behavior/attack_turn_marks.rs",
+          "added": 3,
+          "deleted": 1,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/data_descriptors/types/behavior/clip_timed_actions.rs",
+          "added": 109,
+          "deleted": 4,
+          "changed": 113,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/data_descriptors/types/behavior/recursive.rs",
+          "added": 11,
+          "deleted": 26,
+          "changed": 37,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/data_descriptors/types/behavior_lints.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/data_descriptors/types/combat.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/foundation/src/data_descriptors/types/combat/projectile_attack.rs",
+          "added": 122,
+          "deleted": 0,
+          "changed": 122,
+          "status": "A"
+        },
+        {
+          "path": "crates/foundation/src/lib.rs",
+          "added": 3,
+          "deleted": 2,
+          "changed": 5,
+          "status": "M"
+        }
+      ],
+      "changed": 388,
+      "id": "S10",
+      "flows": [
+        "behavior/clip_timed_actions.rs::validate_action \u2192 ActionVerb::Wield admissibility; combat/projectile_attack.rs::ResolvedProjectileMode \u2192 shared resolved firing mode."
+      ],
+      "contracts": [
+        "Serialized action schema/at field/row restrictions; per-mode projectile fireability and behavior input vocabulary."
+      ],
+      "exits": [
+        "S16 types/builders; S17 lowering; S20 validation; S03/S07 runtime."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier"
+    },
+    {
+      "name": "Wire schema and ingest",
+      "files": [
+        {
+          "path": "crates/net/src/handshake.rs",
+          "added": 2,
+          "deleted": 1,
+          "changed": 3,
+          "status": "M"
+        },
+        {
+          "path": "crates/net/src/harness.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/net/src/replication.rs",
+          "added": 11,
+          "deleted": 105,
+          "changed": 116,
+          "status": "M"
+        },
+        {
+          "path": "crates/net/src/replication/assist_facts_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/net/src/replication/encode.rs",
+          "added": 4,
+          "deleted": 0,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/net/src/replication/ingest.rs",
+          "added": 115,
+          "deleted": 0,
+          "changed": 115,
+          "status": "A"
+        },
+        {
+          "path": "crates/net/src/replication/npc_equipment_tests.rs",
+          "added": 60,
+          "deleted": 0,
+          "changed": 60,
+          "status": "A"
+        },
+        {
+          "path": "crates/net/src/wire.rs",
+          "added": 25,
+          "deleted": 254,
+          "changed": 279,
+          "status": "M"
+        },
+        {
+          "path": "crates/net/src/wire/assist_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/net/src/wire/npc_equipment.rs",
+          "added": 185,
+          "deleted": 0,
+          "changed": 185,
+          "status": "A"
+        },
+        {
+          "path": "crates/net/src/wire/records.rs",
+          "added": 262,
+          "deleted": 0,
+          "changed": 262,
+          "status": "A"
+        }
+      ],
+      "changed": 1029,
+      "id": "S11",
+      "flows": [
+        "net/replication/ingest.rs::ingest_tick \u2192 equality dirty baseline \u2192 encode/records; wire/npc_equipment.rs::validate_npc_equipment \u2192 validated identities, including tombstones."
+      ],
+      "contracts": [
+        "WireNpcEquipment ordering, duplicates, empty versus absent, hand membership; version gates, payload and raw/typed record roundtrip."
+      ],
+      "exits": [
+        "S12 capture producer and client apply consumer; S13/S14 loss/late-join proofs."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier+tracer+adversarial"
+    },
+    {
+      "name": "Snapshot capture and client attachment lifecycle",
+      "files": [
+        {
+          "path": "crates/netcode/src/attack_mode_convergence_harness_test.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client.rs",
+          "added": 47,
+          "deleted": 110,
+          "changed": 157,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/assist_facts_tests.rs",
+          "added": 3,
+          "deleted": 0,
+          "changed": 3,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/assist_retention_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/attachments.rs",
+          "added": 291,
+          "deleted": 0,
+          "changed": 291,
+          "status": "A"
+        },
+        {
+          "path": "crates/netcode/src/client/deferred_mover_sample_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/emergence_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/ghost_link_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/late_baseline_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/presentation_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client/teleporter_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/client_tuning_install_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/e18_timed_reaction_replication_harness_test.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/enemy_replication_harness_test.rs",
+          "added": 7,
+          "deleted": 0,
+          "changed": 7,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/enemy_walk_rate_loopback_tests.rs",
+          "added": 3,
+          "deleted": 0,
+          "changed": 3,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/ingest_hit_harness_test.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/lib.rs",
+          "added": 15,
+          "deleted": 0,
+          "changed": 15,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/lifecycle.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/loadout_wire_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/predict_reconcile_harness.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/predict_reconcile_harness_teleport_join.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/predict_reconcile_harness_test_fixtures.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/predict_reconcile_relay_test_fixtures.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/presentation/overlay_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/projectile_presentation.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/remote_materialize.rs",
+          "added": 24,
+          "deleted": 0,
+          "changed": 24,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/replication.rs",
+          "added": 10,
+          "deleted": 251,
+          "changed": 261,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/replication/capture.rs",
+          "added": 296,
+          "deleted": 0,
+          "changed": 296,
+          "status": "A"
+        },
+        {
+          "path": "crates/netcode/src/replication/status_presence_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/snapshot_apply.rs",
+          "added": 39,
+          "deleted": 9,
+          "changed": 48,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/timed_slot_receive_crossing_test.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/timed_slot_receive_test.rs",
+          "added": 3,
+          "deleted": 0,
+          "changed": 3,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/trigger_state_channel_harness_test.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/weapon_mounts.rs",
+          "added": 4,
+          "deleted": 0,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/weapon_mounts_path_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/netcode/src/weapon_mounts_tests.rs",
+          "added": 21,
+          "deleted": 2,
+          "changed": 23,
+          "status": "M"
+        }
+      ],
+      "changed": 1168,
+      "id": "S12",
+      "flows": [
+        "replication/capture.rs::capture_npc_equipment \u2192 EntitySnapshot; snapshot_apply/client prevalidation \u2192 client/attachments.rs cached identities \u2192 remote_materialize/weapon_mounts retry and rig-local composition."
+      ],
+      "contracts": [
+        "Whole-snapshot class rejection before mutation; authoritative current identities, stale local descriptors, relevance reentry and missing-resource retry."
+      ],
+      "exits": [
+        "S11 codec/dirty tracking; S27 composition; S15 app binding/drain; S13/S14 end-to-end proofs."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    },
+    {
+      "name": "Co-op equipment integration proofs",
+      "files": [
+        {
+          "path": "crates/netcode/src/npc_equipment_capacity_tests.rs",
+          "added": 215,
+          "deleted": 0,
+          "changed": 215,
+          "status": "A"
+        },
+        {
+          "path": "crates/netcode/src/npc_equipment_lifecycle_tests.rs",
+          "added": 628,
+          "deleted": 0,
+          "changed": 628,
+          "status": "A"
+        },
+        {
+          "path": "crates/netcode/src/npc_equipment_reload_combat_tests.rs",
+          "added": 561,
+          "deleted": 0,
+          "changed": 561,
+          "status": "A"
+        }
+      ],
+      "changed": 1404,
+      "id": "S13",
+      "flows": [
+        "npc_equipment_lifecycle_tests::FullSession \u2192 full tick/capture/receive: dormant hand swap, cadence/loss, pickup/drop and death; reload_combat_tests \u2192 staged deletion/deferral then actual firing; capacity_tests \u2192 paired 256-NPC measurement."
+      ],
+      "contracts": [
+        "End-to-end hand/gear identities and readiness; retained live carried state; non-gating measurement methodology."
+      ],
+      "exits": [
+        "S03/S04/S06 AI; S12 replication; S19/S21 staged commit; S24 death/held lifecycle."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    },
+    {
+      "name": "Co-op equipment integration proofs",
+      "files": [
+        {
+          "path": "crates/netcode/src/npc_equipment_reload_tests.rs",
+          "added": 529,
+          "deleted": 0,
+          "changed": 529,
+          "status": "A"
+        },
+        {
+          "path": "crates/netcode/src/npc_equipment_tests.rs",
+          "added": 330,
+          "deleted": 0,
+          "changed": 330,
+          "status": "A"
+        }
+      ],
+      "changed": 859,
+      "id": "S14",
+      "flows": [
+        "npc_equipment_reload_tests::ReloadSession \u2192 staged descriptor presence/add/remove and queued set refresh \u2192 capture/client; npc_equipment_tests::Session \u2192 different rig-local models, empty/absent, loss and late join."
+      ],
+      "contracts": [
+        "Identity preservation through reload and relevance; client diagnostics and authoritative list presence."
+      ],
+      "exits": [
+        "S19/S21 reload; S11 wire; S12 cache/materialize; S27 composition."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer"
+    },
+    {
+      "name": "Application integration and adjacent fixture migration",
+      "files": [
+        {
+          "path": "crates/physics/src/kinematic_mover/blocking_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/agent_diagnostics.rs",
+          "added": 3,
+          "deleted": 1,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/app/bindings_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/client_assist/markers_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/client_weapon/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/frame_loop/mod.rs",
+          "added": 6,
+          "deleted": 0,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/frame_loop/named_drains_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/ghost_links/interaction_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/ghost_links/opt_ins_test_fixtures.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/ghost_links/replication_test_fixtures.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/host_activations/conditioned_tests/life_states.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/host_activations/conditioned_tests/life_states/late_baseline_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/host_activations/conditioned_tests/receive_alternate.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/host_activations/conditioned_tests/switch_order.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/host_activations/conditioned_tests/switch_timing_fixture.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/host_activations/presentation_conditioned_fixture.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/host_activations/presentation_conditioned_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/level_load/model_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/level_load/weapon_mount_content_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/main.rs",
+          "added": 5,
+          "deleted": 0,
+          "changed": 5,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/mod_digest.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/observability/mod.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/respawn_placements/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/scripting/frame_systems/mesh_render.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/scripting/frame_systems/presentation_capture_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/sound_events/descriptors.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/spawn_pose/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/startup/assist_rebind_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/startup/closet_reveal_surface_tests.rs",
+          "added": 1,
+          "deleted": 1,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/startup/lifecycle_install_tests.rs",
+          "added": 1,
+          "deleted": 1,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/startup/lifecycle_spawners.rs",
+          "added": 1,
+          "deleted": 1,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/startup/lifecycle_test_fixtures.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/postretro/src/startup/staged_manifest_lifecycle.rs",
+          "added": 9,
+          "deleted": 1,
+          "changed": 10,
+          "status": "M"
+        }
+      ],
+      "changed": 59,
+      "id": "S15",
+      "flows": [
+        "postretro/frame_loop/mod.rs::redraw and startup/staged_manifest_lifecycle.rs \u2192 drain_equipment_changes and mount rebinding; agent_diagnostics/mod_digest call-site data changes."
+      ],
+      "contracts": [
+        "App stage ordering and post-reload/frame binding; remaining one-line fixture migrations are adjacent compile-surface coverage."
+      ],
+      "exits": [
+        "S27 mount drain; S12 remote updates; S19/S21 reload; renderer consumes bound meshes outside changed scope."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer"
+    },
+    {
+      "name": "SDK identities and generated surfaces",
+      "files": [
+        {
+          "path": "crates/script-compiler/src/binding_name_sugar.rs",
+          "added": 65,
+          "deleted": 0,
+          "changed": 65,
+          "status": "A"
+        },
+        {
+          "path": "crates/script-compiler/src/lib.rs",
+          "added": 35,
+          "deleted": 62,
+          "changed": 97,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/luau_prelude.rs",
+          "added": 18,
+          "deleted": 0,
+          "changed": 18,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/luau_require.rs",
+          "added": 4,
+          "deleted": 0,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/luau_virtual_modules.rs",
+          "added": 75,
+          "deleted": 7,
+          "changed": 82,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/typedef/common.rs",
+          "added": 6,
+          "deleted": 0,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/typedef/templates/sdk_lib.d.ts",
+          "added": 27,
+          "deleted": 0,
+          "changed": 27,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/typedef/templates/sdk_lib.luau",
+          "added": 17,
+          "deleted": 0,
+          "changed": 17,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/typedef/templates/virtual_module.luau",
+          "added": 4,
+          "deleted": 0,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/typedef/tests/fixtures/expected.d.luau",
+          "added": 28,
+          "deleted": 17,
+          "changed": 45,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/typedef/tests/fixtures/expected.d.ts",
+          "added": 34,
+          "deleted": 17,
+          "changed": 51,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/typedef/tests/surface.rs",
+          "added": 1,
+          "deleted": 5,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "sdk/TrenchBroom/postretro.fgd",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "sdk/lib/brain.luau",
+          "added": 22,
+          "deleted": 0,
+          "changed": 22,
+          "status": "M"
+        },
+        {
+          "path": "sdk/lib/brain.ts",
+          "added": 10,
+          "deleted": 0,
+          "changed": 10,
+          "status": "M"
+        },
+        {
+          "path": "sdk/lib/data_script.luau",
+          "added": 8,
+          "deleted": 153,
+          "changed": 161,
+          "status": "M"
+        },
+        {
+          "path": "sdk/lib/data_script.ts",
+          "added": 3,
+          "deleted": 128,
+          "changed": 131,
+          "status": "M"
+        },
+        {
+          "path": "sdk/lib/data_script/commands.luau",
+          "added": 3,
+          "deleted": 0,
+          "changed": 3,
+          "status": "M"
+        },
+        {
+          "path": "sdk/lib/data_script/commands.ts",
+          "added": 5,
+          "deleted": 0,
+          "changed": 5,
+          "status": "M"
+        },
+        {
+          "path": "sdk/lib/data_script/entity_references.luau",
+          "added": 195,
+          "deleted": 0,
+          "changed": 195,
+          "status": "A"
+        },
+        {
+          "path": "sdk/lib/data_script/entity_references.ts",
+          "added": 192,
+          "deleted": 0,
+          "changed": 192,
+          "status": "A"
+        },
+        {
+          "path": "sdk/lib/data_script/equipment.luau",
+          "added": 111,
+          "deleted": 0,
+          "changed": 111,
+          "status": "A"
+        },
+        {
+          "path": "sdk/lib/data_script/equipment.ts",
+          "added": 71,
+          "deleted": 0,
+          "changed": 71,
+          "status": "A"
+        },
+        {
+          "path": "sdk/lib/index.ts",
+          "added": 3,
+          "deleted": 1,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "sdk/type-tests/e10-equipment.ts",
+          "added": 54,
+          "deleted": 0,
+          "changed": 54,
+          "status": "A"
+        },
+        {
+          "path": "sdk/type-tests/e10-typed-attacks.ts",
+          "added": 2,
+          "deleted": 2,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "sdk/types/postretro.d.luau",
+          "added": 28,
+          "deleted": 17,
+          "changed": 45,
+          "status": "M"
+        },
+        {
+          "path": "sdk/types/postretro.d.ts",
+          "added": 34,
+          "deleted": 17,
+          "changed": 51,
+          "status": "M"
+        }
+      ],
+      "changed": 1483,
+      "id": "S16",
+      "flows": [
+        "script-compiler/binding_name_sugar.rs::apply_binding_name_sugar \u2192 SDK equipment TS/Luau identity builders \u2192 entity_references twin lowering and group/brain builders; typedef templates \u2192 generated declarations/snapshots."
+      ],
+      "contracts": [
+        "Binding-name forms, handle kind rejection, defineEquipment/defineGear, carries/wields/equip/wield signatures, FGD equipment string."
+      ],
+      "exits": [
+        "S17 native VM readers; S09 canonical data; S24 group reaction registry; S01 docs/fixture."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier+tracer"
+    },
+    {
+      "name": "QuickJS Luau descriptor lowering",
+      "files": [
+        {
+          "path": "crates/scripting-core/src/data_descriptors/attack_mode_lowering.rs",
+          "added": 1,
+          "deleted": 1,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/behavior_lowering/expand.rs",
+          "added": 18,
+          "deleted": 1,
+          "changed": 19,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/behavior_lowering/fixtures/stance_overhead_slam.lowered.json",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/behavior_lowering/lowering_only.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/behavior_lowering/mod.rs",
+          "added": 19,
+          "deleted": 0,
+          "changed": 19,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/behavior_lowering/stance_tests.rs",
+          "added": 15,
+          "deleted": 0,
+          "changed": 15,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/behavior_lowering/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/equipment_lowering.rs",
+          "added": 208,
+          "deleted": 0,
+          "changed": 208,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/js/entity.rs",
+          "added": 16,
+          "deleted": 0,
+          "changed": 16,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/js/equipment.rs",
+          "added": 119,
+          "deleted": 0,
+          "changed": 119,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/js/mesh_mounts.rs",
+          "added": 15,
+          "deleted": 5,
+          "changed": 20,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/lua/behavior.rs",
+          "added": 228,
+          "deleted": 0,
+          "changed": 228,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/lua/entity.rs",
+          "added": 20,
+          "deleted": 214,
+          "changed": 234,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/lua/equipment.rs",
+          "added": 97,
+          "deleted": 0,
+          "changed": 97,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/lua/mesh_mounts.rs",
+          "added": 13,
+          "deleted": 5,
+          "changed": 18,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/mod.rs",
+          "added": 5,
+          "deleted": 0,
+          "changed": 5,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/tests/equipment.rs",
+          "added": 418,
+          "deleted": 0,
+          "changed": 418,
+          "status": "A"
+        }
+      ],
+      "changed": 1421,
+      "id": "S17",
+      "flows": [
+        "data_descriptors/js/equipment.rs::equipment_from_js and lua/equipment.rs::equipment_from_lua \u2192 equipment_lowering.rs::equipment_entries_from_json \u2192 entity descriptor; behavior lowering preserves authored exits and wield action."
+      ],
+      "contracts": [
+        "Twin closed keys, handle identity/kind, undefined/default behavior, order, weight/layer capacity and mesh mount shapes."
+      ],
+      "exits": [
+        "S16 SDK outputs; S09/S10 canonical validation; S20/S23 load checks."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier+adversarial"
+    },
+    {
+      "name": "QuickJS Luau descriptor lowering",
+      "files": [
+        {
+          "path": "crates/scripting-core/src/data_descriptors/tests/equipment_sdk.rs",
+          "added": 312,
+          "deleted": 0,
+          "changed": 312,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/tests/mod.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/data_descriptors/tests/mounts.rs",
+          "added": 208,
+          "deleted": 46,
+          "changed": 254,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/group_resolution.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/ir/attack_mode_inputs_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/ir/layer_validation.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/ir/pair_scope_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/life_state_remap/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/reaction_dispatch/mod.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/reaction_dispatch/primitive_dispatch.rs",
+          "added": 5,
+          "deleted": 1,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/reaction_dispatch/tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/staged_manifest/weapon_mount_manifest_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        }
+      ],
+      "changed": 584,
+      "id": "S18",
+      "flows": [
+        "data_descriptors/tests/equipment_sdk.rs actual twin SDK execution \u2192 canonical descriptor/group/guard IR; tests/mounts.rs twin mount shape and preload enumeration; primitive_dispatch registration changes."
+      ],
+      "contracts": [
+        "Executable twin parity and bad string/kind cases; holstered-only versus built-in muzzle combinations; dispatch surface."
+      ],
+      "exits": [
+        "S16 builders; S17 readers; S23 checks; S27 preload/mount consumers; S24 reactions."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier"
+    },
+    {
+      "name": "Reload component refresh builders",
+      "files": [
+        {
+          "path": "crates/scripting-core/src/refresh_plan.rs",
+          "added": 251,
+          "deleted": 444,
+          "changed": 695,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/refresh_plan/combat.rs",
+          "added": 109,
+          "deleted": 0,
+          "changed": 109,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/refresh_plan/equipment.rs",
+          "added": 227,
+          "deleted": 0,
+          "changed": 227,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/refresh_plan/movement.rs",
+          "added": 149,
+          "deleted": 0,
+          "changed": 149,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/refresh_plan/presentation.rs",
+          "added": 209,
+          "deleted": 0,
+          "changed": 209,
+          "status": "A"
+        }
+      ],
+      "changed": 1389,
+      "id": "S19",
+      "flows": [
+        "refresh_plan.rs::plan_descriptor_refresh/apply_descriptor_refresh_plan \u2192 equipment.rs::plan_equipment/apply_equipment \u2192 combat/movement/presentation refresh builders."
+      ],
+      "contracts": [
+        "Reload never re-equips surviving declarations; equipment presence add/remove; original spawn provenance, effective layer capacities and retained health/resources."
+      ],
+      "exits": [
+        "S21 staged commit; S09 registry; S26 spawn rules; S24 parameter evaluation/spawner caches; S14 reload proofs."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    },
+    {
+      "name": "Load graph availability validation",
+      "files": [
+        {
+          "path": "crates/scripting-core/src/runtime/attack_availability.rs",
+          "added": 355,
+          "deleted": 0,
+          "changed": 355,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/attack_availability/integration_tests.rs",
+          "added": 667,
+          "deleted": 0,
+          "changed": 667,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/attack_availability/references.rs",
+          "added": 80,
+          "deleted": 0,
+          "changed": 80,
+          "status": "A"
+        }
+      ],
+      "changed": 1102,
+      "id": "S20",
+      "flows": [
+        "runtime/attack_availability.rs::check_attack_availability \u2192 references checks \u2192 each equipment hand envelope initial descent and rest-exit validation; integration_tests actual initial/staged mod build."
+      ],
+      "contracts": [
+        "Load and reload rejection atomicity, archetype/set/activity errors, per-mode fireability and authored row reachability."
+      ],
+      "exits": [
+        "S23 equipment/mount checks; S10 resolver; S07 runtime gate; S21 effective deferred descriptors."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier+tracer"
+    },
+    {
+      "name": "Staged reload and commit lifecycle",
+      "files": [
+        {
+          "path": "crates/scripting-core/src/runtime/core.rs",
+          "added": 11,
+          "deleted": 629,
+          "changed": 640,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/entity_checks.rs",
+          "added": 175,
+          "deleted": 0,
+          "changed": 175,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/mod.rs",
+          "added": 6,
+          "deleted": 0,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/mod_init.rs",
+          "added": 6,
+          "deleted": 0,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/mod_init_exec.rs",
+          "added": 4,
+          "deleted": 0,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/staged_commit.rs",
+          "added": 499,
+          "deleted": 0,
+          "changed": 499,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/staged_preflight.rs",
+          "added": 9,
+          "deleted": 0,
+          "changed": 9,
+          "status": "M"
+        }
+      ],
+      "changed": 1339,
+      "id": "S21",
+      "flows": [
+        "runtime/staged_commit.rs ScriptRuntime staged commit \u2192 preflight/effective descriptors \u2192 entity_checks \u2192 refresh apply and manifest/store installation; core.rs removed bodies route into new modules."
+      ],
+      "contracts": [
+        "Atomic staged rejection, live store/brain/seed stability and descriptor validation before live mutations."
+      ],
+      "exits": [
+        "S22 visual deferral; S19 refresh plan; S20 availability; S15 app reload follow-up."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    },
+    {
+      "name": "Staged reload and commit lifecycle",
+      "files": [
+        {
+          "path": "crates/scripting-core/src/runtime/types.rs",
+          "added": 4,
+          "deleted": 170,
+          "changed": 174,
+          "status": "M"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/visual_deferral.rs",
+          "added": 141,
+          "deleted": 0,
+          "changed": 141,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/weapon_mount_reload_tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        }
+      ],
+      "changed": 317,
+      "id": "S22",
+      "flows": [
+        "runtime/visual_deferral.rs::defer_visual_asset_descriptor_refreshes \u2192 retained mesh/projectile presentation descriptors; runtime/types.rs removed checks route to entity_checks.rs."
+      ],
+      "contracts": [
+        "Presentation retention versus ordinary weapon tuning; deleted descriptor and retained asset policy."
+      ],
+      "exits": [
+        "S21 staged order; S20 effective graph checks; S19 live refresh; S03 controller reconciliation."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer"
+    },
+    {
+      "name": "Load equipment validation",
+      "files": [
+        {
+          "path": "crates/scripting-core/src/runtime/equipment_checks.rs",
+          "added": 134,
+          "deleted": 0,
+          "changed": 134,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/equipment_checks/mounts.rs",
+          "added": 117,
+          "deleted": 0,
+          "changed": 117,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/equipment_checks/tests.rs",
+          "added": 554,
+          "deleted": 0,
+          "changed": 554,
+          "status": "A"
+        },
+        {
+          "path": "crates/scripting-core/src/runtime/equipment_surface_tests.rs",
+          "added": 79,
+          "deleted": 0,
+          "changed": 79,
+          "status": "A"
+        }
+      ],
+      "changed": 884,
+      "id": "S23",
+      "flows": [
+        "runtime/equipment_checks.rs::check_equipment_declarations \u2192 mounts.rs::check \u2192 per-set weapons/gear/layers and socket conflicts; equipment_surface_tests actual file-backed full-mod load."
+      ],
+      "contracts": [
+        "Unknown references omit/warn, layer declaration and capacity limits, gear/weapon name collision, built-in and holstered shapes, overlap/unused warning identity and dedup."
+      ],
+      "exits": [
+        "S09 data validation; S20 graph checks; S17 VM shapes; S27 mount consumer; S01 fixture."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier+adversarial"
+    },
+    {
+      "name": "Queued group commands and simulation integration",
+      "files": [
+        {
+          "path": "crates/sim/src/life_state_commands/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/npc_lifecycle/tests.rs",
+          "added": 6,
+          "deleted": 2,
+          "changed": 8,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/player_events/attack_mode_slot_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/respawn_commands/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/entity_world_primitives.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/player_event_sdk_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/primitives/action_types.rs",
+          "added": 12,
+          "deleted": 0,
+          "changed": 12,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/scripting/primitives/entity_types.rs",
+          "added": 38,
+          "deleted": 0,
+          "changed": 38,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/scripting/primitives/mesh_types.rs",
+          "added": 60,
+          "deleted": 0,
+          "changed": 60,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/scripting/primitives/mod.rs",
+          "added": 9,
+          "deleted": 81,
+          "changed": 90,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/reactions/mod.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/reactions/npc_equipment.rs",
+          "added": 63,
+          "deleted": 0,
+          "changed": 63,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/scripting/reactions/npc_state.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/reactions/registry.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting_systems/group_command_tests.rs",
+          "added": 101,
+          "deleted": 0,
+          "changed": 101,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting_systems/health.rs",
+          "added": 127,
+          "deleted": 0,
+          "changed": 127,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting_systems/spawner_member_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting_systems/weapon_mounts.rs",
+          "added": 42,
+          "deleted": 7,
+          "changed": 49,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting_systems/weapon_mounts_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/activity_speed_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/assist_pairs_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/assist_pass_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/attack_mode_lifetime_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/damage_in_activity_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/damage_type_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/defense_parameter_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/defense_parameters.rs",
+          "added": 17,
+          "deleted": 7,
+          "changed": 24,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/determinism_tests.rs",
+          "added": 6,
+          "deleted": 0,
+          "changed": 6,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/determinism_tests/npc_muzzle_frame_split.rs",
+          "added": 4,
+          "deleted": 0,
+          "changed": 4,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/life_state_restore_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/member_tick_test_fixtures.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/mod.rs",
+          "added": 13,
+          "deleted": 7,
+          "changed": 20,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/player_life_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/respawn_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/teleport_tick_tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/tick.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/touch.rs",
+          "added": 11,
+          "deleted": 2,
+          "changed": 13,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/weapon_stage.rs",
+          "added": 10,
+          "deleted": 2,
+          "changed": 12,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/weapon_stage/commands.rs",
+          "added": 1,
+          "deleted": 1,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/weapon_stage/commands/local.rs",
+          "added": 18,
+          "deleted": 16,
+          "changed": 34,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/sim/weapon_stage/switching.rs",
+          "added": 75,
+          "deleted": 0,
+          "changed": 75,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/sim/weapon_stage/switching_tests.rs",
+          "added": 179,
+          "deleted": 0,
+          "changed": 179,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/spawner.rs",
+          "added": 64,
+          "deleted": 31,
+          "changed": 95,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/spawner/refresh_tests.rs",
+          "added": 365,
+          "deleted": 0,
+          "changed": 365,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/traps/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/traps/trap_test_fixtures.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/trigger_bindings/command_binding.rs",
+          "added": 3,
+          "deleted": 17,
+          "changed": 20,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/trigger_bindings/group_tick_tests.rs",
+          "added": 3,
+          "deleted": 0,
+          "changed": 3,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/trigger_bindings/mod.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/trigger_bindings/npc_commands.rs",
+          "added": 44,
+          "deleted": 0,
+          "changed": 44,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/trigger_bindings/partition.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        }
+      ],
+      "changed": 1472,
+      "id": "S24",
+      "flows": [
+        "scripting/reactions/npc_equipment.rs::parse_request/queue_request \u2192 subject capture; sim tick \u2192 equipment apply before impacts; health.rs::sweep_deaths \u2192 settled-death cancellation; weapon_stage/switching.rs shared request/timer policy and spawner refresh."
+      ],
+      "contracts": [
+        "Host-only group commands, subject generation, script priority, down/held versus corpse semantics; shared pawn/NPC lower/raise parity; spawner key/provenance retention."
+      ],
+      "exits": [
+        "S25 trigger binding; S09 queue; S28 apply; S04 AI policy consumer; S26 spawn; S19 descriptor refresh."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+verifier+adversarial"
+    },
+    {
+      "name": "Queued group commands and simulation integration",
+      "files": [
+        {
+          "path": "crates/sim/src/trigger_bindings/tests.rs",
+          "added": 95,
+          "deleted": 0,
+          "changed": 95,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/trigger_commands.rs",
+          "added": 21,
+          "deleted": 26,
+          "changed": 47,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/trigger_commands/npc_commands.rs",
+          "added": 37,
+          "deleted": 0,
+          "changed": 37,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/trigger_direct_commands/tests.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/trigger_system/tests.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/tests/e10_enemy_death_horde.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        }
+      ],
+      "changed": 183,
+      "id": "S25",
+      "flows": [
+        "trigger_bindings/npc_commands.rs bind \u2192 trigger_commands/npc_commands.rs execution \u2192 queue_request; binding tests pin bad args and fire-time subject capture."
+      ],
+      "contracts": [
+        "Trigger-bound equip/wield argument validation, host execution/subject capture and next-tick queue semantics."
+      ],
+      "exits": [
+        "S24 reaction parser/queue; S09 request storage; S28 apply."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "verifier+tracer"
+    },
+    {
+      "name": "Spawn materialization and NPC mounts",
+      "files": [
+        {
+          "path": "crates/sim/src/scripting/builtins/data_archetype.rs",
+          "added": 47,
+          "deleted": 349,
+          "changed": 396,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/data_archetype/materialize.rs",
+          "added": 415,
+          "deleted": 0,
+          "changed": 415,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/data_archetype_test_fixtures.rs",
+          "added": 22,
+          "deleted": 0,
+          "changed": 22,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/host_replicated.rs",
+          "added": 2,
+          "deleted": 0,
+          "changed": 2,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/mod.rs",
+          "added": 1,
+          "deleted": 0,
+          "changed": 1,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/net_descriptor.rs",
+          "added": 9,
+          "deleted": 0,
+          "changed": 9,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/npc_equipment.rs",
+          "added": 157,
+          "deleted": 0,
+          "changed": 157,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/npc_equipment/tests.rs",
+          "added": 395,
+          "deleted": 0,
+          "changed": 395,
+          "status": "A"
+        }
+      ],
+      "changed": 1397,
+      "id": "S26",
+      "flows": [
+        "data_archetype.rs::spawn_descriptor_instance \u2192 materialize.rs::attach_descriptor_components \u2192 npc_equipment.rs::equip_at_spawn \u2192 defense layer initialization and descriptor mesh construction."
+      ],
+      "contracts": [
+        "Placed/spawned equipment key, zero-weight explicit selection, unknown-name fallback, default hand/built-ins, deterministic draw/provenance and first-hit layer capacities."
+      ],
+      "exits": [
+        "S09 descriptor/weighted draw/storage; S27 mount compose; S24 spawner; S19 reload addition rules."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+verifier"
+    },
+    {
+      "name": "Spawn materialization and NPC mounts",
+      "files": [
+        {
+          "path": "crates/sim/src/scripting/builtins/npc_mounts.rs",
+          "added": 258,
+          "deleted": 14,
+          "changed": 272,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/npc_mounts_tests.rs",
+          "added": 320,
+          "deleted": 10,
+          "changed": 330,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/real_dummy_hit_tests.rs",
+          "added": 8,
+          "deleted": 3,
+          "changed": 11,
+          "status": "M"
+        },
+        {
+          "path": "crates/sim/src/scripting/builtins/wieldable_inventory.rs",
+          "added": 3,
+          "deleted": 0,
+          "changed": 3,
+          "status": "M"
+        }
+      ],
+      "changed": 616,
+      "id": "S27",
+      "flows": [
+        "npc_mounts.rs::compose_carried_attachments \u2192 recompose_attachments_from_items/apply_attachments; drain_equipment_changes \u2192 resolver rebind; preload and muzzle paths remain table-based."
+      ],
+      "contracts": [
+        "Base\u2192holstered\u2192hand\u2192gear socket precedence, no uncarried props, built-in/missing-muzzle behavior, missing socket/model diagnostics, player active-only behavior."
+      ],
+      "exits": [
+        "S09 carried state; S26 spawn mesh; S12 client local composition; S15 drain/rebind; renderer asset resolver outside slice."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+verifier"
+    },
+    {
+      "name": "Tick-start equipment apply and combat proofs",
+      "files": [
+        {
+          "path": "crates/sim/src/sim/npc_equipment.rs",
+          "added": 174,
+          "deleted": 0,
+          "changed": 174,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/sim/npc_equipment/impact_mount_tests.rs",
+          "added": 413,
+          "deleted": 0,
+          "changed": 413,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/sim/npc_equipment/priority_tests.rs",
+          "added": 410,
+          "deleted": 0,
+          "changed": 410,
+          "status": "A"
+        },
+        {
+          "path": "crates/sim/src/sim/npc_equipment/tests.rs",
+          "added": 461,
+          "deleted": 0,
+          "changed": 461,
+          "status": "A"
+        }
+      ],
+      "changed": 1458,
+      "id": "S28",
+      "flows": [
+        "sim/npc_equipment.rs::apply_requests \u2192 equip \u2192 retained hand/weapon state, changed-capacity fill, switch cancellation and mount invalidation; impact_mount/priority/tests run real next-tick sequencing."
+      ],
+      "contracts": [
+        "Reaction order, stale-subject skip, apply before crush/deferred damage, script wins graph tick even no-op, remove/readd resource history and mixed rig mounts."
+      ],
+      "exits": [
+        "S09 queue/state; S24 tick entry and shared switch; S03/S04 weapon replay; S27 mounts; S12 capture."
+      ],
+      "classification": "logic or executable behavioral proofs",
+      "proposed_depth_lenses": "tracer+adversarial"
+    }
+  ],
+  "status": "triage complete; review not dispatched",
+  "coverage": {
+    "files": 315,
+    "changed_lines": 27157,
+    "unique_paths": true,
+    "deleted_or_renamed_paths": []
+  }
+}

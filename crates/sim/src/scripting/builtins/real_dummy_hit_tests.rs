@@ -119,9 +119,14 @@ fn fixture(display_copy: bool) -> (EntityRegistry, EntityId, HitZoneStore) {
             id,
             &descriptor,
             &placement,
-            false,
-            DescriptorSpawnPath::MapPlacement,
-            None,
+            data_archetype::DescriptorSpawnInputs {
+                attach_weapon: false,
+                spawn_path: DescriptorSpawnPath::MapPlacement,
+                agent_params: None,
+                known_weapons: &Default::default(),
+                draw_salt: None,
+                spawner: None,
+            },
         );
         assert!(
             registry

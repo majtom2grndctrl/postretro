@@ -69,6 +69,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -90,6 +91,7 @@ fn player(loadout: &[&str]) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

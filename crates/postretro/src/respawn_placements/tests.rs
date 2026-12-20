@@ -63,6 +63,7 @@ fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

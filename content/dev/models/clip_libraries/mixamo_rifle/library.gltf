@@ -44134,7 +44134,15 @@
 					"interpolation": "STEP",
 					"output": 1932
 				}
-			]
+			],
+			"extras": {
+				"events": [
+					{
+						"name": "swap",
+						"time": 1.0
+					}
+				]
+			}
 		},
 		{
 			"channels": [

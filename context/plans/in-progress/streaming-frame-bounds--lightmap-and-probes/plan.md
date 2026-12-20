@@ -12,6 +12,8 @@ Worktree: `.claude/worktrees/streaming-frame-bounds--lightmap-and-probes`, branc
 - **E25 waits for both parts (owner, 2026-12-19).** This replaces the brief's *Sequence* line that E25 does not wait on it. E25 therefore lands second and keys the stream's queues by load; AC 14 does not apply here.
 - **An earlier playtest (owner, 2026-12-19).** The owner plays the burst route and the stress map before part 1 lands, as well as at the end.
 - **Order of the budgeted steps (owner approved the approach, 2026-12-19).** The Decision puts placing pairs before room holding; today's code and §4 *Hold* hold room before the first try. Task 10 builds: waiters, cut pairs, other mandatory and visible pairs, room holding, band pairs, clearing. It runs today's order beside it on the completed-reads walk with a tight clock and brings both counts, late block-frames and holds, to the owner. Reason to check: in `lightmap-pool`'s seeded runs late blocks came from holds and growth, which early room holding prevents.
+- **A lightmap pair returns its read permit at placement (owner, 2026-12-19).** Its in-hand bytes stay charged until its batch lands. Probes keep both. Amends AC 10 and 11 (P21, P22). Raised by checkpoint 2, assessed by a second agent that reached the same recommendation. A read permit bounds reads, and a placed pair has none left; bytes bound what the stream holds. Since a batch out also pins a staging buffer its pairs' bytes do not count, ready pairs wait once 4 placed batches are out (`MAX_PLACED_BATCHES_OUT`), counted as a stream wait.
+- **The 4.16 ms placement frame is accepted until part 2 (owner, 2026-12-19).** Task 10's time budget cuts that step; checkpoint 3 judges it against the share again.
 
 ## Corrections
 
@@ -28,7 +30,7 @@ Worktree: `.claude/worktrees/streaming-frame-bounds--lightmap-and-probes`, branc
 
 - Path: the slices and the growth layers of one drain share a batch → built as separate requests that land together as that drain's one batch, so a reset drops a growth's copies by dropping their requests, with no second command buffer inside a batch.
 - Path: the model swaps a growth's generation in the drain that plans its last copy → its layers, its report and the memory rows would then describe textures not yet bound; planning around it by the model swapping at the landing (`generation_landed`), an opt-in (`land_slices_later`) the renderer and the walk take. The compiler's dry run keeps the swap in its own drain.
-- A placed pair "holds its permit and in-hand charge until its batch lands" → the permit and the in-hand bytes do. Its pool-room charge ends at placement, because the headroom the pool reports already leaves its slots out; held to the landing it would count twice and stall band reads.
+- A placed pair's pool-room charge ends at placement, because the headroom the pool reports already leaves its slots out; held to the landing, as its in-hand bytes are, it would count twice and stall band reads.
 - A decline with batches out: the session tells the renderer (`drop_lightmap_batches`, `drop_reflection_probe_batches`), since a declined level drains no more and would hold the batches until it unloads.
 - A probe eviction now lands at least a drain after it is planned, even with nothing out (it takes its turn in the queue). The evicted probe draws from its own tiles meanwhile.
 - `gpu.probe_writes_us` covers a landed batch's tiles and rows. A map entry, or an eviction's clears, ride the frame's own upload batch and are not in it, so an eviction-only drain reads absent. Baseline figures included both.
@@ -110,6 +112,8 @@ Stops raised for the owner:
 | 48 permits | 135 | 1591 | 2106 | 218 | 48 |
 | 64 permits | 424 | not run | not run | not run | not run |
 
+   The same walk with batches landing after one drain and after two, late outside the stream wait: as the brief had it 518 and 139, permit at placement 82 and 117, a second request pass after each drain 151 and 203, both together 166 and 192. Permit at placement is lowest at either landing. The second pass recovers the drain a freed permit sits idle, since reads are asked for before the drain's outcome returns permits; it is a possible follow-up, not needed here.
+
 2. **One frame in 18 runs passed lightmap's 3 ms share**: 4.16 ms on stress far-point run 3, where 15 of 18 runs had such a frame at baseline. All of it is pair placement: 32 pairs tried in a full pool, then a repack asked for. Baseline has the same step at 4.11 ms. The time budget of Task 10 cuts it.
 
 ## AC-to-proof
@@ -128,7 +132,7 @@ Numbered in the brief's order.
 | 8 | New generation live only in its last copy's landing drain (P20): stream test with a held stream, rebind counted | achievable as stated |
 | 9 | Controller replaced with batches out (P35): stream + controller test, GPU harness for texels | achievable as stated |
 | 10 | Untargeted while out: installed, then freed, once each (P21): controller + stream test | achievable as stated |
-| 11 | Permit and charge to landing; stream bytes bounded at N and 4N and back to start (P22): handshake test reading ledger rows, lightmap and probe | achievable as stated |
+| 11 | Pair bytes to landing, its permit to placement, probe permit and charge to landing; stream bytes bounded at N and 4N and back to start (P22): handshake test reading ledger rows, lightmap and probe | achievable as stated |
 | 12 | Unload, level change and decline (P23): session lifecycle tests with a held stream | achievable as stated |
 | 13 | Reset drops a growth's unsubmitted copies; its drop waits on submitted work only (P24): stream test on the growth ledger | achievable as stated |
 | 14 | Queues keyed by load (P44): applies only if E25 lands first, then a two-load stream test | not applicable: E25 lands after both parts (owner, 2026-12-19) |

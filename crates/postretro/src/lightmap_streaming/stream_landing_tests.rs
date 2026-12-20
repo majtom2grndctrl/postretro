@@ -1,5 +1,5 @@
-//! Placed pairs at the controller: a miss on the stream, permit and bytes
-//! held, room charged once, until the outcome that lands them.
+//! Placed pairs at the controller: a miss on the stream, permit returned and
+//! bytes held, room charged once, until the outcome that lands them.
 //! See: context/lib/testing_guide.md
 
 use std::collections::BTreeSet;
@@ -35,10 +35,11 @@ fn outcome(placed: &[u32], installed: &[u32], evicted: &[u32]) -> LightmapDrainO
 }
 
 // AC 2 and 11 (P3, P22): a placed pair is a miss in the stream-wait bucket
-// alone, and keeps its permit and in-hand bytes; its room, already out of the
-// reported headroom, is not charged twice. The landing releases the rest.
+// alone. Its permit goes back for the next read, and its in-hand bytes stay
+// (owner, 2026-12-19); its room, already out of the reported headroom, is not
+// charged twice. The landing releases the rest.
 #[test]
-fn a_placed_pair_waits_on_the_stream_and_holds_its_permit_until_it_lands() {
+fn a_placed_pair_waits_on_the_stream_and_holds_its_bytes_until_it_lands() {
     let mut rig = rig_with_pairs_in_drain();
     let (permits, bytes) = (rig.controller.permits_in_use, rig.controller.in_hand_bytes);
     assert!(permits >= 2);
@@ -46,7 +47,7 @@ fn a_placed_pair_waits_on_the_stream_and_holds_its_permit_until_it_lands() {
         .apply_outcome(outcome(&[5, 6], &[], &[]))
         .unwrap();
     assert_eq!(rig.controller.phase(6), BlockPhase::Placed);
-    assert_eq!(rig.controller.permits_in_use, permits);
+    assert_eq!(rig.controller.permits_in_use, permits - 2);
     assert_eq!(rig.controller.in_hand_bytes, bytes);
     assert_eq!(rig.controller.never_refused_texels, PerPool::default());
     // P26: a settle waits for the landing, not the placement.
@@ -65,12 +66,13 @@ fn a_placed_pair_waits_on_the_stream_and_holds_its_permit_until_it_lands() {
     let counters = rig.controller.counters();
     assert_eq!(counters.last_frame_miss_buckets.total(), 0);
     assert_eq!(counters.installs, 2);
+    assert!(rig.controller.in_hand_bytes < bytes);
     assert_eq!(rig.controller.unsettled_blocks(), Some(0));
     assert_eq!(rig.controller.never_refused_texels, PerPool::default());
 }
 
 // AC 10 (P21): a pair that left the targets while its batch was out is
-// installed, then freed, in one outcome; its permit releases once.
+// installed, then freed, in one outcome; its bytes release once.
 #[test]
 fn a_pair_freed_at_its_own_landing_installs_then_evicts_once() {
     let mut rig = rig_with_pairs_in_drain();
@@ -80,13 +82,98 @@ fn a_pair_freed_at_its_own_landing_installs_then_evicts_once() {
     let batch = rig.portal(0, &[0]).unwrap();
     assert!(batch.target_remove.contains(&6), "{batch:?}");
     let permits = rig.controller.permits_in_use;
+    let bytes = rig.controller.in_hand_bytes;
     rig.controller
         .apply_outcome(outcome(&[], &[5, 6], &[5, 6]))
         .unwrap();
     assert_eq!(rig.controller.phase(6), BlockPhase::Absent);
     let counters = rig.controller.counters();
     assert_eq!((counters.installs, counters.evictions), (2, 2));
-    assert_eq!(rig.controller.permits_in_use, permits - 2);
+    assert_eq!(rig.controller.permits_in_use, permits);
+    let pairs: u64 = [5, 6]
+        .map(|block| rig.controller.map.facts(block).pair_bytes())
+        .iter()
+        .sum();
+    assert_eq!(rig.controller.in_hand_bytes, bytes - pairs);
+}
+
+// P22: the in-hand byte cap counts a placed pair, so reads stop there while
+// the stream holds its payload, with a permit free.
+#[test]
+fn a_placed_pairs_bytes_keep_the_next_read_waiting() {
+    const MIB: u64 = 1024 * 1024;
+    // Camera 6 demands blocks 5 and 6, 20 MiB each: one fits in hand.
+    let blocks = (0..7)
+        .map(|block| BlockSpec::standard(block, block, 10 * MIB, true))
+        .collect();
+    let mut rig = Rig::new(blocks, corridor_set(), None);
+    let batch = rig.portal(6, &[]).unwrap();
+    rig.install_all(&batch, headroom(8));
+    assert_eq!(rig.requested_blocks(), vec![5]);
+    rig.complete_all();
+    rig.portal(6, &[]).unwrap();
+    rig.controller
+        .apply_outcome(outcome(&[5], &[], &[]))
+        .unwrap();
+    assert_eq!(rig.controller.permits_in_use, 0);
+    rig.portal(6, &[]).unwrap();
+    assert_eq!(rig.controller.phase(6), BlockPhase::Absent);
+    rig.controller
+        .apply_outcome(outcome(&[], &[5], &[]))
+        .unwrap();
+    rig.portal(6, &[]).unwrap();
+    assert_eq!(rig.controller.phase(6), BlockPhase::InFlight);
+}
+
+// P22: with as many batches of placed pairs out as may be, a ready pair is
+// not handed over and waits on the stream, its permit held. The oldest
+// batch's landing lets it go.
+#[test]
+fn ready_pairs_wait_while_the_stream_holds_its_batches() {
+    let cells = MAX_PLACED_BATCHES_OUT as u32 + 2;
+    let rows: Vec<_> = (0..cells).map(|cell| (0, cell, 0)).collect();
+    let blocks = (0..cells)
+        .map(|block| BlockSpec::standard(block, block, 64, true))
+        .collect();
+    let mut rig = Rig::new(blocks, residency_set(cells, &rows, 32), None);
+    let batch = rig.portal(0, &[]).unwrap();
+    rig.install_all(&batch, headroom(8));
+    rig.complete_all();
+    // Each drain the renderer places one pair and hands the rest back.
+    let last = cells - 1;
+    let mut out = VecDeque::new();
+    for _ in 0..MAX_PLACED_BATCHES_OUT {
+        let batch = rig.portal(0, &[last]).unwrap();
+        let mut deferred = batch.ready;
+        let placed = deferred.remove(0).block;
+        out.push_back(placed);
+        rig.controller
+            .apply_outcome(LightmapDrainOutcome {
+                deferred,
+                ..outcome(&[placed], &[], &[])
+            })
+            .unwrap();
+        rig.controller.count_visible_misses();
+    }
+    assert!(!out.contains(&last), "the last pair is still ready");
+    let batch = rig.portal(0, &[last]).unwrap();
+    assert!(batch.ready.is_empty(), "{batch:?}");
+    rig.controller
+        .apply_outcome(outcome(&[], &[], &[]))
+        .unwrap();
+    assert_eq!(rig.controller.phase(last), BlockPhase::Ready);
+    assert_eq!(rig.controller.permits_in_use, 2);
+    rig.controller.count_visible_misses();
+    let buckets = rig.controller.counters().last_frame_miss_buckets;
+    assert_eq!((buckets.waiting_on_stream, buckets.total()), (1, 1));
+
+    rig.portal(0, &[last]).unwrap();
+    let oldest = out.pop_front().unwrap();
+    rig.controller
+        .apply_outcome(outcome(&[], &[oldest], &[]))
+        .unwrap();
+    let batch = rig.portal(0, &[last]).unwrap();
+    assert_eq!(batch.ready.len(), 2);
 }
 
 // The contract: a landing names only pairs this controller placed, once each.
@@ -108,7 +195,7 @@ const CROWDED_LAYERS: u32 = 8;
 /// The corridor with blocks of unlike heights over a pool of `layers` layers
 /// a full block tall, which can grow no further: a cell change evicts, and
 /// often repacks.
-fn crowded_corridor(layers: u32) -> (Rig, LateRenderer) {
+fn crowded_corridor(layers: u32) -> (Rig, LateLandings) {
     let blocks = [64, 32, 48, 16, 64, 32, 48]
         .into_iter()
         .zip(0..)
@@ -126,11 +213,11 @@ fn crowded_corridor(layers: u32) -> (Rig, LateRenderer) {
     )
     .expect("the blocks fit a layer");
     model.set_repack_copies_per_drain(1);
-    (rig, LateRenderer::new(model))
+    (rig, LateLandings::new(model))
 }
 
-/// The controller's permits, its installed set and its residency agree with
-/// each other and with what the outcomes said landed.
+/// The controller's permits, in-hand bytes and installed set agree with its
+/// blocks' phases and with what the outcomes said landed.
 fn assert_agrees(rig: &Rig, landed: &BTreeSet<u32>, when: &str) {
     let controller = &rig.controller;
     let blocks = |wanted: fn(BlockPhase) -> bool| -> BTreeSet<u32> {
@@ -143,20 +230,31 @@ fn assert_agrees(rig: &Rig, landed: &BTreeSet<u32>, when: &str) {
         landed,
         "{when}: installed is what landed"
     );
-    let in_hand = blocks(|phase| {
+    let reading = blocks(|phase| {
         matches!(
             phase,
-            BlockPhase::InFlight | BlockPhase::Ready | BlockPhase::InDrain | BlockPhase::Placed
+            BlockPhase::InFlight | BlockPhase::Ready | BlockPhase::InDrain
         )
     });
-    assert_eq!(controller.permits_in_use, in_hand.len(), "{when}: permits");
+    let placed = blocks(|phase| phase == BlockPhase::Placed);
+    assert_eq!(controller.permits_in_use, reading.len(), "{when}: permits");
+    let bytes: u64 = reading
+        .union(&placed)
+        .map(|&block| controller.map.facts(block).pair_bytes())
+        .sum();
+    assert_eq!(controller.in_hand_bytes, bytes, "{when}: bytes");
+    assert_eq!(
+        controller.placed_out.iter().sum::<usize>(),
+        placed.len(),
+        "{when}: pairs out"
+    );
 }
 
 // P3, P4, P21, P22, P35 over a history: batches land none, one or several
 // drains after they are asked for while the camera walks, targets come and go
 // with pairs out, repacks hold the level, and the controller is replaced with
 // batches out. No outcome breaks the contract, each install and eviction is
-// heard once, a permit lasts from read to landing, and once the camera stands
+// heard once, a permit lasts from read to placement and bytes to the landing, and once the camera stands
 // still every mandatory pair lands.
 #[test]
 fn a_history_of_late_landings_never_breaks_the_drain_contract() {

@@ -300,14 +300,14 @@ impl FrameDriver {
         out
     }
 
-    /// Lightmap permits in use, plus SH's when SH streams: a real-time frame
-    /// with any held sleeps to its deadline.
-    pub(super) fn permits_in_use(&self) -> usize {
-        self.session().controller.permits_in_use()
-            + self
+    /// Whether a lightmap pair is in hand, its batch still to land included,
+    /// or an SH permit is held: such a real-time frame sleeps to its deadline.
+    pub(super) fn streaming(&self) -> bool {
+        self.session().controller.in_hand_bytes() > 0
+            || self
                 .sh
                 .as_ref()
-                .map_or(0, |sh| sh.controller().permits_in_use())
+                .is_some_and(|sh| sh.controller().permits_in_use() > 0)
     }
 
     /// Retires the level's I/O and returns the session's final counters and

@@ -14,7 +14,8 @@ pub(crate) enum BlockPhase {
     /// Handed to the renderer in the outstanding batch.
     InDrain,
     /// Given room, its batch still out on the renderer's stream thread: a
-    /// miss that keeps its permit and in-hand charge until the batch lands.
+    /// miss whose permit went back as it was placed, and whose in-hand bytes
+    /// stay charged until the batch lands.
     Placed,
     /// Its batch landed; sampleable until evicted.
     Installed,
@@ -107,6 +108,11 @@ impl BlockSlot {
     /// Whether a pair in hand is still charged for its pool room: from its
     /// placement on, the pool's reported headroom leaves that room out.
     pub(super) fn charges_room(&self) -> bool {
+        self.phase != BlockPhase::Placed
+    }
+
+    /// Whether a pair in hand still holds its permit: until its placement.
+    pub(super) fn holds_permit(&self) -> bool {
         self.phase != BlockPhase::Placed
     }
 }

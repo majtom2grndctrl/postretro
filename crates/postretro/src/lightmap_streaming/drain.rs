@@ -23,7 +23,8 @@ impl LightmapResidencyController {
     /// Offers every ready pair to the shared drain as one item, so a pair is
     /// admitted or deferred whole. Nothing is offered while the renderer has
     /// not yet returned the previous batch's outcome, nor while the level's
-    /// pools hold still; a waiter is never offered, as it rides the first
+    /// pools hold still, nor while [`MAX_PLACED_BATCHES_OUT`] batches of
+    /// placed pairs are out; a waiter is never offered, as it rides the first
     /// batch after the hold uncharged. An offered or held-back pair is marked
     /// for this frame's miss cause.
     pub(crate) fn offer_ready(
@@ -46,6 +47,10 @@ impl LightmapResidencyController {
             // Its target waits for a reset slice, and the renderer turns
             // away an untargeted pair.
             if slot.waiting || self.reset.is_unsent(block) {
+                continue;
+            }
+            if self.placed_out.len() >= MAX_PLACED_BATCHES_OUT {
+                slot.marks.mark(epoch, FrameMarks::STREAM_FULL);
                 continue;
             }
             slot.marks.mark(epoch, FrameMarks::OFFERED);
@@ -232,7 +237,11 @@ impl LightmapResidencyController {
         for &block in &outcome.placed {
             self.place(block);
         }
+        if !outcome.placed.is_empty() {
+            self.placed_out.push_back(outcome.placed.len());
+        }
         for &block in &outcome.installed {
+            self.land_placed(block);
             self.residency.add_resident(self.map.facts(block));
             self.release_in_hand(block);
             self.slots[block as usize].phase = BlockPhase::Installed;

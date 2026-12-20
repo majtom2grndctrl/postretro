@@ -519,7 +519,7 @@ fn run(
             if let VisibleCells::Culled(cells) = main.visible_cells {
                 scratch.recycle_cells(cells);
             }
-            if modes.reads == ReadsMode::RealTime && driver.permits_in_use() > 0 {
+            if modes.reads == ReadsMode::RealTime && driver.streaming() {
                 report.paced_frames += 1;
                 if let Some(rest) = frame_budget.checked_sub(frame_started.elapsed()) {
                     std::thread::sleep(rest);

@@ -69,7 +69,7 @@ impl LightmapResidencyController {
                 continue;
             }
             let facts = *self.map.facts(block);
-            if self.permits_in_use > 0
+            if self.in_hand_bytes > 0
                 && self.in_hand_bytes + facts.pair_bytes() > self.in_hand_cap()
             {
                 self.request_verdict
@@ -124,7 +124,7 @@ impl LightmapResidencyController {
         if self.band_permits >= MAX_BAND_PERMITS {
             return Some(RequestWait::Permit);
         }
-        let fits = self.band_permits == 0
+        let fits = self.band_in_hand_bytes == 0
             || self.band_in_hand_bytes + facts.pair_bytes() <= self.band_in_hand_cap();
         (!fits).then_some(RequestWait::InHandCap)
     }
@@ -171,7 +171,9 @@ impl LightmapResidencyController {
         if slot.charge == PairCharge::Band {
             let facts = *self.map.facts(block);
             slot.charge = PairCharge::NeverRefused;
-            self.band_permits -= 1;
+            if slot.holds_permit() {
+                self.band_permits -= 1;
+            }
             self.band_in_hand_bytes -= facts.pair_bytes();
             if slot.charges_room() {
                 self.band_committed_texels -= facts.texels;
@@ -354,7 +356,8 @@ impl LightmapResidencyController {
 
     /// The renderer gave a drained pair its room, its batch still out. The
     /// pool's reported headroom leaves that room out, so the pair stops being
-    /// charged for it; its permit and in-hand bytes stay until the landing.
+    /// charged for it. Its read is over, so its permit goes back for the next
+    /// one; its in-hand bytes stay until the landing.
     pub(super) fn place(&mut self, block: u32) {
         let facts = *self.map.facts(block);
         let slot = &mut self.slots[block as usize];
@@ -366,18 +369,42 @@ impl LightmapResidencyController {
             }
         }
         slot.phase = BlockPhase::Placed;
+        if slot.charge == PairCharge::Band {
+            self.band_permits -= 1;
+        }
+        self.permits_in_use -= 1;
+        self.requests_due = true;
     }
 
-    /// Returns one pair's permit, in-hand bytes, and charge. A released pair
-    /// waits on no hold.
+    /// `block` is installed: when its batch was out, the batch has one pair
+    /// fewer to land. Call before its phase and charges move on.
+    pub(super) fn land_placed(&mut self, block: u32) {
+        if self.slots[block as usize].phase != BlockPhase::Placed {
+            return;
+        }
+        let Some(pairs) = self.placed_out.front_mut() else {
+            debug_assert!(false, "block {block} landed with no batch out");
+            return;
+        };
+        *pairs -= 1;
+        if *pairs == 0 {
+            self.placed_out.pop_front();
+        }
+    }
+
+    /// Returns what one pair still holds: its permit unless it is placed, its
+    /// in-hand bytes, and its charge. A released pair waits on no hold.
     pub(super) fn release_in_hand(&mut self, block: u32) {
         let facts = *self.map.facts(block);
         let slot = &mut self.slots[block as usize];
         slot.waiting = false;
+        let holds_permit = slot.holds_permit();
         match std::mem::replace(&mut slot.charge, PairCharge::None) {
             PairCharge::None => {}
             PairCharge::Band => {
-                self.band_permits -= 1;
+                if holds_permit {
+                    self.band_permits -= 1;
+                }
                 self.band_in_hand_bytes -= facts.pair_bytes();
                 if slot.charges_room() {
                     self.band_committed_texels -= facts.texels;
@@ -389,7 +416,9 @@ impl LightmapResidencyController {
                 }
             }
         }
-        self.permits_in_use -= 1;
+        if holds_permit {
+            self.permits_in_use -= 1;
+        }
         self.in_hand_bytes -= facts.pair_bytes();
         self.in_hand_row.set_reserved(self.in_hand_bytes);
         self.requests_due = true;

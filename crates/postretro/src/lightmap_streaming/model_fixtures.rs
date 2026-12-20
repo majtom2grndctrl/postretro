@@ -120,7 +120,7 @@ fn model_plan(
 /// The renderer with its stream: each drain's batch lands in a later drain,
 /// as many a drain as the caller says, oldest first. The level's repacks
 /// spread, and hold until their last slice lands.
-pub(crate) struct LateRenderer {
+pub(crate) struct LateLandings {
     pub(crate) model: LightmapPoolModel,
     generation: u64,
     /// Whether each batch out holds the level, oldest first.
@@ -128,7 +128,7 @@ pub(crate) struct LateRenderer {
     pairs: PairLandings,
 }
 
-impl LateRenderer {
+impl LateLandings {
     pub(crate) fn new(mut model: LightmapPoolModel) -> Self {
         model.land_slices_later();
         Self {

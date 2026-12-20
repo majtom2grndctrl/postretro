@@ -22,7 +22,7 @@ A plasma carrier farther than 12 m from its target enters `drawRifle`: the `relo
 A successful bake or data test does not establish the rendered or conditioned co-op acceptance rows; those remain owner checks in the E10 plan.
 
 The room has three separated player spawns for a host and two clients. The
-[owner proof runbook](../../../context/plans/in-progress/E10--npc-equipment-sets/manual-runbook.md)
+[owner proof runbook](../../../context/plans/done/E10--npc-equipment-sets/manual-runbook.md)
 records the exact build/launch commands, repeatable graph-draw sequence and
 client-only 75 ms per direction impairment for 150 ms RTT. M01–M03 remain
 outstanding until the owner records the rendered results.

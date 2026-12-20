@@ -657,3 +657,8 @@ Before the stage that first significantly extends an oversized file, extract a c
 
 - Merged `origin/main` (changelog conflict kept both entries) and the owner's fixture commits; `cargo test --no-fail-fast` passed 21,311, failed 0, ignored 191.
 - The owner reports M01–M03 pass (2026-12-20). Every row now has a result. Waiting on "land the plane".
+
+## Landed — 2026-12-20
+
+- Owner said "land the plane". `context/lib/` updated: `entity_model.md` (§2 Weapon mounts, Equipment sets and its reload exceptions, layer capacities; §4 Equipment selection; §7c Equipment and switching with the owner's answers), `networking.md` (NPC carried equipment, wire 48 and snapshot 30, client draw at the render tick, enemy draws), `scripting.md` (declarations, facts, steps), `resource_management.md` (sockets), `build_pipeline.md` (FGD key) and the `index.md` route. None cites this brief.
+- Brief moved to `done/`; roadmap item "Weapon-gated enemy attacks" marked shipped.

@@ -94,6 +94,7 @@ fn player_descriptor() -> EntityTypeDescriptor {
             state_ids: Default::default(),
             table_revision: 0,
         }),
+        equipment: None,
     }
 }
 

@@ -441,6 +441,7 @@ pub(crate) mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -495,6 +496,7 @@ pub(crate) mod tests {
             ai: Default::default(),
             knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
                 initial: "idle".to_string(),
                 activities: BTreeMap::from([(
                     "idle".to_string(),
@@ -526,6 +528,10 @@ pub(crate) mod tests {
     }
 
     fn entity_descriptor_edits() -> Vec<(&'static str, EntityTypeDescriptor)> {
+        use postretro_entities::data_descriptors::{
+            EquipmentEntryDescriptor, EquipmentSetDescriptor,
+        };
+
         let mut movement = entity_descriptor();
         movement.movement = Some(movement_descriptor());
 
@@ -582,6 +588,19 @@ pub(crate) mod tests {
         let mut behavior = entity_descriptor();
         behavior.behavior = Some(behavior_descriptor());
 
+        let kit = EquipmentEntryDescriptor {
+            set: EquipmentSetDescriptor {
+                name: "rifleKit".to_string(),
+                weapons: vec!["fixture-weapon".to_string()],
+                wield: None,
+                gear: Vec::new(),
+                layers: Vec::new(),
+            },
+            weight: 1.0,
+        };
+        let mut equipment = behavior.clone();
+        equipment.equipment = Some(vec![kit]);
+
         let mut canonical_name = entity_descriptor();
         canonical_name.canonical_name = Some("changed-fixture-entity".to_string());
 
@@ -603,6 +622,7 @@ pub(crate) mod tests {
             ("inventory", inventory),
             ("health", health),
             ("behavior", behavior),
+            ("equipment", equipment),
             ("canonical_name", canonical_name),
             ("presentation", presentation),
         ]

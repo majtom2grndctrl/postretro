@@ -36,6 +36,7 @@ fn paced_graph(state: &str, speed: f32, attacks: bool) -> BehaviorGraphDescripto
     let mut graph = enemy_behavior_graph();
     graph.move_speed = MOVE_SPEED;
     graph.envelope = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "pace".to_string(),
         activities: std::collections::BTreeMap::from([(
             "pace".to_string(),
@@ -375,6 +376,7 @@ impl EnemyReplicationHarness {
                 snapshot.server_tick,
                 Some(agent_params()),
                 &hit_zones,
+                &Default::default(),
             );
             acks.extend(outcome.ack);
         }
@@ -641,6 +643,7 @@ fn pose_graph(state: &str) -> BehaviorGraphDescriptor {
     let mut graph = enemy_behavior_graph();
     graph.move_speed = MOVE_SPEED;
     graph.envelope = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "overhead".to_string(),
         activities: std::collections::BTreeMap::from([
             ("overhead".to_string(), posed()),

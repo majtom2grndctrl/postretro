@@ -21,9 +21,33 @@ someone holding the previous version's bundle takes.
 2. **Remove any key `postretro.toml` refuses.** The manifest now refuses a
    table or key it does not know, where it ignored one before, naming it and
    the key it is closest to. Fix the spelling, or remove the key.
+3. **Give an NPC that fights with two weapons equipment sets.** An archetype
+   without `equipment` whose attacks name two weapons not built into its rig
+   now fails load, naming the archetype and the weapons, since nothing says
+   which one is in hand. Declare its loadouts with `defineEquipment`, then
+   switch weapons with a `wield` action or step. See "NPC equipment sets" in
+   `docs/scripting-reference.md`.
+4. **Give every stance rest a way out its NPC can fire.** A row to an attack
+   whose weapon fires no projectile in the attack's mode now counts as no way
+   out. A rest left with no other way out fails load, naming the archetype and
+   the rest, where before it loaded and the attack fired nothing. So does a
+   graph whose initial activity, or an initial it seats from there, is such an
+   attack. Give the attack a mode with a `projectile`, or the rest another
+   row.
 
 ### Added
 
+- NPC equipment sets. An archetype declares named sets of carried weapons, worn
+  gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
+  `equipment` key on an enemy placement or an `entity_spawner` picks a set;
+  without one each NPC draws a set by weight. An NPC holds one weapon in hand
+  and holsters the rest. It switches on a behavior's `wield` action or on
+  `npcs(...).wield(weapon)`, and `npcs(...).equip(set)` changes its set
+  mid-level. `carries` and `wields` read what it holds in guards. Co-op
+  clients draw each NPC's weapons and gear. Run
+  `bin/postretro trenchbroom install` again for the `equipment` key in
+  TrenchBroom. See "NPC equipment sets" in `docs/scripting-reference.md` and
+  "NPC Equipment" in `docs/level_design.md`.
 - Models take the material maps world textures take. Put `_n`, `_s`, `_p`,
   `_t` and `_e` PNGs beside a model's base-color texture and the character,
   weapon or prop shows relief, highlights and glow; a glowing weapon in the
@@ -79,6 +103,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- An NPC's attack that cannot fire is skipped: the behavior takes its next
+  row on the same decide, and an NPC already in that attack leaves it on its
+  next decide. Before, the NPC entered the attack and fired nothing.
 - `postretro.toml` refuses an unknown table or key, naming it and its closest
   match, in every command that reads it. `postretro map refs` refuses a
   project whose `postretro.toml` does not read, where it skipped the project's

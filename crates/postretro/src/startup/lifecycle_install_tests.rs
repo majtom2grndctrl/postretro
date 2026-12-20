@@ -49,7 +49,7 @@ fn spawner_install_resolves_only_ai_descriptors_and_replaces_prior_level_data() 
     let non_ai = entity_spawner::handle(&map_entity("crate"), &mut registry).unwrap();
     let missing = entity_spawner::handle(&map_entity("absent"), &mut registry).unwrap();
     let context = crate::spawner::SpawnContext::default();
-    context.replace_level_data(std::collections::HashMap::new(), None);
+    context.replace_level_data(std::collections::HashMap::new(), None, &[]);
 
     let params = postretro_foundation::NavAgentParams {
         radius: 0.4,

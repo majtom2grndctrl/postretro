@@ -1624,6 +1624,7 @@ mod tests {
         spawn_context.replace_level_data(
             [("cultist".to_string(), descriptor)].into_iter().collect(),
             None,
+            &[],
         );
         crate::spawner::spawn_from_spawner_member(
             &mut ctx.registry.borrow_mut(),

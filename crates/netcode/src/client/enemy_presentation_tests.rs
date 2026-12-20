@@ -192,7 +192,7 @@ fn queued_enemy_states_never_apply_across_reset_or_despawn() {
         }
         assert_eq!(
             observer.client.enemy_presentation.len(),
-            (0, 0, 0),
+            (0, 0, 0, 0),
             "reset {reset}"
         );
     }
@@ -243,7 +243,7 @@ fn enemy_tombstone_while_death_queued_keeps_it_drawn_until_tombstone_tick() {
         "removed when it visibly dies"
     );
     assert!(!observer.registry.rays_pass(id));
-    assert_eq!(observer.client.enemy_presentation.len(), (0, 0, 0));
+    assert_eq!(observer.client.enemy_presentation.len(), (0, 0, 0, 0));
 }
 
 // AC 20 clip half, research O45: a gated enemy's first state starts its clip

@@ -127,6 +127,8 @@ export type NpcStateUpdateArgs = { aggro: boolean? }
 --- Brain-driven characters that are not players. Opaque: no members, no
 --- length; indexing anything but a verb raises.
 export type NpcGroup = {
+  equip: (self: NpcGroup, set: Equipment) -> GroupCommand,
+  wield: (self: NpcGroup, weapon: WeaponEntityDescriptor) -> GroupCommand,
   update: (self: NpcGroup, fields: NpcStateUpdateArgs) -> GroupCommand,
   damage: (self: NpcGroup, amount: number, options: DamageOptions?) -> GroupCommand,
   on: (self: NpcGroup, source: NpcEventSource, fire: {NpcEventReaction}) -> NpcEventDescriptor,
@@ -677,12 +679,6 @@ local defenseLayerDeclarations = setmetatable({}, { __mode = "k" })
 local damageTypeDeclarations = setmetatable({}, { __mode = "k" })
 local statusDeclarations = setmetatable({}, { __mode = "k" })
 local storeDeclarations = setmetatable({}, { __mode = "k" })
--- Lists and entries these builders already lowered. A defined entity's
--- `components`, `inventory` or `mesh` fed into another `defineEntity` passes
--- them through; an authored string never lands here, so it still rejects.
-local loweredLoadouts = setmetatable({}, { __mode = "k" })
-local loweredMountEntries = setmetatable({}, { __mode = "k" })
-
 -- Part chunks (`data_script/*.luau`) evaluate before this module and publish
 -- through the temporary `__postretroDataScriptParts` bridge; the host clears it
 -- once this module returns. `defineStore` traces accumulators with the same
@@ -699,156 +695,18 @@ local loweredValue = expressionRefs.loweredValue
 
 local BINDING_NAME_SUGAR_DIAGNOSTIC = dataScriptParts.impactEvents.BINDING_NAME_SUGAR_DIAGNOSTIC
 
---- Identity builder for entity type descriptors returned from
---- `ModManifest.entities`. `descriptor` is the full archetype object: optional
---- `canonicalName`, optional `components.inventory.loadout`, and optional component presets.
---- Pure: no engine side effects.
-local function hasNumericKey(value: any): boolean
-  for key in pairs(value) do
-    if type(key) == "number" then
-      return true
-    end
-  end
-  return false
-end
+local lowerLoadoutReferences = dataScriptParts.entityReferences.lowerLoadoutReferences
+local lowerMountReferences = dataScriptParts.entityReferences.lowerMountReferences
+local lowerAssistableReferences = dataScriptParts.entityReferences.lowerAssistableReferences
+local lowerDefenseLayerReferences = dataScriptParts.entityReferences.lowerDefenseLayerReferences
 
-local function lowerLoadoutReferences(descriptor: EntityTypeDescriptor)
-  local components = descriptor.components
-  if components == nil or components.inventory == nil or components.inventory.loadout == nil then
-    return
-  end
 
-  local loadout = components.inventory.loadout
-  if loweredLoadouts[loadout] then
-    return
-  end
-  for index, entry in ipairs(loadout) do
-    local entryName = "components.inventory.loadout[" .. tostring(index - 1) .. "]"
-    if type(entry) ~= "table" or hasNumericKey(entry) then
-      error(entryName .. " must reference an entity descriptor", 3)
-    end
-    if type(entry.components) ~= "table"
-      or type(entry.components.weapon) ~= "table"
-      or hasNumericKey(entry.components.weapon)
-    then
-      error(entryName .. " must reference a descriptor with a weapon block", 3)
-    end
-    if type(entry.canonicalName) ~= "string" or entry.canonicalName == "" then
-      error(entryName .. " must reference a descriptor with a canonical name", 3)
-    end
-    (loadout :: any)[index] = entry.canonicalName
-  end
-  loweredLoadouts[loadout] = true
-end
-
--- Lower each `components.mesh.mounts` entry's `item` reference to its
--- canonical name, with the same by-value checks as the loadout. It lowers a
--- copy: the authored list, its entries, and a shared or spread `mesh` or
--- `components` table stay untouched, so one list serves several
--- `defineEntity` calls. The lowered copy lands on this descriptor only, and
--- its entries pass through a later `defineEntity` unchanged.
-local function lowerMountReferences(descriptor: EntityTypeDescriptor)
-  local components = (descriptor :: any).components
-  if type(components) ~= "table" or type(components.mesh) ~= "table" then
-    return
-  end
-  local mesh = components.mesh
-  local mounts = mesh.mounts
-  if type(mounts) ~= "table" then
-    return
-  end
-
-  -- Keys outside the sequence stay as authored, so the descriptor reader
-  -- still rejects a table that is not a list.
-  local lowered = table.clone(mounts)
-  for index, entry in ipairs(mounts) do
-    if type(entry) ~= "table" or hasNumericKey(entry) or loweredMountEntries[entry] then
-      continue
-    end
-    local weaponName = "components.mesh.mounts[" .. tostring(index - 1) .. "].item"
-    local weapon = entry.item
-    if type(weapon) ~= "table" or hasNumericKey(weapon) then
-      error(weaponName .. " must reference an entity descriptor", 3)
-    end
-    if type(weapon.components) ~= "table"
-      or type(weapon.components.weapon) ~= "table"
-      or hasNumericKey(weapon.components.weapon)
-    then
-      error(weaponName .. " must reference a descriptor with a weapon block", 3)
-    end
-    if type(weapon.canonicalName) ~= "string" or weapon.canonicalName == "" then
-      error(weaponName .. " must reference a descriptor with a canonical name", 3)
-    end
-    local loweredEntry = table.clone(entry)
-    loweredEntry.item = weapon.canonicalName
-    loweredMountEntries[loweredEntry] = true
-    lowered[index] = loweredEntry
-  end
-
-  local loweredMesh = table.clone(mesh)
-  loweredMesh.mounts = lowered
-  local loweredComponents = table.clone(components)
-  -- The `;` ends this statement: without it Luau reads the parenthesized cast
-  -- below as a call on `loweredMesh`.
-  loweredComponents.mesh = loweredMesh;
-  (descriptor :: any).components = loweredComponents
-end
-
--- Replace each fluent ref in a life state's `assistable` with its IR: a ref
--- keeps its node outside the table, so it would not survive serialization.
-local function lowerAssistableReferences(descriptor: EntityTypeDescriptor)
-  local components = (descriptor :: any).components
-  if type(components) ~= "table" or type(components.lifeStates) ~= "table" then
-    return
-  end
-  local states = components.lifeStates.states
-  if type(states) ~= "table" then
-    return
-  end
-  for _, profile in pairs(states) do
-    local assistable = if type(profile) == "table" then profile.assistable else nil
-    if type(assistable) == "table" then
-      for _, field in { "radius", "holdMs" } do
-        if assistable[field] ~= nil then
-          assistable[field] = loweredValue(assistable[field])
-        end
-      end
-    end
-  end
-end
-
--- Replace each fluent ref in a health layer's parameters and in each `resist`
--- (a layer's and health's own) with its IR, as `assistable` does.
-local function lowerDefenseLayerReferences(descriptor: EntityTypeDescriptor)
-  local components = (descriptor :: any).components
-  local health = if type(components) == "table" then components.health else nil
-  if type(health) ~= "table" then
-    return
-  end
-  local function lowerResist(resist: any)
-    if type(resist) ~= "table" then
-      return
-    end
-    for key, value in pairs(resist) do
-      resist[key] = loweredValue(value)
-    end
-  end
-  if type(health.layers) == "table" then
-    for _, entry in ipairs(health.layers) do
-      if type(entry) == "table" then
-        for _, field in { "capacity", "rechargeDelayMs", "rechargeRate" } do
-          if entry[field] ~= nil then
-            entry[field] = loweredValue(entry[field])
-          end
-        end
-        lowerResist(entry.resist)
-      end
-    end
-  end
-  lowerResist(health.resist)
-end
-
+--- Identity builder for an entity type. Validates each behavior `action.wield`
+--- and leaves its handle for the engine to lower; lowers loadout weapons and
+--- mount `item` weapons or gear to canonical names; lowers fluent refs in life
+--- states and health to IR.
 function DataScriptSdk.defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
+  dataScriptParts.entityReferences.validateWieldReferences(descriptor)
   lowerLoadoutReferences(descriptor)
   lowerMountReferences(descriptor)
   lowerAssistableReferences(descriptor)
@@ -1224,6 +1082,7 @@ for _, part in ipairs({
   dataScriptParts.impactEvents,
   dataScriptParts.attackBudget,
   dataScriptParts.attacks,
+  dataScriptParts.equipment,
   dataScriptParts.playerEvents,
   dataScriptParts.npcEvents,
   dataScriptParts.commands,

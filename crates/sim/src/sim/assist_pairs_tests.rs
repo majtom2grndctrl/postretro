@@ -103,6 +103,7 @@ impl World {
                 state_ids: Default::default(),
                 table_revision: 0,
             }),
+            equipment: None,
         };
         ctx.data_registry
             .borrow_mut()

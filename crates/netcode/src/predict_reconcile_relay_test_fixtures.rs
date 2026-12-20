@@ -1225,6 +1225,7 @@ impl RelayHarness {
             prediction,
             &self.descriptors,
             &self.hit_zone_store,
+            &Default::default(),
             None,
             &collision,
             &self.client_environment_volumes,

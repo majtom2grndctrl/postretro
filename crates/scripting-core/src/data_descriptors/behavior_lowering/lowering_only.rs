@@ -9,6 +9,7 @@ use super::{DescriptorError, handle_kind, shape};
 /// rejects load wherever lowering would write one.
 const LOWERING_ONLY_FIELDS: &[&str] = &[
     "pose",
+    "restExits",
     "queue",
     "afterMoment",
     "atDefault",

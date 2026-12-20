@@ -800,6 +800,40 @@ The Build Summary's `Mover lighting` lines also name each mover that blocks a li
 
 ---
 
+## NPC Equipment
+
+An NPC archetype can declare named equipment sets: carried weapons, worn gear
+and capacity overrides for its defense layers. Choose a set with the
+`equipment` string key on an enemy placement or an `entity_spawner`. The
+spawner's choice applies to every copy it releases. Names match the set's
+TypeScript binding, such as `rifleKit`, or its explicit Luau name.
+
+| `equipment` value | Result |
+|---|---|
+| A declared set name | Uses that set, even if its weight is `0`. |
+| Unset | Each NPC independently draws from its archetype's weighted list at spawn. Weight defaults to `1`; weight `0` never draws. |
+| An unknown name | Warns and draws instead. An unknown spawner choice warns once per level load, rather than once per copy. |
+| Any name on an archetype without sets | Warns and keeps the weapons its attacks name. |
+
+For example, give two placements of your `grunt` archetype `equipment rifleKit`
+and `equipment patrolKit` to choose different weapons and armor without making
+two archetypes. These are names you author in your project, not bundled assets.
+Maps select sets; scripts declare their contents and weights. A same-map restart
+returns each NPC to its keyed or drawn spawn equipment.
+
+An NPC holds one carried weapon in hand. Other carried weapons draw only if
+their rig declares `holstered` mounts; worn gear draws over weapon mounts on a
+shared socket. Built-in weapons, such as an arm cannon, remain ready while
+carried. An attack never switches to a holstered weapon automatically. Scripted
+`equip` and `wield` steps apply at the next tick's start, including for an NPC
+out of sight; switch timers continue every game tick.
+
+See [NPC equipment sets](scripting-reference.md#npc-equipment-sets) for the
+declarations, behavior guards and runtime changes, and
+[weapon mounts](weapon-mounts.md#npcs-carry-weapons-the-same-way) for rig setup.
+
+---
+
 ## Enemies Out of Sight
 
 Enemies no player can perceive run their AI at a lower rate, so a map can hold hundreds of them without slowing the game. An enemy counts as perceived when it stands in a cell a player's cell can see, or within the level's AI wake lead of one. Every player counts, host and clients alike, including dead or downed ones. An unperceived enemy with no target runs its whole AI tick twice a second and checks for targets every 2 s. A perceived or engaged enemy decides 15 times a second and moves every tick, so play in view is unchanged. One that wakes moves up on that tick without catching up movement, so it never jumps.

@@ -1373,6 +1373,7 @@ fn hold_enemy_graph() -> BehaviorGraphDescriptor {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "brace".to_string(),
             activities: BTreeMap::from([
                 ("brace".to_string(), leaf(Some("brace"))),
@@ -1458,6 +1459,7 @@ fn roll_enemy_graph() -> BehaviorGraphDescriptor {
         )
     }
     let inner = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "glance".to_string(),
         activities: BTreeMap::from([
             ("glance".to_string(), leaf()),
@@ -1481,6 +1483,7 @@ fn roll_enemy_graph() -> BehaviorGraphDescriptor {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "wait".to_string(),
             activities: BTreeMap::from([
                 ("wait".to_string(), composite()),
@@ -1882,6 +1885,7 @@ fn enemy_graph(move_speed: f32, locomotion_animation: &str) -> BehaviorGraphDesc
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: std::collections::BTreeMap::from([
                 (
@@ -2784,6 +2788,7 @@ fn spawner_path_first_rate_pass_uses_derived_clip_calibration_before_index_resol
             .into_iter()
             .collect(),
         None,
+        &[],
     );
     let mut registry = EntityRegistry::new();
     let spawner = registry.spawn(Transform::default());
@@ -4982,6 +4987,7 @@ fn clip_timed_jab_graph() -> BehaviorGraphDescriptor {
         owner: None,
     };
     graph.envelope = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "jab".to_string(),
         activities: BTreeMap::from([
             ("jab".to_string(), jab),

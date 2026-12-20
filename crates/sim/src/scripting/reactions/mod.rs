@@ -23,6 +23,7 @@ pub(crate) use crate::health::reactions as apply_damage;
 pub(crate) use animation as set_animation_state;
 
 pub(crate) mod animation;
+pub(crate) mod npc_equipment;
 pub(crate) mod npc_state;
 pub mod registry;
 pub mod system_commands;

@@ -23,7 +23,7 @@ Facts and recommendations are kept apart. Nothing in §3–§5 is decided.
 | Full-rate AI when unseen | `alwaysActive` on the archetype, `always_active` on a placement (`AiEnemy` base in `sdk/TrenchBroom/postretro.fgd`, whose comment names escorts and scripted walkers); read in `crates/sim/src/npc_tiers.rs` |
 | NPC down and corpse states | `scripting.md` §12 NPC life states: `body: "down"` is quiescent, still population, and may be raised; `target.setLifeState(name, { afterMs? })` from an impact policy |
 | NPCs ride movers, board docked lifts, route round closed doors | §7c "Reachability is current, not static"; `movement.md` §6; `crates/sim/src/nav/gate.rs` |
-| Per-instance weapons, gear and switching | `context/plans/in-progress/E10--npc-equipment-sets/index.md`: carried state, `wield` action and `npcs().wield`, written with companions and co-op bots as named goals |
+| Per-instance weapons, gear and switching | `context/plans/done/E10--npc-equipment-sets/index.md`: carried state, `wield` action and `npcs().wield`, written with companions and co-op bots as named goals |
 | NPC shots respect cover near the gun | §7c "Near paths": body-to-muzzle and the first 2 m, against world and movers |
 | Tagged spawn at runtime | `entity_spawner` (`archetype`, `count`, `spawned_tags`); spawner member `fire()` (`scripting.md` §12 Entity addressing) |
 | World-anchored markers over teammates | `ui.md` revive marker, `assistableTeammates` source |
@@ -55,7 +55,7 @@ Facts and recommendations are kept apart. Nothing in §3–§5 is decided.
 
 ### 1.3 Roadmap items this area touches
 
-- Epic 10: Runtime-movable home anchor; Patrol routes; playtest defects "Target on a mover" and "Home on a mover"; Optional faction-row tolerance; NPC response to downed targets (`drafts/E10--npc-response-to-downed-targets/`); Cover (`drafts/E10--enemy-cover/`, squad roles out of scope); Weapon-gated enemy attacks (`in-progress/E10--npc-equipment-sets/`); Long-range routing.
+- Epic 10: Runtime-movable home anchor; Patrol routes; playtest defects "Target on a mover" and "Home on a mover"; Optional faction-row tolerance; NPC response to downed targets (`drafts/E10--npc-response-to-downed-targets/`); Cover (`drafts/E10--enemy-cover/`, squad roles out of scope); Weapon-gated enemy attacks (`done/E10--npc-equipment-sets/`); Long-range routing.
 - Epic 16: melee; teammate shield bars.
 - Epic 17: Enemy door operation; Enemy nav on spinning movers and jump hints.
 - Epic 18: co-op activation policy (shipped, player-keyed occupancy); E18 group handle's future `update` keys.

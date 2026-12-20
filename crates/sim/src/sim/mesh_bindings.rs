@@ -40,7 +40,9 @@ pub fn resolve_mesh_entity_bindings(
 /// Resolve clip indices and attachment bindings for a known set of newly
 /// materialized mesh entities. Runtime spawners call this through their
 /// session-owned pending-id queue after descriptor attachment; their models were
-/// already uploaded at level install.
+/// already uploaded at level install. An NPC's mount rebind reruns it on every
+/// hand swap and equip, so each clip and model warning fires once per level
+/// load, not once per entity or rebind.
 pub fn resolve_mesh_entity_bindings_for_entities(
     registry: &mut EntityRegistry,
     tables: &scripting_systems::mesh_anim::MeshClipTables,
@@ -65,21 +67,30 @@ pub fn resolve_mesh_entity_bindings_for_entities(
                     let missing =
                         scripting_systems::mesh_anim::resolve_state_clips(&mut anim.states, table);
                     for m in &missing {
-                        log::warn!(
-                            "[Model] animation state '{}' on model '{}' names clip '{}' absent from \
-                             the model — state unusable (switching to it no-ops)",
-                            m.state,
-                            model_name,
-                            m.clip,
-                        );
+                        if hit_zone_store.mark_attachment_resolution_warning(format!(
+                            "mesh-clip:{model_name}:{}:{}",
+                            m.state, m.clip
+                        )) {
+                            log::warn!(
+                                "[Model] animation state '{}' on model '{}' names clip '{}' absent \
+                                 from the model — state unusable (switching to it no-ops)",
+                                m.state,
+                                model_name,
+                                m.clip,
+                            );
+                        }
                     }
                 }
                 None => {
-                    log::warn!(
-                        "[Model] mesh entity references uncached model '{}' — animation states \
-                         unresolved",
-                        model_name,
-                    );
+                    if hit_zone_store
+                        .mark_attachment_resolution_warning(format!("mesh-model:{model_name}"))
+                    {
+                        log::warn!(
+                            "[Model] mesh entity references uncached model '{}' — animation \
+                             states unresolved",
+                            model_name,
+                        );
+                    }
                     for state in anim.states.values_mut() {
                         state.clip_index = None;
                     }

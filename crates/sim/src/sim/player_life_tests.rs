@@ -437,6 +437,7 @@ fn life_state_o16_o35_trigger_transition_blocks_weapons_but_keeps_stage_pickup_p
                 state_ids: Default::default(),
                 table_revision: 0,
             }),
+            equipment: None,
         };
         {
             let mut data = ctx.data_registry.borrow_mut();

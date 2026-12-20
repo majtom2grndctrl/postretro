@@ -17,7 +17,6 @@ use crate::grant::{GrantAmmoArgs, GrantHealthArgs, GrantLayerArgs};
 use crate::health::reactions::ApplyDamageArgs;
 use crate::mover_commands::MoverSetSpinRateArgs;
 use crate::scripting::reactions::animation::SetAnimationStateArgs;
-use crate::scripting::reactions::npc_state::UpdateNpcStateArgs;
 use crate::trigger_commands::{BoundStoreValue, BoundTarget, BoundTriggerCommand};
 
 #[derive(Debug, Deserialize)]
@@ -446,22 +445,9 @@ pub(super) fn bind_command_at(
                 state: args.state,
             })
         }
-        "updateNpcState" => {
-            let Some(target) = target_from_context else {
-                log::warn!("[Trigger] updateNpcState requires a tag or group target; not binding");
-                return None;
-            };
-            let args: UpdateNpcStateArgs = match serde_json::from_value(args.clone()) {
-                Ok(args) => args,
-                Err(error) => {
-                    log::warn!("[Trigger] updateNpcState has invalid args; not binding: {error}");
-                    return None;
-                }
-            };
-            Some(BoundTriggerCommand::UpdateNpcState {
-                target,
-                aggro: args.aggro,
-            })
+        "updateNpcState" => super::npc_commands::bind_npc_state(target_from_context, args),
+        "equipNpc" | "wieldNpc" => {
+            super::npc_commands::bind_npc_equipment(primitive, target_from_context, args)
         }
         "fireTrap" | "startTrap" | "stopTrap" => {
             let Some(target @ BoundTarget::Entity(_)) = target_from_context else {

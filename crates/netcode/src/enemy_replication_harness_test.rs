@@ -147,6 +147,7 @@ fn brain() -> BrainComponent {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: std::collections::BTreeMap::from([(
                 "idle".to_string(),
@@ -366,6 +367,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         }),
         health: None,
         behavior: Some(enemy_behavior_graph()),
+        equipment: None,
     }
 }
 
@@ -374,6 +376,7 @@ fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: std::collections::BTreeMap::from([
                 (
@@ -518,6 +521,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         }),
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -1255,6 +1259,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
             .into_iter()
             .collect(),
         Some(agent_params()),
+        &[],
     );
     let script_ctx = ScriptCtx::new();
     script_ctx
@@ -1446,6 +1451,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
             local_player: false,
             entity_class: Some(ENEMY_CLASS.to_string()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -2016,6 +2022,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
             local_player: false,
             entity_class: Some(ENEMY_CLASS.to_string()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,

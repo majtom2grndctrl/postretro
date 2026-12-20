@@ -1,23 +1,28 @@
-//! Load-time checks for `action.at`, an attack fired at a clip event, and the
-//! turn mark it implies.
-//! See: context/lib/entity_model.md §7c (Clip-timed attacks).
+//! Load-time checks for an activity's action: `action.at`, an attack fired at
+//! a clip event, and the turn mark it implies; `validate_action`; and wield
+//! rejection where a wield cannot start a switch.
+//! See: context/lib/entity_model.md §7c (Clip-timed attacks, Equipment and switching).
 
-use super::{ActionVerb, BehaviorActivityDescriptor};
+use super::{ActionVerb, AttackParams, BehaviorActivityDescriptor};
 use crate::clip_events::is_clip_event_name;
 use crate::data_descriptors::DescriptorError;
+use std::collections::BTreeMap;
 
 /// `at` must name an event a clip could carry, so a typo rejects at load
 /// instead of never matching. `atDefault` marks a defaulted `at`, so it
 /// needs one beside it.
 pub(super) fn validate_at_name(action: &ActionVerb, path: &str) -> Result<(), DescriptorError> {
-    let ActionVerb::Attack { at, at_default, .. } = action;
+    let (at, at_default) = match action {
+        ActionVerb::Attack { at, at_default, .. } => (at, *at_default),
+        ActionVerb::Wield { at, .. } => (at, false),
+    };
     match at.as_deref() {
         Some(event) if !is_clip_event_name(event) => Err(DescriptorError::InvalidShape {
             reason: format!(
                 "`{path}.at` (\"{event}\") must name a clip event matching `[A-Za-z_][A-Za-z0-9_]*`"
             ),
         }),
-        None if *at_default => Err(DescriptorError::InvalidShape {
+        None if at_default => Err(DescriptorError::InvalidShape {
             reason: format!("`{path}.atDefault` marks a defaulted `at`, but `{path}.at` is absent"),
         }),
         _ => Ok(()),
@@ -25,9 +30,16 @@ pub(super) fn validate_at_name(action: &ActionVerb, path: &str) -> Result<(), De
 }
 
 /// A selector row selects no animation, so it has no clip to time an attack
-/// by, and its implied mark would span its owner's whole life.
+/// by, and its implied mark would span its owner's whole life. A selector row
+/// also rejects a wield, since it cannot start a switch.
 pub(super) fn reject_row_at(action: &ActionVerb, path: &str) -> Result<(), DescriptorError> {
-    let ActionVerb::Attack { at, .. } = action;
+    let ActionVerb::Attack { at, .. } = action else {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}.wield` belongs only to an activity's own action; a selector row cannot start a switch"
+            ),
+        });
+    };
     if at.is_some() {
         return Err(DescriptorError::InvalidShape {
             reason: format!(
@@ -66,6 +78,40 @@ pub(super) fn imply_attack_turn(
         }
     }
     Ok(())
+}
+
+/// Weapon identity resolves in the mod-wide equipment pass, not here; this
+/// checks only the action's own shape and declared attack.
+pub(super) fn validate_action(
+    action: &ActionVerb,
+    path: &str,
+    attacks: &BTreeMap<String, AttackParams>,
+) -> Result<(), DescriptorError> {
+    let ActionVerb::Attack { name, .. } = action else {
+        if let ActionVerb::Wield { name, .. } = action
+            && name.is_empty()
+        {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!("`{path}.wield` must name a non-empty weapon"),
+            });
+        }
+        return validate_at_name(action, path);
+    };
+    if attacks.is_empty() {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}.attack` names \"{name}\", so `components.behavior.attacks` must declare at least one entry"
+            ),
+        });
+    }
+    if !attacks.contains_key(name) {
+        return Err(DescriptorError::InvalidShape {
+            reason: format!(
+                "`{path}.attack` names \"{name}\", which is not declared in `components.behavior.attacks`"
+            ),
+        });
+    }
+    validate_at_name(action, path)
 }
 
 #[cfg(test)]
@@ -325,5 +371,68 @@ mod tests {
             error.contains("components.behavior.activities.stalk.action.atDefault"),
             "{error}"
         );
+    }
+    #[test]
+    fn npc_equipment_wield_schema_round_trips_without_attack_turn_implication() {
+        for (action, expected) in [
+            (
+                ActionVerb::wield("rifle"),
+                serde_json::json!({"wield":"rifle"}),
+            ),
+            (
+                ActionVerb::wield_at("rifle", "drawn"),
+                serde_json::json!({"wield":"rifle","at":"drawn"}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&action).unwrap(), expected);
+            assert_eq!(
+                serde_json::from_value::<ActionVerb>(expected.clone()).unwrap(),
+                action
+            );
+            let graph = load(
+                serde_json::json!({"stalk":{"animation":"draw","motion":"hold","action":expected}}),
+            )
+            .unwrap();
+            assert_eq!(graph.envelope.activities["stalk"].attack_turn, None);
+        }
+        for invalid in [
+            serde_json::json!({"wield":"rifle","attack":"jab"}),
+            serde_json::json!({"wield":"rifle","attack":null}),
+            serde_json::json!({"wield":"rifle","atDefault":false}),
+            serde_json::json!({"wield":"rifle","typo":1}),
+            serde_json::json!({"wield":null}),
+            serde_json::json!({}),
+        ] {
+            assert!(
+                serde_json::from_value::<ActionVerb>(invalid.clone()).is_err(),
+                "{invalid}"
+            );
+        }
+        for action in [
+            serde_json::json!({"wield":""}),
+            serde_json::json!({"wield":"rifle","at":"bad.event"}),
+        ] {
+            assert!(
+                load(serde_json::json!({"stalk":{"animation":"draw","action":action}})).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn npc_equipment_wield_rejects_every_selector_and_position_goal_action() {
+        for layer in ["offense", "presentation", "custom"] {
+            let mut activities = serde_json::json!({"stalk":{"layers":{}}});
+            activities["stalk"]["layers"][layer] =
+                serde_json::json!([{"action":{"wield":"rifle"}}]);
+            let error = rejection(activities);
+            assert!(
+                error.contains("selector row cannot start a switch"),
+                "{error}"
+            );
+        }
+        let error = rejection(
+            serde_json::json!({"stalk":{"animation":"draw","motion":"moveToAnchor","action":{"wield":"rifle"}}}),
+        );
+        assert!(error.contains("position-goal"), "{error}");
     }
 }

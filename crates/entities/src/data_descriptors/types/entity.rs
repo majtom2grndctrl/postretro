@@ -66,14 +66,15 @@ pub struct MeshDescriptor {
     /// the `speed_scale = true` default. Threaded onto the runtime
     /// [`crate::components::mesh::MeshAnimation`] at spawn.
     pub locomotion: Option<LocomotionDescriptor>,
-    /// The character's mount table (`mounts` on the wire), one entry per
-    /// weapon: the props fitted to this model's rig (`{ item, attachments }`),
-    /// or the body socket a built-in weapon's shots leave from
-    /// (`{ item, muzzleSocket }`). A player mounts its active weapon's entry; an
-    /// NPC mounts the entry of every weapon its attacks name. `None` when the
-    /// table is absent, which opts the character out of mounted weapons
-    /// silently; `Some` (even empty) declares the table. Part of the
-    /// mesh, so the hot-reload mesh deferral covers it.
+    /// The character's mount table (`mounts` on the wire), one entry per item,
+    /// weapon or gear: the props fitted to this model's rig in hand or worn
+    /// (`attachments`) and slung (`holstered`), or the body socket a built-in
+    /// weapon's shots leave from (`muzzleSocket`). A player mounts its active
+    /// weapon's `attachments`; an NPC mounts by its carried state: the wielded
+    /// weapon's `attachments`, each other carried weapon's `holstered`, then
+    /// worn gear. `None` when the table is absent, which opts the character
+    /// out of mounted items silently; `Some` (even empty) declares the table.
+    /// Part of the mesh, so the hot-reload mesh deferral covers it.
     pub mounts: Option<Vec<MountDescriptor>>,
 }
 
@@ -403,6 +404,9 @@ impl MeshDescriptor {
 /// fresh ECS entity per matching placement.
 ///
 /// `behavior` is the sole authoring surface for an enemy brain.
+///
+/// `equipment` lists the weighted sets an NPC archetype may spawn carrying;
+/// the readers drop it beside no `behavior`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntityTypeDescriptor {
     /// Resolved faction index for brain-bearing entity seeds. This is never a
@@ -430,24 +434,64 @@ pub struct EntityTypeDescriptor {
     pub mesh: Option<MeshDescriptor>,
     pub health: Option<HealthDescriptor>,
     pub behavior: Option<BehaviorGraphDescriptor>,
+    /// `None` carries the attacks' weapons instead; `Some` is never empty, and
+    /// a placement's `equipment` key may name a set in place of the draw.
+    pub equipment: Option<Vec<super::equipment::EquipmentEntryDescriptor>>,
 }
 
 impl EntityTypeDescriptor {
-    /// The checks only the mesh and the behavior together can make, run by
-    /// both entity readers once each has parsed its own block: a stance
-    /// release that repeats (`passes`) plays a looping state, in its own
-    /// state and every travel variant the mesh declares. A client replays each
-    /// pass from the replicated state name alone, which a one-shot cannot do.
-    /// A state the mesh does not declare is left to spawn validation's
-    /// warning. The weapons its attacks name may also share a mount socket only
-    /// with one model ([`super::mounts::validate_shared_attack_sockets`]).
+    /// The cross-component checks both entity readers run once each has
+    /// parsed its own block: [`Self::validate_wieldable_weapons`], then a
+    /// stance release that repeats (`passes`) plays a looping state, in its
+    /// own state and every travel variant the mesh declares. A client replays
+    /// each pass from the replicated state name alone, which a one-shot cannot
+    /// do. A state the mesh does not declare is left to spawn validation's
+    /// warning. Equipment sets get their mount and socket rules in the
+    /// mod-wide pass, which needs every descriptor.
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
+        self.validate_wieldable_weapons()?;
         let (Some(mesh), Some(behavior)) = (self.mesh.as_ref(), self.behavior.as_ref()) else {
             return Ok(());
         };
-        repeating_releases_loop(&behavior.envelope, &mesh.animations)?;
-        let owner = super::mounts::mesh_owner_label(self.canonical_name.as_deref());
-        super::mounts::validate_shared_attack_sockets(&owner, mesh, &behavior.attack_weapons())
+        repeating_releases_loop(&behavior.envelope, &mesh.animations)
+    }
+
+    /// The hand rules: each `equipment` entry is valid against `health`, and
+    /// without `equipment` the attacks name at most one weapon not built into
+    /// the rig, which the NPC always wields. With one such weapon, no two
+    /// attack weapons can put different models on one socket. The staged
+    /// reload reruns this against the rig the reload deferral leaves running.
+    pub fn validate_wieldable_weapons(&self) -> Result<(), DescriptorError> {
+        let owner = self.canonical_name.as_deref().unwrap_or("<unnamed>");
+        if let Some(entries) = self.equipment.as_deref() {
+            return super::equipment::validate_equipment_entries(
+                owner,
+                entries,
+                self.health.as_ref(),
+            );
+        }
+        let Some(behavior) = self.behavior.as_ref() else {
+            return Ok(());
+        };
+        let wieldable: Vec<_> = behavior
+            .attack_weapons()
+            .into_iter()
+            .filter(|weapon| {
+                !self
+                    .mesh
+                    .as_ref()
+                    .is_some_and(|mesh| mesh.is_builtin_weapon(weapon))
+            })
+            .collect();
+        if wieldable.len() > 1 {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!(
+                    "archetype `{owner}` without equipment names multiple weapons not built into its rig: {}; only one may be wieldable",
+                    wieldable.join(", "),
+                ),
+            });
+        }
+        Ok(())
     }
 
     /// Whether this descriptor declares a component in the provenance vocabulary.
@@ -478,7 +522,7 @@ fn repeating_releases_loop(
                         Some(postretro_foundation::ActionVerb::Attack { name, .. }) => {
                             name.as_str()
                         }
-                        None => "",
+                        Some(postretro_foundation::ActionVerb::Wield { .. }) | None => "",
                     };
                     return Err(DescriptorError::InvalidShape {
                         reason: format!(

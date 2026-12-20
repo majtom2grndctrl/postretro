@@ -192,6 +192,7 @@ fn brute_descriptor(graph: &BehaviorGraphDescriptor) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: Some(graph.clone()),
+        equipment: None,
     }
 }
 

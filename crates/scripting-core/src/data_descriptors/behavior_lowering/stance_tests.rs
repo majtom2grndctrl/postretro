@@ -1249,3 +1249,18 @@ fn a_repeating_release_lowers_to_its_pass_count() {
         "{error}"
     );
 }
+
+#[test]
+fn npc_availability_lowering_records_authored_exits_without_generated_break_rows() {
+    let mut source = offense();
+    lower_behavior(&mut source, Some("guard")).unwrap();
+    let graph: BehaviorGraphDescriptor = serde_json::from_value(source.clone()).unwrap();
+    let exits = &graph.envelope.rest_exits["overhead"];
+    assert_eq!(exits.len(), 3);
+    assert!(exits.iter().any(|name| name == "approach"));
+    assert!(!exits.iter().any(|name| name == "flinch"));
+    assert_eq!(graph.envelope.transitions["overhead"][0].to, "flinch");
+    let round_trip: BehaviorGraphDescriptor =
+        serde_json::from_value(serde_json::to_value(&graph).unwrap()).unwrap();
+    assert_eq!(round_trip.envelope.rest_exits, graph.envelope.rest_exits);
+}

@@ -4645,6 +4645,7 @@ impl App {
                         prediction,
                         &net_descriptors,
                         hit_zone_store,
+                        mesh_clip_tables,
                         host_agent_params,
                         &combined_collision,
                         environment_volumes,
@@ -5193,20 +5194,20 @@ impl App {
             return;
         };
         let presentation = {
+            let Some(session) = self.session.as_mut() else {
+                return;
+            };
             let Some(netcode::NetEndpoint::Client {
                 replication,
                 time_sync,
                 interpolation_delay,
                 ..
-            }) = self
-                .session
-                .as_mut()
-                .and_then(|session| session.net_endpoint.as_mut())
+            }) = session.net_endpoint.as_mut()
             else {
                 return;
             };
             let mut registry = script_ctx.registry.borrow_mut();
-            netcode::client_sample_interpolation(
+            let presentation = netcode::client_sample_interpolation(
                 &mut registry,
                 replication,
                 time_sync,
@@ -5214,7 +5215,17 @@ impl App {
                 f64::from(frame_dt),
                 frame_anim_time,
                 alpha,
-            )
+            );
+            // An NPC's hand swap or equip queued with its snapshot tick draws
+            // on the frame the render tick just sampled reaches it.
+            netcode::client_present_due_npc_equipment(
+                &mut registry,
+                replication,
+                &script_ctx.data_registry.borrow().entities,
+                &session.hit_zone_store,
+                &session.mesh_clip_tables,
+            );
+            presentation
         };
         self.remote_player_presentation = presentation;
     }
@@ -7846,6 +7857,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -9376,6 +9388,7 @@ mod tests {
                 mesh: None,
                 health: None,
                 behavior: None,
+                equipment: None,
             },
         ]);
         let emission = postretro_sim::emission::WeaponEmission {
@@ -12517,6 +12530,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             None,
+            &[],
         );
         crate::spawner::spawn_from_spawner_targets(&mut registry, &[spawner], &context);
 
@@ -12689,6 +12703,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }];
 
         let mut registry = EntityRegistry::new();

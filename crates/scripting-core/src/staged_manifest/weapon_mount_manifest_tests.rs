@@ -68,6 +68,7 @@ fn mount(weapon: &str, model: &str) -> MountDescriptor {
                 .collect(),
         ),
         muzzle_socket: None,
+        holstered: None,
     }
 }
 

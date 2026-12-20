@@ -51,6 +51,7 @@ impl Level {
                 .into_iter()
                 .collect(),
             None,
+            &[],
         );
         Self {
             registry,

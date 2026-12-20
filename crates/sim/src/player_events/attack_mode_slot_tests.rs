@@ -42,6 +42,7 @@ fn weapon(name: &str, modes: &[&str]) -> EntityTypeDescriptor {
         health: None,
         behavior: None,
         life_states: None,
+        equipment: None,
     }
 }
 

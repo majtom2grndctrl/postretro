@@ -548,7 +548,7 @@ fn shared_drain_admits_sh_and_lightmap_mandatory_work_without_starving_either() 
         for &item in &sh {
             drain.offer(item);
         }
-        rig.controller.offer_ready(&mut drain).unwrap();
+        rig.controller.offer_ready(&mut drain, false).unwrap();
         drain.admit().unwrap();
         let sh_admitted: Vec<u32> = drain.admitted_keys(StreamResource::Sh).collect();
         sh.retain(|item| !sh_admitted.contains(&item.rank.key()));

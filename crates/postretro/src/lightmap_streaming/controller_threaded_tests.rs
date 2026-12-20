@@ -84,7 +84,7 @@ impl ThreadedRig {
             self.ledger.release(bytes);
         }
         self.drain.begin();
-        self.controller.offer_ready(&mut self.drain).unwrap();
+        self.controller.offer_ready(&mut self.drain, false).unwrap();
         self.drain.admit().unwrap();
         let batch = self
             .controller

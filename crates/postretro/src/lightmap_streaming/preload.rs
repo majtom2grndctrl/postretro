@@ -120,6 +120,9 @@ impl LightmapResidencyController {
         if !self.held && !waiting {
             return Ok(None);
         }
-        self.build_batch(std::iter::empty()).map(Some)
+        // Capture's synchronous path lifts the target slice count, as
+        // Settling does: every unit and every waiter goes.
+        self.build_batch_sliced(std::iter::empty(), usize::MAX)
+            .map(Some)
     }
 }

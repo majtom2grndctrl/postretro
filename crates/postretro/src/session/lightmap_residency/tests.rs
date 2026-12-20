@@ -191,11 +191,11 @@ fn settling_frames_count_no_lightmap_visible_miss() {
 /// One entry drain over a level of more blocks than a play drain's reset
 /// slice, every block drawn: the first batch's target reset.
 fn entry_reset_of_an_oversized_level(settling: bool) -> (usize, usize) {
-    use crate::lightmap_streaming::controller::RESET_TARGETS_PER_DRAIN;
+    use crate::lightmap_streaming::controller::TARGET_UNITS_PER_DRAIN;
 
-    // `RESET_TARGETS_PER_DRAIN + 1` cells in a row, cell c owning block c and
+    // `TARGET_UNITS_PER_DRAIN + 1` cells in a row, cell c owning block c and
     // baking only itself, so every block is targeted once drawn.
-    let blocks_total = RESET_TARGETS_PER_DRAIN as u32 + 1;
+    let blocks_total = TARGET_UNITS_PER_DRAIN as u32 + 1;
     let rows: Vec<(u32, u32, u32)> = (0..blocks_total).map(|cell| (cell, cell, 0)).collect();
     let blocks = (0..blocks_total)
         .map(|block| BlockSpec::standard(block, block, 64, true))
@@ -247,9 +247,9 @@ fn a_settling_session_drain_sends_the_whole_target_reset_in_its_first_batch() {
 // whole level's targets.
 #[test]
 fn a_play_session_drain_sends_one_slice_of_the_target_reset_in_its_first_batch() {
-    use crate::lightmap_streaming::controller::RESET_TARGETS_PER_DRAIN;
+    use crate::lightmap_streaming::controller::TARGET_UNITS_PER_DRAIN;
 
     let (sent, targeted) = entry_reset_of_an_oversized_level(false);
-    assert!(targeted > RESET_TARGETS_PER_DRAIN);
-    assert_eq!(sent, RESET_TARGETS_PER_DRAIN);
+    assert!(targeted > TARGET_UNITS_PER_DRAIN);
+    assert_eq!(sent, TARGET_UNITS_PER_DRAIN);
 }

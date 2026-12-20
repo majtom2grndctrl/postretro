@@ -82,11 +82,16 @@ impl LightmapResidencyController {
             _ => {}
         }
         let was_unsent = self.reset.is_unsent(block);
-        match (previous.is_some(), next.is_some()) {
-            (false, true) => self.reset.target(block),
-            (true, false) => self.reset.untarget(block),
+        match (previous, next) {
+            (None, Some(next)) => self.reset.target(block, next.class),
+            (Some(_), None) => self.reset.untarget(block),
+            (Some(previous), Some(next)) if previous.class != next.class => {
+                self.reset.reclass(block, next.class);
+            }
             _ => {}
         }
+        // The drain's chosen slice no longer describes the targets.
+        self.offered_slice = None;
         self.slots[index].target = next;
         if next.is_some_and(|target| target.class != LightmapBlockClass::Band) {
             self.promote_in_hand(block);

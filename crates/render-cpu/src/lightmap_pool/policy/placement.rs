@@ -235,12 +235,14 @@ impl LightmapPoolModel {
         self.apply_deltas(request);
     }
 
+    /// Every unit the batch carries, whatever the drain's clock: removes
+    /// first, as the controller's slices order them, then sets.
     fn apply_deltas(&mut self, request: DrainRequest<'_>) {
-        for t in request.target_set {
-            self.set_target(t.block, Some(to_target(t)));
-        }
         for &block in request.target_remove {
             self.set_target(block, None);
+        }
+        for t in request.target_set {
+            self.set_target(t.block, Some(to_target(t)));
         }
     }
 

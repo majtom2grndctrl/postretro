@@ -451,7 +451,7 @@ impl Rig {
             controller.update(frame);
         }
         drain.begin();
-        controller.offer_ready(drain).unwrap();
+        controller.offer_ready(drain, settling).unwrap();
         drain.admit().unwrap();
         let batch = controller.finish_drain(drain, settling).unwrap();
         controller

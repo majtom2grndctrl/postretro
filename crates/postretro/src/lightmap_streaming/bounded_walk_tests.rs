@@ -7,8 +7,8 @@ use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::LightmapDrainBatch;
 use postretro_render_cpu::lightmap_pool::LightmapPoolModel;
 
-use super::drain::target_walk;
 use super::refusal_lift::lift_work;
+use super::target_slice::target_walk;
 use super::*;
 use crate::lightmap_streaming::test_fixtures::*;
 
@@ -145,7 +145,7 @@ fn a_refusal_lift_examines_the_crossed_thresholds_alone_at_both_sizes() {
 const RESET_SIZES: [u32; 2] = [640, 1280];
 
 // AC 27's from-empty piece (P43): a generation's targets reach its renderer
-// a slice of RESET_TARGETS_PER_DRAIN a batch, the first as the reset and the
+// a slice of TARGET_UNITS_PER_DRAIN a batch, the first as the reset and the
 // rest as deltas against it. Each batch walks its own slice, never every
 // block; the batches the reset takes grow with the targets.
 #[test]
@@ -171,12 +171,12 @@ fn a_reset_sends_its_targets_a_slice_a_batch_at_both_sizes() {
             batches += 1;
             most = most.max(walked);
             assert!(
-                slice.len() <= RESET_TARGETS_PER_DRAIN,
+                slice.len() <= TARGET_UNITS_PER_DRAIN,
                 "{n}: a slice of {}",
                 slice.len()
             );
             assert!(
-                walked <= RESET_TARGETS_PER_DRAIN as u64,
+                walked <= TARGET_UNITS_PER_DRAIN as u64,
                 "{n}: {walked} walked"
             );
             assert!(slice.windows(2).all(|pair| pair[0].block < pair[1].block));
@@ -189,7 +189,7 @@ fn a_reset_sends_its_targets_a_slice_a_batch_at_both_sizes() {
         eprintln!("AC 27 reset slices at {n} blocks: {batches} batches, at most {most} walked");
         sent.sort_unstable();
         assert_eq!(sent, all, "{n}: every target once");
-        assert_eq!(batches, n.div_ceil(RESET_TARGETS_PER_DRAIN as u32) as usize);
+        assert_eq!(batches, n.div_ceil(TARGET_UNITS_PER_DRAIN as u32) as usize);
     }
 }
 

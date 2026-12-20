@@ -9,73 +9,74 @@ use super::*;
 use crate::streaming::drain_budget::DrainItem;
 use crate::streaming::shared_drain::SharedDrain;
 
-// Target slots a batch's build walked, for the proof that a rolled-back
-// batch costs its own deltas and not a walk of every target.
-#[cfg(test)]
-thread_local!(static TARGET_WALK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
-
-#[cfg(test)]
-pub(super) fn target_walk() -> u64 {
-    TARGET_WALK.with(std::cell::Cell::get)
-}
-
 impl LightmapResidencyController {
-    /// Offers every ready pair to the shared drain as one item, so a pair is
-    /// admitted or deferred whole. Nothing is offered while the renderer has
-    /// not yet returned the previous batch's outcome, nor while the level's
-    /// pools hold still, nor while [`MAX_PLACED_BATCHES_OUT`] batches of
-    /// placed pairs are out; a waiter is never offered, as it rides the first
-    /// batch after the hold uncharged. An offered or held-back pair is marked
-    /// for this frame's miss cause.
+    /// Chooses this drain's target slice, then offers every ready pair the
+    /// batch may carry to the shared drain as one item, so a pair is admitted
+    /// or deferred whole. Nothing is offered while the renderer has not yet
+    /// returned the previous batch's outcome, nor while the level's pools
+    /// hold still, nor while [`MAX_PLACED_BATCHES_OUT`] batches of placed
+    /// pairs are out. A pair whose block's target change waits on a later
+    /// slice is not offered either: it stays with the controller, its permit
+    /// and bytes held, until the drain whose slice carries it. A waiter is
+    /// never offered, as it rides the first batch after the hold uncharged.
+    /// An offered or held-back pair is marked for this frame's miss cause.
+    ///
+    /// A `settling` drain's slice carries every unit. Nothing retargets
+    /// between this offer and the batch [`Self::finish_drain`] builds, so the
+    /// batch sends exactly this slice.
     pub(crate) fn offer_ready(
         &mut self,
         drain: &mut SharedDrain,
+        settling: bool,
     ) -> Result<(), LightmapResidencyError> {
+        self.offered_slice = None;
         if self.drain_outstanding {
             return Ok(());
         }
+        let slice = (!self.held).then(|| self.choose_slice(slice_count(settling)));
+        self.offered_slice = slice;
         let epoch = self.miss_epoch;
         for &block in self.ready.keys() {
-            let slot = &mut self.slots[block as usize];
-            let Some(target) = slot.target else {
+            let Some(target) = self.slots[block as usize].target else {
                 continue;
             };
-            if self.held {
-                slot.marks.mark(epoch, FrameMarks::HELD);
-                continue;
+            let mark = if self.held {
+                Some(FrameMarks::HELD)
+            } else if self.waits_on_slice(block, slice.as_ref()) {
+                Some(FrameMarks::SLICE_WAIT)
+            } else if self.slots[block as usize].waiting {
+                None
+            } else if self.placed_out.len() >= MAX_PLACED_BATCHES_OUT {
+                Some(FrameMarks::STREAM_FULL)
+            } else {
+                let facts = self.map.facts(block);
+                drain.offer(
+                    DrainItem::pair(
+                        target.rank(block),
+                        facts.lightmap_bytes,
+                        facts.shadowmask_bytes,
+                    )
+                    .map_err(|_| LightmapResidencyError::DrainBytesOverflow)?,
+                );
+                Some(FrameMarks::OFFERED)
+            };
+            if let Some(mark) = mark {
+                self.slots[block as usize].marks.mark(epoch, mark);
             }
-            // Its target waits for a reset slice, and the renderer turns
-            // away an untargeted pair.
-            if slot.waiting || self.reset.is_unsent(block) {
-                continue;
-            }
-            if self.placed_out.len() >= MAX_PLACED_BATCHES_OUT {
-                slot.marks.mark(epoch, FrameMarks::STREAM_FULL);
-                continue;
-            }
-            slot.marks.mark(epoch, FrameMarks::OFFERED);
-            let facts = self.map.facts(block);
-            drain.offer(
-                DrainItem::pair(
-                    target.rank(block),
-                    facts.lightmap_bytes,
-                    facts.shadowmask_bytes,
-                )
-                .map_err(|_| LightmapResidencyError::DrainBytesOverflow)?,
-            );
         }
         Ok(())
     }
 
-    /// Builds this drain's batch after the shared admission: a target reset
-    /// on the generation's first drain or the sorted deltas since the last
-    /// batch, and the admitted pairs. `None` while the
-    /// previous batch's outcome is outstanding; its deltas wait.
+    /// Builds this drain's batch after the shared admission: the slice
+    /// [`Self::offer_ready`] chose, as a target reset on the generation's
+    /// first drain or as deltas against what was sent, and the admitted
+    /// pairs. `None` while the previous batch's outcome is outstanding; its
+    /// deltas wait.
     ///
-    /// A settling drain sends what is left of a reset whole. Settling
-    /// presents no world frame, and the renderer reserves room for a whole reset
-    /// in one tallest-first pass; a level entry sent in slices packs worse
-    /// and repacks early. A play drain sends the next slice.
+    /// A settling drain sends every unit, a reset's included. Settling
+    /// presents no world frame, and the renderer reserves room for a whole
+    /// reset in one tallest-first pass; a level entry sent in slices packs
+    /// worse and repacks early. A play drain sends one slice.
     pub(crate) fn finish_drain(
         &mut self,
         drain: &SharedDrain,
@@ -84,34 +85,34 @@ impl LightmapResidencyController {
         if self.drain_outstanding {
             return Ok(None);
         }
-        let slice = match settling {
-            true => usize::MAX,
-            false => RESET_TARGETS_PER_DRAIN,
-        };
-        let mut batch =
-            self.build_batch_sliced(drain.admitted_keys(StreamResource::LightmapBlock), slice)?;
+        let mut batch = self.build_batch_sliced(
+            drain.admitted_keys(StreamResource::LightmapBlock),
+            slice_count(settling),
+        )?;
         batch.settling = settling;
         Ok(Some(batch))
     }
 
-    /// The batch carrying `admitted` ready pairs and every waiter, plus the
-    /// target reset or deltas and the next reset slice. While the level's
-    /// pools hold still the batch is empty: the hold's next slice. Its
-    /// deltas net in `pending_delta`, and the first batch after the hold
-    /// carries them whole. Marks the batch outstanding until
-    /// [`Self::apply_outcome`].
+    /// The batch carrying `admitted` ready pairs and every waiter its slice
+    /// allows, plus the next slice of target units. While the level's pools
+    /// hold still the batch is empty: the hold's next slice. Its deltas net
+    /// in `pending_delta`, and the batches after the hold carry them a slice
+    /// at a time. Marks the batch outstanding until [`Self::apply_outcome`].
+    #[cfg(test)]
     pub(super) fn build_batch(
         &mut self,
         admitted: impl IntoIterator<Item = u32>,
     ) -> Result<LightmapDrainBatch, LightmapResidencyError> {
-        self.build_batch_sliced(admitted, RESET_TARGETS_PER_DRAIN)
+        self.build_batch_sliced(admitted, TARGET_UNITS_PER_DRAIN)
     }
 
-    /// [`Self::build_batch`] with reset slices of up to `slice` targets.
+    /// [`Self::build_batch`] with slices of up to `count` target units. It
+    /// sends the slice this drain's offer chose at that count; a build with
+    /// no offer before it chooses its own.
     pub(super) fn build_batch_sliced(
         &mut self,
         admitted: impl IntoIterator<Item = u32>,
-        slice: usize,
+        count: usize,
     ) -> Result<LightmapDrainBatch, LightmapResidencyError> {
         let mut batch = LightmapDrainBatch {
             generation: self.generation,
@@ -120,6 +121,7 @@ impl LightmapResidencyController {
         };
         self.in_flight_sent.clear();
         self.in_flight_reset = false;
+        let offered = self.offered_slice.take();
         if self.held {
             // A held failure owes no reset (`abort_drain`), and the hold
             // begins only after a batch the renderer accepted.
@@ -133,56 +135,20 @@ impl LightmapResidencyController {
             self.counters.drains += 1;
             return Ok(batch);
         }
-        // A reset batch owes no delta: its renderer knows no target, and
-        // every target waits for a slice.
-        let reset = self.reset.owed();
-        #[cfg(test)]
-        TARGET_WALK.with(|walk| walk.set(walk.get() + self.pending_delta.len() as u64));
-        self.pending_delta.sort_unstable();
-        for &block in &self.pending_delta {
-            let unsent = self.reset.is_unsent(block);
-            let slot = &mut self.slots[block as usize];
-            slot.pending_delta = false;
-            let now = slot.target.map(|target| target.wire(block));
-            if reset || unsent || now == slot.sent {
-                continue;
-            }
-            match now {
-                Some(target) => batch.target_set.push(target),
-                None => batch.target_remove.push(block),
-            }
-            self.in_flight_sent.push((block, slot.sent));
-            slot.sent = now;
-        }
-        self.pending_delta.clear();
-        self.counters.target_deltas += (batch.target_set.len() + batch.target_remove.len()) as u64;
-        // The next reset slice: the reset itself, or deltas against it.
-        let sliced = self.reset.next_slice(slice);
-        #[cfg(test)]
-        TARGET_WALK.with(|walk| walk.set(walk.get() + sliced.len() as u64));
-        let mut targets = Vec::with_capacity(sliced.len());
-        for &block in sliced {
-            let slot = &mut self.slots[block as usize];
-            debug_assert!(slot.sent.is_none(), "an unsent block was sent");
-            slot.sent = slot.target.map(|target| target.wire(block));
-            targets.extend(slot.sent);
-            // A reset batch records its slice too: a block untargeted while
-            // the batch is out leaves the reset's list, and only this record
-            // restores it should the batch fail.
-            self.in_flight_sent.push((block, None));
-        }
-        if reset {
-            targets.sort_unstable_by_key(|target| target.block);
-            batch.target_reset = Some(targets);
-            self.in_flight_reset = true;
-        } else if !targets.is_empty() {
-            batch.target_set.extend(targets);
-            batch.target_set.sort_unstable_by_key(|target| target.block);
-        }
+        let slice = match offered {
+            Some(slice) if slice.count() == count => slice,
+            _ => self.choose_slice(count),
+        };
+        self.send_slice(slice, &mut batch);
         for block in admitted {
             if self.slots[block as usize].waiting {
                 return Err(LightmapResidencyError::InvalidDrainOutcome(format!(
                     "waiter {block} was admitted: a waiter is never offered"
+                )));
+            }
+            if self.waits_on_slice(block, None) {
+                return Err(LightmapResidencyError::InvalidDrainOutcome(format!(
+                    "block {block} was admitted ahead of its target change"
                 )));
             }
             let Some(prepared) = self.ready.remove(&block) else {
@@ -194,11 +160,13 @@ impl LightmapResidencyController {
             self.in_drain.push(block);
             batch.ready.push(prepared);
         }
-        // Every waiter rides along uncharged: the shared drain never saw it.
-        // A waiter is always ready and targeted, as an untargeted ready pair
-        // is released; the ready map is in block order, so the list sorts.
+        // Every waiter whose target change this batch or an earlier one sent
+        // rides along uncharged: the shared drain never saw it. The rest wait
+        // for the batch that carries theirs. A waiter is always ready and
+        // targeted, as an untargeted ready pair is released; the ready map is
+        // in block order, so the list sorts.
         for &block in self.ready.keys() {
-            if self.slots[block as usize].waiting {
+            if self.slots[block as usize].waiting && !self.waits_on_slice(block, None) {
                 batch.waiters.push(block);
             }
         }
@@ -424,6 +392,7 @@ impl LightmapResidencyController {
         if !self.drain_outstanding {
             return;
         }
+        self.offered_slice = None;
         if self.held {
             debug_assert!(self.in_drain.is_empty(), "a held batch carried a pair");
             self.drain_outstanding = false;
@@ -442,9 +411,9 @@ impl LightmapResidencyController {
         let reset = std::mem::take(&mut self.in_flight_reset);
         if reset {
             // Owed again: what its slice sent goes back to unsent.
-            for &block in self.reset.owe_again() {
-                self.slots[block as usize].sent = None;
-            }
+            let slots = &mut self.slots;
+            self.reset
+                .owe_again(|block| slots[block as usize].sent = None);
         }
         // A reset batch's record is its slice. It also restores a sliced
         // block untargeted while the batch was out, which the reset's list no
@@ -574,5 +543,14 @@ impl LightmapResidencyController {
             }
         }
         Ok(())
+    }
+}
+
+/// Target units a drain's slice carries: one play drain's count, or every
+/// unit while settling.
+fn slice_count(settling: bool) -> usize {
+    match settling {
+        true => usize::MAX,
+        false => TARGET_UNITS_PER_DRAIN,
     }
 }

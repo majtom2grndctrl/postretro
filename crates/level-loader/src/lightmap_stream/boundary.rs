@@ -60,7 +60,8 @@ pub struct PreparedLightmapBlock {
 /// `target_set` and `target_remove` are deltas against the targets the
 /// renderer last accepted; `target_reset` replaces them wholesale (first drain
 /// of a generation, or after a reset). A block leaving every target is freed
-/// at this drain.
+/// at this drain. A play batch carries a counted slice of target changes; the
+/// renderer applies every one in its drain, removes before sets.
 #[derive(Debug, Default)]
 pub struct LightmapDrainBatch {
     pub generation: u64,

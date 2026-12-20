@@ -30,6 +30,10 @@ impl FrameMarks {
     /// Ready, and not offered: as many batches of placed pairs are out on
     /// the stream as may be.
     pub(super) const STREAM_FULL: u8 = 1 << 4;
+    /// Ready, and not offered: its block's target change waits on a later
+    /// target slice, so the pair waits with the controller for the batch
+    /// that carries it.
+    pub(super) const SLICE_WAIT: u8 = 1 << 5;
 
     pub(super) fn mark(&mut self, epoch: u32, flag: u8) {
         if self.epoch != epoch {
@@ -181,9 +185,11 @@ impl LightmapResidencyController {
             BlockPhase::InFlight => MissCause::ReadInFlight,
             BlockPhase::InDrain => MissCause::AwaitingRendererDrain,
             BlockPhase::Placed => MissCause::WaitingOnStream,
-            BlockPhase::Ready if slot.waiting || marked(FrameMarks::HELD) => {
-                MissCause::WaitingOnHold
-            }
+            BlockPhase::Ready if marked(FrameMarks::HELD) => MissCause::WaitingOnHold,
+            // Held back by the controller's target slice, a hold's waiter
+            // included: not handed to this frame's renderer drain.
+            BlockPhase::Ready if marked(FrameMarks::SLICE_WAIT) => MissCause::AwaitingRendererDrain,
+            BlockPhase::Ready if slot.waiting => MissCause::WaitingOnHold,
             BlockPhase::Ready if marked(FrameMarks::STREAM_FULL) => MissCause::WaitingOnStream,
             BlockPhase::Ready if marked(FrameMarks::DEFERRED) => MissCause::DeferredByPool,
             BlockPhase::Ready if marked(FrameMarks::OFFERED) => MissCause::HeldByDrainBudget,

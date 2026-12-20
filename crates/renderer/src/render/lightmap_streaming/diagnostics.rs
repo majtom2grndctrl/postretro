@@ -29,7 +29,9 @@ pub struct LightmapMissBuckets {
     /// Ready, offered to this frame's drain, and past the shared budget's cut.
     pub held_by_drain_budget: u64,
     /// Ready or drained, but not offered to this frame's drain: the renderer
-    /// had not returned the previous lightmap batch.
+    /// had not returned the previous lightmap batch, or the pair's block
+    /// waits on a later target slice, so the controller holds the pair for
+    /// the batch that carries its target change.
     pub awaiting_renderer_drain: u64,
     /// This frame's latest drain to carry it handed it back unplaced: a pool
     /// it must grow was retiring, or growth would pass the device limit.

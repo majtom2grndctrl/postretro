@@ -42,15 +42,18 @@ mod retarget;
 mod settle;
 #[path = "slot.rs"]
 mod slot;
+#[path = "target_slice.rs"]
+mod target_slice;
 
 pub(crate) use counters::{LightmapResidencyBytes, LightmapResidencyCounters};
 use miss_causes::{FrameMarks, RequestPassVerdict};
 pub(crate) use preload::LightmapPreloadReads;
 use reads::PairCharge;
-pub(crate) use reset_slices::RESET_TARGETS_PER_DRAIN;
 use reset_slices::ResetSlices;
 pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
+pub(crate) use target_slice::TARGET_UNITS_PER_DRAIN;
+use target_slice::TargetSlice;
 #[cfg(test)]
 #[path = "bounded_walk_tests.rs"]
 mod bounded_walk_tests;
@@ -81,6 +84,9 @@ mod reserved_room_tests;
 #[cfg(test)]
 #[path = "stream_landing_tests.rs"]
 mod stream_landing_tests;
+#[cfg(test)]
+#[path = "target_slice_tests.rs"]
+mod target_slice_tests;
 #[cfg(test)]
 #[path = "controller_tests.rs"]
 mod tests;
@@ -179,6 +185,9 @@ pub(crate) struct LightmapResidencyController {
     /// The targets a new generation's renderer has yet to hear, sent a slice
     /// a drain.
     reset: ResetSlices,
+    /// The slice this drain's offer chose, which its batch sends. A retarget
+    /// or a rollback drops it, so a batch never sends a stale choice.
+    offered_slice: Option<TargetSlice>,
     /// The outstanding batch's target changes, each block with what was sent
     /// before it: a rolled-back batch puts these back and re-queues them,
     /// rather than re-sending every target. A reset batch, which
@@ -340,6 +349,7 @@ impl LightmapResidencyController {
             may_request: false,
             camera_set_only: false,
             reset: ResetSlices::new(block_count as usize),
+            offered_slice: None,
             in_flight_sent: Vec::new(),
             in_flight_reset: false,
             drain_outstanding: false,

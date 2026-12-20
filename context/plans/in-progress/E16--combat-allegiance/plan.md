@@ -1,13 +1,13 @@
 # E16--combat-allegiance — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 447e4847
 
 ## Resume state
 - Claimed by move-only commit `447e4847`, pushed to `origin/main` 2026-12-20. Feature branch: `claude/brave-ptolemy-n7kmpp`, cut from that commit.
 - Source verification re-read every symbol cited by Decisions and Path at `447e4847`. The cited code is 159 commits past the brief's `c7811675`, with E10 `npc-equipment-sets` landed. Four read-only reviewers covered factions and state, the damage chokepoint, hit producers, and the scripting surface. The integrator spot-checked the client pass-through claim and the faction-field writers.
-- Waiting on owner skim of this plan. On approval set `status: approved`, commit, then start task 1.
+- Owner approved the plan in chat on 2026-12-20, conditional on task 1 being the brief's own first slice. Task 1 was trimmed to the Path's wording, and spawn faction stamping moved to task 3. Next: task 1.
 
 ## Corrections
 No false Decision premise. Path and research claims that moved, each with the approach taken:
@@ -93,9 +93,9 @@ Tests named here are proposed; the build records the final names. "Loopback" mea
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **Thin slice: gate on host hitscan and splash.** Row and verdict types, engine defaults (same `{damage:0}`, cross `{damage:1}`), and the `allegiance_gate` entry. Faction written at spawn for any descriptor with an authored faction and for player spawn paths, through the shared stamping function. Gate ahead of knockback in `apply_weapon_impact_damage_with_source`, and protected splash receivers filtered before `dispatched`. Prove the default break and the declared-row migration against `projectile_peer_hit_…` and the crossfire suites. Confirm no script `setState` can write the `faction` field. | integrating executor | — | |
+| 1 | **First slice (brief Path):** the gate on host hitscan and splash with a same-faction default, run against the crossfire tests. It covers row and verdict types, engine defaults (same `{damage:0}`, cross `{damage:1}`) and the `allegiance_gate` entry. The gate sits ahead of knockback in `apply_weapon_impact_damage_with_source`, and protected splash receivers are filtered before `dispatched`. It proves the default break and the declared-row migration (`projectile_peer_hit_…`, crossfire suites) before any wire work. | integrating executor | — | |
 | 2 | **Chokepoint semantics.** `damage_scale`/`registers` on `DamageContext`, the dispatch-only path past raw ≤ 0, `drain_hit` skipped at scale 0, perception and ledger gated, `ImpactDispatch.damage_scale`. Rows G1–G3, F12. | integrating executor | 1 | |
-| 3 | **Remaining producers and stamps.** Projectile stamp, NPC contact through the gate, status stamp chain (P5), declared remote hit and splash march stamped from `AuthorizedShot`, attackerless and self skips, the P6 verdict. Rows G4–G11. | integrating executor | 2 | |
+| 3 | **Remaining producers, stamps and spawn factions.** The faction is written at spawn for any descriptor with an authored faction and for player spawn paths, through the shared stamping function; confirm no script `setState` can write the `faction` field. Projectile stamp, NPC contact through the gate, status stamp chain (P5), declared remote hit and splash march stamped from `AuthorizedShot`, attackerless and self skips, the P6 verdict. Rows G4–G11. | integrating executor | 2 | |
 | 4 | **Shots pass-through everywhere.** The shared predicate in host and client candidate filters and in validation refusal. Client faction stamping at remote/local materialize (delegated answer 1) and for brainless props. Client table read from digest plus overlay. Rows S1–S5, F13. | integrating executor | 3 | |
 | 5 | **Authoring and validation.** `friendlyFire`/`friendlyFireDefaults` manifest fields with strict JS and Luau parsing and refusals; the reserved-name resolver; optional tolerance; refusal of player-descriptor `faction`; brainless reload rejection; digest canonicalization and hold. Rows D3, L1–L3, F3. | worker A (worktree), integrator merges | 2 | |
 | 6 | **Live overlay.** `FriendlyFireState`, the `setFriendlyFire` reaction step and drain, the snapshot record and `WIRE_VERSION` bump, client apply, name-keyed save, new-run reset, rebase by name, and session-end restore. Rows F2, F4–F8, L4 (save half). | integrating executor | 4, 5 | |

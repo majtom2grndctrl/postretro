@@ -5,7 +5,6 @@
 use postretro_level_loader::PreparedLightmapBlock;
 use postretro_render_cpu::lightmap_pool::{PoolKind, RepackKind};
 
-use super::install_job::payload_bytes;
 use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::GpuDevice;
 use crate::render::uploads::UploadQueue;
@@ -13,9 +12,11 @@ use crate::render::uploads::UploadQueue;
 /// What one drain asked the stream thread for.
 #[derive(Debug, Default)]
 pub(super) struct Executed {
+    /// It asked for GPU work, not only for its outcomes' turn to land.
     pub(super) asked: bool,
     pub(super) uploads: u64,
     pub(super) table_writes: u64,
+    /// The uploads' payload bytes.
     pub(super) install_bytes: u64,
 }
 
@@ -65,25 +66,11 @@ impl LightmapStreamState {
                 max_layers: 0,
             });
         }
-        let executed = Executed {
-            asked: !plan.uploads.is_empty()
-                || !plan.table_writes.is_empty()
-                || PoolKind::ALL.iter().any(|&kind| {
-                    !plan.pools[kind].copies.is_empty() || plan.pools[kind].growth_slice.is_some()
-                }),
-            uploads: plan.uploads.len() as u64,
-            table_writes: plan.table_writes.len() as u64,
-            install_bytes: plan
-                .uploads
-                .iter()
-                .filter_map(|upload| ready.iter().find(|p| p.block == upload.block))
-                .map(|prepared| payload_bytes(&prepared.payload) as u64)
-                .sum(),
-        };
-        self.request_plan(device, queue, ready, held)?;
-        Ok(executed)
+        self.request_plan(device, queue, ready, held)
     }
 
+    /// Count what the drain planned and asked for. What lands counts in the
+    /// drain it lands in (`apply_landed`): installs, copies and growths.
     pub(super) fn record_drain(&mut self, executed: Executed, started: std::time::Instant) {
         let plan = self.model.plan();
         let c = &mut self.counters;
@@ -108,16 +95,11 @@ impl LightmapStreamState {
         }
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
-            // A repack counts once, in the drain that plans it; its copies
-            // count in whichever drain asks for them, a spread's slices
-            // included.
+            // A repack counts once, in the drain that plans it.
             c.repacks[kind] += u64::from(pool.repack.is_some());
-            c.repack_copy_commands[kind] += pool.copies.len() as u64;
             c.compactions[kind] +=
                 u64::from(matches!(pool.repack, Some(RepackKind::Compaction(_))));
             c.compaction_rollbacks[kind] += u64::from(pool.compaction_rolled_back);
-            c.growth_layers_copied[kind] +=
-                pool.growth_slice.map_or(0, |slice| u64::from(slice.count));
             // The model counts a generation in the drain that asks for it.
             c.pool_texture_sets[kind] += u32::from(pool.growth_request.is_some());
             debug_assert_eq!(

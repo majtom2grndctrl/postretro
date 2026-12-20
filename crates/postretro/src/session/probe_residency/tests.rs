@@ -11,7 +11,7 @@ use postretro_level_format::SectionId;
 use postretro_level_format::reflection_probes::ReflectionProbeClass::Water;
 use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::reflection_probe_pool::{PROBE_INSTALL_SETTLED_TIME, ProbePoolWrite};
-use postretro_renderer::{LevelSetId, ReflectionProbeDrainError};
+use postretro_renderer::{LevelSetId, ReflectionProbeDrainError, ReflectionProbeStreamFailed};
 use postretro_stage_timing::StageFrame;
 use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
@@ -608,6 +608,34 @@ fn an_install_with_no_record_is_taken_back_and_read_again() {
         h.resident().len() == PROBES as usize
     });
     assert_slots_hold_stored_tiles(&harness.pools);
+}
+
+// Planning counts toward the one streaming ceiling, whichever step runs it
+// (P45): each frame's plan leaves its time to be reported, once.
+#[test]
+fn each_frames_planning_time_is_reported_once() {
+    let mut harness = Harness::new(5, 7);
+    for _ in 0..2 {
+        harness.frame(2, false);
+        let probe = harness
+            .level
+            .probe_mut()
+            .expect("the probe session streams");
+        let planned = probe.plan_time.expect("the frame planned");
+        assert_eq!(probe.take_plan_time(), planned);
+        assert_eq!(probe.take_plan_time(), Duration::ZERO);
+    }
+}
+
+// A failed probe stream is an error for the frame loop, never a decline:
+// nothing lands after it, so there is nothing to go on with.
+#[test]
+fn a_failed_probe_stream_is_fatal() {
+    let mut harness = Harness::new(5, 8);
+    let failed = ReflectionProbeStreamFailed("the stream thread is gone".into());
+    let error = harness.level.apply_probe_drain(Err(failed)).unwrap_err();
+    assert!(error.to_string().contains("renderer drain"), "{error}");
+    assert!(harness.level.probe().is_some(), "no decline hides it");
 }
 
 // A renderer without streamed pools declines at once.

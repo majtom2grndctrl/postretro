@@ -68,9 +68,11 @@ impl Renderer {
             .drain_streaming(device, queue, batch);
         let meter_changed = match &drained {
             Ok((_, meter_changed)) => *meter_changed,
-            // A failed drain keeps a retirement it released before planning,
-            // the one meter change an error can leave: only the retiring
-            // bytes can differ.
+            // A refused drain can still have landed an earlier batch and
+            // released a retirement. Installs and table writes leave the
+            // meter as it was; a landed generation swap or a release changes
+            // the retiring bytes. The next drain that succeeds binds the new
+            // generation and refreshes the live rows.
             Err(_) => {
                 level.lightmap_residency_report.retiring_bytes
                     != level.lightmap_resources.retiring_bytes()

@@ -108,6 +108,17 @@ def hold_text(hold):
     return "lm " + ", ".join(parts) if parts else None
 
 
+def probe_text(probe):
+    """The probe lane's counts, or None when the record has none or all are 0."""
+    if not probe or all(value is None for value in probe.values()):
+        return None
+    if not any(probe.values()):
+        return None
+    items, size = probe["probe_admitted_items"], probe["probe_admitted_bytes"]
+    return (f"probe {items if items is not None else '?'}/{size_text(size)}, "
+            f"installed {probe['probe_installed'] or 0}, evicted {probe['probe_evicted'] or 0}")
+
+
 def facts_text(facts):
     """A frame's drain facts on one line; `?` is a field the record lacks."""
     if facts is None:
@@ -124,6 +135,9 @@ def facts_text(facts):
     sh = sh_facts_text(facts["sh"], size_text) if "sh" in facts else None
     if sh:
         parts.append(sh)
+    probe = probe_text(facts.get("probe"))
+    if probe:
+        parts.append(probe)
     cold = [resource for resource, flag in facts["cold"].items() if flag]
     if cold:
         parts.append("cold " + "+".join(cold))

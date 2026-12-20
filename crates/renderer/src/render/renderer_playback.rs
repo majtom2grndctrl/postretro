@@ -10,8 +10,9 @@ use super::*;
 
 /// Cumulative drain-side counters of the installed level, read before and
 /// after a frame: the difference says what that frame's drains did. Only the
-/// two drains' own staging pools count; the per-frame uploads pool is apart,
-/// so a buffer created for a per-frame upload is never a cold drain.
+/// lightmap and SH drains' own staging pools count; the probe lane's staging
+/// is not counted, and the per-frame uploads pool is apart, so a buffer
+/// created for a per-frame upload is never a cold drain.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlaybackDrainCounters {
     pub lightmap_staging_created: u64,
@@ -84,14 +85,13 @@ pub struct PlaybackPoolCounters {
     /// layout stood, and the drain fell back to the downward pass, then
     /// growth. Not counted in `compactions`.
     pub compaction_rollbacks: u64,
-    /// Block copies the pool's repacks recorded, each in the drain that
-    /// records it, a spread's slices included; each records once per texture
-    /// of the pool.
+    /// Block copies the pool's repacks made, each in the drain that lands it,
+    /// a spread's slices included; each records once per texture of the pool.
     pub repack_copies: u64,
     /// Drains whose swap made a grown generation of the pool live.
     pub growths: u64,
     /// Live layers growth slices copied into new generations, each in the
-    /// drain that records it.
+    /// drain that lands it.
     pub growth_layers_copied: u64,
     /// Layers of new generations the upload thread zeroed, counted in the
     /// drain that takes their job's report.

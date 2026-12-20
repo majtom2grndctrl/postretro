@@ -23,6 +23,8 @@ pub(super) struct LandingHold {
     last_drain: bool,
     /// Grown generations that landed since a plan last reported one.
     live: PerPool<bool>,
+    /// Those the last plan reported, back in `live` should its drain abort.
+    reported: PerPool<bool>,
 }
 
 impl LandingHold {
@@ -38,6 +40,15 @@ impl LandingHold {
     /// A from-empty reset ended the hold; its slices still land, unheard.
     pub(super) fn forget(&mut self) {
         self.out = 0;
+    }
+
+    /// The drain whose plan reported them aborted, its report with it: the
+    /// next plan reports them.
+    pub(super) fn unreport_generations(&mut self) {
+        let reported = std::mem::take(&mut self.reported);
+        for kind in PoolKind::ALL {
+            self.live[kind] |= reported[kind];
+        }
     }
 }
 
@@ -80,9 +91,11 @@ impl LightmapPoolModel {
     }
 
     /// Report the generations that landed since the last plan: at a drain's
-    /// start, and again after one whose own slices landed in it.
+    /// start, and again after one whose own slices landed in it. An abort of
+    /// that drain leaves them to the next plan.
     pub fn report_landed_generations(&mut self) {
         let live = std::mem::take(&mut self.landing_hold.live);
+        self.landing_hold.reported = live;
         if !live.any() {
             return;
         }

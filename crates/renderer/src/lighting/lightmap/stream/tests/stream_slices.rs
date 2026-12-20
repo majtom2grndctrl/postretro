@@ -1,11 +1,11 @@
 // GPU proofs of a held level's slices on the stream thread: repack copies and growth layers land in order, the hold lasts to the last, and a reset drops a growth's.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool; Streaming frame bounds)
 
-use std::collections::VecDeque;
-
+use super::super::growth::GenerationEvent;
 use super::growth_spread::{ask_for_growth, full_pool, ledger_events};
 use super::stream_landing::hold_thread;
 use super::*;
+use crate::render::stream_thread::without_waiting;
 use crate::render::uploads::stream_landing::LandingPolicy;
 use crate::render::uploads::work_counters::{self, StreamWork};
 
@@ -17,10 +17,16 @@ fn repack_batch(stream: &mut Stream) -> LightmapDrainBatch {
     stream.delta(vec![mandatory(2)], vec![0], stream.pairs(&[2]))
 }
 
+/// The lightmap pool's repack copies landed, as the drain counters read them.
+fn repack_copies(stream: &Stream) -> u64 {
+    stream.state.counters().repack_copy_commands.lightmap
+}
+
 // AC 3 (P4), AC 7 (P8), AC 1's slice half: each slice lands in the drain
 // after it is asked for, with the entry it repoints; after each, the GPU table
 // is the one its drain planned and every resident block samples its own
-// texels. The frame thread stages and records nothing. The hold ends in the
+// texels. The frame thread stages and records nothing, and a slice's copies
+// count in the drain that lands them. The hold ends in the
 // drain that lands the last slice, and the waiter's pair lands after it.
 #[test]
 fn repack_slices_land_in_order_and_the_hold_ends_at_the_last_landing() {
@@ -35,7 +41,9 @@ fn repack_slices_land_in_order_and_the_hold_ends_at_the_last_landing() {
     let batch = repack_batch(&mut stream);
     stream.state.set_landing_policy(LandingPolicy::Bounded);
     let _ = work_counters::take();
+    let copies = repack_copies(&stream);
     let asked = stream.drain(batch);
+    assert_eq!(repack_copies(&stream), copies, "asked for, not landed");
     assert!(asked.held && asked.pool.lightmap.repacked);
     assert!(
         asked.evicted == [0],
@@ -43,9 +51,12 @@ fn repack_slices_land_in_order_and_the_hold_ends_at_the_last_landing() {
     );
     let mut planned = VecDeque::from([TableView::of(&stream.state)]);
     let mut slices = 1;
+    let mut landings = 0;
     loop {
         thread.wait_idle();
         let outcome = stream.drain(stream.empty());
+        landings += 1;
+        assert_eq!(repack_copies(&stream), copies + landings, "one a landing");
         let landed = planned.pop_front().expect("a slice landed");
         assert_samples_view(&stream.ctx, &stream.state, &stream.fixture, &landed);
         if !stream.state.model().plan().pools.lightmap.copies.is_empty() {
@@ -63,6 +74,7 @@ fn repack_slices_land_in_order_and_the_hold_ends_at_the_last_landing() {
         }
     }
     assert!(slices > 1, "a repack of one slice spreads nothing");
+    assert_eq!(landings, slices);
     assert_eq!(work_counters::take(), StreamWork::default());
 
     assert_eq!(stream.drain(stream.waiters(&[2])).placed, vec![2]);
@@ -138,6 +150,50 @@ fn slices_ready_together_land_one_a_drain() {
     stream.assert_samples_own_texels();
 }
 
+// AC 6 (P7): a new controller's from-empty reset with two of an old repack's
+// slices out. They land first, then the new pairs over the rects they moved
+// blocks into; after each landing every entry, old or new, samples its own
+// texels. The new controller's level is never held for them.
+#[test]
+fn a_reset_with_repack_slices_out_lands_them_first_and_is_not_held_for_them() {
+    let Some(mut stream) = Stream::new(
+        "a_reset_with_repack_slices_out_lands_them_first_and_is_not_held_for_them",
+        &FRAGMENTED,
+        1,
+    ) else {
+        return;
+    };
+    let thread = hold_thread(&mut stream);
+    let batch = repack_batch(&mut stream);
+    stream.state.set_landing_policy(LandingPolicy::Bounded);
+    stream.state.model.set_reset_entries_per_drain(1);
+    let mut views = PlannedViews::new(&stream);
+    let park = thread.park();
+    assert!(views.drain(&mut stream, batch).pool.lightmap.repacked);
+    let batch = stream.empty();
+    assert!(views.drain(&mut stream, batch).held);
+    assert_eq!(views.out.len(), 2, "two slices are out");
+
+    stream.generation += 1;
+    let batch = stream.reset(vec![mandatory(1), mandatory(2)], stream.pairs(&[1, 2]));
+    let outcome = views.drain(&mut stream, batch);
+    assert_eq!(outcome.placed, vec![1, 2]);
+    assert!(!outcome.held && outcome.evicted.is_empty());
+    assert_eq!(views.out.len(), 3, "the old slices are still out");
+    drop(park);
+    let mut installed = Vec::new();
+    while stream.state.stream_out() || stream.state.model().reset_spreading() {
+        thread.wait_idle();
+        let batch = stream.empty();
+        let outcome = views.drain(&mut stream, batch);
+        assert!(!outcome.held, "an old slice holds no new level");
+        assert!(outcome.evicted.is_empty());
+        installed.extend(outcome.installed);
+    }
+    assert_eq!(installed, vec![1, 2]);
+    stream.assert_samples_own_texels();
+}
+
 // AC 8 (P20), AC 1's growth half: the drain that asks for the last live
 // layer's copy leaves the old generation bound; the one that lands it swaps,
 // reports the growth and ends the hold. No layer copy records on the frame
@@ -175,8 +231,9 @@ fn a_growth_goes_live_in_the_drain_that_lands_its_last_layer() {
 }
 
 // AC 13 (P24), AC 6 (P7): a from-empty reset with a growth's copies out
-// submits none of them; the dropped generation leaves the upload thread, the
-// pool keeps its layers, and every old and new entry is on its own texels.
+// submits none of them, and none counts. The upload thread drops its
+// generation with the stream thread still parked, the pool keeps its layers,
+// and every old and new entry is on its own texels.
 #[test]
 fn a_reset_submits_none_of_a_dropped_growths_copies() {
     let test = "a_reset_submits_none_of_a_dropped_growths_copies";
@@ -205,19 +262,39 @@ fn a_reset_submits_none_of_a_dropped_growths_copies() {
     };
     assert!(stream.state.stream_out());
     let copies = stream.state.landed_copies();
+    let layers = stream.state.counters().growth_layers_copied.lightmap;
     stream.generation += 1;
     let outcome =
         stream.drain(stream.reset(vec![mandatory(5), mandatory(6)], stream.pairs(&[5, 6])));
     assert!(stream.state.model().plan().pools.lightmap.growth_dropped);
     assert!(!outcome.held && outcome.pool.lightmap.layers == 4);
     assert_eq!(stream.state.landed_copies(), copies);
-    drop(park);
+    let (events, waited) = without_waiting(park, || {
+        stream.state.settle_plan();
+        ledger_events(&stream)
+    });
+    assert!(!waited, "the drop waits on nothing of the stream's");
+    let created = GenerationEvent::Created {
+        on_upload_thread: true,
+    };
+    let dropped = GenerationEvent::Dropped {
+        on_upload_thread: true,
+    };
+    assert_eq!(
+        events,
+        [(PoolKind::Lightmap, created), (PoolKind::Lightmap, dropped)]
+    );
     let mut installed = Vec::new();
     while stream.state.stream_out() || stream.state.model().reset_spreading() {
         thread.wait_idle();
         installed.extend(stream.drain(stream.empty()).installed);
     }
     assert_eq!(installed, vec![5, 6]);
+    assert_eq!(
+        stream.state.counters().growth_layers_copied.lightmap,
+        layers,
+        "a dropped copy never counts"
+    );
     assert_eq!(
         stream.state.irradiance().size().depth_or_array_layers,
         5,

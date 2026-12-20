@@ -5,6 +5,7 @@ use postretro_level_loader::PreparedLightmapBlock;
 use postretro_memory::HostRow;
 use postretro_render_cpu::lightmap_pool::{GrowthSlice, PairLandings, PerPool, PoolKind};
 
+use super::execute::Executed;
 use super::install_job::{GrowthJob, PlanJob, payload_bytes};
 use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::GpuDevice;
@@ -24,12 +25,15 @@ const WHOLE_BATCH: SliceBound = SliceBound {
 /// One request out, and what its landing makes true.
 #[derive(Debug, Clone, Copy)]
 struct Asked {
-    /// The drain that asked. Its requests land together, as one batch.
+    /// The drain that asked. A play drain lands one drain's requests at most:
+    /// those built so far, in order, the rest in later drains.
     drain: u64,
     /// The generation's controller that asked: one replaced since hears
     /// nothing of it.
     controller: u64,
     installs: u64,
+    /// Each pool's repack copies, counted once they land.
+    copies: PerPool<u64>,
     /// A held level's slice: the hold lasts until it lands.
     holds: bool,
     /// Live layers copied into a growing generation, and nothing else.
@@ -72,6 +76,12 @@ impl LightmapStream {
     /// `kind`'s growing generation was dropped: none of its copies out is
     /// submitted. A pool asks for its next generation only once its last one
     /// has landed and retired, so every copy out is the dropped one's.
+    ///
+    /// A copy job still queued or built on the stream thread keeps the dropped
+    /// textures alive until the next landing discards it, which can be after
+    /// the upload lane's own drop of them. A growth asked for before then
+    /// would briefly give the pool a third generation. Only a mid-level reset
+    /// drops a growth with copies out, and no play path makes one.
     pub(super) fn drop_growth(&mut self, kind: PoolKind) {
         self.landing
             .drop_where(|asked| asked.growth.is_some_and(|(grown, _)| grown == kind));
@@ -176,9 +186,9 @@ impl LightmapStreamState {
     }
 
     /// Before a drain plans: land what the stream thread built, in request
-    /// order. A play drain lands one drain's batch, the landing rule and not
-    /// a tuned limit; a `settling` one, which draws no world frame, every
-    /// ready one.
+    /// order. A play drain lands requests of one earlier drain at most, the
+    /// landing rule and not a tuned limit; a `settling` one, which draws no
+    /// world frame, every ready one.
     pub(super) fn land_stream(
         &mut self,
         queue: &UploadQueue,
@@ -215,14 +225,22 @@ impl LightmapStreamState {
     /// What was just submitted is true from here on: its pairs are
     /// installed, a hold's slice is done, and a generation whose last live
     /// layer landed goes live, the old one retiring behind that submission.
+    /// Its copies count here, so a dropped request's never do.
     fn apply_landed(&mut self, queue: &UploadQueue, landed: Vec<Asked>) {
         for asked in landed {
             match asked.growth {
-                Some((kind, slice)) if slice.swap => self.swap_generation(queue, kind),
-                Some(_) => {}
+                Some((kind, slice)) => {
+                    self.counters.growth_layers_copied[kind] += u64::from(slice.count);
+                    if slice.swap {
+                        self.swap_generation(queue, kind);
+                    }
+                }
                 None => self.stream.pairs.land(),
             }
             self.counters.installs += asked.installs;
+            for kind in PoolKind::ALL {
+                self.counters.repack_copy_commands[kind] += asked.copies[kind];
+            }
             if asked.holds && asked.controller == self.stream.controller {
                 self.model.slices_landed();
             }
@@ -254,14 +272,14 @@ impl LightmapStreamState {
     /// table writes as one request, then each growth slice as its own.
     /// Uploaded pairs' payloads leave `ready`. Under the synchronous policy
     /// all of it lands before this returns. Nothing here can refuse the
-    /// plan: an error is the stream's, and fatal.
+    /// plan: an error is the stream's, and fatal. Returns what it asked for.
     pub(super) fn request_plan(
         &mut self,
         device: &GpuDevice,
         queue: &UploadQueue,
         ready: &mut Vec<PreparedLightmapBlock>,
         held: bool,
-    ) -> Result<(), LightmapResidencyDrainError> {
+    ) -> Result<Executed, LightmapResidencyDrainError> {
         self.ensure_lane(device);
         let plan = self.model.plan();
         let slices: Vec<(PoolKind, GrowthSlice)> = PoolKind::ALL
@@ -274,14 +292,21 @@ impl LightmapStreamState {
         // A pair already resident installs with nothing to record, in its
         // turn like any other.
         let reports = !plan.installed.is_empty() || !plan.evicted.is_empty();
-        if !records && !reports && slices.is_empty() {
-            return Ok(());
+        let mut executed = Executed {
+            asked: records || !slices.is_empty(),
+            uploads: plan.uploads.len() as u64,
+            table_writes: plan.table_writes.len() as u64,
+            install_bytes: 0,
+        };
+        if !executed.asked && !reports {
+            return Ok(executed);
         }
         self.stream.drains += 1;
         let asked = Asked {
             drain: self.stream.drains,
             controller: self.stream.controller,
             installs: 0,
+            copies: PerPool::default(),
             holds: held,
             growth: None,
         };
@@ -299,8 +324,10 @@ impl LightmapStreamState {
                 })
                 .collect();
             let bytes: usize = uploads.iter().map(|(_, p)| payload_bytes(p)).sum();
+            executed.install_bytes = bytes as u64;
             let asked = Asked {
                 installs: uploads.len() as u64,
+                copies: PerPool::from_fn(|kind| copies[kind].len() as u64),
                 holds: held && moves,
                 ..asked
             };
@@ -314,6 +341,7 @@ impl LightmapStreamState {
                     format: self.format,
                     copies,
                     uploads,
+                    payload_bytes: bytes,
                     table_writes: plan.table_writes.clone(),
                     live: PerPool::from_fn(|kind| {
                         self.pools[kind]
@@ -349,7 +377,7 @@ impl LightmapStreamState {
             self.land_stream_whole(queue)?;
             self.model.report_landed_generations();
         }
-        Ok(())
+        Ok(executed)
     }
 
     /// Staging buffers this level has created, the warmed ones included.

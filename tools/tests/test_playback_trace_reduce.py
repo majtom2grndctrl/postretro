@@ -548,6 +548,54 @@ def sh(k, duration=500_000, offset=1_500_000):
     return ("sh", [(k * FRAME_NS + offset, duration, "GFX")])
 
 
+class LandedWorkTests(unittest.TestCase):
+    """A drain's GPU work is expected on the frame its batch lands, not the
+    frame that admitted its items."""
+    LANDED = dict(lightmap_installed_pairs=0, sh_slices_landed=0)
+
+    def drains(self, tweak, drains):
+        trace = steady_trace(range(0, 10), drains)
+        rows = [row(k, **self.LANDED) if self.LANDED else row(k) for k in range(10)]
+        tweak({r["frame"]: r for r in rows})
+        return by_frame(reduce_synthetic(trace, rows))
+
+    def test_admitted_on_k_with_the_encoder_on_k_plus_1_is_not_missing(self):
+        def tweak(by):
+            by[5]["drain"]["lightmap_admitted_items"] = 3
+            by[6]["drain"]["lightmap_installed_pairs"] = 3
+        frames = self.drains(tweak, {6: [lm(6)]})
+        self.assertEqual(frames[5]["drains"]["lightmap"]["state"], "none")
+        self.assertEqual(frames[6]["drains"]["lightmap"]["state"], "measured")
+
+    def test_installed_pairs_with_no_encoder_is_missing(self):
+        def tweak(by):
+            by[5]["drain"]["lightmap_installed_pairs"] = 2
+        frames = self.drains(tweak, {})
+        self.assertEqual(frames[5]["drains"]["lightmap"]["state"], "missing")
+
+    def test_repack_copies_and_growth_layers_with_no_encoder_are_missing(self):
+        def tweak(by):
+            by[4]["drain"]["lightmap_pool_repack_copies"] = 6
+            by[5]["drain"]["lightmap_pool_growth_layers_copied"] = 2
+        frames = self.drains(tweak, {})
+        for k in (4, 5):
+            self.assertEqual(frames[k]["drains"]["lightmap"]["state"], "missing")
+
+    def test_slices_landed_with_no_encoder_is_missing(self):
+        def tweak(by):
+            by[5]["drain"]["sh_slices_landed"] = 1
+        frames = self.drains(tweak, {})
+        self.assertEqual(frames[5]["drains"]["sh"]["state"], "missing")
+
+    def test_a_record_without_the_landed_fields_keeps_the_admitted_rule(self):
+        self.LANDED = {}
+
+        def tweak(by):
+            by[5]["drain"]["lightmap_admitted_items"] = 3
+        frames = self.drains(tweak, {})
+        self.assertEqual(frames[5]["drains"]["lightmap"]["state"], "missing")
+
+
 class JoinErrorTests(unittest.TestCase):
     def test_a_record_with_no_matching_frame_marks_is_an_error(self):
         trace = steady_trace(range(100, 106))

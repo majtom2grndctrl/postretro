@@ -70,9 +70,12 @@ error (exit 2), and so is a malformed record.
 
 Within a matched frame, a resource's drain GPU time reads `missing`, not
 zero, when one of its marked command buffers has no GPU row (the trace ended
-before the GPU ran it) or when the record says the frame admitted items for
-that resource but the trace holds no encoder for it. Such frames leave the
-drain statistics and are counted.
+before the GPU ran it) or when the record says the frame landed work for that
+resource (lightmap pairs installed, repack copies or growth layers copied; SH
+slices landed) but the trace holds no encoder for it. Items admitted on frame
+k are submitted on k + 1 or later, so admission alone never expects an
+encoder; a record without the landed fields falls back to its admitted items.
+Such frames leave the drain statistics and are counted.
 
 Unattributed work. An older mark that no label classifies is marked GPU work
 of frame k that may be either drain, so it makes the frame's lightmap, SH and
@@ -131,7 +134,7 @@ names each cause, when an earlier drain:
 * may have been in flight (its end lies in (L, U]);
 * was in flight but its GPU time is unknown: its frame is unmatched, has no
   record row, or holds unattributed work;
-* has an unknown end: a command buffer with no GPU row, or admitted items
+* has an unknown end: a command buffer with no GPU row, or landed work
   with no encoder, on any record frame inside the trace's marked span, matched
   or not. Such a drain may be in flight for every later window, so one
   dropped row can blank a long run; the per-run block counts the rows each

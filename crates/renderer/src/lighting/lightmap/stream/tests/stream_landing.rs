@@ -111,33 +111,91 @@ fn an_install_does_no_byte_work_on_the_frame_thread() {
     }
 }
 
+/// The most batches of placed pairs the controller has out before ready pairs
+/// wait (`lightmap_streaming::MAX_PLACED_BATCHES_OUT`).
+const BATCHES_OUT: usize = 4;
+
 // AC 11 (P22): with builds held back, the payload bytes the stream holds are
-// those of the pairs placed, at N and 4N, and return to none once all landed.
+// those of the pairs placed, and it stages none. Built, the pairs' bytes are
+// gone and staging is a buffer a batch. With the batches out at their cap,
+// neither figure grows from N pairs to 4N. Landed, every buffer is free for
+// the next batch: 21 batches create only the cap's worth.
 #[test]
 fn the_stream_holds_the_bytes_of_the_pairs_out_and_returns_them() {
-    let Some((mut stream, thread)) =
-        play_stream("the_stream_holds_the_bytes_of_the_pairs_out_and_returns_them")
-    else {
+    // The size class a batch of one such pair stages into (`StagingPool`).
+    const BATCH_STAGING: u64 = 1 << 20;
+    const MOST_STAGING: u64 = BATCH_STAGING * BATCHES_OUT as u64;
+    const ROUNDS: [u32; 3] = [1, BATCHES_OUT as u32, 4 * BATCHES_OUT as u32];
+    const BLOCKS: u32 = ROUNDS[0] + ROUNDS[1] + ROUNDS[2];
+    let Some(mut stream) = Stream::new(
+        "the_stream_holds_the_bytes_of_the_pairs_out_and_returns_them",
+        &[(256, 256); BLOCKS as usize],
+        1,
+    ) else {
         return;
     };
-    stream.drain(stream.reset((0..8).map(mandatory).collect(), vec![]));
+    let thread = hold_thread(&mut stream);
+    stream.state.set_landing_policy(LandingPolicy::Bounded);
+    stream.drain(stream.reset((0..BLOCKS).map(mandatory).collect(), vec![]));
     let pair = payload_bytes(&stream.fixture.payloads[0]) as u64;
-    for blocks in [&[0u32][..], &[1, 2, 3, 4]] {
-        let park = thread.park();
-        for &block in blocks {
-            stream.drain(stream.delta(vec![], vec![], stream.pairs(&[block])));
-        }
-        assert_eq!(
-            stream.state.stream_payload_bytes(),
-            pair * blocks.len() as u64
-        );
-        drop(park);
-        while stream.state.stream_out() {
+    assert!((BATCH_STAGING / 2..BATCH_STAGING).contains(&pair), "{pair}");
+    let most_payload = pair * BATCHES_OUT as u64;
+    // Every staging buffer allocated, in a batch or free.
+    let staging = |stream: &Stream| -> u64 {
+        stream
+            .ctx
+            .device
+            .ledger()
+            .snapshot()
+            .rows
+            .iter()
+            .filter(|row| row.row.label.as_deref() == Some("Renderer Upload Staging"))
+            .map(|row| row.row.bytes)
+            .sum()
+    };
+    let mut first = 0;
+    for pairs in ROUNDS {
+        let mut waiting = first..first + pairs;
+        first += pairs;
+        while !waiting.is_empty() {
+            let before = staging(&stream);
+            let park = thread.park();
+            let mut out = 0;
+            for block in waiting.by_ref().take(BATCHES_OUT) {
+                stream.drain(stream.delta(vec![], vec![], stream.pairs(&[block])));
+                out += 1;
+            }
+            let held = stream.state.stream_payload_bytes();
+            assert_eq!(held, pair * out);
+            assert!(held <= most_payload, "{pairs} pairs: {held}");
+            assert_eq!(staging(&stream), before, "a held build stages nothing");
+
+            drop(park);
             thread.wait_idle();
-            stream.drain(stream.empty());
+            assert_eq!(stream.state.stream_payload_bytes(), 0, "built, they drop");
+            let staged = staging(&stream);
+            assert!(
+                (BATCH_STAGING * out..=MOST_STAGING).contains(&staged),
+                "{pairs} pairs: {staged}"
+            );
+            while stream.state.stream_out() {
+                stream.drain(stream.empty());
+            }
+            // The landed buffers go back to the lane before the next batches.
+            thread.wait_idle();
+            stream
+                .ctx
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            assert_eq!(staging(&stream), staged, "landing allocates nothing");
         }
-        assert_eq!(stream.state.stream_payload_bytes(), 0);
     }
+    assert_eq!(
+        stream.state.staging_buffers_created(),
+        BATCHES_OUT as u64,
+        "every landed batch's buffer came back for a later one"
+    );
     stream.assert_samples_own_texels();
 }
 
@@ -194,8 +252,10 @@ fn a_pair_untargeted_while_out_is_installed_then_freed_at_its_landing() {
     stream.assert_samples_own_texels();
 }
 
-// AC 9 (P35): a new controller's reset arrives with the old one's batches
-// out. They land first, in order, and no outcome of the new one names them.
+// AC 9 (P35), AC 6 (P7): two new controllers' resets arrive, one behind the
+// other, with the batches before them out. Those land first, in order, every
+// entry on its own texels after each, and no outcome of the last controller
+// names them.
 #[test]
 fn an_old_controllers_batches_land_before_a_reset_and_report_nothing_to_it() {
     let Some((mut stream, thread)) =
@@ -203,22 +263,34 @@ fn an_old_controllers_batches_land_before_a_reset_and_report_nothing_to_it() {
     else {
         return;
     };
+    let _ = work_counters::take();
+    let mut views = PlannedViews::new(&stream);
     let park = thread.park();
-    stream.drain(stream.reset((0..8).map(mandatory).collect(), stream.pairs(&[0, 1])));
-    stream.drain(stream.delta(vec![], vec![], stream.pairs(&[2])));
+    let batch = stream.reset((0..8).map(mandatory).collect(), stream.pairs(&[0, 1]));
+    views.drain(&mut stream, batch);
+    let batch = stream.delta(vec![], vec![], stream.pairs(&[2]));
+    views.drain(&mut stream, batch);
     stream.generation = 2;
-    let outcome = stream.drain(stream.reset(vec![mandatory(1), mandatory(5)], stream.pairs(&[5])));
+    let batch = stream.reset(vec![mandatory(1), mandatory(5)], stream.pairs(&[5]));
+    let outcome = views.drain(&mut stream, batch);
     assert_eq!(outcome.placed, vec![5]);
+    assert!(outcome.installed.is_empty() && outcome.evicted.is_empty());
+    stream.generation = 3;
+    let batch = stream.reset(vec![mandatory(2), mandatory(6)], stream.pairs(&[6]));
+    let outcome = views.drain(&mut stream, batch);
+    assert_eq!(outcome.placed, vec![6]);
+    assert_eq!(views.out.len(), 4, "every batch is still out");
     drop(park);
     let mut installed = outcome.installed;
     let mut evicted = outcome.evicted;
     while stream.state.model().reset_spreading() || stream.state.stream_out() {
         thread.wait_idle();
-        let outcome = stream.drain(stream.empty());
+        let batch = stream.empty();
+        let outcome = views.drain(&mut stream, batch);
         installed.extend(outcome.installed);
         evicted.extend(outcome.evicted);
     }
-    assert_eq!((installed, evicted), (vec![5], vec![]));
+    assert_eq!((installed, evicted), (vec![6], vec![]));
     assert_eq!(
         work_counters::take(),
         StreamWork::default(),
@@ -229,7 +301,8 @@ fn an_old_controllers_batches_land_before_a_reset_and_report_nothing_to_it() {
 
 // AC 12 (P23): a level whose streaming declines drops the batches out: none
 // lands, and every entry still addresses its own texels. A level dropped with
-// batches out releases their payloads on the stream thread.
+// one batch built and one queued releases the queued payload on the stream
+// thread, and neither batch lands in the next level on that thread.
 #[test]
 fn a_decline_and_an_unload_drop_the_batches_out() {
     let Some((mut stream, thread)) = play_stream("a_decline_and_an_unload_drop_the_batches_out")
@@ -258,10 +331,28 @@ fn a_decline_and_an_unload_drop_the_batches_out() {
 
     let park = thread.park();
     stream.drain(stream.delta(vec![], vec![], stream.pairs(&[4])));
+    stream.drain(stream.delta(vec![], vec![], stream.pairs(&[5])));
+    drop(park);
+    thread.wait_idle();
+    let park = thread.park();
+    // Lands block 4: block 5's batch is built and waits, block 6's is queued.
+    let outcome = stream.drain(stream.delta(vec![], vec![], stream.pairs(&[6])));
+    assert_eq!(outcome.installed, vec![4]);
     let payloads = stream.state.payload_row();
     let held = payloads.reserved();
-    assert!(held > 0);
-    drop(stream);
+    assert_eq!(held, payload_bytes(&stream.fixture.payloads[6]) as u64);
+
+    let layers = mask_holds_every_plane(&stream.fixture, 1);
+    let mut next = LightmapStreamState::new(
+        &stream.ctx.device,
+        &plan(&stream.ctx, &stream.fixture, layers, u32::MAX),
+        stream.state.generation_high_water(),
+    );
+    next.model.plan_in_drain();
+    next.attach_stream(&thread);
+    next.set_landing_policy(LandingPolicy::Bounded);
+    let submits = stream.queue.counts().submits;
+    drop(std::mem::replace(&mut stream.state, next));
     assert_eq!(
         payloads.reserved(),
         held,
@@ -270,6 +361,63 @@ fn a_decline_and_an_unload_drop_the_batches_out() {
     drop(park);
     thread.wait_idle();
     assert_eq!(payloads.reserved(), 0);
+
+    let empty = TableView::of(&stream.state);
+    stream.generation += 1;
+    let mut outcomes = vec![stream.drain(stream.reset(vec![], vec![]))];
+    for _ in 0..3 {
+        thread.wait_idle();
+        outcomes.push(stream.drain(stream.empty()));
+    }
+    assert!(outcomes.iter().all(|outcome| outcome.installed.is_empty()));
+    assert_eq!(stream.state.landed_batches(), 0);
+    assert_eq!(stream.queue.counts().submits, submits);
+    assert_samples_view(&stream.ctx, &stream.state, &stream.fixture, &empty);
+
+    stream.drain(stream.delta(vec![mandatory(7)], vec![], stream.pairs(&[7])));
+    thread.wait_idle();
+    assert_eq!(stream.drain(stream.empty()).installed, vec![7]);
+    stream.assert_samples_own_texels();
+}
+
+// AC 5 (P6): a batch whose build fails is a fatal error of the drain that
+// finds it and of every later one, and nothing lands after it: not the batch
+// built behind it.
+#[test]
+fn a_failed_build_is_a_fatal_drain_error_and_nothing_lands_after_it() {
+    let Some((mut stream, thread)) =
+        play_stream("a_failed_build_is_a_fatal_drain_error_and_nothing_lands_after_it")
+    else {
+        return;
+    };
+    stream.drain(stream.reset((0..8).map(mandatory).collect(), stream.pairs(&[0])));
+    thread.wait_idle();
+    assert_eq!(stream.drain(stream.empty()).installed, vec![0]);
+    let landed = TableView::of(&stream.state);
+    let batches = stream.state.landed_batches();
+
+    let park = thread.park();
+    // Asked for with no pool to write into, the batch fails in its build.
+    let pool = stream.state.pools.lightmap.take();
+    stream.drain(stream.delta(vec![], vec![], stream.pairs(&[1])));
+    stream.state.pools.lightmap = pool;
+    stream.drain(stream.delta(vec![], vec![], stream.pairs(&[2])));
+    drop(park);
+    thread.wait_idle();
+    for _ in 0..2 {
+        let failed = stream.try_drain(stream.empty());
+        assert!(
+            matches!(
+                &failed,
+                Err(LightmapResidencyDrainError::Stream(reason))
+                    if reason.contains("has no generation")
+            ),
+            "{failed:?}"
+        );
+    }
+    assert_eq!(stream.state.landed_batches(), batches);
+    assert_eq!(stream.state.counters().installs, 1);
+    assert_samples_view(&stream.ctx, &stream.state, &stream.fixture, &landed);
 }
 
 // AC 5 (P6): a stream thread that is gone fails the next drain for good, and

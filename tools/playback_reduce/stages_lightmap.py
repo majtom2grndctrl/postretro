@@ -2,16 +2,39 @@
 and how often a count, not a clock, stopped one; the lightmap drain's work
 outside those steps; the pairs and probes installed; and late block-frames."""
 
-from .common import nearest_rank
+from .common import is_int, nearest_rank
 from .stages_sh import cpu_value
 
 # The lightmap drain's frame-thread share (`rendering_pipeline.md` §4,
 # Streaming frame bounds: Shares).
 LIGHTMAP_CPU_SHARE_NS = 3_000_000
+# `ceiling_stops` for a record whose field is present and null.
+NOT_STREAMED = "not_streamed"
 
 
 def drain_value(row, name):
     return (row.get("drain") or {}).get(name)
+
+
+def validate_lightmap(row, where, error):
+    """`drain.lightmap_steps_ns` is null or an object of integers; the
+    ceiling flags are null or an object of booleans."""
+    drain = row.get("drain") or {}
+    steps = drain.get("lightmap_steps_ns")
+    if steps is not None:
+        if not isinstance(steps, dict):
+            raise error(f"{where}: `drain.lightmap_steps_ns` is not an object")
+        for label, value in steps.items():
+            if not is_int(value):
+                raise error(f"{where}: `drain.lightmap_steps_ns.{label}` is not an integer")
+    stops = drain.get("lightmap_steps_at_ceiling")
+    if stops is not None:
+        if not isinstance(stops, dict):
+            raise error(f"{where}: `drain.lightmap_steps_at_ceiling` is not an object")
+        for label, value in stops.items():
+            if not isinstance(value, bool):
+                raise error(f"{where}: `drain.lightmap_steps_at_ceiling.{label}` "
+                            "is not a boolean")
 
 
 def figures(entries):
@@ -41,10 +64,12 @@ def labels(route, name):
 
 def ceiling_stops(route, name):
     """Per step, the drains a count stopped it in with work left; None for a
-    record without the field."""
+    record without the field, NOT_STREAMED when the field is present and null
+    on every row (the level's drain does not stream)."""
     steps = labels(route, name)
     if not steps:
-        return None
+        present = any(name in (row.get("drain") or {}) for row in route)
+        return NOT_STREAMED if present else None
     return {step: sum(1 for row in route if (drain_value(row, name) or {}).get(step) is True)
             for step in steps}
 
@@ -100,6 +125,8 @@ def streaming_steps(route, cpu_on):
 def stops_text(stops):
     if stops is None:
         return "unrecorded"
+    if stops == NOT_STREAMED:
+        return "did not stream"
     return ", ".join(f"{step} {count}" for step, count in stops.items())
 
 

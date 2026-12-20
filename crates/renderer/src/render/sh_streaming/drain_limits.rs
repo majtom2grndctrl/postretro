@@ -190,7 +190,7 @@ pub(super) struct DrainWork {
     pub(super) clear_words: u64,
     pub(super) clear_rows: u64,
     /// Records each step processed: promotion, eviction, placement, clear.
-    pub(super) records: [u64; 4],
+    pub(super) records: [u64; LimitedStep::COUNT],
 }
 
 /// The clock the budget reads. Production reads the wall clock. A test
@@ -454,7 +454,8 @@ impl DrainBudget {
     }
 
     /// [`Self::ceiling_reached`], noted when the clock had not stopped the
-    /// step first. Asked only with another record to take.
+    /// step first. Most steps ask it only with another record to take;
+    /// eviction and its victim picks ask before knowing whether one is left.
     fn stopped_at_ceiling(&mut self, step: LimitedStep) -> bool {
         let reached = self.ceiling_reached(step);
         if reached && !self.spent {

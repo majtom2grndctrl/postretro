@@ -94,6 +94,17 @@ someone holding the previous version's bundle takes.
 - With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
   the lightmap pools' holds: `holds`, `hold_deferrals`, `holds_past_ceiling`
   and `miss_hold` in `delta` and `total`, and `longest_hold_frames` in `now`.
+- Camera-route report rows say more of what each frame's streaming did, in
+  `drain` unless noted. For the lightmap: `lightmap_installed_pairs` and
+  `lightmap_waiter_pairs`, `lightmap_steps_ns`, the time in each step a frame
+  limits, and `lightmap_steps_at_ceiling`, whether a count stopped it with
+  work left. For the probe lighting: `sh_steps_at_ceiling`. For the
+  reflection probes: `probe_admitted_items`, `probe_admitted_bytes`,
+  `probe_installed` and `probe_evicted`, and in `cpu_ns` a `probe_drain`
+  stage, with `probe_writes_us` in `gpu`. A Metal trace labels a reflection
+  probe batch with the `probe` site. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
 - With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
   the blocks that waited on the stream as `miss_stream` in `delta` and
   `total`.

@@ -97,6 +97,11 @@ impl Serialize for RowCpu {
 /// stream thread's work.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct RowDrain {
+    // The `*_admitted_*` figures are what the frame's drain was handed; the
+    // work lands a frame or more later. Landed figures
+    // (`lightmap_installed_pairs`, `probe_installed`, `probe_evicted`, the
+    // repack copies and growth layers) count what landed this frame,
+    // whichever frame asked.
     pub(crate) lightmap_admitted_items: usize,
     pub(crate) lightmap_admitted_bytes: u64,
     pub(crate) sh_admitted_items: usize,
@@ -105,6 +110,9 @@ pub(crate) struct RowDrain {
     pub(crate) probe_admitted_bytes: u64,
     /// Either drain's staging pool created a buffer.
     pub(crate) cold: bool,
+    /// The lightmap drain's staging pool created a buffer during the frame's
+    /// interval: its created-buffer count rose. The upload pool for per-frame
+    /// uploads never counts.
     pub(crate) cold_lightmap: bool,
     /// The SH write stream's staging pool created a buffer during the
     /// frame's interval, on the stream thread: `sh_stream_staging_created`
@@ -121,11 +129,14 @@ pub(crate) struct RowDrain {
     /// this frame; the layout stood and the pool fell back to the downward
     /// pass or growth, so the repack kind alone reads `none` or `downward`.
     pub(crate) lightmap_pool_compaction_failed: bool,
-    /// Block copies the lightmap pool's repacks recorded this frame, a
-    /// spread's later slices included; each records once per plane texture.
+    /// Block copies the lightmap pool's repacks recorded in the batch that
+    /// landed this frame, a spread's later slices included; each records once
+    /// per plane texture. They count on the frame their batch lands, not the
+    /// frame that planned them.
     pub(crate) lightmap_pool_repack_copies: u64,
     /// Live layers the lightmap pool's growth slices copied into its new
-    /// generation this frame; a growth spreads them over several frames.
+    /// generation in the batch that landed this frame; a growth spreads them
+    /// over several frames, each counted on the frame its batch lands.
     pub(crate) lightmap_pool_growth_layers_copied: u64,
     /// Layers of the lightmap pool's new generation the upload thread zeroed,
     /// counted on the frame whose drain took their report.

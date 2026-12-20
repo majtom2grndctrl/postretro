@@ -211,14 +211,17 @@ impl LightmapPoolModel {
         Ok(())
     }
 
-    /// Undo the whole drain, for a failure before anything was submitted
-    /// (for example growth could not allocate). Both pools return to their
-    /// state before `plan_drain`, targets, reserved room and the compaction
-    /// gates included, as does a spreading repack's progress, so the next
-    /// drain applies the slice this one failed; and the plan is cleared.
+    /// Undo the whole drain, for a refusal before any of its GPU work was
+    /// asked for (for example growth past the device's layer limit). Both
+    /// pools return to their state before `plan_drain`, targets, reserved room
+    /// and the compaction gates included, as does a spreading repack's
+    /// progress, so the next drain applies the slice this one failed; and the
+    /// plan is cleared. What landed ahead of the drain stands, and the next
+    /// plan reports a generation that went live there.
     pub fn abort_drain(&mut self) {
         self.rollback_to(0);
         self.truncate_reopen_log();
+        self.landing_hold.unreport_generations();
         // Nothing this drain deferred stands.
         self.drain += 1;
         self.plan.clear();

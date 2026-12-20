@@ -387,7 +387,8 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
         .find("renderer.begin_streaming_drains();")
         .expect("the step starts the frame's sum");
     assert!(begin < prepare);
-    assert!(hooks.contains("renderer.add_streaming_drain_time(started.elapsed());"));
+    assert!(hooks.contains("let planned = probe.take_plan_time();"));
+    assert!(hooks.contains("renderer.add_streaming_drain_time(planned + started.elapsed());"));
     assert!(hooks.contains("renderer.drop_lightmap_batches();"));
     let applied = hooks
         .find("self.level_streaming.apply_probe_drain(result)?;")
@@ -1054,12 +1055,15 @@ fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fa
         drained.iter().all(|block| installed.contains(block))
     });
 
-    let error = level
-        .apply_lightmap_drain(Err(LightmapResidencyDrainError::InvalidBatch(
-            "a block past the table".into(),
-        )))
-        .unwrap_err();
-    assert!(error.to_string().contains("renderer drain"), "{error}");
+    // A broken batch and a failed stream are each fatal: neither has a drain
+    // to take back.
+    for fatal in [
+        LightmapResidencyDrainError::InvalidBatch("a block past the table".into()),
+        LightmapResidencyDrainError::Stream("the stream thread is gone".into()),
+    ] {
+        let error = level.apply_lightmap_drain(Err(fatal)).unwrap_err();
+        assert!(error.to_string().contains("renderer drain"), "{error}");
+    }
 }
 
 // Regression: a retiring issuer blocked delivering into a kept lightmap

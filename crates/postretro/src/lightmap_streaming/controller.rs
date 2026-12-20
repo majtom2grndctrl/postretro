@@ -89,13 +89,12 @@ mod tests;
 mod threaded_tests;
 
 /// A permit covers one block pair from request until the renderer places it,
-/// refuses it, or it is discarded. Its bytes stay charged past that, to the
-/// drain that lands its batch (owner, 2026-12-19): the in-hand byte cap and
-/// [`MAX_PLACED_BATCHES_OUT`] bound what the stream thread holds.
+/// refuses it, or it is discarded. It bounds reads; a placed pair has none
+/// left to make.
 pub(crate) const MAX_LIGHTMAP_PERMITS: usize = 32;
 /// Issuer queue slots for lightmap submissions: one per permit. Every
-/// submission is a read, and its pair holds its permit from the submission
-/// until the frame admits its completion, which the issuer sends only after
+/// submission is a read, and its pair holds its permit at least from the
+/// submission until the frame admits its completion, which the issuer sends only after
 /// taking the read off its queue. A permit therefore has at most one read
 /// waiting in the queue, however slow a physical read is. A tier change
 /// never uses the queue: the controller writes its block's class into the
@@ -113,11 +112,14 @@ pub(crate) const LIGHTMAP_COMPLETION_CAPACITY: usize = MAX_LIGHTMAP_PERMITS;
 /// Batches of placed pairs out on the renderer's stream thread before ready
 /// pairs wait: four drains' worth, as the in-hand bytes are. Each batch out
 /// pins a staging buffer of at least the pool's smallest class, which the
-/// pairs' own bytes do not count.
+/// pairs' own bytes do not count. A batch that places no pair (evictions, a
+/// repack slice, old entries cleared) is not counted here.
 pub(crate) const MAX_PLACED_BATCHES_OUT: usize = 4;
 /// Pair bytes in hand (in flight, ready, in a drain, or placed and not
-/// landed) before new requests wait: four drains' worth. The first request is always allowed, so one
-/// oversized pair still streams.
+/// landed) before new requests wait: four drains' worth. A pair's bytes
+/// outlast its permit, to the drain that lands its batch, so with
+/// [`MAX_PLACED_BATCHES_OUT`] this bounds what the stream thread holds. The
+/// first request is always allowed, so one oversized pair still streams.
 pub(crate) const MAX_IN_HAND_PAIR_BYTES: u64 = 4 * MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 /// Band (optional) reads may hold at most half the permits and half the
 /// in-hand bytes. The other half is a reserve only mandatory and visible

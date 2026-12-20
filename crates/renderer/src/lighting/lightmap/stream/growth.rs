@@ -126,8 +126,8 @@ impl GrowthLane {
         self.lane.attach(uploads);
     }
 
-    /// After the drain that asked for it submitted: create `kind`'s next
-    /// generation on the in-play lane. Its jobs read in `claim`.
+    /// Once nothing can fail the drain that asked for it: create `kind`'s
+    /// next generation on the in-play lane. Its jobs read in `claim`.
     pub(super) fn request(
         &mut self,
         kind: PoolKind,
@@ -257,7 +257,11 @@ impl GrowthLane {
 
     /// Drop `textures` on the upload thread's in-play lane, ahead of any
     /// creation queued after: a pool's next generation is created only once
-    /// its last one is gone.
+    /// its last one is gone. The exception is a growing generation a mid-level
+    /// reset dropped: a slice's job on the stream thread may hold a clone
+    /// until the next landing discards it, so a growth asked for before then
+    /// would briefly give the pool a third generation. No play path makes such
+    /// a reset.
     pub(super) fn retire(&mut self, kind: PoolKind, textures: PoolTextures) {
         let hook = self.dropped_hook(kind);
         self.lane.retire(textures, hook);

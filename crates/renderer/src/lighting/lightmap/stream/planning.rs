@@ -1,4 +1,4 @@
-// Repack chains between a level's drains and its planning worker, and growth between them and the upload thread: the request after a submit, the result offered as the landing policy allows, and the wait only the synchronous preload and harnesses make.
+// Repack chains between a level's drains and its planning worker, and growth between them and the upload thread: the request once nothing can fail its drain, the result offered as the landing policy allows, and the wait only the synchronous preload and harnesses make.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
 use postretro_render_cpu::lightmap_pool::{PlanCounts, PlannedChain, PoolKind};
@@ -112,8 +112,9 @@ impl LightmapStreamState {
         self.counters.drains - self.plan_requested_at
     }
 
-    /// After the drain submitted: send its request, if it built one, drop
-    /// what the model let go of off the frame thread, and count the chains.
+    /// Once nothing can fail the drain: send its request, if it built one,
+    /// drop what the model let go of off the frame thread, and count the
+    /// chains.
     pub(super) fn hand_out_plan(&mut self, before: PlanCounts) {
         if let Some(request) = self.model.take_plan_request() {
             self.planner.request(request);
@@ -168,8 +169,8 @@ impl LightmapStreamState {
         self.waiting_chain.is_some() || growth_reported
     }
 
-    /// After the drain submitted: drop each generation a reset let go of
-    /// before its swap, and ask the upload thread for each one the drain
+    /// Once nothing can fail the drain: drop each generation a reset let go
+    /// of before its swap, and ask the upload thread for each one the drain
     /// asked for. Each request carries the stream's memory claim, which its
     /// jobs read in, retries included.
     pub(super) fn hand_out_growth(

@@ -9,7 +9,8 @@ use postretro_render_cpu::lightmap_pool::{DrainStep, PerPool};
 pub struct LightmapStreamCounters {
     /// Drains accepted (validated and planned), no-op drains included.
     pub drains: u64,
-    /// Drains that asked for or submitted GPU work, one batch each.
+    /// Drains that asked the stream thread for GPU work, one batch each. A
+    /// drain that asked only for its outcomes' turn to land is not one.
     pub submissions: u64,
     /// Pairs whose batch landed, cumulative: sampleable from that drain on.
     pub installs: u64,
@@ -30,15 +31,16 @@ pub struct LightmapStreamCounters {
     /// Compactions that found no copy order: the layout stood, and the drain
     /// fell back to the downward pass, then growth.
     pub compaction_rollbacks: PerPool<u64>,
-    /// Same-texture moves those repacks recorded, each in the drain that
-    /// records it. A move within one layer stages through the spare layer and
-    /// takes two; a move to another layer takes one, or more when the item
-    /// parks on the way.
+    /// Same-texture moves those repacks made, each in the drain that lands
+    /// it. A move within one layer stages through the spare layer and takes
+    /// two; a move to another layer takes one, or more when the item parks on
+    /// the way.
     pub repack_copy_commands: PerPool<u64>,
     /// Drains whose swap made a grown generation of each pool live.
     pub growths: PerPool<u64>,
     /// Live layers growth slices copied into new generations, each in the
-    /// drain that records it.
+    /// drain that lands it: a generation dropped before its swap counts only
+    /// the copies that landed.
     pub growth_layers_copied: PerPool<u64>,
     /// Layers of new generations at or past the live count, spare included,
     /// the upload thread zeroed: counted as their jobs report.
@@ -60,16 +62,19 @@ pub struct LightmapStreamCounters {
     /// Largest live, growing and retiring bytes both pools held at once,
     /// read as a generation arrives and at each swap.
     pub growth_transient_peak_bytes: u64,
-    /// Block-table entries written, the install's whole table included.
+    /// Block-table entries written, the install's whole table included, each
+    /// in the drain that asks for it.
     pub table_entries_written: u64,
-    /// Entries the last drain wrote.
+    /// Entries the last drain asked to write.
     pub last_drain_table_writes: u64,
-    /// Pairs the last drain placed.
+    /// Pairs the last drain placed and asked to upload.
     pub last_drain_uploads: u64,
-    /// Payload bytes the last drain staged for upload.
+    /// Those pairs' payload bytes.
     pub last_drain_install_bytes: u64,
-    /// CPU time of the last drain that submitted work, in microseconds:
-    /// planning, staging, recording and submission.
+    /// Frame-thread time of the last drain that asked for GPU work, in
+    /// microseconds: planning it and asking for its batch. The stream thread
+    /// stages, records and finishes the batch outside this time, and a later
+    /// drain lands it; only the synchronous path waits for both here.
     pub last_drain_install_micros: u64,
     /// Largest such drain time, in microseconds.
     pub max_drain_install_micros: u64,

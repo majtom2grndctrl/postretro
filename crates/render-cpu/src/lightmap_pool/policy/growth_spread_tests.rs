@@ -425,6 +425,36 @@ fn a_generation_goes_live_and_ends_the_hold_at_its_last_copys_landing() {
     assert!(!plan.report[POOL].grew, "a growth reports once");
 }
 
+// P20: a generation that landed ahead of a refused drain stays live, and the
+// first drain that is not refused reports the growth, once.
+#[test]
+fn a_growth_landed_ahead_of_refused_drains_is_reported_by_the_next() {
+    let mut h = full_pool(2, 6);
+    h.model.land_slices_later();
+    h.model.plan_drain(DrainRequest {
+        target_set: &[mandatory(2)],
+        ready: &[2],
+        ..DrainRequest::default()
+    });
+    h.model.generation_arrived(POOL);
+    h.model.plan_drain(DrainRequest::default());
+    h.model.slices_requested();
+    h.model.generation_landed(POOL);
+    h.model.slices_landed();
+    h.model.hold_through_next_drain();
+    for _ in 0..2 {
+        assert!(h.model.plan_drain(DrainRequest::default()).report[POOL].grew);
+        h.model.abort_drain();
+        let report = h.model.plan().report[POOL];
+        assert!(!report.grew, "a refused drain reports no growth");
+        assert!(report.retiring && report.layers > 2, "the landing stands");
+    }
+    let plan = h.model.plan_drain(DrainRequest::default());
+    assert!(plan.report[POOL].grew, "the next drain reports it");
+    let plan = h.model.plan_drain(DrainRequest::default());
+    assert!(!plan.report[POOL].grew, "a growth reports once");
+}
+
 // P24, P7: a from-empty reset with a growth's every copy asked for and none
 // landed drops the generation and ends the hold at once.
 #[test]

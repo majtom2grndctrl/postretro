@@ -72,8 +72,8 @@ impl ProbeResidencyController {
                 .tables
                 .slots(class)
                 .saturating_sub(residency.planned_ids.len() - plan.evict.len());
-            // Built on the first install that needs one, from the residents
-            // before this drain's capacity evictions.
+            // Built on the first install that needs one, from the probes
+            // planned before this drain's capacity evictions.
             let mut victims: Option<std::vec::IntoIter<u32>> = None;
             for (_, probe) in installs {
                 let mandatory = demand
@@ -93,7 +93,8 @@ impl ProbeResidencyController {
                 } else {
                     // Unreachable: admitted probes never outnumber the
                     // slots, so a full pool holding an unadmitted install
-                    // holds an unadmitted resident. Discard; it reads again.
+                    // holds an unadmitted planned probe. Discard; it reads
+                    // again.
                     #[cfg(test)]
                     plan.dropped.push(probe);
                 }

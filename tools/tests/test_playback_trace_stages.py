@@ -582,8 +582,8 @@ class ShDrainTests(unittest.TestCase):
 # nothing waits, the stream thread idle.
 STREAM = dict(
     sh_slices_landed=0, sh_batch_out=False, sh_stream_batches=0, sh_stream_build_ns=0,
-    sh_stream_batch_bytes=0, sh_stream_busy_ns=0, sh_stream_staging_created=0, sh_carried_clusters=0,
-    sh_waiting_clusters=0, sh_longest_wait_drains=0, sh_longest_mandatory_wait_drains=0,
+    sh_stream_batch_bytes=0, sh_stream_busy_ns=0, sh_stream_staging_created=0,
+    sh_carried_clusters=0, sh_waiting_clusters=0, sh_longest_wait_drains=0, sh_longest_mandatory_wait_drains=0,
     sh_longest_wait_while_mandatory_drains=0, sh_in_hand_bytes=0, sh_largest_landed_bytes=0,
     sh_largest_landed_drains=0)
 MIB = 1 << 20
@@ -827,8 +827,8 @@ class WaitingBudgetTests(unittest.TestCase):
                      "longest mandatory wait: 30 drains (frame 7), budget 3.000 ms raised then",
                      "budget peak: 3.000 ms (frame 6); landing bound peak: 4.0 MiB (frame 6)",
                      "raised: 8 of 16 drains in 2 runs; longest 7 drains (frames 3..9)",
-                     "lightmap_drain + probe_drain + render_sh_drain over 4.000 ms: 2 of 16 frames, over by "
-                     "median 0.500 ms, max 1.200 ms; worst: frame 6 5.200 ms, frame 5 4.500 ms",
+                     "lightmap_drain + probe_drain + render_sh_drain over 4.000 ms: 2 of 16 "
+                     "frames, over by median 0.500 ms, max 1.200 ms; worst: frame 6 5.200 ms, frame 5 4.500 ms",
                      "SH GPU upload over 0.500 ms: 1 of 3 frames, over by median 1.100 ms, max "
                      "1.100 ms; worst: frame 6 1.600 ms"):
             self.assertIn(line, rendered)

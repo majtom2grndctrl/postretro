@@ -1,8 +1,27 @@
 //! Probe batches out when their level goes: an unload, a level change, a
-//! decline and a gone stream thread.
+//! decline, a failed build and a gone stream thread.
 //! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency; Streaming frame bounds)
 
+use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
+
 use super::*;
+
+/// Swap in a water pool whose arrays the device refused: BC6H, which a device
+/// made without BC support cannot create. Every copy into it fails its build.
+fn break_water_pool(rig: &mut Rig) {
+    let mut section = rig.section.clone();
+    section.atlas_format = IRRADIANCE_FORMAT_BC6H;
+    let scope = rig
+        .ctx
+        .device
+        .push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut broken = build_pools(&rig.ctx, &section);
+    assert!(
+        pollster::block_on(scope.pop()).is_some(),
+        "the device takes no BC texture"
+    );
+    std::mem::swap(rig.pools.class_mut(Water), broken.class_mut(Water));
+}
 
 // AC 12 (P23, unload and level change): dropping pools with one batch built
 // and one queued frees the queued tiles on the stream thread, not here, and
@@ -86,6 +105,45 @@ fn a_decline_drops_the_batches_out_and_leaves_every_entry_on_its_own_tiles() {
     assert_eq!(rig.map(Water), before);
     assert_eq!(rig.row_holder(Water, 0), Some(0));
     assert_eq!(rig.row_holder(Water, 1), Some(1));
+}
+
+// AC 5 (P6): a batch whose build fails is a fatal error of the drain that
+// finds it and of every later one, not a refusal, and nothing lands after it:
+// not the other class's batch built behind it.
+#[test]
+fn a_failed_build_fails_the_probe_drain_and_nothing_lands_after_it() {
+    let Some(mut rig) = Rig::new(
+        "a_failed_build_fails_the_probe_drain_and_nothing_lands_after_it",
+        section(2, 2, 64),
+    ) else {
+        return;
+    };
+    let batch = vec![rig.class(World, &[], &[2])];
+    rig.drain(play(1.0), batch);
+    rig.thread.wait_idle();
+    assert_eq!(rig.drain(play(2.0), Vec::new()), [(2, true)]);
+    let (landings, map) = (rig.pools.stream_landings(), rig.map(World));
+
+    break_water_pool(&mut rig);
+    let park = rig.thread.park();
+    rig.water(play(3.0), &[], &[0]);
+    let batch = vec![rig.class(World, &[], &[3])];
+    rig.drain(play(4.0), batch);
+    drop(park);
+    rig.thread.wait_idle();
+    for clock in [5.0, 6.0] {
+        let failed = rig
+            .try_drain(play(clock), Vec::new())
+            .expect_err("a failed build is fatal");
+        assert!(failed.to_string().contains("wgpu error"), "{failed}");
+    }
+    assert_eq!(rig.pools.stream_landings(), landings);
+    assert_eq!(rig.map(World), map);
+    assert!(
+        rig.map(Water)
+            .iter()
+            .all(|entry| *entry == ProbeSlotEntry::NON_RESIDENT)
+    );
 }
 
 // A gone stream thread is a fatal error of the drain, not a refusal.

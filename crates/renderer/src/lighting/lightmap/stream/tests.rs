@@ -7,6 +7,7 @@
 // in `pool_sample_test`, whose harness these reuse: set
 // `POSTRETRO_REQUIRE_GPU` to make a missing adapter fail instead of skip.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -427,6 +428,40 @@ impl TableView {
             bytes: model.table_bytes(),
             resident,
         }
+    }
+}
+
+/// The table the GPU holds now, and the one each batch out leaves behind it,
+/// oldest first: the check of every landing of a stream with batches out.
+struct PlannedViews {
+    landed: TableView,
+    out: VecDeque<TableView>,
+}
+
+impl PlannedViews {
+    /// For a stream with no batch out.
+    fn new(stream: &Stream) -> Self {
+        assert!(!stream.state.stream_out());
+        Self {
+            landed: TableView::of(&stream.state),
+            out: VecDeque::new(),
+        }
+    }
+
+    /// One drain of `batch`. Then the GPU table is the one the last landed
+    /// batch planned, and every block resident in it samples its own texels.
+    fn drain(&mut self, stream: &mut Stream, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+        let landed = stream.state.landed_batches();
+        let asked = stream.state.counters().submissions;
+        let outcome = stream.drain(batch);
+        for _ in landed..stream.state.landed_batches() {
+            self.landed = self.out.pop_front().expect("only a batch out lands");
+        }
+        if stream.state.counters().submissions > asked {
+            self.out.push_back(TableView::of(&stream.state));
+        }
+        assert_samples_view(&stream.ctx, &stream.state, &stream.fixture, &self.landed);
+        outcome
     }
 }
 

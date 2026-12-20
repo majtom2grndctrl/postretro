@@ -24,6 +24,7 @@ mod wire_gate_tests;
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
@@ -76,6 +77,8 @@ pub(crate) struct ProbeStreamingSession {
     /// The latest drain's plans, waiting for the renderer. While it waits no
     /// further drain is planned.
     awaiting_renderer: Option<PendingProbeDrain>,
+    /// How long the latest drain's planning took, until it is reported.
+    plan_time: Option<Duration>,
     rolled_back_drains: u64,
     consecutive_rolled_back_drains: u32,
     /// An install with no record has been logged: it is taken back on every
@@ -146,6 +149,7 @@ impl ProbeStreamingSession {
             route: Some(route),
             reads,
             awaiting_renderer: None,
+            plan_time: None,
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
             missing_record_warned: false,
@@ -231,8 +235,10 @@ impl ProbeStreamingSession {
     }
 
     /// The admitted records and every pool's departures become this drain's
-    /// plans, parked for the renderer.
+    /// plans, parked for the renderer. Its time waits for
+    /// [`Self::take_plan_time`].
     pub(crate) fn plan_drain(&mut self, drain: &SharedDrain) {
+        let started = Instant::now();
         if self.awaiting_renderer.is_none() {
             let mut admitted = self.reads.take_admitted(drain);
             let plans = PerClass {
@@ -252,6 +258,14 @@ impl ProbeStreamingSession {
                 });
             }
         }
+        self.plan_time = Some(started.elapsed());
+    }
+
+    /// The frame-thread time this frame's [`Self::plan_drain`] took, once:
+    /// zero until the next one. The renderer's drain runs later in the frame,
+    /// and the streaming ceiling counts both.
+    pub(crate) fn take_plan_time(&mut self) -> Duration {
+        self.plan_time.take().unwrap_or_default()
     }
 
     /// Submits the reads the permits allow to the issuer.

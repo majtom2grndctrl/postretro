@@ -214,6 +214,21 @@ impl LightmapResidencyController {
         }
     }
 
+    /// The renderer dropped its batches out, so no outcome will ever land a
+    /// placed pair: each releases its in-hand bytes and returns to Absent.
+    /// Call only when the session stopped streaming for good; a batch still
+    /// out would otherwise land a pair this controller no longer knows.
+    pub(crate) fn release_placed(&mut self) {
+        for block in 0..self.slots.len() as u32 {
+            if self.slots[block as usize].phase == BlockPhase::Placed {
+                self.release_in_hand(block);
+                self.slots[block as usize].phase = BlockPhase::Absent;
+                self.demand.recheck_if_held(block);
+            }
+        }
+        self.placed_out.clear();
+    }
+
     pub(super) fn rebuild_request_order(&mut self) {
         let mut order = std::mem::take(&mut self.request_order);
         order.clear();

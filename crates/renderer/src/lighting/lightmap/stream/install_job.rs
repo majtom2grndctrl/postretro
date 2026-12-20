@@ -17,6 +17,8 @@ pub(super) struct PlanJob {
     pub(super) format: PoolFormat,
     pub(super) copies: PerPool<Vec<PoolCopy>>,
     pub(super) uploads: Vec<(BlockUpload, LightmapBlockPayload)>,
+    /// The uploads' payload bytes in all.
+    pub(super) payload_bytes: usize,
     pub(super) table_writes: Vec<TableWrite>,
     /// Each pool's live generation.
     pub(super) live: PerPool<Option<PoolTextures>>,
@@ -27,12 +29,7 @@ pub(super) struct PlanJob {
 
 impl StreamJob for PlanJob {
     fn build(self: Box<Self>, scratch: Vec<u8>) -> Result<BuiltBatch, String> {
-        let reserve = self
-            .uploads
-            .iter()
-            .map(|(_, payload)| payload_bytes(payload))
-            .sum::<usize>()
-            + self.table_writes.len() * BLOCK_TABLE_ENTRY_BYTES;
+        let reserve = self.payload_bytes + self.table_writes.len() * BLOCK_TABLE_ENTRY_BYTES;
         let mut uploads = StagedUploads::from_scratch(scratch, reserve);
         let live = |kind: PoolKind| {
             self.live[kind]

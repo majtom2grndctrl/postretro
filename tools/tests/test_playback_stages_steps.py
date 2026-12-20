@@ -89,6 +89,27 @@ class StreamingStepsTests(unittest.TestCase):
         self.assertIsNone(summary["summed_worst"]["cpu_ns"]["worst"]["probe"])
         self.assertIn("SH unrecorded", SR.render_stages_text(summary))
 
+    def test_a_null_ceiling_field_reads_did_not_stream(self):
+        rows = [row(k) for k in range(0, 4)]
+        for r in rows:
+            r["drain"].update(lightmap_steps_ns=None, lightmap_steps_at_ceiling=None)
+        text = SR.render_stages_text(S.summarize_stages(record(rows)))
+        self.assertIn("a count stopped with work left: lightmap did not stream", text)
+
+    def test_a_malformed_lightmap_steps_field_exits_2(self):
+        rows = streamed_rows()
+        rows[3]["drain"]["lightmap_steps_ns"]["placement"] = 1.5
+        with self.assertRaises(S.ReduceError) as caught:
+            S.summarize_stages(record(rows))
+        self.assertIn("record row 3: `drain.lightmap_steps_ns.placement` is not an integer",
+                      str(caught.exception))
+
+    def test_a_non_object_lightmap_steps_field_exits_2(self):
+        rows = streamed_rows()
+        rows[1]["drain"]["lightmap_steps_ns"] = [1, 2]
+        with self.assertRaises(S.ReduceError):
+            S.summarize_stages(record(rows))
+
     def test_the_text_reads_each_figure(self):
         text = SR.render_stages_text(self.summary)
         for line in ("lightmap_drain over its 3.000 ms share: 1 of 5 frames",

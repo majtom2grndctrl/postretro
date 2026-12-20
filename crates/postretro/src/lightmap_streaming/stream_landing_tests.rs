@@ -35,8 +35,8 @@ fn outcome(placed: &[u32], installed: &[u32], evicted: &[u32]) -> LightmapDrainO
 }
 
 // AC 2 and 11 (P3, P22): a placed pair is a miss in the stream-wait bucket
-// alone. Its permit goes back for the next read, and its in-hand bytes stay
-// (owner, 2026-12-19); its room, already out of the reported headroom, is not
+// alone. Its permit goes back for the next read, and its in-hand bytes stay;
+// its room, already out of the reported headroom, is not
 // charged twice. The landing releases the rest.
 #[test]
 fn a_placed_pair_waits_on_the_stream_and_holds_its_bytes_until_it_lands() {
@@ -95,6 +95,27 @@ fn a_pair_freed_at_its_own_landing_installs_then_evicts_once() {
         .iter()
         .sum();
     assert_eq!(rig.controller.in_hand_bytes, bytes - pairs);
+}
+
+// A level that declines its lightmap drops the batches out, and no outcome
+// will land their pairs: parking releases their bytes once, with what else is
+// in hand.
+#[test]
+fn placed_pairs_release_their_bytes_when_the_session_stops() {
+    let mut rig = rig_with_pairs_in_drain();
+    rig.controller
+        .apply_outcome(outcome(&[5, 6], &[], &[]))
+        .unwrap();
+    assert!(rig.controller.in_hand_bytes > 0);
+    rig.controller.abort_drain();
+    rig.controller.release_ready();
+    rig.controller.release_placed();
+    rig.controller.cancel_in_flight();
+    assert_eq!(rig.controller.phase(6), BlockPhase::Absent);
+    assert_eq!(rig.controller.in_hand_bytes, 0);
+    assert_eq!(rig.controller.band_in_hand_bytes, 0);
+    assert_eq!(rig.controller.permits_in_use, 0);
+    assert!(rig.controller.placed_out.is_empty());
 }
 
 // P22: the in-hand byte cap counts a placed pair, so reads stop there while
@@ -254,8 +275,8 @@ fn assert_agrees(rig: &Rig, landed: &BTreeSet<u32>, when: &str) {
 // drains after they are asked for while the camera walks, targets come and go
 // with pairs out, repacks hold the level, and the controller is replaced with
 // batches out. No outcome breaks the contract, each install and eviction is
-// heard once, a permit lasts from read to placement and bytes to the landing, and once the camera stands
-// still every mandatory pair lands.
+// heard once, a permit lasts from read to placement and bytes to the landing,
+// and once the camera stands still every mandatory pair lands.
 #[test]
 fn a_history_of_late_landings_never_breaks_the_drain_contract() {
     let (mut rig, mut renderer) = crowded_corridor(CROWDED_LAYERS);

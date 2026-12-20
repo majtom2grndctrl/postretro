@@ -40,7 +40,9 @@ pub struct LightmapMissBuckets {
     /// being offered. Wins over the other ready causes.
     pub waiting_on_hold: u64,
     /// Placed, its batch still building on the stream thread or waiting its
-    /// turn to land. In this bucket alone until the batch lands.
+    /// turn to land: in this bucket alone until the batch lands. Or ready and
+    /// not offered, as many batches of placed pairs being out as the
+    /// controller allows.
     pub waiting_on_stream: u64,
     /// A band pair the pool refused, or whose read waits for band headroom.
     pub refused: u64,

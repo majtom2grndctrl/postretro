@@ -186,6 +186,7 @@ impl crate::session::Session {
             return Ok(());
         };
         let _scope = cpu.scope(StreamingStage::ProbeDrain);
+        let planned = probe.take_plan_time();
         let started = std::time::Instant::now();
         let records = level
             .and_then(|world| world.reflection_probes.as_ref())
@@ -198,9 +199,9 @@ impl crate::session::Session {
         if self.level_streaming.probe().is_none() {
             renderer.drop_reflection_probe_batches();
         }
-        // The plan runs here, outside the renderer's drain: the SH drain's
-        // leftover of the one streaming ceiling counts both.
-        renderer.add_streaming_drain_time(started.elapsed());
+        // The plan ran earlier in this step, outside the renderer. The SH
+        // drain's leftover of the one streaming ceiling counts it too.
+        renderer.add_streaming_drain_time(planned + started.elapsed());
         Ok(())
     }
 

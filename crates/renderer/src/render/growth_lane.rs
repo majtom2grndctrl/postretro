@@ -160,7 +160,8 @@ pub(crate) struct GrowthLane<K: Copy + Eq + Send + 'static, S: GrowthSpec> {
     /// Keys whose dropped generation's creation job is still out with
     /// nothing in hand to retire. The job may be past its last cancel
     /// check, so the key's next creation waits for its reply: never the
-    /// live, the dropped and a new generation at once.
+    /// live, the dropped and a new generation at once ([`Self::retire`] has
+    /// the one exception).
     stale_creation: Vec<K>,
     /// Creation jobs still to fail, as a device out of memory would.
     #[cfg(test)]
@@ -522,10 +523,15 @@ impl<K: Copy + Eq + Send + 'static, S: GrowthSpec> GrowthLane<K, S> {
 
     /// Drop `leftovers` (a generation, or one's retired resources) on the
     /// in-play lane, ahead of any creation queued after: a key's next
-    /// generation is created only once its last one is gone. `dropped` runs
-    /// there after it (a test ledger's hook). With no upload thread ever
-    /// attached, no growth ever ran and nothing is in flight: it drops here,
-    /// unrecorded, as a renderer with none drops everything.
+    /// generation is created only once its last one is gone. The exception is
+    /// a generation the stream thread still has a job copying into when a
+    /// mid-level reset drops it: the job's handles keep it alive until the next
+    /// landing discards them, so a growth asked for before then would briefly
+    /// give the key a third generation. No play path makes such a reset.
+    /// `dropped` runs on the lane after the drop (a test ledger's hook). With
+    /// no upload thread ever attached, no growth ever ran and nothing is in
+    /// flight: it drops here, unrecorded, as a renderer with none drops
+    /// everything.
     pub(crate) fn retire(
         &mut self,
         leftovers: impl Send + 'static,

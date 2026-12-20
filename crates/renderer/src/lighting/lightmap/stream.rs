@@ -52,10 +52,12 @@ const WARM_STAGING_BYTES: u64 = 4 * 1024 * 1024;
 /// once at an acquire on the measured runs.
 const WARM_STAGING_BUFFERS: usize = 4;
 
-/// A drain the renderer refused. Every variant leaves the pool, the table
-/// and the model exactly as they were before the drain, except that a failed
-/// execution keeps any retirement the drain released, since its GPU work was
-/// already done.
+/// A drain the renderer refused. No variant leaves any of the drain's own
+/// plan in the pools, the table or the model, and none of it was asked for,
+/// unless the stream itself failed. What the drain did for earlier ones before
+/// it planned stands: the batch it landed, with its installs, its table writes
+/// or a grown generation's whole swap, and any retirement it released. The
+/// next drain that succeeds reports them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LightmapResidencyDrainError {
     /// The installed level does not stream its lightmap.
@@ -443,9 +445,9 @@ impl LightmapStreamState {
         };
         self.generation = batch.generation;
         self.record_drain(executed, started);
-        // Nothing can fail the drain now: its requests go out, never before. The
-        // peaks read first, so they hold a generation this drain received
-        // and then drops.
+        // Nothing can fail the drain now: its chain and growth requests go out,
+        // never before. The peaks read first, so they hold a generation this
+        // drain received and then drops.
         self.hand_out_plan(plans_before);
         self.observe_pool_high_water();
         self.hand_out_growth(device, queue);
@@ -557,12 +559,14 @@ impl LightmapStreamState {
     fn outcome(&mut self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
         let landed = self.stream.pairs.take_report();
         let plan = self.model.plan();
-        let (deferred, dropped) = batch
-            .ready
-            .into_iter()
-            .partition(|prepared| plan.deferred.binary_search(&prepared.block).is_ok());
+        let (deferred, dropped) = match plan.deferred.is_empty() {
+            true => (Vec::new(), batch.ready),
+            false => batch
+                .ready
+                .into_iter()
+                .partition(|prepared| plan.deferred.binary_search(&prepared.block).is_ok()),
+        };
         self.discard_pairs(dropped);
-        let plan = self.model.plan();
         // Batches land in order, so with any out this drain's is.
         let placed = match self.stream.pairs.has_out() {
             true => plan.installed.clone(),

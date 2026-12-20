@@ -57,8 +57,9 @@ def summed_worst(rows, of, interval_of, drain_facts, by_frame):
 
 def summed_worst_frames(route, kept, cpu_on, by_frame, interval_of, drain_facts):
     """Worst by `lightmap_drain` + `probe_drain` + `render_sh_drain` CPU (ns),
-    and by the drains' GPU spans (µs), each with and without frames whose interval row closes a playback window. Each names the
-    generation zeroing that landed in its frame."""
+    and by the drains' GPU spans (µs), each with and without frames whose
+    interval row closes a playback window. Each names the generation zeroing
+    that landed in its frame."""
     def both(of):
         return {"worst": summed_worst(route, of, interval_of, drain_facts, by_frame),
                 "worst_without_window_close":
@@ -90,7 +91,8 @@ def render_summed(summed, ns_ms, us_ms, interval_cell, facts_text, size_text, ta
            "zeroing in that frame, no GPU span of its own)"]
     body = []
     for name, key, why, to_ms in (
-            ("CPU lightmap_drain + probe_drain + render_sh_drain", "cpu_ns", "cpu_unavailable", ns_ms),
+            ("CPU lightmap_drain + probe_drain + render_sh_drain", "cpu_ns", "cpu_unavailable",
+             ns_ms),
             ("GPU lightmap drain + probe writes + SH upload", "gpu_us", "gpu_unavailable", us_ms)):
         figures = summed[key]
         if figures is None:
@@ -107,5 +109,5 @@ def render_summed(summed, ns_ms, us_ms, interval_cell, facts_text, size_text, ta
                          to_ms(entry["lightmap"]), to_ms(entry["probe"]), to_ms(entry["sh"]),
                          zeroing_text(entry["zeroing"], size_text), interval_cell(entry),
                          facts_text(entry["drain"])])
-    return out + table(["sum", "frame", "sum ms", "lightmap ms", "probe ms", "sh ms", "zeroing landed",
-                        "interval ms", "frame's drains"], body)
+    return out + table(["sum", "frame", "sum ms", "lightmap ms", "probe ms", "sh ms",
+                        "zeroing landed", "interval ms", "frame's drains"], body)

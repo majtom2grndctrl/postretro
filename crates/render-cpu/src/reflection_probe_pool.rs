@@ -3,7 +3,7 @@
 //! install or eviction issues, the install fade each entry's install time
 //! drives, the world pool's 2×2 tile placement, which probes an all-resident
 //! load installs, and a streamed pool's slots.
-//! See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.3a
+//! See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency; Reflection-probe residency), §7.3a
 
 mod all_resident;
 mod fade;

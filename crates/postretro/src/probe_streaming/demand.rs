@@ -24,7 +24,7 @@ pub(crate) enum ProbeTier {
     /// In the id-51 list past L, up to the baked maximum: optional.
     Band,
     /// Drawn on a frame that reads nothing new (off the portal path) and
-    /// resident, with no other tier: kept, never read, the last optional
+    /// planned, with no other tier: kept, never read, the last optional
     /// capacity victim.
     Held,
 }
@@ -84,8 +84,8 @@ pub(crate) enum DrawnDemand {
     /// Portal walk, or Settling and capture's full demand: drawn probes are
     /// `Visible` and read.
     Visible,
-    /// Off the portal path in play: drawn residents are `Held`; nothing
-    /// drawn reads.
+    /// Off the portal path in play: drawn planned probes are `Held`;
+    /// nothing drawn reads.
     Held,
 }
 
@@ -219,14 +219,15 @@ impl ClassDemand {
     /// from the baked cell, or with no baked cell, is never demanded, drawn or
     /// not: the reflection distance needs the camera cell's bounds, never the
     /// camera point. Drawn ones skipped for want of a cell are counted.
-    /// `resident` is the class's residency, read only to hold drawn residents.
+    /// `planned` is the class's planned probes, their batches landed or still
+    /// out, read only to hold the drawn ones.
     pub(crate) fn rebuild(
         &mut self,
         tables: &ProbeLevelTables,
         class: ReflectionProbeClass,
         scratch: &DemandScratch,
         inputs: &DemandInputs<'_>,
-        resident: &[bool],
+        planned: &[bool],
     ) {
         for &probe in &self.demanded {
             self.directive[probe as usize] = None;
@@ -262,7 +263,7 @@ impl ClassDemand {
                 ProbeTier::Lead
             } else if baked {
                 ProbeTier::Band
-            } else if facts.drawn && resident[probe as usize] {
+            } else if facts.drawn && planned[probe as usize] {
                 ProbeTier::Held
             } else {
                 continue;

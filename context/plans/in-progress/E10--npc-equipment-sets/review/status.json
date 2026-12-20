@@ -741,7 +741,7 @@
   },
   "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
   "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
-  "next": "Preflight passed 2026-12-18. Waiting on owner: M01-M03 in-engine results, then 'land the plane' (landing step 1 updates context/lib: entity_model.md, networking.md, scripting.md, resource_management.md, index.md citations).",
+  "next": "All rows have results (M01-M03 pass, owner 2026-12-20). Waiting on 'land the plane' (landing step 1 updates context/lib).",
   "native_fix_gate": "S01-native-validation.md",
   "s03_fix_gate": {
     "report": "S03-fix-validation.md",
@@ -907,5 +907,11 @@
     "release_check": "ok; pre-existing unused-dependency warning notify-debouncer-full in scripting-core",
     "crate_graph": "up to date",
     "reducers": "telemetry 25 ok; playback 96 ok"
+  },
+  "manual_gates_result": {
+    "M01": "pass",
+    "M02": "pass",
+    "M03": "pass",
+    "reported": "owner, 2026-12-20"
   }
 }

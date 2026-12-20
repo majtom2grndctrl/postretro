@@ -190,9 +190,9 @@ Implemented proof harnesses (focused evidence and results are recorded below and
 | A108 | [`npc_equipment_capacity_256_enemies_reports_paired_ai_cost_and_snapshot_bytes`](../../../../crates/netcode/src/npc_equipment_capacity_tests.rs#L176); [measured report](capacity.md) | measured; non-gating (CAP1) |
 | A109 | [`unavailable_hold_and_release_leave_through_their_row_before_release_time_or_moment`](../../../../crates/ai/src/npc_availability_tests.rs#L354); [`unavailable_active_mark_hold_and_release_exit_only_on_next_decide_and_free_turn`](../../../../crates/ai/src/npc_availability_tests.rs#L325) | focused evidence: G4; pass (preflight 2026-12-18) |
 | A110 | [`npc_equipment_reload_implicit_repoint_resolves_the_running_graph_by_attack_name`](../../../../crates/scripting-core/src/refresh_plan.rs#L2387); [`npc_equipment_reload_that_drops_behavior_keeps_live_items`](../../../../crates/scripting-core/src/refresh_plan.rs#L2466); [`spawner_refresh_keeps_level_ai_entry_when_reload_drops_behavior`](../../../../crates/sim/src/spawner.rs#L933) | focused evidence: G4; pass (preflight 2026-12-18) |
-| M01 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | manual-visual; outstanding |
-| M02 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | manual-visual; outstanding |
-| M03 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | manual-visual; outstanding |
+| M01 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | manual-visual; pass (owner, 2026-12-20) |
+| M02 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | manual-visual; pass (owner, 2026-12-20) |
+| M03 | `content/dev/maps/npc-equipment-test.README.md` (runbook/fixture; owner result required) | manual-visual; pass (owner, 2026-12-20) |
 
 Executed run keys/counts are defined in [proof-map.md](proof-map.md#recorded-runs). These statuses record focused evidence; final review/preflight and owner proof remain pending.
 
@@ -652,3 +652,8 @@ Before the stage that first significantly extends an oversized file, extract a c
 - `docs/scripting-reference.md` states the answers modders see; `docs/changelog.md` adds NPC equipment sets, a Changed entry for skipped unfireable attacks, and Upgrading steps 3–4 for the two stricter load rules. The `context/lib/` contract updates wait for landing step 1.
 - Preflight passed: fmt; clippy `-D warnings` after two mechanical fixes (an allow matching its sibling in `snapshot_apply.rs`, and a `filter`/`map` in `brain_programs/equipment.rs`); `cargo test --no-fail-fast` 20,840 passed, 0 failed, 188 ignored over 138 binaries; `cargo check --release`; crate-graph up to date; both reducer unittests. The release check warns that `notify-debouncer-full` is unused in `scripting-core` release builds; the manifest predates this branch.
 - Every automated row now reads pass; A108 stays measured and non-gating. M01–M03 await the owner's in-engine results, then "land the plane".
+
+## Merge from main and manual proofs — 2026-12-20
+
+- Merged `origin/main` (changelog conflict kept both entries) and the owner's fixture commits; `cargo test --no-fail-fast` passed 21,311, failed 0, ignored 191.
+- The owner reports M01–M03 pass (2026-12-20). Every row now has a result. Waiting on "land the plane".

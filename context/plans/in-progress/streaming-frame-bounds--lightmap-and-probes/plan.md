@@ -116,6 +116,48 @@ Stops raised for the owner:
 
 2. **One frame in 18 runs passed lightmap's 3 ms share**: 4.16 ms on stress far-point run 3, where 15 of 18 runs had such a frame at baseline. All of it is pair placement: 32 pairs tried in a full pool, then a repack asked for. Baseline has the same step at 4.11 ms. The time budget of Task 10 cuts it.
 
+### Checkpoint 2, permit returned at placement (6f8a20030)
+
+GTX 1660 Super, 2026-12-19, 26 runs valid, GPU-required stream and timestamp tests 31 of 31. Baseline → after, medians over three runs, CPU ms:
+
+| route | lm max | lm p99 | probe max | SH max | sum max | frames sum > 4 | holds / longest | late lm |
+|---|---|---|---|---|---|---|---|---|
+| burst | 4.46 → 1.03 | 0.03 → 0.14 | 0.16 → 0.24 | 3.59 → 3.93 | 5.66 → 4.17 | 4 → 1 | 0 | 1390 → 1589 |
+| glossy 512 teleport | 4.30 → 0.86 | 0.03 → 0.04 | 1.32 → 0.39 | 4.12 → 5.26 | 6.37 → 5.49 | 22 → 3 | 0 | 324 → 369 |
+| showcase far-point | 4.23 → 0.77 | 0.42 → 0.21 | 0.26 → 0.51 | 2.58 → 2.50 | 5.04 → 2.62 | 1 → 0 | 0 | 0 → 0 |
+| stress far-point | 2.08 → 1.27 | 1.25 → 0.33 | - | 0.42 → 0.4–0.6 | 2.10 → 1.29 | 0 → 0 | 21/14 → 21/14 | 213 → 268 |
+| stress smoothed | 1.93 → 1.51 | 1.22 → 0.33 | - | 0.36 → 0.4–0.6 | 1.94 → 1.54 | 0 → 0 | 22/12 → 29/15 | 0 → 19 |
+| stress teleport | 1.71 → 0.68 | 0.28 → 0.12 | - | 0.54 → 0.4–0.6 | 2.17 → 0.86 | 0 → 0 | 4/8 → 4/9 | 1890 → 2190 |
+
+- GPU ms, worst (lightmap, probe writes, SH upload, the three on one frame): burst 0.141, 0.072, 2.165, 2.165. Glossy 0.469, 0.142, 1.373, 1.373. Showcase far 0.406, 0.212, 2.607, 2.607. Stress far 2.212, smoothed 2.055, teleport 1.931, each lightmap alone. Probe writes at the 512 tile: median 0.05–0.07, worst 0.142.
+- Mid-level reset: worst lightmap drain on the clearing drains 1.64 and 2.58 → 0.56 and 0.49; GPU 0.23 → 0.24 and 0.26.
+- CPU-loaded, lightmap drain max / p99: stress far 1.36/0.34, 1.84/0.34, 5.22/0.33 (baseline max 2.21–2.49); burst 1.06, 0.79, 0.52 (baseline 3.97–5.79). One drain of all 26 runs passed the 3 ms share: the loaded stress far run 3, frame 2712, 5.22 ms, 3.76 of it outside the budgeted steps and 1.45 in placement, 32 pairs admitted. **A stop for the owner (AC 44).**
+- No lightmap hold or wait passed 24 frames. SH's own 24-drain ceiling warning reads 25 on glossy and showcase in both builds.
+- Frame intervals unchanged within 0.1 ms on every route.
+
+Mac, 2026-12-19, 18 runs valid, medians over three:
+
+| route | lm max | lm p99 | probe max | SH max | sum max | frames sum > 4 | holds / longest | late lm | SH longest wait, late run |
+|---|---|---|---|---|---|---|---|---|---|
+| burst | 16.98 → 0.67 | 0.03 → 0.05 | 0.12 → 0.21 | 8.50 → 7.92 | 17.79 → 7.94 | 3 → 2 | 0 | 1463 → 1636 | 14, 29 → 12, 26 |
+| glossy 512 teleport | 5.85 → 1.08 | 0.03 → 0.05 | 1.83 → 0.30 | 10.95 → 5.21 | 16.80 → 5.63 | 30 → 10 | 0 | 340 → 391 | 34, 25 → 23, 15 |
+| showcase far-point | 17.85 → 0.52 | 0.44 → 0.19 | 0.13 → 0.38 | 3.62 → 3.57 | 18.59 → 3.62 | 2 → 0 | 0 | 0 → 0 | 6, 0 → 5, 0 |
+| stress far-point | 2.97 → 1.82 | 1.58 → 0.36 | - | 0.39 → 0.42 | 2.99 → 1.84 | 0 → 0 | 21/10 → 21/11 | 217 → 268 | 0, 0 |
+| stress smoothed | 3.74 → 2.03 | 1.55 → 0.36 | - | 0.40 → 0.40 | 3.76 → 2.05 | 0 → 0 | 22/10 → 29/11 | 0 → 19 | 0, 0 |
+| stress teleport | 3.63 → 0.52 | 0.35 → 0.14 | - | 0.61 → 0.57 | 3.65 → 0.88 | 0 → 0 | 4/8 → 4/9 | 1833 → 2154 | 1, 4 |
+
+- No frame of the 18 runs passed lightmap's 3 ms share (15 of 18 baseline runs had one). SH's waits are no worse on the burst route, and no median rate of frames over 4 ms rose: no stop there.
+- Mid-level reset: 4 clearing drains as before, their worst lightmap drain 1.68 and 1.61 → 0.71 and 0.63 ms.
+- Completed-reads walk: 82 late block-frames outside the stream wait, against 79 at baseline and the allowance of one drain more for each hold waiter. This is the count checkpoint 3 compares with.
+
+Figures for part 2, from the slower machine for each:
+
+- **Probe CPU share:** worst probe drain at the 512 tile is 1.04 ms (Mac, glossy run 3), plus a quarter: 1.3 ms. 1660 worst 0.51 ms.
+- **Lightmap CPU share:** 3 less 1.3: 1.7 ms. **Lightmap time budget:** less the worst work outside the budgeted steps, 1.14 ms (Mac): 0.56 ms. The budgeted steps' p99 is 0.05 ms, so it fits.
+- **Probe GPU share:** 0.142 ms on the 1660, plus a quarter: 0.18 ms. That leaves lightmap 1.32 ms. A 256-copy slice costs about 1.5 ms by the per-copy figure, and the worst stress frame reads 2.21 ms, against 2.03 at baseline: over either share. For the owner at Task 10.
+
+The Mac's first set on this build (`stream2`) is not comparable: it ran near 4.7 ms a frame on stress against 12 ms in every other set, baseline binary included, because the measuring agent's terminal was idle. It is repeated in the baseline's state (`stream2b`).
+
 ## AC-to-proof
 
 Numbered in the brief's order.
@@ -184,7 +226,7 @@ Task 1 is not the first slice. The riskiest premise, that one arrival-order stre
 | 5 | **Controller and harnesses: placed until landed.** Placed phase, permit and charge to landing, installed-then-evicted order, stream-wait bucket on every surface, settle and capture's preload on landings, `PoolMirror` and the test mirrors landing a fixed count after the request. AC 2, 10, 11, 15, 28, 29, 40. | worker (controller, walk, diagnostics), then integrating executor | 4 | done. Placed phase, `miss_stream` on every surface, `PoolMirror` lands one drain after the request. Proofs: `stream_landing_tests`, with a 4,000-frame history of late landings, evictions, holds and replaced controllers. |
 | 6 | **Probes on the stream.** Split `reflection_probe_streaming.rs` if it grows past ~800 lines. `ProbeSlotMap` plans requests and writes entries at landing with serials; evictions ride the queue; a landing call every frame with the scene clock; controller states planned and landed; permits held to landing; settle and preload read landed. AC 1, 4, 11, 12, 30, 31, 33–39. | worker in its own worktree (probe files do not overlap 4 and 5), merged by the integrating executor | 3 | done by a worker, reviewed and merged. Proofs listed under AC 30–39 in its tests: `reflection_probe_streaming/stream_tests`, `probe_residency/{tests,settle_tests}`, `reflection_probe_pool/landing_tests`. |
 | 7 | **One ceiling over every drain.** Each streaming drain reports its time, probe planning included; SH's leftover reads the sum; spend reset each frame. Three-resource order test. AC 4, 21. | integrating executor | 5, 6 | done. `render/streaming_spend.rs`; the probe drain, planning included, reports from `hooks.rs`. |
-| 8 | **Stream replay (checkpoint 2).** Task 2's set again on both targets. Judge starvation from each resource's stream-wait count. Report the probe share, lightmap's reduced share, the probes' GPU share, both time budgets and the budgeted steps' p99 on the slower target. Any stop in AC 42, or a budget its steps' p99 does not fit, waits for the owner. | integrating executor, Windows agent | 7 | Mac done; stopped for the owner (*Measurements*, checkpoint 2). 1660 waits on the permit ruling, since it changes the figures. |
+| 8 | **Stream replay (checkpoint 2).** Task 2's set again on both targets. Judge starvation from each resource's stream-wait count. Report the probe share, lightmap's reduced share, the probes' GPU share, both time budgets and the budgeted steps' p99 on the slower target. Any stop in AC 42, or a budget its steps' p99 does not fit, waits for the owner. | integrating executor, Windows agent | 7 | done on both machines; permit ruling built. One loaded 1660 frame of 5.22 ms waits for the owner (AC 44). |
 | 8a | **Land part 1.** Owner playtest of the burst route and the stress map; `/preflight`, `/review-panel`, `/fix-review-findings`; §4 updated for what part 1 built; PR on the owner's word. | integrating executor, owner | 8 | |
 | 9 | **Target slices.** Deltas and reset targets in slices of one count, removes first, then by rank; the wire contract's order; pairs, waiters and cut pairs held for an unsent delta. AC 24, 25. | worker (controller), integrating executor (model) | 8a | |
 | 10 | **Lightmap time budget.** The shared budget type; the steps in the order under Owner rulings, with today's order measured beside it on the walk; cut pairs returned by identity with their own mark and bucket; ceilings from structural bounds; contiguous clears merged; the wait ceiling. AC 16–20, 23, 26, 28. | integrating executor | 9 | |

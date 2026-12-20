@@ -6207,9 +6207,10 @@ fn the_sums_ip_fences_hold() {
 
     // The capture's records: arrays sampled and copied into only. Each
     // pool's tiles, table rows and map entries are written from the CPU
-    // alone, and only through `ProbePool::reside`'s writes (a slot's whole
-    // record on its install, a freed row and a cleared entry on eviction),
-    // never from a shader, a copy or a clear.
+    // alone, and only through two paths: `ProbePool`'s writes (a whole
+    // section's records at load, a freed row and an entry at a landing) and
+    // the install job's (a streamed slot's whole record). Never from a
+    // shader, a copy out of another texture, or a clear.
     let pool = production(include_str!("reflection_probe_resources/pool.rs"));
     let pool_code = code_only(pool);
     assert!(
@@ -6227,7 +6228,7 @@ fn the_sums_ip_fences_hold() {
         2,
         "one array usage"
     );
-    let writes: String = ["issue", "write_entry", "write_quarter"]
+    let writes: String = ["issue", "issue_frame_write", "write_entry", "write_tiles"]
         .iter()
         .map(|function| code_only(wgsl_fn(pool, function)))
         .collect();
@@ -6238,9 +6239,45 @@ fn the_sums_ip_fences_hold() {
             "the pool `{write}` outside its reside writes"
         );
     }
-    // The reside source is the record's tiles (the section, or a drain's
-    // read records), uploaded as stored.
+    // The reside source is the section's tiles, uploaded as stored.
     assert!(code_only(wgsl_fn(pool, "reside")).contains("self.issue(queue,records,write);"));
+    // A streamed install's source is the read record's own bytes, cut into
+    // its regions and staged unchanged; `stage` holds the job's only writes,
+    // one for the tiles and one for the row.
+    let job = production(include_str!("reflection_probe_streaming/install_job.rs"));
+    let job_code = code_only(job);
+    let stage = code_only(wgsl_fn(job, "stage"));
+    assert!(stage.contains(".regions(slot,&install.colour,&install.distance)"));
+    assert!(stage.contains("region.data,"));
+    assert!(stage.contains("FluidProbeGpu::pack(&install.record,slot)"));
+    for write in [".write_texture_mip(", ".write_buffer("] {
+        assert_eq!(stage.matches(write).count(), 1, "`stage`'s `{write}`");
+    }
+    assert_eq!(
+        job_code.matches("uploads").count(),
+        stage.matches("uploads").count()
+            + "usecrate::render::uploads::UploadError; letmutuploads class.stage(&mutuploads) uploads,"
+                .matches("uploads")
+                .count(),
+        "the install job touches its uploads outside `stage`"
+    );
+    // The regions are slices of the stored bytes: nothing makes new ones.
+    let layout = code_only(production(include_str!(
+        "reflection_probe_resources/slot_tiles.rs"
+    )));
+    assert!(layout.contains("letdata=&chain[start..start+len];"));
+    assert!(layout.contains("data:distance,"));
+    for source in [&job_code, &layout] {
+        for other in [
+            "copy_texture",
+            "clear_",
+            "ComputePass",
+            "RenderPass",
+            "create_",
+        ] {
+            assert!(!source.contains(other), "a probe record's path has {other}");
+        }
+    }
     let probes = code_only(production(include_str!("reflection_probe_resources.rs")));
     for write in [
         "write_buffer",

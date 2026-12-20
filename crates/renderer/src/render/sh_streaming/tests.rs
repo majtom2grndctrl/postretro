@@ -512,7 +512,7 @@ fn coalesced_row_union_drops_a_row_after_its_last_contributor() {
         limits: Default::default(),
         limits_off: false,
         waiting_budget: Default::default(),
-        lightmap_spend: std::time::Duration::ZERO,
+        earlier_spend: std::time::Duration::ZERO,
         budget: Default::default(),
         #[cfg(test)]
         last_drain_work: Default::default(),

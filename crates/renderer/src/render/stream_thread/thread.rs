@@ -165,6 +165,36 @@ impl StreamThread {
         });
     }
 
+    /// Return once every job sent so far is built and its slices are on
+    /// their lane (test only).
+    #[cfg(test)]
+    pub(crate) fn wait_idle(&self) {
+        let (send, receive) = std::sync::mpsc::channel();
+        self.run_on_thread(move || send.send(()).unwrap());
+        receive.recv().expect("the stream thread answers");
+    }
+
+    /// Hold the thread until the sender is sent to or dropped (test only).
+    #[cfg(test)]
+    pub(crate) fn park(&self) -> std::sync::mpsc::Sender<()> {
+        let (send, receive) = std::sync::mpsc::channel::<()>();
+        self.run_on_thread(move || {
+            let _ = receive.recv();
+        });
+        send
+    }
+
+    /// The thread's counted streaming work since the last read (test only).
+    #[cfg(test)]
+    pub(crate) fn take_work(&self) -> crate::render::uploads::work_counters::StreamWork {
+        let (send, receive) = std::sync::mpsc::channel();
+        self.run_on_thread(move || {
+            send.send(crate::render::uploads::work_counters::take())
+                .unwrap();
+        });
+        receive.recv().expect("the stream thread answers")
+    }
+
     /// End the thread after everything sent before it (test only).
     #[cfg(test)]
     pub(crate) fn exit(&self) {
@@ -549,4 +579,25 @@ fn build_slices(
     } else {
         Ok((slices, Some(bytes)))
     }
+}
+
+/// Fire `release` if `work` has not returned within a generous bound, and
+/// report whether it had to: a drain that waits on a parked thread would
+/// otherwise hang the test.
+#[cfg(test)]
+pub(crate) fn without_waiting<T>(
+    release: std::sync::mpsc::Sender<()>,
+    work: impl FnOnce() -> T,
+) -> (T, bool) {
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    let watchdog = std::thread::spawn(move || {
+        let fired = finished
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .is_err();
+        let _ = release.send(());
+        fired
+    });
+    let value = work();
+    let _ = done.send(());
+    (value, watchdog.join().unwrap())
 }

@@ -5,6 +5,7 @@ from .common import ReduceError, is_int, is_number, nearest_rank
 from .record import validate_record
 from .stages_budget import waiting_budget
 from .stages_growth import growth_summary
+from .stages_lightmap import streaming_steps, validate_lightmap
 from .stages_sh import phase_summary, sh_facts, stream_summary, validate_sh
 from .stages_summed import summed_worst_frames
 
@@ -76,6 +77,10 @@ def drain_facts(row):
         # hand, batch out), a pool growth's ask, copies, zeroing and swap, and
         # its CPU time per phase with the time outside them.
         "sh": sh_facts(row),
+        # The probe lane: admitted into this frame's drain, and what landed
+        # this frame, whichever frame asked.
+        "probe": {key: drain.get(key) for key in (
+            "probe_admitted_items", "probe_admitted_bytes", "probe_installed", "probe_evicted")},
     }
 
 
@@ -177,6 +182,7 @@ def validate_cpu(rows):
             if value is not None and not is_int(value):
                 raise ReduceError(f"{where}: `drain.{key}` is not an integer")
         validate_sh(row, where, ReduceError)
+        validate_lightmap(row, where, ReduceError)
         cpu = row.get("cpu_ns")
         if cpu is None:
             continue
@@ -227,6 +233,7 @@ def summarize_stages(record, path=None):
         "worst_rows_without_window_close": worst_rows(kept, by_frame),
         "summed_worst": summed_worst_frames(route, kept_frames(route), cpu_on, by_frame,
                                             interval_of, drain_facts),
+        "streaming_steps": streaming_steps(route, cpu_on),
         "sh_phases": phase_summary(route) if cpu_on else None,
         "sh_stream": stream_summary(route, kept_frames(route), cpu_on),
         "sh_waiting_budget": waiting_budget(route, cpu_on),

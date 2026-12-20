@@ -231,13 +231,16 @@ fn a_level_with_world_bound_probes_and_no_fluid_installs_and_meters_them() {
         (1, 1),
         "no water tile: the water class binds its 1×1 dummy"
     );
+    // `COPY_SRC` aside: test builds alone add it, to read the rows back.
     assert_eq!(
-        installed.class(ReflectionProbeClass::Water).buffers()[0].usage(),
+        installed.class(ReflectionProbeClass::Water).buffers()[0].usage()
+            - wgpu::BufferUsages::COPY_SRC,
         wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         "the water table: the fluid uniform, the sums pass's storage, a row per install"
     );
     assert_eq!(
-        installed.class(ReflectionProbeClass::World).buffers()[0].usage(),
+        installed.class(ReflectionProbeClass::World).buffers()[0].usage()
+            - wgpu::BufferUsages::COPY_SRC,
         wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         "the world table: storage sized to the pool, a row per install"
     );

@@ -81,7 +81,8 @@ enum StagedCopy {
     TextureToTexture {
         source: wgpu::Texture,
         target: wgpu::Texture,
-        origin: wgpu::Origin3d,
+        source_origin: wgpu::Origin3d,
+        target_origin: wgpu::Origin3d,
         extent: wgpu::Extent3d,
     },
     /// A range of one buffer copied into another, on the GPU: a growth
@@ -346,14 +347,16 @@ impl StagedUploads {
         take
     }
 
-    /// Copy `extent` at `origin` of `source` into the same region of
-    /// `target` on the GPU: one copy command, no staged byte. Both textures
-    /// share a format and that region.
+    /// Copy `extent` at `source_origin` of `source` to `target_origin` of
+    /// `target` on the GPU: one copy command, no staged byte. The textures
+    /// share a format, and may be one texture where the regions lie on
+    /// different layers.
     pub(crate) fn copy_texture_region(
         &mut self,
         source: &wgpu::Texture,
+        source_origin: wgpu::Origin3d,
         target: &wgpu::Texture,
-        origin: wgpu::Origin3d,
+        target_origin: wgpu::Origin3d,
         extent: wgpu::Extent3d,
     ) {
         if extent.width == 0 || extent.height == 0 || extent.depth_or_array_layers == 0 {
@@ -364,7 +367,8 @@ impl StagedUploads {
         self.copies.push(StagedCopy::TextureToTexture {
             source: source.clone(),
             target: target.clone(),
-            origin,
+            source_origin,
+            target_origin,
             extent,
         });
     }
@@ -555,7 +559,9 @@ impl StagedUploads {
     /// Record every staged write into `encoder` after whatever it already
     /// holds, through one recycled staging buffer. The caller submits the
     /// encoder, then hands the result back with [`RecordedUploads::finish`].
-    /// An empty batch acquires no staging buffer.
+    /// An empty batch acquires no staging buffer. Measurements only: a drain
+    /// records on the stream thread.
+    #[cfg(test)]
     pub(crate) fn record(
         mut self,
         pool: &mut StagingPool,
@@ -687,12 +693,14 @@ impl StagedUploads {
 
 /// A batch recorded into a caller's encoder. Its staging buffer rejoins the
 /// pool only after the submission that reads it.
+#[cfg(test)]
 #[must_use = "finish after submitting the encoder, or the staging buffer is lost"]
 pub(crate) struct RecordedUploads {
     scratch: Vec<u8>,
     staging: Option<GpuBuffer>,
 }
 
+#[cfg(test)]
 impl RecordedUploads {
     /// Recycle the staging buffer (call after `Queue::submit`) and hand back
     /// the scratch vector.

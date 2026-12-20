@@ -331,6 +331,30 @@ impl LightmapResources {
         }
     }
 
+    /// Build the streamed pools' batches on the renderer's stream thread.
+    pub(crate) fn attach_stream(&mut self, thread: &crate::render::stream_thread::StreamThread) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.attach_stream(thread);
+        }
+    }
+
+    /// Drop the streamed pools' batches out: no later drain lands any.
+    pub(crate) fn drop_stream_batches(&mut self) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.drop_batches();
+        }
+    }
+
+    /// When the streamed pools' batches land.
+    pub(crate) fn set_stream_landing_policy(
+        &mut self,
+        policy: crate::render::uploads::stream_landing::LandingPolicy,
+    ) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.set_landing_policy(policy);
+        }
+    }
+
     /// Counters of the streamed pool, `None` when the level does not stream.
     pub(crate) fn stream_counters(&self) -> Option<LightmapStreamCounters> {
         self.stream.as_ref().map(LightmapStreamState::counters)

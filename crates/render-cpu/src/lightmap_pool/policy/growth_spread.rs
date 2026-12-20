@@ -2,19 +2,21 @@
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 //
 // The drain that grows a pool, whether it lands the worker's chain or grows
-// after a jam on the frame thread, asks for the next generation and records
-// no copy. Its pairs' seats past the live layers become held room, and the
-// level holds still until the swap. The caller hands the request to its
-// upload thread once the drain submits, and offers the generation back once
+// after a jam on the frame thread, asks for the next generation and plans no
+// copy. Its pairs' seats past the live layers become held room, and the level
+// holds still until the swap. The caller hands the request to its upload
+// thread once nothing can fail the drain, and offers the generation back once
 // it is created and every layer no copy will write is zeroed. From that drain
-// on, each held drain copies the next slice of live layers into it, never
-// more than the bound, after any repack copies still spreading. The drain of
-// the last slice makes the new generation live and retires the old one. Until
-// then the model reports the live generation's layers and headroom. A
-// from-empty reset drops a generation not yet swapped: the pool's layers go
-// back to the live generation's. So does a held drain after the caller gave
-// a generation up, its jobs failing past their retries; that pool then grows
-// no further until its gate lifts, as after a chain at the device limit.
+// on, each held drain plans the copy of the next slice of live layers into it,
+// never more than the bound, after any repack copies still spreading. The new
+// generation goes live, and the old one retires, in the drain that plans the
+// last slice, or, where slices land later (`landing_hold`), in the drain that
+// lands it. Until then the model reports the live generation's layers and
+// headroom. A from-empty reset drops a generation not yet swapped: the pool's
+// layers go back to the live generation's. So does a held drain after the
+// caller gave a generation up, its jobs failing past their retries; that pool
+// then grows no further until its gate lifts, as after a chain at the device
+// limit.
 
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 
@@ -30,7 +32,7 @@ pub const GROWTH_LAYERS_PER_DRAIN: u32 = 2;
 /// One drain's copies of live layers into a growing generation: layers
 /// `first..first + count` of the live generation, at the same index. The
 /// slice that copies the last live layer swaps: the grown generation goes
-/// live after this drain's submission, and the old one retires behind it.
+/// live once those copies are submitted, and the old one retires behind them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GrowthSlice {
     pub growth: PoolGrowth,
@@ -218,6 +220,10 @@ impl LightmapPoolModel {
             }
             let from = pending.growth.from_layers;
             let first = pending.copied;
+            if first == from {
+                // Every copy is asked for; the last has yet to land.
+                continue;
+            }
             let count = per_drain.min(from - first);
             let swap = first + count == from;
             self.plan.pools[kind].growth_slice = Some(super::GrowthSlice {
@@ -230,15 +236,23 @@ impl LightmapPoolModel {
                 kind,
                 previous: first,
             });
-            if swap {
-                self.growth_spread.pending[kind] = None;
-                self.retiring[kind] = true;
+            if swap && !self.landing_hold.later {
+                self.make_generation_live(kind);
+                self.plan.pools[kind].generation_live = true;
                 self.journal
                     .push(JournalOp::SwapGeneration { kind, pending });
             } else if let Some(pending) = self.growth_spread.pending[kind].as_mut() {
                 pending.copied = first + count;
             }
         }
+    }
+
+    /// `kind`'s grown generation is live: every live layer is in it, and the
+    /// old one retires.
+    pub(super) fn make_generation_live(&mut self, kind: PoolKind) {
+        let pending = self.growth_spread.pending[kind].take();
+        debug_assert!(pending.is_some(), "a generation goes live once asked for");
+        self.retiring[kind] = true;
     }
 
     /// A from-empty reset drops every generation not yet live: each pool's

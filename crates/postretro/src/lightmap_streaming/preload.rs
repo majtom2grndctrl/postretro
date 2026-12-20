@@ -46,7 +46,7 @@ impl LightmapResidencyController {
         &mut self,
         keep_missing: &[u32],
     ) -> Result<(LightmapDrainBatch, LightmapPreloadReads), LightmapResidencyError> {
-        if self.drain_outstanding || self.permits_in_use != 0 {
+        if self.drain_outstanding || self.in_hand_bytes != 0 {
             return Err(LightmapResidencyError::PreloadAfterStart);
         }
         if self.request_order_stale {

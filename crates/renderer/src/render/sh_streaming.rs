@@ -127,6 +127,7 @@ use compose_plan::{ComposeFramePlan, RowMembership, StreamedComposePlanner};
 use diagnostics::{InstallCpuCounters, PoolGrowthCounters};
 pub use diagnostics::{ShMissBuckets, ShStreamingLiveDiagnostics};
 use direct_compose::{DirectRowPlacement, DirectSparseRowUpload};
+pub use drain_limits::LimitedStep as ShLimitedStep;
 use drain_meter::ShDrainMeter;
 pub use drain_meter::{ShDrainCounters, ShDrainPhase};
 #[cfg(test)]
@@ -424,10 +425,10 @@ pub(super) struct ShResidencyState {
     /// The waiting budget's level, carried from one play drain to the next
     /// (`waiting_budget.rs`).
     waiting_budget: waiting_budget::WaitingBudget,
-    /// The lightmap drain's frame-thread time this frame, set before each
-    /// drain: what it leaves of the two drains' shared ceiling bounds a
-    /// raised budget.
-    lightmap_spend: std::time::Duration,
+    /// The frame-thread time of this frame's streaming drains before this
+    /// one, set before each drain: what they leave of the one ceiling bounds
+    /// a raised budget.
+    earlier_spend: std::time::Duration,
     /// The running drain's budget; unlimited outside a drain.
     budget: drain_limits::DrainBudget,
     /// The last drain's limited work (tests).
@@ -564,9 +565,8 @@ impl Renderer {
         batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let timed = self.cpu_frame.gate().is_enabled();
-        // Taken on every entry, so a frame with no lightmap drain reads none.
-        let lightmap_spend = std::mem::take(&mut self.lightmap_drain_spend);
-        let outcome = self.drain_streamed_sh(batch, timed, lightmap_spend)?;
+        let earlier_spend = self.streaming_spend.take();
+        let outcome = self.drain_streamed_sh(batch, timed, earlier_spend)?;
         // The mover flush is frame work, apart from the streaming phases.
         if let Some(meter) = self.sh_drain_meter() {
             meter.pin(ShDrainPhase::MoverDepthTiles);
@@ -588,7 +588,7 @@ impl Renderer {
         &mut self,
         batch: ShDrainBatch,
         timed: bool,
-        lightmap_spend: std::time::Duration,
+        earlier_spend: std::time::Duration,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         let Self {
             device,
@@ -599,7 +599,7 @@ impl Renderer {
         let full = full
             .as_mut()
             .expect("renderer full-init must complete before full-ready paths run");
-        let stream_thread = &full.sh_stream_thread;
+        let stream_thread = &full.stream_thread;
         let uploads = &full.upload_thread;
         let Some((state, level)) = full.level.as_mut().and_then(|level| {
             let super::LevelResourceSet {
@@ -633,7 +633,7 @@ impl Renderer {
             state.attach_growth_uploads(uploads);
         }
         state.meter.open(timed);
-        state.set_lightmap_spend(lightmap_spend);
+        state.set_earlier_spend(earlier_spend);
         state.drain(device, queue, level.0, level.1, batch)
     }
 

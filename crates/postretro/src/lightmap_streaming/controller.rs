@@ -1,7 +1,7 @@
 //! Lightmap residency controller: block targets, read requests, completions.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
@@ -79,18 +79,22 @@ mod refusal_out_tests;
 #[path = "reserved_room_tests.rs"]
 mod reserved_room_tests;
 #[cfg(test)]
+#[path = "stream_landing_tests.rs"]
+mod stream_landing_tests;
+#[cfg(test)]
 #[path = "controller_tests.rs"]
 mod tests;
 #[cfg(test)]
 #[path = "controller_threaded_tests.rs"]
 mod threaded_tests;
 
-/// A permit covers one block pair from request until install, refusal, or
-/// discard.
+/// A permit covers one block pair from request until the renderer places it,
+/// refuses it, or it is discarded. It bounds reads; a placed pair has none
+/// left to make.
 pub(crate) const MAX_LIGHTMAP_PERMITS: usize = 32;
 /// Issuer queue slots for lightmap submissions: one per permit. Every
-/// submission is a read, and its pair holds its permit from the submission
-/// until the frame admits its completion, which the issuer sends only after
+/// submission is a read, and its pair holds its permit at least from the
+/// submission until the frame admits its completion, which the issuer sends only after
 /// taking the read off its queue. A permit therefore has at most one read
 /// waiting in the queue, however slow a physical read is. A tier change
 /// never uses the queue: the controller writes its block's class into the
@@ -105,9 +109,17 @@ pub(crate) const LIGHTMAP_QUEUE_CAPACITY: usize = MAX_LIGHTMAP_PERMITS;
 /// when the session detaches from its issuer, and with no further reads when
 /// it declines.
 pub(crate) const LIGHTMAP_COMPLETION_CAPACITY: usize = MAX_LIGHTMAP_PERMITS;
-/// Pair bytes in hand (in flight, ready, or in a drain) before new requests
-/// wait: four drains' worth. The first request is always allowed, so one
-/// oversized pair still streams.
+/// Batches of placed pairs out on the renderer's stream thread before ready
+/// pairs wait: four drains' worth, as the in-hand bytes are. Each batch out
+/// pins a staging buffer of at least the pool's smallest class, which the
+/// pairs' own bytes do not count. A batch that places no pair (evictions, a
+/// repack slice, old entries cleared) is not counted here.
+pub(crate) const MAX_PLACED_BATCHES_OUT: usize = 4;
+/// Pair bytes in hand (in flight, ready, in a drain, or placed and not
+/// landed) before new requests wait: four drains' worth. A pair's bytes
+/// outlast its permit, to the drain that lands its batch, so with
+/// [`MAX_PLACED_BATCHES_OUT`] this bounds what the stream thread holds. The
+/// first request is always allowed, so one oversized pair still streams.
 pub(crate) const MAX_IN_HAND_PAIR_BYTES: u64 = 4 * MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 /// Band (optional) reads may hold at most half the permits and half the
 /// in-hand bytes. The other half is a reserve only mandatory and visible
@@ -183,9 +195,13 @@ pub(crate) struct LightmapResidencyController {
     /// Outcomes of the current hold, its request drain's included.
     hold_frames: u32,
     permits_in_use: usize,
+    /// Pairs yet to land of each batch of placed pairs out, oldest first:
+    /// batches land whole and in order.
+    placed_out: VecDeque<usize>,
     in_hand_bytes: u64,
     /// The host row for `in_hand_bytes`: the decoded pair bytes held for
-    /// every pair in flight, ready or in a drain, moved with that charge.
+    /// every pair in flight, ready, in a drain or placed and not landed,
+    /// moved with that charge.
     in_hand_row: postretro_memory::HostRow,
     /// Band pairs' share of the permits and in-hand bytes.
     band_permits: usize,
@@ -330,6 +346,7 @@ impl LightmapResidencyController {
             held: false,
             hold_frames: 0,
             permits_in_use: 0,
+            placed_out: VecDeque::new(),
             in_hand_bytes: 0,
             in_hand_row: postretro_memory::HostRow::new("lightmap streaming", "pairs in hand"),
             band_permits: 0,

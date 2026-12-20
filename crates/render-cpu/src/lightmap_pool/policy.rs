@@ -4,10 +4,12 @@
 mod compaction;
 mod copy_order;
 mod demand_pass;
+mod drain_steps;
 mod gated;
 mod growth;
 mod growth_spread;
 mod journal;
+mod landing_hold;
 mod pair;
 mod parked;
 mod placement;
@@ -34,6 +36,7 @@ use super::block_table_bytes;
 use super::{BlockAddresses, BlockPlacement, BlockTableEntry, MaskAddresses, Slot};
 use compaction::CompactionScratch;
 pub use copy_order::CopyOrderStats;
+pub use drain_steps::{DrainStep, DrainSteps};
 pub use growth::POOL_POLICY_IDENTITY;
 pub use growth_spread::{GROWTH_LAYERS_PER_DRAIN, GrowthSlice};
 use journal::{JournalOp, Touched};
@@ -179,6 +182,8 @@ pub struct LightmapPoolModel {
     /// Each pool's generation asked for and not yet live, when growth
     /// spreads across drains.
     growth_spread: growth_spread::GrowthSpread,
+    /// Slices planned and not landed, when the caller lands them later.
+    landing_hold: landing_hold::LandingHold,
     #[cfg(test)]
     growth_sizing: growth::GrowthSizing,
     /// Repack as the pool did before compaction, so a test can show what
@@ -217,6 +222,8 @@ pub struct LightmapPoolModel {
     deferred_stamp: Vec<u64>,
     scratch: Scratch,
     plan: DrainPlan,
+    /// What the drain's bounded steps took (`drain_steps.rs`).
+    steps: DrainSteps,
     /// Passes reserving room for the demand, for the proof that a drain with
     /// unchanged targets runs none.
     #[cfg(test)]
@@ -272,6 +279,7 @@ impl LightmapPoolModel {
             retiring: PerPool::default(),
             plan_state: worker_plan::PlanState::default(),
             growth_spread: growth_spread::GrowthSpread::default(),
+            landing_hold: landing_hold::LandingHold::default(),
             #[cfg(test)]
             growth_sizing: growth::GrowthSizing::default(),
             #[cfg(test)]
@@ -294,6 +302,7 @@ impl LightmapPoolModel {
             deferred_stamp: vec![u64::MAX; count],
             scratch: Scratch::default(),
             plan: DrainPlan::default(),
+            steps: DrainSteps::default(),
             #[cfg(test)]
             demand_passes: 0,
         }

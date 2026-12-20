@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use super::drain_limits::LimitedStep;
 use super::placement_split::PlacementSplit;
 use super::waiting_budget::{FixedWorkClock, ShBudgetInForce};
 
@@ -193,6 +194,9 @@ pub struct ShDrainCounters {
     /// in the drain that took its report.
     pub growth_zeroed_bytes: u64,
     pub phase_ns: [u64; ShDrainPhase::COUNT],
+    /// Drains in which a counted ceiling stopped each limited step, with
+    /// work left, before the clock did.
+    pub ceiling_stops: [u64; LimitedStep::COUNT],
     /// What the latest drain ran under (the waiting budget); `None` before
     /// the first drain and when the latest drain ran unlimited (Settling,
     /// capture's synchronous path). A gauge: a difference keeps the later.
@@ -239,6 +243,9 @@ impl ShDrainCounters {
                 .saturating_sub(before.growth_zeroed_bytes),
             phase_ns: std::array::from_fn(|phase| {
                 self.phase_ns[phase].saturating_sub(before.phase_ns[phase])
+            }),
+            ceiling_stops: std::array::from_fn(|step| {
+                self.ceiling_stops[step].saturating_sub(before.ceiling_stops[step])
             }),
             budget: self.budget,
         }
@@ -436,6 +443,13 @@ impl ShDrainMeter {
     /// Bytes of a growth's generation the upload thread reported zeroed.
     pub(in crate::render) fn count_growth_zeroed(&mut self, bytes: u64) {
         self.counters.growth_zeroed_bytes += bytes;
+    }
+
+    /// One drain's limited steps a count stopped before the clock.
+    pub(super) fn note_ceilings(&mut self, at_ceiling: [bool; LimitedStep::COUNT]) {
+        for (stops, stopped) in self.counters.ceiling_stops.iter_mut().zip(at_ceiling) {
+            *stops += u64::from(stopped);
+        }
     }
 
     /// What this drain runs under, for the playback row.

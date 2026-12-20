@@ -39,6 +39,9 @@ pub(crate) enum MarkSite {
     /// "Streamed SH Upload Copies", and the SH and mover-channel pool
     /// growth copies made inside the SH drain.
     ShUploads,
+    /// "Streamed Probe Installs": the tiles and table rows of the probe batch
+    /// a drain lands.
+    ProbeInstalls,
     /// "Frame Encoder", the frame's last marked encoder.
     Frame,
 }
@@ -147,9 +150,9 @@ impl UploadQueue {
 
     /// Camera-route playback names the frame it records: `Some(k)` brackets
     /// each drain and frame encoder in a `pr-frame <k> <site>` debug group
-    /// (`<site>` is `lightmap`, `sh` or `frame`) until the next call, and
-    /// gives frame `k` a slot group of the playback ring when one is enabled;
-    /// `None` leaves every encoder as it is.
+    /// (`<site>` is `lightmap`, `sh`, `probe` or `frame`) until the next
+    /// call, and gives frame `k` a slot group of the playback ring when one is
+    /// enabled; `None` leaves every encoder as it is.
     #[cfg(feature = "dev-tools")]
     pub(crate) fn set_frame_mark(&self, frame: Option<u64>) {
         self.frame_mark.borrow_mut().set(frame);

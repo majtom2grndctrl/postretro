@@ -5,7 +5,7 @@
 //! See: context/lib/testing_guide.md
 
 use postretro_renderer::cpu_stages::RenderStage;
-use postretro_renderer::{ShBudgetInForce, ShDrainCounters, ShDrainPhase};
+use postretro_renderer::{ShBudgetInForce, ShDrainCounters, ShDrainPhase, ShLimitedStep};
 
 use super::*;
 use crate::sh_streaming::controller::ShStreamFacts;
@@ -82,10 +82,10 @@ fn a_row_carries_its_frames_sh_drain_facts_and_phase_times() {
     // differences scale 3 and 1.
     let frame_ns = |phase: ShDrainPhase| (phase as u64 + 1) * 2_000;
     let phases = row.sh_phases_ns.expect("SH streams");
-    assert_eq!(phases.value(ShDrainPhase::Targets), 2_000);
+    assert_eq!(phases.value(ShDrainPhase::Targets.label()), Some(2_000));
     assert_eq!(
-        phases.value(ShDrainPhase::Other),
-        frame_ns(ShDrainPhase::Other)
+        phases.value(ShDrainPhase::Other.label()),
+        Some(frame_ns(ShDrainPhase::Other))
     );
 
     let json = serde_json::to_value(row).unwrap();
@@ -153,7 +153,7 @@ fn sh_phase_times_read_null_unless_the_frames_sh_drain_was_timed() {
     assert_eq!(
         fill.drain
             .sh_phases_ns
-            .map(|phases| phases.value(ShDrainPhase::Promotion)),
+            .and_then(|phases| phases.value(ShDrainPhase::Promotion.label())),
         Some(2_000)
     );
 
@@ -376,4 +376,37 @@ fn a_row_carries_its_frames_sh_growth_facts() {
     ] {
         assert_eq!(json[key], 0, "{key}");
     }
+}
+
+// A step its counted ceiling stopped before the clock names where a fast
+// machine meets a count first. Counts run over the level, so a row reads
+// only a stop of its own frame.
+#[test]
+fn a_row_names_the_sh_steps_a_ceiling_stopped_in_its_own_frame() {
+    let stops = |counts: [u64; ShLimitedStep::COUNT]| {
+        with_sh(Some(ShDrainCounters {
+            ceiling_stops: counts,
+            ..ShDrainCounters::default()
+        }))
+    };
+    let row = RowDrain::new(
+        DrainAdmission::default(),
+        stops([2, 1, 0, 0]),
+        stops([2, 2, 0, 0]),
+        (None, Some(0)),
+    );
+    let json = serde_json::to_value(row).unwrap();
+    assert_eq!(
+        json["sh_steps_at_ceiling"],
+        serde_json::json!({
+            "promotion": false, "eviction": true, "placement": false, "clear": false
+        })
+    );
+    let unstreamed = RowDrain::new(
+        DrainAdmission::default(),
+        with_sh(None),
+        with_sh(None),
+        (None, None),
+    );
+    assert_eq!(unstreamed.sh_steps_at_ceiling, None);
 }

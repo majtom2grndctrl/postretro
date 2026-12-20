@@ -95,7 +95,7 @@ fn held_residents_yield_after_hysteresis_residents() {
         (plan.evict.as_slice(), plan.install.as_slice()),
         (&[2][..], &[3][..])
     );
-    assert!(controller.is_resident(WATER, 1));
+    assert!(controller.is_planned(WATER, 1));
 }
 
 // A solid or exterior camera cell with no baked set keeps the demand in

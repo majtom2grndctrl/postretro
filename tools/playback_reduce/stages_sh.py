@@ -38,7 +38,7 @@ LARGE_CLUSTER_BYTES = 4 * MIB
 # CPU columns that are not one stage of the frame thread's work.
 NOT_A_STAGE = frozenset({"total", "work", "wait", "wait_acquire", "wait_present",
                          "unattributed"})
-DRAIN_STAGES = ("lightmap_drain", "render_sh_drain")
+DRAIN_STAGES = ("lightmap_drain", "probe_drain", "render_sh_drain")
 
 
 def sh_facts(row):
@@ -487,8 +487,8 @@ def render_stream(stream, ns_ms, size_text, table):
     rows = stream["contention"]
     if rows is None:
         return out + ["  stream building vs idle: unrecorded"]
-    out.append("  Frame thread outside both streaming drains (work - lightmap_drain - "
-               "render_sh_drain), frames the stream thread built during vs idle, "
+    out.append("  Frame thread outside the streaming drains (work - lightmap_drain - "
+               "probe_drain - render_sh_drain), frames the stream thread built during vs idle, "
                "window-close rows left out:")
     building, idle = rows["building"], rows["idle"]
     body = [["outside drains", building["frames"], ns_ms(building["outside_drains"]["median_ns"]),

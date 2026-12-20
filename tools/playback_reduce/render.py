@@ -1,6 +1,6 @@
 """The text summary of a trace reduction."""
 
-from .common import FRAME, LIGHTMAP, OTHER, SH, SIGNAL_LABEL, ms, table
+from .common import FRAME, LIGHTMAP, OTHER, PROBE, SH, SIGNAL_LABEL, ms, table
 
 
 def tri(value):
@@ -41,7 +41,8 @@ def render_text(s, all_frames=False):
     enc = trace["marked_encoders"]
     out.append(f"  marked frames {trace['marked_frames']} ({trace['first_marked']}-"
                f"{trace['last_marked']}); marked encoders: lightmap {enc[LIGHTMAP]}, "
-               f"SH {enc[SH]}, frame {enc[FRAME]}, unattributed {enc[OTHER]}")
+               f"SH {enc[SH]}, probes {enc[PROBE]}, frame {enc[FRAME]}, "
+               f"unattributed {enc[OTHER]}")
     if trace["marks_with_site"] < trace["marks"]:
         out.append(f"  marks naming their site: {trace['marks_with_site']} of {trace['marks']}; "
                    "a mark with none is attributed by its command buffer's label")

@@ -1,5 +1,8 @@
-// Renderer entry point for streamed reflection probes: one drain's evictions and installs per class pool, checked whole before any write.
-// See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency) · context/lib/resource_management.md §5.3
+// Renderer entry points for streamed reflection probes: the per-frame drain, its batch checked whole before any slot moves, and what it landed.
+// See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency) · context/lib/resource_management.md §5.3
+
+mod install_job;
+mod landing;
 
 use std::fmt;
 
@@ -8,17 +11,20 @@ use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 
 use super::Renderer;
 use super::level_resource_set::LevelSetId;
-use super::queue_writes::QueueWrites;
-use super::reflection_probe_resources::{ProbeRecordTiles, ReflectionProbeResources};
+use super::reflection_probe_resources::ReflectionProbeResources;
+use super::uploads::stream_landing::LandingPolicy;
+pub(crate) use landing::ProbeStream;
 
-/// One drain's probe work for the active level's pools: per class, the
-/// probes to evict and the probes to install with their read tiles. Planned
-/// for the load `set`; the renderer refuses it for any other.
+/// One frame's probe drain for the active level's pools: per class, the
+/// probes to evict and the probes to install with their read tiles; no class
+/// when the frame plans nothing. Planned for the load `set`; the renderer
+/// refuses it for any other.
 #[derive(Debug, Clone)]
 pub struct ReflectionProbeDrainBatch {
     pub set: LevelSetId,
-    /// The installs' fade start: `Settled` while settling, `Play` at the
-    /// frame's scene clock in play.
+    /// This frame's: what starts the fade of the probes this drain lands,
+    /// never of those it only asks for. `Settled` while settling, `Play` at
+    /// the frame's scene clock in play.
     pub mode: ProbeInstallMode,
     pub classes: Vec<ReflectionProbeClassDrain>,
 }
@@ -51,9 +57,10 @@ impl fmt::Debug for ReflectionProbeInstall {
     }
 }
 
-/// What a drain did: installs and evictions written, and installs no free
-/// slot took (the controller's plan never asks for one; a nonzero list means
-/// the two disagree, and the controller takes them back).
+/// What a drain took of its own batch: installs and evictions asked for, to
+/// land in a later drain, and installs no free slot took (the controller's
+/// plan never asks for one; a nonzero list means the two disagree, and the
+/// controller takes them back).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReflectionProbeDrainOutcome {
     pub installed: usize,
@@ -61,8 +68,51 @@ pub struct ReflectionProbeDrainOutcome {
     pub refused: Vec<(ReflectionProbeClass, u32)>,
 }
 
-/// A drain the renderer refused whole: no pool, slot, map entry or tile
-/// changed.
+/// One install whose batch landed in a drain: its tiles and row are in its
+/// slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReflectionProbeLanded {
+    pub class: ReflectionProbeClass,
+    pub probe: u32,
+    /// Whether this landing wrote the probe's map entry, so frames from here
+    /// on draw it. `false` for a probe that left its slot since it was
+    /// asked for.
+    pub shown: bool,
+}
+
+/// One drain's answer: its own batch's, and what it landed of earlier ones.
+/// The two are apart, so a refused batch never hides a landing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReflectionProbeDrainReport {
+    pub outcome: Result<ReflectionProbeDrainOutcome, ReflectionProbeDrainError>,
+    /// Every install of each batch this drain landed, in request order.
+    pub landed: Vec<ReflectionProbeLanded>,
+}
+
+impl ReflectionProbeDrainReport {
+    fn refused(error: ReflectionProbeDrainError) -> Self {
+        Self {
+            outcome: Err(error),
+            landed: Vec::new(),
+        }
+    }
+}
+
+/// A probe batch's build failed, or the stream thread is gone. Fatal: no
+/// probe lands after it, so there is nothing to roll back to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReflectionProbeStreamFailed(pub String);
+
+impl fmt::Display for ReflectionProbeStreamFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "reflection probe stream: {}", self.0)
+    }
+}
+
+impl std::error::Error for ReflectionProbeStreamFailed {}
+
+/// A batch the renderer refused whole: none of it was placed, and no pool,
+/// slot, map entry or tile changed for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReflectionProbeDrainError {
     /// The active level holds no streamed probe pools (none, or
@@ -75,7 +125,8 @@ pub enum ReflectionProbeDrainError {
         active: Option<LevelSetId>,
     },
     /// The batch broke the drain contract: a probe past the level or outside
-    /// the class, a class twice, or tile bytes of the wrong length.
+    /// the class, a class or an install twice, an install that already has a
+    /// slot, or tile bytes of the wrong length.
     InvalidBatch(String),
 }
 
@@ -95,85 +146,15 @@ impl fmt::Display for ReflectionProbeDrainError {
 
 impl std::error::Error for ReflectionProbeDrainError {}
 
-/// A class drain's installs, as the pool reads them.
-struct ReadTiles<'a>(&'a [ReflectionProbeInstall]);
-
-impl ReadTiles<'_> {
-    fn install(&self, probe: u32) -> &ReflectionProbeInstall {
-        self.0
-            .iter()
-            .find(|install| install.probe == probe)
-            .expect("the pool asks only for probes the drain installs")
-    }
-}
-
-impl ProbeRecordTiles for ReadTiles<'_> {
-    fn record(&self, probe: u32) -> &ReflectionProbeRecord {
-        &self.install(probe).record
-    }
-
-    fn colour_chain(&self, _: ReflectionProbeClass, probe: u32) -> &[u8] {
-        &self.install(probe).colour
-    }
-
-    fn distance(&self, _: ReflectionProbeClass, probe: u32) -> &[u8] {
-        &self.install(probe).distance
-    }
-}
-
 impl ReflectionProbeResources {
-    /// Checks `batch` whole, then applies each class's evictions and installs
-    /// in [`ProbeSlotMap::plan`] order: every eviction clears its entry before
-    /// a slot is reused, and an install's entry is set after its tiles and
-    /// row, in the same write sequence.
-    ///
-    /// [`ProbeSlotMap::plan`]: postretro_render_cpu::reflection_probe_pool::ProbeSlotMap::plan
-    pub(crate) fn drain(
-        &mut self,
-        queue: &dyn QueueWrites,
-        batch: &ReflectionProbeDrainBatch,
-    ) -> Result<ReflectionProbeDrainOutcome, ReflectionProbeDrainError> {
-        if !self.is_streamed() {
-            return Err(ReflectionProbeDrainError::NotStreaming);
-        }
-        self.check_drain(batch)?;
-        let mut outcome = ReflectionProbeDrainOutcome::default();
-        for drain in &batch.classes {
-            let install: Vec<u32> = drain.installs.iter().map(|install| install.probe).collect();
-            let resident_before = self.class(drain.class).slots().resident();
-            let written = self.reside(
-                queue,
-                &ReadTiles(&drain.installs),
-                drain.class,
-                &drain.evict,
-                &install,
-                batch.mode,
-            );
-            let resident_after = self.class(drain.class).slots().resident();
-            let installed = install.len() - written.refused.len();
-            outcome.installed += installed;
-            outcome.evicted += resident_before + installed - resident_after;
-            outcome.refused.extend(
-                written
-                    .refused
-                    .into_iter()
-                    .map(|probe| (drain.class, probe)),
-            );
-        }
-        Ok(outcome)
-    }
-
     fn check_drain(
         &self,
-        batch: &ReflectionProbeDrainBatch,
+        classes: &[ReflectionProbeClassDrain],
     ) -> Result<(), ReflectionProbeDrainError> {
         let invalid = |reason: String| Err(ReflectionProbeDrainError::InvalidBatch(reason));
-        for (index, drain) in batch.classes.iter().enumerate() {
+        for (index, drain) in classes.iter().enumerate() {
             let class = drain.class;
-            if batch.classes[..index]
-                .iter()
-                .any(|other| other.class == class)
-            {
+            if classes[..index].iter().any(|other| other.class == class) {
                 return invalid(format!("the {class} pool appears twice"));
             }
             let pool = self.class(class);
@@ -203,6 +184,9 @@ impl ReflectionProbeResources {
                 {
                     return invalid(format!("{class} probe {probe} installs twice"));
                 }
+                if pool.slots().given_slot(probe).is_some() && !drain.evict.contains(&probe) {
+                    return invalid(format!("{class} probe {probe} already has a slot"));
+                }
                 if install.colour.len() != chain || install.distance.len() != distance {
                     return invalid(format!(
                         "{class} probe {probe} carries {} colour and {} distance bytes; its \
@@ -219,34 +203,81 @@ impl ReflectionProbeResources {
 
 impl Renderer {
     /// Execute one probe drain against the active level's streamed pools.
-    /// Call once per frame after the streaming step and before the frame
-    /// records its passes, so the frame samples what this drain made
-    /// resident. A batch planned for another load, or one that breaks the
+    /// Call once every frame, with a batch or with none to plan, after the
+    /// streaming step and before the frame records its passes: each call
+    /// lands what earlier ones asked for, with this frame's `batch.mode`, so
+    /// the frame samples it. This drain's own batch is asked for and lands in
+    /// a later one. A batch planned for another load, or one that breaks the
     /// contract, changes nothing.
     pub fn drain_reflection_probe_residency(
         &mut self,
-        batch: &ReflectionProbeDrainBatch,
-    ) -> Result<ReflectionProbeDrainOutcome, ReflectionProbeDrainError> {
-        let Self { queue, full, .. } = self;
-        let Some(level) = full.as_mut().and_then(|full| full.level.as_mut()) else {
-            return Err(ReflectionProbeDrainError::StaleSet {
-                batch: batch.set,
-                active: None,
-            });
+        batch: ReflectionProbeDrainBatch,
+    ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed> {
+        let Self {
+            device,
+            queue,
+            full,
+            ..
+        } = self;
+        let Some(full) = full.as_mut() else {
+            return Ok(stale(&batch, None));
         };
-        if level.id != batch.set {
-            return Err(ReflectionProbeDrainError::StaleSet {
-                batch: batch.set,
-                active: Some(level.id),
-            });
-        }
+        let Some(level) = full.level.as_mut() else {
+            return Ok(stale(&batch, None));
+        };
+        let active = level.id;
         let Some(probes) = level.reflection_probes.as_mut() else {
-            return Err(ReflectionProbeDrainError::NotStreaming);
+            return Ok(if active == batch.set {
+                ReflectionProbeDrainReport::refused(ReflectionProbeDrainError::NotStreaming)
+            } else {
+                stale(&batch, Some(active))
+            });
         };
-        // The frame writer, as the lightmap drain's: staged into the frame's
-        // one batch in issue order, so each eviction's entry clears before
-        // its slot is reused and an install's tiles and row land before its
-        // entry, all ahead of the frame's own commands.
-        probes.drain(&*queue, batch)
+        if active != batch.set {
+            let report = stale(&batch, Some(active));
+            probes.discard_classes(batch.classes);
+            return Ok(report);
+        }
+        probes.attach_stream(&full.stream_thread);
+        probes.drain(device, queue, batch)
+    }
+
+    /// Land every probe batch before the drain that asks for it returns:
+    /// capture's synchronous path. Play lands one a drain and never waits.
+    pub fn land_reflection_probes_synchronously(&mut self) {
+        if let Some(probes) = self.active_probes() {
+            probes.set_stream_landing_policy(LandingPolicy::Synchronous);
+        }
+    }
+
+    /// Drop every probe batch out, so none lands: the level's probe streaming
+    /// declined, and drains no more. What has landed keeps drawing from its
+    /// own tiles.
+    pub fn drop_reflection_probe_batches(&mut self) {
+        if let Some(probes) = self.active_probes() {
+            probes.drop_stream_requests();
+        }
+    }
+
+    fn active_probes(&mut self) -> Option<&mut ReflectionProbeResources> {
+        self.full
+            .as_mut()?
+            .level
+            .as_mut()?
+            .reflection_probes
+            .as_mut()
     }
 }
+
+fn stale(
+    batch: &ReflectionProbeDrainBatch,
+    active: Option<LevelSetId>,
+) -> ReflectionProbeDrainReport {
+    ReflectionProbeDrainReport::refused(ReflectionProbeDrainError::StaleSet {
+        batch: batch.set,
+        active,
+    })
+}
+
+#[cfg(test)]
+mod stream_tests;

@@ -140,6 +140,8 @@ pub(super) fn preload_capture_lightmap(
             drawn_cells,
         ),
     );
+    // Capture waits for every batch: a pair installs in the drain that asks.
+    renderer.land_lightmap_synchronously();
     let summary = session
         .preload(&scene.force_missing_lightmap_blocks, |batch| {
             let outcome = renderer.drain_lightmap_residency(batch)?;

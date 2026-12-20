@@ -10,7 +10,7 @@ use crate::render::UploadThread;
 /// Every block one layer tall: `live` mandatory blocks fill the lightmap
 /// pool's live layers, and as many more wait to be targeted, so a growth
 /// reserves layers past the one it needs.
-fn full_pool(test: &str, live: u32) -> Option<Stream> {
+pub(super) fn full_pool(test: &str, live: u32) -> Option<Stream> {
     let mut stream = Stream::new(test, &vec![(WIDE, 1100); 2 * live as usize], live)?;
     let blocks: Vec<u32> = (0..live).collect();
     let ready = blocks.iter().map(|&block| stream.prepared(block)).collect();
@@ -21,7 +21,7 @@ fn full_pool(test: &str, live: u32) -> Option<Stream> {
 }
 
 /// Ask for the growth: block `live` targeted and ready, no room for it.
-fn ask_for_growth(stream: &mut Stream, live: u32) -> LightmapDrainOutcome {
+pub(super) fn ask_for_growth(stream: &mut Stream, live: u32) -> LightmapDrainOutcome {
     let outcome =
         stream.drain(stream.delta(vec![mandatory(live)], vec![], vec![stream.prepared(live)]));
     assert!(outcome.held);
@@ -39,7 +39,7 @@ fn ask_for_growth(stream: &mut Stream, live: u32) -> LightmapDrainOutcome {
     outcome
 }
 
-fn ledger_events(stream: &Stream) -> Vec<(PoolKind, GenerationEvent)> {
+pub(super) fn ledger_events(stream: &Stream) -> Vec<(PoolKind, GenerationEvent)> {
     stream.state.growth.ledger.lock().unwrap().events.clone()
 }
 

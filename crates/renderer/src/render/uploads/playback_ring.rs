@@ -18,12 +18,21 @@ pub(super) enum Span {
     /// gaps between the separate submits and mover depth-tile flushes made at
     /// the SH drain.
     ShUploads = 1,
+    /// The tiles and table rows of the probe batch the frame's drain landed:
+    /// the first one's first command to the last one's last, where a settling
+    /// drain lands several. Map entries and an eviction's clears ride the
+    /// frame's upload batch and are not in it.
+    ProbeWrites = 2,
     /// The first command of the frame's earliest marked encoder to the last
     /// command of its frame encoder. On a drain frame the earliest is the
-    /// lightmap drain, so the span includes CPU-side idle time and unmarked
-    /// command buffers submitted before the Frame Encoder.
-    WholeFrame = 2,
+    /// lightmap drain, or the probe drain where no lightmap batch landed, so
+    /// the span includes CPU-side idle time and unmarked command buffers
+    /// submitted before the Frame Encoder.
+    WholeFrame = 3,
 }
+
+/// The drains' spans, in slot order: every span but the whole frame's.
+const DRAIN_SPANS: [Span; 3] = [Span::LightmapDrain, Span::ShUploads, Span::ProbeWrites];
 
 impl Span {
     pub(super) fn begin_slot(self) -> u32 {
@@ -54,10 +63,10 @@ pub(super) enum GroupState {
 pub(super) struct Ring {
     pub(super) states: [GroupState; RING_FRAMES],
     pub(super) frames: [u64; RING_FRAMES],
-    /// The drain spans each group's frame ran: lightmap, SH.
-    pub(super) ran: [[bool; 2]; RING_FRAMES],
+    /// The drain spans each group's frame ran, by [`DRAIN_SPANS`].
+    pub(super) ran: [[bool; 3]; RING_FRAMES],
     /// The group the current marked frame records into, and the spans it began.
-    pub(super) recording: Option<(usize, [bool; 3])>,
+    pub(super) recording: Option<(usize, [bool; 4])>,
     pub(super) next: usize,
     /// Marked frames that found every group busy and went untimed.
     pub(super) untimed_frames: u64,
@@ -68,7 +77,7 @@ impl Ring {
         Self {
             states: [GroupState::Idle; RING_FRAMES],
             frames: [0; RING_FRAMES],
-            ran: [[false; 2]; RING_FRAMES],
+            ran: [[false; 3]; RING_FRAMES],
             recording: None,
             next: 0,
             untimed_frames: 0,
@@ -86,7 +95,7 @@ impl Ring {
             Some(group) => {
                 self.states[group] = GroupState::Recording;
                 self.frames[group] = frame;
-                self.recording = Some((group, [false; 3]));
+                self.recording = Some((group, [false; 4]));
             }
             None => self.untimed_frames += 1,
         }
@@ -124,19 +133,13 @@ impl Ring {
     /// The frame encoder closes: the drain spans it never began, which take
     /// a zero-length pair so every slot is written before the resolve, and
     /// the group to resolve. The group waits for its map.
-    pub(super) fn close_frame(&mut self) -> Option<(usize, [Option<Span>; 2])> {
+    pub(super) fn close_frame(&mut self) -> Option<(usize, [Option<Span>; 3])> {
         let (group, began) = self.recording.take()?;
-        let ran = [
-            began[Span::LightmapDrain as usize],
-            began[Span::ShUploads as usize],
-        ];
+        let ran = DRAIN_SPANS.map(|span| began[span as usize]);
         self.ran[group] = ran;
         self.states[group] = GroupState::Copied;
         self.next = (group + 1) % RING_FRAMES;
-        let unwritten = [
-            (!ran[0]).then_some(Span::LightmapDrain),
-            (!ran[1]).then_some(Span::ShUploads),
-        ];
+        let unwritten = DRAIN_SPANS.map(|span| (!ran[span as usize]).then_some(span));
         Some((group, unwritten))
     }
 }
@@ -145,6 +148,7 @@ fn drain_span(site: MarkSite) -> Option<Span> {
     match site {
         MarkSite::LightmapDrain => Some(Span::LightmapDrain),
         MarkSite::ShUploads => Some(Span::ShUploads),
+        MarkSite::ProbeInstalls => Some(Span::ProbeWrites),
         MarkSite::Frame => None,
     }
 }
@@ -178,7 +182,7 @@ fn decode_span(
 pub(super) fn decode_group(
     frame: u64,
     ticks: &[u64; QUERIES_PER_FRAME as usize],
-    ran: [bool; 2],
+    ran: [bool; 3],
     ns_per_tick: f32,
 ) -> PlaybackGpuSample {
     PlaybackGpuSample {
@@ -186,5 +190,6 @@ pub(super) fn decode_group(
         whole_frame: decode_span(ticks, Span::WholeFrame, true, ns_per_tick),
         lightmap_drain: decode_span(ticks, Span::LightmapDrain, ran[0], ns_per_tick),
         sh_upload: decode_span(ticks, Span::ShUploads, ran[1], ns_per_tick),
+        probe_writes: decode_span(ticks, Span::ProbeWrites, ran[2], ns_per_tick),
     }
 }

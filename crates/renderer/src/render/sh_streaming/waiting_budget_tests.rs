@@ -44,7 +44,7 @@ fn drain(
     lightmap: Duration,
     fixed: Duration,
 ) -> Option<(DrainLimits, SliceBound)> {
-    state.set_lightmap_spend(lightmap);
+    state.set_earlier_spend(lightmap);
     state.meter.fixed = FixedWorkClock::scripted(fixed);
     state.budget_in_force(&ShDrainBatch {
         mandatory_wait_past_trigger: waiting,

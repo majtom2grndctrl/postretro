@@ -166,7 +166,7 @@ impl ShResidencyState {
             limits: Default::default(),
             limits_off: false,
             waiting_budget: Default::default(),
-            lightmap_spend: std::time::Duration::ZERO,
+            earlier_spend: std::time::Duration::ZERO,
             budget: Default::default(),
             #[cfg(test)]
             last_drain_work: Default::default(),

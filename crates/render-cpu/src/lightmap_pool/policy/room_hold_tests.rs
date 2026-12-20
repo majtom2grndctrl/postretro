@@ -348,6 +348,8 @@ fn a_freeing_drain_retries_a_bounded_number_and_walks_no_whole_pool_at_both_size
                 .count();
             let leaving = departures(&model, LEAVING);
             let work = work_of(&mut model, &[], &leaving);
+            let stopped = model.drain_steps().at_ceiling[DrainStep::RoomHolding as usize];
+            assert_eq!(stopped, !walk, "{size:?}: retries left for a later drain");
             let reserved = reserved(model.plan()).len();
             (work, unseated, reserved)
         };

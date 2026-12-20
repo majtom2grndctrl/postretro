@@ -337,7 +337,7 @@ APP_COLUMNS = ("start", "duration", "process", "event-depth", "event-label", "ev
 GPU_COLUMNS = ("start", "duration", "channel-name", "frame-number", "event-label", "process",
                "cmdbuffer-id", "encoder-id")
 COMMAND_BUFFER_LABEL = {"lightmap": "Streamed Lightmap Drain", "sh": "Streamed SH Upload Copies",
-                        "frame": "Frame Encoder"}
+                        "probe": "Streamed Probe Installs", "frame": "Frame Encoder"}
 
 
 class Trace:
@@ -546,6 +546,54 @@ def lm(k, duration=300_000, offset=1_000_000):
 
 def sh(k, duration=500_000, offset=1_500_000):
     return ("sh", [(k * FRAME_NS + offset, duration, "GFX")])
+
+
+class LandedWorkTests(unittest.TestCase):
+    """A drain's GPU work is expected on the frame its batch lands, not the
+    frame that admitted its items."""
+    LANDED = dict(lightmap_installed_pairs=0, sh_slices_landed=0)
+
+    def drains(self, tweak, drains):
+        trace = steady_trace(range(0, 10), drains)
+        rows = [row(k, **self.LANDED) if self.LANDED else row(k) for k in range(10)]
+        tweak({r["frame"]: r for r in rows})
+        return by_frame(reduce_synthetic(trace, rows))
+
+    def test_admitted_on_k_with_the_encoder_on_k_plus_1_is_not_missing(self):
+        def tweak(by):
+            by[5]["drain"]["lightmap_admitted_items"] = 3
+            by[6]["drain"]["lightmap_installed_pairs"] = 3
+        frames = self.drains(tweak, {6: [lm(6)]})
+        self.assertEqual(frames[5]["drains"]["lightmap"]["state"], "none")
+        self.assertEqual(frames[6]["drains"]["lightmap"]["state"], "measured")
+
+    def test_installed_pairs_with_no_encoder_is_missing(self):
+        def tweak(by):
+            by[5]["drain"]["lightmap_installed_pairs"] = 2
+        frames = self.drains(tweak, {})
+        self.assertEqual(frames[5]["drains"]["lightmap"]["state"], "missing")
+
+    def test_repack_copies_and_growth_layers_with_no_encoder_are_missing(self):
+        def tweak(by):
+            by[4]["drain"]["lightmap_pool_repack_copies"] = 6
+            by[5]["drain"]["lightmap_pool_growth_layers_copied"] = 2
+        frames = self.drains(tweak, {})
+        for k in (4, 5):
+            self.assertEqual(frames[k]["drains"]["lightmap"]["state"], "missing")
+
+    def test_slices_landed_with_no_encoder_is_missing(self):
+        def tweak(by):
+            by[5]["drain"]["sh_slices_landed"] = 1
+        frames = self.drains(tweak, {})
+        self.assertEqual(frames[5]["drains"]["sh"]["state"], "missing")
+
+    def test_a_record_without_the_landed_fields_keeps_the_admitted_rule(self):
+        self.LANDED = {}
+
+        def tweak(by):
+            by[5]["drain"]["lightmap_admitted_items"] = 3
+        frames = self.drains(tweak, {})
+        self.assertEqual(frames[5]["drains"]["lightmap"]["state"], "missing")
 
 
 class JoinErrorTests(unittest.TestCase):
@@ -1159,6 +1207,21 @@ class SiteTagTests(unittest.TestCase):
         self.assertAlmostEqual(gpu_ms(f, "total"), 1.0)
         self.assertEqual(summary["unattributed"]["frames"], 0)
         self.assertEqual(summary["trace"]["marked_encoders"][R.OTHER], 0)
+
+    def test_a_probe_mark_is_counted_and_adds_to_no_drain(self):
+        trace = steady_trace(range(0, 5), {})
+        base = 5 * FRAME_NS
+        trace.encoder(5, "probe", base, [(base + 1_000_000, 400_000, "GFX")])
+        trace.encoder(5, "sh", base + 100_000, [(base + 2_000_000, 500_000, "GFX")])
+        trace.encoder(5, "frame", base + 300_000, [(base + 4_000_000, 1_000_000, "GFX")])
+        trace.frame(6, 6 * FRAME_NS)
+        summary = reduce_synthetic(trace, [row(k) for k in range(7)])
+        f = by_frame(summary)[5]
+        self.assertIsNone(f["unattributed"])
+        self.assertAlmostEqual(gpu_ms(f, "sh"), 0.5)
+        self.assertAlmostEqual(gpu_ms(f, "total"), 0.5)
+        self.assertEqual(summary["trace"]["unknown_site_marks"], 0)
+        self.assertEqual(summary["trace"]["marked_encoders"][R.PROBE], 1)
 
     def test_an_unknown_site_is_counted_apart_and_never_blanks_a_drain(self):
         # A newer engine's site this reducer does not know, even one whose

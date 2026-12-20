@@ -39,12 +39,31 @@ const RUN_WORDS_PER_CLOCK_READ: u32 = RUN_PIECE_WORDS / CHEAP_RECORDS_PER_CLOCK_
 
 /// One step of a drain that the limits bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum LimitedStep {
+pub enum LimitedStep {
     Promotion,
     Eviction,
     Placement,
     /// A replacement clear's records (`session_clear.rs`).
     Clear,
+}
+
+impl LimitedStep {
+    pub const COUNT: usize = 4;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Promotion,
+        Self::Eviction,
+        Self::Placement,
+        Self::Clear,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Promotion => "promotion",
+            Self::Eviction => "eviction",
+            Self::Placement => "placement",
+            Self::Clear => "clear",
+        }
+    }
 }
 
 /// Each step's counted ceilings, in records.
@@ -171,7 +190,7 @@ pub(super) struct DrainWork {
     pub(super) clear_words: u64,
     pub(super) clear_rows: u64,
     /// Records each step processed: promotion, eviction, placement, clear.
-    pub(super) records: [u64; 4],
+    pub(super) records: [u64; LimitedStep::COUNT],
 }
 
 /// The clock the budget reads. Production reads the wall clock. A test
@@ -271,6 +290,9 @@ pub(super) struct DrainBudget {
     clock: LimitClock,
     /// The clock was read past the deadline: every later boundary stops.
     spent: bool,
+    /// Steps a counted ceiling stopped, work left, before any clock read
+    /// passed the budget: where a fast machine meets a count first.
+    pub(super) at_ceiling: [bool; LimitedStep::COUNT],
     pub(super) work: DrainWork,
 }
 
@@ -289,6 +311,7 @@ impl DrainBudget {
             origin: Instant::now(),
             clock: LimitClock::default(),
             spent: false,
+            at_ceiling: [false; LimitedStep::COUNT],
             work: DrainWork::default(),
         }
     }
@@ -308,6 +331,7 @@ impl DrainBudget {
             origin,
             clock,
             spent: false,
+            at_ceiling: [false; LimitedStep::COUNT],
             work: DrainWork::default(),
         }
     }
@@ -319,7 +343,7 @@ impl DrainBudget {
         if self.work.records[step as usize] == 0 {
             return true;
         }
-        !self.ceiling_reached(step) && !self.time_spent()
+        !self.stopped_at_ceiling(step) && !self.time_spent()
     }
 
     /// [`Self::may_continue`] for a step working in cheap records: the clock
@@ -330,7 +354,7 @@ impl DrainBudget {
         if records == 0 {
             return true;
         }
-        if self.ceiling_reached(step) {
+        if self.stopped_at_ceiling(step) {
             return false;
         }
         if !records.is_multiple_of(CHEAP_RECORDS_PER_CLOCK_READ) {
@@ -360,7 +384,7 @@ impl DrainBudget {
         let records = self.work.records[step as usize];
         let into_group = records % CHEAP_RECORDS_PER_CLOCK_READ;
         if records > 0 {
-            if self.ceiling_reached(step) {
+            if self.stopped_at_ceiling(step) {
                 return 0;
             }
             let stopped = if into_group == 0 {
@@ -429,6 +453,17 @@ impl DrainBudget {
         self.spent
     }
 
+    /// [`Self::ceiling_reached`], noted when the clock had not stopped the
+    /// step first. Most steps ask it only with another record to take;
+    /// eviction and its victim picks ask before knowing whether one is left.
+    fn stopped_at_ceiling(&mut self, step: LimitedStep) -> bool {
+        let reached = self.ceiling_reached(step);
+        if reached && !self.spent {
+            self.at_ceiling[step as usize] = true;
+        }
+        reached
+    }
+
     fn ceiling_reached(&self, step: LimitedStep) -> bool {
         let (c, w) = (&self.ceilings, &self.work);
         match step {
@@ -490,7 +525,10 @@ mod tests {
         assert!(budget.may_continue(LimitedStep::Placement));
         budget.record(LimitedStep::Placement);
         budget.work.place_nodes = 2;
+        assert!(budget.at_ceiling == [false; LimitedStep::COUNT]);
         assert!(!budget.may_continue(LimitedStep::Placement), "ceiling");
+        let placement_only = LimitedStep::ALL.map(|step| step == LimitedStep::Placement);
+        assert_eq!(budget.at_ceiling, placement_only);
         assert!(budget.may_continue(LimitedStep::Eviction), "first record");
         budget.record(LimitedStep::Eviction);
         assert!(budget.may_continue(LimitedStep::Eviction));
@@ -501,6 +539,10 @@ mod tests {
         assert!(
             budget.may_continue(LimitedStep::Promotion),
             "a step's first record goes whatever the clock"
+        );
+        assert_eq!(
+            budget.at_ceiling, placement_only,
+            "a stop by the clock is not a ceiling's"
         );
         let mut unlimited = DrainBudget::unlimited();
         unlimited.record(LimitedStep::Eviction);

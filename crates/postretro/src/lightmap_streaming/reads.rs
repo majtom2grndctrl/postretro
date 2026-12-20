@@ -69,7 +69,7 @@ impl LightmapResidencyController {
                 continue;
             }
             let facts = *self.map.facts(block);
-            if self.permits_in_use > 0
+            if self.in_hand_bytes > 0
                 && self.in_hand_bytes + facts.pair_bytes() > self.in_hand_cap()
             {
                 self.request_verdict
@@ -124,7 +124,7 @@ impl LightmapResidencyController {
         if self.band_permits >= MAX_BAND_PERMITS {
             return Some(RequestWait::Permit);
         }
-        let fits = self.band_permits == 0
+        let fits = self.band_in_hand_bytes == 0
             || self.band_in_hand_bytes + facts.pair_bytes() <= self.band_in_hand_cap();
         (!fits).then_some(RequestWait::InHandCap)
     }
@@ -149,7 +149,10 @@ impl LightmapResidencyController {
             PoolKind::Mask => facts.mask_plane_texels[mask_item_plane(item)],
         };
         let slot = &mut self.slots[block as usize];
-        if slot.room_held.set(kind, item, reserved) && slot.charge == PairCharge::NeverRefused {
+        if slot.room_held.set(kind, item, reserved)
+            && slot.charge == PairCharge::NeverRefused
+            && slot.charges_room()
+        {
             if reserved {
                 self.never_refused_texels[kind] -= texels;
             } else {
@@ -168,10 +171,14 @@ impl LightmapResidencyController {
         if slot.charge == PairCharge::Band {
             let facts = *self.map.facts(block);
             slot.charge = PairCharge::NeverRefused;
-            self.band_permits -= 1;
+            if slot.holds_permit() {
+                self.band_permits -= 1;
+            }
             self.band_in_hand_bytes -= facts.pair_bytes();
-            self.band_committed_texels -= facts.texels;
-            self.never_refused_texels += slot.room_held.unheld_texels(&facts);
+            if slot.charges_room() {
+                self.band_committed_texels -= facts.texels;
+                self.never_refused_texels += slot.room_held.unheld_texels(&facts);
+            }
         }
         if slot.phase == BlockPhase::InFlight && slot.optional_in_flight {
             slot.optional_in_flight = false;
@@ -205,6 +212,21 @@ impl LightmapResidencyController {
             self.slots[block as usize].phase = BlockPhase::Absent;
             self.demand.recheck_if_held(block);
         }
+    }
+
+    /// The renderer dropped its batches out, so no outcome will ever land a
+    /// placed pair: each releases its in-hand bytes and returns to Absent.
+    /// Call only when the session stopped streaming for good; a batch still
+    /// out would otherwise land a pair this controller no longer knows.
+    pub(crate) fn release_placed(&mut self) {
+        for block in 0..self.slots.len() as u32 {
+            if self.slots[block as usize].phase == BlockPhase::Placed {
+                self.release_in_hand(block);
+                self.slots[block as usize].phase = BlockPhase::Absent;
+                self.demand.recheck_if_held(block);
+            }
+        }
+        self.placed_out.clear();
     }
 
     pub(super) fn rebuild_request_order(&mut self) {
@@ -347,24 +369,71 @@ impl LightmapResidencyController {
         self.in_hand_row.set_reserved(self.in_hand_bytes);
     }
 
-    /// Returns one pair's permit, in-hand bytes, and charge. A released pair
-    /// waits on no hold.
-    pub(super) fn release_in_hand(&mut self, block: u32) {
+    /// The renderer gave a drained pair its room, its batch still out. The
+    /// pool's reported headroom leaves that room out, so the pair stops being
+    /// charged for it. Its read is over, so its permit goes back for the next
+    /// one; its in-hand bytes stay until the landing.
+    pub(super) fn place(&mut self, block: u32) {
         let facts = *self.map.facts(block);
         let slot = &mut self.slots[block as usize];
-        slot.waiting = false;
-        match std::mem::replace(&mut slot.charge, PairCharge::None) {
+        match slot.charge {
             PairCharge::None => {}
-            PairCharge::Band => {
-                self.band_permits -= 1;
-                self.band_in_hand_bytes -= facts.pair_bytes();
-                self.band_committed_texels -= facts.texels;
-            }
+            PairCharge::Band => self.band_committed_texels -= facts.texels,
             PairCharge::NeverRefused => {
                 self.never_refused_texels -= slot.room_held.unheld_texels(&facts);
             }
         }
+        slot.phase = BlockPhase::Placed;
+        if slot.charge == PairCharge::Band {
+            self.band_permits -= 1;
+        }
         self.permits_in_use -= 1;
+        self.requests_due = true;
+    }
+
+    /// `block` is installed: when its batch was out, the batch has one pair
+    /// fewer to land. Call before its phase and charges move on.
+    pub(super) fn land_placed(&mut self, block: u32) {
+        if self.slots[block as usize].phase != BlockPhase::Placed {
+            return;
+        }
+        let Some(pairs) = self.placed_out.front_mut() else {
+            debug_assert!(false, "block {block} landed with no batch out");
+            return;
+        };
+        *pairs -= 1;
+        if *pairs == 0 {
+            self.placed_out.pop_front();
+        }
+    }
+
+    /// Returns what one pair still holds: its permit unless it is placed, its
+    /// in-hand bytes, and its charge. A released pair waits on no hold.
+    pub(super) fn release_in_hand(&mut self, block: u32) {
+        let facts = *self.map.facts(block);
+        let slot = &mut self.slots[block as usize];
+        slot.waiting = false;
+        let holds_permit = slot.holds_permit();
+        match std::mem::replace(&mut slot.charge, PairCharge::None) {
+            PairCharge::None => {}
+            PairCharge::Band => {
+                if holds_permit {
+                    self.band_permits -= 1;
+                }
+                self.band_in_hand_bytes -= facts.pair_bytes();
+                if slot.charges_room() {
+                    self.band_committed_texels -= facts.texels;
+                }
+            }
+            PairCharge::NeverRefused => {
+                if slot.charges_room() {
+                    self.never_refused_texels -= slot.room_held.unheld_texels(&facts);
+                }
+            }
+        }
+        if holds_permit {
+            self.permits_in_use -= 1;
+        }
         self.in_hand_bytes -= facts.pair_bytes();
         self.in_hand_row.set_reserved(self.in_hand_bytes);
         self.requests_due = true;

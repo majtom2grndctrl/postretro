@@ -4,14 +4,15 @@
 
 use std::time::Duration;
 
-use postretro_render_cpu::lightmap_pool::PoolKind;
+use postretro_render_cpu::lightmap_pool::{DrainStep, PoolKind};
 
 use super::*;
 
 /// Cumulative drain-side counters of the installed level, read before and
 /// after a frame: the difference says what that frame's drains did. Only the
-/// two drains' own staging pools count; the per-frame uploads pool is apart,
-/// so a buffer created for a per-frame upload is never a cold drain.
+/// lightmap and SH drains' own staging pools count; the probe lane's staging
+/// is not counted, and the per-frame uploads pool is apart, so a buffer
+/// created for a per-frame upload is never a cold drain.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlaybackDrainCounters {
     pub lightmap_staging_created: u64,
@@ -34,9 +35,40 @@ pub struct PlaybackDrainCounters {
     /// from its request to its landing.
     pub lightmap_plans_landed: u64,
     pub lightmap_last_plan_drains: u64,
+    /// Lightmap pairs installed, and pairs that waited a hold and rode a
+    /// later batch uncharged.
+    pub lightmap_installs: u64,
+    pub lightmap_waiter_pairs: u64,
+    /// The lightmap drain's bounded steps; `None` when the level's lightmap
+    /// does not stream.
+    pub lightmap_steps: Option<PlaybackStepCounters>,
+    /// Probe-class records installed and evicted; zero when probes do not
+    /// stream.
+    pub probes: ProbeDrainCounters,
     /// The SH drain's facts and phase times; `None` when the level's SH
     /// does not stream.
     pub sh_drain: Option<ShDrainCounters>,
+}
+
+/// The lightmap drain's bounded steps, by [`DrainStep`]: frame-thread
+/// nanoseconds, and the drains in which a count stopped each with work left.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlaybackStepCounters {
+    pub ns: [u64; DrainStep::COUNT],
+    pub ceiling_stops: [u64; DrainStep::COUNT],
+}
+
+impl PlaybackStepCounters {
+    /// The work done after `before`: each count's difference.
+    pub fn since(self, before: Self) -> Self {
+        let diff = |after: [u64; DrainStep::COUNT], before: [u64; DrainStep::COUNT]| {
+            std::array::from_fn(|step| after[step].saturating_sub(before[step]))
+        };
+        Self {
+            ns: diff(self.ns, before.ns),
+            ceiling_stops: diff(self.ceiling_stops, before.ceiling_stops),
+        }
+    }
 }
 
 /// One lightmap-family pool's cumulative repack and growth work, read from
@@ -53,14 +85,13 @@ pub struct PlaybackPoolCounters {
     /// layout stood, and the drain fell back to the downward pass, then
     /// growth. Not counted in `compactions`.
     pub compaction_rollbacks: u64,
-    /// Block copies the pool's repacks recorded, each in the drain that
-    /// records it, a spread's slices included; each records once per texture
-    /// of the pool.
+    /// Block copies the pool's repacks made, each in the drain that lands it,
+    /// a spread's slices included; each records once per texture of the pool.
     pub repack_copies: u64,
     /// Drains whose swap made a grown generation of the pool live.
     pub growths: u64,
     /// Live layers growth slices copied into new generations, each in the
-    /// drain that records it.
+    /// drain that lands it.
     pub growth_layers_copied: u64,
     /// Layers of new generations the upload thread zeroed, counted in the
     /// drain that takes their job's report.
@@ -102,13 +133,19 @@ impl PlaybackPoolCounters {
 
 impl PlaybackDrainCounters {
     /// From the lightmap drain's staging-pool count and counters, and the SH
-    /// residency uploads' staging-pool count and drain counters; a resource
+    /// residency uploads' staging-pool count and drain counters, and the probe
+    /// drains' counts; a resource
     /// that does not stream reads zero, and its SH drain counters `None`.
     pub(crate) fn of_parts(
         lightmap: Option<(u64, LightmapStreamCounters)>,
         sh_staging_created: Option<u64>,
         sh_drain: Option<ShDrainCounters>,
+        probes: ProbeDrainCounters,
     ) -> Self {
+        let lightmap_steps = lightmap.map(|(_, counters)| PlaybackStepCounters {
+            ns: counters.step_ns,
+            ceiling_stops: counters.step_ceiling_stops,
+        });
         let (lightmap_staging_created, counters) = lightmap.unwrap_or_default();
         Self {
             lightmap_staging_created,
@@ -121,6 +158,10 @@ impl PlaybackDrainCounters {
             lightmap_plan_in_flight_drains: counters.plan_in_flight_drains,
             lightmap_plans_landed: counters.plans_landed,
             lightmap_last_plan_drains: counters.last_plan_drains,
+            lightmap_installs: counters.installs,
+            lightmap_waiter_pairs: counters.waiter_pairs,
+            lightmap_steps,
+            probes,
             sh_drain,
         }
     }
@@ -150,7 +191,11 @@ impl Renderer {
                 .stream_staging_buffers_created()
                 .zip(resources.stream_counters())
         });
-        PlaybackDrainCounters::of_parts(lightmap, sh_staging, sh_drain)
+        let probes = level
+            .and_then(|level| level.reflection_probes.as_ref())
+            .map(|probes| probes.drained)
+            .unwrap_or_default();
+        PlaybackDrainCounters::of_parts(lightmap, sh_staging, sh_drain, probes)
     }
 
     /// Enables the playback timestamp ring when per-pass GPU timing runs on

@@ -262,6 +262,7 @@ fn playback_row_cpu_columns_cover_the_split_the_stages_and_the_streaming_stages(
         "fixed_step",
         "lightmap_residency",
         "lightmap_drain",
+        "probe_drain",
         "render_sh_drain",
     ] {
         assert!(labels.contains(&label), "{label}");
@@ -313,6 +314,7 @@ fn sample(frame: u64, whole: PlaybackGpuSpan) -> PlaybackGpuSample {
         whole_frame: whole,
         lightmap_drain: PlaybackGpuSpan::Nanos(250_000),
         sh_upload: PlaybackGpuSpan::Absent,
+        probe_writes: PlaybackGpuSpan::Nanos(40_000),
     }
 }
 

@@ -85,7 +85,7 @@ fn a_failed_request_drain_sends_no_request() {
         stream.try_drain(stream.delta(vec![mandatory(2)], vec![0], vec![stream.prepared(2)]));
     assert!(matches!(
         failed,
-        Err(LightmapResidencyDrainError::Upload(_))
+        Err(LightmapResidencyDrainError::GpuCapacity { .. })
     ));
     assert!(!stream.state.plan_out());
     assert_eq!(stream.state.counters().plans_requested, 0, "none went out");

@@ -3,10 +3,10 @@
 //
 // A drain whose first try needs a repack or a growth plans none of it. It
 // defers its pairs, holds the level, and builds a request the caller hands the
-// worker once the drain has submitted. The request lends the worker the pools,
-// targets and demand by reference count: nothing on the frame thread copies a
-// pool, and nothing writes one while the level holds. The worker copies the
-// pools into a scratch model, runs the in-drain planner's chain there (each
+// worker once nothing can fail the drain. The request lends the worker the
+// pools, targets and demand by reference count: nothing on the frame thread
+// copies a pool, and nothing writes one while the level holds. The worker
+// copies the pools into a scratch model, runs the in-drain planner's chain there (each
 // short pool's repack in pool order, then placement with growth, with no copy
 // bound), turns the pairs' seats into held room, and returns the scratch pools
 // with the chain's plan. The first drain after the result is offered swaps
@@ -167,7 +167,7 @@ pub(super) struct PlanState {
     /// the drain.
     pub(super) off_thread: bool,
     next_id: u64,
-    /// The request this drain built, handed out once it submits.
+    /// The request this drain built, handed out once nothing can fail it.
     pending: Option<Pending>,
     /// The request out on the worker, and its cancel flag.
     out: Option<(u64, Arc<AtomicBool>)>,
@@ -302,7 +302,7 @@ impl LightmapPoolModel {
         self.plan_state.counts
     }
 
-    /// The request the last drain built, once that drain has submitted. A
+    /// The request the last drain built, once nothing can fail that drain. A
     /// drain that failed built none: its abort withdrew it.
     ///
     /// None while a dropped request still reads the reset standby: the
@@ -523,8 +523,8 @@ impl LightmapPoolModel {
         self.plan_state.counts.landed += 1;
         self.journal.push(JournalOp::LandPlan);
         if self.growth_spread.on {
-            // The generation is asked for once this drain submits, and its
-            // layers copy over in later drains.
+            // The generation is asked for once nothing can fail this drain,
+            // and its layers copy over in later drains.
             self.request_growths();
         }
         copies > self.copies_per_drain

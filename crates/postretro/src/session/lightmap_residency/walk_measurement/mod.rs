@@ -32,6 +32,9 @@
 // deferred it, and as left behind by admission otherwise, undemanded
 // included. The mirror's pool has no device limit, so every deferral is
 // behind a retiring generation (O18).
+// A play drain's batch lands one drain after it is asked for
+// (`BATCH_LANDING_DRAINS`), the soonest the renderer's stream can land it, so
+// a pair is a left-behind block for at least the drain that placed it.
 //
 // Run from the workspace root (debug is fine; the heavy part is the walk):
 //
@@ -239,7 +242,8 @@ impl<'w> Rig<'w> {
             view.manifest,
             pool_sizing(world, levers.pool_layers),
             reads.retire_clock(),
-        );
+        )
+        .land_after(pool_mirror::BATCH_LANDING_DRAINS);
         let mut level = LevelStreaming::default();
         if let Some(cap) = levers.drain_cap {
             cap.apply(&mut level);
@@ -515,7 +519,7 @@ fn run(
             if let VisibleCells::Culled(cells) = main.visible_cells {
                 scratch.recycle_cells(cells);
             }
-            if modes.reads == ReadsMode::RealTime && driver.permits_in_use() > 0 {
+            if modes.reads == ReadsMode::RealTime && driver.streaming() {
                 report.paced_frames += 1;
                 if let Some(rest) = frame_budget.checked_sub(frame_started.elapsed()) {
                     std::thread::sleep(rest);

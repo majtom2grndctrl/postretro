@@ -3,13 +3,14 @@ budget reports: lateness as a player sees it (the longest wait while
 mandatory, late cluster-frames in total and the longest unbroken run of
 frames drawing a late cluster), the longest mandatory wait counted whole, how
 high the drain's time budget peaked and how long it stayed raised, frames
-where the two streaming drains together passed their shared 4 ms, and frames
+where the streaming drains together passed their shared 4 ms, and frames
 where SH's GPU upload passed its 0.5 ms share."""
 
 from .common import nearest_rank
-from .stages_sh import cpu_value, peak, sh_value
+from .stages_sh import peak, sh_value
+from .stages_summed import cpu_sum
 
-# The lightmap and SH drains' shared frame-thread ceiling, and SH's GPU share
+# The streaming drains' shared frame-thread ceiling, and SH's GPU share
 # of a frame (`rendering_pipeline.md` §4, Streaming frame bounds: Shares).
 DRAINS_CPU_CEILING_NS = 4_000_000
 SH_GPU_SHARE_US = 500
@@ -109,10 +110,8 @@ def over(rows, value, ceiling):
 
 
 def drains_cpu(row):
-    lightmap, sh = cpu_value(row, "lightmap_drain"), cpu_value(row, "render_sh_drain")
-    if lightmap is None and sh is None:
-        return None
-    return (lightmap or 0) + (sh or 0)
+    figures = cpu_sum(row)
+    return None if figures is None else figures["sum"]
 
 
 def sh_gpu(row):
@@ -180,7 +179,7 @@ def render_waiting_budget(summary, ns_ms, us_ms, size_text):
                       f"{longest['first_frame']}..{longest['last_frame']})"))
     for key, why, name, to_ms in (
             ("drains_over_cpu_ceiling", "cpu_unavailable",
-             "lightmap_drain + render_sh_drain over", ns_ms),
+             "lightmap_drain + probe_drain + render_sh_drain over", ns_ms),
             ("sh_gpu_over_share", "gpu_unavailable", "SH GPU upload over", us_ms)):
         figures = summary[key]
         if figures is None:

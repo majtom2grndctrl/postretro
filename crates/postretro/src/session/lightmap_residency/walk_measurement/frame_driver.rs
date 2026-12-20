@@ -75,7 +75,8 @@ pub(super) struct FrameOutcome {
     /// resident whose latest drain this frame carried and deferred them:
     /// deferred behind a retiring generation (O29).
     pub(super) deferred: u32,
-    /// Every other drawn block still not resident, demanded or not.
+    /// Every other drawn block still not resident, demanded or not: one
+    /// placed whose batch has yet to land among them.
     pub(super) left_behind: u32,
     /// Texel area of the `deferred` blocks: the bake-gap gate's unit, which
     /// compares across cell partitions where block counts do not.
@@ -278,7 +279,7 @@ impl FrameDriver {
         out.grew = self.mirror.stats.growths() > growths;
         let mirror = &self.mirror;
         let mut tally = |blocks: Range<u32>| {
-            for block in blocks.filter(|&block| !mirror.model().is_resident(block)) {
+            for block in blocks.filter(|&block| !mirror.landed(block)) {
                 if mirror.deferred_this_frame(block) {
                     out.deferred += 1;
                     out.deferred_texels += mirror.block_texels(block);
@@ -299,14 +300,14 @@ impl FrameDriver {
         out
     }
 
-    /// Lightmap permits in use, plus SH's when SH streams: a real-time frame
-    /// with any held sleeps to its deadline.
-    pub(super) fn permits_in_use(&self) -> usize {
-        self.session().controller.permits_in_use()
-            + self
+    /// Whether a lightmap pair is in hand, its batch still to land included,
+    /// or an SH permit is held: such a real-time frame sleeps to its deadline.
+    pub(super) fn streaming(&self) -> bool {
+        self.session().controller.in_hand_bytes() > 0
+            || self
                 .sh
                 .as_ref()
-                .map_or(0, |sh| sh.controller().permits_in_use())
+                .is_some_and(|sh| sh.controller().permits_in_use() > 0)
     }
 
     /// Retires the level's I/O and returns the session's final counters and

@@ -6,11 +6,13 @@ or, in `stages` mode, report each CPU stage's worst frame (see Stages mode).
 A playback run (`--camera-route`) writes a per-frame record (schema v2; v1
 reads the same) and wraps each frame's drain and frame encoders in a
 `pr-frame <k> <site>` debug group, where k is the record row's
-`frame` and the site is `lightmap`, `sh` or `frame`. The `sh` site also marks
-the SH and mover-channel pool growth copies and carries the mover depth-tile
-flushes made at the SH drain, so all of them count as SH drain GPU time. Marks
-from before the site was added read `pr-frame <k>`. This reducer joins the
-record with an `xctrace export` of the run's `metal-application-intervals` and
+`frame` and the site is `lightmap`, `sh`, `probe` or `frame`. The `probe` site
+marks a landed reflection-probe batch; its encoders are counted, and its GPU
+time is the record's `probe_writes_us`, not a drain below. The `sh` site also
+marks the SH and mover-channel pool growth copies and carries the mover
+depth-tile flushes made at the SH drain, so all of them count as SH drain GPU
+time. Marks from before the site was added read `pr-frame <k>`. This reducer
+joins the record with an `xctrace export` of the run's `metal-application-intervals` and
 `metal-gpu-intervals` tables, and reports per frame and per run. See
 `context/lib/rendering_pipeline.md` §12 (GPU Pass Timing: Without timestamp
 support, Pin the GPU clock).
@@ -29,11 +31,11 @@ The join
   another event type could run past the next frame's start.
 * A mark's site says what it marks. A mark with no site is classified by its
   command buffer's label: "Streamed Lightmap Drain", "Streamed SH Upload
-  Copies" or "Frame Encoder". wgpu's Metal backend relabels the last command
-  buffer of every queue submit "(wgpu internal) Signal", so an older mark on
-  such a buffer cannot be classified. The site wins over any label. A site
-  the reducer does not know is its own kind, counted per run: never a drain,
-  and it never makes a drain read `missing`.
+  Copies", "Streamed Probe Installs" or "Frame Encoder". wgpu's Metal backend
+  relabels the last command buffer of every queue submit "(wgpu internal)
+  Signal", so an older mark on such a buffer cannot be classified. The site
+  wins over any label. A site the reducer does not know is its own kind,
+  counted per run: never a drain, and it never makes a drain read `missing`.
 * `metal-gpu-intervals` rows (any channel: SDMA0, GFX, ...) join a drain by
   the marked encoder's command buffer id, so every encoder of a drain command
   buffer counts: a mark covers only one encoder, and wgpu may split a drain's
@@ -68,9 +70,12 @@ error (exit 2), and so is a malformed record.
 
 Within a matched frame, a resource's drain GPU time reads `missing`, not
 zero, when one of its marked command buffers has no GPU row (the trace ended
-before the GPU ran it) or when the record says the frame admitted items for
-that resource but the trace holds no encoder for it. Such frames leave the
-drain statistics and are counted.
+before the GPU ran it) or when the record says the frame landed work for that
+resource (lightmap pairs installed, repack copies or growth layers copied; SH
+slices landed) but the trace holds no encoder for it. Items admitted on frame
+k are submitted on k + 1 or later, so admission alone never expects an
+encoder; a record without the landed fields falls back to its admitted items.
+Such frames leave the drain statistics and are counted.
 
 Unattributed work. An older mark that no label classifies is marked GPU work
 of frame k that may be either drain, so it makes the frame's lightmap, SH and
@@ -129,7 +134,7 @@ names each cause, when an earlier drain:
 * may have been in flight (its end lies in (L, U]);
 * was in flight but its GPU time is unknown: its frame is unmatched, has no
   record row, or holds unattributed work;
-* has an unknown end: a command buffer with no GPU row, or admitted items
+* has an unknown end: a command buffer with no GPU row, or landed work
   with no encoder, on any record frame inside the trace's marked span, matched
   or not. Such a drain may be in flight for every later window, so one
   dropped row can blank a long run; the per-run block counts the rows each
@@ -264,13 +269,17 @@ mark, no gap.
   or more; the stream thread's build time per landed MiB with the staging it
   created. With CPU timing: frames whose `render_sh_drain` passed SH's 1 ms
   share, the worst `render_sh_drain` that admitted no SH cluster, and `work`
-  less both streaming drains, and each other stage, median and p99 on frames
+  less the streaming drains, and each other stage, median and p99 on frames
   the stream thread built during (`sh_stream_busy_ns` above zero) against
   frames it idled, window-close rows left out. A record from before the
   stream's fields reads it unavailable.
-* Summed worst frames: by `lightmap_drain` + `render_sh_drain` CPU time, and
-  by `gpu.lightmap_drain_us` + `gpu.sh_upload_us` when rows carry GPU times;
-  a drain that did not run adds nothing to its frame's sum.
+* Summed worst frames: by `lightmap_drain` + `probe_drain` + `render_sh_drain`
+  CPU time, and by `gpu.lightmap_drain_us` + `gpu.probe_writes_us` +
+  `gpu.sh_upload_us` when rows carry GPU times; a drain that did not run, or
+  whose column the record predates, adds nothing to its frame's sum.
+* Streaming steps: the lightmap drain's bounded steps (`lightmap_steps_ns`),
+  its time outside them, the drains a count stopped each step in with work
+  left, SH's included, pairs and probes installed, and late block-frames.
 * Absent is not zero. With CPU timing off the stages read unavailable with the
   header's reason; a column that ran on no unmarked route frame says so.
 * The ten worst intervals, each with its charged frame's CPU split and drain

@@ -87,17 +87,21 @@ pub struct PoolPlan {
     /// into it and make it live. Only a model whose growth does not spread
     /// plans one.
     pub growth: Option<PoolGrowth>,
-    /// A spread growth asked for: once this drain submits, the caller has the
-    /// generation created and every layer at or past `from_layers` zeroed,
-    /// and offers it back ([`LightmapPoolModel::generation_arrived`]).
+    /// A spread growth asked for: once nothing can fail this drain, the caller
+    /// has the generation created and every layer at or past `from_layers`
+    /// zeroed, and offers it back ([`LightmapPoolModel::generation_arrived`]).
     ///
     /// [`LightmapPoolModel::generation_arrived`]: super::LightmapPoolModel::generation_arrived
     pub growth_request: Option<PoolGrowth>,
     /// This drain's slice of a spread growth's live layers, recorded after
     /// the drain's repack copies.
     pub growth_slice: Option<super::GrowthSlice>,
+    /// The grown generation went live: in this drain, or at a landing since
+    /// the last one ([`land_slices_later`](super::LightmapPoolModel::land_slices_later)).
+    pub generation_live: bool,
     /// A from-empty reset dropped the generation asked for, before its swap:
-    /// the caller drops it off the frame thread once this drain submits.
+    /// the caller drops it off the frame thread once nothing can fail this
+    /// drain.
     pub growth_dropped: bool,
     /// The repack this drain planned, if any. Its copies are `copies`, or,
     /// past [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN), their
@@ -127,6 +131,7 @@ impl PoolPlan {
         self.growth = None;
         self.growth_request = None;
         self.growth_slice = None;
+        self.generation_live = false;
         self.growth_dropped = false;
         self.repack = None;
         self.compaction_rolled_back = false;
@@ -147,33 +152,37 @@ impl PoolPlan {
 }
 
 /// One drain, already applied to the model. The GPU layer executes it in
-/// this order, all in one submission:
+/// this order. The renderer's stream thread stages and records it, and a
+/// later drain submits it, batches in request order; a caller that executes
+/// each plan in its own drain submits it there.
 ///
 /// 1. each pool's `growth`: allocate the new generation and copy the live
 ///    layers.
 /// 2. each pool's `copies`: the repack's moves, or this drain's slice of a
 ///    spread repack's, in order (never within one layer). A repack's order
 ///    depends on running exactly as listed: a later copy may overwrite an
-///    earlier one's source. Then each pool's `growth_slice`: live layers
-///    into its growing generation, which goes live after the submission
-///    when the slice swaps.
-/// 3. `uploads`: each pair's texels, recorded in the same encoder after the
-///    copies, since a new block may land where a moved one used to be.
+///    earlier one's source. Each pool's `growth_slice` also runs after them:
+///    live layers into its growing generation, which goes live once the
+///    slice that swaps is submitted.
+/// 3. `uploads`: each pair's texels, after the copies, since a new block may
+///    land where a moved one used to be.
 /// 4. `table_writes`: only changed entries, one per block whatever moved. A
 ///    freed block's entry turns non-resident in the same batch that writes
 ///    texels into its old region.
 ///
 /// The outcome lists map onto `LightmapDrainOutcome`: `installed`, `refused`,
 /// `deferred` (payloads owned back), `evicted`, and each pool's `room_reserved`
-/// and `room_returned`. After the submission the caller sends each
-/// `growth_request` and drops each `growth_dropped` generation.
+/// and `room_returned`. The renderer reports `installed` as placed, then as
+/// installed in the drain that lands it. Once nothing can fail the drain the
+/// caller sends each `growth_request` and drops each `growth_dropped`
+/// generation.
 #[derive(Debug, Default)]
 pub struct DrainPlan {
     pub pools: PerPool<PoolPlan>,
     pub uploads: Vec<BlockUpload>,
     pub table_writes: Vec<TableWrite>,
-    /// Pairs sampleable from this drain on: every upload, plus any ready pair
-    /// whose block was already resident (no upload).
+    /// Pairs placed, sampleable once this plan is submitted: every upload,
+    /// plus any ready pair whose block was already resident (no upload).
     pub installed: Vec<u32>,
     /// Band pairs with no room clear of reserved room, turned away whole, and
     /// pairs no longer targeted.
@@ -211,12 +220,13 @@ impl DrainPlan {
         }
     }
 
-    /// Whether `kind`'s grown generation went live this drain: a growth in
-    /// one drain, or a spread growth's swap.
+    /// Whether `kind`'s grown generation went live this drain, or at a
+    /// landing since the last: a growth in one drain, or a spread growth's
+    /// swap.
     pub fn grew(&self) -> PerPool<bool> {
         PerPool::from_fn(|kind| {
             let pool = &self.pools[kind];
-            pool.growth.is_some() || pool.growth_slice.is_some_and(|slice| slice.swap)
+            pool.growth.is_some() || pool.generation_live
         })
     }
 

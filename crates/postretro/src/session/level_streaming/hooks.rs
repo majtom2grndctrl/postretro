@@ -9,13 +9,14 @@ use postretro_level_loader::{
     LevelWorld, ShChunkChecker, ShDrainBatch, ShStreamManifest, requested_streaming_mode,
 };
 use postretro_memory::HighWaterRead;
+use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_renderer::{LevelSetId, Renderer, ShResidencySnapshot};
 use postretro_stage_timing::StageFrame;
 
 use super::{LevelStreamingStep, StreamingFrame, StreamingLevelData, WantedStreaming};
 use crate::cpu_timing::StreamingStage;
 use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
-use crate::session::probe_residency::{ProbeLevelView, ProbeStreamingSession};
+use crate::session::probe_residency::{ProbeLevelView, ProbeStreamingSession, landing_mode};
 use crate::session::sh_residency::{ShStreamingSession, require_loaded_streaming_mode};
 use crate::streaming::cluster_hints::ClusterHints;
 
@@ -71,12 +72,14 @@ impl crate::session::Session {
     ) -> Result<LevelStreamingStep> {
         let cpu = frame.cpu;
         let now_seconds = frame.monotonic_seconds;
+        renderer.begin_streaming_drains();
+        let probe_mode = landing_mode(frame.settling, now_seconds);
         let sh_batch = self.prepare_streaming_drains(sh_manifest, level, renderer, frame)?;
         let admission = self.level_streaming.admission();
         // The lightmap and probe drains run before the frame records its
         // passes, so the frame samples what they made resident.
         self.drain_lightmap_streaming(renderer, cpu, now_seconds)?;
-        self.drain_probe_streaming(renderer, level);
+        self.drain_probe_streaming(renderer, level, cpu, probe_mode)?;
         Ok(LevelStreamingStep {
             sh_batch,
             admission,
@@ -163,28 +166,43 @@ impl crate::session::Session {
         )
     }
 
-    /// Hands this frame's probe drain, if one is parked, to the renderer's
-    /// probe drain for the level's load and applies its answer: refused
-    /// installs and refused batches are taken back, and a renderer without
-    /// streamed pools, or one refusing drains again and again, declines
-    /// probe streaming for the level. Call after
+    /// Runs the renderer's probe drain for the level's load, every frame:
+    /// it lands what earlier frames asked for, their fade starting as `mode`
+    /// says, and takes this frame's plan, if one is parked. Applies its
+    /// answer: refused installs and refused batches are taken back, and a
+    /// renderer without streamed pools, or one refusing drains again and
+    /// again, declines probe streaming for the level, dropping its batches
+    /// out. A failed probe stream is fatal. Call after
     /// [`Self::prepare_streaming_drains`] and before the frame records its
     /// passes.
     pub(crate) fn drain_probe_streaming(
         &mut self,
         renderer: &mut Renderer,
         level: Option<&LevelWorld>,
-    ) {
+        cpu: &StageFrame<StreamingStage>,
+        mode: ProbeInstallMode,
+    ) -> Result<()> {
         let Some(probe) = self.level_streaming.probe_mut() else {
-            return;
+            return Ok(());
         };
+        let _scope = cpu.scope(StreamingStage::ProbeDrain);
+        let planned = probe.take_plan_time();
+        let started = std::time::Instant::now();
         let records = level
             .and_then(|world| world.reflection_probes.as_ref())
             .map_or(&[][..], |section| section.probes.as_slice());
-        let result = probe.drain_to_renderer(records, |batch| {
+        let result = probe.drain_to_renderer(records, mode, |batch| {
             renderer.drain_reflection_probe_residency(batch)
         });
-        self.level_streaming.apply_probe_drain(result);
+        self.level_streaming.apply_probe_drain(result)?;
+        // The drain above may have declined the probes for the level.
+        if self.level_streaming.probe().is_none() {
+            renderer.drop_reflection_probe_batches();
+        }
+        // The plan ran earlier in this step, outside the renderer. The SH
+        // drain's leftover of the one streaming ceiling counts it too.
+        renderer.add_streaming_drain_time(planned + started.elapsed());
+        Ok(())
     }
 
     /// Hands this frame's lightmap batch to the renderer's lightmap drain and
@@ -215,6 +233,7 @@ impl crate::session::Session {
         }
         // The drain above may have declined the lightmap for the level.
         let Some(lightmap) = self.level_streaming.lightmap_mut() else {
+            renderer.drop_lightmap_batches();
             return Ok(());
         };
         let _scope = cpu.scope(StreamingStage::LightmapResidency);

@@ -4,7 +4,7 @@
 use std::sync::mpsc;
 
 use super::{BuiltBatch, StreamJob, StreamThread};
-use crate::render::gpu_test_harness::{GpuCtx, try_init_gpu};
+use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamFailed, StreamLanding};
 use crate::render::uploads::work_counters::{self, StreamWork};
 use crate::render::uploads::{MarkSite, SliceBound, StagedUploads, StagingPool, UploadQueue};
@@ -168,7 +168,8 @@ fn rig(ctx: &GpuCtx, bound: SliceBound) -> (StreamThread, StreamLanding<u32>, Up
 /// the naming writes in the last slice.
 #[test]
 fn a_batch_lands_in_bounded_whole_record_slices_with_naming_last() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("a_batch_lands_in_bounded_whole_record_slices_with_naming_last")
+    else {
         return;
     };
     let bound = SliceBound {
@@ -266,7 +267,7 @@ fn a_batch_lands_in_bounded_whole_record_slices_with_naming_last() {
 /// its drain; the records around it share slices under the bound.
 #[test]
 fn a_record_larger_than_the_bound_lands_alone() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("a_record_larger_than_the_bound_lands_alone") else {
         return;
     };
     let bound = SliceBound {
@@ -308,7 +309,7 @@ fn a_record_larger_than_the_bound_lands_alone() {
 /// A Settling drain lifts the bound: everything built lands at once.
 #[test]
 fn a_settling_drain_lands_everything_built() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("a_settling_drain_lands_everything_built") else {
         return;
     };
     let bound = SliceBound {
@@ -339,7 +340,7 @@ fn a_settling_drain_lands_everything_built() {
 /// with the later request's bytes.
 #[test]
 fn bounded_landing_never_waits_and_keeps_request_order() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("bounded_landing_never_waits_and_keeps_request_order") else {
         return;
     };
     let bound = SliceBound {
@@ -381,7 +382,7 @@ fn bounded_landing_never_waits_and_keeps_request_order() {
 /// request, waiting for its build.
 #[test]
 fn fixed_count_lands_each_batch_after_its_count() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("fixed_count_lands_each_batch_after_its_count") else {
         return;
     };
     let bound = SliceBound {
@@ -416,7 +417,7 @@ fn fixed_count_lands_each_batch_after_its_count() {
 /// reports it, and nothing lands after it.
 #[test]
 fn a_failed_build_is_fatal_and_nothing_after_it_lands() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("a_failed_build_is_fatal_and_nothing_after_it_lands") else {
         return;
     };
     let bound = SliceBound {
@@ -461,7 +462,9 @@ fn a_failed_build_is_fatal_and_nothing_after_it_lands() {
 /// thread lives on to serve another lane.
 #[test]
 fn handed_off_work_that_panics_fails_its_lane_and_the_thread_lives_on() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) =
+        gpu_or_skip("handed_off_work_that_panics_fails_its_lane_and_the_thread_lives_on")
+    else {
         return;
     };
     let bound = SliceBound {
@@ -506,7 +509,7 @@ fn handed_off_work_that_panics_fails_its_lane_and_the_thread_lives_on() {
 /// frame thread: the landing reports the fatal error instead.
 #[test]
 fn a_gone_thread_never_runs_handed_off_work_here() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("a_gone_thread_never_runs_handed_off_work_here") else {
         return;
     };
     let bound = SliceBound {
@@ -549,7 +552,7 @@ fn a_gone_thread_never_runs_handed_off_work_here() {
 /// A gone thread fails the next request or landing rather than hanging.
 #[test]
 fn a_gone_thread_fails_the_stream() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("a_gone_thread_fails_the_stream") else {
         return;
     };
     let bound = SliceBound {
@@ -571,7 +574,7 @@ fn a_gone_thread_fails_the_stream() {
 /// and the stream goes on with later requests.
 #[test]
 fn a_reset_drops_every_request_out() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("a_reset_drops_every_request_out") else {
         return;
     };
     let bound = SliceBound {
@@ -605,7 +608,7 @@ fn a_reset_drops_every_request_out() {
 /// What the frame thread hands back drops on the stream thread.
 #[test]
 fn discarded_work_drops_on_the_stream_thread() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("discarded_work_drops_on_the_stream_thread") else {
         return;
     };
     struct Witness(mpsc::Sender<Option<String>>);
@@ -635,7 +638,7 @@ fn discarded_work_drops_on_the_stream_thread() {
 /// the frame thread, counting inside a streaming scope, counts none.
 #[test]
 fn the_byte_work_happens_on_the_stream_thread() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) = gpu_or_skip("the_byte_work_happens_on_the_stream_thread") else {
         return;
     };
     let bound = SliceBound {
@@ -666,7 +669,9 @@ fn the_byte_work_happens_on_the_stream_thread() {
 /// slices it submitted, and a request is out until its last slice lands.
 #[test]
 fn the_build_clock_runs_while_a_build_runs_and_slices_count_where_they_land() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) =
+        gpu_or_skip("the_build_clock_runs_while_a_build_runs_and_slices_count_where_they_land")
+    else {
         return;
     };
     let bound = SliceBound {
@@ -743,7 +748,9 @@ fn the_build_clock_runs_while_a_build_runs_and_slices_count_where_they_land() {
 /// most it waits behind. Order is fixed by handshake, never a sleep.
 #[test]
 fn run_ahead_work_goes_ahead_of_every_queued_build_and_behind_the_running_one() {
-    let Some(ctx) = try_init_gpu() else {
+    let Some(ctx) =
+        gpu_or_skip("run_ahead_work_goes_ahead_of_every_queued_build_and_behind_the_running_one")
+    else {
         return;
     };
     let bound = SliceBound {

@@ -96,7 +96,7 @@ pub(in crate::render::sh_streaming) use upload::{
 mod install_job;
 mod stream_job;
 pub(in crate::render::sh_streaming) use install_job::ShInstallTargets;
-pub(in crate::render::sh_streaming) use stream_job::{PayloadHold, ShStreamJob};
+pub(in crate::render::sh_streaming) use stream_job::ShStreamJob;
 
 const BIND_DELTA_SUBBLOCKS: u32 = 20;
 const BIND_AFFINITY_OFFSETS: u32 = 21;

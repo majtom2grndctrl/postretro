@@ -16,7 +16,7 @@ use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 use crate::render::sh_depth_tile_rewrite::set_depth_tile_reference;
 use crate::render::sh_indirection::decode_probe_indirection_word;
 use crate::render::sh_streaming::PROBE_INDIRECTION_VALID_BIT;
-use crate::render::stream_thread::StreamThread;
+use crate::render::stream_thread::{StreamThread, without_waiting};
 use crate::render::uploads::SliceBound;
 use crate::render::uploads::stream_landing::{LandingPolicy, SliceLog};
 use crate::render::uploads::work_counters::{self, StreamWork};
@@ -128,26 +128,17 @@ impl Rig {
 
     /// Every job sent so far is built and its slices are on the lane.
     fn wait_idle(&self) {
-        let (send, receive) = mpsc::channel();
-        self.thread.run_on_thread(move || send.send(()).unwrap());
-        receive.recv().expect("the stream thread answers");
+        self.thread.wait_idle();
     }
 
     /// Hold the thread until the sender is sent to or dropped.
     fn park(&self) -> mpsc::Sender<()> {
-        let (send, receive) = mpsc::channel::<()>();
-        self.thread.run_on_thread(move || {
-            let _ = receive.recv();
-        });
-        send
+        self.thread.park()
     }
 
     /// The stream thread's counted work since the last read.
     fn stream_work(&self) -> StreamWork {
-        let (send, receive) = mpsc::channel();
-        self.thread
-            .run_on_thread(move || send.send(work_counters::take()).unwrap());
-        receive.recv().unwrap()
+        self.thread.take_work()
     }
 
     /// Drain until nothing is out, the thread idle before each.
@@ -231,21 +222,6 @@ fn texel_word(texel: [u16; 4]) -> u32 {
 
 fn valid(word: u32) -> bool {
     word & PROBE_INDIRECTION_VALID_BIT != 0
-}
-
-/// Fire `release` if `work` has not returned within a generous bound, and
-/// report whether it had to: a drain that waits on a parked thread would
-/// otherwise hang the test.
-fn without_waiting<T>(release: mpsc::Sender<()>, work: impl FnOnce() -> T) -> (T, bool) {
-    let (done, finished) = mpsc::channel::<()>();
-    let watchdog = std::thread::spawn(move || {
-        let fired = finished.recv_timeout(Duration::from_secs(20)).is_err();
-        let _ = release.send(());
-        fired
-    });
-    let value = work();
-    let _ = done.send(());
-    (value, watchdog.join().unwrap())
 }
 
 /// AC 4 (eviction and promotion half): over promotion and eviction drains at

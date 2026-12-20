@@ -77,6 +77,8 @@ pub struct LightmapDrainBatch {
     /// level's hold, and ride this batch uncharged, outside the shared drain
     /// budget. Sorted by block id, unique, each one of `ready`.
     pub waiters: Vec<u32>,
+    /// A Settling drain: no world frame draws, so every ready batch lands.
+    pub settling: bool,
 }
 
 impl LightmapDrainBatch {
@@ -179,8 +181,12 @@ pub struct LightmapRefusal {
 /// Renderer-to-controller ownership return.
 #[derive(Debug, Default)]
 pub struct LightmapDrainOutcome {
-    /// Pairs installed this drain; sampleable from this drain on.
+    /// Pairs whose batch landed this drain, whichever drain placed them;
+    /// sampleable from this drain on.
     pub installed: Vec<u32>,
+    /// Pairs of this drain's batch given room, whose batch has yet to land:
+    /// misses until a later outcome names them installed.
+    pub placed: Vec<u32>,
     /// Band pairs that did not fit the pool. Their payloads are dropped;
     /// the controller must not re-request them until the pool that turned
     /// them away has room.
@@ -198,7 +204,8 @@ pub struct LightmapDrainOutcome {
     /// failed reads.
     pub failed: Vec<u32>,
     /// Blocks actually released: removed targets, and band blocks evicted to
-    /// make room for mandatory work.
+    /// make room for mandatory work. One evicted while its own batch was out
+    /// is named in the outcome that installs it: apply `installed` first.
     pub evicted: Vec<u32>,
     /// Pool items that newly hold reserved room: a block id in the lightmap
     /// pool, a [`mask_item`] in the mask pool, so one plane can hold room

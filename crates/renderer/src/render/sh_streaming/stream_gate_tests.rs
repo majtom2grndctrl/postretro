@@ -1,7 +1,8 @@
-//! Source gates for the SH write stream: what the request builders and the
-//! stream thread may name, where SH streaming records GPU work, and that
-//! production lands bounded and never waits on the stream thread.
-//! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool, Write stream)
+//! Source gates for the write streams: what the request builders and the
+//! stream thread may name, where SH, lightmap and probe streaming record GPU
+//! work, and that production lands bounded and never waits on the stream
+//! thread.
+//! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool; Streaming frame bounds)
 
 use crate::render::uploads::stream_landing::LandingPolicy;
 
@@ -10,30 +11,40 @@ fn source(path: &str) -> String {
     std::fs::read_to_string(&full).unwrap_or_else(|error| panic!("{full}: {error}"))
 }
 
-/// Production source of `path`: everything before its first `#[cfg(test)]`
-/// module, and with no `#[cfg(test)]` item.
+/// Production source of `path`: every line outside a `#[cfg(test)]` item.
 fn production(path: &str) -> String {
-    let text = source(path);
+    without_test_items(&source(path))
+}
+
+fn without_test_items(text: &str) -> String {
     let mut out = String::new();
     let mut skip_depth: Option<i32> = None;
     let mut depth = 0i32;
     let mut pending_test = false;
+    let mut item_started = false;
     for line in text.lines() {
         let trimmed = line.trim_start();
         if skip_depth.is_none() && trimmed.starts_with("#[cfg(test)]") {
             pending_test = true;
+            item_started = false;
             continue;
         }
         let opens = line.matches('{').count() as i32;
         let closes = line.matches('}').count() as i32;
         if pending_test && skip_depth.is_none() {
+            let first_line =
+                !item_started && !trimmed.starts_with('#') && !trimmed.starts_with("//");
+            item_started |= first_line;
             if opens > closes {
                 // The test item's body.
                 pending_test = false;
                 skip_depth = Some(depth);
                 depth += opens - closes;
-            } else if trimmed.ends_with(';') || trimmed.ends_with('}') {
-                // A test item on one line ends here.
+            } else if trimmed.ends_with(';')
+                || trimmed.ends_with('}')
+                || (first_line && trimmed.ends_with(','))
+            {
+                // A test item, field or arm on one line ends here.
                 pending_test = false;
             }
             // Its attributes and signature lines are skipped too.
@@ -52,6 +63,8 @@ fn production(path: &str) -> String {
     out
 }
 
+/// The production files under `dir`, or `dir` itself when it is a file, each
+/// path relative to `src/render/` and joined by `/`.
 fn production_files(dir: &str) -> Vec<(String, String)> {
     let root = format!("{}/src/render/", env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
@@ -65,13 +78,15 @@ fn production_files(dir: &str) -> Vec<(String, String)> {
             );
             continue;
         }
-        let relative = path
+        let parts: Vec<String> = path
             .strip_prefix(&root)
             .unwrap()
-            .to_string_lossy()
-            .into_owned();
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        let relative = parts.join("/");
         let name = path.file_name().unwrap().to_string_lossy();
-        let test_only = name.contains("test")
+        let test_only = parts.iter().any(|part| part.contains("test"))
             || name.contains("fixture")
             || name.contains("measurement")
             || name.contains("oracle")
@@ -137,6 +152,126 @@ fn sh_streaming_records_and_finishes_encoders_only_for_growth() {
             assert!(!text.contains(needle), "{path}: {needle}");
         }
     }
+}
+
+/// What creates, fills or finishes an encoder, acquires staging, or submits.
+const RECORDING: [&str; 11] = [
+    "create_command_encoder",
+    ".finish()",
+    ".acquire(",
+    "record_slice(",
+    "record_reusing(",
+    "submit_now(",
+    ".submit(",
+    ".submit_marked(",
+    "copy_texture_to_texture(",
+    "copy_buffer_to_buffer(",
+    "copy_buffer_to_texture(",
+];
+
+/// What stages bytes, or starts a batch that does.
+const STAGING: [&str; 5] = [
+    "StagedUploads::",
+    "begin_uploads(",
+    ".write_buffer(",
+    ".write_texture(",
+    ".write_texture_mip(",
+];
+
+/// Each of `needles` a code line of `text` holds.
+fn needles_in<'a>(text: &str, needles: &[&'a str]) -> Vec<&'a str> {
+    needles
+        .iter()
+        .copied()
+        .filter(|needle| {
+            text.lines()
+                .any(|line| !line.trim_start().starts_with("//") && line.contains(needle))
+        })
+        .collect()
+}
+
+/// P1: nothing in lightmap or probe streaming records a copy, finishes an
+/// encoder, acquires staging or submits, with no exception: a raw encoder put
+/// back on the frame thread counts in no work counter, so only its source
+/// shows it. Bytes are staged in four files alone:
+/// - each stream's `install_job.rs`, whose jobs build on the stream thread;
+/// - the lightmap's `textures.rs`, which zeroes a growing generation's layers
+///   on the upload thread;
+/// - the probes' `pool.rs`, which holds an all-resident load's tiles and the
+///   entries and freed rows a landing writes on the frame thread.
+#[test]
+fn lightmap_and_probe_streaming_record_nothing_and_stage_only_in_their_jobs() {
+    let files: Vec<(String, String)> = [
+        "../lighting/lightmap/stream.rs",
+        "../lighting/lightmap/stream",
+        "reflection_probe_streaming.rs",
+        "reflection_probe_streaming",
+        "reflection_probe_resources/pool.rs",
+    ]
+    .into_iter()
+    .flat_map(|path| {
+        let found = production_files(path);
+        assert!(!found.is_empty(), "{path}: nothing to scan");
+        found
+    })
+    .collect();
+    // The scan reaches the code that plans, asks and lands, past each file's
+    // test items.
+    for (path, code) in [
+        ("../lighting/lightmap/stream.rs", "impl Drop for"),
+        ("../lighting/lightmap/stream/execute.rs", "fn record_drain("),
+        ("../lighting/lightmap/stream/landing.rs", "fn request_plan("),
+        ("reflection_probe_streaming.rs", "fn stale("),
+        ("reflection_probe_streaming/landing.rs", "fn apply_landed("),
+    ] {
+        assert!(
+            files
+                .iter()
+                .any(|(file, text)| file == path && text.contains(code)),
+            "{path}: {code} is not scanned"
+        );
+    }
+
+    let mut staging = Vec::new();
+    for (path, text) in &files {
+        let recording = needles_in(text, &RECORDING);
+        assert!(recording.is_empty(), "{path}: {recording:?}");
+        if !needles_in(text, &STAGING).is_empty() {
+            staging.push(path.as_str());
+        }
+    }
+    staging.sort_unstable();
+    assert_eq!(
+        staging,
+        [
+            "../lighting/lightmap/stream/install_job.rs",
+            "../lighting/lightmap/stream/textures.rs",
+            "reflection_probe_resources/pool.rs",
+            "reflection_probe_streaming/install_job.rs",
+        ]
+    );
+
+    // The same scan finds the stream thread's own recording, and a copy
+    // recorded right after a test-only field and item.
+    let thread = needles_in(&production("stream_thread/thread.rs"), &RECORDING);
+    assert_eq!(
+        thread,
+        ["create_command_encoder", ".finish()", "record_slice("]
+    );
+    let put_back = without_test_items(
+        "Self {\n    #[cfg(test)]\n    fail: false,\n};\n#[cfg(test)]\nfn hook() {\n    \
+         one();\n}\nlet mut encoder = device.create_command_encoder(&desc);\n\
+         encoder.copy_texture_to_texture(a, b, size);\nqueue.submit([encoder.finish()]);\n",
+    );
+    assert_eq!(
+        needles_in(&put_back, &RECORDING),
+        [
+            "create_command_encoder",
+            ".finish()",
+            ".submit(",
+            "copy_texture_to_texture(",
+        ]
+    );
 }
 
 /// Rulings 2, 5, 8 and AC 45 (P58): production lands Bounded and never

@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 mod block_table;
+mod landing;
 mod payload;
 mod policy;
 mod static_plan;
@@ -12,13 +13,14 @@ pub use block_table::{
     BLOCK_FLAG_RESIDENT, BLOCK_TABLE_ENTRY_BYTES, BLOCK_TABLE_ENTRY_WORDS, BlockAddresses,
     BlockTableEntry, MaskAddresses, block_table_bytes, placeholder_block_table,
 };
+pub use landing::{LandedPairs, PairLandings};
 pub use payload::payload_mismatch;
 pub use policy::{
-    BlockUpload, CopyOrderStats, DrainPlan, DrainRequest, EvictionReason, GROWTH_LAYERS_PER_DRAIN,
-    GrowthSlice, LightmapPoolModel, NotAPlannedUpload, POOL_POLICY_IDENTITY, PlanCancel,
-    PlanCounts, PlanRequest, PlannedChain, PlannedEviction, PoolCopy, PoolGrowth, PoolOccupancy,
-    PoolPlan, PoolState, REPACK_COPIES_PER_DRAIN, RESET_ENTRIES_PER_DRAIN, RepackKind,
-    RetiredPlanState, TableWrite,
+    BlockUpload, CopyOrderStats, DrainPlan, DrainRequest, DrainStep, DrainSteps, EvictionReason,
+    GROWTH_LAYERS_PER_DRAIN, GrowthSlice, LightmapPoolModel, NotAPlannedUpload,
+    POOL_POLICY_IDENTITY, PlanCancel, PlanCounts, PlanRequest, PlannedChain, PlannedEviction,
+    PoolCopy, PoolGrowth, PoolOccupancy, PoolPlan, PoolState, REPACK_COPIES_PER_DRAIN,
+    RESET_ENTRIES_PER_DRAIN, RepackKind, RetiredPlanState, TableWrite,
 };
 pub use postretro_level_format::lightmap_pool::{
     AllResidentMasks, AllResidentPool, BlockMasks, BlockPlacement, BlockPool, PerPool,

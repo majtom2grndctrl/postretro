@@ -362,6 +362,11 @@ fn a_reset_clears_old_entries_a_slice_a_drain_while_pairs_install() {
         let before = side.model.reset_entries_left();
         let plan = side.drain(None, &[], &[], &[4]);
         assert!(plan.evicted.is_empty());
+        assert_eq!(
+            side.model.drain_steps().at_ceiling[DrainStep::ResetClearing as usize],
+            side.model.reset_spreading(),
+            "the count stopped the clear while old entries are left"
+        );
         assert!(
             side.model.reset_entries_left() < before,
             "each drain clears"

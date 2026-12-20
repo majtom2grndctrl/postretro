@@ -24,6 +24,7 @@ use postretro_render_cpu::lightmap_pool::{BlockPlacement, PerPool, PoolCopy, Poo
 use super::super::pool::PoolFormat;
 use super::textures::PoolTextures;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
+use crate::render::{StagedUploads, StagingPool};
 
 const LAYER_EDGE: u32 = 2048;
 /// Irradiance 4, direction 2, mask plane 4.
@@ -77,11 +78,14 @@ fn run_once(
     let mut encoder = ctx
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let mut uploads = StagedUploads::from_scratch(Vec::new(), 0);
     for &copy in copies {
         for kind in PoolKind::ALL {
-            pools[kind].record_block_copy(&mut encoder, format, copy);
+            pools[kind].stage_block_copy(&mut uploads, format, copy);
         }
     }
+    let staging = uploads.record_reusing(&mut StagingPool::default(), &ctx.device, &mut encoder);
+    assert!(staging.is_none(), "a move stages no byte");
     let commands = encoder.finish();
     let recorded = started.elapsed();
     ctx.queue.submit(std::iter::once(commands));

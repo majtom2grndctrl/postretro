@@ -441,7 +441,7 @@ PRL id 54 carries probes, tiles, face bindings and a cell→probe relation (`bui
 | Distance array | R16Float `texture_2d_array`, the colour array's layers and mip-0 edge, one level |
 | Share table | Per slot its box, capture point and slot, then its light entries with shares packed unorm10 RGB per lobe, under a 32 B header (tile layout, slot count, the class's first authored mip, and the reflection distance with its fade start, which water leaves 0). A slot's row uploads with its tiles. Water: one uniform laid out at the water ceiling, 61 472 B, the fluid fragments' binding. World-face: storage sized to the pool |
 | Live-lighting sums | One RGB sum per lobe per slot, storage and, for water, uniform usage: water's laid out at its ceiling (24 576 B), world-face's sized to the pool. A compute pass rewrites every resident slot's sums each frame with a probe-term draw; reflecting fragments read them. Never written into the share table or tiles (`rendering_pipeline.md` §7.3a Live lighting) |
-| Slot map | VERTEX-only storage, one entry per level probe (above), cleared by eviction and set by install |
+| Slot map | VERTEX-only storage, one entry per level probe (above), cleared when an eviction lands and set when an install's batch lands, by the frame thread (`rendering_pipeline.md` §4, Reflection-probe residency) |
 | Fluid probe index | Third fluid vertex buffer, owned by the fluid surfaces: one level probe id per vertex, written once at install from the fluid bindings, never by an install or eviction |
 | World probe index | One level probe id per world vertex, owned by the level's glossy state, written once at install from the world bindings (`rendering_pipeline.md` §7.3a Glossy world faces) |
 

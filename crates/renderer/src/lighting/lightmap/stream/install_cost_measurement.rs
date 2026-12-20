@@ -27,7 +27,6 @@ use super::LightmapStreamState;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 use crate::render::install_cost_model::{
     CostRun, DrainClass, MIB, SHOWCASE_PRICES, Shape, mark_drain, run_context, shuffled,
-    staging_buffers_created,
 };
 use crate::render::uploads::UploadQueue;
 
@@ -176,14 +175,13 @@ impl Rig {
         self.drained = true;
 
         let before = self.state.counters();
-        let created_before = staging_buffers_created(&[&self.state.staging], &self.queue);
-        let scratch_before = self.state.upload_scratch.capacity();
+        let created_before = self.state.staging_buffers_created() + self.queue.pool_counts().1;
         let (outcome, _) = self
             .state
             .drain(device, &self.queue, batch)
             .expect("drain succeeds");
         let after = self.state.counters();
-        let created_after = staging_buffers_created(&[&self.state.staging], &self.queue);
+        let created_after = self.state.staging_buffers_created() + self.queue.pool_counts().1;
         assert_eq!(outcome.installed.len(), items, "every pair installs");
         let excluded = if after.growths.total() > before.growths.total() {
             Some("pool growth")
@@ -191,8 +189,6 @@ impl Rig {
             Some("pool repack")
         } else if after.deferred_pairs > before.deferred_pairs {
             Some("pairs deferred")
-        } else if self.state.upload_scratch.capacity() > scratch_before {
-            Some("upload scratch grew (CPU allocation)")
         } else {
             None
         };

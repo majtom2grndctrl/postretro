@@ -8,15 +8,15 @@ use postretro_level_format::reflection_probes::{ReflectionProbeClass, Reflection
 use postretro_level_loader::ReflectionProbeStreamSource;
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_renderer::{
-    LevelSetId, ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainError,
-    ReflectionProbeDrainOutcome, ReflectionProbeInstall,
+    LevelSetId, ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainReport,
+    ReflectionProbeInstall, ReflectionProbeStreamFailed,
 };
 
 use super::ProbeLevelData;
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};
 use crate::probe_streaming::tables::PerClass;
 
-/// What a preload made resident, per class.
+/// What a preload made drawable, per class.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ProbePreloadSummary {
     /// The streamed pool's slots.
@@ -26,7 +26,7 @@ pub(crate) struct ProbePreloadSummary {
     /// The view's settle set: its mandatory probes, every drawn probe among
     /// them, refused ones included.
     pub(crate) settle_set: PerClass<usize>,
-    /// Settle-set probes now resident.
+    /// Settle-set probes now landed.
     pub(crate) installed: PerClass<usize>,
     /// Drawn probes the pool refused for capacity: they draw unbound, the
     /// miss policy, and the capture report names them.
@@ -47,18 +47,19 @@ impl ProbePreloadSummary {
 /// Makes `frame`'s settle set resident in the pools of load `set`: the
 /// view's mandatory probes and every probe it draws, under full demand as
 /// Settling demands them, read whole from `source` and handed to `install`
-/// (the renderer's probe drain) in one settled batch, so every one draws at
-/// full weight from the first frame. A drawn probe past its pool is refused
-/// as a miss, logged once by the controller. Fails rather than leave an
-/// admitted probe non-resident: a capture never renders a partial set.
+/// (the renderer's probe drain, landing synchronously) in one settled batch,
+/// so every one draws at full weight from the first frame. A drawn probe past
+/// its pool is refused as a miss, logged once by the controller. Fails rather
+/// than leave an admitted probe not landed: a capture never renders a partial
+/// set.
 pub(crate) fn preload_probes(
     data: ProbeLevelData,
     records: &[ReflectionProbeRecord],
     set: LevelSetId,
     frame: ProbeDemandFrame<'_>,
     install: impl FnOnce(
-        &ReflectionProbeDrainBatch,
-    ) -> Result<ReflectionProbeDrainOutcome, ReflectionProbeDrainError>,
+        ReflectionProbeDrainBatch,
+    ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed>,
 ) -> Result<ProbePreloadSummary> {
     let ProbeLevelData { source, tables } = data;
     let mut controller = ProbeResidencyController::new(tables);
@@ -108,12 +109,14 @@ pub(crate) fn preload_probes(
         }
     }
     if !classes.is_empty() {
-        let outcome = install(&ReflectionProbeDrainBatch {
+        let ReflectionProbeDrainReport { outcome, landed } = install(ReflectionProbeDrainBatch {
             set,
             mode: ProbeInstallMode::Settled,
             classes,
         })
-        .map_err(|error| anyhow::anyhow!("[Probe streaming] capture preload drain: {error}"))?;
+        .map_err(|error| anyhow::anyhow!("[Probe streaming] capture preload: {error}"))?;
+        let outcome = outcome
+            .map_err(|error| anyhow::anyhow!("[Probe streaming] capture preload drain: {error}"))?;
         if !outcome.refused.is_empty() {
             bail!(
                 "[Probe streaming] capture preload: the renderer's pools refused {} planned \
@@ -121,12 +124,15 @@ pub(crate) fn preload_probes(
                 outcome.refused.len()
             );
         }
+        for probe in landed.iter().filter(|probe| probe.shown) {
+            controller.mark_landed(probe.class, probe.probe);
+        }
     }
     for class in ReflectionProbeClass::ALL {
-        summary.installed[class] = controller.resident_count(class);
+        summary.installed[class] = controller.landed_count(class);
     }
     if controller.unsettled() != Some(0) {
-        bail!("[Probe streaming] capture preload left settle-set probes non-resident");
+        bail!("[Probe streaming] capture preload left settle-set probes not landed");
     }
     Ok(summary)
 }

@@ -64,9 +64,9 @@ pub(crate) enum RendererDrainFailure {
     /// to Absent and are read again, until the failure recurs on too many
     /// drains in a row and the level stops streaming its lightmap.
     RolledBack,
-    /// The batch broke the drain contract (identity, ids, generation): a bug,
-    /// and fatal.
-    Contract,
+    /// The batch broke the drain contract (identity, ids, generation), a bug,
+    /// or the renderer's stream failed, after which nothing lands. Fatal.
+    Fatal,
 }
 
 impl RendererDrainFailure {
@@ -75,9 +75,9 @@ impl RendererDrainFailure {
             LightmapResidencyDrainError::NotStreaming => Self::NotStreaming,
             LightmapResidencyDrainError::InvalidBatch(_)
             | LightmapResidencyDrainError::StaleGeneration { .. }
-            | LightmapResidencyDrainError::GenerationResetRequired { .. } => Self::Contract,
-            LightmapResidencyDrainError::GpuCapacity { .. }
-            | LightmapResidencyDrainError::Upload(_) => Self::RolledBack,
+            | LightmapResidencyDrainError::GenerationResetRequired { .. }
+            | LightmapResidencyDrainError::Stream(_) => Self::Fatal,
+            LightmapResidencyDrainError::GpuCapacity { .. } => Self::RolledBack,
         }
     }
 }
@@ -484,14 +484,16 @@ impl LightmapStreamingSession {
     /// The level declined this lightmap, but the running issuer still
     /// delivers into this session's queue: it stays parked, inert, for the
     /// rest of the level, and retires when the level unloads or changes. Its
-    /// parked batch is dropped unsent. The controller never admits another
-    /// completion, so every pair in hand, in flight, ready or drained,
+    /// parked batch is dropped unsent, and the caller drops the renderer's
+    /// batches out. The controller never admits another completion or
+    /// outcome, so every pair in hand, in flight, ready, drained or placed,
     /// releases its payload, permit and in-hand bytes.
     pub(in crate::session) fn park_declined(&mut self) {
         self.declined = true;
         self.awaiting_renderer = None;
         self.controller.abort_drain();
         self.controller.release_ready();
+        self.controller.release_placed();
         self.controller.cancel_in_flight();
         // Untarget every block so the shared issuer cancels this session's
         // pending reads at once instead of reading them for nothing.

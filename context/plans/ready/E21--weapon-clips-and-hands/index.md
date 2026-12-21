@@ -265,7 +265,7 @@ Non-binding. Derivation is in `research.md`.
 - **Preload.** `weapon_presentation_models` and the player-model preload list must gain the arms model; there is no runtime loading. `visual_deferral.rs` lists the fields a hot reload defers; `arms.model` joins them.
 - **Not verified:** that a skinned viewmodel draws bind pose today (read, not run); that a leaf joint added in Blender survives the model pipeline as a socket; how an outcome, which carries no host tick, is ordered against a shell the host began before it.
 - **Large files** this touches: `crates/postretro/src/main.rs`, `crates/model/src/gltf_loader.rs`, `crates/net/src/wire.rs`. New code goes in its own modules.
-- **At landing.** Update `entity_model.md` §7b and §7c, `rendering_pipeline.md` §9, `resource_management.md` §7, `networking.md` (§Wire/codec invariants, §Version gates, observer presentation) and `audio.md` §4; drop the stat-driven brief's NPC-lower exception from `entity_model.md` and add the actor-kind exception there; and note on Epic 12's Networked peer audio step that reload marks already reach other players.
+- **At landing.** `context/lib` marks this contract "decided, not yet built" in `entity_model.md` §Components (Weapon speed, Weapon clips) and §7b, `rendering_pipeline.md` §9, `resource_management.md` §7, `networking.md` (§Wire/codec invariants, §Host-side remote-pawn presentation) and `audio.md` §4. Drop the markers, and state the version advance in `networking.md` §Version gates. Drop the stat-driven brief's NPC-lower exception where its docs state it.
 
 ## Open questions
 - Whether the bend plane rule holds at the manual row. — **delegated**: report it. If it fails, an authored pole joins the asset contract, so that choice returns to the owner.

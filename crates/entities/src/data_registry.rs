@@ -21,8 +21,9 @@ use postretro_foundation::{
 mod friendly_fire;
 use friendly_fire::FriendlyFireTable;
 pub use friendly_fire::{
-    FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor, FriendlyFireDispatch, FriendlyFireRow,
-    FriendlyFireRowDescriptor, FriendlyFireShots, FriendlyFireVerdict, LiveFriendlyFire,
+    FriendlyFireCompatibility, FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor,
+    FriendlyFireDispatch, FriendlyFireRow, FriendlyFireRowDescriptor, FriendlyFireShots,
+    FriendlyFireVerdict, LiveFriendlyFire,
 };
 
 /// Engine-global reaction definition plus its optional level-tag scope.
@@ -59,7 +60,8 @@ pub struct FactionSentimentDescriptor {
     pub from_faction: String,
     pub to_faction: String,
     pub sentiment: f32,
-    pub tolerance: f32,
+    /// `None` adds no tolerance of its own, as an unlisted pair.
+    pub tolerance: Option<f32>,
     /// Optional per-pair rate for easing a live sentiment value back to this
     /// authored baseline. `None` resolves to the manifest-wide default.
     pub decay: Option<f32>,
@@ -91,6 +93,12 @@ pub const DEFAULT_ENEMY_FACTION_INDEX: f32 = 1.0;
 /// Namespace reserved for durable engine-only faction identities. Authored
 /// faction names cannot enter it, so persisted reserved keys never collide.
 pub const ENGINE_RESERVED_FACTION_NAME_PREFIX: &str = "@postretro.";
+/// The name scripts, manifest rows and run saves use for
+/// [`PLAYER_FACTION_INDEX`].
+pub const PLAYER_FACTION_NAME: &str = "@postretro.player";
+/// The name scripts, manifest rows and run saves use for
+/// [`DEFAULT_ENEMY_FACTION_INDEX`].
+pub const DEFAULT_ENEMY_FACTION_NAME: &str = "@postretro.default-enemy";
 /// Compatibility sentiment for an unlisted same-faction pair.
 pub const SAME_FACTION_DEFAULT_SENTIMENT: f32 = 0.0;
 /// Compatibility sentiment for an unlisted cross-faction pair.
@@ -478,6 +486,7 @@ pub struct FactionCompatibilitySnapshot<'a> {
     descriptors: &'a [FactionDescriptor],
     relationship_overrides: &'a [FactionRelationshipOverride],
     faction_sentiment_decay: f32,
+    friendly_fire: FriendlyFireCompatibility<'a>,
 }
 
 impl<'a> FactionCompatibilitySnapshot<'a> {
@@ -502,6 +511,10 @@ impl<'a> FactionCompatibilitySnapshot<'a> {
 
     pub fn faction_sentiment_decay(&self) -> f32 {
         self.faction_sentiment_decay
+    }
+
+    pub fn friendly_fire(&self) -> FriendlyFireCompatibility<'a> {
+        self.friendly_fire
     }
 }
 
@@ -550,9 +563,8 @@ impl FactionRegistry {
     }
 
     /// Resolve strict manifest-authored directional relationships into the
-    /// sparse faction-index overrides. Both endpoint names must name declared
-    /// factions; player and default-enemy compatibility rows use the unlisted
-    /// pair fallback.
+    /// sparse faction-index overrides. Each endpoint names a declared faction
+    /// or a reserved one ([`Self::resolve_name`]).
     pub fn with_sentiments(
         mut self,
         sentiments: impl AsRef<[FactionSentimentDescriptor]>,
@@ -564,7 +576,10 @@ impl FactionRegistry {
                     entry.from_faction, entry.to_faction
                 ));
             }
-            if !entry.tolerance.is_finite() {
+            if entry
+                .tolerance
+                .is_some_and(|tolerance| !tolerance.is_finite())
+            {
                 return Err(format!(
                     "tolerance from `{}` to `{}` must be finite",
                     entry.from_faction, entry.to_faction
@@ -578,13 +593,13 @@ impl FactionRegistry {
                     entry.from_faction, entry.to_faction
                 ));
             }
-            let from = self.index_for_name(&entry.from_faction).ok_or_else(|| {
+            let from = self.resolve_name(&entry.from_faction).ok_or_else(|| {
                 format!(
                     "sentiment references undeclared from faction `{}`",
                     entry.from_faction
                 )
             })?;
-            let to = self.index_for_name(&entry.to_faction).ok_or_else(|| {
+            let to = self.resolve_name(&entry.to_faction).ok_or_else(|| {
                 format!(
                     "sentiment references undeclared to faction `{}`",
                     entry.to_faction
@@ -611,7 +626,7 @@ impl FactionRegistry {
                         to: pair.1,
                         relationship: FactionRelationship {
                             sentiment: entry.sentiment,
-                            tolerance: Some(entry.tolerance),
+                            tolerance: entry.tolerance,
                             decay: entry.decay,
                         },
                     },
@@ -629,6 +644,16 @@ impl FactionRegistry {
             .map(|offset| FIRST_AUTHORED_FACTION_INDEX + offset as f32)
     }
 
+    /// Resolve any faction name an author or save may write: the two reserved
+    /// names, then the authored ones.
+    pub fn resolve_name(&self, name: &str) -> Option<f32> {
+        match name {
+            PLAYER_FACTION_NAME => Some(PLAYER_FACTION_INDEX),
+            DEFAULT_ENEMY_FACTION_NAME => Some(DEFAULT_ENEMY_FACTION_INDEX),
+            _ => self.index_for_name(name),
+        }
+    }
+
     pub fn descriptors(&self) -> &[FactionDescriptor] {
         &self.descriptors
     }
@@ -639,14 +664,13 @@ impl FactionRegistry {
             descriptors,
             relationship_overrides,
             faction_sentiment_decay,
-            // No manifest field authors friendly-fire rows, so every peer
-            // holds the engine's table; rows join the digest here once one does.
-            friendly_fire: _,
+            friendly_fire,
         } = self;
         FactionCompatibilitySnapshot {
             descriptors,
             relationship_overrides,
             faction_sentiment_decay: *faction_sentiment_decay,
+            friendly_fire: FriendlyFireCompatibility::new(friendly_fire),
         }
     }
 
@@ -1762,14 +1786,14 @@ mod tests {
                 from_faction: "wild".to_string(),
                 to_faction: "cabal".to_string(),
                 sentiment: 0.25,
-                tolerance: 8.0,
+                tolerance: Some(8.0),
                 decay: None,
             },
             FactionSentimentDescriptor {
                 from_faction: "cabal".to_string(),
                 to_faction: "resistance".to_string(),
                 sentiment: -0.75,
-                tolerance: 4.0,
+                tolerance: Some(4.0),
                 decay: None,
             },
         ])
@@ -1825,14 +1849,14 @@ mod tests {
                 from_faction: "cabal".to_string(),
                 to_faction: "resistance".to_string(),
                 sentiment: -0.75,
-                tolerance: 4.0,
+                tolerance: Some(4.0),
                 decay: None,
             },
             FactionSentimentDescriptor {
                 from_faction: "resistance".to_string(),
                 to_faction: "cabal".to_string(),
                 sentiment: 0.0,
-                tolerance: 9.0,
+                tolerance: Some(9.0),
                 decay: None,
             },
         ])
@@ -1873,7 +1897,7 @@ mod tests {
                 from_faction: "faction-127".to_string(),
                 to_faction: "faction-0".to_string(),
                 sentiment: 0.5,
-                tolerance: 3.0,
+                tolerance: Some(3.0),
                 decay: None,
             }])
             .expect("one sparse relationship override resolves");
@@ -2014,7 +2038,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: 0.25,
-            tolerance: 3.0,
+            tolerance: Some(3.0),
             decay: None,
         }])
         .unwrap();
@@ -2031,7 +2055,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: -0.75,
-            tolerance: 3.0,
+            tolerance: Some(3.0),
             decay: None,
         }])
         .unwrap();
@@ -2116,7 +2140,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: 0.0,
-            tolerance: 1.0,
+            tolerance: Some(1.0),
             decay: Some(0.25),
         }])
         .expect("valid pair override");
@@ -2157,14 +2181,14 @@ mod tests {
                 from_faction: "cabal".to_string(),
                 to_faction: "resistance".to_string(),
                 sentiment: -0.75,
-                tolerance: 4.0,
+                tolerance: Some(4.0),
                 decay: None,
             },
             FactionSentimentDescriptor {
                 from_faction: "resistance".to_string(),
                 to_faction: "cabal".to_string(),
                 sentiment: 0.25,
-                tolerance: 9.0,
+                tolerance: Some(9.0),
                 decay: None,
             },
         ])
@@ -2203,7 +2227,7 @@ mod tests {
                 from_faction: "missing".to_string(),
                 to_faction: "cabal".to_string(),
                 sentiment: -1.0,
-                tolerance: 1.0,
+                tolerance: Some(1.0),
                 decay: None,
             }])
             .expect_err("unknown endpoint rejects the manifest");
@@ -2215,7 +2239,7 @@ mod tests {
                 from_faction: "cabal".to_string(),
                 to_faction: "missing".to_string(),
                 sentiment: -1.0,
-                tolerance: 1.0,
+                tolerance: Some(1.0),
                 decay: None,
             }])
             .expect_err("unknown destination rejects the manifest");
@@ -2227,14 +2251,14 @@ mod tests {
                     from_faction: "cabal".to_string(),
                     to_faction: "cabal".to_string(),
                     sentiment: 0.0,
-                    tolerance: 1.0,
+                    tolerance: Some(1.0),
                     decay: None,
                 },
                 FactionSentimentDescriptor {
                     from_faction: "cabal".to_string(),
                     to_faction: "cabal".to_string(),
                     sentiment: -1.0,
-                    tolerance: 2.0,
+                    tolerance: Some(2.0),
                     decay: None,
                 },
             ])

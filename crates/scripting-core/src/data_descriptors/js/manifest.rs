@@ -1248,10 +1248,10 @@ pub fn drain_faction_sentiments_js<'js>(
             reason: format!("{scope}: `sentiment[{index}]` must be an object"),
         })?;
         let sentiment = get_required_f32_js(&entry, "sentiment")?;
-        let tolerance = get_required_f32_js(&entry, "tolerance")?;
+        let tolerance = get_optional_f32_js(&entry, "tolerance")?;
         let decay = get_optional_f32_js(&entry, "decay")?;
         if !sentiment.is_finite()
-            || !tolerance.is_finite()
+            || tolerance.is_some_and(|tolerance| !tolerance.is_finite())
             || decay.is_some_and(|decay| !decay.is_finite() || decay < 0.0)
         {
             return Err(DescriptorError::InvalidShape {

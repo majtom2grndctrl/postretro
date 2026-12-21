@@ -13,13 +13,14 @@ use crate::data_descriptors::{
     drain_faction_sentiment_decay_js, drain_faction_sentiment_decay_lua,
     drain_faction_sentiments_js, drain_faction_sentiments_lua, drain_factions_js,
     drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js, drain_fonts_lua,
-    drain_frontend_js, drain_frontend_lua, drain_ghost_styles_js, drain_ghost_styles_lua,
-    drain_global_crossings_js, drain_global_crossings_lua, drain_global_reactions_js,
-    drain_global_reactions_lua, drain_impact_events_js, drain_impact_events_lua,
-    drain_input_block_js, drain_input_block_lua, drain_loading_js, drain_loading_lua,
-    drain_maps_js, drain_maps_lua, drain_mod_trigger_events_js, drain_mod_trigger_events_lua,
-    drain_mover_defaults_js, drain_mover_defaults_lua, drain_player_events_js,
-    drain_player_events_lua, drain_presentation_overlays_js, drain_presentation_overlays_lua,
+    drain_friendly_fire_js, drain_friendly_fire_lua, drain_frontend_js, drain_frontend_lua,
+    drain_ghost_styles_js, drain_ghost_styles_lua, drain_global_crossings_js,
+    drain_global_crossings_lua, drain_global_reactions_js, drain_global_reactions_lua,
+    drain_impact_events_js, drain_impact_events_lua, drain_input_block_js, drain_input_block_lua,
+    drain_loading_js, drain_loading_lua, drain_maps_js, drain_maps_lua,
+    drain_mod_trigger_events_js, drain_mod_trigger_events_lua, drain_mover_defaults_js,
+    drain_mover_defaults_lua, drain_player_events_js, drain_player_events_lua,
+    drain_presentation_overlays_js, drain_presentation_overlays_lua,
     drain_presentation_templates_js, drain_presentation_templates_lua, drain_render_profile_js,
     drain_render_profile_lua, drain_saves_js, drain_saves_lua, drain_switching_js,
     drain_switching_lua, drain_theme_js, drain_theme_lua, drain_trigger_pools_js,
@@ -253,6 +254,23 @@ pub(super) fn run_mod_init_quickjs(
                 return;
             }
         };
+        let factions = match drain_friendly_fire_js(
+            &ctx,
+            &obj,
+            factions,
+            &defense,
+            "default mod manifest export",
+        ) {
+            Ok(factions) => factions,
+            Err(error) => {
+                out = Err(ScriptError::InvalidArgument {
+                    reason: format!(
+                        "mod-init: `{source_path}` default mod manifest export friendly fire invalid: {error}"
+                    ),
+                });
+                return;
+            }
+        };
 
         // Optional `entities` array. Missing key → empty Vec. Present-but-not-
         // array → InvalidArgument. Each element parses via the shared
@@ -289,7 +307,7 @@ pub(super) fn run_mod_init_quickjs(
                             }
                         };
                         if let Some(name) = faction_name.as_deref()
-                            && factions.index_for_name(name).is_none()
+                            && factions.resolve_name(name).is_none()
                         {
                             err = Some(ScriptError::InvalidArgument {
                                 reason: format!(
@@ -777,6 +795,12 @@ pub(super) fn run_mod_init_luau(
                 "mod-init: `{source_path}` returned mod manifest attack budget invalid: {error}"
             ),
         })?;
+    let factions = drain_friendly_fire_lua(&table, factions, &defense, "returned mod manifest")
+        .map_err(|error| ScriptError::InvalidArgument {
+            reason: format!(
+                "mod-init: `{source_path}` returned mod manifest friendly fire invalid: {error}"
+            ),
+        })?;
 
     // Optional `entities` array. Missing key → empty Vec. Present-but-not-table
     // → InvalidArgument. Each element parses via the shared descriptor reader
@@ -818,7 +842,7 @@ pub(super) fn run_mod_init_luau(
                         }
                     })?;
                         if let Some(name) = faction_name.as_deref()
-                            && factions.index_for_name(name).is_none()
+                            && factions.resolve_name(name).is_none()
                         {
                             return Err(ScriptError::InvalidArgument {
                                 reason: format!(
@@ -1097,6 +1121,10 @@ mod ghost_manifest_tests;
 #[cfg(test)]
 #[path = "ghost_descriptor_tests.rs"]
 mod ghost_descriptor_tests;
+
+#[cfg(test)]
+#[path = "allegiance_manifest_tests.rs"]
+mod allegiance_manifest_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1531,7 +1559,7 @@ mod tests {
             assert_eq!(manifest.sentiment[0].from_faction, "cabal");
             assert_eq!(manifest.sentiment[0].to_faction, "resistance");
             assert_eq!(manifest.sentiment[0].sentiment, -0.75);
-            assert_eq!(manifest.sentiment[0].tolerance, 0.25);
+            assert_eq!(manifest.sentiment[0].tolerance, Some(0.25));
             assert_eq!(manifest.factions.sentiment(2.0, 3.0), -0.75);
             assert_eq!(
                 manifest.entity_faction_names,

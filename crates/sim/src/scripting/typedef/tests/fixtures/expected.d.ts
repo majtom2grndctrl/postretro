@@ -1725,10 +1725,56 @@ declare module "postretro" {
     toFaction: string;
     /** Finite directional sentiment: negative hostile, zero neutral, positive allied. */
     sentiment: number;
-    /** Finite per-pair tolerance reserved for the engine-owned retaliation term. */
-    tolerance: number;
+    /** Optional finite retaliation tolerance for this pair. An archetype's own `components.tolerance` wins; omitted, the pair adds none, so without an archetype tolerance it never feeds retaliation. */
+    tolerance?: number;
     /** Optional non-negative rate that eases this live pair back to its authored sentiment. Overrides `factionSentimentDecay`; zero holds this pair. */
     decay?: number;
+  };
+
+  /** Whether a shot passes a victim's body or stops on it. Omitted, a hit the row reduces to nothing passes and any other stops. Valid values: `pass`, `stop`. */
+  export type FriendlyFireShots =
+    /** Shots pass the body and hit what lies behind it. */
+    | "pass"
+    /** Shots stop on the body. */
+    | "stop";
+
+  /** Which hits register: impact policies, awareness, damage recency, retaliation and credit. `true` registers every hit, `false` none, and a list of damage-type handles only hits of those types. */
+  export type FriendlyFireDispatch = boolean | ReadonlyArray<DamageType>;
+
+  /** What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults`. */
+  export type FriendlyFireRow = {
+    /** Damage scale: finite and >= 0. Required. */
+    damage: number;
+    /** Knockback scale: finite and >= 0. Omitted: `damage`. */
+    knockback?: number;
+    /** Which hits register. Omitted: every hit when `damage` > 0, none otherwise. A registered hit at damage 0 runs impact policies only. */
+    dispatch?: FriendlyFireDispatch;
+    /** Whether shots pass the victim. Omitted: a hit reduced to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops. */
+    shots?: FriendlyFireShots;
+  };
+
+  /** One directed friendly-fire row: what a landed hit from `fromFaction` does to `toFaction`. Each name is a faction `ModManifest.factions` declares or a reserved one (`@postretro.player`, `@postretro.default-enemy`). A directed pair appears at most once. */
+  export type FriendlyFireDescriptor = {
+    /** Attacker faction name. */
+    fromFaction: string;
+    /** Victim faction name. */
+    toFaction: string;
+    /** Damage scale: finite and >= 0. Required. */
+    damage: number;
+    /** Knockback scale: finite and >= 0. Omitted: `damage`. */
+    knockback?: number;
+    /** Which hits register. Omitted: every hit when `damage` > 0, none otherwise. A registered hit at damage 0 runs impact policies only. */
+    dispatch?: FriendlyFireDispatch;
+    /** Whether shots pass the victim. Omitted: a hit reduced to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops. */
+    shots?: FriendlyFireShots;
+  };
+
+  /** The rows a pair without its own row takes. Each is optional; omitted, the engine's applies. */
+  export type FriendlyFireDefaults = {
+    /** Row for a same-faction pair. Omitted: `{ damage: 0 }`, so nothing lands and shots pass. */
+    sameFaction?: FriendlyFireRow;
+    /** Row for a cross-faction pair. Omitted: `{ damage: 1 }`, so the hit lands in full. */
+    crossFaction?: FriendlyFireRow;
   };
 
   /** A substance declared in `ModManifest.fluids`, built with `defineFluid`. A map's `fluid_volume` names it through its `fluid` key; the volume owns the place, this owns what being in it is like. Declaration order assigns each fluid's index. A field out of range, or a second declaration of an existing name, is rejected with a warning naming the field; the first declaration stands and the rest of the manifest is kept. Fluids never affect co-op compatibility. */
@@ -1811,6 +1857,10 @@ declare module "postretro" {
     sentiment?: ReadonlyArray<FactionSentimentDescriptor>;
     /** Optional non-negative default rate for live faction sentiment to ease back to authored baselines. Defaults to 0 (hold); an authored pair `decay` overrides it. */
     factionSentimentDecay?: number;
+    /** Optional directed friendly-fire rows: what one faction's landed hits do to another. Separate from sentiment, which decides whom an NPC targets. A malformed row, an unknown faction or damage type, or a repeated directed pair fails load naming the row. */
+    friendlyFire?: ReadonlyArray<FriendlyFireDescriptor>;
+    /** Optional rows for pairs without their own. Omitted, same-faction hits deal nothing and pass, and cross-faction hits land in full. */
+    friendlyFireDefaults?: FriendlyFireDefaults;
     /** Engine-global fluid declarations, each built with `defineFluid`. Optional; declaration order assigns each fluid's index. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune fluids. */
     fluids?: ReadonlyArray<FluidDescriptor>;
     /** Engine-global ghost style declarations, each built with `defineGhostStyle`. Optional. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune styles. */

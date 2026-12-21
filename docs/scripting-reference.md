@@ -3664,7 +3664,7 @@ throw at the call. A row an `attacks` list drops logs one line naming it.
 
 Declare stable faction names in `defineMod({ factions: [...] })`, assign a brain
 archetype with `components.faction`, and declare directed relationships with
-`sentiment(fromFaction, toFaction, { sentiment, tolerance, decay? })`. Negative
+`sentiment(fromFaction, toFaction, { sentiment, tolerance?, decay? })`. Negative
 sentiment is hostile, zero neutral, and positive allied. Relationships are
 directional: declare both rows when each faction's view differs. `components.tolerance`
 overrides the directed-pair tolerance for that archetype. Unlisted pairs retain
@@ -3674,9 +3674,12 @@ optional non-negative `factionSentimentDecay` manifest default, or a row's
 optional non-negative `decay` override. Both default to `0`, which holds live
 sentiment unchanged; a row override of `0` also holds that pair.
 
-`@postretro.` is reserved for engine persistence identities (including the
-player and compatibility-enemy factions). Do not author a faction name in that
-namespace; manifest validation rejects it. Decay always eases a changed live
+`@postretro.` is reserved for engine identities. Manifest validation rejects a
+declared faction name in that namespace, but a `sentiment` row and
+`components.faction` may name the two built-in factions: `@postretro.player`,
+which every player pawn carries, and `@postretro.default-enemy`, which a brain
+without `components.faction` joins. A player descriptor, one with
+`components.movement`, cannot declare `components.faction`. Decay always eases a changed live
 pair toward its immutable authored or compatibility baseline: a row's `decay`
 overrides `factionSentimentDecay`, and an omitted global and row both mean `0`.
 
@@ -3765,10 +3768,12 @@ defineEntity({
 A high tolerance is a threshold, not an off switch: one large enough hit, such
 as a rocket, still crosses it. Use `windowMs: 0` to rule infighting out.
 
-Every `sentiment(...)` row takes a `tolerance`, so declaring a same-faction or
-cross-faction relationship also decides whether those enemies retaliate. To
-keep a relationship without infighting, give the row a tolerance above any
-damage your weapons deal in 1.5 s, or set `windowMs: 0` on the behavior.
+A `sentiment(...)` row's `tolerance` is optional. Without one the row adds no
+tolerance of its own: an archetype's `components.tolerance` still applies, and
+with neither the pair never retaliates. A row with a tolerance decides whether
+those enemies retaliate; to keep the relationship without infighting, give it a
+tolerance above any damage your weapons deal in 1.5 s, or set `windowMs: 0` on
+the behavior.
 
 Separate factions do not need infighting to fight: an unlisted pair of
 different factions is hostile by default. A new faction attacks every other

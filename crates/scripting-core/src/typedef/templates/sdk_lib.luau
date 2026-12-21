@@ -1304,7 +1304,7 @@ declare function defineFaction(name: string): FactionDescriptor
 --- manifest. Negative sentiment is hostile, zero neutral, positive allied.
 --- Optional non-negative `decay` overrides the global return rate; zero holds
 --- this pair after a runtime change.
-declare function sentiment(fromFaction: string, toFaction: string, values: { sentiment: number, tolerance: number, decay: number? }): FactionSentimentDescriptor
+declare function sentiment(fromFaction: string, toFaction: string, values: { sentiment: number, tolerance: number?, decay: number? }): FactionSentimentDescriptor
 --- Configure one engine command for `input.commands` in the returned mod
 --- manifest: its default bindings on each device class, and its label,
 --- category, order and visibility in the controls panel. Pure: returns one
@@ -1643,6 +1643,8 @@ export type ModManifestInput = {
   factions: {FactionDescriptor}?,
   sentiment: {FactionSentimentDescriptor}?,
   factionSentimentDecay: number?,
+  friendlyFire: {FriendlyFireDescriptor}?,
+  friendlyFireDefaults: FriendlyFireDefaults?,
   fluids: {FluidDescriptor}?,
   ghostStyles: {GhostStyleDescriptor}?,
   uiTrees: {ModUiTree}?,

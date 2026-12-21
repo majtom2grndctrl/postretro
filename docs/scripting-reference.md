@@ -3725,10 +3725,12 @@ for an untargeted *or* friendly target, while `brain.targetDied` is false
 untargeted; keeping the explicit `hasTarget` row first makes the policy legible,
 and targeting the active untargeted state prevents an idle/patrol oscillation.
 
-`@state.faction` is engine-owned resolved storage, not an authoring surface.
-Use named `components.faction` declarations and `sentiment(...)` rows for
-relationships. Write retention guards through `brain.targetHostile`, rather
-than testing a numeric faction value.
+`@state.faction` is engine-owned resolved storage, not an authoring surface:
+an entity's faction is written once, when it spawns, and an impact policy's
+`setState("faction", …)` is refused when the policy binds. Use named
+`components.faction` declarations and `sentiment(...)` rows for relationships.
+Write retention guards through `brain.targetHostile`, rather than testing a
+numeric faction value.
 
 ### Infighting
 

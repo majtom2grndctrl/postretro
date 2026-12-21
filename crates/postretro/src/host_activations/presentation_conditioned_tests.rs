@@ -1805,6 +1805,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
             shot_id,
             pawn,
             pawn_life: 0,
+            pawn_faction: None,
             weapon,
             fire_tick: h.tick,
             damage: 48.0,

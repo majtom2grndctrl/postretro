@@ -31,16 +31,17 @@ use postretro_foundation::{
 use crate::collision::CollisionWorld;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::scripting_systems::hit_zones::HitZoneStore;
+use crate::sim::allegiance::AllegianceStamp;
 use crate::sim::splash::emit_shot_splash_damage;
 use crate::sim::tests::{idle_brain, trigger_movement, weapon_component};
 use crate::sim::weapon_stage::{apply_authorized_weapon_impact_damage, run_local_weapon_command};
 use crate::weapon::{ActivationOutcome, FireButtonState, WeaponFireCommand, WeaponImpact};
 
-const SHOOTER_FACTION: f32 = 2.0;
-const RIVAL_FACTION: f32 = 3.0;
-const HITSCAN_DAMAGE: f32 = 10.0;
+pub(super) const SHOOTER_FACTION: f32 = 2.0;
+pub(super) const RIVAL_FACTION: f32 = 3.0;
+pub(super) const HITSCAN_DAMAGE: f32 = 10.0;
 
-fn set_faction(registry: &mut EntityRegistry, entity: EntityId, faction: f32) {
+pub(super) fn set_faction(registry: &mut EntityRegistry, entity: EntityId, faction: f32) {
     registry
         .entity_state_mut(entity)
         .expect("entity is live")
@@ -48,7 +49,11 @@ fn set_faction(registry: &mut EntityRegistry, entity: EntityId, faction: f32) {
 }
 
 /// A damageable body with a 1 m hitbox that takes knockback.
-fn spawn_body(registry: &mut EntityRegistry, position: Vec3, faction: Option<f32>) -> EntityId {
+pub(super) fn spawn_body(
+    registry: &mut EntityRegistry,
+    position: Vec3,
+    faction: Option<f32>,
+) -> EntityId {
     let body = registry.spawn(Transform {
         position,
         ..Transform::default()
@@ -79,13 +84,13 @@ fn spawn_body(registry: &mut EntityRegistry, position: Vec3, faction: Option<f32
     body
 }
 
-struct Landed {
-    health: f32,
-    velocity: Vec3,
-    ledger_entries: usize,
+pub(super) struct Landed {
+    pub(super) health: f32,
+    pub(super) velocity: Vec3,
+    pub(super) ledger_entries: usize,
 }
 
-fn landed(registry: &EntityRegistry, body: EntityId) -> Landed {
+pub(super) fn landed(registry: &EntityRegistry, body: EntityId) -> Landed {
     let health = registry
         .get_component::<HealthComponent>(body)
         .expect("body survives");
@@ -216,6 +221,7 @@ fn blast(
         owner,
         None,
         true,
+        AllegianceStamp::current(registry, owner),
         "weapon.test.blast".to_string(),
         damage_type,
         &mut |_| drains += 1,
@@ -309,14 +315,14 @@ fn declared_same_faction_row_restores_the_blast_on_allies() {
 // Rows a squad member's hits take on a drone. Factions are squad (2), raiders
 // (3) and drones (4); squad → raiders keeps the engine's cross-faction row.
 
-const DRONE_FACTION: f32 = 4.0;
+pub(super) const DRONE_FACTION: f32 = 4.0;
 const BULLET: u16 = 0;
 const MEND: u16 = 1;
 const PLASMA: u16 = 2;
-const ROCKET_DAMAGE: f32 = 30.0;
+pub(super) const ROCKET_DAMAGE: f32 = 30.0;
 
 /// The squad → drones row `damage`, with `knockback` and `dispatch` as authored.
-fn drone_row(
+pub(super) fn drone_row(
     damage: f32,
     knockback: Option<f32>,
     dispatch: Option<FriendlyFireDispatch>,
@@ -346,7 +352,7 @@ fn drone_row(
 }
 
 /// `bullet` and `mend` at ×1 on every pool, `plasma` at ×3 on health.
-fn typed_registry() -> EntityRegistry {
+pub(super) fn typed_registry() -> EntityRegistry {
     let declaration = |name: &str, health: f32| DamageTypeDeclaration {
         name: name.to_string(),
         matrix: BTreeMap::from([(HEALTH_POOL.to_string(), PoolMultiplier::Scale(health))]),
@@ -368,7 +374,7 @@ fn typed_registry() -> EntityRegistry {
 
 /// A drone with an idle brain last hurt 500 ms ago and an empty shield, so a
 /// drain reaches health and still stamps the shield's recharge.
-fn spawn_drone(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
+pub(super) fn spawn_drone(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     let drone = spawn_body(registry, position, Some(DRONE_FACTION));
     let mut brain = idle_brain();
     brain.time_since_damage_ms = 500.0;
@@ -393,7 +399,7 @@ fn spawn_drone(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     drone
 }
 
-fn spawn_squad_member(registry: &mut EntityRegistry) -> EntityId {
+pub(super) fn spawn_squad_member(registry: &mut EntityRegistry) -> EntityId {
     let member = registry.spawn(Transform {
         position: Vec3::new(0.0, 0.0, 10.0),
         ..Transform::default()
@@ -406,14 +412,14 @@ fn spawn_squad_member(registry: &mut EntityRegistry) -> EntityId {
 /// the brain (awareness meter, damage recency, retaliation record, bearing,
 /// last-known position) and the shield's recharge stamp.
 #[derive(Debug, PartialEq)]
-struct DroneState {
-    health: HealthComponent,
-    velocity: Vec3,
-    brain: BrainComponent,
-    layers: DefenseLayersComponent,
+pub(super) struct DroneState {
+    pub(super) health: HealthComponent,
+    pub(super) velocity: Vec3,
+    pub(super) brain: BrainComponent,
+    pub(super) layers: DefenseLayersComponent,
 }
 
-fn drone_state(registry: &EntityRegistry, drone: EntityId) -> DroneState {
+pub(super) fn drone_state(registry: &EntityRegistry, drone: EntityId) -> DroneState {
     DroneState {
         health: registry
             .get_component::<HealthComponent>(drone)
@@ -494,6 +500,7 @@ fn rocket_onto_drone(registry: &Rc<RefCell<EntityRegistry>>, factions: &FactionR
                     credit_source: "weapon.test.rocket".to_string(),
                     owner_pawn,
                     owner_life: 0,
+                    owner_faction: Some(SHOOTER_FACTION),
                     owner_weapon,
                     attackerless: false,
                     spawned: false,

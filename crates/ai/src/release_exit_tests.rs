@@ -1134,6 +1134,7 @@ fn land(scene: &mut Scene, enemy: EntityId, amount: f32) {
             status: None,
             damage_scale: 1.0,
             registers: true,
+            stamp: None,
         },
     ));
 }

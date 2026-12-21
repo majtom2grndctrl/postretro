@@ -564,7 +564,7 @@ impl ImpactPolicyRuntime {
     /// `impact.target.applyStatus(h)`: the applier is this impact's live
     /// damager, or with none its source id, so a tick of `scalding` keys a
     /// status it applies to `fluid.<name>`. The source id is what the
-    /// instance's ticks credit.
+    /// instance's ticks credit, and the impact's stamp the row they read.
     fn apply_status(
         registry: &mut EntityRegistry,
         dispatch: &ImpactDispatch,
@@ -577,7 +577,7 @@ impl ImpactPolicyRuntime {
             Some(damager) => StatusApplier::Entity(damager),
             None => StatusApplier::Source(source),
         };
-        registry.apply_status(target, status, applier, source);
+        registry.apply_status(target, status, applier, source, dispatch.stamp);
     }
 
     fn resolve_command_recipient(

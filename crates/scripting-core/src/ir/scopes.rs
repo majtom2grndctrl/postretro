@@ -999,6 +999,7 @@ mod tests {
             source: None,
             source_id: String::new(),
             status: None,
+            stamp: None,
             producer: crate::components::health::DamageProducer::InTick,
             point: None,
         }
@@ -1052,6 +1053,33 @@ mod tests {
         assert_number(eval_value(&state, &scope), 3.0);
         assert_number(eval_value(&store, &scope), 40.0);
         assert_number(eval_value(&amount, &scope), 7.0);
+    }
+
+    // Faction is written once, at spawn: no impact `setState` retargets the
+    // friendly-fire rows an entity's hits and stamps read.
+    #[test]
+    fn entity_scope_reads_faction_but_refuses_it_as_an_output() {
+        let ctx = ScriptCtx::new();
+        let target = ctx
+            .registry
+            .borrow_mut()
+            .spawn(crate::registry::Transform::default());
+        set_entity_state(&ctx, target, postretro_foundation::FACTION_STATE_FIELD, 4.0);
+        let mut scope = EntityScope::impact(ctx);
+        let name = format!("@state.{}", postretro_foundation::FACTION_STATE_FIELD);
+
+        let write = BakedIr {
+            version: CURRENT_IR_VERSION,
+            output: Some(name.clone()),
+            root: *num(2.0),
+        };
+        assert_eq!(
+            bind(&write, &scope).unwrap_err(),
+            BindError::UnknownOutput { name: name.clone() }
+        );
+        let read = bind(&read_only(*input(&name)), &scope).expect("faction reads bind");
+        scope.seed_impact(&impact(target, 1.0)).expect("fire seeds");
+        assert_number(eval_value(&read, &scope), 4.0);
     }
 
     #[test]

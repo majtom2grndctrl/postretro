@@ -2365,6 +2365,8 @@ pub fn host_flush_pending_hit_declarations(
 
 /// Send one settled declaration's verdict and present its contacts: the
 /// host's own bursts, the observer impact cue, and the `impact` emission.
+/// `client_id` is `None` for an orphaned march, whose client left: no verdict,
+/// and the cue goes to every participant.
 /// `contact_tick` is the host tick counter the contact is known on.
 /// `on_projectile_contact` hears a projectile's contact and names the shot's
 /// projectile presentation, which the cue then carries, and when its flight
@@ -2375,7 +2377,7 @@ fn finish_hit_declaration(
     server: &mut NetServer,
     registry: &mut EntityRegistry,
     allocator: &NetworkIdAllocator,
-    client_id: u64,
+    client_id: Option<u64>,
     shot_id: ShotId,
     fire_authorized: bool,
     result: HitDeclarationResult,
@@ -2388,13 +2390,15 @@ fn finish_hit_declaration(
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let hit_accepted = result.hit_accepted;
-    send_shot_verdict(
-        server,
-        client_id,
-        shot_id,
-        fire_authorized || result.fire_accepted,
-        result.hit_accepted,
-    );
+    if let Some(client_id) = client_id {
+        send_shot_verdict(
+            server,
+            client_id,
+            shot_id,
+            fire_authorized || result.fire_accepted,
+            result.hit_accepted,
+        );
+    }
     let projectile = result
         .projectile_contact
         .and_then(|point| on_projectile_contact(registry, shot_id, point));
@@ -2427,7 +2431,7 @@ fn finish_hit_declaration(
             projectile.map(|projectile| projectile.network_id),
             weapon_cues::damaged_pawn_ids(result.damaged_pawns, allocator),
         ) {
-            weapon_cues::send_observer_weapon_cue_to_server(server, Some(client_id), cue);
+            weapon_cues::send_observer_weapon_cue_to_server(server, client_id, cue);
         }
         on_remote_impact(emission::WeaponEmission {
             sounds: result.sounds,
@@ -2509,7 +2513,7 @@ pub fn host_ingest_ready_hit_declarations(
             server,
             registry,
             allocator,
-            pending.client_id,
+            Some(pending.client_id),
             crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id),
             pending.fire_authorized,
             result,
@@ -2739,8 +2743,10 @@ pub(crate) fn ingest_hit_declaration_for_test(
     (true, false)
 }
 
-/// Validate and apply one declared record. A record the health chokepoint took
-/// as damage on a player pawn adds that pawn to `damaged_pawns`.
+/// Validate and apply one declared record, returning whether it was accepted.
+/// A record the shot's friendly-fire row reduces to nothing is refused before
+/// it lands (pin P6). A record the health chokepoint took as damage on a
+/// player pawn adds that pawn to `damaged_pawns`.
 #[allow(clippy::too_many_arguments)]
 fn apply_valid_hit_record(
     registry: &mut EntityRegistry,
@@ -2783,6 +2789,17 @@ fn apply_valid_hit_record(
     if !max_range.is_finite() || distance > max_range {
         return false;
     }
+    let stamp = crate::sim::allegiance::AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
+    let verdict = crate::sim::allegiance::allegiance_gate(
+        registry,
+        friendly_fire,
+        stamp,
+        target,
+        shot.damage_type,
+    );
+    if verdict.is_reduced_to_nothing() {
+        return false;
+    }
 
     let impact = WeaponImpact {
         point,
@@ -2807,15 +2824,17 @@ fn apply_valid_hit_record(
             damage_type: shot.damage_type,
         }),
     };
-    if crate::sim::apply_authorized_shot_impact_damage(
+    if crate::sim::apply_gated_weapon_impact(
         registry,
-        friendly_fire,
+        verdict,
+        stamp,
         shot.weapon,
-        Some(shot.pawn),
+        registry.exists(shot.pawn).then_some(shot.pawn),
         Some(shot.pawn_life),
         &impact,
         shot.credit_source.clone(),
         shot.damage,
+        Some(point),
     ) && crate::sim::player_life::is_player_pawn(registry, target)
     {
         damaged_pawns.push(target);
@@ -3057,6 +3076,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
 
 #[cfg(test)]
 mod tests {
+    mod allegiance_shot_tests;
     mod life_state_projectile_tests;
     mod mover_shot_tests;
     mod splash_march_scale_tests;
@@ -4414,6 +4434,7 @@ mod tests {
             shot_id,
             pawn,
             pawn_life: 0,
+            pawn_faction: None,
             weapon,
             fire_tick,
             damage,
@@ -5152,6 +5173,8 @@ mod tests {
         /// Movers a splash march steps against, at `poses`.
         movers: Vec<crate::collision::moving::MoverCollider>,
         poses: crate::collision::test_movers::DoorPoses,
+        /// The friendly-fire table declarations and marches read.
+        factions: postretro_entities::FactionRegistry,
         pawn: EntityId,
         weapon: EntityId,
         target: EntityId,
@@ -5222,6 +5245,7 @@ mod tests {
                 hit_zone_store: crate::scripting_systems::hit_zones::HitZoneStore::new(),
                 movers: Vec::new(),
                 poses: Default::default(),
+                factions: Default::default(),
                 pawn,
                 weapon,
                 target,
@@ -5254,7 +5278,7 @@ mod tests {
             ingest_hit_declaration(
                 HostHitIngestContext {
                     registry: &mut self.registry,
-                    friendly_fire: LiveFriendlyFire::engine_defaults(),
+                    friendly_fire: LiveFriendlyFire::new(&self.factions),
                     collision_world: &self.collision_world,
                     allocator: &self.allocator,
                     owners: &self.owners,
@@ -5286,6 +5310,7 @@ mod tests {
                     shot_id: self.shot_id,
                     pawn: self.pawn,
                     pawn_life: 0,
+                    pawn_faction: None,
                     weapon: self.weapon,
                     fire_tick: 99,
                     damage: stats.damage,
@@ -5377,7 +5402,7 @@ mod tests {
             );
             crate::splash_march::step_and_release(
                 &mut self.registry,
-                postretro_entities::LiveFriendlyFire::engine_defaults(),
+                LiveFriendlyFire::new(&self.factions),
                 &world,
                 &self.hit_zone_store,
                 &self.allocator,

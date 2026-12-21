@@ -129,6 +129,7 @@ pub fn dispatch(
                 status: None,
                 damage_scale: 1.0,
                 registers: true,
+                stamp: None,
             },
         );
     }

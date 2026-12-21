@@ -397,6 +397,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                     &registry,
                     remote.pawn,
                 ),
+                pawn_faction: crate::sim::allegiance::entity_faction(&registry, remote.pawn),
                 weapon,
                 fire_tick: remote.fire_tick,
                 damage,

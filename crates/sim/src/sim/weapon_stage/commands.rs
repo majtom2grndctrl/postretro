@@ -155,6 +155,9 @@ pub fn spawn_projectile(
 
     let owner_life =
         postretro_entities::components::player_movement::life_counter(registry, owner_pawn);
+    let owner_faction = (!source.attackerless)
+        .then(|| crate::sim::allegiance::entity_faction(registry, owner_pawn))
+        .flatten();
     let component = ProjectileComponent {
         source_sounds: launch.sounds,
         predicted_visible: true,
@@ -171,6 +174,7 @@ pub fn spawn_projectile(
         damage_type: launch.damage_type,
         owner_pawn,
         owner_life,
+        owner_faction,
         owner_weapon,
         attackerless: source.attackerless,
         spawned: true,

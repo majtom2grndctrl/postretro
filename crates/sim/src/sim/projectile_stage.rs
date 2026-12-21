@@ -16,6 +16,7 @@ use crate::emission::{Emitter, ImpactContact, WeaponEmission};
 use crate::scripting_systems::hit_zones::{
     EntityRayHit, HitZoneStore, nearest_entity_hit_ignoring,
 };
+use crate::sim::allegiance::AllegianceStamp;
 use crate::sim::weapon_stage::apply_authorized_shot_impact_damage;
 use crate::weapon::{self, ActivationOutcome, DamagePayload, WeaponImpact};
 
@@ -187,6 +188,7 @@ pub fn advance(
                 weapon::spawn_projectile_impact_light(registry, impact.point, config);
             }
 
+            let stamp = AllegianceStamp::frozen(component.owner_pawn, component.owner_faction);
             // stat-seam: the projectile's own snapshot, frozen at its fire.
             if let Some(splash) = component.splash.as_ref() {
                 // Splash replaces direct health damage. An explicitly authored
@@ -197,6 +199,7 @@ pub fn advance(
                     component.owner_weapon,
                     credited_attacker(registry, component),
                     Some(component.owner_life),
+                    stamp,
                     impact,
                     component.credit_source.clone(),
                     0.0,
@@ -219,6 +222,7 @@ pub fn advance(
                     component.owner_pawn,
                     Some(component.owner_life),
                     !component.attackerless,
+                    stamp,
                     component.credit_source.clone(),
                     component.damage_type, // stat-seam: frozen at fire
                     on_impact,
@@ -237,6 +241,7 @@ pub fn advance(
                         component.owner_weapon,
                         credited_attacker(registry, component),
                         Some(component.owner_life),
+                        stamp,
                         impact,
                         component.credit_source.clone(),
                         payload.amount,
@@ -823,6 +828,7 @@ mod tests {
                     credit_source: "test.projectile".to_string(),
                     owner_pawn,
                     owner_life: 0,
+                    owner_faction: None,
                     owner_weapon,
                     attackerless: false,
                     spawned: true,

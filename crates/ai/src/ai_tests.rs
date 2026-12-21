@@ -38,6 +38,7 @@ use crate::sim::touch::TouchSystem;
 use crate::sim::{PostMovementCommand, SimCommand};
 use crate::sprite_collection::derive_collection_id;
 use postretro_entities::components::agent::AgentComponent;
+use postretro_entities::components::allegiance::entity_faction;
 use postretro_entities::components::brain::{BrainComponent, graph_activity_index};
 use postretro_entities::components::health::{HealthComponent, Hitbox};
 use postretro_entities::components::mesh::{
@@ -2567,6 +2568,7 @@ fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
                 credit_source: "test.crossfire.projectile".to_string(),
                 owner_pawn: attacker,
                 owner_life: 0,
+                owner_faction: entity_faction(&registry, attacker),
                 owner_weapon: attacker,
                 attackerless: false,
                 spawned: false,
@@ -2973,6 +2975,7 @@ impl FactionSentimentHarness {
             position: Vec3::new(1.25, 0.0, 0.0),
             ..Transform::default()
         });
+        let owner_faction = entity_faction(&registry, attacker);
         registry
             .set_component(
                 projectile,
@@ -2989,6 +2992,7 @@ impl FactionSentimentHarness {
                     credit_source: "test.faction-sentiment.projectile".to_string(),
                     owner_pawn: attacker,
                     owner_life: 0,
+                    owner_faction,
                     owner_weapon,
                     attackerless: false,
                     spawned: false,
@@ -3383,6 +3387,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
                     status: None,
                     damage_scale: 1.0,
                     registers: true,
+                    stamp: None,
                 },
             );
             on_impact(registry);
@@ -14076,6 +14081,98 @@ fn contact_attack_counts_toward_the_struck_enemys_damage_in_activity() {
         Some(TEST_ATTACK_DAMAGE),
         "absorbed plus health loss"
     );
+}
+
+// G4: a raider hostile to the sentinels by sentiment, whose friendly-fire row
+// toward them is `{ damage: 0 }`, still strikes a sentinel in reach; the strike
+// lands nothing. The same strike under the engine's cross-faction row lands.
+#[test]
+fn contact_strike_reads_the_row() {
+    for protected in [true, false] {
+        let rows = protected.then(|| FriendlyFireDescriptor {
+            from_faction: "crossfire.raiders".to_string(),
+            to_faction: "crossfire.sentinels".to_string(),
+            row: FriendlyFireRowDescriptor::damage(0.0),
+        });
+        let factions = crossfire_sentiments()
+            .with_friendly_fire(
+                rows.into_iter().collect::<Vec<_>>(),
+                &FriendlyFireDefaultsDescriptor::default(),
+            )
+            .expect("the raider row resolves");
+        let mut registry = EntityRegistry::new();
+        let mut runtime = AiRuntime::deciding_every_tick();
+        let mut attacker_graph = tuning();
+        attacker_graph.candidate_filter = None;
+        let attacker = spawn_enemy(
+            &mut registry,
+            Vec3::ZERO,
+            brain_with(attacker_graph, TEST_IDLE_STATE),
+            50.0,
+        );
+        let mut victim_graph = tuning();
+        victim_graph.envelope.transitions.clear();
+        victim_graph.candidate_filter = None;
+        let victim = spawn_enemy(
+            &mut registry,
+            Vec3::new(1.0, 0.0, 0.0),
+            brain_with(victim_graph, TEST_IDLE_STATE),
+            50.0,
+        );
+        set_crossfire_faction(&mut registry, attacker, CROSSFIRE_RAIDER_FACTION);
+        set_crossfire_faction(&mut registry, victim, CROSSFIRE_SENTINEL_FACTION);
+
+        let events = run_ai_tick_with_navigation_and_impact(
+            &mut registry,
+            &mut runtime,
+            0.1,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: None,
+                collision_world: None,
+                descriptors: &[],
+                descriptor_generation: 0,
+                factions: &factions,
+                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+                clips: None,
+                schedule: Default::default(),
+                cpu: None,
+            },
+            |_| {},
+        )
+        .events;
+
+        assert!(
+            events
+                .iter()
+                .any(|event| event.address.as_deref() == Some(ENEMY_ATTACK_EVENT)),
+            "protected {protected}: the raider strikes"
+        );
+        let health = registry
+            .get_component::<HealthComponent>(victim)
+            .expect("the sentinel lives")
+            .current;
+        let dispatches = registry.take_impact_dispatches();
+        let brain = registry
+            .get_component::<BrainComponent>(victim)
+            .expect("the sentinel keeps its brain");
+        let meter_hit = brain
+            .awareness
+            .meter(attacker)
+            .is_some_and(|meter| meter.hit_since_run);
+        if protected {
+            assert_eq!(health, 50.0, "the strike deals nothing");
+            assert!(dispatches.is_empty(), "and dispatches nothing");
+            assert!(!meter_hit, "the sentinel's meter is not set by a hit");
+            assert!(brain.time_since_damage_ms > 0.0, "its damage clock runs on");
+            assert!(brain.recent_attackers.iter().all(Option::is_none));
+        } else {
+            assert_eq!(health, 50.0 - TEST_ATTACK_DAMAGE);
+            assert_eq!(dispatches.len(), 1);
+            assert!(meter_hit);
+            assert_eq!(brain.time_since_damage_ms, 0.0);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

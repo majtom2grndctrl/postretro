@@ -1,11 +1,12 @@
 //! Synchronous effects seam injected into enemy-AI policy during one simulation tick.
 //! See: context/lib/development_guide.md §Workspace · context/lib/entity_model.md §7c
 
-use postretro_entities::components::health::{DamageContext, apply_damage_with_context};
+use postretro_entities::components::health::DamageContext;
 use std::cell::RefCell;
 
 use postretro_entities::{
     EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry, FactionSentimentState,
+    LiveFriendlyFire,
 };
 use postretro_foundation::DamagePayload;
 use postretro_physics::collision::CollisionWorld;
@@ -31,10 +32,11 @@ pub trait AiHost {
         source: ProjectileSource,
     ) -> Option<EntityId>;
 
-    /// Apply damage synchronously through the contextual health chokepoint.
-    /// Every later host call in this AI batch must observe the resulting health
-    /// and lifecycle state.
-    fn apply_damage(
+    /// Land a contact strike synchronously through the allegiance gate, read
+    /// for `context.attacker`'s faction now, and the contextual health
+    /// chokepoint. Every later host call in this AI batch must observe the
+    /// resulting health and lifecycle state.
+    fn apply_contact_damage(
         &mut self,
         registry: &mut EntityRegistry,
         target: EntityId,
@@ -169,22 +171,36 @@ impl From<(Vec<postretro_entities::AiEmission>, Vec<(EntityId, String)>)> for Ai
 
 /// Production adapter used by the fixed-tick simulation seam.
 pub struct SimAiHost<'a> {
+    friendly_fire: LiveFriendlyFire<'a>,
     on_impact: &'a mut dyn FnMut(&mut EntityRegistry),
 }
 
 impl<'a> SimAiHost<'a> {
-    fn from_callback(on_impact: &'a mut impl FnMut(&mut EntityRegistry)) -> Self {
-        Self { on_impact }
+    fn from_callback(
+        friendly_fire: LiveFriendlyFire<'a>,
+        on_impact: &'a mut impl FnMut(&mut EntityRegistry),
+    ) -> Self {
+        Self {
+            friendly_fire,
+            on_impact,
+        }
     }
 
+    /// `friendly_fire` is the tick's table, which contact strikes read.
     #[cfg(feature = "test-support")]
-    pub fn new(on_impact: &'a mut impl FnMut(&mut EntityRegistry)) -> Self {
-        Self::from_callback(on_impact)
+    pub fn new(
+        friendly_fire: LiveFriendlyFire<'a>,
+        on_impact: &'a mut impl FnMut(&mut EntityRegistry),
+    ) -> Self {
+        Self::from_callback(friendly_fire, on_impact)
     }
 
     #[cfg(not(feature = "test-support"))]
-    pub(crate) fn new(on_impact: &'a mut impl FnMut(&mut EntityRegistry)) -> Self {
-        Self::from_callback(on_impact)
+    pub(crate) fn new(
+        friendly_fire: LiveFriendlyFire<'a>,
+        on_impact: &'a mut impl FnMut(&mut EntityRegistry),
+    ) -> Self {
+        Self::from_callback(friendly_fire, on_impact)
     }
 
     fn invoke_on_impact(&mut self, registry: &mut EntityRegistry) {
@@ -210,14 +226,24 @@ impl AiHost for SimAiHost<'_> {
         spawn_projectile(registry, owner_pawn, owner_weapon, launch, None, source)
     }
 
-    fn apply_damage(
+    fn apply_contact_damage(
         &mut self,
         registry: &mut EntityRegistry,
         target: EntityId,
         payload: &DamagePayload,
         context: DamageContext,
     ) {
-        apply_damage_with_context(registry, target, payload, context);
+        let stamp = context.attacker.and_then(|attacker| {
+            crate::sim::allegiance::AllegianceStamp::current(registry, attacker)
+        });
+        crate::sim::allegiance::apply_gated_damage(
+            registry,
+            self.friendly_fire,
+            stamp,
+            target,
+            payload,
+            context,
+        );
     }
 
     fn is_quiescent(&self, registry: &EntityRegistry, entity: EntityId) -> bool {

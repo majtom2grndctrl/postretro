@@ -6,6 +6,7 @@
 
 use postretro_foundation::status::{MAX_STATUS_INSTANCES, StatusDeclaration, StatusStacking};
 
+use super::allegiance::AllegianceStamp;
 use crate::registry::EntityId;
 
 /// Who applied an instance: the applying impact's damager, or with none the
@@ -26,6 +27,9 @@ pub struct StatusInstance {
     /// Interned source id of the applying hit: the contributor its ticks
     /// credit.
     pub source: u16,
+    /// The applying hit's stamp, so each tick reads its pair's row after the
+    /// applier left (pin P5). A refresh keeps the creating application's.
+    pub stamp: Option<AllegianceStamp>,
     pub stacks: u8,
     /// Creation order, unique per table.
     pub serial: u64,
@@ -145,6 +149,7 @@ pub struct PendingStatusApplication {
     pub status: u16,
     pub applier: StatusApplier,
     pub source: u16,
+    pub stamp: Option<AllegianceStamp>,
 }
 
 /// What an application did.
@@ -283,6 +288,7 @@ impl StatusTable {
         declaration: &StatusDeclaration,
         applier: StatusApplier,
         source: u16,
+        stamp: Option<AllegianceStamp>,
         tick: u64,
     ) -> StatusApplyOutcome {
         if let Some(index) = self.set_index(slot, entity)
@@ -307,6 +313,7 @@ impl StatusTable {
                     status,
                     applier,
                     source,
+                    stamp,
                     stacks: 1,
                     serial,
                     next_due: tick + u64::from(declaration.tick_ticks.max(1)),
@@ -556,7 +563,9 @@ impl crate::registry::EntityRegistry {
         self.statuses.intern_source(source_id)
     }
 
-    /// Apply registered status `status` to `target`. Inside a fixed tick it
+    /// Apply registered status `status` to `target`, stamped with the
+    /// applying hit's allegiance (`None` for a script or fluid application,
+    /// whose ticks read no row). Inside a fixed tick it
     /// counts on this tick; outside one it latches to the next tick start
     /// ([`StatusApplyOutcome::Latched`]). Returns `None` when refused: a stale
     /// target, one without health, an unregistered kind, or, counting on
@@ -569,6 +578,7 @@ impl crate::registry::EntityRegistry {
         status: u16,
         applier: StatusApplier,
         source: u16,
+        stamp: Option<AllegianceStamp>,
     ) -> Option<StatusApplyOutcome> {
         if !self.statuses.applications_immediate() {
             if !self.status_target_latches(target, status) {
@@ -579,6 +589,7 @@ impl crate::registry::EntityRegistry {
                 status,
                 applier,
                 source,
+                stamp,
             });
             return Some(StatusApplyOutcome::Latched);
         }
@@ -595,6 +606,7 @@ impl crate::registry::EntityRegistry {
             declaration,
             applier,
             source,
+            stamp,
             tick,
         ))
     }
@@ -626,6 +638,7 @@ impl crate::registry::EntityRegistry {
                 declaration,
                 application.applier,
                 application.source,
+                application.stamp,
                 tick,
             );
         }
@@ -774,7 +787,7 @@ impl crate::registry::EntityRegistry {
             }
         }
         for &(entity, status, source) in &scratch {
-            self.apply_status(entity, status, StatusApplier::Source(source), source);
+            self.apply_status(entity, status, StatusApplier::Source(source), source, None);
         }
         self.statuses.fluid_scratch = scratch;
     }

@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 
 use glam::Vec3;
-use postretro_entities::DEFAULT_ENEMY_FACTION_INDEX;
 use postretro_entities::components::agent::attach_agent;
 use postretro_entities::components::brain::{attach_brain_graph, validate_brain_animation_states};
 use postretro_entities::components::health::HealthComponent;
@@ -19,9 +18,7 @@ use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath, parse_bool,
 };
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
-use postretro_foundation::{
-    ARCHETYPE_TOLERANCE_STATE_FIELD, BehaviorDrawSalt, FACTION_STATE_FIELD, NavAgentParams,
-};
+use postretro_foundation::{ARCHETYPE_TOLERANCE_STATE_FIELD, BehaviorDrawSalt, NavAgentParams};
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 
 use super::super::host_replicated::descriptor_carries_brain;
@@ -174,6 +171,8 @@ pub(crate) fn attach_descriptor_components(
         owned_components.insert(DescriptorComponentKind::Touchable);
     }
 
+    crate::sim::allegiance::stamp_spawn_faction(registry, id, spawn_path, descriptor);
+
     // A behavior graph materializes the engine-owned brain AND a movable
     // navigation agent (the tick drives the agent each tick).
     //
@@ -218,15 +217,11 @@ pub(crate) fn attach_descriptor_components(
                 registry.set_keep_corpse(id);
             }
         }
-        let state = registry
-            .entity_state_mut(id)
-            .expect("newly spawned descriptor entity carries entity state");
-        state.set(
-            FACTION_STATE_FIELD,
-            descriptor.faction.unwrap_or(DEFAULT_ENEMY_FACTION_INDEX),
-        );
         if let Some(tolerance) = descriptor.tolerance {
-            state.set(ARCHETYPE_TOLERANCE_STATE_FIELD, tolerance);
+            registry
+                .entity_state_mut(id)
+                .expect("newly spawned descriptor entity carries entity state")
+                .set(ARCHETYPE_TOLERANCE_STATE_FIELD, tolerance);
         }
 
         let params = agent_params.unwrap_or(DEFAULT_AGENT_PARAMS);

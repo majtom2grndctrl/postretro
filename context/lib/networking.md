@@ -1159,6 +1159,11 @@ the impact it saw without choosing where the blast lands off that path.
   it is refused and FIRE stands.
 - **Release.** With the declaration in hand, the blast lands before AI on the first tick
   the march reaches its deciding point.
+- **Leaving.** A client that leaves with a splash rocket in flight keeps it: the march
+  flies on and lands as that client's shot, read for the faction frozen on it at FIRE.
+  It lands where the client declared, or with no declaration at the host's own march
+  contact, and sends no verdict. The client's other open shots go with it, since only
+  its declaration could land them.
 - **Observers.** A client splash rocket's display flight steps with the march and
   ends at the deciding point. It never moves backward: a declared point behind it
   leaves it where it stands, and a refusal ends it where the march stopped. Like

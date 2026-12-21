@@ -243,7 +243,7 @@ impl Demo {
     fn apply_off_tick(&self, target: EntityId, status: u16) {
         let mut registry = self.registry();
         let source = registry.intern_status_source("script.applyStatus");
-        registry.apply_status(target, status, StatusApplier::Source(source), source);
+        registry.apply_status(target, status, StatusApplier::Source(source), source, None);
     }
 }
 

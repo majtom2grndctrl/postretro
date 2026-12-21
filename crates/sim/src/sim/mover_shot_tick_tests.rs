@@ -201,6 +201,7 @@ impl Rig {
                     credit_source: "test.rocket".to_string(),
                     owner_pawn,
                     owner_life: 0,
+                    owner_faction: None,
                     owner_weapon,
                     attackerless: false,
                     spawned: false,

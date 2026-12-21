@@ -83,9 +83,9 @@ fn status_presence_payload_matches_host_at_serialize() {
 
     registry.set_status_applications_immediate(true);
     let source = registry.intern_status_source("weapon.incendiary");
-    registry.apply_status(enemy, 1, StatusApplier::Source(source), source);
+    registry.apply_status(enemy, 1, StatusApplier::Source(source), source, None);
     assert_eq!(presence(&registry, &set, &mut allocator), [0b10]);
-    registry.apply_status(enemy, 0, StatusApplier::Source(source), source);
+    registry.apply_status(enemy, 0, StatusApplier::Source(source), source, None);
     assert_eq!(presence(&registry, &set, &mut allocator), [0b11]);
     registry.clear_status(enemy, 0);
     registry.clear_status(enemy, 1);

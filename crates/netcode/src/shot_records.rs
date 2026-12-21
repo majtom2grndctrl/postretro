@@ -92,16 +92,25 @@ impl OpenAuthorizedShots {
         })
     }
 
+    /// A leaving client's open shots go: only its declaration could land
+    /// them. Its splash marches fly on, orphaned, so a rocket in flight still
+    /// lands ([`SplashMarch::orphan`]).
     pub(crate) fn remove_client(&mut self, client_id: u64) {
         self.shots
             .retain(|_, shot| shot.owner_client_id != client_id);
-        self.marches
-            .retain(|_, march| march.owner_client_id != client_id);
+        for march in self
+            .marches
+            .values_mut()
+            .filter(|march| march.owner_client_id == Some(client_id))
+        {
+            march.orphan();
+        }
     }
 
+    /// A removed pawn's open shots go. Its marches are its client's, which
+    /// [`Self::remove_client`] orphans.
     pub(crate) fn remove_pawn(&mut self, pawn: EntityId) {
         self.shots.retain(|_, shot| shot.shot.pawn != pawn);
-        self.marches.retain(|_, march| march.shot.pawn != pawn);
     }
 
     /// A march outlives its open shot only while bound to a declaration, and

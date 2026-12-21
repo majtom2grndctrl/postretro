@@ -105,6 +105,7 @@ fn shot_through(
                     credit_source: "probe".into(),
                     owner_pawn: shooter,
                     owner_life: 0,
+                    owner_faction: None,
                     owner_weapon: shooter,
                     attackerless: false,
                     spawned: false,
@@ -358,7 +359,10 @@ fn acquired_after_ticks(registry: &mut EntityRegistry, enemy: EntityId) -> Optio
     let factions = postretro_entities::FactionRegistry::default();
     let sentiment = RefCell::new(postretro_entities::FactionSentimentState::default());
     let mut callback = |_: &mut EntityRegistry| {};
-    let mut host = SimAiHost::new(&mut callback);
+    let mut host = SimAiHost::new(
+        postretro_entities::LiveFriendlyFire::new(&factions),
+        &mut callback,
+    );
     // A first sighting, then the default 1 s awareness fill at 15 Hz checks.
     for _ in 0..1 + 16 * 4 {
         let _ = postretro_ai::run_ai_tick_with_host(

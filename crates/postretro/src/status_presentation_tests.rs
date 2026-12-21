@@ -110,7 +110,7 @@ fn ignite(registry: &mut EntityRegistry, entities: &[EntityId], status: u16) {
     registry.set_status_applications_immediate(true);
     let source = registry.intern_status_source("weapon.incendiary");
     for &entity in entities {
-        registry.apply_status(entity, status, StatusApplier::Source(source), source);
+        registry.apply_status(entity, status, StatusApplier::Source(source), source, None);
     }
 }
 

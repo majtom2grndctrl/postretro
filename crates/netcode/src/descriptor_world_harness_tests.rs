@@ -310,6 +310,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         ),
         pawn,
         pawn_life: 0,
+        pawn_faction: None,
         weapon,
         fire_tick: 1,
         damage: 48.0,

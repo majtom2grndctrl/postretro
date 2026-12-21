@@ -462,6 +462,7 @@ fn shot(shot_id: ShotId, range: f32, splash: Option<SplashDescriptor>) -> Author
         shot_id,
         pawn: EntityId::from_raw(0),
         pawn_life: 0,
+        pawn_faction: None,
         weapon: EntityId::from_raw(0),
         fire_tick: FIRE_TICK,
         damage: 10.0,

@@ -115,10 +115,10 @@ pub(crate) fn splash_damage_amount(
 /// the same blast. `occlusion_origin` may differ from `center` solely to start
 /// the sightline clear of a contacted surface, or out of an enclosing mover.
 /// `credit_owner` false (a trap's shot) leaves every hit attackerless while
-/// `owner_pawn` still governs self-damage. Returns whether at least one target
-/// received a damage or knockback dispatch. A receiver its friendly-fire row
-/// pushes but does not damage counts; one the row leaves nothing to land on,
-/// at this distance, does not.
+/// `owner_pawn` still governs self-damage; a credited owner's faction is read
+/// now. Returns whether at least one target received a damage or knockback
+/// dispatch. A receiver its friendly-fire row pushes but does not damage
+/// counts; one the row leaves nothing to land on, at this distance, does not.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_splash_damage(
     registry: &mut EntityRegistry,
@@ -136,6 +136,9 @@ pub fn emit_splash_damage(
     damage_type: Option<u16>,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
 ) -> bool {
+    let stamp = credit_owner
+        .then(|| AllegianceStamp::current(registry, owner_pawn))
+        .flatten();
     emit_shot_splash_damage(
         registry,
         friendly_fire,
@@ -149,6 +152,7 @@ pub fn emit_splash_damage(
         owner_pawn,
         None,
         credit_owner,
+        stamp,
         credit_source,
         damage_type,
         on_impact,
@@ -158,8 +162,10 @@ pub fn emit_splash_damage(
 
 /// [`emit_splash_damage`] for a shot's blast: `owner_life` is its firer's
 /// life counter when it was fired, so a blast from before a respawn touches
-/// no NPC's meter or attacker ledger. `on_damaged` hears each receiver the
-/// health chokepoint took the blast as damage on, before impact policies run.
+/// no NPC's meter or attacker ledger, and `stamp` its allegiance frozen at
+/// fire, which holds after its firer left (`None` for a trap's shot).
+/// `on_damaged` hears each receiver the health chokepoint took the blast as
+/// damage on, before impact policies run.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_shot_splash_damage(
     registry: &mut EntityRegistry,
@@ -174,6 +180,7 @@ pub fn emit_shot_splash_damage(
     owner_pawn: EntityId,
     owner_life: Option<u32>,
     credit_owner: bool,
+    stamp: Option<AllegianceStamp>,
     credit_source: String,
     damage_type: Option<u16>,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
@@ -196,7 +203,6 @@ pub fn emit_shot_splash_damage(
         occlusion_origin,
     );
     let attacker = (credit_owner && registry.exists(owner_pawn)).then_some(owner_pawn);
-    let stamp = attacker.and_then(|attacker| AllegianceStamp::current(registry, attacker));
     let mut dispatched = false;
 
     for target in targets {
@@ -250,6 +256,7 @@ pub fn emit_shot_splash_damage(
         if apply_authorized_splash_impact_damage(
             registry,
             verdict,
+            stamp,
             owner_weapon,
             attacker,
             owner_life,

@@ -34,24 +34,24 @@ pub(crate) fn apply_weapon_impact_damage(
         return;
     };
 
-    let effective = component.effective();
-    apply_weapon_impact_damage_with_source(
+    let credit_source = component.effective().credit_source.to_string();
+    apply_authorized_weapon_impact_damage(
         registry,
         friendly_fire,
         weapon_id,
         attacker,
-        None,
         impact,
-        effective.credit_source.to_string(),
+        credit_source,
         payload.amount,
-        Some(impact.point),
     );
 }
 
-/// Direct (non-splash) impact damage. The dispatch carries `impact.point`, the
-/// exact ray or contact point, for presentation anchoring. Returns whether the
-/// health chokepoint took the hit as damage, as every variant below does.
-/// `friendly_fire` is the table the attacker's row is read from.
+/// Direct (non-splash) impact damage landing on its fire tick, a hitscan
+/// hit: the attacker's faction is read now. The dispatch carries
+/// `impact.point`, the exact ray or contact point, for presentation anchoring.
+/// Returns whether the health chokepoint took the hit as damage, as every
+/// variant below does. `friendly_fire` is the table the attacker's row is read
+/// from.
 pub fn apply_authorized_weapon_impact_damage(
     registry: &mut EntityRegistry,
     friendly_fire: LiveFriendlyFire<'_>,
@@ -61,12 +61,14 @@ pub fn apply_authorized_weapon_impact_damage(
     credit_source: String,
     damage_amount: f32,
 ) -> bool {
+    let stamp = attacker.and_then(|attacker| AllegianceStamp::current(registry, attacker));
     apply_authorized_shot_impact_damage(
         registry,
         friendly_fire,
         weapon_id,
         attacker,
         None,
+        stamp,
         impact,
         credit_source,
         damage_amount,
@@ -76,7 +78,8 @@ pub fn apply_authorized_weapon_impact_damage(
 /// [`apply_authorized_weapon_impact_damage`] for a shot landing after its fire
 /// tick (a projectile, a remote declaration): `attacker_life` is its firer's
 /// life counter when it was fired, so a shot from before a respawn touches no
-/// NPC's meter or attacker ledger.
+/// NPC's meter or attacker ledger, and `stamp` is its allegiance frozen at
+/// fire, which holds after its firer left.
 #[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
 pub fn apply_authorized_shot_impact_damage(
     registry: &mut EntityRegistry,
@@ -84,13 +87,23 @@ pub fn apply_authorized_shot_impact_damage(
     weapon_id: EntityId,
     attacker: Option<EntityId>,
     attacker_life: Option<u32>,
+    stamp: Option<AllegianceStamp>,
     impact: &weapon::WeaponImpact,
     credit_source: String,
     damage_amount: f32,
 ) -> bool {
-    apply_weapon_impact_damage_with_source(
+    let Some(target) = impact.target else {
+        return false;
+    };
+    let damage_type = match impact.outcome {
+        weapon::ActivationOutcome::Hit(payload) => payload.damage_type,
+        _ => return false,
+    };
+    let verdict = allegiance_gate(registry, friendly_fire, stamp, target, damage_type);
+    apply_gated_weapon_impact(
         registry,
-        friendly_fire,
+        verdict,
+        stamp,
         weapon_id,
         attacker,
         attacker_life,
@@ -103,13 +116,14 @@ pub fn apply_authorized_shot_impact_damage(
 
 /// Splash receiver damage. `impact.point` is the blast centre, which is not
 /// where the receiver was hit, so the dispatch carries no point.
-/// `attacker_life` as for [`apply_authorized_shot_impact_damage`]. The blast
-/// already read the receiver's `verdict`, since it decides whether the
-/// receiver counts toward the blast's one policy drain.
+/// `attacker_life` and `stamp` as for [`apply_authorized_shot_impact_damage`].
+/// The blast already read the receiver's `verdict`, since it decides whether
+/// the receiver counts toward the blast's one policy drain.
 #[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
 pub(crate) fn apply_authorized_splash_impact_damage(
     registry: &mut EntityRegistry,
     verdict: FriendlyFireVerdict,
+    stamp: Option<AllegianceStamp>,
     weapon_id: EntityId,
     attacker: Option<EntityId>,
     attacker_life: Option<u32>,
@@ -120,6 +134,7 @@ pub(crate) fn apply_authorized_splash_impact_damage(
     apply_gated_weapon_impact(
         registry,
         verdict,
+        stamp,
         weapon_id,
         attacker,
         attacker_life,
@@ -130,48 +145,19 @@ pub(crate) fn apply_authorized_splash_impact_damage(
     )
 }
 
-/// Every direct weapon hit's one allegiance check. The attacker's faction is
-/// read now, on the tick the hit lands.
+/// Land one hit whose allegiance verdict is read, the one each direct weapon
+/// hit takes. A hit its row reduces to nothing is a non-event: no push, no
+/// chokepoint, no impact dispatch. Any other hit pushes by the row's knockback
+/// scale and reaches the chokepoint with the row's damage scale, whether it
+/// registers, and `stamp` for the statuses it applies. Returns whether the
+/// chokepoint took the hit as damage, which a dispatch-only hit is not. A
+/// declared remote hit reads its verdict first, so it refuses a hit reduced
+/// to nothing before landing it (pin P6).
 #[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
-fn apply_weapon_impact_damage_with_source(
-    registry: &mut EntityRegistry,
-    friendly_fire: LiveFriendlyFire<'_>,
-    weapon_id: EntityId,
-    attacker: Option<EntityId>,
-    attacker_life: Option<u32>,
-    impact: &weapon::WeaponImpact,
-    credit_source: String,
-    damage_amount: f32,
-    point: Option<glam::Vec3>,
-) -> bool {
-    let (Some(target), weapon::ActivationOutcome::Hit(payload)) = (impact.target, impact.outcome)
-    else {
-        return false;
-    };
-    let stamp = attacker.and_then(|attacker| AllegianceStamp::current(registry, attacker));
-    let verdict = allegiance_gate(registry, friendly_fire, stamp, target, payload.damage_type);
-    apply_gated_weapon_impact(
-        registry,
-        verdict,
-        weapon_id,
-        attacker,
-        attacker_life,
-        impact,
-        credit_source,
-        damage_amount,
-        point,
-    )
-}
-
-/// Land one hit whose allegiance verdict is read. A hit its row reduces to
-/// nothing is a non-event: no push, no chokepoint, no impact dispatch. Any
-/// other hit pushes by the row's knockback scale and reaches the chokepoint
-/// with the row's damage scale and whether it registers. Returns whether the
-/// chokepoint took the hit as damage, which a dispatch-only hit is not.
-#[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
-fn apply_gated_weapon_impact(
+pub fn apply_gated_weapon_impact(
     registry: &mut EntityRegistry,
     verdict: FriendlyFireVerdict,
+    stamp: Option<AllegianceStamp>,
     weapon_id: EntityId,
     attacker: Option<EntityId>,
     attacker_life: Option<u32>,
@@ -237,6 +223,7 @@ fn apply_gated_weapon_impact(
             attacker_life,
             damage_scale: verdict.damage_scale,
             registers: verdict.registers,
+            stamp,
         },
     ) && verdict.damage_scale > 0.0
 }

@@ -22,7 +22,10 @@ pub(super) use commands::{
 };
 pub use commands::{ProjectileSource, projectile_model_body_rotation, spawn_projectile};
 pub(crate) use impact::apply_authorized_splash_impact_damage;
-pub use impact::{apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage};
+pub use impact::{
+    apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage,
+    apply_gated_weapon_impact,
+};
 pub(super) use resource::tick_weapon_resources;
 pub(crate) use state::{finish_lowering, transition_to_idle};
 
@@ -5260,6 +5263,7 @@ mod tests {
         super::impact::apply_authorized_splash_impact_damage(
             &mut registry,
             postretro_entities::FriendlyFireVerdict::IDENTITY,
+            None,
             weapon_id,
             None,
             None,
@@ -5666,6 +5670,7 @@ mod tests {
                         credit_source: "death-ordering".into(),
                         owner_pawn: attacker,
                         owner_life: 0,
+                        owner_faction: None,
                         owner_weapon: weapon,
                         attackerless: false,
                         spawned: false,

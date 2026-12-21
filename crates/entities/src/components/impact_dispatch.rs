@@ -5,6 +5,7 @@
 
 use glam::Vec3;
 
+use super::allegiance::AllegianceStamp;
 use super::health::DamageProducer;
 use crate::registry::EntityId;
 use postretro_foundation::{IrType, IrValue};
@@ -82,6 +83,9 @@ pub struct ImpactDispatch {
     pub source_id: String,
     /// The registered status this hit is a tick of; `None` for any other hit.
     pub status: Option<u16>,
+    /// Carried from [`DamageContext::stamp`](super::health::DamageContext::stamp)
+    /// to the statuses this impact applies. Evaluator-only, like `point`.
+    pub stamp: Option<AllegianceStamp>,
     pub producer: DamageProducer,
     /// World-space contact point carried from [`DamageContext::point`].
     /// Evaluator-only: never an IR input, so [`Self::ir_values`] omits it.

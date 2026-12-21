@@ -217,6 +217,7 @@ fn host_rocket(registry: &mut EntityRegistry, radius: f32) -> EntityId {
                 credit_source: "test.host-rocket".to_string(),
                 owner_pawn,
                 owner_life: 0,
+                owner_faction: None,
                 owner_weapon,
                 attackerless: false,
                 spawned: false,
@@ -705,8 +706,10 @@ fn declared_point_just_inside_the_tolerance_counts_and_just_outside_does_not() {
 
 // ---- C12 ----
 
+// A leaving client's rocket flies on (E16 G7): its march outlives the client
+// and its pawn, orphaned, and lands at the host's own contact.
 #[test]
-fn march_state_ends_with_its_shot_client_or_pawn_and_survives_a_respawn() {
+fn march_state_ends_with_its_shot_outlives_its_client_and_survives_a_respawn() {
     let mut rig = Rig::new(wall_at_x(8.0), 0.0);
     rig.declare(vec![at(8.0)]);
     rig.run();
@@ -714,12 +717,14 @@ fn march_state_ends_with_its_shot_client_or_pawn_and_survives_a_respawn() {
 
     let mut rig = Rig::new(wall_at_x(8.0), 0.0);
     rig.f.open_shots.remove_client(7);
-    assert!(rig.march().is_none(), "gone when its client leaves");
-
-    let mut rig = Rig::new(wall_at_x(8.0), 0.0);
     let pawn = rig.f.pawn;
     rig.f.open_shots.remove_pawn(pawn);
-    assert!(rig.march().is_none(), "gone when its pawn is removed");
+    assert!(
+        rig.march()
+            .is_some_and(|march| march.owner_client_id.is_none()),
+        "orphaned when its client and pawn leave"
+    );
+    assert_near(point(&rig.run().1), Vec3::new(8.0, 0.0, 0.0));
 
     // A level unload replaces the whole store, marches with it.
     let mut rig = Rig::new(wall_at_x(8.0), 0.0);

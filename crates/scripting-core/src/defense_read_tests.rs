@@ -161,6 +161,7 @@ fn impact_from(target: EntityId, source: Option<EntityId>) -> ImpactDispatch {
         source,
         source_id: String::new(),
         status: None,
+        stamp: None,
         producer: DamageProducer::InTick,
         point: None,
     }

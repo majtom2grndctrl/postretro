@@ -124,6 +124,7 @@ fn host_rocket(registry: &mut EntityRegistry, owner: EntityId, origin: Vec3) {
                 credit_source: "weapon.test.scale".to_string(),
                 owner_pawn: owner,
                 owner_life: 0,
+                owner_faction: None,
                 owner_weapon: owner,
                 attackerless: false,
                 spawned: false,

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::components::allegiance::AllegianceStamp;
 use crate::components::deferred_effect::{DeferredEffectComponent, DeferredEffectKind};
 use crate::data_descriptors::HealthDescriptor;
 use crate::registry::{EntityId, EntityRegistry};
@@ -57,6 +58,9 @@ pub struct DamageContext {
     /// Whether this hit registers: the contributor ledger, damage perception
     /// and impact dispatch. `false` still drains layers and health.
     pub registers: bool,
+    /// The hit's allegiance stamp, which a status its impact applies inherits
+    /// (pin P5). `None` for a hit with no attacker or an unaligned one.
+    pub stamp: Option<AllegianceStamp>,
 }
 
 impl DamageContext {
@@ -72,6 +76,7 @@ impl DamageContext {
             status: None,
             damage_scale: 1.0,
             registers: true,
+            stamp: None,
         }
     }
 }
@@ -321,6 +326,7 @@ pub fn apply_damage_with_context(
         source: context.attacker,
         source_id: context.source_id,
         status: context.status,
+        stamp: context.stamp,
         producer: context.producer,
         point: context.point,
     });
@@ -666,6 +672,7 @@ mod tests {
                 status: None,
                 damage_scale: 1.0,
                 registers: true,
+                stamp: None,
             },
         );
 
@@ -771,6 +778,7 @@ mod tests {
                 status: None,
                 damage_scale: 1.0,
                 registers: true,
+                stamp: None,
             },
         );
         apply_damage_with_context(
@@ -792,6 +800,7 @@ mod tests {
                 status: None,
                 damage_scale: 1.0,
                 registers: true,
+                stamp: None,
             },
         );
 
@@ -838,6 +847,7 @@ mod tests {
                 status: None,
                 damage_scale: 1.0,
                 registers: true,
+                stamp: None,
             },
         );
 

@@ -5,6 +5,8 @@
 mod activity_speed_tests;
 pub mod allegiance;
 #[cfg(test)]
+mod allegiance_producer_tests;
+#[cfg(test)]
 mod allegiance_tests;
 pub mod assist;
 pub mod assist_pairs;
@@ -653,6 +655,7 @@ pub use reload::{
 };
 pub use weapon_stage::{
     apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage,
+    apply_gated_weapon_impact,
 };
 
 pub use host_movement::drop_vault_if_barred;

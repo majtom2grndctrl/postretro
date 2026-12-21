@@ -8,6 +8,7 @@ use postretro_net::wire;
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, mover_enclosing_point};
+use crate::sim::allegiance::AllegianceStamp;
 
 /// Travel this close to the reach counts as having reached it.
 const REACH_EPSILON: f32 = 1.0e-4;
@@ -22,7 +23,8 @@ const AT_POINT_SLACK: f32 = 0.1;
 #[derive(Debug, Clone)]
 pub struct SplashMarch {
     pub(crate) shot: AuthorizedShot,
-    pub(crate) owner_client_id: u64,
+    /// `None` once its client left ([`Self::orphan`]).
+    pub(crate) owner_client_id: Option<u64>,
     /// Distance along the frozen path the march has cleared.
     pub(crate) travelled: f32,
     /// The host's own first world contact; the march stops there.
@@ -80,7 +82,7 @@ impl SplashMarch {
         let exhausted = !flight.valid();
         Some(Self {
             shot,
-            owner_client_id,
+            owner_client_id: Some(owner_client_id),
             travelled: 0.0,
             contact: None,
             exhausted,
@@ -88,6 +90,15 @@ impl SplashMarch {
             first_step_tick: None,
             contact_tick: None,
         })
+    }
+
+    /// Its client left. The rocket flies on and lands as that client's shot,
+    /// by its frozen stamp (pin P3): where the client declared it, or with no
+    /// declaration at the host's own world contact. Its release sends no
+    /// verdict.
+    pub(crate) fn orphan(&mut self) {
+        self.owner_client_id = None;
+        self.declaration.get_or_insert(BoundDeclaration::OffPath);
     }
 
     /// Whether the march has stopped casting: it found its contact or ran out.
@@ -337,7 +348,8 @@ impl Flight {
 
 /// One march's release: who fired it, and what the host settled.
 pub(crate) struct Released {
-    pub(crate) client_id: u64,
+    /// `None` for an orphaned march, whose client left.
+    pub(crate) client_id: Option<u64>,
     pub(crate) shot_id: postretro_combat_model::ShotId,
     /// Where the march's cursor stood when it released.
     pub(crate) cursor: Vec3,
@@ -564,7 +576,7 @@ fn release(
         outcome: ActivationOutcome::Hit(DamagePayload {
             amount: shot.damage,
             impulse: Vec3::ZERO,
-            damage_type: None,
+            damage_type: shot.damage_type,
         }),
     };
     let impact = match outcome {
@@ -589,6 +601,10 @@ fn release(
         }
     };
     let direction = shot.projectile_direction.unwrap_or(Vec3::ZERO);
+    // The shot's own stamp, never its pawn's live faction: a march may
+    // release after the pawn left.
+    let stamp = AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
+    let attacker = registry.exists(shot.pawn).then_some(shot.pawn);
     // Splash replaces direct health damage, but a declared enemy still takes
     // the weapon's direct push, as from a host rocket.
     if impact.target.is_some()
@@ -602,14 +618,15 @@ fn release(
                 knockback.upward_bias,
                 direction,
             ),
-            damage_type: None,
+            damage_type: shot.damage_type,
         });
         crate::sim::apply_authorized_shot_impact_damage(
             registry,
             friendly_fire,
             shot.weapon,
-            Some(shot.pawn),
+            attacker,
             Some(shot.pawn_life),
+            stamp,
             &direct_push,
             shot.credit_source.clone(),
             0.0,
@@ -634,6 +651,7 @@ fn release(
         shot.pawn,
         Some(shot.pawn_life),
         true,
+        stamp,
         shot.credit_source.clone(),
         shot.damage_type,
         on_impact,

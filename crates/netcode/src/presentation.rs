@@ -739,6 +739,7 @@ mod tests {
                 shot_id,
                 pawn: owner,
                 pawn_life: 0,
+                pawn_faction: None,
                 weapon,
                 fire_tick: 9,
                 damage: 100.0,

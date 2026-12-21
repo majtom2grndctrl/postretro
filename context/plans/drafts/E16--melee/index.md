@@ -23,7 +23,7 @@ Decisions:
   - (session 2026-12-20, not separately ruled) A combo marks each strike's span and a chain window in its clip. Reach and arc may be set per strike.
   - (session 2026-12-20, not separately ruled) Combo and quick-melee state extends the weapon state machine on the host, predicted by the client like fire. Share one strike-sequence vocabulary with NPC attack phases rather than a player-only one.
   - (session 2026-12-20, not separately ruled) A melee weapon follows the weapon-leads, hands-follow rule from clips and hands; fists and quick melee are arms-led.
-  - Attack speed uses the start rule from `E16--stat-driven-weapon-timings`: the peer that starts a swing fixes its playback rate and sends it with the start. The rate comes from an `attack` entry added to the wielder's `weaponSpeed` block.
+  - Attack speed uses the start rule from `E16--stat-driven-weapon-timings`: the peer that starts a swing fixes its playback rate and sends it with the start. `E21--weapon-clips-and-hands` implies a fitted clip's rate from its latched duration, so a swing may send the duration instead (owner, 2026-12-21). The rate comes from an `attack` entry added to the wielder's `weaponSpeed` block.
 Candidate ideas, not decided:
   - An arc that sweeps across the span (left to right) instead of checking all at once.
   - A `postretro` CLI check that traces the blade tip during each span and warns when it leaves the arc.

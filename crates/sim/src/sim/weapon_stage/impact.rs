@@ -1,3 +1,4 @@
+use crate::sim::allegiance::{AllegianceStamp, allegiance_gate};
 use crate::weapon;
 use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::health::{
@@ -9,11 +10,12 @@ use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::UNKNOWN_WEAPON_CREDIT_SOURCE;
 #[cfg(test)]
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{EntityId, EntityRegistry, FriendlyFireVerdict, LiveFriendlyFire};
 
 #[cfg(test)]
 pub(crate) fn apply_weapon_impact_damage(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     attacker: Option<EntityId>,
     impact: &weapon::WeaponImpact,
 ) {
@@ -35,6 +37,7 @@ pub(crate) fn apply_weapon_impact_damage(
     let effective = component.effective();
     apply_weapon_impact_damage_with_source(
         registry,
+        friendly_fire,
         weapon_id,
         attacker,
         None,
@@ -48,8 +51,10 @@ pub(crate) fn apply_weapon_impact_damage(
 /// Direct (non-splash) impact damage. The dispatch carries `impact.point`, the
 /// exact ray or contact point, for presentation anchoring. Returns whether the
 /// health chokepoint took the hit as damage, as every variant below does.
+/// `friendly_fire` is the table the attacker's row is read from.
 pub fn apply_authorized_weapon_impact_damage(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     weapon_id: EntityId,
     attacker: Option<EntityId>,
     impact: &weapon::WeaponImpact,
@@ -58,6 +63,7 @@ pub fn apply_authorized_weapon_impact_damage(
 ) -> bool {
     apply_authorized_shot_impact_damage(
         registry,
+        friendly_fire,
         weapon_id,
         attacker,
         None,
@@ -71,8 +77,10 @@ pub fn apply_authorized_weapon_impact_damage(
 /// tick (a projectile, a remote declaration): `attacker_life` is its firer's
 /// life counter when it was fired, so a shot from before a respawn touches no
 /// NPC's meter or attacker ledger.
+#[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
 pub fn apply_authorized_shot_impact_damage(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     weapon_id: EntityId,
     attacker: Option<EntityId>,
     attacker_life: Option<u32>,
@@ -82,6 +90,7 @@ pub fn apply_authorized_shot_impact_damage(
 ) -> bool {
     apply_weapon_impact_damage_with_source(
         registry,
+        friendly_fire,
         weapon_id,
         attacker,
         attacker_life,
@@ -94,9 +103,13 @@ pub fn apply_authorized_shot_impact_damage(
 
 /// Splash receiver damage. `impact.point` is the blast centre, which is not
 /// where the receiver was hit, so the dispatch carries no point.
-/// `attacker_life` as for [`apply_authorized_shot_impact_damage`].
+/// `attacker_life` as for [`apply_authorized_shot_impact_damage`]. The blast
+/// already read the receiver's `verdict`, since it decides whether the
+/// receiver counts toward the blast's one policy drain.
+#[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
 pub(crate) fn apply_authorized_splash_impact_damage(
     registry: &mut EntityRegistry,
+    verdict: FriendlyFireVerdict,
     weapon_id: EntityId,
     attacker: Option<EntityId>,
     attacker_life: Option<u32>,
@@ -104,8 +117,9 @@ pub(crate) fn apply_authorized_splash_impact_damage(
     credit_source: String,
     damage_amount: f32,
 ) -> bool {
-    apply_weapon_impact_damage_with_source(
+    apply_gated_weapon_impact(
         registry,
+        verdict,
         weapon_id,
         attacker,
         attacker_life,
@@ -116,9 +130,12 @@ pub(crate) fn apply_authorized_splash_impact_damage(
     )
 }
 
+/// Every direct weapon hit's one allegiance check. The attacker's faction is
+/// read now, on the tick the hit lands.
 #[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
 fn apply_weapon_impact_damage_with_source(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     weapon_id: EntityId,
     attacker: Option<EntityId>,
     attacker_life: Option<u32>,
@@ -131,7 +148,40 @@ fn apply_weapon_impact_damage_with_source(
     else {
         return false;
     };
-    if registry.is_inventory_owned(target) {
+    let stamp = attacker.and_then(|attacker| AllegianceStamp::current(registry, attacker));
+    let verdict = allegiance_gate(registry, friendly_fire, stamp, target, payload.damage_type);
+    apply_gated_weapon_impact(
+        registry,
+        verdict,
+        weapon_id,
+        attacker,
+        attacker_life,
+        impact,
+        credit_source,
+        damage_amount,
+        point,
+    )
+}
+
+/// Land one hit whose allegiance verdict is read. A hit its row reduces to
+/// nothing is a non-event: no push, no chokepoint, no impact dispatch.
+#[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
+fn apply_gated_weapon_impact(
+    registry: &mut EntityRegistry,
+    verdict: FriendlyFireVerdict,
+    weapon_id: EntityId,
+    attacker: Option<EntityId>,
+    attacker_life: Option<u32>,
+    impact: &weapon::WeaponImpact,
+    credit_source: String,
+    damage_amount: f32,
+    point: Option<glam::Vec3>,
+) -> bool {
+    let (Some(target), weapon::ActivationOutcome::Hit(payload)) = (impact.target, impact.outcome)
+    else {
+        return false;
+    };
+    if verdict.is_reduced_to_nothing() || registry.is_inventory_owned(target) {
         return false;
     }
     // Capture liveness before lethal damage. Push-only effects never enter the
@@ -250,6 +300,7 @@ mod tests {
         };
         apply_authorized_weapon_impact_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             weapon,
             None,
             &impact,
@@ -268,6 +319,7 @@ mod tests {
         registry.set_component(target, movement).unwrap();
         apply_authorized_weapon_impact_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             weapon,
             None,
             &impact,
@@ -319,6 +371,7 @@ mod tests {
         for _ in 0..2 {
             apply_authorized_weapon_impact_damage(
                 &mut registry,
+                LiveFriendlyFire::engine_defaults(),
                 weapon,
                 None,
                 &impact,
@@ -368,6 +421,7 @@ mod tests {
         registry.set_component(holder, inventory.clone()).unwrap();
         apply_authorized_weapon_impact_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             firing_weapon,
             Some(holder),
             &impact,
@@ -393,6 +447,7 @@ mod tests {
         registry.set_component(holder, inventory).unwrap();
         apply_authorized_weapon_impact_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             firing_weapon,
             Some(holder),
             &impact,

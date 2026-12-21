@@ -242,6 +242,7 @@ impl Rig {
     fn step(&self) -> Vec<Vec3> {
         advance(
             &self.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &self.world(),
             &HitZoneStore::new(),
             0.0,

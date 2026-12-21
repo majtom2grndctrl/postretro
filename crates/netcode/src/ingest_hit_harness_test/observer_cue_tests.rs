@@ -252,6 +252,7 @@ impl ClientShotHost {
         crate::host_ingest_ready_hit_declarations(
             server,
             &mut self.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &CollisionWorld::new(),
             &self.allocator,
             &self.owners,
@@ -468,6 +469,7 @@ fn marched_splash_cue_names_its_march_resolution_tick_when_the_declaration_binds
         crate::host_step_splash_marches(
             server,
             &mut host.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &hit_zones,
             &host.allocator,

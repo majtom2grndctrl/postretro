@@ -175,6 +175,7 @@ fn march_never_steps_on_the_fire_tick_and_meets_a_door_on_the_host_rockets_tick(
         );
         let contacts = crate::sim::advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &rig.f.hit_zone_store,
             0.0,

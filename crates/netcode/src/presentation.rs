@@ -810,6 +810,7 @@ mod tests {
         let ingested = crate::netcode::host_ingest_ready_hit_declarations(
             &mut server,
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &collision_world,
             &allocator,
             &owners,
@@ -838,6 +839,7 @@ mod tests {
         let released = crate::netcode::host_step_splash_marches(
             &mut server,
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &hit_zones,
             &allocator,

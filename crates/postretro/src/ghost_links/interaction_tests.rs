@@ -124,6 +124,7 @@ fn shot_through(
     };
     let contacts = postretro_sim::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
             &CollisionWorld::default(),
         ),
@@ -187,6 +188,7 @@ fn a_splash_on_a_ghost_damages_nothing_while_one_on_the_real_member_does() {
     let blast = |registry: &mut EntityRegistry, center: Vec3| {
         postretro_sim::sim::splash::emit_splash_damage(
             registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::default(),
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),

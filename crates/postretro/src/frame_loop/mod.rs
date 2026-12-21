@@ -1079,9 +1079,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                             &mut script_ctx.presentation_overrides.borrow_mut(),
                         );
                     }
+                    let friendly_fire =
+                        postretro_entities::LiveFriendlyFire::new(&data_registry.factions);
                     let _ = netcode::host_ingest_ready_hit_declarations(
                         server,
                         registry,
+                        friendly_fire,
                         collision_world,
                         &identities.allocator(),
                         owners,
@@ -1099,6 +1102,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     let _ = netcode::host_step_splash_marches(
                         server,
                         registry,
+                        friendly_fire,
                         projectile_world,
                         hit_zone_store,
                         &identities.allocator(),

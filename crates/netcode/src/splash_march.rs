@@ -415,6 +415,7 @@ impl MarchRelease {
 pub fn host_step_splash_marches(
     server: &mut crate::NetServer,
     registry: &mut postretro_entities::EntityRegistry,
+    friendly_fire: postretro_entities::LiveFriendlyFire<'_>,
     world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
     allocator: &crate::NetworkIdAllocator,
@@ -430,6 +431,7 @@ pub fn host_step_splash_marches(
     let mut accepted_any_hit = false;
     for released in step_and_release(
         registry,
+        friendly_fire,
         world,
         hit_zone_store,
         allocator,
@@ -456,8 +458,10 @@ pub fn host_step_splash_marches(
 
 /// The march half of [`host_step_splash_marches`]: each released blast's
 /// result, in release order, without sending anything.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn step_and_release(
     registry: &mut postretro_entities::EntityRegistry,
+    friendly_fire: postretro_entities::LiveFriendlyFire<'_>,
     world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
     allocator: &crate::NetworkIdAllocator,
@@ -500,6 +504,7 @@ pub(crate) fn step_and_release(
         let deciding_tick = march.deciding_tick(&outcome, current_tick);
         let result = release(
             registry,
+            friendly_fire,
             world,
             hit_zone_store,
             allocator,
@@ -521,8 +526,10 @@ pub(crate) fn step_and_release(
 
 /// The one authoritative blast at the deciding point. Occlusion and the
 /// entity set read this release tick's world.
+#[allow(clippy::too_many_arguments)]
 fn release(
     registry: &mut postretro_entities::EntityRegistry,
+    friendly_fire: postretro_entities::LiveFriendlyFire<'_>,
     world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
     allocator: &crate::NetworkIdAllocator,
@@ -599,6 +606,7 @@ fn release(
         });
         crate::sim::apply_authorized_shot_impact_damage(
             registry,
+            friendly_fire,
             shot.weapon,
             Some(shot.pawn),
             Some(shot.pawn_life),
@@ -610,6 +618,7 @@ fn release(
     let mut damaged_pawns = Vec::new();
     let hit_accepted = crate::sim::splash::emit_shot_splash_damage(
         registry,
+        friendly_fire,
         hit_zone_store,
         world,
         impact.point,

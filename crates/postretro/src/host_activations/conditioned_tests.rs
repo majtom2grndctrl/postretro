@@ -1211,6 +1211,7 @@ impl Fixture {
         netcode::host_flush_pending_hit_declarations(
             &mut self.server,
             &mut self.host.borrow_mut(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &self.world,
             &self.allocator,
             &self.owners,

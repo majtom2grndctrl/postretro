@@ -36,7 +36,9 @@ use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::provenance::DescriptorProvenance;
-use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
+use postretro_entities::{
+    EntityId, EntityRegistry, EntityTypeDescriptor, LiveFriendlyFire, Transform,
+};
 use postretro_foundation::{ProjectileBodyVisual, ResolutionMode, WeaponPlacementDescriptor};
 
 use super::super::{

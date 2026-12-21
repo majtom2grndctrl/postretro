@@ -340,6 +340,7 @@ impl HostSeatRig {
         self.tick += 1;
         let released = crate::splash_march::step_and_release(
             &mut self.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             world,
             &crate::scripting_systems::hit_zones::HitZoneStore::new(),
             &self.allocator,

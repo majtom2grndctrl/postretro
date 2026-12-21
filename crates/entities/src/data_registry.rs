@@ -18,6 +18,13 @@ use postretro_foundation::{
     FluidRegistry, GhostStyleRegistry, ModMapEntry, WeaponPlacementDescriptor,
 };
 
+mod friendly_fire;
+use friendly_fire::FriendlyFireTable;
+pub use friendly_fire::{
+    FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor, FriendlyFireDispatch, FriendlyFireRow,
+    FriendlyFireRowDescriptor, FriendlyFireShots, FriendlyFireVerdict, LiveFriendlyFire,
+};
+
 /// Engine-global reaction definition plus its optional level-tag scope.
 /// Empty `levels` means all levels; activation/composition happens separately.
 #[derive(Clone, Debug, PartialEq)]
@@ -138,6 +145,9 @@ pub struct FactionRegistry {
     /// Manifest-wide default for pairs without an authored decay override.
     /// Its `0.0` default intentionally preserves the pre-decay behavior.
     faction_sentiment_decay: f32,
+    /// What a landed hit does per directed pair; separate from sentiment,
+    /// which decides only whom an NPC targets.
+    friendly_fire: FriendlyFireTable,
 }
 
 /// Engine-owned, live faction sentiment values that diverge from immutable
@@ -525,6 +535,7 @@ impl FactionRegistry {
             descriptors,
             relationship_overrides: Vec::new(),
             faction_sentiment_decay: 0.0,
+            friendly_fire: FriendlyFireTable::default(),
         })
     }
 
@@ -628,6 +639,9 @@ impl FactionRegistry {
             descriptors,
             relationship_overrides,
             faction_sentiment_decay,
+            // No manifest field authors friendly-fire rows, so every peer
+            // holds the engine's table; rows join the digest here once one does.
+            friendly_fire: _,
         } = self;
         FactionCompatibilitySnapshot {
             descriptors,

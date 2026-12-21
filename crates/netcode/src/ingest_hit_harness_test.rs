@@ -429,8 +429,30 @@ fn ingest(
     open: &mut OpenAuthorizedShots,
     declaration: &HitDeclaration,
 ) -> (bool, bool) {
+    ingest_under(
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
+        registry,
+        world,
+        allocator,
+        owners,
+        open,
+        declaration,
+    )
+}
+
+/// [`ingest`] reading `friendly_fire`'s rows.
+fn ingest_under(
+    friendly_fire: postretro_entities::LiveFriendlyFire<'_>,
+    registry: &mut EntityRegistry,
+    world: &CollisionWorld,
+    allocator: &NetworkIdAllocator,
+    owners: &MovementOwners,
+    open: &mut OpenAuthorizedShots,
+    declaration: &HitDeclaration,
+) -> (bool, bool) {
     ingest_hit_declaration_for_test(
         registry,
+        friendly_fire,
         world,
         &HitZoneStore::new(),
         allocator,
@@ -851,6 +873,20 @@ fn ai_pawn(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     id
 }
 
+/// Crossfire content between default-enemy NPCs: the mod's same-faction row
+/// of 1 keeps their hits on each other landing.
+fn infighting_factions() -> postretro_entities::FactionRegistry {
+    postretro_entities::FactionRegistry::default()
+        .with_friendly_fire(
+            Vec::<postretro_entities::FriendlyFireDescriptor>::new(),
+            &postretro_entities::FriendlyFireDefaultsDescriptor {
+                same_faction: Some(postretro_entities::FriendlyFireRowDescriptor::damage(1.0)),
+                cross_faction: None,
+            },
+        )
+        .expect("the infighting default row is valid")
+}
+
 fn ai_enemy(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     let id = registry.spawn(Transform {
         position,
@@ -1125,10 +1161,14 @@ fn ready_remote_hit_reaches_retaliation_selection_in_the_same_simulation_tick() 
         host_take_ready_hit_declarations(&HostCommandQueues::new(), &mut open, &mut pending, 11);
     assert_eq!(ready.len(), 1);
     let ingest_world = CollisionWorld::new();
+    // Both NPCs carry the default-enemy faction; the crossfire this row pins
+    // lands through a declared same-faction row.
+    let factions = infighting_factions();
     host.tick(&[], |registry, _| {
         let declaration = ready.pop().unwrap().declaration;
         assert_eq!(
-            ingest(
+            ingest_under(
+                postretro_entities::LiveFriendlyFire::new(&factions),
                 registry,
                 &ingest_world,
                 &allocator,
@@ -1238,10 +1278,14 @@ fn a_remote_shot_declared_before_death_lands_after_the_respawn_and_touches_no_le
         r.set_component(attacker, movement).unwrap();
     }
     let ingest_world = CollisionWorld::new();
+    // Both NPCs carry the default-enemy faction; the crossfire this row pins
+    // lands through a declared same-faction row.
+    let factions = infighting_factions();
     host.tick(&[], |registry, _| {
         let declaration = ready.pop().unwrap().declaration;
         assert_eq!(
-            ingest(
+            ingest_under(
+                postretro_entities::LiveFriendlyFire::new(&factions),
                 registry,
                 &ingest_world,
                 &allocator,

@@ -49,6 +49,7 @@ where
     AiResult: Into<AiTickResult>,
 {
     use cpu_stages::SimStage;
+    let friendly_fire = postretro_entities::LiveFriendlyFire::new(factions);
     let cpu = postretro_stage_timing::StageFrame::new(timing);
     let tick_scope = cpu.scope(SimStage::Tick);
     // A status application inside the tick counts on this tick; outside it,
@@ -513,6 +514,7 @@ where
     // and attacker ledger in time for same-tick retaliation selection.
     let local_projectile_contacts = projectile_stage::advance(
         &registry,
+        friendly_fire,
         &projectile_world,
         hit_zone_store,
         anim_time,
@@ -703,6 +705,7 @@ where
             &shot_world,
             environment,
             hit_zone_store,
+            friendly_fire,
             anim_time,
             tick_dt,
             &mut on_impact,

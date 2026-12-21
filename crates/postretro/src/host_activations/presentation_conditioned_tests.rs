@@ -1871,6 +1871,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
     let accepted = netcode::host_flush_pending_hit_declarations(
         &mut h.server,
         &mut ctx.registry.borrow_mut(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &h.host.collision_world,
         &h.allocator,
         &h.owners,

@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use glam::Vec3;
 use postretro_entities::components::projectile::ProjectileComponent;
-use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry, Transform};
+use postretro_entities::{
+    ComponentKind, ComponentValue, EntityId, EntityRegistry, LiveFriendlyFire, Transform,
+};
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::cast_sphere_exact_combined;
@@ -147,8 +149,10 @@ enum NearestProjectileHit {
 /// damage, component writes, and despawns run afterward so one projectile can
 /// never invalidate another iterator entry mid-walk. The same body accepts a
 /// frame delta for the later connected-client prediction path.
+/// `friendly_fire` is the table each impact's attacker row is read from.
 pub fn advance(
     registry: &Rc<RefCell<EntityRegistry>>,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &HitZoneStore,
     anim_time: f64,
@@ -189,6 +193,7 @@ pub fn advance(
                 // direct shove still composes with the blast's radial shove.
                 apply_authorized_shot_impact_damage(
                     registry,
+                    friendly_fire,
                     component.owner_weapon,
                     credited_attacker(registry, component),
                     Some(component.owner_life),
@@ -198,6 +203,7 @@ pub fn advance(
                 );
                 crate::sim::splash::emit_shot_splash_damage(
                     registry,
+                    friendly_fire,
                     hit_zone_store,
                     collision_world,
                     impact.point,
@@ -227,6 +233,7 @@ pub fn advance(
                 {
                     if apply_authorized_shot_impact_damage(
                         registry,
+                        friendly_fire,
                         component.owner_weapon,
                         credited_attacker(registry, component),
                         Some(component.owner_life),
@@ -840,6 +847,7 @@ mod tests {
         let mut ignore_impact = |_: &mut EntityRegistry| {};
         advance(
             registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -1010,6 +1018,7 @@ mod tests {
 
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -1018,6 +1027,7 @@ mod tests {
         );
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -1397,6 +1407,7 @@ mod tests {
                 advance_once(&ctx.registry, 1.0);
                 let contacts = advance(
                     &ctx.registry,
+                    postretro_entities::LiveFriendlyFire::engine_defaults(),
                     &collision,
                     &zones,
                     0.0,
@@ -1484,6 +1495,7 @@ mod tests {
         // reaches the static-world wall.
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -1492,6 +1504,7 @@ mod tests {
         );
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -1617,6 +1630,7 @@ mod tests {
         // A launch consumes its grace tick before advancing and detonating.
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -1625,6 +1639,7 @@ mod tests {
         );
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -1863,6 +1878,7 @@ mod tests {
             assert!(
                 advance(
                     &registry,
+                    postretro_entities::LiveFriendlyFire::engine_defaults(),
                     &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
                     &zones,
                     0.0,
@@ -1873,6 +1889,7 @@ mod tests {
             );
             let contacts = advance(
                 &registry,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
                 &zones,
                 0.0,
@@ -1927,6 +1944,7 @@ mod tests {
         assert!(
             advance(
                 &registry,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
                 &zones,
                 0.0,
@@ -1937,6 +1955,7 @@ mod tests {
         );
         let contacts = advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2056,6 +2075,7 @@ mod tests {
 
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2064,6 +2084,7 @@ mod tests {
         );
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2100,6 +2121,7 @@ mod tests {
 
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2108,6 +2130,7 @@ mod tests {
         );
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2245,6 +2268,7 @@ mod tests {
         let mut policy_fires = 0;
         advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2307,6 +2331,7 @@ mod tests {
         let mut ignore_impact = |_: &mut EntityRegistry| {};
         advance(
             &authoritative_registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2345,6 +2370,7 @@ mod tests {
 
         advance(
             &authoritative_registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2530,6 +2556,7 @@ mod tests {
         let mut policies = 0;
         let contacts = advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &HitZoneStore::new(),
             0.0,

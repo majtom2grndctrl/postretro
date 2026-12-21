@@ -401,7 +401,7 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry,
-    FactionSentimentState, SlotTable, Transform,
+    FactionSentimentState, LiveFriendlyFire, SlotTable, Transform,
 };
 use postretro_foundation::{NavAgentParams, PlayerMovementComponent, WeaponPlacementDescriptor};
 use postretro_net::replication::ServerReplication;
@@ -2255,6 +2255,7 @@ fn cleanup_remote_pawn_owned_state(
 
 struct HostHitIngestContext<'a> {
     registry: &'a mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'a>,
     collision_world: &'a CollisionWorld,
     allocator: &'a NetworkIdAllocator,
     owners: &'a MovementOwners,
@@ -2324,6 +2325,7 @@ fn valid_hitscan_world_contact(
 pub fn host_flush_pending_hit_declarations(
     server: &mut NetServer,
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     allocator: &NetworkIdAllocator,
     owners: &MovementOwners,
@@ -2348,6 +2350,7 @@ pub fn host_flush_pending_hit_declarations(
     host_ingest_ready_hit_declarations(
         server,
         registry,
+        friendly_fire,
         collision_world,
         allocator,
         owners,
@@ -2452,6 +2455,7 @@ pub fn host_take_ready_hit_declarations(
 pub fn host_ingest_ready_hit_declarations(
     server: &mut NetServer,
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     allocator: &NetworkIdAllocator,
     owners: &MovementOwners,
@@ -2488,6 +2492,7 @@ pub fn host_ingest_ready_hit_declarations(
         let result = ingest_hit_declaration(
             HostHitIngestContext {
                 registry: &mut *registry,
+                friendly_fire,
                 collision_world,
                 allocator,
                 owners,
@@ -2611,6 +2616,7 @@ fn ingest_hit_declaration(
     for record in declaration.records.iter().take(pellet_count) {
         let accepted = apply_valid_hit_record(
             context.registry,
+            context.friendly_fire,
             context.collision_world,
             context.allocator,
             &open.shot,
@@ -2678,6 +2684,7 @@ fn valid_projectile_contact(shot: &AuthorizedShot, record: &wire::HitRecord) -> 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ingest_hit_declaration_for_test(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
     allocator: &NetworkIdAllocator,
@@ -2696,6 +2703,7 @@ pub(crate) fn ingest_hit_declaration_for_test(
     let result = ingest_hit_declaration(
         HostHitIngestContext {
             registry: &mut *registry,
+            friendly_fire,
             collision_world,
             allocator,
             owners,
@@ -2714,6 +2722,7 @@ pub(crate) fn ingest_hit_declaration_for_test(
     for tick in fire_tick.wrapping_add(1)..=fire_tick.wrapping_add(timeout_budget_ticks) {
         if let Some(released) = crate::splash_march::step_and_release(
             registry,
+            friendly_fire,
             &world,
             hit_zone_store,
             allocator,
@@ -2735,6 +2744,7 @@ pub(crate) fn ingest_hit_declaration_for_test(
 #[allow(clippy::too_many_arguments)]
 fn apply_valid_hit_record(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     allocator: &NetworkIdAllocator,
     shot: &AuthorizedShot,
@@ -2799,6 +2809,7 @@ fn apply_valid_hit_record(
     };
     if crate::sim::apply_authorized_shot_impact_damage(
         registry,
+        friendly_fire,
         shot.weapon,
         Some(shot.pawn),
         Some(shot.pawn_life),
@@ -4658,6 +4669,7 @@ mod tests {
         let mut hit_accepted = host_ingest_ready_hit_declarations(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &fixture.collision_world,
             &fixture.allocator,
             &fixture.owners,
@@ -4679,6 +4691,7 @@ mod tests {
         hit_accepted |= host_step_splash_marches(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &fixture.hit_zone_store,
             &fixture.allocator,
@@ -5241,6 +5254,7 @@ mod tests {
             ingest_hit_declaration(
                 HostHitIngestContext {
                     registry: &mut self.registry,
+                    friendly_fire: LiveFriendlyFire::engine_defaults(),
                     collision_world: &self.collision_world,
                     allocator: &self.allocator,
                     owners: &self.owners,
@@ -5363,6 +5377,7 @@ mod tests {
             );
             crate::splash_march::step_and_release(
                 &mut self.registry,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 &world,
                 &self.hit_zone_store,
                 &self.allocator,
@@ -5615,6 +5630,7 @@ mod tests {
         assert!(!host_ingest_ready_hit_declarations(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &fixture.collision_world,
             &fixture.allocator,
             &fixture.owners,
@@ -6008,6 +6024,7 @@ mod tests {
         assert!(!host_ingest_ready_hit_declarations(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &fixture.collision_world,
             &fixture.allocator,
             &fixture.owners,
@@ -6609,6 +6626,7 @@ mod tests {
         let result = ingest_hit_declaration(
             HostHitIngestContext {
                 registry: &mut fixture.registry,
+                friendly_fire: LiveFriendlyFire::engine_defaults(),
                 collision_world: &fixture.collision_world,
                 allocator: &fixture.allocator,
                 owners: &fixture.owners,
@@ -6656,6 +6674,7 @@ mod tests {
         let result = ingest_hit_declaration(
             HostHitIngestContext {
                 registry: &mut fixture.registry,
+                friendly_fire: LiveFriendlyFire::engine_defaults(),
                 collision_world: &fixture.collision_world,
                 allocator: &fixture.allocator,
                 owners: &fixture.owners,
@@ -7563,6 +7582,7 @@ mod tests {
         // and spills 10 raw to health.
         crate::sim::apply_authorized_weapon_impact_damage(
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             host_weapon,
             Some(host_pawn),
             &WeaponImpact {

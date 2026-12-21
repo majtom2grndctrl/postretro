@@ -30,6 +30,8 @@ pub(in crate::sim) fn run_local_weapon_command(
         &CombinedCollisionWorld::static_only(collision_world),
         EnvironmentView::level_only(0.0),
         hit_zone_store,
+        // Nor authored factions.
+        LiveFriendlyFire::engine_defaults(),
         anim_time,
         tick_dt,
         on_impact,
@@ -58,6 +60,7 @@ pub(in crate::sim) fn run_local_weapon_command_with_content(
     collision_world: &CombinedCollisionWorld<'_>,
     environment: EnvironmentView<'_>,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     tick_dt: f32,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
@@ -77,6 +80,7 @@ pub(in crate::sim) fn run_local_weapon_command_with_content(
         collision_world,
         environment,
         hit_zone_store,
+        friendly_fire,
         anim_time,
         tick_dt,
         on_impact,
@@ -113,6 +117,8 @@ pub(in crate::sim) fn run_client_weapon_equip(
         // Equip never fires, so no pellet crosses a volume.
         EnvironmentView::level_only(0.0),
         hit_zone_store,
+        // Nor lands a hit.
+        LiveFriendlyFire::engine_defaults(),
         anim_time,
         tick_dt,
         &mut |_| {},
@@ -136,6 +142,7 @@ fn run_local_weapon_command_inner(
     collision_world: &CombinedCollisionWorld<'_>,
     environment: EnvironmentView<'_>,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     tick_dt: f32,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
@@ -441,6 +448,7 @@ fn run_local_weapon_command_inner(
         if let weapon::ActivationOutcome::Hit(payload) = impact.outcome
             && apply_authorized_weapon_impact_damage(
                 &mut registry,
+                friendly_fire,
                 fire_snapshot.0,
                 pawn,
                 impact,

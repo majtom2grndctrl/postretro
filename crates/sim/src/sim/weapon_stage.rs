@@ -5250,6 +5250,7 @@ mod tests {
 
         apply_authorized_weapon_impact_damage(
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             weapon_id,
             None,
             &impact,
@@ -5258,6 +5259,7 @@ mod tests {
         );
         super::impact::apply_authorized_splash_impact_damage(
             &mut registry,
+            postretro_entities::FriendlyFireVerdict::IDENTITY,
             weapon_id,
             None,
             None,
@@ -5451,7 +5453,12 @@ mod tests {
         let mut inventory = Inventory::default();
         inventory.wieldables[0] = Some(weapon_id);
         registry.set_component(attacker, inventory).unwrap();
-        apply_weapon_impact_damage(&mut registry, Some(attacker), &impact);
+        apply_weapon_impact_damage(
+            &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
+            Some(attacker),
+            &impact,
+        );
 
         let health = registry.get_component::<HealthComponent>(target).unwrap();
         assert!((health.current - 75.0).abs() < f32::EPSILON);
@@ -5503,7 +5510,12 @@ mod tests {
         let mut inventory = Inventory::default();
         inventory.wieldables[0] = Some(weapon_id);
         registry.set_component(attacker, inventory).unwrap();
-        apply_weapon_impact_damage(&mut registry, Some(attacker), &impact);
+        apply_weapon_impact_damage(
+            &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
+            Some(attacker),
+            &impact,
+        );
 
         let health = registry.get_component::<HealthComponent>(target).unwrap();
         assert!((health.current - 100.0).abs() < f32::EPSILON);

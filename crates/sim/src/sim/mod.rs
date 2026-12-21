@@ -3,6 +3,9 @@
 
 #[cfg(test)]
 mod activity_speed_tests;
+pub mod allegiance;
+#[cfg(test)]
+mod allegiance_tests;
 pub mod assist;
 pub mod assist_pairs;
 mod assist_pass;
@@ -3260,6 +3263,7 @@ mod tests {
             let mut registry = registry.borrow_mut();
             apply_authorized_weapon_impact_damage(
                 &mut registry,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 weapon_id,
                 Some(attacker),
                 &impact,

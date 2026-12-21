@@ -49,7 +49,8 @@ use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
 use postretro_entities::{
     DataRegistry, EntityStateComponent, FactionDescriptor, FactionRegistry,
-    FactionSentimentDescriptor, FactionSentimentState, LiveFactionSentiment, ScriptCtx,
+    FactionSentimentDescriptor, FactionSentimentState, FriendlyFireDefaultsDescriptor,
+    FriendlyFireDescriptor, FriendlyFireRowDescriptor, LiveFactionSentiment, ScriptCtx,
 };
 use postretro_foundation::{
     ActionVerb, AttackParams, BRAIN_ACQUISITION_DUE_INPUT, BRAIN_ATTACKS_FIRED_IN_ACTIVITY_INPUT,
@@ -2164,7 +2165,24 @@ const CROSSFIRE_RAIDER_FACTION: f32 = 2.0;
 const CROSSFIRE_SENTINEL_FACTION: f32 = 3.0;
 const CROSSFIRE_LOW_TOLERANCE: f32 = 4.0;
 
+/// The crossfire content as authored: raiders keep infighting through a
+/// declared same-faction friendly-fire row of 1.
 fn crossfire_factions() -> FactionRegistry {
+    crossfire_sentiments()
+        .with_friendly_fire(
+            [FriendlyFireDescriptor {
+                from_faction: "crossfire.raiders".to_string(),
+                to_faction: "crossfire.raiders".to_string(),
+                row: FriendlyFireRowDescriptor::damage(1.0),
+            }],
+            &FriendlyFireDefaultsDescriptor::default(),
+        )
+        .expect("crossfire infighting row resolves")
+}
+
+/// The crossfire relationships with no friendly-fire rows of their own: a
+/// raider's hit on a raider takes the engine's same-faction row.
+fn crossfire_sentiments() -> FactionRegistry {
     FactionRegistry::from_descriptors(vec![
         FactionDescriptor {
             name: "crossfire.raiders".to_string(),
@@ -2473,15 +2491,22 @@ fn faction_crossfire_reference_content_reprioritizes_holds_and_stands_down() {
     );
 }
 
-// Regression: authoritative projectile flight ran after the complete AI pass,
-// so its attacker-ledger write could not affect target selection until a later
-// simulation tick.
-#[test]
-fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick() {
-    const DT: f32 = 0.016;
-    const DAMAGE: f32 = 8.0;
+const PEER_PROJECTILE_DT: f32 = 0.016;
+const PEER_PROJECTILE_DAMAGE: f32 = 8.0;
 
-    let factions = crossfire_factions();
+/// One simulation tick in which a raider's real projectile lands on a peer
+/// raider that holds the nearer hostile player as its target.
+struct RaiderPeerShot {
+    registry: EntityRegistry,
+    events: crate::sim::TickEvents,
+    player: EntityId,
+    victim: EntityId,
+    attacker: EntityId,
+    projectile: EntityId,
+}
+
+fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
+    const DT: f32 = PEER_PROJECTILE_DT;
     let graph = crossfire_reference_graph();
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
@@ -2503,7 +2528,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
     }
     set_crossfire_tolerance(&mut registry, victim, CROSSFIRE_LOW_TOLERANCE);
 
-    run_crossfire_tick(&mut registry, &mut runtime, &factions, DT);
+    run_crossfire_tick(&mut registry, &mut runtime, factions, DT);
     assert_eq!(
         enemy_acquired_target(&registry, victim),
         Some(player),
@@ -2538,7 +2563,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
                 radius: 0.0,
                 remaining_range: 10.0,
                 remaining_lifetime: 1.0,
-                damage: DAMAGE,
+                damage: PEER_PROJECTILE_DAMAGE,
                 credit_source: "test.crossfire.projectile".to_string(),
                 owner_pawn: attacker,
                 owner_life: 0,
@@ -2622,7 +2647,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
         &mut Default::default(),
         &[],
         0,
-        &factions,
+        factions,
         &RefCell::new(FactionSentimentState::default()),
         None,
         &no_edges,
@@ -2632,6 +2657,36 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
         |_| {},
         crate::sim::TimingGate::OFF,
     );
+
+    RaiderPeerShot {
+        registry: Rc::try_unwrap(registry)
+            .unwrap_or_else(|_| panic!("the tick releases the registry"))
+            .into_inner(),
+        events,
+        player,
+        victim,
+        attacker,
+        projectile,
+    }
+}
+
+// Regression: authoritative projectile flight ran after the complete AI pass,
+// so its attacker-ledger write could not affect target selection until a later
+// simulation tick.
+#[test]
+fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick() {
+    const DT: f32 = PEER_PROJECTILE_DT;
+    const DAMAGE: f32 = PEER_PROJECTILE_DAMAGE;
+
+    // Crossfire content declares raiders -> raiders `{ damage: 1 }`.
+    let RaiderPeerShot {
+        mut registry,
+        events,
+        victim,
+        attacker,
+        projectile,
+        ..
+    } = raider_peer_projectile_tick(&crossfire_factions());
 
     assert_eq!(events.local_projectile_contacts.len(), 1);
     assert_eq!(events.local_projectile_contacts[0].projectile, projectile);
@@ -2656,7 +2711,6 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
             .collect::<Vec<_>>(),
         [postretro_entities::ContactHit::Entity(victim)],
     );
-    let registry = registry.borrow();
     assert!(
         !registry.exists(projectile),
         "the impacting projectile retires"
@@ -2668,6 +2722,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
             .current,
         100.0 - DAMAGE,
     );
+    assert_eq!(registry.take_impact_dispatches().len(), 1);
     let brain = registry
         .get_component::<BrainComponent>(victim)
         .expect("victim keeps its brain after the tick");
@@ -2682,6 +2737,55 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
         "same-tick AI selection observes the projectile-seeded ledger",
     );
     assert_eq!(brain.retaliation_acquired_target, Some(attacker));
+}
+
+#[test]
+fn peer_projectile_lands_nothing_under_the_default_same_faction_row() {
+    let RaiderPeerShot {
+        mut registry,
+        events,
+        player,
+        victim,
+        attacker,
+        projectile,
+    } = raider_peer_projectile_tick(&crossfire_sentiments());
+
+    // The projectile still contacts the peer; under the engine's
+    // `{ damage: 0 }` row the hit is a non-event.
+    assert_eq!(events.local_projectile_contacts.len(), 1);
+    assert!(!registry.exists(projectile));
+    assert_eq!(
+        registry
+            .get_component::<HealthComponent>(victim)
+            .expect("victim survives")
+            .current,
+        100.0,
+    );
+    assert!(
+        registry.take_impact_dispatches().is_empty(),
+        "no impact dispatch is queued"
+    );
+    let brain = registry
+        .get_component::<BrainComponent>(victim)
+        .expect("victim keeps its brain after the tick");
+    assert!(
+        brain.recent_attacker(attacker).is_none(),
+        "no retaliation record"
+    );
+    assert!(
+        brain.awareness.meter(attacker).is_none(),
+        "no awareness fill"
+    );
+    assert!(
+        brain.time_since_damage_ms > PEER_PROJECTILE_DT * 1_000.0,
+        "damage recency is not reset"
+    );
+    assert_eq!(brain.retaliation_acquired_target, None);
+    assert_eq!(
+        brain.acquired_target,
+        Some(player),
+        "the peer keeps the nearer hostile player"
+    );
 }
 
 const SENTIMENT_CABAL: &str = "sentiment.cabal";
@@ -7250,6 +7354,7 @@ fn time_since_damage_fact_ages_from_each_damage_chokepoint_and_clamps() {
     let hitscan_weapon = registry.spawn(Transform::default());
     crate::sim::apply_authorized_weapon_impact_damage(
         &mut registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         hitscan_weapon,
         None,
         &crate::weapon::WeaponImpact {
@@ -11556,6 +11661,7 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
     let mut ignore_impact = |_: &mut EntityRegistry| {};
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
         &hit_zones,
         0.0,
@@ -11570,6 +11676,7 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
 
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
         &hit_zones,
         0.0,
@@ -12425,6 +12532,7 @@ fn projectile_weapon_attack_into_a_wall_despawns_without_damage() {
     let mut ignore_impact = |_: &mut EntityRegistry| {};
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&wall),
         &hit_zones,
         0.0,
@@ -12433,6 +12541,7 @@ fn projectile_weapon_attack_into_a_wall_despawns_without_damage() {
     );
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&wall),
         &hit_zones,
         0.0,

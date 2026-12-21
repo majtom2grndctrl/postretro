@@ -5850,9 +5850,11 @@ impl App {
         // Hits that waited on this tick's fire authorization are in-tick
         // producers of it: a status they apply counts on this tick.
         registry.set_status_applications_immediate(true);
+        let data_registry = script_ctx.data_registry.borrow();
         let ingested = netcode::host_ingest_ready_hit_declarations(
             server,
             &mut registry,
+            postretro_entities::LiveFriendlyFire::new(&data_registry.factions),
             &self.collision_world,
             &identities.allocator(),
             owners,

@@ -1194,6 +1194,7 @@ mod tests {
                 };
                 crate::sim::weapon_stage::apply_authorized_weapon_impact_damage(
                     &mut registry,
+                    postretro_entities::LiveFriendlyFire::engine_defaults(),
                     id,
                     None,
                     &impact,

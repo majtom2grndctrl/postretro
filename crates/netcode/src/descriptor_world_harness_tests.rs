@@ -359,6 +359,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
     }]);
     assert!(crate::apply_valid_hit_record(
         &mut h.host_registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &crate::collision::CollisionWorld::new(),
         &h.allocator,
         &shot,

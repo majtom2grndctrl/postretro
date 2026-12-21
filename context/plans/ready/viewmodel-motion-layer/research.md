@@ -99,7 +99,7 @@ The view-feel impulse spring (`view_feel/impulse.rs`) is the kick precedent: cri
 
 ## Connected-client reload dip
 
-Reload is not predicted. `reload_progress` arrives at snapshot cadence, so a dip driven by the raw value moves in stairs. The reload time is known locally: the tuning payload's resource carries `reload_ms`. A local clock started on the host's reload edge (the edge `App::observe_client_weapon_edges` derives for sounds) and corrected toward each host sample gives a smooth dip. The engine already projects client reload progress between host samples, for UI reads only (`networking.md`, Timed weapon meters); reuse that projection if it fits. The active flag can stay up at progress 1.0 after a reload completes, so read it with progress. The brief delegates the smoothing and pins only the result.
+Reload is not predicted. `reload_progress` arrives at snapshot cadence, so a dip driven by the raw value moves in stairs. A local clock started on the host's reload edge (the edge `App::observe_client_weapon_edges` derives for sounds), paced by the host's progress samples, gives a smooth dip. Do not pace it from the tuning payload's `reload_ms`: `E16--stat-driven-weapon-timings` makes that the weapon's baseline, not the wielder's reload time. The engine already projects client reload progress between host samples, for UI reads only (`networking.md`, Timed weapon meters); reuse that projection if it fits. The active flag can stay up at progress 1.0 after a reload completes, so read it with progress. The brief delegates the smoothing and pins only the result.
 
 ## Default values
 

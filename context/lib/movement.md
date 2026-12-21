@@ -1,6 +1,6 @@
 # Player Movement
 
-> **Read this when:** designing or extending player movement — states, abilities, or the author/tuning surface — or how players and enemies ride, push against and get pinned by movers (§6).
+> **Read this when:** designing or extending player movement — states, abilities, view feel, first-person weapon motion, or the author/tuning surface — or how players and enemies ride, push against and get pinned by movers (§6).
 > **Key invariant:** movement is custom kinematic, engine-internal, and authored declaratively. The player is a capsule whose velocity the engine sets each tick — never a simulated rigid body, never script-driven per tick.
 > **Related:** [Entity Model §5 update order, §7 collision, §7b component](./entity_model.md) · [Scripting](./scripting.md) · [Input](./input.md)
 
@@ -39,6 +39,16 @@ A real constraint solver may eventually earn a *scoped, opt-in* place (e.g. a de
 - **Composition.** Every row's eye drop sums, and the sum is bounded after bob to keep at least 0.05 m above the pawn's feet; the drop moves the render eye, the audio listener and the viewmodel together. Pose pitch and roll turn the render camera only: the viewmodel re-applies the other view-feel offsets in camera space on top of the camera rotation it already follows, so it never receives a held pose, which would swing the weapon out of its placement for the whole state. Pose FOV joins the projection offset under the FOV band. The render camera clamps the composed pitch (aim plus every view-feel term) to ±89°; aim itself is unchanged.
 - **Render only.** Tick input, host aim and shots read the aim camera, so under `allowFire` the reticle sits off the shot line by the presented pose. Nothing rides the wire: `view_feel` is stripped from the tuning payload.
 - **Accessibility and lifecycle.** The pose follows the resolved view-feel scale and reduced motion (`player_options.md` §5) while its weights keep advancing, so a restored scale resumes from the live blend. A zero-length frame holds every row's weight and values, while still marking a join and taking its reference. A descriptor refresh, hot reload included, clears the pose to neutral with no release; a pawn change, no view-feel driver and level install reset all view-feel state. Only the local pawn drives view feel.
+
+**Viewmodel motion (decided, not yet built).** A render-rate layer beside view feel moves the first-person weapon with weapon state, look, shots and landings, and writes nothing back. Its state lives engine-side. Only the local pawn drives it, with or without a `viewFeel` block.
+
+- **Two kinds.** Weapon actions (lower, raise, reload dip) show what the weapon is doing and always play in full. View-feel channels (look lag, fire kick, landing kick, idle drift) follow the view-feel scale and reduce motion (`player_options.md` §5).
+- **Lockouts show.** The weapon lowers and raises on a switch, and lowers while a vault blocks fire (§4, Firing). The engine supplies a fallback lowered pose; view-feel channels have none, because view feel is opt-in.
+- **Timing.** Motion runs over the duration the transition began with, never the authored one, so a change mid-switch moves nothing.
+- **Continuity.** The lowered weight never steps while one weapon stays in hand. At a swap each weapon plays its own half with no blend: the model changes on that frame.
+- **Composition.** Offsets apply on top of placement, in camera axes. They never feed the fire origin, muzzle, aim, the camera or the third-person mount. The whole offset is one value, so an arms model can move with the weapon.
+- **Local.** Each peer resolves the profile from its own content; it never enters the tuning payload. Lower and raise durations gate fire, so they stay host values.
+- **Weapon signals.** The weapon state machine is the one source of truth for every wielder, and tick-side work reads it directly. The layer's per-frame signals cover the local pawn's weapon, for drawing only.
 
 ## 2. Author surface: declarative
 

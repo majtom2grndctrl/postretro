@@ -101,7 +101,7 @@ Vault
 - [ ] It lowers while a charge with `charge.interruptedBy.vault: false` keeps charging.
 - [ ] It lowers with no `viewFeel.pose.vault` row and for a pawn with no `viewFeel`, on half the engine shares, or on the 0.1 s floor where that is longer.
 - [ ] With a pose row and no profile shares, on a climb long enough that both ramps last 0.1 s, the weapon is fully down at `easeIn` / 2 of the climb and starts up at 1 − `easeOut` / 2; profile shares override both. On a shorter climb the 0.1 s floor sets the ramp.
-- [ ] Shares of 0, authored or halved, still ramp over at least 0.1 s, and the weapon is up within a tick of fire returning.
+- [ ] Shares of 0, authored or halved, still ramp over at least 0.1 s, and the weapon is up within a tick of fire returning at any frame alpha, one frame per tick included. A vault that runs out never takes the release an early end takes. (P2)
 - [ ] A reconcile that shows a vault already in progress, and one that ends it early, never step the weapon.
 - [ ] A switch during a vault lower, and a vault that starts during a switch, present the larger weight with no step, including between weapons with different vault shares, with one of them `vault: false`, and at zero durations. (P6)
 - [ ] The vault camera pose's existing tests pass unchanged through the helper extraction.

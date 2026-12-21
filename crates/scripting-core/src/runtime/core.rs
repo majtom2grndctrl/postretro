@@ -711,8 +711,8 @@ mod tests {
             ])
             .expect("startup faction snapshot is valid")
         };
+        let mod_root = temp_mod_root("live_prop_faction");
         let staged = |faction: &str, generation: u64| {
-            let mod_root = temp_mod_root("live_prop_faction");
             fs::write(
                 mod_root.join("start-script.js"),
                 format!(
@@ -733,7 +733,6 @@ mod tests {
             .expect("staged faction manifest should be written");
             let result =
                 build_staged_manifest(&mod_root, generation, &StagedManifestBuildConfig::default());
-            fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
             assert!(
                 matches!(result.status, StagedManifestBuildStatus::Built(_)),
                 "brainless faction fixture must build before commit: {result:?}",
@@ -797,6 +796,7 @@ mod tests {
             ),
             "an unchanged faction commits beside the live instance",
         );
+        fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
     }
 
     fn write_durable_store_manifest(mod_root: &Path, namespace: &str) {

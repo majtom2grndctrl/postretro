@@ -5,6 +5,8 @@
 mod level;
 #[cfg(test)]
 mod mode_tests;
+#[cfg(test)]
+mod plan_budget_tests;
 // Capture's synchronous preload; tests drive it too.
 #[cfg(any(test, feature = "capture"))]
 mod preload;
@@ -40,6 +42,7 @@ pub(crate) use renderer_drain::{ProbeDrainAnswer, ProbeRendererFailure, landing_
 use crate::probe_streaming::ProbeStreamingError;
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};
 use crate::probe_streaming::drain::ProbeDrainPlan;
+use crate::probe_streaming::plan_budget::{ProbePlanBudget, ProbePlanLimits, probe_plan_limits};
 use crate::probe_streaming::reads::{ProbeReads, ReadyRecord};
 use crate::probe_streaming::route::{
     ProbeCompletion, ProbeReadRoute, ProbeRouteLedger, probe_route,
@@ -79,6 +82,9 @@ pub(crate) struct ProbeStreamingSession {
     awaiting_renderer: Option<PendingProbeDrain>,
     /// How long the latest drain's planning took, until it is reported.
     plan_time: Option<Duration>,
+    /// What a play drain's plan runs under: the wall clock and the probes'
+    /// plan budget, or a test's clock.
+    plan_limits: ProbePlanLimits,
     rolled_back_drains: u64,
     consecutive_rolled_back_drains: u32,
     /// An install with no record has been logged: it is taken back on every
@@ -150,6 +156,7 @@ impl ProbeStreamingSession {
             reads,
             awaiting_renderer: None,
             plan_time: None,
+            plan_limits: probe_plan_limits(),
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
             missing_record_warned: false,
@@ -234,20 +241,36 @@ impl ProbeStreamingSession {
         Ok(())
     }
 
-    /// The admitted records and every pool's departures become this drain's
-    /// plans, parked for the renderer. Its time waits for
-    /// [`Self::take_plan_time`].
-    pub(crate) fn plan_drain(&mut self, drain: &SharedDrain) {
+    /// The records earlier plans cut, the admitted records and every pool's
+    /// departures become this drain's plans, parked for the renderer. A play
+    /// drain's plans stop at the plan's time budget; a settling one's are
+    /// lifted. Each record a plan did not reach stays with its permit,
+    /// uncharged, for a later drain; one it did not install otherwise frees
+    /// its permit. Its time waits for [`Self::take_plan_time`].
+    pub(crate) fn plan_drain(&mut self, drain: &SharedDrain, settling: bool) {
         let started = Instant::now();
         if self.awaiting_renderer.is_none() {
-            let mut admitted = self.reads.take_admitted(drain);
+            let mut admitted = self.reads.take_cut();
+            admitted.extend(self.reads.take_admitted(drain));
+            let mut budget = if settling {
+                ProbePlanBudget::lifted()
+            } else {
+                ProbePlanBudget::open(&self.plan_limits)
+            };
             let plans = PerClass {
-                water: self.plan_class(ReflectionProbeClass::Water, &admitted),
-                world: self.plan_class(ReflectionProbeClass::World, &admitted),
+                water: self.plan_class(ReflectionProbeClass::Water, &admitted, &mut budget),
+                world: self.plan_class(ReflectionProbeClass::World, &admitted, &mut budget),
             };
             let taken = admitted.len();
+            let (cut, rest): (Vec<_>, Vec<_>) = admitted
+                .into_iter()
+                .partition(|record| plans[record.class()].cut.contains(&record.probe()));
+            let cut_count = cut.len();
+            self.reads.keep_cut(cut);
+            let mut admitted = rest;
             admitted.retain(|record| plans[record.class()].install.contains(&record.probe()));
-            self.reads.release_placed(taken - admitted.len());
+            self.reads
+                .release_placed(taken - cut_count - admitted.len());
             let work = ReflectionProbeClass::ALL
                 .into_iter()
                 .any(|class| !plans[class].install.is_empty() || !plans[class].evict.is_empty());
@@ -287,13 +310,20 @@ impl ProbeStreamingSession {
         &mut self,
         class: ReflectionProbeClass,
         admitted: &[ReadyRecord],
+        budget: &mut ProbePlanBudget,
     ) -> ProbeDrainPlan {
         let ready: Vec<u32> = admitted
             .iter()
             .filter(|record| record.class() == class)
             .map(ReadyRecord::probe)
             .collect();
-        self.controller.plan_drain(class, &ready)
+        self.controller.plan_drain_on(class, &ready, budget)
+    }
+
+    /// Plans play drains under `limits` from now on: a test's clock.
+    #[cfg(test)]
+    pub(crate) fn set_plan_limits(&mut self, limits: ProbePlanLimits) {
+        self.plan_limits = limits;
     }
 
     /// Publishes every admitted probe of both classes, with its live class,

@@ -78,7 +78,8 @@ impl LevelStreaming {
     }
 
     /// The probe half of a drain's second step: its plan, parked for the
-    /// frame's renderer drain, then the reads the permits allow.
+    /// frame's renderer drain, on the plan's time budget unless settling,
+    /// then the reads the permits allow.
     pub(super) fn finish_probe_drain(&mut self, frame: &StreamingFrame<'_>) -> Result<()> {
         let issuer = self.reads.as_ref().map(LevelReadIssuer::issuer);
         let Some(probe) = self.probe.as_mut().filter(|session| !session.is_declined()) else {
@@ -86,7 +87,7 @@ impl LevelStreaming {
         };
         {
             let _scope = frame.cpu.scope(StreamingStage::ProbeDrain);
-            probe.plan_drain(&self.drain);
+            probe.plan_drain(&self.drain, frame.settling);
         }
         probe.request_reads(issuer)
     }

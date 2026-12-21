@@ -198,8 +198,43 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field("fromFaction", "String", "Evaluating faction name (the directional source).")
         .field("toFaction", "String", "Offered candidate faction name (the directional destination).")
         .field("sentiment", "f32", "Finite directional sentiment: negative hostile, zero neutral, positive allied.")
-        .field("tolerance", "f32", "Finite per-pair tolerance reserved for the engine-owned retaliation term.")
+        .field("tolerance?", "f32", "Optional finite retaliation tolerance for this pair. An archetype's own `components.tolerance` wins; omitted, the pair adds none, so without an archetype tolerance it never feeds retaliation.")
         .field("decay?", "f32", "Optional non-negative rate that eases this live pair back to its authored sentiment. Overrides `factionSentimentDecay`; zero holds this pair.")
+        .finish();
+    registry
+        .register_enum("FriendlyFireShots")
+        .doc("Whether a shot passes a victim's body or stops on it. Omitted, a hit the row reduces to nothing passes and any other stops.")
+        .variant("pass", "Shots pass the body and hit what lies behind it.")
+        .variant("stop", "Shots stop on the body.")
+        .finish();
+    registry
+        .register_type("FriendlyFireDispatch")
+        .doc("Which hits register: impact policies, awareness, damage recency, retaliation and credit. `true` registers every hit, `false` none, and a list of damage-type handles only hits of those types.")
+        .alias("boolean | ReadonlyArray<DamageType>", "boolean | {DamageType}")
+        .finish();
+    registry
+        .register_type("FriendlyFireRow")
+        .doc("What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults`.")
+        .field("damage", "f32", "Damage scale: finite and >= 0. Required.")
+        .field("knockback?", "f32", "Knockback scale: finite and >= 0. Omitted: `damage`.")
+        .field("dispatch?", "FriendlyFireDispatch", "Which hits register. Omitted: every hit when `damage` > 0, none otherwise. A registered hit at damage 0 runs impact policies only.")
+        .field("shots?", "FriendlyFireShots", "Whether shots pass the victim. Omitted: a hit reduced to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops.")
+        .finish();
+    registry
+        .register_type("FriendlyFireDescriptor")
+        .doc("One directed friendly-fire row: what a landed hit from `fromFaction` does to `toFaction`. Each name is a faction `ModManifest.factions` declares or a reserved one (`@postretro.player`, `@postretro.default-enemy`). A directed pair appears at most once.")
+        .field("fromFaction", "String", "Attacker faction name.")
+        .field("toFaction", "String", "Victim faction name.")
+        .field("damage", "f32", "Damage scale: finite and >= 0. Required.")
+        .field("knockback?", "f32", "Knockback scale: finite and >= 0. Omitted: `damage`.")
+        .field("dispatch?", "FriendlyFireDispatch", "Which hits register. Omitted: every hit when `damage` > 0, none otherwise. A registered hit at damage 0 runs impact policies only.")
+        .field("shots?", "FriendlyFireShots", "Whether shots pass the victim. Omitted: a hit reduced to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops.")
+        .finish();
+    registry
+        .register_type("FriendlyFireDefaults")
+        .doc("The rows a pair without its own row takes. Each is optional; omitted, the engine's applies.")
+        .field("sameFaction?", "FriendlyFireRow", "Row for a same-faction pair. Omitted: `{ damage: 0 }`, so nothing lands and shots pass.")
+        .field("crossFaction?", "FriendlyFireRow", "Row for a cross-faction pair. Omitted: `{ damage: 1 }`, so the hit lands in full.")
         .finish();
     registry
         .register_type("FluidDescriptor")
@@ -302,6 +337,16 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "factionSentimentDecay?",
             "f32",
             "Optional non-negative default rate for live faction sentiment to ease back to authored baselines. Defaults to 0 (hold); an authored pair `decay` overrides it.",
+        )
+        .field(
+            "friendlyFire?",
+            "Vec<FriendlyFireDescriptor>",
+            "Optional directed friendly-fire rows: what one faction's landed hits do to another. Separate from sentiment, which decides whom an NPC targets. A malformed row, an unknown faction or damage type, or a repeated directed pair fails load naming the row.",
+        )
+        .field(
+            "friendlyFireDefaults?",
+            "FriendlyFireDefaults",
+            "Optional rows for pairs without their own. Omitted, same-faction hits deal nothing and pass, and cross-faction hits land in full.",
         )
         .field(
             "fluids?",
@@ -801,6 +846,8 @@ mod tests {
             "factions",
             "sentiment",
             "factionSentimentDecay",
+            "friendlyFire",
+            "friendlyFireDefaults",
             "fluids",
             "ghostStyles",
             "uiTrees",

@@ -779,7 +779,7 @@ end
 function DataScriptSdk.sentiment(
   fromFaction: string,
   toFaction: string,
-  values: { sentiment: number, tolerance: number, decay: number? }
+  values: { sentiment: number, tolerance: number?, decay: number? }
 ): FactionSentimentDescriptor
   return {
     fromFaction = fromFaction,

@@ -16,19 +16,20 @@ use super::data_descriptors::{
     drain_defense_vocabulary_js, drain_defense_vocabulary_lua, drain_faction_sentiment_decay_js,
     drain_faction_sentiment_decay_lua, drain_faction_sentiments_js, drain_faction_sentiments_lua,
     drain_factions_js, drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js,
-    drain_fonts_lua, drain_frontend_js, drain_frontend_lua, drain_ghost_styles_js,
-    drain_ghost_styles_lua, drain_global_crossings_js, drain_global_crossings_lua,
-    drain_global_reactions_js, drain_global_reactions_lua, drain_impact_events_js,
-    drain_impact_events_lua, drain_input_block_js, drain_input_block_lua, drain_loading_js,
-    drain_loading_lua, drain_maps_js, drain_maps_lua, drain_mod_trigger_events_js,
-    drain_mod_trigger_events_lua, drain_mover_defaults_js, drain_mover_defaults_lua,
-    drain_player_events_js, drain_player_events_lua, drain_presentation_overlays_js,
-    drain_presentation_overlays_lua, drain_presentation_templates_js,
-    drain_presentation_templates_lua, drain_render_profile_js, drain_render_profile_lua,
-    drain_saves_js, drain_saves_lua, drain_switching_js, drain_switching_lua, drain_theme_js,
-    drain_theme_lua, drain_trigger_pools_js, drain_trigger_pools_lua, drain_ui_images_js,
-    drain_ui_images_lua, drain_ui_trees_js, drain_ui_trees_lua, entity_descriptor_from_js,
-    entity_faction_name_from_js, entity_faction_name_from_lua,
+    drain_fonts_lua, drain_friendly_fire_js, drain_friendly_fire_lua, drain_frontend_js,
+    drain_frontend_lua, drain_ghost_styles_js, drain_ghost_styles_lua, drain_global_crossings_js,
+    drain_global_crossings_lua, drain_global_reactions_js, drain_global_reactions_lua,
+    drain_impact_events_js, drain_impact_events_lua, drain_input_block_js, drain_input_block_lua,
+    drain_loading_js, drain_loading_lua, drain_maps_js, drain_maps_lua,
+    drain_mod_trigger_events_js, drain_mod_trigger_events_lua, drain_mover_defaults_js,
+    drain_mover_defaults_lua, drain_player_events_js, drain_player_events_lua,
+    drain_presentation_overlays_js, drain_presentation_overlays_lua,
+    drain_presentation_templates_js, drain_presentation_templates_lua, drain_render_profile_js,
+    drain_render_profile_lua, drain_saves_js, drain_saves_lua, drain_switching_js,
+    drain_switching_lua, drain_theme_js, drain_theme_lua, drain_trigger_pools_js,
+    drain_trigger_pools_lua, drain_ui_images_js, drain_ui_images_lua, drain_ui_trees_js,
+    drain_ui_trees_lua, entity_descriptor_from_js, entity_faction_name_from_js,
+    entity_faction_name_from_lua,
 };
 use super::error::ScriptError;
 use super::luau::LuauConfig;
@@ -548,7 +549,7 @@ fn manifest_from_js_value<'js>(
                         }
                     })?;
                     if let Some(name) = faction_name.as_deref()
-                        && factions.index_for_name(name).is_none()
+                        && factions.resolve_name(name).is_none()
                     {
                         return Err(ScriptError::InvalidArgument {
                             reason: format!(
@@ -792,6 +793,18 @@ fn manifest_from_js_value<'js>(
                 "mod-init: `{source_path}` default mod manifest export attack budget invalid: {error}"
             ),
         })?;
+    let factions = drain_friendly_fire_js(
+        ctx,
+        &obj,
+        factions,
+        &defense,
+        "default mod manifest export",
+    )
+    .map_err(|error| ScriptError::InvalidArgument {
+        reason: format!(
+            "mod-init: `{source_path}` default mod manifest export friendly fire invalid: {error}"
+        ),
+    })?;
     crate::runtime::check_entity_defense_references(&entities, &defense, &attack_budgets).map_err(
         |error| ScriptError::InvalidArgument {
             reason: format!(
@@ -993,7 +1006,7 @@ fn run_staged_mod_init_luau(
                         }
                     })?;
                     if let Some(name) = faction_name.as_deref()
-                        && factions.index_for_name(name).is_none()
+                        && factions.resolve_name(name).is_none()
                     {
                         return Err(ScriptError::InvalidArgument {
                             reason: format!(
@@ -1214,6 +1227,12 @@ fn run_staged_mod_init_luau(
         drain_attack_budgets_lua(&table).map_err(|error| ScriptError::InvalidArgument {
             reason: format!(
                 "mod-init: `{source_path}` returned mod manifest attack budget invalid: {error}"
+            ),
+        })?;
+    let factions = drain_friendly_fire_lua(&table, factions, &defense, "returned mod manifest")
+        .map_err(|error| ScriptError::InvalidArgument {
+            reason: format!(
+                "mod-init: `{source_path}` returned mod manifest friendly fire invalid: {error}"
             ),
         })?;
     crate::runtime::check_entity_defense_references(&entities, &defense, &attack_budgets).map_err(
@@ -1903,7 +1922,7 @@ mod tests {
             assert_eq!(manifest.sentiment[0].from_faction, "cabal");
             assert_eq!(manifest.sentiment[0].to_faction, "resistance");
             assert_eq!(manifest.sentiment[0].sentiment, -0.75);
-            assert_eq!(manifest.sentiment[0].tolerance, 0.25);
+            assert_eq!(manifest.sentiment[0].tolerance, Some(0.25));
             let decay = manifest.sentiment[0]
                 .decay
                 .expect("fixture authors a per-pair decay override");
@@ -1956,6 +1975,48 @@ mod tests {
                 (tolerance - 2.5).abs() <= f32::EPSILON,
                 "expected 2.5, got {tolerance}"
             );
+        }
+    }
+
+    #[test]
+    fn staged_manifest_carries_friendly_fire_rows_in_both_runtimes() {
+        for (runtime, entry, source) in [
+            (
+                "QuickJS",
+                "start-script.js",
+                r#"
+                    globalThis.__postretroModManifest = {
+                        name: "Allegiance", id: "allegiance", version: "1",
+                        factions: [{ name: "drones" }, { name: "raiders" }],
+                        friendlyFire: [{ fromFaction: "drones", toFaction: "raiders", damage: 0.5 }],
+                        friendlyFireDefaults: { sameFaction: { damage: 1 } },
+                    };
+                "#,
+            ),
+            (
+                "Luau",
+                "start-script.luau",
+                r#"
+                    return {
+                        name = "Allegiance", id = "allegiance", version = "1",
+                        factions = { { name = "drones" }, { name = "raiders" } },
+                        friendlyFire = { { fromFaction = "drones", toFaction = "raiders", damage = 0.5 } },
+                        friendlyFireDefaults = { sameFaction = { damage = 1 } },
+                    }
+                "#,
+            ),
+        ] {
+            let dir = temp_mod_root(&format!("friendly_fire_{runtime}"));
+            fs::write(dir.join(entry), source).expect("friendly-fire fixture should be written");
+            let result = build_staged_manifest(&dir, 1, &StagedManifestBuildConfig::default());
+            let StagedManifestBuildStatus::Built(manifest) = result.status else {
+                panic!(
+                    "expected {runtime} friendly-fire manifest to build: {:?}",
+                    result.diagnostics
+                );
+            };
+            assert_eq!(manifest.factions.friendly_fire_row(2.0, 3.0).damage(), 0.5);
+            assert_eq!(manifest.factions.friendly_fire_row(2.0, 2.0).damage(), 1.0);
         }
     }
 

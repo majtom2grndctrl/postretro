@@ -4686,7 +4686,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: 0.25,
-            tolerance: 3.0,
+            tolerance: Some(3.0),
             decay: None,
         }])
         .expect("fixture sentiment is valid")
@@ -4831,7 +4831,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: live_value,
-            tolerance: 3.0,
+            tolerance: Some(3.0),
             decay: None,
         }])
         .unwrap();

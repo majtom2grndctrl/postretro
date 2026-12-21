@@ -265,10 +265,53 @@ impl Default for FriendlyFireTable {
     }
 }
 
+/// Borrowed friendly-fire content for compatibility hashing. Construction
+/// binds every table field, so a new one needs an explicit hashing decision.
+#[derive(Clone, Copy, Debug)]
+pub struct FriendlyFireCompatibility<'a> {
+    rows: &'a [FriendlyFirePairRow],
+    same_faction: &'a FriendlyFireRow,
+    cross_faction: &'a FriendlyFireRow,
+}
+
+impl<'a> FriendlyFireCompatibility<'a> {
+    pub(super) fn new(table: &'a FriendlyFireTable) -> Self {
+        let FriendlyFireTable {
+            rows,
+            same_faction,
+            cross_faction,
+        } = table;
+        Self {
+            rows,
+            same_faction,
+            cross_faction,
+        }
+    }
+
+    /// The row a same-faction pair without its own takes.
+    pub fn same_faction(&self) -> &'a FriendlyFireRow {
+        self.same_faction
+    }
+
+    /// The row a cross-faction pair without its own takes.
+    pub fn cross_faction(&self) -> &'a FriendlyFireRow {
+        self.cross_faction
+    }
+
+    /// Directed pair rows in ascending `(from, to)` order.
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = (usize, usize, &'a FriendlyFireRow)> + 'a {
+        self.rows.iter().map(|pair_row| {
+            let FriendlyFirePairRow { from, to, row } = pair_row;
+            (*from, *to, row)
+        })
+    }
+}
+
 impl FactionRegistry {
-    /// Replace the friendly-fire table with directed rows between declared
-    /// factions and the mod's default rows. Fails, naming the row, on an
-    /// undeclared faction, a duplicate directed pair or an invalid scale.
+    /// Replace the friendly-fire table with directed rows between declared or
+    /// reserved factions ([`Self::resolve_name`]) and the mod's default rows.
+    /// Fails, naming the row, on an undeclared faction, a duplicate directed
+    /// pair or an invalid scale.
     pub fn with_friendly_fire(
         mut self,
         rows: impl AsRef<[FriendlyFireDescriptor]>,
@@ -301,7 +344,7 @@ impl FactionRegistry {
             let row = FriendlyFireRow::from_descriptor(&entry.row)
                 .map_err(|error| format!("{label}: {error}"))?;
             let resolve = |name: &str| {
-                self.index_for_name(name)
+                self.resolve_name(name)
                     .and_then(faction_index)
                     .ok_or_else(|| format!("{label} references undeclared faction `{name}`"))
             };
@@ -375,7 +418,10 @@ impl<'a> LiveFriendlyFire<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_registry::FactionDescriptor;
+    use crate::data_registry::{
+        DEFAULT_ENEMY_FACTION_INDEX, DEFAULT_ENEMY_FACTION_NAME, FactionDescriptor,
+        PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME,
+    };
 
     fn factions() -> FactionRegistry {
         FactionRegistry::from_descriptors(vec![
@@ -542,6 +588,40 @@ mod tests {
             LiveFriendlyFire::new(&FactionRegistry::default()).verdict(2.0, 2.0, None),
             defaults.verdict(2.0, 2.0, None)
         );
+    }
+
+    #[test]
+    fn rows_name_the_reserved_factions() {
+        let registry = factions()
+            .with_friendly_fire(
+                [
+                    pair(
+                        PLAYER_FACTION_NAME,
+                        "drones",
+                        FriendlyFireRowDescriptor::damage(0.5),
+                    ),
+                    pair(
+                        "drones",
+                        DEFAULT_ENEMY_FACTION_NAME,
+                        FriendlyFireRowDescriptor::damage(0.0),
+                    ),
+                ],
+                &FriendlyFireDefaultsDescriptor::default(),
+            )
+            .expect("reserved names resolve");
+        let drones = registry.index_for_name("drones").unwrap();
+        let live = LiveFriendlyFire::new(&registry);
+        assert_eq!(
+            live.verdict(PLAYER_FACTION_INDEX, drones, None)
+                .damage_scale,
+            0.5
+        );
+        assert!(
+            live.verdict(drones, DEFAULT_ENEMY_FACTION_INDEX, None)
+                .is_reduced_to_nothing()
+        );
+        assert_eq!(registry.index_for_name(PLAYER_FACTION_NAME), None);
+        assert_eq!(registry.resolve_name("@postretro.other"), None);
     }
 
     #[test]

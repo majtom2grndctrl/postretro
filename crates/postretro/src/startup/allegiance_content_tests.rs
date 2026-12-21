@@ -200,3 +200,59 @@ fn mend_weapon_twins_run_as_mod_manifests_and_declare_the_same_surface() {
         "Doom-style default: bodies block and nothing lands"
     );
 }
+
+// The manual co-op playtest's wiring (maps/allegiance-companion.map): the dev
+// mod carries the example's table for its drone companion, a placeable
+// `drone_companion` in the drones' faction, the mend sidearm, its policy and
+// the betrayal reaction the map's switch fires. Bullets still pass a
+// teammate, and every other dev pair keeps its table.
+#[test]
+fn dev_manifest_wires_the_drone_companion_playtest() {
+    let mut dev = dev_manifest();
+    dev.resolve_entity_faction_indices()
+        .expect("every authored faction resolves");
+    let example = ts_mend_weapon();
+    let live = LiveFriendlyFire::with_empty_overlay(&dev.factions);
+    let drones = faction(&dev, "drones");
+
+    let companion = dev
+        .entities
+        .iter()
+        .find(|entity| entity.canonical_name.as_deref() == Some("drone_companion"))
+        .expect("the drone companion is declared");
+    assert_eq!(companion.faction, Some(drones));
+    assert!(companion.behavior.is_some() && companion.health.is_some());
+    assert!(
+        dev.entities
+            .iter()
+            .any(|entity| entity.canonical_name.as_deref() == Some("mend_pistol")),
+        "the mend sidearm is a dev pickup"
+    );
+    assert_eq!(dev.factions.sentiment(drones, PLAYER_FACTION_INDEX), 1.0);
+    assert_eq!(policy(&dev, "mending"), policy(&example, "mending"));
+    assert_eq!(
+        reaction(&dev, "allegiance.betrayal"),
+        reaction(&example, "allegiance.betrayal")
+    );
+
+    for (from, to) in [
+        (PLAYER_FACTION_INDEX, drones),
+        (drones, PLAYER_FACTION_INDEX),
+        (PLAYER_FACTION_INDEX, PLAYER_FACTION_INDEX),
+    ] {
+        let bullet = live.verdict(from, to, Some("ballistic"));
+        assert!(
+            bullet.is_reduced_to_nothing() && bullet.passes,
+            "{from} → {to}"
+        );
+    }
+    for to in [drones, PLAYER_FACTION_INDEX] {
+        let mend = live.verdict(PLAYER_FACTION_INDEX, to, Some("mend"));
+        assert!(mend.registers && !mend.passes && mend.damage_scale == 0.0);
+    }
+    assert_eq!(
+        live.verdict(DEFAULT_ENEMY_FACTION_INDEX, drones, None),
+        FriendlyFireVerdict::IDENTITY,
+        "monsters hurt drones in full"
+    );
+}

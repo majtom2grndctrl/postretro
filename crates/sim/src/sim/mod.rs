@@ -7,6 +7,8 @@ pub mod allegiance;
 #[cfg(test)]
 mod allegiance_dev_fixture_tests;
 #[cfg(test)]
+mod allegiance_pawn_tests;
+#[cfg(test)]
 mod allegiance_producer_tests;
 #[cfg(test)]
 mod allegiance_shot_tests;

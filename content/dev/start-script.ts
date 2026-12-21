@@ -9,7 +9,7 @@ import {
   players,
   read,
 } from "postretro";
-import { defineFaction, friendlyFire, sentiment } from "postretro/combat";
+import { defineFaction, friendlyFire, playerFaction, sentiment } from "postretro/combat";
 import { kingHill } from "./scripts/coop-hill";
 import { onStateCrossing } from "postretro/ui";
 import { armor, shield } from "./scripts/defenses";
@@ -151,6 +151,8 @@ import {
   damageNumberTemplates,
 } from "./scripts/combat-presentation";
 import { reviveMarker, reviveMarkerOverlay } from "./scripts/revive-marker";
+import { betrayal, drones, mend, mendPistolEntity, mending } from "./scripts/mend-weapon";
+import { droneCompanionEntity } from "./scripts/drone-companion";
 import { markSwimming, splashSound, swimStats } from "./scripts/swim-events";
 
 const player = getGameState().player;
@@ -247,6 +249,8 @@ export default defineMod({
     overload,
     cure,
     burnTrapFire,
+    // Turns the drone companion on the players (scripts/mend-weapon.ts).
+    betrayal,
   ],
   // Host decisions per player, with own-state feedback local to each machine.
   playerEvents: [
@@ -274,13 +278,15 @@ export default defineMod({
     shieldBreak,
     // Statuses (scripts/status-hazards.ts): fire ignites enemies.
     ignite,
+    // A mend hit on a protected ally heals it (scripts/mend-weapon.ts).
+    mending,
   ],
   triggerEvents: [...factionSentimentTriggerEvents, boosterPads, burnTraps],
   stores: [runCounter, progression, closetStore, leveling, a11yStrobeStore, swimStats, kingHill, waves],
   // Registration lists each handle, as `stores` does; the default is one of
   // them, dealt by anything that names no type.
   defenseLayers: [shield, armor],
-  damageTypes: [ballistic, plasma, explosive, shock, corrosive, flechette, fireDamage, acid],
+  damageTypes: [ballistic, plasma, explosive, shock, corrosive, flechette, fireDamage, acid, mend],
   defaultDamageType: ballistic,
   // Damage over time and markers (scripts/statuses.ts), applied by `ignite`,
   // the burn trap and lava.
@@ -350,6 +356,7 @@ export default defineMod({
     defineFaction(SENTIMENT_RESISTANCE_FACTION),
     defineFaction(RIFLE_TROOPERS_FACTION),
     defineFaction(RIFLE_WARRIORS_FACTION),
+    drones,
   ],
   sentiment: [
     sentiment(CROSSFIRE_RAIDERS_FACTION, CROSSFIRE_RAIDERS_FACTION, {
@@ -394,9 +401,18 @@ export default defineMod({
       sentiment: -1,
       tolerance: RAIDER_TOLERANCE,
     }),
+    // The drone companion (maps/allegiance-companion.map) takes the
+    // allegiance example's side (scripts/mend-weapon.ts) until its betrayal.
+    sentiment(drones.name, playerFaction, { sentiment: 1 }),
   ],
   friendlyFire: [
     friendlyFire(CROSSFIRE_RAIDERS_FACTION, CROSSFIRE_RAIDERS_FACTION, { damage: 1 }),
+    // The allegiance example's table: drones and players land nothing on each
+    // other and shots pass, but a player's mend hit registers on a drone or a
+    // teammate, and the `mending` policy heals it.
+    friendlyFire(drones.name, playerFaction, { damage: 0 }),
+    friendlyFire(playerFaction, drones.name, { damage: 0, dispatch: [mend] }),
+    friendlyFire(playerFaction, playerFaction, { damage: 0, dispatch: [mend] }),
   ],
   entities: [
     ...equipmentSurfaceEntities,
@@ -458,6 +474,11 @@ export default defineMod({
     // `faction-sentiment-target` so their harm reaches the backstab policy.
     factionSentimentCabalEntity,
     factionSentimentResistanceEntity,
+    // The allegiance co-op playtest (maps/allegiance-companion.map): a mend
+    // sidearm pickup, `"classname" "mend_pistol"`, and the drone companion,
+    // `"classname" "drone_companion"`.
+    mendPistolEntity,
+    droneCompanionEntity,
     ...referenceEntities,
   ],
 });

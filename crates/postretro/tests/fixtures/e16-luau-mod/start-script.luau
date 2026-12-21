@@ -24,6 +24,8 @@ return Postretro.defineMod({
     DamageTypes.flechette,
     DamageTypes.fire,
     DamageTypes.acid,
+    -- The allegiance example's mend type (`mend-weapon.ts`), registered last.
+    Postretro.defineDamageType("mend", { health = 1 }),
   },
   defaultDamageType = DamageTypes.ballistic,
   stores = { Combat.progression },

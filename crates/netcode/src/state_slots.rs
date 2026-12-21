@@ -28,6 +28,8 @@ mod defense_slots_test;
 mod friendly_fire_sync;
 #[cfg(test)]
 mod friendly_fire_sync_tests;
+#[cfg(test)]
+mod mend_coop_test;
 mod owner_source;
 #[cfg(test)]
 mod player_counts_test;

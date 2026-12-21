@@ -5,8 +5,9 @@
 // heals it by the hit's amount; the same hit on a raider damages it. A bullet
 // passes a drone. The Luau twin is mend-weapon.luau;
 // `startup::allegiance_content_tests` checks both produce the same manifest,
-// and `sim::allegiance_dev_fixture_tests` drives both through real hits. No mod
-// or map loads this file.
+// and `sim::allegiance_dev_fixture_tests` drives both through real hits. The
+// dev mod (start-script.ts) imports its pieces for the drone companion's
+// playtest; nothing loads this manifest as a mod.
 // See: docs/scripting-reference.md (Friendly fire)
 
 import {

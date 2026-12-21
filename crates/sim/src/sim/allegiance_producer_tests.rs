@@ -93,7 +93,7 @@ fn health(registry: &EntityRegistry, entity: EntityId) -> f32 {
 /// `owner`'s rocket, launched through the production spawn at z = -3 down -Z
 /// so one projectile stage strikes a body at z = -5: 30 direct, or with
 /// `splash` a 4 m blast of a flat 30 that also lifts.
-fn launch_rocket(
+pub(super) fn launch_rocket(
     registry: &mut EntityRegistry,
     owner: EntityId,
     attackerless: bool,
@@ -153,7 +153,7 @@ fn launch_rocket(
 }
 
 /// One projectile stage against `world`.
-fn advance(
+pub(super) fn advance(
     registry: &Rc<RefCell<EntityRegistry>>,
     factions: &FactionRegistry,
     world: &CollisionWorld,

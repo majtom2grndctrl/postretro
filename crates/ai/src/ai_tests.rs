@@ -2497,9 +2497,10 @@ fn faction_crossfire_reference_content_reprioritizes_holds_and_stands_down() {
 const PEER_PROJECTILE_DT: f32 = 0.016;
 const PEER_PROJECTILE_DAMAGE: f32 = 8.0;
 
-/// One simulation tick in which a raider's real projectile lands on a peer
-/// raider that holds the nearer hostile player as its target.
-struct RaiderPeerShot {
+/// One simulation tick in which a monster's real projectile reaches a peer of
+/// its faction that holds the nearer hostile player, who stands behind the
+/// peer in the shot's lane, as its target.
+struct PeerProjectileShot {
     registry: EntityRegistry,
     events: crate::sim::TickEvents,
     player: EntityId,
@@ -2508,12 +2509,17 @@ struct RaiderPeerShot {
     projectile: EntityId,
 }
 
-fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
+fn peer_projectile_tick(factions: &FactionRegistry, peer_faction: f32) -> PeerProjectileShot {
     const DT: f32 = PEER_PROJECTILE_DT;
     let graph = crossfire_reference_graph();
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
-    let player = spawn_player(&mut registry, Vec3::new(3.0, 0.0, 0.0));
+    let player = spawn_player(&mut registry, Vec3::new(-2.0, 0.0, 0.0));
+    set_crossfire_faction(
+        &mut registry,
+        player,
+        postretro_entities::PLAYER_FACTION_INDEX,
+    );
     let victim = spawn_enemy(
         &mut registry,
         Vec3::ZERO,
@@ -2527,7 +2533,7 @@ fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
         100.0,
     );
     for entity in [victim, attacker] {
-        set_crossfire_faction(&mut registry, entity, CROSSFIRE_RAIDER_FACTION);
+        set_crossfire_faction(&mut registry, entity, peer_faction);
     }
     set_crossfire_tolerance(&mut registry, victim, CROSSFIRE_LOW_TOLERANCE);
 
@@ -2538,17 +2544,19 @@ fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
         "the nearer hostile player is retained before the projectile lands",
     );
 
-    let mut victim_health = registry
-        .get_component::<HealthComponent>(victim)
-        .expect("crossfire victim carries health")
-        .clone();
-    victim_health.hitbox = Some(Hitbox {
-        half_extents: Vec3::new(0.5, 1.0, 0.5),
-        offset: Vec3::ZERO,
-    });
-    registry
-        .set_component(victim, victim_health)
-        .expect("crossfire victim remains live");
+    for body in [victim, player] {
+        let mut health = registry
+            .get_component::<HealthComponent>(body)
+            .expect("crossfire body carries health")
+            .clone();
+        health.hitbox = Some(Hitbox {
+            half_extents: Vec3::new(0.5, 1.0, 0.5),
+            offset: Vec3::ZERO,
+        });
+        registry
+            .set_component(body, health)
+            .expect("crossfire body remains live");
+    }
 
     let projectile = registry.spawn(Transform {
         position: Vec3::new(1.25, 0.5, 0.0),
@@ -2562,7 +2570,8 @@ fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
                 predicted_visible: true,
                 knockback_impulse: [0.0; 3],
                 direction: Vec3::NEG_X.to_array(),
-                speed: 100.0,
+                // One tick carries it past the peer to the player behind.
+                speed: 250.0,
                 radius: 0.0,
                 remaining_range: 10.0,
                 remaining_lifetime: 1.0,
@@ -2663,7 +2672,7 @@ fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
         crate::sim::TimingGate::OFF,
     );
 
-    RaiderPeerShot {
+    PeerProjectileShot {
         registry: Rc::try_unwrap(registry)
             .unwrap_or_else(|_| panic!("the tick releases the registry"))
             .into_inner(),
@@ -2684,14 +2693,14 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
     const DAMAGE: f32 = PEER_PROJECTILE_DAMAGE;
 
     // Crossfire content declares raiders -> raiders `{ damage: 1 }`.
-    let RaiderPeerShot {
+    let PeerProjectileShot {
         mut registry,
         events,
         victim,
         attacker,
         projectile,
         ..
-    } = raider_peer_projectile_tick(&crossfire_factions());
+    } = peer_projectile_tick(&crossfire_factions(), CROSSFIRE_RAIDER_FACTION);
 
     assert_eq!(events.local_projectile_contacts.len(), 1);
     assert_eq!(events.local_projectile_contacts[0].projectile, projectile);
@@ -2744,53 +2753,78 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
     assert_eq!(brain.retaliation_acquired_target, Some(attacker));
 }
 
+// D1: under the engine's same-faction row a monster's projectile passes its
+// peer, drawing no contact, dealing nothing and starting no retaliation, and
+// lands on the player behind it. Default-faction monsters and the crossfire
+// raiders without their declared row behave alike.
 #[test]
-fn peer_projectile_passes_the_peer_under_the_default_same_faction_row() {
-    let RaiderPeerShot {
-        mut registry,
-        events,
-        player,
-        victim,
-        attacker,
-        projectile,
-    } = raider_peer_projectile_tick(&crossfire_sentiments());
+fn peer_projectile_passes_under_the_default() {
+    for peer_faction in [ENEMY_DEFAULT_FACTION, CROSSFIRE_RAIDER_FACTION] {
+        let PeerProjectileShot {
+            mut registry,
+            events,
+            player,
+            victim,
+            attacker,
+            projectile,
+        } = peer_projectile_tick(&crossfire_sentiments(), peer_faction);
 
-    // Under the engine's `{ damage: 0 }` row the shot passes the peer and
-    // flies on: it draws no contact and lands nothing.
-    assert!(events.local_projectile_contacts.is_empty());
-    assert!(registry.exists(projectile));
-    assert_eq!(
-        registry
-            .get_component::<HealthComponent>(victim)
-            .expect("victim survives")
-            .current,
-        100.0,
-    );
-    assert!(
-        registry.take_impact_dispatches().is_empty(),
-        "no impact dispatch is queued"
-    );
-    let brain = registry
-        .get_component::<BrainComponent>(victim)
-        .expect("victim keeps its brain after the tick");
-    assert!(
-        brain.recent_attacker(attacker).is_none(),
-        "no retaliation record"
-    );
-    assert!(
-        brain.awareness.meter(attacker).is_none(),
-        "no awareness fill"
-    );
-    assert!(
-        brain.time_since_damage_ms > PEER_PROJECTILE_DT * 1_000.0,
-        "damage recency is not reset"
-    );
-    assert_eq!(brain.retaliation_acquired_target, None);
-    assert_eq!(
-        brain.acquired_target,
-        Some(player),
-        "the peer keeps the nearer hostile player"
-    );
+        let contacts: Vec<_> = events
+            .local_projectile_contacts
+            .iter()
+            .map(|contact| (contact.projectile, contact.target))
+            .collect();
+        assert_eq!(
+            contacts,
+            [(projectile, Some(player))],
+            "faction {peer_faction}: the shot passes the peer and stops on the player"
+        );
+        assert!(
+            !registry.exists(projectile),
+            "the impacting projectile retires"
+        );
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(player)
+                .expect("the player survives")
+                .current,
+            100.0 - PEER_PROJECTILE_DAMAGE,
+        );
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(victim)
+                .expect("victim survives")
+                .current,
+            100.0,
+        );
+        let dispatches = registry.take_impact_dispatches();
+        assert_eq!(
+            dispatches.iter().map(|hit| hit.target).collect::<Vec<_>>(),
+            [player],
+            "only the player's hit dispatches"
+        );
+        let brain = registry
+            .get_component::<BrainComponent>(victim)
+            .expect("victim keeps its brain after the tick");
+        assert!(
+            brain.recent_attacker(attacker).is_none(),
+            "no retaliation record"
+        );
+        assert!(
+            brain.awareness.meter(attacker).is_none(),
+            "no awareness fill"
+        );
+        assert!(
+            brain.time_since_damage_ms > PEER_PROJECTILE_DT * 1_000.0,
+            "damage recency is not reset"
+        );
+        assert_eq!(brain.retaliation_acquired_target, None);
+        assert_eq!(
+            brain.acquired_target,
+            Some(player),
+            "the peer keeps the nearer hostile player"
+        );
+    }
 }
 
 const SENTIMENT_CABAL: &str = "sentiment.cabal";
@@ -14286,6 +14320,70 @@ fn betrayal_steps_turn_a_drone() {
         "the drone strikes"
     );
     assert_eq!(health(&registry), 100.0 - TEST_ATTACK_DAMAGE);
+}
+
+// F1: an NPC in `@postretro.player`, and one in a faction at sentiment +1
+// toward it, never takes the nearer player as a candidate; each acquires a
+// hostile monster farther away, and the monster acquires it over the player.
+#[test]
+fn player_faction_npc_targets_as_an_ally() {
+    use postretro_entities::{PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME};
+    let factions = FactionRegistry::from_descriptors(vec![FactionDescriptor {
+        name: "drones".to_string(),
+    }])
+    .expect("valid factions")
+    .with_sentiments([FactionSentimentDescriptor {
+        from_faction: "drones".to_string(),
+        to_faction: PLAYER_FACTION_NAME.to_string(),
+        sentiment: 1.0,
+        tolerance: None,
+        decay: None,
+    }])
+    .expect("the reserved name resolves");
+    let drones = factions.index_for_name("drones").expect("drones resolve");
+
+    for ally_faction in [PLAYER_FACTION_INDEX, drones] {
+        let mut registry = EntityRegistry::new();
+        let mut runtime = AiRuntime::deciding_every_tick();
+        let mut graph = tuning();
+        graph.candidate_filter = None;
+        let player = spawn_player(&mut registry, Vec3::ZERO);
+        set_crossfire_faction(&mut registry, player, PLAYER_FACTION_INDEX);
+        let ally = spawn_enemy(
+            &mut registry,
+            Vec3::new(2.0, 0.0, 0.0),
+            brain_with(graph.clone(), TEST_IDLE_STATE),
+            50.0,
+        );
+        set_crossfire_faction(&mut registry, ally, ally_faction);
+
+        for _ in 0..3 {
+            run_crossfire_tick(&mut registry, &mut runtime, &factions, 0.1);
+            assert_eq!(
+                enemy_acquired_target(&registry, ally),
+                None,
+                "faction {ally_faction}: the player 2 m away is never a candidate"
+            );
+        }
+
+        let monster = spawn_enemy(
+            &mut registry,
+            Vec3::new(6.0, 0.0, 0.0),
+            brain_with(graph, TEST_IDLE_STATE),
+            50.0,
+        );
+        run_crossfire_tick(&mut registry, &mut runtime, &factions, 0.1);
+        assert_eq!(
+            enemy_acquired_target(&registry, ally),
+            Some(monster),
+            "faction {ally_faction}: the ally acquires the monster 4 m away"
+        );
+        assert_eq!(
+            enemy_acquired_target(&registry, monster),
+            Some(ally),
+            "faction {ally_faction}: the monster acquires the nearer ally"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -32,6 +32,7 @@ Decisions (owner, 2026-12-20, unless noted):
   - Clip time runs on the game tick with a playback rate, not only the render clock, so melee times hits on it.
   - Clip spans (`end`) are parsed and kept; clip events trigger sounds and effects, and reload sounds follow clip marks.
   - Clips stretch to the transition's latched duration, in both views: art never changes balance, a longer flourish needs a longer duration, and a stat that speeds the action speeds the clip.
+  - (session, not separately ruled) That includes an NPC's `wield` clip, which times the hand swap by its `swap` event: it plays at the wielder's switch speed, so the event comes sooner. Until this lands, an NPC's speed scales only its raise there (`E16--stat-driven-weapon-timings`, Not doing).
   - A weapon may name a draw clip (cocking a pistol) that replaces the procedural raise, a put-away clip that replaces the lower, or either alone. Reload and idle clips replace the reload dip and idle drift.
   - Authored clips always play in full, whatever the view-feel slider or reduced motion says.
   - A connected client's own reload starts about a round trip late, as reload sounds do now (accepted).

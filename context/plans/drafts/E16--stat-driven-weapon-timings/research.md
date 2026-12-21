@@ -108,13 +108,18 @@ One small number per pawn. The client reads it only to latch its own lower and r
 
 Every candidate is safe, because the host follows the declaration. The payload is chosen for having no window: Acceptance asks that a join and a level change apply the stat from the first switch. Its cost is a whole payload per change of the evaluated switch speed, which gear and leveling make rare. The field sits at pawn level, outside every weapon row, and the pawn-tuning compare ignores it, so a change rebuilds nothing and cancels nothing. The engine slot is the rival if "owner-private" is read as the state-slot channel; it trades the window for a smaller send.
 
+### Shapes the owner's rulings closed
+
+- An expression in each weapon's timing fields. Every weapon must opt in, a perk never reaches another author's weapons, and each hand-over needs a reset.
+- Revision-stamped speeds: the declaration names a speed revision and the host times from its own history of values. It needs kept history and a fallback for an unknown revision. It stays a candidate where the host must judge a cadence, such as fire rate or a melee swing.
+
 ### Why the expression does not ship to clients
 
 Movement expressions ride tuning whole. A speed expression may read a host-local slot the client never holds, so only the result crosses.
 
 ### An NPC that authors `reload`
 
-Accepted, with one load warning, and unused. Refusing it would stop one block value being shared between a player and an allied NPC descriptor, and the entry starts working unchanged if NPC reload is built. A descriptor that is neither a player nor an NPC gets the same treatment for the whole block: the load is not an error, since nothing about the placement fails to work.
+Accepted, with one load warning, and unused. Refusing it would stop one block value being shared between a player and an allied NPC descriptor, and the entry starts working unchanged if NPC reload is built. A block on a descriptor that is neither fails load: it can never work there, and the likely cause is an author putting it on the weapon.
 
 ## Scripting surface in Luau
 
